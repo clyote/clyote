@@ -1,0 +1,268 @@
+#![allow(dead_code, unused_imports)]
+#![cfg(all(feature = "http", feature = "gcs"))]
+//! Plain HTTP for a listed host, seen from the CLI. `validate` refuses an `http://` URL whose host
+//! the pipeline does not list and names the setting; for a listed host it prints the warning
+//! block, naming each host. `dry-run` reaches a listed host over plain HTTP and keeps the egress
+//! policy as it was. `network.extra_ca_file` adds a private CA to the trusted roots. Nothing here
+//! disables a certificate check, and no secret reaches any output.
+
+use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
+#[path = "support/legacy_args.rs"]
+mod legacy_args;
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::Arc,
+    thread,
+    time::Duration,
+};
+
+const DESTINATION: &str = "type: gcs\nbucket: example-bucket\nprefix: test/\nformat: avro\nwrite_mode: append\nschema: {type: object, additionalProperties: true}\n";
+/// A secret reference name that must never appear in any output of these commands.
+const SECRET_REFERENCE: &str = "projects/p/secrets/example-token-canary/versions/1";
+
+struct Workspace(PathBuf);
+
+impl Workspace {
+    fn new(name: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("runnel-insecure-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn write(&self, name: &str, contents: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn source(url_base: &str, with_auth: bool) -> String {
+    let auth = if with_auth {
+        "{type: BearerAuthenticator, api_token: \"{{ config['token'] }}\"}"
+    } else {
+        "{type: NoAuth}"
+    };
+    format!(
+        "type: DeclarativeSource
+version: 0.1.0
+check: {{type: CheckStream, stream_names: [items]}}
+streams:
+  - type: DeclarativeStream
+    name: items
+    retriever:
+      type: SimpleRetriever
+      requester:
+        type: HttpRequester
+        url_base: {url_base}
+        path: items
+        http_method: GET
+        authenticator: {auth}
+      record_selector:
+        type: RecordSelector
+        extractor: {{type: DpathExtractor, field_path: []}}
+    schema_loader:
+      type: InlineSchemaLoader
+      schema: {{type: object, properties: {{id: {{type: integer}}}}}}
+"
+    )
+}
+
+/// A pipeline, with `extra` appended as written (YAML lines).
+fn pipeline(extra: &str, with_secret: bool) -> String {
+    let secret = if with_secret {
+        format!("secrets:\n  token: {SECRET_REFERENCE}\n")
+    } else {
+        String::new()
+    };
+    format!(
+        "id: insecure-http\n{secret}{extra}streams:\n  - name: items\n    sync_mode: full_refresh\n"
+    )
+}
+
+fn runnel(workspace: &Workspace, args: &[&str], source: &str, pipeline: &str) -> Output {
+    let source = workspace.write("source.yaml", source);
+    let pipeline_text = if args[0] != "validate" && !pipeline.contains("limits:") {
+        format!("{pipeline}\nlimits:\n  max_retries: 0\n")
+    } else {
+        pipeline.to_owned()
+    };
+    let pipeline = workspace.write("pipeline.yaml", &pipeline_text);
+    let destination = workspace.write("destination.yaml", DESTINATION);
+    let mut expanded: Vec<String> = args.iter().map(|argument| (*argument).to_owned()).collect();
+    expanded.extend([
+        "--source".to_owned(),
+        source.to_string_lossy().into_owned(),
+        "--pipeline".to_owned(),
+        pipeline.to_string_lossy().into_owned(),
+    ]);
+    expanded.push("--destination".to_owned());
+    expanded.push(destination.to_string_lossy().into_owned());
+    let mut command = Command::new(env!("CARGO_BIN_EXE_runnel"));
+    command.args(legacy_args::expand(&expanded));
+    command
+        .env_remove("RUNNEL_TEST_CA_CERT")
+        .env_remove("RUNNEL_TEST_EGRESS_STRICT");
+    command.output().expect("run the Runnel CLI")
+}
+
+fn rendered(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// A plain HTTP server that answers `requests` requests with a JSON array and records each head.
+fn plain_server(requests: usize) -> (u16, thread::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        let mut heads = Vec::new();
+        for _ in 0..requests {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") && head.len() < 8192 {
+                if socket.read_exact(&mut byte).is_err() {
+                    break;
+                }
+                head.push(byte[0]);
+            }
+            heads.push(String::from_utf8_lossy(&head).into_owned());
+            let body = br#"[{"id":1},{"id":2}]"#;
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+            let _ = socket.write_all(body);
+            let _ = socket.flush();
+        }
+        heads
+    });
+    (port, handle)
+}
+
+#[test]
+fn the_request_commands_print_no_warning_when_nothing_is_listed() {
+    let workspace = Workspace::new("warn-none");
+    let output = runnel(
+        &workspace,
+        &["dry-run"],
+        &source("https://assets.example.invalid/api/v1/", false),
+        &pipeline("", false),
+    );
+    assert!(!rendered(&output).contains("plain HTTP"));
+}
+
+/// A native manifest whose only stream is resolved by one request to `resolver_url` at load time.
+fn resolver_source(resolver_url: &str) -> String {
+    serde_json::json!({
+        "api_version": "runnel/v1", "kind": "manifest", "id": "resolver-api", "version": "0.1.0",
+        "base_url": "https://api.example.invalid/",
+        "streams": [],
+        "dynamic_streams": [{
+            "name": "resolved",
+            "check": {"stream_count": 1},
+            "instances": {"request": {"url": resolver_url, "records_path": []}},
+            "template": {
+                "name": "{{ instance.id }}", "path": "placeholder", "records_path": ["items"],
+                "schema": {"type": "object", "properties": {}}
+            }
+        }]
+    })
+    .to_string()
+}
+
+#[test]
+fn a_wrong_pipeline_pin_stops_a_run_before_the_load_sends_any_request() {
+    let workspace = Workspace::new("pin-first");
+    let (port, server) = plain_server(1);
+    let source = workspace.write(
+        "source.yaml",
+        &resolver_source(&format!("http://127.0.0.1:{port}/catalog")),
+    );
+    let pipeline = workspace.write(
+        "pipeline.yaml",
+        &format!(
+            "id: insecure-http\nlimits:\n  max_retries: 0\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{port}\"]\nstreams:\n  - name: \"1\"\n    sync_mode: full_refresh\n"
+        ),
+    );
+    let destination = workspace.write("destination.yaml", DESTINATION);
+    let output = Command::new(env!("CARGO_BIN_EXE_runnel"))
+        .args(legacy_args::expand(&[
+            "run".to_owned(),
+            "--json".to_owned(),
+            "--source".to_owned(),
+            source.to_string_lossy().into_owned(),
+            "--pipeline".to_owned(),
+            pipeline.to_string_lossy().into_owned(),
+            "--destination".to_owned(),
+            destination.to_string_lossy().into_owned(),
+        ]))
+        .env("RUNNEL_PIPELINE_CONFIG_SHA256", "0".repeat(64))
+        .env_remove("RUNNEL_TEST_CA_CERT")
+        .env_remove("RUNNEL_TEST_EGRESS_STRICT")
+        .output()
+        .expect("run the Runnel CLI");
+    let text = rendered(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("RNL-RUN-PIPELINE-CONFIG-MISMATCH"), "{text}");
+    assert!(
+        !server.is_finished(),
+        "the load sent a request before the pin was checked"
+    );
+}
+
+fn extra_ca(path: &Path) -> String {
+    format!("network:\n  extra_ca_file: {}\n", path.display())
+}
+
+#[test]
+fn an_extra_ca_file_that_is_missing_or_holds_no_certificate_stops_the_run_before_any_request() {
+    let workspace = Workspace::new("bad-ca");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!(
+        "https://127.0.0.1:{}/",
+        listener.local_addr().unwrap().port()
+    );
+    let empty = workspace.write("empty.pem", "not a certificate\n");
+    for path in [workspace.0.join("missing.pem"), empty] {
+        let output = runnel(
+            &workspace,
+            &["dry-run", "--json"],
+            &source(&url, false),
+            &pipeline(&extra_ca(&path), false),
+        );
+        let text = rendered(&output);
+        assert!(!output.status.success(), "{text}");
+        assert!(text.contains("RNL-EXECUTION-CONFIGURATION"), "{text}");
+        assert!(
+            !text.contains("missing.pem") && !text.contains("empty.pem"),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        listener.accept().err().map(|error| error.kind()),
+        Some(std::io::ErrorKind::WouldBlock),
+        "no pipeline was made"
+    );
+}

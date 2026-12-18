@@ -1,0 +1,36 @@
+[package]
+name = "runnel-bigquery"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+autotests = false
+description = "The BigQuery destination: REST client, planner, publication and control records."
+
+[dependencies]
+runnel-core = { path = "../../../runnel/core" }
+runnel-gcs = { path = "../gcs" }
+runnel-gcp-auth = { path = "../../../providers/gcp/gcp-auth" }
+runnel-http = { path = "../../../common/http" }
+reqwest.workspace = true
+uuid.workspace = true
+serde_json_canonicalizer.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+chrono.workspace = true
+sha2.workspace = true
+hex.workspace = true
+url.workspace = true
+runnel-gcs-client = { path = "../../../providers/gcp/gcs-client" }
+
+[dev-dependencies]
+jsonschema.workspace = true
+runnel-test-fixtures = { path = "../../../dev/test-fixtures" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

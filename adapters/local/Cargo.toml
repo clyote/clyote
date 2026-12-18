@@ -1,0 +1,30 @@
+[package]
+name = "runnel-local"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+autotests = false
+
+[dependencies]
+runnel-core = { path = "../../runnel/core" }
+sha2.workspace = true
+hex.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+# standalone: it starts copies of its own test executable by the exact name `child_worker` and passes them environment variables, and it measures waits
+[[test]]
+name = "store"
+path = "tests/store.rs"

@@ -1,0 +1,273 @@
+#![allow(dead_code, unused_imports)]
+#![cfg(feature = "http")]
+
+#[path = "support/legacy_args.rs"]
+mod legacy_args;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
+use std::thread;
+use std::time::Duration;
+
+struct TestRequest {
+    target: String,
+    host: String,
+}
+
+impl TestRequest {
+    fn url(&self) -> &str {
+        &self.target
+    }
+
+    fn host_header(&self) -> &str {
+        &self.host
+    }
+}
+
+fn runnel(args: &[&str]) -> Command {
+    let args: Vec<String> = args.iter().map(|argument| (*argument).to_owned()).collect();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_runnel"));
+    command.args(legacy_args::expand(&args));
+    command
+}
+
+fn temp_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "runnel-manifest-bootstrap-{label}-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+struct MockServer {
+    addr: String,
+    hits: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl MockServer {
+    fn start<F>(handler: F) -> Self
+    where
+        F: Fn(&TestRequest) -> (u16, Vec<(&'static str, String)>, String) + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = format!("http://{}", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let hits_bg = Arc::clone(&hits);
+        let stop_bg = Arc::clone(&stop);
+
+        let handle = thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut buf = [0u8; 8192];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        let raw = String::from_utf8_lossy(&buf[..n]);
+                        let mut lines = raw.lines();
+                        let request_line = lines.next().unwrap_or("");
+                        let target = request_line
+                            .split_whitespace()
+                            .nth(1)
+                            .unwrap_or("/")
+                            .to_owned();
+                        let host = lines
+                            .find_map(|line| {
+                                let (name, val) = line.split_once(':')?;
+                                name.trim()
+                                    .eq_ignore_ascii_case("host")
+                                    .then(|| val.trim().to_owned())
+                            })
+                            .unwrap_or_else(|| "127.0.0.1".to_owned());
+                        hits_bg.fetch_add(1, Ordering::Relaxed);
+                        let req = TestRequest { target, host };
+                        let (status, headers, body) = handler(&req);
+                        let reason = if status == 200 { "OK" } else { "Error" };
+                        let mut response = format!(
+                            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+                            body.len()
+                        );
+                        for (name, val) in headers {
+                            response.push_str(&format!("{name}: {val}\r\n"));
+                        }
+                        response.push_str("\r\n");
+                        response.push_str(&body);
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(15));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        Self {
+            addr,
+            hits,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    fn hit_count(&self) -> usize {
+        self.hits.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for MockServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// A native manifest of two streams called `items`, one per namespace, and a pipeline that
+/// selects `selected` of them (a pipeline reads one stream at a time here). A third stream, `ping`, comes first and has a name of its own: the check of a
+/// source names a stream by its name alone, so it needs one that no other stream shares.
+fn write_two_namespaces(dir: &Path, base_url: &str, selected: &[&str]) -> (PathBuf, PathBuf) {
+    let stream = |namespace: &str| {
+        serde_json::json!({
+            "name": "items", "namespace": namespace, "path": namespace,
+            "records_path": ["data"],
+            "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
+        })
+    };
+    let source = dir.join("manifest.yaml");
+    let manifest = serde_json::json!({
+        "api_version": "runnel/v1", "kind": "manifest", "id": "two-namespaces",
+        "version": "0.1.0", "base_url": format!("{base_url}/"),
+        "streams": [
+            {"name": "ping", "path": "ping", "records_path": ["data"],
+             "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}},
+            stream("north"), stream("south")
+        ]
+    });
+    std::fs::write(&source, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    let select = |namespace: &str| {
+        serde_json::json!({
+            "name": "items", "namespace": namespace, "raw_name": format!("items_{namespace}"),
+            "sync_mode": "full_refresh"
+        })
+    };
+    let conn = dir.join("pipeline.yaml");
+    let pipeline = serde_json::json!({
+        "id": "demo-conn",
+        "network": {"insecure_http_hosts": ["127.0.0.1"]},
+        "streams": selected.iter().map(|namespace| select(namespace)).collect::<Vec<_>>()
+    });
+    std::fs::write(&conn, serde_saphyr::to_string(&pipeline).unwrap()).unwrap();
+    (source, conn)
+}
+
+#[test]
+fn infer_schema_keeps_two_streams_of_one_name_in_different_namespaces_apart() {
+    let server = MockServer::start(move |req| {
+        let body = if req.url().starts_with("/north") {
+            serde_json::json!({"data": [{"id": 1, "north_only": "a"}]})
+        } else {
+            serde_json::json!({"data": [{"id": 2, "south_only": true}]}) // never sampled
+        };
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("infer-namespaces");
+    // Only the north stream is sampled; the south stream of the same name must stay as it was.
+    let (source, conn) = write_two_namespaces(&dir, &server.addr, &["north"]);
+    let output = dir.join("inferred.yaml");
+    let out = runnel(&[
+        "manifest",
+        "infer-schema",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        conn.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+    let properties = |index: usize| -> Vec<String> {
+        doc["streams"][index]["schema"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(properties(1), ["id", "north_only"]);
+    assert_eq!(
+        properties(2),
+        ["id"],
+        "the south stream keeps its own schema"
+    );
+}
+
+#[test]
+fn detect_pagination_needs_the_namespace_when_two_streams_share_a_name() {
+    let server = MockServer::start(|req| {
+        let host = req.host_header();
+        let link = format!("<http://{host}{}?cursor=abc>; rel=\"next\"", req.url());
+        (
+            200,
+            vec![("Link", link)],
+            serde_json::json!({ "data": [{ "id": 1 }] }).to_string(),
+        )
+    });
+    let dir = temp_dir("detect-namespaces");
+    let (source, conn) = write_two_namespaces(&dir, &server.addr, &["north", "south"]);
+    let detect = |stream: &str, output: &Path| {
+        runnel(&[
+            "manifest",
+            "detect-pagination",
+            "--source",
+            source.to_str().unwrap(),
+            "--pipeline",
+            conn.to_str().unwrap(),
+            "--stream",
+            stream,
+            "--output",
+            output.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap()
+    };
+    let refused = detect("items", &dir.join("refused.yaml"));
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("RNL-MANIFEST-STREAM-AMBIGUOUS"),
+        "stderr: {}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert_eq!(server.hit_count(), 0, "no request before the refusal");
+    let output = dir.join("south.yaml");
+    let out = detect("south/items", &output);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+    assert!(doc["streams"][1].get("pagination").is_none());
+    assert!(doc["streams"][2].get("pagination").is_some());
+}

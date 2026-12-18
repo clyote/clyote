@@ -1,0 +1,22 @@
+{
+  "origin": "Runnel-authored implementation of the manifest component semantics, the template engine and the Python-compatible formatting it needs.",
+  "license": "Product license for project-authored code.",
+  "patterns": [
+    "runnel/core/src/components.rs",
+    "runnel/core/src/components/*",
+    "runnel/core/src/pycompat.rs",
+    "runnel/core/src/template_engine.rs",
+    "runnel/core/src/template_engine/*"
+  ],
+  "files": [
+    "runnel/core/src/components.rs",
+    "runnel/core/src/components/oauth.rs",
+    "runnel/core/src/components/table.rs",
+    "runnel/core/src/pycompat.rs",
+    "runnel/core/src/template_engine.rs",
+    "runnel/core/src/template_engine/compile.rs",
+    "runnel/core/src/template_engine/convert.rs",
+    "runnel/core/src/template_engine/datetime.rs",
+    "runnel/core/src/template_engine/functions.rs"
+  ]
+}

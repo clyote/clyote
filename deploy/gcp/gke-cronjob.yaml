@@ -1,0 +1,116 @@
+# Example GKE CronJob for periodic `runnel run` invocations. Not tested in a cluster.
+# Runs `runnel run` directly (no HTTP endpoint, so no serve token applies).
+# Replace `<version>@sha256:<image-digest>` in the image reference with the version tag and digest from
+# the release asset `image-digest.txt` (the release workflow never pushes `:latest`).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: runnel-sync
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  jobTemplate:
+    spec:
+      # Matches Cloud Run's maxRetries: 0; a terminal failure stays final for its idempotency key.
+      # Keep it 0: the key is the Job name, so a pod retry of a failed run returns the stored failure.
+      # A `podFailurePolicy` that fails the Job at once on exit codes 2 and 64 (refused input) exists
+      # in recent Kubernetes (unverified: the version that makes it stable, and its field names); it
+      # only matters when `backoffLimit` is above 0, which this Job does not use.
+      backoffLimit: 0
+      # Below the 15-minute (900s) schedule period including terminationGracePeriodSeconds (840 + 30 < 900),
+      # and above `runnel run`'s 600s default run deadline.
+      activeDeadlineSeconds: 840
+      template:
+        metadata:
+          labels:
+            app: runnel-sync
+        spec:
+          serviceAccountName: runnel-workload-identity
+          restartPolicy: Never
+          # Gives `runnel run` time to cancel cooperatively on SIGTERM at the next checkpoint or
+          # page boundary and record its `cancelled` outcome before SIGKILL.
+          terminationGracePeriodSeconds: 30
+          securityContext:
+            runAsNonRoot: true
+            # Matches the `runnel` user (UID/GID 65532) in deploy/Dockerfile.
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: runnel
+              image: "ghcr.io/juniorverli/runnel:<version>@sha256:<image-digest>"
+              args:
+                - "run"
+                - "--pipeline"
+                - "/etc/runnel/config/pipelines/example-pipeline/pipeline.yaml"
+                - "--idempotency-key"
+                - "$(RUNNEL_JOB_NAME)"
+                - "--json"
+              env:
+                # Kubernetes CronJob names each Job `<cronjob>-<unix-minute>` from its scheduled
+                # time. `job-name` is set by the Job controller on every Kubernetes version; passing
+                # `$(RUNNEL_JOB_NAME)` with no prefix makes an empty or unexpanded value fail loudly
+                # with exit 2 (`RNL-RUN-IDEMPOTENCY-KEY-INVALID`) instead of collapsing to a constant key.
+                - name: RUNNEL_JOB_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['job-name']
+                - name: RUNNEL_INSTANCE_MEMORY_BYTES
+                  valueFrom:
+                    resourceFieldRef:
+                      containerName: runnel
+                      resource: limits.memory
+                      divisor: "1"
+                # Optional pin: sha256 of pipeline.yaml (`runnel validate` prints it).
+                # - name: RUNNEL_PIPELINE_CONFIG_SHA256
+                #   value: "<sha256-of-pipeline-document>"
+                # Required for BigQuery destinations; ignored by GCS destinations.
+                # - name: RUNNEL_CONTROL_BUCKET
+                #   value: "example-control-bucket"
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                # Preserves the bundle layout (`pipelines/` beside `manifests/`) so `source.manifest`
+                # (`example-source`, the folder `manifests/example-source/`) resolves inside `/etc/runnel/config`.
+                - name: runnel-config
+                  mountPath: /etc/runnel/config
+                  readOnly: true
+                # Writable scratch for deduplication spill, `gs://` snapshots, and binary spools.
+                # Must be at least the dedup spill cap (one quarter of limits.memory by default).
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: runnel-config
+              configMap:
+                name: runnel-pipeline-config
+                items:
+                  - key: pipeline.yaml
+                    path: pipelines/example-pipeline/pipeline.yaml
+                  - key: manifest.yaml
+                    path: manifests/example-source/manifest.yaml
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi
+---
+# Included here as well as in gke-deployment.yaml so a CronJob-only apply creates the
+# ServiceAccount; applying both files is idempotent.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: runnel-workload-identity
+  annotations:
+    iam.gke.io/gcp-service-account: "runnel-worker@<project-id>.iam.gserviceaccount.com"

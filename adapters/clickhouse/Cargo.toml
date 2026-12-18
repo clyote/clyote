@@ -1,0 +1,35 @@
+[package]
+name = "runnel-clickhouse"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+autotests = false
+
+[dependencies]
+chrono.workspace = true
+hex.workspace = true
+jsonschema.workspace = true
+runnel-core = { path = "../../runnel/core" }
+runnel-http = { path = "../../common/http" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+runnel-local = { path = "../local" }
+tiny_http.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+# standalone: reads RUNNEL_TEST_CLICKHOUSE_URL in its ignored live-server test (it reads the environment)
+[[test]]
+name = "clickhouse_tests"
+path = "tests/clickhouse_tests.rs"
