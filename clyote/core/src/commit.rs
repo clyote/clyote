@@ -46,7 +46,7 @@ mod continuation;
 mod contract_version;
 mod moved_parts;
 pub use contract_version::{
-    DataVersion, ExternalMigration, MAX_DELETABLE_PARTS, MIGRATION_COMMAND,
+    DataVersion, ExternalMigration, FORMER_NAME_STORE, MAX_DELETABLE_PARTS, MIGRATION_COMMAND,
     MIGRATION_IDENTITY_UNAVAILABLE, MIGRATION_REQUIRED, MIGRATION_UNSUPPORTED, ObjectMigration,
     PartRewrite, STEPS, Step, StreamMigration, VERSION_NEWER, adopt_external_identities,
     check_current_contract, identity_unavailable_streams, migrate_identity_document,

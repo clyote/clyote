@@ -2096,3 +2096,76 @@ mod contract_migration_tests {
         assert_eq!(columns(&connection, &first), ["id", RETIRED_PAYLOAD_COLUMN]);
     }
 }
+
+/// A database that holds the control table of an earlier release's name, with the commit pointer of
+/// `pipeline`, beside the control table of this release (empty). The old table is built from the
+/// name of the current one, so no old spelling is written here.
+fn database_with_a_former_control_table(pipeline: &str) -> DuckDbControlStore {
+    let store = DuckDbControlStore::in_memory().unwrap();
+    let current = "clyote_control_objects";
+    let former = clyote_core::legacy_store::former_stored_name(current);
+    assert_ne!(former, current);
+    let shared = store.connection();
+    let connection = shared.lock().unwrap();
+    let schema = durable_schema(&connection).unwrap();
+    connection
+        .execute_batch(&format!(
+            "CREATE TABLE {schema}.{former} (path VARCHAR PRIMARY KEY, generation BIGINT NOT NULL, bytes BLOB NOT NULL, updated_at TIMESTAMPTZ);"
+        ))
+        .unwrap();
+    connection
+        .execute(
+            &format!("INSERT INTO {schema}.{former} (path, generation, bytes) VALUES (?, 1, ?)"),
+            duckdb::params![clyote_core::commit::pointer_path(pipeline), b"{}".to_vec()],
+        )
+        .unwrap();
+    drop(connection);
+    store
+}
+
+#[test]
+fn a_database_that_holds_the_former_control_table_and_none_of_its_own_state_is_refused() {
+    let timeout = std::time::Duration::from_secs(1);
+    let mut store = database_with_a_former_control_table("orders");
+    assert_eq!(store.holds_former_name_store("orders", timeout), Ok(true));
+    assert_eq!(
+        clyote_core::commit::read_data_version(&mut store, "orders", timeout),
+        Err(clyote_core::commit::CommitError::FormerNameStore)
+    );
+    // A pipeline the former table holds no pointer of is new, and nothing was written to either table.
+    assert_eq!(store.holds_former_name_store("other", timeout), Ok(false));
+    assert_eq!(
+        clyote_core::commit::read_data_version(&mut store, "other", timeout),
+        Ok(clyote_core::commit::DataVersion::New)
+    );
+    let own: Option<clyote_core::commit::VersionedObject> = store
+        .read(&clyote_core::commit::pointer_path("orders"), timeout)
+        .unwrap();
+    assert!(own.is_none());
+}
+
+#[test]
+fn a_fresh_database_and_one_with_its_own_marker_are_not_refused() {
+    let timeout = std::time::Duration::from_secs(1);
+    let mut fresh = DuckDbControlStore::in_memory().unwrap();
+    assert_eq!(fresh.holds_former_name_store("orders", timeout), Ok(false));
+    assert_eq!(
+        clyote_core::commit::read_data_version(&mut fresh, "orders", timeout),
+        Ok(clyote_core::commit::DataVersion::New)
+    );
+    // A database with the former table AND this release's own version record is this release's.
+    let mut both = database_with_a_former_control_table("orders");
+    clyote_core::commit::record_version(
+        &mut both,
+        "orders",
+        clyote_core::output_contract::CONTRACT_VERSION,
+        timeout,
+    )
+    .unwrap();
+    assert_eq!(
+        clyote_core::commit::read_data_version(&mut both, "orders", timeout),
+        Ok(clyote_core::commit::DataVersion::Version(
+            clyote_core::output_contract::CONTRACT_VERSION
+        ))
+    );
+}

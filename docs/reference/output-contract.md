@@ -390,6 +390,26 @@ refuse the same data as `control_state_invalid`, which carries no such hint. A r
 this code counts as `other` in the `error_class` label of `clyote.runs`, as
 `CLY-CONTRACT-MIGRATION-REQUIRED` does.
 
+A destination that a 0.1.x release wrote under the product's former name is refused too, with
+`CLY-CONTRACT-FORMER-NAME-STORE`, by a run, a repair, a `clyote-transform` or `clyote-enrich` run, a
+view read and `clyote-ops migrate`. Clyote does not read, continue or migrate it, and never starts a
+second store beside it: read it with a 0.1.x binary, or write to a new location. Nothing is written
+for the refusal. The check runs only when the destination holds no control state of this release for
+the pipeline, so a destination Clyote wrote makes no extra call; a destination with nothing of
+either release is new, as before.
+
+The former release is recognised by the control state it kept for the pipeline, and only where that
+is unambiguous:
+
+| Destination | What is looked for |
+| --- | --- |
+| Google Cloud Storage, Amazon S3, Azure Blob Storage (and the control bucket of Databricks and BigQuery destinations) | the commit pointer of the pipeline under the former hidden area of the destination prefix (one read) |
+| PostgreSQL, MySQL, SQL Server, DuckDB, Snowflake, Redshift | the former control table of the schema or database, and the commit pointer of the pipeline in it |
+| ClickHouse | a control column of the former release in a target table of the run |
+
+A local directory store keeps its records under the same names in both releases, so it has no marker
+that tells them apart and is not checked.
+
 ### Migrating a destination
 
 `clyote-ops migrate --pipeline <file>` moves a destination to the current version in place. When

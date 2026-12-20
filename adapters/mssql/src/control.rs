@@ -187,15 +187,23 @@ impl Session {
 pub(crate) struct Control {
     pub(crate) session: Session,
     table: String,
+    /// The control table a release under the former name kept in the same schema.
+    former_table: String,
     locked: bool,
 }
 
 impl Control {
     pub(crate) fn new(session: Session, schema: &str, locked: bool) -> Result<Self, CommitError> {
         let table = format!("{}.[{CONTROL_TABLE}]", quote(schema)?);
+        let former_table = format!(
+            "{}.[{}]",
+            quote(schema)?,
+            clyote_core::legacy_store::former_stored_name(CONTROL_TABLE)
+        );
         Ok(Self {
             session,
             table,
+            former_table,
             locked,
         })
     }
@@ -258,6 +266,41 @@ fn path_key(path: &str) -> Vec<u8> {
 }
 
 impl CommitControlPort for Control {
+    /// Whether the control table of a release under the former name exists in the schema and holds
+    /// the commit pointer of the pipeline. Asked only when this build's table holds no control
+    /// state of the pipeline.
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let table = self.former_table.clone();
+        let found: Option<i32> = self
+            .session
+            .query(
+                "SELECT CASE WHEN OBJECT_ID(@P1, 'U') IS NULL THEN 0 ELSE 1 END",
+                &[&table],
+                timeout,
+            )?
+            .map(|row| row.try_get(0).map_err(|_| CommitError::StoreFailure))
+            .transpose()?
+            .flatten();
+        if found != Some(1) {
+            return Ok(false);
+        }
+        let key = path_key(&clyote_core::commit::pointer_path(pipeline_id));
+        Ok(self
+            .session
+            .query(
+                &format!(
+                    "SELECT [generation] FROM {table} WITH (READCOMMITTEDLOCK) WHERE [path] = @P1"
+                ),
+                &[&key],
+                timeout,
+            )?
+            .is_some())
+    }
+
     fn read(
         &mut self,
         path: &str,
