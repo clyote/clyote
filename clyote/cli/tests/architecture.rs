@@ -2793,7 +2793,7 @@ fn extract_and_load_rule_bites_on_a_direct_a_transitive_and_a_gated_dependency()
     );
     assert_eq!(
         extract_load_violations(&[engine]),
-        vec!["clyote -> datafusion", "clyote -> clyote-transform-cli"],
+        vec!["clyote -> clyote-transform-cli", "clyote -> datafusion"],
         "a dev-dependency counts, and so do the engine and the tool"
     );
 }
@@ -2819,9 +2819,9 @@ fn enrich_rules_bite_on_a_forbidden_a_transitive_and_an_engine_edge() {
     assert_eq!(
         clyote_enrich_cli_violations(&[direct]),
         vec![
-            "clyote-enrich-cli -> datafusion",
             "clyote-enrich-cli -> clyote",
-            "clyote-enrich-cli -> clyote-transform"
+            "clyote-enrich-cli -> clyote-transform",
+            "clyote-enrich-cli -> datafusion"
         ]
     );
     let leaf = fixture_member(
@@ -2991,10 +2991,10 @@ fn clyote_transform_cli_rule_follows_features_and_default_features() {
     assert_eq!(
         runtime_violations(&[bad_runtime, gcp, iceberg, http]),
         vec![
-            "clyote-runtime -> datafusion",
             "clyote-runtime -> clyote-http",
             "clyote-runtime -> clyote-ops",
             "clyote-runtime -> clyote-transform",
+            "clyote-runtime -> datafusion",
         ]
     );
 }
@@ -4097,6 +4097,126 @@ fn product_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
     counts
 }
 
+/// The modules that may spell the product's first name, because they recognise a store an earlier
+/// release wrote in order to refuse it.
+const LEGACY_NAME_DEFINITIONS: &[&str] = &["clyote/core/src/legacy_store.rs"];
+
+/// The ceiling of each category of literal that spells the product's first name in product code
+/// outside [`LEGACY_NAME_DEFINITIONS`]: every one is zero. The first name is a hard cut: nothing
+/// reads it as an alias, and the one place that spells it is the module that refuses an old store.
+const LEGACY_NAME_CEILINGS: &[(&str, usize, &str)] = &[
+    ("env", 0, "an environment variable of the first name"),
+    (
+        "diagnostic",
+        0,
+        "a diagnostic code or prefix of the first name",
+    ),
+    ("header", 0, "an HTTP header of the first name"),
+    ("uri", 0, "a resource URI of the first name"),
+    (
+        "document",
+        0,
+        "a document identifier or kind of the first name",
+    ),
+    (
+        "telemetry",
+        0,
+        "an instrument, span or service name of the first name",
+    ),
+    (
+        "stored",
+        0,
+        "a stored name of the first name: a column, area, table, marker, metadata key or hash seed",
+    ),
+    ("prose", 0, "any other text that says the first name"),
+];
+
+/// The product's first name. Built from pieces: no file but the ones allowed to spell it may.
+fn first_name() -> String {
+    ["run", "nel"].concat()
+}
+
+/// The diagnostic prefix of the first name, built from pieces for the same reason.
+fn first_diagnostic_prefix() -> String {
+    ["RN", "L-"].concat()
+}
+
+/// Whether `literal` is a telemetry name of the first name: it, or one of its executables, then
+/// `.`, then a lowercase letter.
+fn is_legacy_telemetry_name(literal: &str, first: &str) -> bool {
+    let Some(rest) = literal.strip_prefix(first) else {
+        return false;
+    };
+    let rest = PRODUCT_TELEMETRY_SERVICES
+        .iter()
+        .find_map(|service| rest.strip_prefix(service))
+        .unwrap_or(rest);
+    rest.strip_prefix('.')
+        .and_then(|after| after.chars().next())
+        .is_some_and(|letter| letter.is_ascii_lowercase())
+}
+
+/// The category of one string literal that spells the first name; `None` when it does not.
+fn legacy_name_category(literal: &str) -> Option<&'static str> {
+    let first = first_name();
+    let lowered = literal.to_lowercase();
+    if literal.contains(&format!("{}_", first.to_uppercase())) {
+        Some("env")
+    } else if literal.contains(&first_diagnostic_prefix()) {
+        Some("diagnostic")
+    } else if lowered.contains(&format!("x-{first}-")) {
+        Some("header")
+    } else if literal.contains(&format!("{first}://")) {
+        Some("uri")
+    } else if literal.contains(&format!("{first}/v1")) || literal.contains(&format!("{first}-view"))
+    {
+        Some("document")
+    } else if is_legacy_telemetry_name(literal, &first) {
+        Some("telemetry")
+    } else if literal.contains(&format!("_{first}")) || literal.contains(&format!("{first}_")) {
+        Some("stored")
+    } else if lowered.contains(&first) {
+        Some("prose")
+    } else {
+        None
+    }
+}
+
+/// The categories of the literals of one line that spell the first name. Comment lines have none:
+/// the repository hygiene rule reads those.
+fn legacy_name_hits(line: &str) -> Vec<&'static str> {
+    if line.trim_start().starts_with("//") {
+        return Vec::new();
+    }
+    string_literals(line)
+        .iter()
+        .filter_map(|literal| legacy_name_category(literal))
+        .collect()
+}
+
+/// The literals per category in the product code outside [`LEGACY_NAME_DEFINITIONS`].
+fn legacy_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
+    let files = src_files_of_members(root);
+    assert!(!files.is_empty(), "member sources not found");
+    let mut counts: BTreeMap<&'static str, usize> = LEGACY_NAME_CEILINGS
+        .iter()
+        .map(|(category, _, _)| (*category, 0))
+        .collect();
+    for (key, count) in count_hits(root, &files, legacy_name_hits) {
+        let (file, hit) = key.rsplit_once(" (").expect("a key is `file (hit)`");
+        let hit = hit.trim_end_matches(')');
+        if !PRODUCT_NAME_AREAS.iter().any(|area| file.starts_with(area))
+            || LEGACY_NAME_DEFINITIONS.contains(&file)
+        {
+            continue;
+        }
+        *counts
+            .get_mut(hit)
+            .unwrap_or_else(|| panic!("category {hit} has no ceiling")) += count;
+    }
+    counts
+}
+
 #[test]
 fn product_names_are_defined_once() {
     let counts = product_name_counts(&workspace_root());
@@ -4115,10 +4235,90 @@ fn product_names_are_defined_once() {
             ));
         }
     }
+    let legacy = legacy_name_counts(&workspace_root());
+    for (category, ceiling, what) in LEGACY_NAME_CEILINGS {
+        let found = legacy[category];
+        if found > *ceiling {
+            problems.push(format!(
+                "first name, {category}: {found} literals, ceiling {ceiling} ({what}). The first name is a hard cut: \
+                 product code does not spell it, except clyote/core/src/legacy_store.rs, which recognises an old store"
+            ));
+        } else if found < *ceiling {
+            problems.push(format!(
+                "first name, {category}: {found} literals, ceiling {ceiling}: lower LEGACY_NAME_CEILINGS[{category}] from {ceiling} to {found}"
+            ));
+        }
+    }
     assert!(
         problems.is_empty(),
-        "literals that spell a name carrying the product name, outside clyote/core/src/product.rs and product/env.rs:\n{}",
+        "literals that spell a name carrying the product name, outside clyote/core/src/product.rs and product/env.rs, or the first name outside clyote/core/src/legacy_store.rs:\n{}",
         problems.join("\n")
+    );
+}
+
+#[test]
+fn legacy_name_scanner_sorts_literals_into_categories() {
+    let first = first_name();
+    let upper = first.to_uppercase();
+    let prefix = first_diagnostic_prefix();
+    let cases: Vec<(String, Vec<&str>)> = vec![
+        (format!(r#"std::env::var("{upper}_QUIET")"#), vec!["env"]),
+        (
+            format!(r#"let code = "{prefix}LOG-LEVEL-INVALID";"#),
+            vec!["diagnostic"],
+        ),
+        (
+            format!(r#"let key = "X-{}-Token";"#, first.to_uppercase()),
+            vec!["header"],
+        ),
+        (format!(r#"let key = "x-{first}-scale";"#), vec!["header"]),
+        (format!(r#"uri: "{first}://docs/guide","#), vec!["uri"]),
+        (format!(r#"api_version: "{first}/v1","#), vec!["document"]),
+        (format!(r#"let kind = "{first}-view";"#), vec!["document"]),
+        (
+            format!(r#"observed("{first}.run.records")"#),
+            vec!["telemetry"],
+        ),
+        (
+            format!(r#"telemetry::command("{first}-ops.gc", run)"#),
+            vec!["telemetry"],
+        ),
+        (format!(r#"let table = "_{first}_state";"#), vec!["stored"]),
+        (format!(r#"let area = "_{first}";"#), vec!["stored"]),
+        (format!(r#"let marker = ".{first}-tmp";"#), vec!["prose"]),
+        (format!(r#"let name = "{first}";"#), vec!["prose"]),
+        (
+            format!(r#"let a = "{upper}_LOG_LEVEL"; let b = "{prefix}";"#),
+            vec!["env", "diagnostic"],
+        ),
+        (format!("// \"{upper}_QUIET\" in a comment"), vec![]),
+        (
+            r#"let current = "CLYOTE_QUIET"; let code = "CLY-LOG-LEVEL-INVALID";"#.to_owned(),
+            vec![],
+        ),
+        (r#"let other = "a name without it";"#.to_owned(), vec![]),
+    ];
+    for (line, expected) in &cases {
+        assert_eq!(
+            legacy_name_hits(line).as_slice(),
+            expected.as_slice(),
+            "the categories of {line}"
+        );
+    }
+    assert_eq!(
+        LEGACY_NAME_CEILINGS
+            .iter()
+            .map(|(category, _, _)| *category)
+            .collect::<BTreeSet<_>>()
+            .len(),
+        LEGACY_NAME_CEILINGS.len(),
+        "each category has one ceiling"
+    );
+    assert!(
+        LEGACY_NAME_CEILINGS
+            .iter()
+            .all(|(_, ceiling, _)| *ceiling == 0),
+        "the first name has no allowance outside its own module"
     );
 }
 

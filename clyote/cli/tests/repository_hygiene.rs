@@ -377,6 +377,7 @@ const RULE_SENTENCE: &str = "Source code, tests, fixtures and examples carry no 
 #[derive(Debug, PartialEq, Eq)]
 enum Rule {
     Word(String),
+    Anywhere(String),
     Exact(String),
     YamlTop(String),
     JsonTop(String),
@@ -388,6 +389,7 @@ impl Rule {
     fn term(&self) -> &str {
         match self {
             Rule::Word(t)
+            | Rule::Anywhere(t)
             | Rule::Exact(t)
             | Rule::YamlTop(t)
             | Rule::JsonTop(t)
@@ -419,6 +421,7 @@ fn parse_rules(lines: &[String]) -> Vec<Rule> {
             let term = term.to_owned();
             match kind {
                 "word" => Rule::Word(term),
+                "anywhere" => Rule::Anywhere(term),
                 "exact" => Rule::Exact(term),
                 "yaml-top" => Rule::YamlTop(term),
                 "json-top" => Rule::JsonTop(term),
@@ -496,6 +499,14 @@ fn domain_findings(file: &str, text: &str, rules: &[Rule]) -> Vec<(usize, String
                     word_hits(&lower, term)
                         .into_iter()
                         .map(|at| (line_of(text, at), term)),
+                );
+            }
+            Rule::Anywhere(_) => {
+                let folded = term.to_ascii_lowercase();
+                found.extend(
+                    lower
+                        .match_indices(&folded)
+                        .map(|(at, _)| (line_of(text, at), term)),
                 );
             }
             Rule::Vendor(_) if in_rust_source => {
@@ -626,6 +637,39 @@ fn the_repository_names_no_api_or_business_domain() {
     );
 }
 
+/// The file names are part of the repository too: no tracked path names a former product name
+/// (`anywhere` rules of deny.txt), except under an entry of allow.txt.
+#[test]
+fn no_tracked_path_names_a_former_product_name() {
+    let rules = parse_rules(&data_lines("deny.txt"));
+    let allow = allow_entries();
+    let former: Vec<String> = rules
+        .iter()
+        .filter_map(|rule| match rule {
+            Rule::Anywhere(term) => Some(term.to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !former.is_empty(),
+        "deny.txt has no `anywhere` rule, so no path is checked"
+    );
+    let offending: Vec<String> = tracked_files(&workspace_root())
+        .into_iter()
+        .filter(|file| file != SELF_PATH && !file.starts_with(HYGIENE_DIR))
+        .filter(|file| {
+            let lower = file.to_ascii_lowercase();
+            former.iter().any(|term| lower.contains(term))
+        })
+        .filter(|file| !allow.iter().any(|(entry, _)| path_matches(entry, file)))
+        .collect();
+    assert!(
+        offending.is_empty(),
+        "these tracked paths name a former product name (clyote/cli/tests/hygiene/deny.txt); rename them or give them an entry in allow.txt:\n{}",
+        offending.join("\n")
+    );
+}
+
 #[test]
 fn the_domain_guard_matches_words_exact_names_top_level_keys_and_vendors() {
     let rules = parse_rules(&data_lines("deny.txt"));
@@ -650,6 +694,20 @@ fn the_domain_guard_matches_words_exact_names_top_level_keys_and_vendors() {
             .collect()
     };
     assert!(hits("a.md", "the code `CLY-EXAMPLE-ONE`").contains(&"CLY-EXAMPLE-".to_owned()));
+    // An `anywhere` rule is a case-insensitive substring: `_` , `-` and letters do not end it.
+    lines.push("anywhere sample".to_owned());
+    let rules = parse_rules(&lines);
+    let hits = |file: &str, text: &str| -> Vec<String> {
+        domain_findings(file, text, &rules)
+            .into_iter()
+            .map(|(_, term)| term)
+            .collect()
+    };
+    assert_eq!(
+        hits("a.md", "a SampleConfig\nand a sample_x"),
+        ["sample", "sample"]
+    );
+    assert!(hits("a.md", "a simple example").is_empty());
     assert!(hits("a.md", "the transform and the enrich steps").is_empty());
     assert!(hits("c.yaml", "example:\n  a: 1").contains(&"example".to_owned()));
     assert!(hits("c.yaml", "a:\n  example: 1").is_empty());

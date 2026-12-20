@@ -4,6 +4,8 @@
 # Kinds:
 #   word <term>         case-insensitive, whole word; `_` and `-` end a word, so `write_silver`
 #                       matches and `golden` does not match `gold`
+#   anywhere <term>     case-insensitive, as a substring: no word boundary, and also checked against
+#                       every tracked path
 #   exact <text>        the text as written, anywhere on a line
 #   yaml-top <key>      a top-level key at the start of a line in a .yaml or .yml file
 #   json-top <key>      a top-level key of a pretty-printed .json file (two-space indent)
@@ -142,3 +144,9 @@ exact growth-driver
 exact growth_driver
 exact survey-memos-driver
 exact driver-list
+
+# The former product name and its diagnostic prefix. The product was renamed with no alias and no
+# migration, so no tracked file names it, except the files in allow.txt (history and the code that
+# recognises an old store). `anywhere` also catches it inside a longer word, a path or an identifier.
+anywhere runnel
+exact RNL-
