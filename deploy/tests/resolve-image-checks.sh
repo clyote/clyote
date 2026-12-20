@@ -70,9 +70,9 @@ check "--ops exits 0" run 0 --ops 0.1.9
 check "--ops resolves the -ops tag" log_has "inspect ghcr.io/clyote/clyote:0.1.9-ops"
 
 : > "$STUB_LOG"
-CLYOTE_IMAGE_REPOSITORY=Example-Org/Clyote "$script" 1.2.3 > "$work/out" 2> "$work/err"
+CLYOTE_IMAGE_REPOSITORY=Example-Org/Clyote CLYOTE_SOURCE_REPOSITORY=Example-Org/Clyote-Cli "$script" 1.2.3 > "$work/out" 2> "$work/err"
 check "the image path is lower case" log_has "ghcr.io/example-org/clyote:1.2.3"
-check "the identity keeps the case of the repository" log_has "github.com/Example-Org/Clyote/"
+check "the identity keeps the case of the source repository" log_has "github.com/Example-Org/Clyote-Cli/"
 
 export STUB_COSIGN_FAIL=1
 check "a failed verification exits 1" run 1 0.1.9

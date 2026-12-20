@@ -14,9 +14,11 @@
 #               verify against the ghcr.io reference, which this script printed to standard error, not the mirror.
 #
 # Environment:
-#   CLYOTE_IMAGE_REPOSITORY  the source repository, `<owner>/<name>` as GitHub writes it. Default
-#                            clyote/clyote. The image path is that value in lower case on ghcr.io, and
-#                            the signature identity is built from the same value, as release.yml does.
+#   CLYOTE_IMAGE_REPOSITORY   the image repository, `<owner>/<name>`. Default clyote/clyote. The image path is
+#                             that value in lower case on ghcr.io. The image name is pinned in release.yml and
+#                             does not follow the name of the source repository.
+#   CLYOTE_SOURCE_REPOSITORY  the GitHub repository whose release workflow signed the image, `<owner>/<name>` as
+#                             GitHub writes it. Default clyote/clyote-cli. The signature identity is built from it.
 #   DOCKER                   the docker command (needs `buildx imagetools`); default `docker`.
 #   COSIGN                   the cosign command; default `cosign`.
 #
@@ -75,6 +77,11 @@ if [[ ! $repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
   echo "resolve-image: CLYOTE_IMAGE_REPOSITORY must look like <owner>/<name>" >&2
   exit 2
 fi
+source_repository=${CLYOTE_SOURCE_REPOSITORY:-clyote/clyote-cli}
+if [[ ! $source_repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+  echo "resolve-image: CLYOTE_SOURCE_REPOSITORY must look like <owner>/<name>" >&2
+  exit 2
+fi
 docker=${DOCKER:-docker}
 cosign=${COSIGN:-cosign}
 
@@ -92,7 +99,7 @@ reference="${image}@${digest}"
 
 echo "resolve-image: verifying the signature of ${reference}" >&2
 "$cosign" verify "$reference" \
-  --certificate-identity-regexp "^https://github.com/${repository}/.github/workflows/release.yml@refs/tags/v" \
+  --certificate-identity-regexp "^https://github.com/${source_repository}/.github/workflows/release.yml@refs/tags/v" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" >&2
 
 if [[ -n $mirror ]]; then
