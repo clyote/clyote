@@ -5,7 +5,7 @@ use super::{
     BatchLimits, CompleteOutput, ConfiguredRecordSink, DEFAULT_BUFFER_LIMIT,
     DeduplicatingRecordSink,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     DeduplicationInput, DeduplicationProgress, DestinationBufferMetrics, DestinationConfig,
     ExecutionError, ObjectPort, RecordSink, SinkCompletion,
 };
@@ -26,21 +26,21 @@ pub struct MixedRecordSink<O: ObjectPort> {
     destination: DestinationConfig,
     limit: usize,
     peak: usize,
-    reservation: Option<runnel_core::execution::MemoryPermit>,
+    reservation: Option<clyote_core::execution::MemoryPermit>,
 }
 
 impl<O: ObjectPort> MixedRecordSink<O> {
     /// The files of a mixed run land through the regular sink, which holds the real port.
     pub(super) fn file_sinks(
         &self,
-    ) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
-        runnel_core::execution::RecordSink::file_sinks(self.regular.as_ref())
+    ) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
+        clyote_core::execution::RecordSink::file_sinks(self.regular.as_ref())
     }
 
     pub(super) fn retain_destination_reservation(
         &mut self,
-        permit: runnel_core::execution::MemoryPermit,
-    ) -> Option<runnel_core::execution::MemoryPermit> {
+        permit: clyote_core::execution::MemoryPermit,
+    ) -> Option<clyote_core::execution::MemoryPermit> {
         self.reservation.replace(permit)
     }
     pub(super) fn new(

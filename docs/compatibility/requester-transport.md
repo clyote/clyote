@@ -1,13 +1,13 @@
 # Request transport controls
 
-Runnel accepts a bounded set of `Request`
+Clyote accepts a bounded set of `Request`
 transport controls. The core validates one `HttpTransportOptions` value and
 carries it with the existing request; the HTTPS adapter applies it. Retry,
 checkpoint and publication behavior remain in the existing core.
 
 | Manifest field | Accepted value | When omitted |
 |---|---|---|
-| `connect_timeout_in_seconds` | Finite positive JSON number, at most 1,000,000 seconds | Retain Runnel's 10-second connection limit |
+| `connect_timeout_in_seconds` | Finite positive JSON number, at most 1,000,000 seconds | Retain Clyote's 10-second connection limit |
 | `read_timeout_in_seconds` | Finite positive JSON number, at most 1,000,000 seconds | No additional read limit; total request/run bounds still apply |
 | `use_tcp_keepalive` | JSON boolean | Retain the installed reqwest defaults |
 
@@ -42,7 +42,7 @@ this is not a timer reset on every socket byte. A body making progress can take
 longer than one read interval, while the total timeout still bounds the request.
 Delayed caller polling can also consume time between frames.
 
-Omitted connect/keepalive settings preserve Runnel's existing
+Omitted connect/keepalive settings preserve Clyote's existing
 defaults rather than changing existing manifests. No exact
 phase-timing parity with other HTTP clients is claimed.
 
@@ -60,7 +60,7 @@ retain their defaults; they do not inherit a data requester's policy.
 
 Custom `HttpPort` implementations default to accepting only unspecified options.
 They must explicitly implement `supports_transport_options` to advertise the
-controls they actually honor. Runnel checks the reachable compiled requesters
+controls they actually honor. Clyote checks the reachable compiled requesters
 and actual worker handles before source-secret resolution or source/auth HTTP,
 and checks requests again at dispatch. Dynamic discovery checks its compiled
 template probes before executing the resolver. A custom transport that creates
@@ -92,8 +92,8 @@ including when a Send response is dropped inside an async task.
 
 ## Evidence and references
 
-Core fixtures in `runnel/core/tests/unit/execution/tests/requester_transport.rs` and
-`runnel/core/tests/response_wait_contexts.rs` cover validation, request propagation, capability refusal
+Core fixtures in `clyote/core/tests/unit/execution/tests/requester_transport.rs` and
+`clyote/core/tests/response_wait_contexts.rs` cover validation, request propagation, capability refusal
 and failed-publication visibility. Adapter tests in
 `common/http/tests/unit/tests/policy_tests.rs` use actual local TLS peers for stalled
 handshake/headers/body, progress, total timeout, roots and worker reuse. These

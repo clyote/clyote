@@ -1,4 +1,4 @@
-api_version: runnel/v1
+api_version: clyote/v1
 kind: files
 format: parquet
 streams:
@@ -8,11 +8,11 @@ streams:
     columns:
       - {name: surveyId, type: string, nullable: false}
       - {name: id, type: string, nullable: false}
-      - {name: _runnel_file_path, type: string}
-      - {name: _runnel_file_sha256, type: string}
-      - {name: _runnel_file_content_type, type: string}
-      - {name: _runnel_file_bytes, type: integer}
-      - {name: _runnel_file_status, type: string}
+      - {name: _clyote_file_path, type: string}
+      - {name: _clyote_file_sha256, type: string}
+      - {name: _clyote_file_content_type, type: string}
+      - {name: _clyote_file_bytes, type: integer}
+      - {name: _clyote_file_status, type: string}
   - name: memo_skip
     path: gs://example-bucket/raw/skip_lists/analyzed_survey_memos/
     primary_key: [pipeline, unit_id, survey_date]

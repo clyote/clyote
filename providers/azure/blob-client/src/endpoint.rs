@@ -2,7 +2,7 @@
 //! (an emulator or a private endpoint). A custom endpoint is path-style: the account name is the
 //! first path segment. Plain HTTP is accepted only for a loopback address, and only when the
 //! caller states that it allows it.
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The public Blob service host of a storage account.

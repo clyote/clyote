@@ -8,7 +8,7 @@ const MAX_RECORDS: usize = 1;
 
 #[derive(Parser)]
 #[command(
-    name = "runnel-reference-reconcile",
+    name = "clyote-reference-reconcile",
     about = "Compare the timestamp IDs in two Open Exchange Rates Avro outputs"
 )]
 struct Args {

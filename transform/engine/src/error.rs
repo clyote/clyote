@@ -1,4 +1,4 @@
-//! The typed error of the Runnel Transform library.
+//! The typed error of the Clyote Transform library.
 
 use std::fmt;
 

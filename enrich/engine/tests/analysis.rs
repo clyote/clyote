@@ -6,11 +6,11 @@ mod common;
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 
-use common::fake::{Call, Fake, block_with, items, plans, response_for};
-use runnel_enrich::{
+use clyote_enrich::{
     EnrichBlock, ExecItem, Executor, MemoryCache, ResultCache, RunContext, RunOptions, RunOutcome,
     StopReason, VirtualClock, parse_enrich,
 };
+use common::fake::{Call, Fake, block_with, items, plans, response_for};
 use serde_json::{Map, Value, json};
 
 const OPS: &str = "/enrich/outputs/memo_enrichment/operations";
@@ -59,7 +59,7 @@ fn with_fields(names: &[&str]) -> Value {
     })
 }
 
-fn try_block(operation: Value) -> Result<EnrichBlock, Vec<runnel_enrich::Diagnostic>> {
+fn try_block(operation: Value) -> Result<EnrichBlock, Vec<clyote_enrich::Diagnostic>> {
     let mut document = common::pipeline();
     *document.pointer_mut(OPS).unwrap() = json!({"analysis": operation});
     parse_enrich(&document["enrich"], &document, None)
@@ -69,7 +69,7 @@ fn block(operation: Value) -> EnrichBlock {
     try_block(operation).expect("a valid analysis")
 }
 
-fn codes(found: &[runnel_enrich::Diagnostic]) -> Vec<&'static str> {
+fn codes(found: &[clyote_enrich::Diagnostic]) -> Vec<&'static str> {
     found.iter().map(|d| d.code).collect()
 }
 
@@ -326,13 +326,13 @@ fn an_inline_instruction_too_long_is_refused() {
 fn an_instruction_file_is_a_path_until_it_is_read() {
     let op = json!({"kind": "analysis", "from": "audio", "fields": {"a": {"type": "string", "instructions": {"file": "../prompts/a.md"}}}});
     let parsed = block(op);
-    let runnel_enrich::OperationKind::Analysis(analysis) = &parsed.outputs[0].operations[0].kind
+    let clyote_enrich::OperationKind::Analysis(analysis) = &parsed.outputs[0].operations[0].kind
     else {
         panic!("not an analysis");
     };
     assert_eq!(
         analysis.units[0].instructions,
-        Some(runnel_enrich::Instructions::File(
+        Some(clyote_enrich::Instructions::File(
             "../prompts/a.md".to_owned()
         ))
     );
@@ -344,13 +344,13 @@ fn a_file_instruction_read_into_the_block_digests_as_its_text() {
     let inline = json!({"kind": "analysis", "from": "audio", "fields": {"a": {"type": "string", "instructions": "Be brief."}}});
     let mut read = block(from_file);
     let inline_block = block(inline);
-    runnel_enrich::resolve_instructions(&mut read, &|path| {
+    clyote_enrich::resolve_instructions(&mut read, &|path| {
         (path == "../prompts/a.md").then(|| "Be brief.".to_owned())
     })
     .expect("the file is read");
     assert_eq!(
-        runnel_enrich::operation_digest(&read.model, &read.outputs[0].operations[0], None, None),
-        runnel_enrich::operation_digest(
+        clyote_enrich::operation_digest(&read.model, &read.outputs[0].operations[0], None, None),
+        clyote_enrich::operation_digest(
             &inline_block.model,
             &inline_block.outputs[0].operations[0],
             None,
@@ -364,7 +364,7 @@ fn a_file_instruction_read_into_the_block_digests_as_its_text() {
 fn an_unreadable_instruction_file_is_reported_by_its_path() {
     let op = json!({"kind": "analysis", "from": "audio", "fields": {"a": {"type": "string", "instructions": {"file": "../prompts/gone.md"}}}});
     let mut parsed = block(op);
-    let missing = runnel_enrich::resolve_instructions(&mut parsed, &|_| None).unwrap_err();
+    let missing = clyote_enrich::resolve_instructions(&mut parsed, &|_| None).unwrap_err();
     assert_eq!(missing, "../prompts/gone.md");
 }
 
@@ -372,19 +372,19 @@ fn an_unreadable_instruction_file_is_reported_by_its_path() {
 fn the_prune_plan_counts_entries_no_pipeline_references() {
     let live: BTreeSet<String> = ["d1".to_owned()].into_iter().collect();
     let entries = vec![
-        runnel_enrich::PruneEntry {
+        clyote_enrich::PruneEntry {
             key: "k1".into(),
             digest: "d1".into(),
             stored_at: "2026-10-01T00:00:00Z".into(),
             bytes: 100,
         },
-        runnel_enrich::PruneEntry {
+        clyote_enrich::PruneEntry {
             key: "k2".into(),
             digest: "d2".into(),
             stored_at: "2026-10-01T00:00:00Z".into(),
             bytes: 50,
         },
-        runnel_enrich::PruneEntry {
+        clyote_enrich::PruneEntry {
             key: "k3".into(),
             digest: "d3".into(),
             stored_at: "2026-11-20T00:00:00Z".into(),
@@ -394,7 +394,7 @@ fn the_prune_plan_counts_entries_no_pipeline_references() {
     let now = chrono::DateTime::parse_from_rfc3339("2026-11-21T00:00:00Z")
         .unwrap()
         .with_timezone(&chrono::Utc);
-    let plan = runnel_enrich::prune_plan(&entries, &live, now, 30);
+    let plan = clyote_enrich::prune_plan(&entries, &live, now, 30);
     assert_eq!(plan.unreferenced, 2);
     assert_eq!(plan.unreferenced_bytes, 75);
     assert_eq!(
@@ -406,13 +406,13 @@ fn the_prune_plan_counts_entries_no_pipeline_references() {
 
 #[test]
 fn a_group_member_missing_pulls_its_whole_group_into_the_call() {
-    let plan = runnel_enrich::analysis_units(
+    let plan = clyote_enrich::analysis_units(
         &block(analysis()).model,
         &block(analysis()).outputs[0].operations[0],
     )
     .expect("units");
     let mood = plan.iter().position(|u| u.name == "mood").unwrap();
-    let asked = runnel_enrich::requested_units(&plan, &[mood], None);
+    let asked = clyote_enrich::requested_units(&plan, &[mood], None);
     let asked_names: Vec<&str> = asked.iter().map(|&i| plan[i].name.as_str()).collect();
     assert_eq!(asked_names, vec!["mood", "reason"]);
 }
@@ -452,7 +452,7 @@ fn a_batch_call_asks_the_missing_units_and_its_answer_fills_each_entry() {
             json!({"summary": "s", "mood": "calm", "reason": null, "tone": "t"}),
         );
         for (key, entry) in
-            runnel_enrich::answer_entries(&call.units, &response).expect("the answer fits")
+            clyote_enrich::answer_entries(&call.units, &response).expect("the answer fits")
         {
             cache.put(&key, &entry).unwrap();
         }
@@ -512,7 +512,7 @@ fn the_growth_cause_example_is_an_analysis_of_31_fields_with_six_groups() {
     let pipeline = common::rebuilt_file("pipelines/growth-cause-analysis.yaml");
     let block = parse_enrich(&pipeline["enrich"], &pipeline, None).expect("the example is valid");
     let operation = &block.outputs[0].operations[0];
-    let runnel_enrich::OperationKind::Analysis(analysis) = &operation.kind else {
+    let clyote_enrich::OperationKind::Analysis(analysis) = &operation.kind else {
         panic!("the example is not an analysis");
     };
     assert_eq!(
@@ -531,7 +531,7 @@ fn the_growth_cause_example_is_an_analysis_of_31_fields_with_six_groups() {
         "summary is a manual field of the example"
     );
     for unit in &analysis.units {
-        if let Some(runnel_enrich::Instructions::File(path)) = &unit.instructions {
+        if let Some(clyote_enrich::Instructions::File(path)) = &unit.instructions {
             // Paths are relative to the Pipeline document, which sits in `pipelines/`.
             let file = common::example_dir().join("pipelines").join(path);
             assert!(file.is_file(), "instruction file {path} is in the example");
@@ -544,11 +544,11 @@ fn the_growth_cause_example_is_an_analysis_of_31_fields_with_six_groups() {
     }
     // The CLI reads the files into the block before any digest is taken: do the same here.
     let mut read = block.clone();
-    runnel_enrich::resolve_instructions(&mut read, &|path| {
+    clyote_enrich::resolve_instructions(&mut read, &|path| {
         std::fs::read_to_string(common::example_dir().join("pipelines").join(path)).ok()
     })
     .expect("every instruction file is read");
-    let units = runnel_enrich::analysis_units(&read.model, &read.outputs[0].operations[0])
+    let units = clyote_enrich::analysis_units(&read.model, &read.outputs[0].operations[0])
         .expect("planned");
     assert_eq!(units.len(), 31);
 }

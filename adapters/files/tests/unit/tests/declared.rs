@@ -14,7 +14,7 @@ use crate::columns::Declared;
 /// The stream `orders` with the declared `columns`.
 fn declaring(columns: Value) -> SourceDocumentPlan {
     compile_document(
-        &json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+        &json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
             {"name": "orders", "path": "gs://raw-bucket/exports/", "columns": columns}]}),
         GS,
     )
@@ -200,7 +200,7 @@ fn a_missing_column_stops_the_run_naming_the_object_the_column_and_the_declared_
         order_columns(),
         vec![object(vec![("order_id", ints(&[1]), false)])],
     );
-    assert_eq!(refusal.code, "RNL-FILES-SCHEMA-MISMATCH");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEMA-MISMATCH");
     assert_eq!(refusal.path, "/streams/0");
     let detail = refusal.detail.unwrap();
     assert!(detail.contains("exports/0.parquet"), "{detail}");
@@ -217,7 +217,7 @@ fn an_incompatible_type_stops_the_run_naming_the_column_and_both_types() {
             ("customer", strings(&["a"]), true),
         ])],
     );
-    assert_eq!(refusal.code, "RNL-FILES-SCHEMA-MISMATCH");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEMA-MISMATCH");
     let detail = refusal.detail.unwrap();
     assert!(detail.contains("exports/0.parquet"), "{detail}");
     assert!(
@@ -479,7 +479,7 @@ fn a_null_in_a_column_declared_not_nullable_is_a_mismatch_and_nullable_is_the_de
         ])
     };
     let refusal = refused(order_columns(), vec![nulls()]);
-    assert_eq!(refusal.code, "RNL-FILES-SCHEMA-MISMATCH");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEMA-MISMATCH");
     let detail = refusal.detail.unwrap();
     assert!(detail.contains("column order_id holds a null"), "{detail}");
     assert!(!detail.contains("customer"), "{detail}");
@@ -537,7 +537,7 @@ fn the_cursor_schema_digest_is_the_digest_of_the_declared_projection() {
         .columns
         .clone()
         .unwrap();
-    let expected = runnel_core::digest::sha256_hex(decode::schema_bytes(&declared.schema).unwrap());
+    let expected = clyote_core::digest::sha256_hex(decode::schema_bytes(&declared.schema).unwrap());
 
     // Two buckets whose files have other extra columns, another column order, other widths.
     let wide = Bucket::default();

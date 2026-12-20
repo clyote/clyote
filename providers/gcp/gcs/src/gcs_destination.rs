@@ -1,6 +1,6 @@
 //! Cloud Storage registration around the core's shared immutable-object rules.
-use runnel_core::Diagnostic;
-use runnel_core::destinations::{
+use clyote_core::Diagnostic;
+use clyote_core::destinations::{
     DestinationContract, DestinationFlags, DestinationOperation, DestinationRegistration,
     LoadedDestination, ObjectDestinationContract, OperationCapabilities, RegistrationError,
     StorageRequirements, StreamSelection,
@@ -26,7 +26,7 @@ static EVENTS_VALIDATOR: std::sync::OnceLock<EventsValidator> = std::sync::OnceL
 
 /// Install the events-block check of this build. The first call wins, so a repeated call changes
 /// nothing. Without one, a destination with an `events` block is refused with
-/// `RNL-DESTINATION-EVENTS-NOT-COMPILED`.
+/// `CLY-DESTINATION-EVENTS-NOT-COMPILED`.
 pub fn register_events_validator(validator: EventsValidator) {
     let _ = EVENTS_VALIDATOR.set(validator);
 }
@@ -43,7 +43,7 @@ pub fn valid_gcs_bucket_name(name: &str) -> bool {
 /// # Errors
 /// Returns registry conflicts; repeated registration is idempotent.
 pub fn register_gcs() -> Result<(), RegistrationError> {
-    runnel_core::destinations::register(DestinationRegistration {
+    clyote_core::destinations::register(DestinationRegistration {
         destination_type: GCS_DESTINATION_TYPE,
         contract: Arc::new(GcsDestinationContract),
         flags: FLAGS,
@@ -58,7 +58,7 @@ pub fn register_gcs() -> Result<(), RegistrationError> {
 /// # Errors
 /// Returns registry conflicts when a writer was already registered.
 pub fn register_gcs_not_compiled() -> Result<(), RegistrationError> {
-    runnel_core::destinations::register_not_compiled_with_storage_contract(
+    clyote_core::destinations::register_not_compiled_with_storage_contract(
         GCS_DESTINATION_TYPE,
         "gcs",
         None,
@@ -78,18 +78,18 @@ impl DestinationContract for GcsDestinationContract {
     /// them.
     fn open_control(
         &self,
-        request: runnel_core::destinations::ControlRequest<'_>,
+        request: clyote_core::destinations::ControlRequest<'_>,
     ) -> Result<
-        Option<runnel_core::destinations::ControlHandle>,
-        runnel_core::destinations::ControlOpenError,
+        Option<clyote_core::destinations::ControlHandle>,
+        clyote_core::destinations::ControlOpenError,
     > {
-        use runnel_core::destinations::{ControlHandle, ControlOpenError};
+        use clyote_core::destinations::{ControlHandle, ControlOpenError};
         let destination = request
             .loaded
             .plan
             .destination()
             .ok_or(ControlOpenError::Invalid("destination_invalid"))?;
-        let client = runnel_gcs_client::GoogleStorageClient::from_environment()
+        let client = clyote_gcs_client::GoogleStorageClient::from_environment()
             .map_err(|_| ControlOpenError::Unavailable)?;
         let store = crate::GcsObjectStore::new(destination.bucket.clone(), client)
             .in_prefix(&destination.prefix);
@@ -108,8 +108,8 @@ impl DestinationContract for GcsDestinationContract {
     fn object_uri(&self, namespace: &str, path: &str) -> Option<String> {
         OBJECT.object_uri(
             namespace,
-            &runnel_core::commit::hidden_area::control_object_name(
-                &runnel_core::commit::hidden_area::hidden_root(""),
+            &clyote_core::commit::hidden_area::control_object_name(
+                &clyote_core::commit::hidden_area::hidden_root(""),
                 path,
             ),
         )
@@ -119,14 +119,14 @@ impl DestinationContract for GcsDestinationContract {
     }
     fn repartition_capabilities(
         &self,
-    ) -> Option<runnel_core::destinations::RepartitionCapabilities> {
-        Some(runnel_core::destinations::OBJECT_REPARTITION_CAPABILITIES)
+    ) -> Option<clyote_core::destinations::RepartitionCapabilities> {
+        Some(clyote_core::destinations::OBJECT_REPARTITION_CAPABILITIES)
     }
     fn specification(&self) -> Option<Value> {
         let mut spec = OBJECT.specification()?;
         spec["connection_specification"]["properties"]["bucket"] = serde_json::json!({
             "type":"string", "minLength":3, "maxLength":222,
-            "description":"Lowercase GCS bucket name; Runnel additionally rejects reserved spellings and invalid dotted components."
+            "description":"Lowercase GCS bucket name; Clyote additionally rejects reserved spellings and invalid dotted components."
         });
         spec["connection_specification"]["properties"][crate::flat_parts::LAYOUT_FIELD] = serde_json::json!({
             "type":"string", "enum":[crate::flat_parts::STAGING_LAYOUT, crate::flat_parts::FLAT_PARTS_LAYOUT],
@@ -167,7 +167,7 @@ impl DestinationContract for GcsDestinationContract {
             None if destination.get(EVENTS_FIELD).is_some() => {
                 errors.push(Diagnostic {
                     http_error: None,
-                    code: "RNL-DESTINATION-EVENTS-NOT-COMPILED",
+                    code: "CLY-DESTINATION-EVENTS-NOT-COMPILED",
                     document: "destination",
                     path: format!("/{EVENTS_FIELD}"),
                     message: "events publishes domain events, which this build leaves out; rebuild with the events feature.",
@@ -177,10 +177,10 @@ impl DestinationContract for GcsDestinationContract {
         }
         for error in &mut errors {
             match error.code {
-                "RNL-DESTINATION-BUCKET-REQUIRED" => {
+                "CLY-DESTINATION-BUCKET-REQUIRED" => {
                     error.message = "GCS destination requires a bucket name."
                 }
-                "RNL-DESTINATION-PREFIX-INVALID" => {
+                "CLY-DESTINATION-PREFIX-INVALID" => {
                     error.message = "GCS prefix must be relative and cannot contain dot-segments or backslashes."
                 }
                 _ => {}
@@ -200,7 +200,7 @@ impl DestinationContract for GcsDestinationContract {
             if crate::biglake_warehouse::biglake_project(warehouse).is_none() {
                 errors.push(Diagnostic {
                     http_error: None,
-                    code: "RNL-DESTINATION-ICEBERG-WAREHOUSE-INVALID",
+                    code: "CLY-DESTINATION-ICEBERG-WAREHOUSE-INVALID",
                     document: "destination",
                     path: "/iceberg/catalog/warehouse".into(),
                     message: "An Iceberg warehouse must be bl://projects/PROJECT/catalogs/CATALOG.",
@@ -211,12 +211,12 @@ impl DestinationContract for GcsDestinationContract {
             && !bucket.trim().is_empty()
             && let Some(message) = crate::gcs_bucket::violation(bucket)
         {
-            errors.retain(|error| error.code != "RNL-DESTINATION-BUCKET-INVALID");
+            errors.retain(|error| error.code != "CLY-DESTINATION-BUCKET-INVALID");
             errors.insert(
                 0,
                 Diagnostic {
                     http_error: None,
-                    code: "RNL-DESTINATION-BUCKET-INVALID",
+                    code: "CLY-DESTINATION-BUCKET-INVALID",
                     document: "destination",
                     path: "/bucket".into(),
                     message,
@@ -254,13 +254,13 @@ pub fn destination_prefix_of(pipeline_id: &str) -> String {
 
 /// Provider representation of a materialized run record location.
 pub fn gcs_run_manifest_uri(bucket: &str, prefix: &str, pipeline_id: &str, run_id: &str) -> String {
-    let root = runnel_core::commit::hidden_area::hidden_root(prefix);
+    let root = clyote_core::commit::hidden_area::hidden_root(prefix);
     OBJECT
         .object_uri(
             bucket,
-            &runnel_core::commit::hidden_area::control_object_name(
+            &clyote_core::commit::hidden_area::control_object_name(
                 &root,
-                &runnel_core::commit::run_manifest_path(pipeline_id, run_id),
+                &clyote_core::commit::run_manifest_path(pipeline_id, run_id),
             ),
         )
         .expect("the object contract always represents a namespace and relative path")

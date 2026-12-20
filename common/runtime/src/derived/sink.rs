@@ -1,10 +1,10 @@
 //! The capture sink of the input run.
 //!
-//! The input run reads its source and pushes its pages here: JSON rows of a `runnel-view` source,
+//! The input run reads its source and pushes its pages here: JSON rows of a `clyote-view` source,
 //! typed with the origin schema the source announces, or Arrow batches of a `files` source (typed
 //! pages), kept as they are. Nothing is forwarded to a destination writer: a format writer cuts and
 //! uploads parts while pages arrive, and the source cursor must not commit before the outputs do. The
-//! sink keeps each page as Arrow and digests the rows. In `finish` it hands everything to the stage runner, which runs Runnel Transform and
+//! sink keeps each page as Arrow and digests the rows. In `finish` it hands everything to the stage runner, which runs Clyote Transform and
 //! writes each output table. The input stream itself commits no object, so the run's commit only
 //! advances the origin cursor, and it does that last.
 //!
@@ -18,13 +18,13 @@ use std::time::Duration;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
-use runnel_core::Diagnostic;
-use runnel_core::commit::ObjectRef;
-use runnel_core::execution::{
+use clyote_core::Diagnostic;
+use clyote_core::commit::ObjectRef;
+use clyote_core::execution::{
     CompletingRecordSink, DeduplicationInput, DeduplicationProgress, DestinationFormat,
     ExecutionError, RecordSink, SinkCompletion,
 };
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::mapping::OutputIdentity;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -32,7 +32,7 @@ use super::convert::{empty_batch, rows_to_batch};
 use super::run::STAGE_COMPONENT;
 use super::spool::{SpoolError, SpoolSession, SpoolWriter, Spooled};
 use super::{Block, diagnostic};
-use runnel_core::sources::failure::note_failure;
+use clyote_core::sources::failure::note_failure;
 
 /// The step a failure names when the input rows pass the stage's memory budget.
 const INPUT_BUFFER: &str = "input_buffer";
@@ -149,7 +149,7 @@ impl CaptureSink {
                 Ok(()) => Ok(()),
                 Err(SpoolError::CapExceeded { bytes, max_bytes }) => {
                     let refusal = diagnostic(
-                        "RNL-TRANSFORM-LIMIT-EXCEEDED",
+                        "CLY-TRANSFORM-LIMIT-EXCEEDED",
                         self.block.stream_path(&stream.name),
                         "The origin rows the run spools to local files for the transform passed the spool byte limit, so the run stopped before any output committed.",
                     );
@@ -170,7 +170,7 @@ impl CaptureSink {
         }
         if held > self.memory_limit {
             let refusal = diagnostic(
-                "RNL-TRANSFORM-LIMIT-EXCEEDED",
+                "CLY-TRANSFORM-LIMIT-EXCEEDED",
                 self.block.stream_path(&stream.name),
                 "The origin rows the run buffers for the transform passed its memory budget, so the run stopped before any output committed.",
             );
@@ -284,7 +284,7 @@ impl RecordSink for CaptureSink {
     }
 
     /// An Arrow batch a `files` source decoded. Its rows enter the window digest as JSON lines, in
-    /// the order the source read them, and the batch is held as it is: no `_runnel_*` column is needed
+    /// the order the source read them, and the batch is held as it is: no `_clyote_*` column is needed
     /// or added. A batch with no row only announces the stream's columns.
     fn typed_page(&mut self, stream_index: usize, page: &dyn std::any::Any) -> Result<bool> {
         let Some(batch) = page.downcast_ref::<RecordBatch>() else {

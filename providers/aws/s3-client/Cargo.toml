@@ -1,5 +1,5 @@
 [package]
-name = "runnel-s3-client"
+name = "clyote-s3-client"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -8,9 +8,9 @@ rust-version.workspace = true
 description = "Amazon S3 and S3-compatible object storage client: the object store's client port over the S3 REST API, with AWS Signature Version 4 signing, through the product's HTTP stack."
 
 [dependencies]
-runnel-core = { path = "../../../runnel/core" }
-runnel-http = { path = "../../../common/http" }
-runnel-object-store = { path = "../../../common/object-store" }
+clyote-core = { path = "../../../clyote/core" }
+clyote-http = { path = "../../../common/http" }
+clyote-object-store = { path = "../../../common/object-store" }
 reqwest.workspace = true
 sha2.workspace = true
 hex.workspace = true

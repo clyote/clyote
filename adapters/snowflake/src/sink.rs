@@ -8,12 +8,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use runnel_core::commit::{CommitError, WriteMode};
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{
+use clyote_core::commit::{CommitError, WriteMode};
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{
     DestinationRecordSink, ExecutionError, ExecutionPlan, RecordSink, SelectedStreamDescriptor,
 };
-use runnel_core::output_contract::{
+use clyote_core::output_contract::{
     Cell, ControlValues, PAYLOAD_COLUMN, RAW_ID_COLUMN, RowInput, canonical_json,
 };
 use serde_json::{Map, Value};
@@ -59,7 +59,7 @@ pub(crate) fn target_names(prefix: &str, stream_keys: &[&str]) -> Result<Vec<Str
             if !valid_identifier(&target)
                 || target
                     .to_ascii_lowercase()
-                    .starts_with(runnel_core::mapping::RUNNEL_COLUMN_PREFIX)
+                    .starts_with(clyote_core::mapping::CLYOTE_COLUMN_PREFIX)
                 || target.eq_ignore_ascii_case(OBJECTS)
                 || !taken.insert(target.to_lowercase())
             {
@@ -73,7 +73,7 @@ pub(crate) fn target_names(prefix: &str, stream_keys: &[&str]) -> Result<Vec<Str
 /// What the comment of a stream table says: the pipeline and the stream that own it.
 pub(crate) fn marker(pipeline: &str, stream_key: &str) -> String {
     format!(
-        "runnel-snowflake-v1-{}",
+        "clyote-snowflake-v1-{}",
         sha256_hex(format!("{pipeline}:{stream_key}"))
     )
 }
@@ -81,7 +81,7 @@ pub(crate) fn marker(pipeline: &str, stream_key: &str) -> String {
 /// The staging table of a stream for one attempt.
 fn stage_name(pipeline: &str, stream_key: &str, attempt: &str) -> String {
     let digest = sha256_hex(format!("{pipeline}:{stream_key}:{attempt}"));
-    format!("runnel_stage_{}", &digest[..32])
+    format!("clyote_stage_{}", &digest[..32])
 }
 
 /// The first 32 bits of the SHA-256 of a row's payload and raw id, as the verification query
@@ -128,14 +128,14 @@ impl Stream {
 pub(crate) struct Sink {
     pub db: Shared,
     pub columns: Vec<Column>,
-    contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+    contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     pub streams: BTreeMap<usize, Stream>,
     batch_bytes: usize,
     batch_records: usize,
     pub windows_remaining: bool,
     pub partition_states_evicted: usize,
     pub source_schema_observations:
-        BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     /// Set for a repair run: each window commits its rows and the repair's progress in one
     /// transaction. The staging tables then carry the position of each row in the extraction.
     repair: Option<RepairCommit>,
@@ -148,7 +148,7 @@ pub(crate) struct Sink {
 /// What a repair run's sink needs to commit a window.
 struct RepairCommit {
     pipeline_id: String,
-    identity: runnel_core::mapping::OutputIdentity,
+    identity: clyote_core::mapping::OutputIdentity,
     dataset: String,
 }
 
@@ -384,7 +384,7 @@ impl Sink {
     /// Remove the staging tables. Called once the outcome of the publication is known; a failure
     /// here leaves a transient table behind and changes nothing else.
     pub fn drop_stages(&self) {
-        use runnel_core::destinations::signals::{self, Reason};
+        use clyote_core::destinations::signals::{self, Reason};
         let Ok(mut session) = self.db.lock() else {
             signals::swallowed(COMPONENT, "drop_stage", Reason::Other);
             return;
@@ -409,11 +409,11 @@ impl Sink {
     fn commit_repair(
         &mut self,
         index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> std::result::Result<runnel_core::execution::RepairWindowCommitted, &'static str> {
-        use runnel_core::commit::{CommitControlPort, RepairDedup, WriteMode as Mode};
+    ) -> std::result::Result<clyote_core::execution::RepairWindowCommitted, &'static str> {
+        use clyote_core::commit::{CommitControlPort, RepairDedup, WriteMode as Mode};
         let expected_generation = expected_generation.ok_or("checkpoint_unsupported")?;
         let repair = self.repair.as_ref().ok_or("checkpoint_unsupported")?;
         let (pipeline_id, identity, dataset) = (
@@ -461,7 +461,7 @@ impl Sink {
         let mut control = Control::open_existing(self.db.clone())
             .map_err(|_| "pointer_read_failed")?
             .ok_or("pointer_missing")?;
-        let pointer_path = runnel_core::commit::pointer_path(&pipeline_id);
+        let pointer_path = clyote_core::commit::pointer_path(&pipeline_id);
         let object = control
             .read(&pointer_path, IO)
             .map_err(|_| "pointer_read_failed")?
@@ -499,10 +499,10 @@ impl Sink {
             RepairDedup::SkipExisting => counts.rows_skipped_existing += kept_out,
             RepairDedup::WhenChanged => counts.rows_skipped_unchanged += kept_out,
         }
-        let output = runnel_core::commit::ExternalCommittedOutput {
+        let output = clyote_core::commit::ExternalCommittedOutput {
             stream: stream_key.clone(),
             identity,
-            target: runnel_core::commit::ExternalTableRef {
+            target: clyote_core::commit::ExternalTableRef {
                 project: crate::control::SNOWFLAKE_DESTINATION_TYPE.into(),
                 dataset,
                 table: table_name,
@@ -512,13 +512,13 @@ impl Sink {
             records: staged,
             evolution: None,
         };
-        let progress = runnel_core::commit::RepairProgress {
+        let progress = clyote_core::commit::RepairProgress {
             repair_id: window.repair_id.to_owned(),
             done_through: window.done_through,
             windows: window.windows,
             counts,
         };
-        let moved = runnel_core::commit::external_repair_window_pointer(
+        let moved = clyote_core::commit::external_repair_window_pointer(
             object.generation,
             &object.bytes,
             expected_generation,
@@ -527,13 +527,13 @@ impl Sink {
             now(),
         )
         .map_err(|error| match error {
-            runnel_core::commit::CommitError::ConcurrentModification => "pointer_conflict",
-            runnel_core::commit::CommitError::LeaseExpired => "lease_expired",
-            runnel_core::commit::CommitError::FencedOwner => "lease_lost",
+            clyote_core::commit::CommitError::ConcurrentModification => "pointer_conflict",
+            clyote_core::commit::CommitError::LeaseExpired => "lease_expired",
+            clyote_core::commit::CommitError::FencedOwner => "lease_lost",
             _ => "pointer_invalid",
         })?;
         let Some((pointer, next_bytes)) = moved else {
-            return Ok(runnel_core::execution::RepairWindowCommitted {
+            return Ok(clyote_core::execution::RepairWindowCommitted {
                 generation: None,
                 counts,
             });
@@ -620,7 +620,7 @@ impl Sink {
         }
         if let Some(active) = pointer.active_run.as_ref()
             && staged > 0
-            && let Some(next) = runnel_core::commit::record_context_in(
+            && let Some(next) = clyote_core::commit::record_context_in(
                 &pointer,
                 &pipeline_id,
                 &active.run_id,
@@ -631,7 +631,7 @@ impl Sink {
         {
             self.contexts.insert(stream_key, next);
         }
-        Ok(runnel_core::execution::RepairWindowCommitted {
+        Ok(clyote_core::execution::RepairWindowCommitted {
             generation: Some(next_generation),
             counts,
         })
@@ -680,14 +680,14 @@ impl RecordSink for Sink {
 
     fn set_record_contexts(
         &mut self,
-        contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+        contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     ) {
         self.contexts = contexts;
     }
 
     fn source_schema_observations(
         &mut self,
-        observations: &BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        observations: &BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     ) {
         self.source_schema_observations = observations
             .iter()
@@ -711,10 +711,10 @@ impl RecordSink for Sink {
     fn commit_repair_window(
         &mut self,
         stream_index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> std::result::Result<runnel_core::execution::RepairWindowCommitted, ExecutionError> {
+    ) -> std::result::Result<clyote_core::execution::RepairWindowCommitted, ExecutionError> {
         self.commit_repair(stream_index, window, expected_generation, now)
             .map_err(|_| ExecutionError::CheckpointCommit)
     }
@@ -847,7 +847,7 @@ impl DestinationRecordSink for Sink {
 
     fn finish_selected(
         self,
-        _: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
+        _: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> std::result::Result<Self, ExecutionError> {
         Ok(self)
     }

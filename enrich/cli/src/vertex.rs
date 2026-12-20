@@ -1,13 +1,13 @@
-//! Blocking Vertex adapter for the `runnel_enrich::Model` port. `VertexConfig` and all IO stay here: the
-//! port and its request, response, usage, pricing and error types live in `runnel-enrich-engine`.
+//! Blocking Vertex adapter for the `clyote_enrich::Model` port. `VertexConfig` and all IO stay here: the
+//! port and its request, response, usage, pricing and error types live in `clyote-enrich-engine`.
 
 use base64::Engine as _;
-use runnel_enrich::{
+use clyote_enrich::{
     Charge, Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, ModelResponse, Pricing,
     TokenCount, Usage,
 };
-use runnel_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
-use runnel_http::{HardenedOptions, hardened_blocking_client};
+use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
+use clyote_http::{HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime};
@@ -74,7 +74,7 @@ impl VertexModel {
             return Self::production(config);
         };
         if !endpoint.starts_with("https://")
-            || !runnel_enrich::is_acceptable_model_endpoint(endpoint, allow_custom_endpoint)
+            || !clyote_enrich::is_acceptable_model_endpoint(endpoint, allow_custom_endpoint)
         {
             return Err(ModelError::new(ModelErrorKind::InvalidRequest));
         }
@@ -87,7 +87,7 @@ impl VertexModel {
 impl<A: GoogleTokenPort> VertexModel<A> {
     /// Only a checked loopback origin may override the production endpoint.
     pub fn loopback(endpoint: &str, config: VertexConfig, auth: A) -> Result<Self, ModelError> {
-        let endpoint = runnel_gcp_auth::loopback_endpoint(endpoint)
+        let endpoint = clyote_gcp_auth::loopback_endpoint(endpoint)
             .ok_or_else(|| ModelError::new(ModelErrorKind::InvalidRequest))?;
         validate_config(&config)?;
         Ok(Self {

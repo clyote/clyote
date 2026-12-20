@@ -3,9 +3,9 @@
 //! one. The rows are judged as the staged files hold them, cast back the way the publication's
 //! `CAST` expressions read them, and the statements are checked for naming every column.
 
-use runnel_core::commit::WriteMode;
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{
+use clyote_core::commit::WriteMode;
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, LogicalType, PAYLOAD_COLUMN,
     conformance::{self, NormalizedRow, RunFacts},
 };
@@ -114,7 +114,7 @@ fn a_retried_attempt_stages_the_raw_ids_of_a_run_that_was_not_retried() {
     let raw_ids = |context: &RecordContext| -> Vec<Value> {
         staged(context, 0)
             .iter()
-            .map(|row| row["_runnel_raw_id"].clone())
+            .map(|row| row["_clyote_raw_id"].clone())
             .collect()
     };
     assert_eq!(raw_ids(&first), raw_ids(&retry));
@@ -132,12 +132,12 @@ fn the_table_the_stage_and_every_mode_name_each_contract_column() {
     let expected_definitions = [
         "`id` DECIMAL(38, 0)",
         "`name` STRING",
-        "`_runnel_record_json` STRING",
-        "`_runnel_raw_id` STRING",
-        "`_runnel_extracted_at` TIMESTAMP",
-        "`_runnel_loaded_at` TIMESTAMP",
-        "`_runnel_generation_id` BIGINT",
-        "`_runnel_metadata_json` STRING",
+        "`_clyote_record_json` STRING",
+        "`_clyote_raw_id` STRING",
+        "`_clyote_extracted_at` TIMESTAMP",
+        "`_clyote_loaded_at` TIMESTAMP",
+        "`_clyote_generation_id` BIGINT",
+        "`_clyote_metadata_json` STRING",
     ];
     let definitions = ddl
         .split_once(" (")
@@ -156,12 +156,12 @@ fn the_table_the_stage_and_every_mode_name_each_contract_column() {
         );
     }
     // The types the contract's logical types take in Delta.
-    assert!(ddl.contains("`_runnel_extracted_at` TIMESTAMP"), "{ddl}");
-    assert!(ddl.contains("`_runnel_loaded_at` TIMESTAMP"), "{ddl}");
-    assert!(ddl.contains("`_runnel_generation_id` BIGINT"), "{ddl}");
-    assert!(ddl.contains("`_runnel_raw_id` STRING"), "{ddl}");
-    assert!(ddl.contains("`_runnel_record_json` STRING"), "{ddl}");
-    assert!(ddl.contains("`_runnel_metadata_json` STRING"), "{ddl}");
+    assert!(ddl.contains("`_clyote_extracted_at` TIMESTAMP"), "{ddl}");
+    assert!(ddl.contains("`_clyote_loaded_at` TIMESTAMP"), "{ddl}");
+    assert!(ddl.contains("`_clyote_generation_id` BIGINT"), "{ddl}");
+    assert!(ddl.contains("`_clyote_raw_id` STRING"), "{ddl}");
+    assert!(ddl.contains("`_clyote_record_json` STRING"), "{ddl}");
+    assert!(ddl.contains("`_clyote_metadata_json` STRING"), "{ddl}");
 
     for (mode, keys) in [
         (WriteMode::Append, vec![]),
@@ -230,11 +230,11 @@ fn the_table_the_stage_and_every_mode_name_each_contract_column() {
         }
         // A control column moves by name from the stage, cast to its type, never made up.
         assert!(
-            sql.contains("CAST(`_runnel_generation_id` AS BIGINT)"),
+            sql.contains("CAST(`_clyote_generation_id` AS BIGINT)"),
             "{sql}"
         );
         assert!(
-            sql.contains("CAST(`_runnel_loaded_at` AS TIMESTAMP)"),
+            sql.contains("CAST(`_clyote_loaded_at` AS TIMESTAMP)"),
             "{sql}"
         );
     }
@@ -256,14 +256,14 @@ fn the_staged_files_carry_the_control_columns_but_list_the_payload_to_the_common
 fn a_declared_column_named_like_a_contract_column_is_refused() {
     for name in [
         PAYLOAD_COLUMN,
-        "_runnel_raw_id",
-        "_runnel_loaded_at",
-        "_runnel_stage_ordinal",
+        "_clyote_raw_id",
+        "_clyote_loaded_at",
+        "_clyote_stage_ordinal",
     ] {
         let schema = json!({"type": "object", "properties": {name: {"type": "string"}}});
         assert_eq!(
             columns(&schema, false).unwrap_err(),
-            "RNL-DATABRICKS-COLUMN-NAME",
+            "CLY-DATABRICKS-COLUMN-NAME",
             "{name}"
         );
     }
@@ -271,11 +271,11 @@ fn a_declared_column_named_like_a_contract_column_is_refused() {
 
 #[test]
 fn append_refuses_a_table_published_under_the_earlier_layout() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CasResult, CommitControlPort, CommitError, CommitPointer, ExternalCommittedOutput,
         ExternalStreamView, ExternalTableRef, SourceSyncMode, VersionedObject,
     };
-    use runnel_core::destinations::LoadedDestination;
+    use clyote_core::destinations::LoadedDestination;
     use std::time::Duration;
 
     struct UntouchedControl;
@@ -313,7 +313,7 @@ fn append_refuses_a_table_published_under_the_earlier_layout() {
     let stream = "records".to_owned();
     let target = ExternalTableRef {
         project: "main".to_owned(),
-        dataset: "runnel".to_owned(),
+        dataset: "clyote".to_owned(),
         table: "records".to_owned(),
     };
     let mut pointer = CommitPointer::empty();

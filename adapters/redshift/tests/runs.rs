@@ -15,28 +15,28 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     ExternalTableRef, RepairDedup, RepairEntry, RepairStatus, RunFailure, RunManifest,
     TerminalStatus, decode_pointer, run_outcome_state,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     ContractRenameRequest, DestinationRuntime, RepairCountRequest, RepairCursorColumn,
     RepairTableCounts, RunInvocation, TableRename,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits,
     RepairRefusalCode, RepairRequest, SecretPort, SecretValue, SystemClock,
 };
-use runnel_core::output_contract::{
+use clyote_core::output_contract::{
     EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, META_COLUMN, PAYLOAD_COLUMN,
     RAW_ID_COLUMN, RETIRED_PAYLOAD_COLUMN, conformance,
 };
-use runnel_redshift::{
+use clyote_redshift::{
     CONTROL_OBJECTS_TABLE, Connector, DataApiHttpResponse, DataApiMethod, RedshiftHttpPort,
     RedshiftRuntime,
 };
-use runnel_s3_client::StaticCredentials;
+use clyote_s3_client::StaticCredentials;
 use serde_json::{Value, json};
 
 type RunResult = Result<(RunManifest, bool), RunFailure>;
@@ -298,7 +298,7 @@ fn digest_of(table: &Table, joined: bool) -> (usize, u128) {
             .position(|column| column == name)
             .unwrap()
     };
-    let (payload, raw_id) = (position("_runnel_record_json"), position("_runnel_raw_id"));
+    let (payload, raw_id) = (position("_clyote_record_json"), position("_clyote_raw_id"));
     let sum = table
         .rows
         .iter()
@@ -444,7 +444,7 @@ impl Warehouse {
     /// for each key the row with the greatest extraction position, without that position. The
     /// positions of the key columns come with them; they are the same in the target.
     fn winners(&self, sql: &str) -> (Vec<usize>, Vec<Vec<String>>) {
-        let stage = &self.tables[&table_after(sql, "AS \"runnel_stage_rank\" FROM ")];
+        let stage = &self.tables[&table_after(sql, "AS \"clyote_stage_rank\" FROM ")];
         let after_partition = &sql[sql.find("PARTITION BY ").expect("a partition") + 13..];
         let key_at: Vec<usize> = after_partition
             .split(" ORDER BY ")
@@ -501,7 +501,7 @@ impl Warehouse {
         let target = table_after(sql, "DELETE FROM ");
         let (key_at, winners) = self.winners(sql);
         let table = self.tables.get_mut(&target).unwrap();
-        let payload = column_position(table, "_runnel_record_json");
+        let payload = column_position(table, "_clyote_record_json");
         table.rows.retain(|row| {
             !winners.iter().any(|winner| {
                 key_at.iter().all(|at| row[*at] == winner[*at]) && row[payload] != winner[payload]
@@ -569,7 +569,7 @@ impl Warehouse {
                 self.tables.get_mut(&target).unwrap().rows.clear();
             }
         } else if sql.starts_with("INSERT INTO ")
-            && sql.contains(") AS runnel_winner WHERE NOT EXISTS (")
+            && sql.contains(") AS clyote_winner WHERE NOT EXISTS (")
         {
             // A repair of `skip_existing` or `when_changed`: the winners whose key is absent.
             if self.holds(sql) {
@@ -681,7 +681,7 @@ impl Warehouse {
                 .remove(&table_after(sql, "DROP TABLE IF EXISTS "));
             Value::Null
         } else if sql.starts_with("SELECT COUNT(*), COALESCE(SUM(STRTOL(") {
-            let joined = sql.contains("\"_runnel_record_json\" || \"_runnel_raw_id\"");
+            let joined = sql.contains("\"_clyote_record_json\" || \"_clyote_raw_id\"");
             let (rows, sum) = digest_of(&self.tables[&table_after(sql, " FROM ")], joined);
             records(vec![vec![
                 json!({"longValue": rows}),
@@ -730,15 +730,15 @@ impl Warehouse {
                     .collect(),
             )
         } else if sql.starts_with("SELECT COUNT(*) FROM (SELECT ")
-            && sql.contains(") AS runnel_winner WHERE NOT EXISTS (")
+            && sql.contains(") AS clyote_winner WHERE NOT EXISTS (")
         {
             // `count_inserted_sql`: the winners of the staged window that the table lacks, by key
             // and, for `when_changed`, by key and payload.
             let (key_at, winners) = self.winners(sql);
             let table = &self.tables[&table_after(sql, "SELECT 1 FROM ")];
-            let payload = column_position(table, "_runnel_record_json");
+            let payload = column_position(table, "_clyote_record_json");
             let same_payload = sql.contains(
-                "runnel_existing.\"_runnel_record_json\" IS NOT DISTINCT FROM runnel_winner.",
+                "clyote_existing.\"_clyote_record_json\" IS NOT DISTINCT FROM clyote_winner.",
             );
             let inserted = winners
                 .iter()
@@ -906,18 +906,18 @@ impl RedshiftHttpPort for Service {
                 // the payload and the raw id before it hashes them builds a longer text, and
                 // fails.
                 let overflows = sql.starts_with("SELECT COUNT(*), COALESCE(SUM(STRTOL(")
-                    && sql.contains("\"_runnel_record_json\" || \"_runnel_raw_id\"")
+                    && sql.contains("\"_clyote_record_json\" || \"_clyote_raw_id\"")
                     && {
                         let table = &state.warehouse.tables[&table_after(&sql, " FROM ")];
                         let payload = table
                             .columns
                             .iter()
-                            .position(|c| c == "_runnel_record_json")
+                            .position(|c| c == "_clyote_record_json")
                             .unwrap();
                         let raw_id = table
                             .columns
                             .iter()
-                            .position(|c| c == "_runnel_raw_id")
+                            .position(|c| c == "_clyote_raw_id")
                             .unwrap();
                         table.rows.iter().any(|row| {
                             unquoted(&row[payload]).len() + unquoted(&row[raw_id]).len() > 65_535
@@ -1249,7 +1249,7 @@ fn source_yaml_requiring(incremental: bool, fields: &Value, required: &[&str]) -
         ""
     };
     format!(
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -1289,12 +1289,12 @@ struct World {
 impl World {
     fn new(label: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "runnel-redshift-{label}-{}-{}",
+            "clyote-redshift-{label}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let _ = runnel_redshift::register();
+        let _ = clyote_redshift::register();
         Self {
             dir,
             state: Arc::new(Mutex::new(State {
@@ -1323,7 +1323,7 @@ impl World {
         }
     }
 
-    fn load(&self, incremental: bool) -> runnel_core::ValidatedConfiguration {
+    fn load(&self, incremental: bool) -> clyote_core::ValidatedConfiguration {
         self.load_with(incremental, properties())
     }
 
@@ -1331,7 +1331,7 @@ impl World {
         &self,
         incremental: bool,
         properties: Value,
-    ) -> runnel_core::ValidatedConfiguration {
+    ) -> clyote_core::ValidatedConfiguration {
         self.try_load_with(incremental, properties, &[], "")
             .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
     }
@@ -1344,7 +1344,7 @@ impl World {
         properties: Value,
         required: &[&str],
         extra: &str,
-    ) -> Result<runnel_core::ValidatedConfiguration, runnel_core::ValidationFailure> {
+    ) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
         let source = self.dir.join("source.yaml");
         let pipeline = self.dir.join("pipeline.yaml");
         let destination = self.dir.join("destination.yaml");
@@ -1393,7 +1393,7 @@ impl World {
 
     fn run(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         run_id: &str,
         records: Vec<Value>,
     ) -> RunResult {
@@ -1427,7 +1427,7 @@ impl World {
     /// window with the record of its day.
     fn run_daily(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         run_id: &str,
         partitions: usize,
     ) -> RunResult {
@@ -1462,7 +1462,7 @@ impl World {
     /// the window starts on.
     fn run_days(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         run_id: &str,
         days: &Days,
     ) -> RunResult {
@@ -1505,15 +1505,15 @@ impl World {
     }
 
     /// The control store of the destination, as a tool opens it: its own session.
-    fn store(&self) -> runnel_core::destinations::DestinationStore {
+    fn store(&self) -> clyote_core::destinations::DestinationStore {
         let destination = std::fs::read(self.dir.join("destination.yaml")).unwrap();
         let secrets = || Err("the Redshift destination resolves no secret");
         self.runtime()
-            .open_store(runnel_core::destinations::StoreRequest {
+            .open_store(clyote_core::destinations::StoreRequest {
                 destination_bytes: &destination,
                 bucket: "",
                 prefix: "",
-                access: runnel_core::destinations::StoreAccess::Create,
+                access: clyote_core::destinations::StoreAccess::Create,
                 secrets: &secrets,
             })
             .unwrap_or_else(|_| panic!("the store opens"))
@@ -1655,13 +1655,13 @@ fn a_first_run_stages_reads_back_and_publishes_in_one_batch() {
             .position(|statement| statement.starts_with(needle))
             .unwrap_or_else(|| panic!("no statement starts with {needle}: {shapes:#?}"))
     };
-    let stage = position("CREATE TABLE \"analytics\".\"_runnel_stage_");
-    let drop_before = position("DROP TABLE IF EXISTS \"analytics\".\"_runnel_stage_");
+    let stage = position("CREATE TABLE \"analytics\".\"_clyote_stage_");
+    let drop_before = position("DROP TABLE IF EXISTS \"analytics\".\"_clyote_stage_");
     assert!(
         drop_before < stage,
         "a leftover of this attempt is removed first"
     );
-    let staged = position("BATCH\nINSERT INTO \"analytics\".\"_runnel_stage_");
+    let staged = position("BATCH\nINSERT INTO \"analytics\".\"_clyote_stage_");
     let read_back = position("SELECT COUNT(*), COALESCE(SUM(STRTOL(");
     let publication = statements
         .iter()
@@ -1697,7 +1697,7 @@ fn a_first_run_stages_reads_back_and_publishes_in_one_batch() {
         parts[5].starts_with("DELETE FROM \"analytics\".\"items\" WHERE (SELECT COUNT(*) FROM ")
     );
     assert!(parts[6].starts_with("INSERT INTO \"analytics\".\"items\" (\"id\", \"name\", "));
-    assert!(parts[6].contains(" FROM \"analytics\".\"_runnel_stage_"));
+    assert!(parts[6].contains(" FROM \"analytics\".\"_clyote_stage_"));
     for statement in &statements {
         for line in statement.lines() {
             assert!(
@@ -1715,7 +1715,7 @@ fn a_first_run_stages_reads_back_and_publishes_in_one_batch() {
             .warehouse
             .tables
             .keys()
-            .all(|name| !name.starts_with("_runnel_stage_"))
+            .all(|name| !name.starts_with("_clyote_stage_"))
     );
     let distinct: BTreeSet<&String> = state.tokens.iter().collect();
     assert_eq!(distinct.len(), state.tokens.len(), "a client token repeats");
@@ -1760,7 +1760,7 @@ fn a_resumed_incremental_run_continues_from_the_committed_cursor() {
     let statements = world.statements_from(before);
     assert!(
         statements.iter().all(|statement| !statement
-            .starts_with("CREATE TABLE IF NOT EXISTS \"analytics\".\"_runnel_control")),
+            .starts_with("CREATE TABLE IF NOT EXISTS \"analytics\".\"_clyote_control")),
         "the control table exists"
     );
     let batches = World::publications(&statements);
@@ -1907,7 +1907,7 @@ fn two_competing_runs_cannot_both_commit() {
     let world = World::new("competing");
     let loaded = world.load(false);
     succeeded(world.run(&loaded, "run-1", vec![record(1, "one", "2024-01-01")]));
-    let pointer = runnel_core::commit::pointer_path("items-pipeline");
+    let pointer = clyote_core::commit::pointer_path("items-pipeline");
     assert!(
         world
             .state
@@ -1947,7 +1947,7 @@ fn two_competing_runs_cannot_both_commit() {
             .warehouse
             .tables
             .keys()
-            .all(|name| !name.starts_with("_runnel_stage_")),
+            .all(|name| !name.starts_with("_clyote_stage_")),
         "a batch the service refused leaves no staging table"
     );
 }
@@ -1964,7 +1964,7 @@ fn control_cells(world: &World) -> Vec<BTreeMap<String, String>> {
                 .iter()
                 .zip(row)
                 .filter(|(name, _)| {
-                    name.starts_with(runnel_core::output_contract::COLUMN_PREFIX)
+                    name.starts_with(clyote_core::output_contract::COLUMN_PREFIX)
                         || name.as_str() == "id"
                 })
                 .map(|(name, cell)| (name.clone(), unquoted(cell)))
@@ -2050,7 +2050,7 @@ fn two_runs_carry_their_own_generation_load_instant_and_offsets() {
         .collect();
     by_id.sort();
     for (offset, (_, raw_id)) in by_id.iter().enumerate() {
-        let context = runnel_core::mapping::RecordContext {
+        let context = clyote_core::mapping::RecordContext {
             pipeline_id: "items-pipeline".to_owned(),
             stream_key: "[null,\"items\"]".to_owned(),
             record_offset: 0,
@@ -2060,8 +2060,8 @@ fn two_runs_carry_their_own_generation_load_instant_and_offsets() {
             run_id: "run-1".to_owned(),
             attempt_id: "attempt-run-1".to_owned(),
         };
-        let expected = runnel_core::output_contract::ControlValues::derive(
-            &runnel_core::output_contract::RowInput {
+        let expected = clyote_core::output_contract::ControlValues::derive(
+            &clyote_core::output_contract::RowInput {
                 context: Some(&context),
                 stream_index: 0,
                 record_index: offset,
@@ -2187,7 +2187,7 @@ fn a_table_with_another_layout_is_refused_before_the_source_is_read() {
             .statements_from(before)
             .iter()
             .all(|statement| !is_publication(statement)
-                && !statement.contains("CREATE TABLE \"analytics\".\"_runnel_stage_")),
+                && !statement.contains("CREATE TABLE \"analytics\".\"_clyote_stage_")),
         "a table of another layout is neither staged for nor written"
     );
 }
@@ -2218,7 +2218,7 @@ fn records_are_inside_values_statements_only_and_no_secret_is_resolved() {
     let state = world.state.lock().unwrap();
     for (statement, parameters) in state.statements.iter().zip(&state.parameters) {
         if statement.contains("findable") {
-            assert!(statement.starts_with("BATCH\nINSERT INTO \"analytics\".\"_runnel_stage_"));
+            assert!(statement.starts_with("BATCH\nINSERT INTO \"analytics\".\"_clyote_stage_"));
         }
         assert!(
             parameters
@@ -2242,7 +2242,7 @@ fn records_are_inside_values_statements_only_and_no_secret_is_resolved() {
 /// waits, finds the row and inserts nothing.
 #[test]
 fn a_competing_first_write_of_one_path_leaves_one_row() {
-    use runnel_core::commit::{CasResult, CommitControlPort};
+    use clyote_core::commit::{CasResult, CommitControlPort};
     let world = World::new("insert-race");
     let _ = world.load(false);
     let mut store = world.store();
@@ -2269,7 +2269,7 @@ fn a_competing_first_write_of_one_path_leaves_one_row() {
 /// can change.
 #[test]
 fn a_swap_that_took_effect_is_reported_although_the_row_moves_again_right_after() {
-    use runnel_core::commit::{CasResult, CommitControlPort};
+    use clyote_core::commit::{CasResult, CommitControlPort};
     let world = World::new("swap-race");
     let _ = world.load(false);
     let mut store = world.store();
@@ -2303,7 +2303,7 @@ fn a_swap_that_took_effect_is_reported_although_the_row_moves_again_right_after(
 /// row of that generation is gone, and `false` for a row that was not there.
 #[test]
 fn a_delete_reports_the_row_it_removed_and_nothing_else() {
-    use runnel_core::commit::CommitControlPort;
+    use clyote_core::commit::CommitControlPort;
     let world = World::new("delete-race");
     let _ = world.load(false);
     let mut store = world.store();
@@ -2327,7 +2327,7 @@ fn a_delete_reports_the_row_it_removed_and_nothing_else() {
 
 /// The first run of a pair: an incremental pipeline that committed once, so a second run has a
 /// pointer to publish against.
-fn committed_once(label: &str) -> (World, runnel_core::ValidatedConfiguration) {
+fn committed_once(label: &str) -> (World, clyote_core::ValidatedConfiguration) {
     let world = World::new(label);
     let loaded = world.load(true);
     succeeded(world.run(&loaded, "run-1", vec![record(1, "one", "2024-01-02")]));
@@ -2335,7 +2335,7 @@ fn committed_once(label: &str) -> (World, runnel_core::ValidatedConfiguration) {
 }
 
 fn pointer_has_active_run(world: &World) -> bool {
-    let path = runnel_core::commit::pointer_path("items-pipeline");
+    let path = clyote_core::commit::pointer_path("items-pipeline");
     let state = world.state.lock().unwrap();
     let bytes = state
         .warehouse
@@ -2473,7 +2473,7 @@ fn a_table_whose_columns_hold_other_types_is_refused_before_the_source_is_read()
 fn a_table_that_another_writer_owns_is_refused_before_the_source_is_read() {
     for comment in [
         None,
-        Some("runnel-redshift-v1-of-another-pipeline".to_owned()),
+        Some("clyote-redshift-v1-of-another-pipeline".to_owned()),
     ] {
         let (world, loaded) = committed_once("owner");
         world
@@ -2511,11 +2511,11 @@ fn a_payload_at_the_edge_of_a_varchar_is_staged_and_read_back() {
     let loaded = world.load(false);
     let mut record = record(1, "one", "2024-01-01");
     record["blob"] = json!("");
-    let overhead = runnel_core::output_contract::canonical_json(&record)
+    let overhead = clyote_core::output_contract::canonical_json(&record)
         .unwrap()
         .len();
     record["blob"] = json!("x".repeat(65_520 - overhead));
-    let payload = runnel_core::output_contract::canonical_json(&record).unwrap();
+    let payload = clyote_core::output_contract::canonical_json(&record).unwrap();
     assert!(
         (65_500..=65_535).contains(&payload.len()),
         "{}",
@@ -2556,7 +2556,7 @@ fn a_row_that_cannot_fit_one_statement_is_refused_before_it_is_sent() {
 //
 // What the runs show: this destination reads the layout of an existing table before the core
 // compares the two schemas, and refuses a table whose columns, order or types differ from the
-// columns of the run (`RNL-REDSHIFT-DESTINATION-LAYOUT-MISMATCH`). It never adds, drops or
+// columns of the run (`CLY-REDSHIFT-DESTINATION-LAYOUT-MISMATCH`). It never adds, drops or
 // retypes a column. So an added field, a removed field and a type change that changes the
 // column type end in that diagnostic under every policy, and the drift diagnostic is reached only
 // for a change that leaves every column as it is: text, object and array all land in the same
@@ -2564,8 +2564,8 @@ fn a_row_that_cannot_fit_one_statement_is_refused_before_it_is_sent() {
 
 /// Every drift note of the calling thread since the last call: `(code, field, outcome)`.
 fn noted_drift() -> Vec<(String, String, String)> {
-    let mut all = runnel_core::schema_drift::take_applied();
-    all.extend(runnel_core::schema_drift::take_refused());
+    let mut all = clyote_core::schema_drift::take_applied();
+    all.extend(clyote_core::schema_drift::take_refused());
     all.into_iter()
         .map(|d| (d.code.to_owned(), d.field, d.outcome.to_owned()))
         .collect()
@@ -2579,7 +2579,7 @@ fn drift(code: &str, field: &str, outcome: &str) -> (String, String, String) {
 /// checking that the run failed.
 fn noted_code(result: &RunResult) -> String {
     let _ = failure_code(result);
-    runnel_core::sources::failure::take_failure()
+    clyote_core::sources::failure::take_failure()
         .expect("the failed run noted its cause")
         .code
 }
@@ -2642,7 +2642,7 @@ fn second_run(
 }
 
 fn validation_message(
-    result: Result<runnel_core::ValidatedConfiguration, runnel_core::ValidationFailure>,
+    result: Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure>,
 ) -> String {
     match result {
         Ok(_) => panic!("the document was accepted"),
@@ -2650,7 +2650,7 @@ fn validation_message(
     }
 }
 
-const LAYOUT: &str = "RNL-REDSHIFT-DESTINATION-LAYOUT-MISMATCH";
+const LAYOUT: &str = "CLY-REDSHIFT-DESTINATION-LAYOUT-MISMATCH";
 
 /// An added field makes a column the table does not have. The destination sends no
 /// `ALTER TABLE ... ADD COLUMN` and refuses the table before the source is read, under the
@@ -2690,7 +2690,7 @@ fn a_removed_field_is_refused_as_a_layout_mismatch_and_removal_keep_fails_valida
         "schema_drift: {removal: keep}\n",
     ));
     assert!(
-        message.contains("RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
+        message.contains("CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
         "{message}"
     );
 }
@@ -2704,10 +2704,10 @@ fn a_widening_is_refused_by_the_drift_policy_and_widening_apply_fails_validation
     let world = drift_world("drift-widening", &properties(), &["name"]);
     let columns = world.table("items").columns.len();
     let (result, before) = second_run(&world, "run-2", properties(), &[], "");
-    assert_eq!(noted_code(&result), "RNL-SCHEMA-DRIFT-WIDENING");
+    assert_eq!(noted_code(&result), "CLY-SCHEMA-DRIFT-WIDENING");
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "name", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "name", "refused")]
     );
     assert_nothing_written(&world, before, columns);
 
@@ -2719,7 +2719,7 @@ fn a_widening_is_refused_by_the_drift_policy_and_widening_apply_fails_validation
         &[],
         "schema_drift: {widening: refuse}\n",
     );
-    assert_eq!(noted_code(&result), "RNL-SCHEMA-DRIFT-WIDENING");
+    assert_eq!(noted_code(&result), "CLY-SCHEMA-DRIFT-WIDENING");
     assert_nothing_written(&world, before, columns);
     let _ = noted_drift();
 
@@ -2730,7 +2730,7 @@ fn a_widening_is_refused_by_the_drift_policy_and_widening_apply_fails_validation
         "schema_drift: {widening: apply}\n",
     ));
     assert!(
-        message.contains("RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
+        message.contains("CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
         "{message}"
     );
 }
@@ -2765,10 +2765,10 @@ fn a_breaking_change_is_refused_under_every_policy_and_names_the_types() {
         let (result, before) = second_run(&world, "run-2", retyped, &[], extra);
         assert_eq!(
             noted_code(&result),
-            "RNL-SCHEMA-DRIFT-BREAKING",
+            "CLY-SCHEMA-DRIFT-BREAKING",
             "{extra:?}"
         );
-        let refused = runnel_core::schema_drift::take_refused();
+        let refused = clyote_core::schema_drift::take_refused();
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].field, "name");
         assert_eq!(refused[0].old_type.as_deref(), Some("string"));
@@ -2808,29 +2808,29 @@ fn only_the_policy_values_the_manifest_lists_pass_validation() {
     ] {
         let message = validation_message(world.try_load_with(true, properties(), &[], refused));
         assert!(
-            message.contains("RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
+            message.contains("CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
             "{refused:?}: {message}"
         );
     }
 }
 
 /// Live round trip against a Redshift Serverless workgroup, with the real transport and the AWS
-/// credential chain. Set `RUNNEL_TEST_REDSHIFT_WORKGROUP`, and optionally
-/// `RUNNEL_TEST_REDSHIFT_DATABASE`, `AWS_REGION` and `RUNNEL_TEST_REDSHIFT_SECRET_ARN`.
+/// credential chain. Set `CLYOTE_TEST_REDSHIFT_WORKGROUP`, and optionally
+/// `CLYOTE_TEST_REDSHIFT_DATABASE`, `AWS_REGION` and `CLYOTE_TEST_REDSHIFT_SECRET_ARN`.
 #[test]
-#[ignore = "needs Redshift Serverless workgroup (RUNNEL_TEST_REDSHIFT_WORKGROUP)"]
+#[ignore = "needs Redshift Serverless workgroup (CLYOTE_TEST_REDSHIFT_WORKGROUP)"]
 fn redshift_serverless_incremental_round_trip() {
-    use runnel_redshift::{
+    use clyote_redshift::{
         DataApiConfig, RedshiftTarget, ReqwestRedshiftHttp, execute_statement, get_statement_result,
     };
-    use runnel_s3_client::DefaultCredentialsChain;
+    use clyote_s3_client::DefaultCredentialsChain;
 
-    let workgroup = std::env::var("RUNNEL_TEST_REDSHIFT_WORKGROUP")
-        .expect("RUNNEL_TEST_REDSHIFT_WORKGROUP must be set");
+    let workgroup = std::env::var("CLYOTE_TEST_REDSHIFT_WORKGROUP")
+        .expect("CLYOTE_TEST_REDSHIFT_WORKGROUP must be set");
     let database =
-        std::env::var("RUNNEL_TEST_REDSHIFT_DATABASE").unwrap_or_else(|_| "dev".to_owned());
+        std::env::var("CLYOTE_TEST_REDSHIFT_DATABASE").unwrap_or_else(|_| "dev".to_owned());
     let region = std::env::var("AWS_REGION").unwrap_or_else(|_| "us-east-1".to_owned());
-    let schema = format!("runnel_it_{}", uuid::Uuid::new_v4().simple());
+    let schema = format!("clyote_it_{}", uuid::Uuid::new_v4().simple());
     let world = World::new("live");
     let source = world.dir.join("source.yaml");
     let pipeline = world.dir.join("pipeline.yaml");
@@ -2890,7 +2890,7 @@ fn redshift_serverless_incremental_round_trip() {
         target: RedshiftTarget::Serverless {
             workgroup_name: workgroup,
             database,
-            secret_arn: std::env::var("RUNNEL_TEST_REDSHIFT_SECRET_ARN").ok(),
+            secret_arn: std::env::var("CLYOTE_TEST_REDSHIFT_SECRET_ARN").ok(),
         },
         endpoint_override: None,
         poll_interval: Duration::from_millis(500),
@@ -2990,8 +2990,8 @@ fn rows_of(world: &World) -> Vec<String> {
 }
 
 /// The pipeline's pointer as the control table holds it now.
-fn pointer_of(world: &World) -> runnel_core::commit::CommitPointer {
-    let path = runnel_core::commit::pointer_path("items-pipeline");
+fn pointer_of(world: &World) -> clyote_core::commit::CommitPointer {
+    let path = clyote_core::commit::pointer_path("items-pipeline");
     let bytes = world
         .state
         .lock()
@@ -3017,7 +3017,7 @@ fn repair_entry(world: &World) -> RepairEntry {
 }
 
 /// A world whose live run read the four days into the stream table.
-fn live_world(label: &str) -> (World, runnel_core::ValidatedConfiguration, Days) {
+fn live_world(label: &str) -> (World, clyote_core::ValidatedConfiguration, Days) {
     let world = World::new(label);
     let loaded = world.load(true);
     let days = source_days();
@@ -3030,7 +3030,7 @@ fn live_world(label: &str) -> (World, runnel_core::ValidatedConfiguration, Days)
 /// pointer is read, the request resolved against it, and the plan told to run the resolution.
 fn repair(
     world: &World,
-    loaded: &mut runnel_core::ValidatedConfiguration,
+    loaded: &mut clyote_core::ValidatedConfiguration,
     days: &Days,
     (from, to): (&str, &str),
     dedup: RepairDedup,
@@ -3079,7 +3079,7 @@ fn window_batches(statements: &[String]) -> Vec<Vec<String>> {
         .filter(|parts| {
             parts
                 .iter()
-                .any(|sql| sql.starts_with("DELETE FROM \"analytics\".\"_runnel_stage_"))
+                .any(|sql| sql.starts_with("DELETE FROM \"analytics\".\"_clyote_stage_"))
         })
         .collect()
 }
@@ -3169,9 +3169,9 @@ fn a_replace_repair_commits_each_window_in_one_fenced_batch() {
         let fence = fence_of(&parts[3]);
         assert!(fence.ends_with(") = 1"), "{fence}");
         assert!(parts[4].starts_with("INSERT INTO \"analytics\".\"items\" (\"id\", \"name\", "));
-        assert!(parts[4].contains(" FROM \"analytics\".\"_runnel_stage_"));
+        assert!(parts[4].contains(" FROM \"analytics\".\"_clyote_stage_"));
         assert!(parts[4].ends_with(fence), "{}", parts[4]);
-        assert!(parts[5].starts_with("DELETE FROM \"analytics\".\"_runnel_stage_"));
+        assert!(parts[5].starts_with("DELETE FROM \"analytics\".\"_clyote_stage_"));
         assert!(parts[5].ends_with(fence), "{}", parts[5]);
     }
     assert_eq!(
@@ -3201,7 +3201,7 @@ fn a_replace_repair_commits_each_window_in_one_fenced_batch() {
             .warehouse
             .tables
             .keys()
-            .all(|name| !name.starts_with("_runnel_stage_")),
+            .all(|name| !name.starts_with("_clyote_stage_")),
         "the staging table is dropped"
     );
 }
@@ -3263,7 +3263,7 @@ fn a_window_with_no_staged_row_sends_no_data_statement_and_keeps_its_period() {
         statements
             .iter()
             .all(|statement| !statement
-                .starts_with("BATCH\nINSERT INTO \"analytics\".\"_runnel_stage_")),
+                .starts_with("BATCH\nINSERT INTO \"analytics\".\"_clyote_stage_")),
         "no row was staged"
     );
     let entry = repair_entry(&world);
@@ -3324,9 +3324,9 @@ fn a_skip_existing_repair_adds_the_absent_keys_and_counts_the_skipped_ones() {
             "{parts:#?}"
         );
         assert!(parts[3].starts_with("INSERT INTO \"analytics\".\"items\" ("));
-        assert!(parts[3].contains(") AS runnel_winner WHERE NOT EXISTS (SELECT 1 FROM \"analytics\".\"items\" AS runnel_existing WHERE runnel_existing.\"id\" IS NOT DISTINCT FROM runnel_winner.\"id\") AND (SELECT COUNT(*) FROM "));
+        assert!(parts[3].contains(") AS clyote_winner WHERE NOT EXISTS (SELECT 1 FROM \"analytics\".\"items\" AS clyote_existing WHERE clyote_existing.\"id\" IS NOT DISTINCT FROM clyote_winner.\"id\") AND (SELECT COUNT(*) FROM "));
         assert!(
-            parts[3].contains("PARTITION BY \"id\" ORDER BY \"runnel_stage_ordinal\" DESC) AS \"runnel_stage_rank\" FROM \"analytics\".\"_runnel_stage_"),
+            parts[3].contains("PARTITION BY \"id\" ORDER BY \"clyote_stage_ordinal\" DESC) AS \"clyote_stage_rank\" FROM \"analytics\".\"_clyote_stage_"),
             "the winner of a key is the row extracted last"
         );
         assert!(parts[3].ends_with(fence_of(&parts[3])));
@@ -3389,9 +3389,9 @@ fn a_when_changed_repair_replaces_the_changed_rows_and_skips_the_unchanged_ones(
         assert!(parts[3].starts_with(
             "DELETE FROM \"analytics\".\"items\" WHERE EXISTS (SELECT 1 FROM (SELECT "
         ));
-        assert!(parts[3].contains("IS DISTINCT FROM runnel_winner.\"_runnel_record_json\""));
+        assert!(parts[3].contains("IS DISTINCT FROM clyote_winner.\"_clyote_record_json\""));
         assert!(parts[3].ends_with(fence_of(&parts[3])));
-        assert!(parts[4].contains(") AS runnel_winner WHERE NOT EXISTS (SELECT 1 FROM \"analytics\".\"items\" AS runnel_existing WHERE runnel_existing.\"id\" IS NOT DISTINCT FROM runnel_winner.\"id\") AND (SELECT COUNT(*) FROM "));
+        assert!(parts[4].contains(") AS clyote_winner WHERE NOT EXISTS (SELECT 1 FROM \"analytics\".\"items\" AS clyote_existing WHERE clyote_existing.\"id\" IS NOT DISTINCT FROM clyote_winner.\"id\") AND (SELECT COUNT(*) FROM "));
     }
     let counted: Vec<&String> = statements
         .iter()
@@ -3400,7 +3400,7 @@ fn a_when_changed_repair_replaces_the_changed_rows_and_skips_the_unchanged_ones(
     assert_eq!(counted.len(), 2);
     assert!(
         counted.iter().all(|sql| sql.contains(
-            "runnel_existing.\"_runnel_record_json\" IS NOT DISTINCT FROM runnel_winner.\"_runnel_record_json\""
+            "clyote_existing.\"_clyote_record_json\" IS NOT DISTINCT FROM clyote_winner.\"_clyote_record_json\""
         )),
         "a row that came back with the payload the table holds is not inserted again"
     );
@@ -3422,7 +3422,7 @@ fn a_window_whose_pointer_another_writer_moved_changes_nothing() {
         "2024-01-02",
         vec![record(2, "fixed-2", "2024-01-02")],
     );
-    let path = runnel_core::commit::pointer_path("items-pipeline");
+    let path = clyote_core::commit::pointer_path("items-pipeline");
     world.state.lock().unwrap().before_publication = Some(Box::new(move |warehouse| {
         warehouse.control.get_mut(&path).expect("the pointer").0 += 1;
     }));
@@ -3450,7 +3450,7 @@ fn a_window_whose_pointer_another_writer_moved_changes_nothing() {
 fn faulted_repair(
     label: &str,
     fault: Fault,
-) -> (World, runnel_core::ValidatedConfiguration, Days, RunResult) {
+) -> (World, clyote_core::ValidatedConfiguration, Days, RunResult) {
     let (world, mut loaded, days) = live_world(label);
     set_day(
         &days,
@@ -3567,7 +3567,7 @@ fn the_adapter_answers_which_repairs_the_declared_columns_can_carry() {
     );
     assert_eq!(
         runtime.repair_dedup_support(&dated, RepairDedup::Replace, "name", &[]),
-        Err("RNL-REPAIR-CURSOR-COLUMN-TYPE")
+        Err("CLY-REPAIR-CURSOR-COLUMN-TYPE")
     );
     for dedup in [RepairDedup::SkipExisting, RepairDedup::WhenChanged] {
         assert_eq!(
@@ -3577,7 +3577,7 @@ fn the_adapter_answers_which_repairs_the_declared_columns_can_carry() {
         );
         assert_eq!(
             runtime.repair_dedup_support(&dated, dedup, "updated_at", &[]),
-            Err("RNL-REPAIR-KEY-COLUMN")
+            Err("CLY-REPAIR-KEY-COLUMN")
         );
     }
 
@@ -3598,7 +3598,7 @@ fn the_adapter_answers_which_repairs_the_declared_columns_can_carry() {
     let overwritten = world.load(false);
     assert_eq!(
         runtime.repair_support(&overwritten),
-        Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED")
+        Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED")
     );
 }
 
@@ -3660,7 +3660,7 @@ fn a_noon_bound_is_refused_against_a_date_column_and_midnight_is_not() {
         .check_bounds_representable(&date)
         .expect_err("noon is not a DATE bound");
     assert_eq!(refusal.code, RepairRefusalCode::BoundUnrepresentable);
-    assert_eq!(refusal.code.code(), "RNL-REPAIR-BOUND-UNREPRESENTABLE");
+    assert_eq!(refusal.code.code(), "CLY-REPAIR-BOUND-UNREPRESENTABLE");
     assert!(refusal.detail.contains("DATE"), "{}", refusal.detail);
     assert!(
         refusal.detail.contains("2024-01-01T12:00:00Z"),
@@ -3682,7 +3682,7 @@ fn a_noon_bound_is_refused_against_a_date_column_and_midnight_is_not() {
 
 fn counts_of(
     world: &World,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     key_only: bool,
 ) -> Result<Option<RepairTableCounts>, &'static str> {
     world.runtime().repair_table_counts(RepairCountRequest {
@@ -3757,10 +3757,10 @@ fn the_plan_counts_the_table_by_day_and_gives_only_the_total_for_a_key_repair_on
 
 const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
 
-/// `rename_contract_columns` over the tables `names`, as `runnel-ops migrate` asks for them.
+/// `rename_contract_columns` over the tables `names`, as `clyote-ops migrate` asks for them.
 fn migrate(
     world: &World,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     names: &[&str],
     dry_run: bool,
 ) -> Result<Vec<TableRename>, &'static str> {

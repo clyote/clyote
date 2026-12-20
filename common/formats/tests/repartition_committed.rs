@@ -1,11 +1,11 @@
 //! Actual encoded files read by the date scan and rewritten by the resumable maintenance.
 #![allow(dead_code, unused_imports)]
-use runnel_core::{
+use clyote_core::{
     commit::*,
     date_partitioning::{self, PARTITION_COLUMN},
     execution::{DestinationFormat, ExecutionError, NeverCancelled, ObjectPort},
 };
-use runnel_formats::{
+use clyote_formats::{
     BatchLimits, ConfiguredRecordSink, DateScanLimits, RepartitionMapping, RepartitionWriter,
     scan_visible_dates,
 };
@@ -25,7 +25,7 @@ use execution::*;
 mod duckdb_qualification;
 
 struct FixtureProgress;
-impl runnel_core::execution::DeduplicationProgress for FixtureProgress {
+impl clyote_core::execution::DeduplicationProgress for FixtureProgress {
     fn checkpoint(&mut self) -> Result<(), ExecutionError> {
         Ok(())
     }
@@ -47,14 +47,14 @@ fn policy() -> LeasePolicy {
 
 fn maintenance_plan(
     store: &mut Store,
-    target: &runnel_core::ValidatedConfiguration,
+    target: &clyote_core::ValidatedConfiguration,
 ) -> RepartitionPlan {
     maintenance_plan_at(store, target, 0)
 }
 
 fn maintenance_plan_at(
     store: &mut Store,
-    target: &runnel_core::ValidatedConfiguration,
+    target: &clyote_core::ValidatedConfiguration,
     index: usize,
 ) -> RepartitionPlan {
     let inputs = target.plan.manifest_inputs();
@@ -82,7 +82,7 @@ fn maintenance_plan_at(
 
 fn rewrite(
     store: &mut Store,
-    target: &runnel_core::ValidatedConfiguration,
+    target: &clyote_core::ValidatedConfiguration,
     plan: &RepartitionPlan,
     run_id: &str,
 ) -> Result<RepartitionOutcome, CommitError> {

@@ -2,10 +2,10 @@
 //! desired schema, which the core may extend by optional columns BigQuery can append.
 
 use super::BigQueryApiError;
-use runnel_core::output_contract::PAYLOAD_COLUMN;
+use clyote_core::output_contract::PAYLOAD_COLUMN;
 use serde_json::Value;
 
-/// What an existing table needs before Runnel reuses it.
+/// What an existing table needs before Clyote reuses it.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum TableAdmission {
     /// The table is the desired table.
@@ -79,7 +79,7 @@ pub(super) enum SchemaRelation {
     Different,
 }
 
-/// Relate a table's schema to the desired one. Runnel orders columns by name, and BigQuery
+/// Relate a table's schema to the desired one. Clyote orders columns by name, and BigQuery
 /// appends new columns, so a new column that sorts before an existing one is `Different`:
 /// the table could not keep the desired order.
 pub(super) fn relate(actual: &Value, desired: &Value) -> SchemaRelation {
@@ -90,8 +90,8 @@ pub(super) fn relate(actual: &Value, desired: &Value) -> SchemaRelation {
 }
 
 /// [`relate`] for a table whose payload column is not where the desired schema puts it. A table
-/// that `runnel-ops migrate` renamed keeps the column where its old name sorted, BigQuery cannot
-/// move a column, and every statement Runnel writes names its columns, so the position carries
+/// that `clyote-ops migrate` renamed keeps the column where its old name sorted, BigQuery cannot
+/// move a column, and every statement Clyote writes names its columns, so the position carries
 /// no meaning. The payload column must still have the desired type and mode, and the other
 /// columns are related as they stand.
 fn relate_with_payload_aside(actual: &Value, desired: &Value) -> SchemaRelation {
@@ -185,10 +185,10 @@ fn same_field(actual: &Value, desired: &Value) -> bool {
         }
 }
 
-/// Whether a table's schema, as `tables.get` returns it, is the one Runnel would create:
+/// Whether a table's schema, as `tables.get` returns it, is the one Clyote would create:
 /// the same fields in the same order, each with the same name, type and mode. The API spells
 /// types with their alternate names (`INTEGER`, `FLOAT`, `BOOLEAN`, `RECORD`), returns `mode`
-/// `NULLABLE` when none was given, and adds properties Runnel does not set (`description`,
+/// `NULLABLE` when none was given, and adds properties Clyote does not set (`description`,
 /// `policyTags`, ...): those do not make a difference.
 fn same_schema(actual: &Value, desired: &Value) -> bool {
     match (fields(actual), fields(desired)) {

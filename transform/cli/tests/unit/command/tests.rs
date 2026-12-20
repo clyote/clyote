@@ -1,8 +1,8 @@
-//! The run limits `runnel-transform run` takes: the pipeline's `limits` block, then Runnel Transform's own defaults
+//! The run limits `clyote-transform run` takes: the pipeline's `limits` block, then Clyote Transform's own defaults
 //! for the two limits that size a table.
 
-use runnel_core::execution::{Limits, PipelineLimits};
-use runnel_runtime::limits::run_limits;
+use clyote_core::execution::{Limits, PipelineLimits};
+use clyote_runtime::limits::run_limits;
 
 use super::{DEFAULT_MAX_RECORDS, DEFAULT_MAX_TOTAL_BYTES, table_limits};
 

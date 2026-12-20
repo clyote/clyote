@@ -1,5 +1,5 @@
 //! Cloud Storage: the object store over a [`StorageClient`]. The store is the shared
-//! `runnel_object_store::ObjectStore`; this module binds it to the Google client by default.
+//! `clyote_object_store::ObjectStore`; this module binds it to the Google client by default.
 #[cfg(unix)]
 #[path = "binary_transfer.rs"]
 mod binary_transfer;
@@ -7,10 +7,10 @@ mod binary_transfer;
 pub use binary_transfer::{
     BinaryObjectReceipt, BinaryObjectSink, transfer_binary, transfer_binary_content_addressed,
 };
-use runnel_gcs_client::GoogleStorageClient;
-use runnel_object_store::ObjectStore;
+use clyote_gcs_client::GoogleStorageClient;
+use clyote_object_store::ObjectStore;
 
-pub use runnel_object_store::{
+pub use clyote_object_store::{
     PIPELINE_NOT_FOUND, PipelineLookup, StagingGarbage, StagingGcOptions, require_pipeline,
 };
 
@@ -19,11 +19,11 @@ pub type GcsObjectStore<C = GoogleStorageClient> = ObjectStore<C>;
 
 // The tests of this module reach the port and the store's methods through the module's imports.
 #[cfg(test)]
-use runnel_core::commit::{CasResult, CommitControlPort, CommitError, VersionedObject};
+use clyote_core::commit::{CasResult, CommitControlPort, CommitError, VersionedObject};
 #[cfg(test)]
-use runnel_core::execution::{ExecutionError, ObjectPort};
+use clyote_core::execution::{ExecutionError, ObjectPort};
 #[cfg(test)]
-use runnel_gcs_client::StorageClient;
+use clyote_gcs_client::StorageClient;
 #[cfg(test)]
 use std::time::Duration;
 

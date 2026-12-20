@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use runnel_enrich::{
+use clyote_enrich::{
     InMemoryLockStore, Label, LockError, LockOutcome, TaxonomyIdentity, TaxonomyLockStore,
     ensure_lock, label_set_digest, lock_path,
 };
@@ -106,7 +106,7 @@ fn a_lost_race_compares_against_the_winner() {
     // The store reports the object as existing on create although read saw nothing.
     struct Racy(InMemoryLockStore, std::sync::atomic::AtomicBool);
     impl TaxonomyLockStore for Racy {
-        fn read(&self, path: &str) -> Result<Option<String>, runnel_enrich::LockStoreError> {
+        fn read(&self, path: &str) -> Result<Option<String>, clyote_enrich::LockStoreError> {
             if self.1.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 return Ok(None);
             }
@@ -116,7 +116,7 @@ fn a_lost_race_compares_against_the_winner() {
             &self,
             path: &str,
             contents: &str,
-        ) -> Result<runnel_enrich::CreateOutcome, runnel_enrich::LockStoreError> {
+        ) -> Result<clyote_enrich::CreateOutcome, clyote_enrich::LockStoreError> {
             self.0.create(path, contents)
         }
     }

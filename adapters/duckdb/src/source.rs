@@ -8,15 +8,15 @@ use std::collections::BTreeSet;
 
 use base64::Engine;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
-use duckdb::types::{TimeUnit, ValueRef};
-use duckdb::{AccessMode, Config as DuckConfig, Connection};
-use runnel_core::commit::{CursorStateKind, SourceSyncMode};
-use runnel_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, SyncMode};
-use runnel_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
-use runnel_core::sources::{
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, SyncMode};
+use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition,
 };
+use duckdb::types::{TimeUnit, ValueRef};
+use duckdb::{AccessMode, Config as DuckConfig, Connection};
 use serde_json::{Map, Value, json};
 
 use crate::{quote_identifier, valid_local_database_path};
@@ -71,7 +71,7 @@ impl SourceAdapter for DuckDbSource {
         &self,
         source_document: &Value,
         pipeline: &Value,
-    ) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+    ) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
         compile_document(source_document, pipeline)
     }
 
@@ -85,8 +85,8 @@ fn diag(
     document: &'static str,
     path: impl Into<String>,
     message: &'static str,
-) -> runnel_core::Diagnostic {
-    runnel_core::diagnostic(code, document, path, message)
+) -> clyote_core::Diagnostic {
+    clyote_core::diagnostic(code, document, path, message)
 }
 
 fn reject_unknown(
@@ -95,7 +95,7 @@ fn reject_unknown(
     document: &'static str,
     path: &str,
     code: &'static str,
-) -> Result<(), runnel_core::Diagnostic> {
+) -> Result<(), clyote_core::Diagnostic> {
     let map = object
         .as_object()
         .ok_or_else(|| diag(code, document, path, "Expected an object."))?;
@@ -115,14 +115,14 @@ fn reject_unknown(
 fn compile_document(
     document: &Value,
     pipeline: &Value,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let config = pipeline
         .get("config")
         .and_then(Value::as_object)
         .cloned()
         .ok_or_else(|| {
             diag(
-                "RNL-DUCKDB-CONFIG-INVALID",
+                "CLY-DUCKDB-CONFIG-INVALID",
                 "pipeline",
                 "/config",
                 "Pipeline requires a DuckDB config object.",
@@ -137,7 +137,7 @@ fn compile_document(
     }
     let db_path = config.get("path").and_then(Value::as_str).ok_or_else(|| {
         diag(
-            "RNL-DUCKDB-CONFIG-INVALID",
+            "CLY-DUCKDB-CONFIG-INVALID",
             "pipeline",
             "/config/path",
             "DuckDB source requires a local database file path.",
@@ -145,7 +145,7 @@ fn compile_document(
     })?;
     if !valid_local_database_path(db_path) {
         return Err(diag(
-            "RNL-DUCKDB-CONFIG-INVALID",
+            "CLY-DUCKDB-CONFIG-INVALID",
             "pipeline",
             "/config/path",
             "DuckDB source path is not a valid local database file path.",
@@ -157,7 +157,7 @@ fn compile_document(
         .unwrap_or("main");
     if !valid_identifier(default_schema) {
         return Err(diag(
-            "RNL-DUCKDB-IDENTIFIER-INVALID",
+            "CLY-DUCKDB-IDENTIFIER-INVALID",
             "pipeline",
             "/config/schema",
             "DuckDB default schema must be a safe SQL identifier.",
@@ -169,21 +169,21 @@ fn compile_document(
         &["api_version", "kind", "streams"],
         "source",
         "",
-        "RNL-DUCKDB-SOURCE-INVALID",
+        "CLY-DUCKDB-SOURCE-INVALID",
     )?;
     if let Some(api_version) = document.get("api_version")
-        && api_version.as_str() != Some(runnel_core::product::document::API_VERSION)
+        && api_version.as_str() != Some(clyote_core::product::document::API_VERSION)
     {
         return Err(diag(
-            "RNL-DUCKDB-SOURCE-INVALID",
+            "CLY-DUCKDB-SOURCE-INVALID",
             "source",
             "/api_version",
-            "Source api_version must be runnel/v1.",
+            "Source api_version must be clyote/v1.",
         ));
     }
     if document.get("kind").and_then(Value::as_str) != Some(SOURCE_TYPE) {
         return Err(diag(
-            "RNL-DUCKDB-SOURCE-INVALID",
+            "CLY-DUCKDB-SOURCE-INVALID",
             "source",
             "/kind",
             "Source kind must be duckdb.",
@@ -198,7 +198,7 @@ fn compile_document(
         .filter(|s| !s.is_empty() && s.len() <= MAX_STREAMS)
         .ok_or_else(|| {
             diag(
-                "RNL-DUCKDB-STREAMS-INVALID",
+                "CLY-DUCKDB-STREAMS-INVALID",
                 "source",
                 "/streams",
                 "DuckDB source must define between 1 and 256 streams.",
@@ -223,7 +223,7 @@ fn compile_document(
             ],
             "source",
             &path,
-            "RNL-DUCKDB-STREAM-INVALID",
+            "CLY-DUCKDB-STREAM-INVALID",
         )?;
         let name = item
             .get("name")
@@ -231,7 +231,7 @@ fn compile_document(
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 diag(
-                    "RNL-DUCKDB-STREAM-INVALID",
+                    "CLY-DUCKDB-STREAM-INVALID",
                     "source",
                     format!("{path}/name"),
                     "Stream name must be a non-empty string.",
@@ -239,7 +239,7 @@ fn compile_document(
             })?;
         if !valid_identifier(name) {
             return Err(diag(
-                "RNL-DUCKDB-IDENTIFIER-INVALID",
+                "CLY-DUCKDB-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/name"),
                 "Stream name must be a safe SQL identifier.",
@@ -247,7 +247,7 @@ fn compile_document(
         }
         if !names.insert(name.to_owned()) {
             return Err(diag(
-                "RNL-DUCKDB-STREAM-DUPLICATE",
+                "CLY-DUCKDB-STREAM-DUPLICATE",
                 "source",
                 format!("{path}/name"),
                 "Duplicate DuckDB stream name.",
@@ -257,7 +257,7 @@ fn compile_document(
             None => default_schema,
             Some(v) => v.as_str().ok_or_else(|| {
                 diag(
-                    "RNL-DUCKDB-STREAM-INVALID",
+                    "CLY-DUCKDB-STREAM-INVALID",
                     "source",
                     format!("{path}/schema"),
                     "Stream schema must be a string.",
@@ -266,7 +266,7 @@ fn compile_document(
         };
         if !valid_identifier(schema) {
             return Err(diag(
-                "RNL-DUCKDB-IDENTIFIER-INVALID",
+                "CLY-DUCKDB-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/schema"),
                 "Stream schema must be a safe SQL identifier.",
@@ -276,7 +276,7 @@ fn compile_document(
             None => name,
             Some(v) => v.as_str().ok_or_else(|| {
                 diag(
-                    "RNL-DUCKDB-STREAM-INVALID",
+                    "CLY-DUCKDB-STREAM-INVALID",
                     "source",
                     format!("{path}/table"),
                     "Stream table must be a string.",
@@ -285,7 +285,7 @@ fn compile_document(
         };
         if !valid_identifier(table) {
             return Err(diag(
-                "RNL-DUCKDB-IDENTIFIER-INVALID",
+                "CLY-DUCKDB-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/table"),
                 "Stream table must be a safe SQL identifier.",
@@ -300,7 +300,7 @@ fn compile_document(
             Some(v) if v.is_object() => Some(v.clone()),
             Some(_) => {
                 return Err(diag(
-                    "RNL-DUCKDB-SCHEMA-INVALID",
+                    "CLY-DUCKDB-SCHEMA-INVALID",
                     "source",
                     format!("{path}/json_schema"),
                     "Stream json_schema must be a JSON Schema object.",
@@ -338,7 +338,7 @@ fn compile_document(
     }
 
     let selected_streams = parse_selection(pipeline, &streams)?;
-    runnel_core::sources::columns::apply_column_selections(
+    clyote_core::sources::columns::apply_column_selections(
         pipeline,
         &selected_streams,
         &mut streams,
@@ -358,7 +358,7 @@ fn compile_document(
 fn parse_primary_key(
     value: Option<&Value>,
     stream_path: &str,
-) -> Result<Vec<Vec<String>>, runnel_core::Diagnostic> {
+) -> Result<Vec<Vec<String>>, clyote_core::Diagnostic> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -367,7 +367,7 @@ fn parse_primary_key(
         .filter(|a| !a.is_empty() && a.len() <= 16)
         .ok_or_else(|| {
             diag(
-                "RNL-DUCKDB-PRIMARY-KEY-INVALID",
+                "CLY-DUCKDB-PRIMARY-KEY-INVALID",
                 "source",
                 format!("{stream_path}/primary_key"),
                 "primary_key must be a non-empty array of column names.",
@@ -381,7 +381,7 @@ fn parse_primary_key(
             .filter(|s| valid_identifier(s) && seen.insert((*s).to_owned()))
             .ok_or_else(|| {
                 diag(
-                    "RNL-DUCKDB-PRIMARY-KEY-INVALID",
+                    "CLY-DUCKDB-PRIMARY-KEY-INVALID",
                     "source",
                     format!("{stream_path}/primary_key"),
                     "Each primary_key column must be a distinct safe SQL identifier.",
@@ -395,7 +395,7 @@ fn parse_primary_key(
 fn parse_cursor_field(
     value: Option<&Value>,
     stream_path: &str,
-) -> Result<Option<String>, runnel_core::Diagnostic> {
+) -> Result<Option<String>, clyote_core::Diagnostic> {
     let Some(value) = value else {
         return Ok(None);
     };
@@ -404,7 +404,7 @@ fn parse_cursor_field(
         .filter(|s| valid_identifier(s))
         .ok_or_else(|| {
             diag(
-                "RNL-DUCKDB-CURSOR-INVALID",
+                "CLY-DUCKDB-CURSOR-INVALID",
                 "source",
                 format!("{stream_path}/cursor_field"),
                 "cursor_field must be a safe SQL identifier.",
@@ -417,12 +417,12 @@ fn parse_cursor_kind(
     value: Option<&Value>,
     has_cursor: bool,
     stream_path: &str,
-) -> Result<Option<CursorKind>, runnel_core::Diagnostic> {
+) -> Result<Option<CursorKind>, clyote_core::Diagnostic> {
     match (value, has_cursor) {
         (None, false) => Ok(None),
         (None, true) => Ok(Some(CursorKind::Incrementing)),
         (Some(_), false) => Err(diag(
-            "RNL-DUCKDB-CURSOR-KIND-INVALID",
+            "CLY-DUCKDB-CURSOR-KIND-INVALID",
             "source",
             format!("{stream_path}/cursor_kind"),
             "cursor_kind requires cursor_field.",
@@ -431,7 +431,7 @@ fn parse_cursor_kind(
             Some("incrementing") => Ok(Some(CursorKind::Incrementing)),
             Some("datetime") => Ok(Some(CursorKind::Datetime)),
             _ => Err(diag(
-                "RNL-DUCKDB-CURSOR-KIND-INVALID",
+                "CLY-DUCKDB-CURSOR-KIND-INVALID",
                 "source",
                 format!("{stream_path}/cursor_kind"),
                 "cursor_kind must be incrementing or datetime.",
@@ -443,7 +443,7 @@ fn parse_cursor_kind(
 fn parse_selection(
     pipeline: &Value,
     streams: &[SourceStreamDefinition],
-) -> Result<Vec<SelectedSourceStream>, runnel_core::Diagnostic> {
+) -> Result<Vec<SelectedSourceStream>, clyote_core::Diagnostic> {
     let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
         return Ok((0..streams.len())
             .map(|source_index| SelectedSourceStream {
@@ -454,7 +454,7 @@ fn parse_selection(
     };
     if entries.is_empty() {
         return Err(diag(
-            "RNL-DUCKDB-SELECTION-INVALID",
+            "CLY-DUCKDB-SELECTION-INVALID",
             "pipeline",
             "/streams",
             "Pipeline must select at least one stream.",
@@ -466,7 +466,7 @@ fn parse_selection(
         let path = format!("/streams/{idx}");
         let name = entry.get("name").and_then(Value::as_str).ok_or_else(|| {
             diag(
-                "RNL-DUCKDB-SELECTION-INVALID",
+                "CLY-DUCKDB-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Selected stream must have a string name.",
@@ -474,7 +474,7 @@ fn parse_selection(
         })?;
         let source_index = streams.iter().position(|s| s.name == name).ok_or_else(|| {
             diag(
-                "RNL-DUCKDB-SELECTION-INVALID",
+                "CLY-DUCKDB-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Selected stream is not declared in the DuckDB source document.",
@@ -482,7 +482,7 @@ fn parse_selection(
         })?;
         if !seen.insert(source_index) {
             return Err(diag(
-                "RNL-DUCKDB-SELECTION-INVALID",
+                "CLY-DUCKDB-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Duplicate selected stream in pipeline.",
@@ -493,7 +493,7 @@ fn parse_selection(
             Some("incremental") => {
                 if streams[source_index].cursor_field.is_none() {
                     return Err(diag(
-                        "RNL-DUCKDB-SELECTION-INVALID",
+                        "CLY-DUCKDB-SELECTION-INVALID",
                         "pipeline",
                         format!("{path}/sync_mode"),
                         "Incremental sync_mode requires cursor_field on the stream.",
@@ -503,7 +503,7 @@ fn parse_selection(
             }
             Some(_) => {
                 return Err(diag(
-                    "RNL-DUCKDB-SELECTION-INVALID",
+                    "CLY-DUCKDB-SELECTION-INVALID",
                     "pipeline",
                     format!("{path}/sync_mode"),
                     "sync_mode must be full_refresh or incremental.",
@@ -685,8 +685,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
         let table_sql = format!("{}.{}", quote_identifier(schema), quote_identifier(table));
         // Only the columns the pipeline lists are selected; none listed reads them all.
-        let selected_columns = runnel_core::sources::columns::from_plan(query)?;
-        let select_list = runnel_core::sources::columns::select_list(
+        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
+        let select_list = clyote_core::sources::columns::select_list(
             selected_columns.as_deref(),
             &quote_identifier,
         );
@@ -837,7 +837,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 fn compile_dynamic_document(
     pipeline: &Value,
     default_schema: &str,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
         let plan = SourceDocumentPlan {
             streams: Vec::new(),
@@ -864,7 +864,7 @@ fn compile_dynamic_document(
         let path = format!("/streams/{idx}");
         let raw_name = entry.get("name").and_then(Value::as_str).ok_or_else(|| {
             diag(
-                "RNL-DUCKDB-SELECTION-INVALID",
+                "CLY-DUCKDB-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Each selected stream must have a string name.",
@@ -882,7 +882,7 @@ fn compile_dynamic_document(
         };
         if !valid_identifier(schema) || !valid_identifier(table) {
             return Err(diag(
-                "RNL-DUCKDB-IDENTIFIER-INVALID",
+                "CLY-DUCKDB-IDENTIFIER-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Schema and table names must be safe SQL identifiers.",
@@ -890,7 +890,7 @@ fn compile_dynamic_document(
         }
         if !seen.insert((schema.to_owned(), table.to_owned())) {
             return Err(diag(
-                "RNL-DUCKDB-SELECTION-INVALID",
+                "CLY-DUCKDB-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Duplicate selected stream in pipeline.",
@@ -904,7 +904,7 @@ fn compile_dynamic_document(
             && !valid_identifier(cf)
         {
             return Err(diag(
-                "RNL-DUCKDB-CURSOR-INVALID",
+                "CLY-DUCKDB-CURSOR-INVALID",
                 "pipeline",
                 format!("{path}/cursor_field"),
                 "cursor_field must be a safe SQL identifier.",
@@ -923,7 +923,7 @@ fn compile_dynamic_document(
             Some("incremental") => SyncMode::Incremental,
             Some(_) => {
                 return Err(diag(
-                    "RNL-DUCKDB-SELECTION-INVALID",
+                    "CLY-DUCKDB-SELECTION-INVALID",
                     "pipeline",
                     format!("{path}/sync_mode"),
                     "sync_mode must be full_refresh or incremental.",
@@ -953,7 +953,7 @@ fn compile_dynamic_document(
             "json_schema": null,
         }));
     }
-    runnel_core::sources::columns::apply_column_selections(
+    clyote_core::sources::columns::apply_column_selections(
         pipeline,
         &selected_streams,
         &mut streams,
@@ -1150,7 +1150,7 @@ fn value_ref_to_json(val: ValueRef<'_>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runnel_core::execution::{
+    use clyote_core::execution::{
         Clock, HttpPort, HttpRequest, HttpResponse, Limits, RecordSink, SecretPort, SecretValue,
         SelectedStreamDescriptor,
     };
@@ -1206,7 +1206,7 @@ mod tests {
     fn duckdb_source_discovers_reads_full_refresh_and_incremental_cursors() {
         let _ = register_source();
         let db_path = std::env::temp_dir().join(format!(
-            "runnel-duckdb-source-test-{}.duckdb",
+            "clyote-duckdb-source-test-{}.duckdb",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&db_path);
@@ -1223,7 +1223,7 @@ mod tests {
         }
 
         let source_doc = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "duckdb",
             "streams": [{
                 "name": "orders",
@@ -1358,7 +1358,7 @@ mod tests {
     fn listed_columns_are_validated_offline_and_reach_the_plan() {
         let _ = register_source();
         let doc = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "duckdb",
             "streams": [{
                 "name": "orders",
@@ -1373,16 +1373,16 @@ mod tests {
         });
         let pipeline = |columns: Value| {
             json!({
-                "config": { "path": "/tmp/runnel-columns-offline.duckdb" },
+                "config": { "path": "/tmp/clyote-columns-offline.duckdb" },
                 "streams": [{ "name": "orders", "sync_mode": "incremental", "columns": columns }]
             })
         };
         let plan = compile_document(&doc, &pipeline(json!(["id"]))).unwrap();
         assert_eq!(plan.adapter_plan["queries"][0]["columns"], json!(["id"]));
         for (columns, code) in [
-            (json!(["id", "nope"]), "RNL-COLUMNS-UNKNOWN"),
-            (json!(["customer"]), "RNL-COLUMNS-KEY-OMITTED"),
-            (json!([]), "RNL-COLUMNS-INVALID"),
+            (json!(["id", "nope"]), "CLY-COLUMNS-UNKNOWN"),
+            (json!(["customer"]), "CLY-COLUMNS-KEY-OMITTED"),
+            (json!([]), "CLY-COLUMNS-INVALID"),
         ] {
             assert_eq!(
                 compile_document(&doc, &pipeline(columns)).unwrap_err().code,

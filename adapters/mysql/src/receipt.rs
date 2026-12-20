@@ -1,6 +1,6 @@
 use crate::{COMMIT_PREFIX, DESTINATION_TYPE};
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, CommitError, ExpiredRun, ExternalCommittedOutput, ExternalRecordFacts,
     ExternalRecordRules, ExternalRecovery, ExternalRunExtras, ManifestInputs, ObjectRef,
     RunManifest, TerminalRecordReader, TerminalRunStatus, external_run_manifest,
@@ -13,10 +13,10 @@ use std::{collections::BTreeMap, time::Duration};
 pub(crate) struct Receipt {
     /// Shared execution-budget observations; absent when the run recorded none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_estimate: Option<runnel_core::execution::MemoryMetrics>,
+    pub memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub source_schema_observations:
-        BTreeMap<String, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<String, clyote_core::execution::SourceSchemaObservation>,
     pub schema_version: u32,
     pub pipeline_id: String,
     pub run_id: String,

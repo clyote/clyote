@@ -1,6 +1,6 @@
 use super::*;
-use runnel_core::commit::SourceSyncMode::Incremental;
-use runnel_core::execution::RecordSink;
+use clyote_core::commit::SourceSyncMode::Incremental;
+use clyote_core::execution::RecordSink;
 use support::*;
 
 #[test]
@@ -29,13 +29,13 @@ fn local_postgres_json_memory_workload() {
             Ok(())
         }
     }
-    let count: usize = std::env::var("RUNNEL_TEST_POSTGRES_ROWS")
+    let count: usize = std::env::var("CLYOTE_TEST_POSTGRES_ROWS")
         .unwrap_or_else(|_| "4000".into())
         .parse()
         .unwrap();
     assert!((1..=160_000).contains(&count));
     let mut db = database();
-    db.batch_execute(&format!("DROP TABLE IF EXISTS runnel_json_memory; CREATE TABLE runnel_json_memory (id bigint PRIMARY KEY, doc jsonb); INSERT INTO runnel_json_memory SELECT i, jsonb_build_object('payload',repeat('x',1024),'value',18446744073709551616001::numeric) FROM generate_series(1,{count}) i")).unwrap();
+    db.batch_execute(&format!("DROP TABLE IF EXISTS clyote_json_memory; CREATE TABLE clyote_json_memory (id bigint PRIMARY KEY, doc jsonb); INSERT INTO clyote_json_memory SELECT i, jsonb_build_object('payload',repeat('x',1024),'value',18446744073709551616001::numeric) FROM generate_series(1,{count}) i")).unwrap();
     let limits = Limits {
         response_bytes: 64 * 1024,
         total_bytes: 256 * 1024 * 1024,
@@ -50,7 +50,7 @@ fn local_postgres_json_memory_workload() {
         expected_number: "18446744073709551616001".parse().unwrap(),
     };
     let outcome = execute_with(
-        &plan("runnel_json_memory"),
+        &plan("clyote_json_memory"),
         Incremental,
         BTreeMap::new(),
         &limits,

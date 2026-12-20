@@ -8,7 +8,7 @@
 //! URL's signature lives there) and no fragment. Two streams may not reach the same object, so no
 //! prefix of a bucket may start another stream's prefix of the same bucket.
 
-use runnel_core::Diagnostic;
+use clyote_core::Diagnostic;
 
 /// The longest location, in bytes.
 const MAX_LOCATION_BYTES: usize = 1024;
@@ -33,7 +33,7 @@ impl Location {
 
 /// Parses `text`, found at `path`, for a store whose scheme is one of `schemes`.
 pub(crate) fn parse(text: &str, path: &str, schemes: &[&str]) -> Result<Location, Diagnostic> {
-    let invalid = |message: &'static str| super::diag("RNL-FILES-PATH-INVALID", path, message);
+    let invalid = |message: &'static str| super::diag("CLY-FILES-PATH-INVALID", path, message);
     if text.is_empty() || text.len() > MAX_LOCATION_BYTES || text.chars().any(char::is_control) {
         return Err(invalid(
             "A stream path is a URI of at most 1024 characters without control characters.",
@@ -47,14 +47,14 @@ pub(crate) fn parse(text: &str, path: &str, schemes: &[&str]) -> Result<Location
     let (authority, prefix) = rest.split_once('/').unwrap_or((rest, ""));
     if authority.contains('@') || text.contains('?') || text.contains('#') {
         return Err(super::diag(
-            "RNL-FILES-PATH-CREDENTIALS",
+            "CLY-FILES-PATH-CREDENTIALS",
             path,
             "A stream path carries no credential: no user information, no query and no fragment. The store's own credentials are used.",
         ));
     }
     if !schemes.contains(&scheme) {
         return Err(super::diag(
-            "RNL-FILES-SCHEME-UNSUPPORTED",
+            "CLY-FILES-SCHEME-UNSUPPORTED",
             path,
             unsupported_message(scheme),
         ));

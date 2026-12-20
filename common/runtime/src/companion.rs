@@ -1,8 +1,8 @@
 //! Companion executable lookup and verification (design P4).
 //!
-//! Every Runnel binary resolves another Runnel executable in the same order:
-//! 1. The absolute path in `RUNNEL_<TOOL>_BIN` (`RUNNEL_BIN`, `RUNNEL_OPS_BIN`,
-//!    `RUNNEL_TRANSFORM_BIN`, `RUNNEL_ENRICH_BIN`). When set, it is the only candidate.
+//! Every Clyote binary resolves another Clyote executable in the same order:
+//! 1. The absolute path in `CLYOTE_<TOOL>_BIN` (`CLYOTE_BIN`, `CLYOTE_OPS_BIN`,
+//!    `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN`). When set, it is the only candidate.
 //! 2. An executable file of the tool's name in the directory of the calling executable.
 //!
 //! `PATH` is never searched. Before running a companion with user documents, [`verify`] probes
@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Diagnostic code for an executable that fails the `--version --json` identity check.
-pub const INCOMPATIBLE: &str = "RNL-COMPANION-INCOMPATIBLE";
+pub const INCOMPATIBLE: &str = "CLY-COMPANION-INCOMPATIBLE";
 
-/// A Runnel executable resolved by [`locate`] and verified by [`verify`].
+/// A Clyote executable resolved by [`locate`] and verified by [`verify`].
 #[derive(Clone, Copy, Debug)]
 pub struct Tool {
     /// Environment variable holding an explicit absolute path to the executable.
@@ -27,18 +27,18 @@ pub struct Tool {
     pub install: &'static str,
 }
 
-/// The `runnel` extraction binary.
-pub const RUNNEL: Tool = Tool {
-    bin_env: runnel_core::product::env::BIN,
-    name: runnel_core::product::binary::CLI,
+/// The `clyote` extraction binary.
+pub const CLYOTE: Tool = Tool {
+    bin_env: clyote_core::product::env::BIN,
+    name: clyote_core::product::binary::CLI,
     subcommands: &[],
-    install: "Install `runnel` from the same release beside this executable, or set RUNNEL_BIN to its absolute path.",
+    install: "Install `clyote` from the same release beside this executable, or set CLYOTE_BIN to its absolute path.",
 };
 
-/// The `runnel-ops` operator binary.
-pub const RUNNEL_OPS: Tool = Tool {
-    bin_env: runnel_core::product::env::OPS_BIN,
-    name: runnel_core::product::binary::OPS,
+/// The `clyote-ops` operator binary.
+pub const CLYOTE_OPS: Tool = Tool {
+    bin_env: clyote_core::product::env::OPS_BIN,
+    name: clyote_core::product::binary::OPS,
     subcommands: &[
         "attachments",
         "export",
@@ -49,21 +49,21 @@ pub const RUNNEL_OPS: Tool = Tool {
         "completions",
         "help",
     ],
-    install: "Install `runnel-ops` from the same release beside `runnel`, or set RUNNEL_OPS_BIN to its absolute path.",
+    install: "Install `clyote-ops` from the same release beside `clyote`, or set CLYOTE_OPS_BIN to its absolute path.",
 };
 
-/// Runnel Transform, the transform companion.
+/// Clyote Transform, the transform companion.
 pub const TRANSFORM: Tool = Tool {
-    bin_env: runnel_core::product::env::TRANSFORM_BIN,
-    name: runnel_core::product::binary::TRANSFORM,
+    bin_env: clyote_core::product::env::TRANSFORM_BIN,
+    name: clyote_core::product::binary::TRANSFORM,
     subcommands: &["run", "serve", "develop", "validate", "completions", "help"],
-    install: "Install `runnel-transform` from the same release beside `runnel`, or set RUNNEL_TRANSFORM_BIN to its absolute path.",
+    install: "Install `clyote-transform` from the same release beside `clyote`, or set CLYOTE_TRANSFORM_BIN to its absolute path.",
 };
 
-/// Runnel Enrich, the enrichment companion.
+/// Clyote Enrich, the enrichment companion.
 pub const ENRICH: Tool = Tool {
-    bin_env: runnel_core::product::env::ENRICH_BIN,
-    name: runnel_core::product::binary::ENRICH,
+    bin_env: clyote_core::product::env::ENRICH_BIN,
+    name: clyote_core::product::binary::ENRICH,
     subcommands: &[
         "run",
         "plan",
@@ -73,7 +73,7 @@ pub const ENRICH: Tool = Tool {
         "completions",
         "help",
     ],
-    install: "Install `runnel-enrich` from the same release beside `runnel`, or set RUNNEL_ENRICH_BIN to its absolute path.",
+    install: "Install `clyote-enrich` from the same release beside `clyote`, or set CLYOTE_ENRICH_BIN to its absolute path.",
 };
 
 /// Where [`locate`] found the executable.
@@ -159,7 +159,7 @@ pub fn locate(
 /// Build a `Command` for a companion executable with serve authentication tokens stripped.
 pub fn companion_command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
-    runnel_core::serve_auth::remove_serve_variables(&mut command);
+    clyote_core::serve_auth::remove_serve_variables(&mut command);
     command
 }
 
@@ -189,7 +189,7 @@ pub fn verify(tool: &Tool, program: &Path) -> Result<String, String> {
         Err(error) => format!("version probe failed: {error}"),
     };
     Err(format!(
-        "{INCOMPATIBLE}: {} {reason}. Expected {} {version}. Install {} from the same release as runnel and set {} to its absolute path.",
+        "{INCOMPATIBLE}: {} {reason}. Expected {} {version}. Install {} from the same release as clyote and set {} to its absolute path.",
         program.display(),
         tool.name,
         tool.name,

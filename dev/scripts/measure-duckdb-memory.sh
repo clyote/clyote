@@ -3,7 +3,7 @@
 #
 #   dev/scripts/measure-duckdb-memory.sh [PAGES]          (default 40 pages of 1,000 rows)
 #
-# Builds the `memory` test of runnel-duckdb once, then runs each workload under the platform's
+# Builds the `memory` test of clyote-duckdb once, then runs each workload under the platform's
 # peak-RSS reporter at PAGES and at 4x PAGES, with the engine's default limits and with a
 # configured `memory_limit_bytes`. It prints one line per run and fails if any run fails its exact
 # row assertions. It is a HOST measurement: DuckDB needs a native libduckdb, which the Linux
@@ -18,11 +18,11 @@ pages=${1:-40}
 [[ -x /usr/bin/time ]] || { echo "/usr/bin/time is required" >&2; exit 2; }
 if /usr/bin/time -v true >/dev/null 2>&1; then flag=-v; else flag=-l; fi
 
-ci_bin=$(dev/scripts/runnel-ci.sh --print-path)
-binary=$(cargo test --locked --release -p runnel-duckdb --test memory --no-run \
+ci_bin=$(dev/scripts/clyote-ci.sh --print-path)
+binary=$(cargo test --locked --release -p clyote-duckdb --test memory --no-run \
   --message-format=json 2>/dev/null |
   "$ci_bin" cargo-executable --target memory)
-[[ -x $binary ]] || { echo "no runnel-duckdb memory test executable" >&2; exit 2; }
+[[ -x $binary ]] || { echo "no clyote-duckdb memory test executable" >&2; exit 2; }
 
 peak_kib() { # the peak resident set of one run, in KiB
   awk '

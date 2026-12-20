@@ -52,7 +52,7 @@ const BACKOFF_CAP: Duration = Duration::from_secs(60);
 const SPECIAL_RETRIES: u32 = 1;
 const CODE_DEPENDENCY_FAILED: &str = "dependency_failed";
 const CODE_SKIPPED_TOO_LARGE: &str = "skipped_too_large";
-/// The key a row over the input limit names in `_runnel_enrich_errors_json`.
+/// The key a row over the input limit names in `_clyote_enrich_errors_json`.
 const KEY_MAX_INPUT: &str = "max_input_tokens_per_item";
 
 /// Knobs of one run that are not in the `enrich` block.
@@ -60,14 +60,14 @@ const KEY_MAX_INPUT: &str = "max_input_tokens_per_item";
 pub struct RunOptions {
     /// The pipeline id, sent as a billing label.
     pub pipeline: String,
-    /// The value of the `_runnel_enrich_enriched_at` column of every row of the run.
+    /// The value of the `_clyote_enrich_enriched_at` column of every row of the run.
     pub enriched_at: String,
     /// The failures in a row that open the circuit breaker.
     pub breaker_threshold: u32,
     /// What earlier attempts of the current period paid (input plus output tokens), for
     /// `budget.max_tokens`. Cached results cost nothing here: they were counted when they were paid.
     pub period_tokens: u64,
-    /// The installation's total, when `RUNNEL_TOKEN_LIMIT` is set.
+    /// The installation's total, when `CLYOTE_TOKEN_LIMIT` is set.
     pub global: Option<Arc<dyn GlobalTokens>>,
     /// Where the stage sits in the Pipeline document, `/enrich/<stage>`, which its limits name in a
     /// refusal. The default, `/enrich`, names no stage.
@@ -116,7 +116,7 @@ pub struct ExecItem {
     pub audio: Option<AudioInput>,
 }
 
-/// One output row: the operation columns and the row columns (`_runnel_enrich_*`). The caller
+/// One output row: the operation columns and the row columns (`_clyote_enrich_*`). The caller
 /// adds the input columns it copies.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnrichedRow {
@@ -127,7 +127,7 @@ pub struct EnrichedRow {
 impl EnrichedRow {
     pub fn status(&self) -> &str {
         self.columns
-            .get("_runnel_enrich_status")
+            .get("_clyote_enrich_status")
             .and_then(Value::as_str)
             .unwrap_or_default()
     }
@@ -142,7 +142,7 @@ pub enum StopReason {
     /// uncommitted; the cache keeps the paid work.
     CallsExhausted(u64),
     /// The next call would pass a total (the stage's `budget.max_tokens` or the installation's
-    /// `RUNNEL_TOKEN_LIMIT`). Nothing of the window is committed; the cache keeps the paid work.
+    /// `CLYOTE_TOKEN_LIMIT`). Nothing of the window is committed; the cache keeps the paid work.
     TokenLimit(LimitReached),
     /// The global ledger could not be read or written, so no call was made.
     Ledger(String),
@@ -897,28 +897,28 @@ impl Shared<'_, '_> {
         let mut put = |name: &str, value: Value| {
             columns.insert(name.to_owned(), value);
         };
-        put("_runnel_enrich_status", json!(status));
+        put("_clyote_enrich_status", json!(status));
         put(
-            "_runnel_enrich_errors_json",
+            "_clyote_enrich_errors_json",
             json!(canonical_json(&Value::Array(errors))),
         );
         put(
-            "_runnel_enrich_model",
+            "_clyote_enrich_model",
             (!models.is_empty())
                 .then(|| models.into_iter().collect::<Vec<_>>().join(","))
                 .map_or(Value::Null, |names| json!(names)),
         );
         put(
-            "_runnel_enrich_model_version",
+            "_clyote_enrich_model_version",
             model_version.map_or(Value::Null, |v| json!(v)),
         );
-        put("_runnel_enrich_digest", json!(exec.output_digest));
-        put("_runnel_enrich_mode", json!(exec.block.mode.name()));
-        put("_runnel_enrich_input_tokens", json!(input_tokens));
-        put("_runnel_enrich_output_tokens", json!(output_tokens));
-        put("_runnel_enrich_cost_usd", json!(cost));
+        put("_clyote_enrich_digest", json!(exec.output_digest));
+        put("_clyote_enrich_mode", json!(exec.block.mode.name()));
+        put("_clyote_enrich_input_tokens", json!(input_tokens));
+        put("_clyote_enrich_output_tokens", json!(output_tokens));
+        put("_clyote_enrich_cost_usd", json!(cost));
         put(
-            "_runnel_enrich_enriched_at",
+            "_clyote_enrich_enriched_at",
             json!(exec.options.enriched_at),
         );
         EnrichedRow {

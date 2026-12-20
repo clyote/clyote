@@ -1,7 +1,7 @@
 //! TLS and client-certificate setup for the PostgreSQL wire client.
+use clyote_core::execution::ExecutionError;
 use postgres::config::SslMode;
 use postgres::{Config, NoTls};
-use runnel_core::execution::ExecutionError;
 use std::sync::Arc;
 use tokio_postgres_rustls::MakeRustlsConnect;
 

@@ -24,14 +24,14 @@ use super::receipt::{
 use super::refusal;
 use super::sink::{StagedRun, StreamRun};
 use super::sql::{insert_staged_sql, insert_winners_sql, qualified, upsert_winners_sql};
-use postgres::Transaction;
-use runnel_core::commit::{
+use clyote_core::commit::{
     ActiveRun, CommitError, CommitPointer, CursorCheckpoint, EvolutionProof,
     ExternalCommittedOutput, ExternalTableRef, POINTER_SCHEMA_VERSION, SourceSyncMode,
     VersionedObject, WriteMode, compare_and_swap_external_publication, manifest_inputs_complete,
     valid_segment,
 };
-use runnel_core::execution::{CancellationPort, Clock};
+use clyote_core::execution::{CancellationPort, Clock};
+use postgres::Transaction;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -150,7 +150,7 @@ impl StagedRun {
             timeout: publication_timeout,
         };
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
-        let pointer_path = runnel_core::commit::pointer_path(pipeline_id);
+        let pointer_path = clyote_core::commit::pointer_path(pipeline_id);
         let mut session = lock(&self.session).map_err(|_| "database_lock_failed")?;
         session.client().map_err(|_| refusal::connection_failed())?;
         // The staging tables belong to the pipeline that built them.
@@ -235,7 +235,7 @@ impl StagedRun {
             generation: u64::try_from(row.get::<_, i64>(0)).map_err(|_| "pointer_invalid")?,
             bytes: row.get(1),
         };
-        runnel_core::commit::check_pointer_object(&observed).map_err(|_| "pointer_invalid")?;
+        clyote_core::commit::check_pointer_object(&observed).map_err(|_| "pointer_invalid")?;
         let pointer: CommitPointer =
             serde_json::from_slice(&observed.bytes).map_err(|_| "pointer_invalid")?;
         if !pointer.has_valid_schema_version() {
@@ -503,7 +503,7 @@ impl StagedRun {
                 ) =>
             {
                 // The cursor ranks rows, so it must be a typed column the schema declares.
-                runnel_core::dedup::declared_cursor(&config.schema, field)
+                clyote_core::dedup::declared_cursor(&config.schema, field)
                     .ok_or("cursor_type_invalid")?;
                 Some(field)
             }

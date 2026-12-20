@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::output_contract::CONTROL_COLUMNS;
+use clyote_core::output_contract::CONTROL_COLUMNS;
 
 fn column(name: &str, kind: ColumnKind, not_null: bool) -> Column {
     Column {

@@ -1,4 +1,4 @@
-# Example GKE NetworkPolicy for `runnel-serve` and `runnel-sync`. Not tested in a cluster.
+# Example GKE NetworkPolicy for `clyote-serve` and `clyote-sync`. Not tested in a cluster.
 # Allows egress only to DNS (UDP/TCP 53), HTTPS (TCP 443), and GKE Workload Identity metadata
 # endpoints, and allows ingress only to the serve port.
 # Operators must verify the Workload Identity metadata server IPs and ports below against the
@@ -6,11 +6,11 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: runnel-serve-network-policy
+  name: clyote-serve-network-policy
 spec:
   podSelector:
     matchLabels:
-      app: runnel-serve
+      app: clyote-serve
   policyTypes:
     - Ingress
     - Egress
@@ -51,11 +51,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: runnel-sync-network-policy
+  name: clyote-sync-network-policy
 spec:
   podSelector:
     matchLabels:
-      app: runnel-sync
+      app: clyote-sync
   policyTypes:
     - Ingress
     - Egress

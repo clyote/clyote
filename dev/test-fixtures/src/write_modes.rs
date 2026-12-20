@@ -1,8 +1,8 @@
 //! The cross-destination write-mode conformance suite: the harness trait a destination implements,
 //! the scenario list that states the one contract as code, and the model of what a reader sees.
 //!
-//! A destination test (`runnel/cli/tests/write_modes/<destination>.rs`) implements [`Harness`] and
-//! hands it to [`run_scenario`]. The scenarios drive the pipeline through the real `runnel`
+//! A destination test (`clyote/cli/tests/write_modes/<destination>.rs`) implements [`Harness`] and
+//! hands it to [`run_scenario`]. The scenarios drive the pipeline through the real `clyote`
 //! binary, against a loopback source ([`Source`]) whose rows the scenario changes between runs, and
 //! compare what a reader of the destination sees ([`Harness::view`]) with what the contract says
 //! ([`expected_view`]). The contract is the one of `docs/reference/delivery-guarantees.md`
@@ -12,8 +12,8 @@
 //! # The pairs
 //!
 //! A write mode pairs with the sync mode of the stream. The five standard pairs are
-//! [`PAIRS`]; every other pair is refused by `runnel validate` before a source is read and is
-//! covered by `runnel/cli/tests/destination_contracts.rs`, not here.
+//! [`PAIRS`]; every other pair is refused by `clyote validate` before a source is read and is
+//! covered by `clyote/cli/tests/destination_contracts.rs`, not here.
 //!
 //! # The scenarios
 //!
@@ -38,14 +38,14 @@
 //!
 //! # Adding a destination
 //!
-//! 1. Write `runnel/cli/tests/write_modes/<destination>.rs` and implement [`Harness`]: the
+//! 1. Write `clyote/cli/tests/write_modes/<destination>.rs` and implement [`Harness`]: the
 //!    destination document for a [`Pair`], the committed view, the committed cursor, and a way to
 //!    stop a run before its commit.
 //! 2. List the scenario names in `scenario_tests!` there; a guard test fails when the list and
 //!    [`SCENARIOS`] differ.
 //! 3. Declare the [`GuaranteeClass`] honestly. A scenario a class does not apply to is skipped
 //!    by the runner, never by the destination.
-//! 4. Register the module in `runnel/cli/tests/write_modes/main.rs`. A server-backed destination
+//! 4. Register the module in `clyote/cli/tests/write_modes/main.rs`. A server-backed destination
 //!    ignores its tests with the reason its neighbours give and is run by its server script.
 #![allow(dead_code)]
 
@@ -126,7 +126,7 @@ pub enum GuaranteeClass {
     /// where the destination page says so, so `crash_before_commit` is not asserted.
     Stepped,
     /// A repeated run may deliver its rows again (a topic, an append to a sheet). No row is lost;
-    /// repeats are told apart by `_runnel_raw_id`. `rerun_with_the_same_run_key` and
+    /// repeats are told apart by `_clyote_raw_id`. `rerun_with_the_same_run_key` and
     /// `crash_before_commit` are not asserted.
     AtLeastOnce,
     /// Nothing is stored. No scenario applies.
@@ -498,7 +498,7 @@ impl RunReport {
 
 /// What a destination implements to take part in the suite.
 pub trait Harness {
-    /// The destination type, as `runnel destination describe` names it.
+    /// The destination type, as `clyote destination describe` names it.
     fn destination(&self) -> &'static str;
 
     /// What a failure message names: the destination and its variant, such as `local/parquet`.
@@ -554,7 +554,7 @@ pub trait Harness {
     }
 
     /// Whether an empty overwrite that the destination refuses is reported under its own code
-    /// (`empty_overwrite_rejected`, `RNL-EXECUTION-EMPTY-OVERWRITE-REJECTED`). A destination that
+    /// (`empty_overwrite_rejected`, `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`). A destination that
     /// refuses it under the generic `execution_failed` says `false`, and the scenario asserts that
     /// code instead: the refusal itself, a failed run and a view that did not change, is the same.
     fn names_empty_overwrite_refusal(&self) -> bool {
@@ -874,7 +874,7 @@ fn empty_run(harness: &mut dyn Harness, pair: Pair) {
         if harness.names_empty_overwrite_refusal() {
             assert!(
                 report.mentions("empty_overwrite_rejected")
-                    || report.mentions("RNL-EXECUTION-EMPTY-OVERWRITE-REJECTED"),
+                    || report.mentions("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED"),
                 "{context}: an empty overwrite names its refusal: {report:?}"
             );
         } else {

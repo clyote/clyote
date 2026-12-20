@@ -1,7 +1,7 @@
 use super::*;
 use chrono::{DateTime, TimeZone, Utc};
-use runnel_core::execution::HttpResponse;
-use runnel_gcp_auth::GoogleAccessToken;
+use clyote_core::execution::HttpResponse;
+use clyote_gcp_auth::GoogleAccessToken;
 use std::collections::VecDeque;
 
 const SHEET_ID: &str = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";

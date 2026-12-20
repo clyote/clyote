@@ -19,10 +19,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use runnel_core::Diagnostic;
-use runnel_core::commit::CursorStateKind;
-use runnel_core::execution::{ExecutionError, ExecutionOutcome, SyncMode};
-use runnel_core::sources::{
+use clyote_core::Diagnostic;
+use clyote_core::commit::CursorStateKind;
+use clyote_core::execution::{ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition,
 };
@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 /// The adapter ID of the family. A synthetic Source document names it.
 pub const SOURCE_TYPE: &str = "derived";
 /// The cursor column the plan declares. The family emits no cursor; the plan needs a name for it.
-const CURSOR_FIELD: &str = "_runnel_row";
+const CURSOR_FIELD: &str = "_clyote_row";
 /// Rows handed to the sink in one page.
 pub const PAGE_ROWS: usize = 1_000;
 
@@ -126,7 +126,7 @@ impl SourceAdapter for OutputFamily {
         pipeline: &Value,
     ) -> Result<SourceDocumentPlan, Diagnostic> {
         let invalid = |message: &'static str| {
-            runnel_core::diagnostic("RNL-MANIFEST-PLAN-INVALID", "source", "/config", message)
+            clyote_core::diagnostic("CLY-MANIFEST-PLAN-INVALID", "source", "/config", message)
         };
         let config = pipeline
             .get("config")

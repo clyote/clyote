@@ -2,11 +2,11 @@
 //! columns of its tables: a run refuses a table with an old name before it writes, and the
 //! migration renames in place, reports a dry run without a statement, and is idempotent.
 
-use runnel_clickhouse::client::ClickHouseClient;
-use runnel_clickhouse::contract_migration::{rename_contract_columns, require_current_columns};
-use runnel_core::commit::{MIGRATION_REQUIRED, RunFailure};
-use runnel_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
-use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+use clyote_clickhouse::client::ClickHouseClient;
+use clyote_clickhouse::contract_migration::{rename_contract_columns, require_current_columns};
+use clyote_core::commit::{MIGRATION_REQUIRED, RunFailure};
+use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
+use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -70,7 +70,7 @@ fn client() -> ClickHouseClient {
 fn server_with(columns: &[&str]) -> Arc<Mutex<Server>> {
     let server = Arc::new(Mutex::new(Server::default()));
     server.lock().unwrap().tables.insert(
-        "runnel_items".to_owned(),
+        "clyote_items".to_owned(),
         columns.iter().map(|name| (*name).to_owned()).collect(),
     );
     server
@@ -89,7 +89,7 @@ fn a_run_refuses_a_table_that_still_has_the_old_column_and_writes_nothing() {
         &client(),
         &mut Wire(server.clone()),
         "db",
-        "runnel",
+        "clyote",
         ["items", "orders"],
     );
     assert!(
@@ -114,7 +114,7 @@ fn a_run_accepts_current_and_missing_tables() {
         &client(),
         &mut Wire(server),
         "db",
-        "runnel",
+        "clyote",
         ["items", "orders"],
     )
     .unwrap();
@@ -127,28 +127,28 @@ fn the_migration_renames_the_column_then_reports_nothing_to_do() {
         &client(),
         &mut Wire(server.clone()),
         "db",
-        "runnel",
+        "clyote",
         &keys(),
         RENAMES,
         false,
     )
     .unwrap();
     assert_eq!(first.len(), 2);
-    assert_eq!(first[0].table, "runnel_items");
+    assert_eq!(first[0].table, "clyote_items");
     assert_eq!(
         first[0].renamed,
         vec![(RETIRED_PAYLOAD_COLUMN.to_owned(), PAYLOAD_COLUMN.to_owned())]
     );
     assert!(first[1].missing, "a table that does not exist is reported");
     assert_eq!(
-        server.lock().unwrap().tables["runnel_items"],
+        server.lock().unwrap().tables["clyote_items"],
         vec!["id".to_owned(), PAYLOAD_COLUMN.to_owned()]
     );
     let second = rename_contract_columns(
         &client(),
         &mut Wire(server.clone()),
         "db",
-        "runnel",
+        "clyote",
         &keys(),
         RENAMES,
         false,
@@ -172,7 +172,7 @@ fn a_dry_run_sends_no_statement_that_changes_a_table() {
         &client(),
         &mut Wire(server.clone()),
         "db",
-        "runnel",
+        "clyote",
         &keys(),
         RENAMES,
         true,
@@ -187,7 +187,7 @@ fn a_dry_run_sends_no_statement_that_changes_a_table() {
             .all(|sql| sql.starts_with("SELECT"))
     );
     assert_eq!(
-        server.tables["runnel_items"],
+        server.tables["clyote_items"],
         vec!["id".to_owned(), RETIRED_PAYLOAD_COLUMN.to_owned()]
     );
 }
@@ -199,7 +199,7 @@ fn a_table_with_both_names_is_refused_and_nothing_is_renamed() {
         &client(),
         &mut Wire(server.clone()),
         "db",
-        "runnel",
+        "clyote",
         &keys(),
         RENAMES,
         false,

@@ -3,10 +3,10 @@
 //! object contract's.
 use std::sync::Arc;
 
-use runnel_core::Diagnostic;
-use runnel_core::execution::ExecutionError;
-use runnel_http::EgressPolicy;
-use runnel_s3_client::{DefaultCredentialsChain, S3Config, S3StorageClient, check_endpoint};
+use clyote_core::Diagnostic;
+use clyote_core::execution::ExecutionError;
+use clyote_http::EgressPolicy;
+use clyote_s3_client::{DefaultCredentialsChain, S3Config, S3StorageClient, check_endpoint};
 use serde_json::Value;
 
 /// The document field that names the bucket: the destination's data namespace.
@@ -14,8 +14,8 @@ pub const BUCKET_FIELD: &str = "bucket";
 /// The fields of this destination beside the object fields.
 pub const S3_FIELDS: &[&str] = &["region", "endpoint", "allow_insecure_loopback"];
 
-const CONFIG_INVALID: &str = "RNL-DESTINATION-CONFIG-INVALID";
-const BUCKET_INVALID: &str = "RNL-DESTINATION-BUCKET-INVALID";
+const CONFIG_INVALID: &str = "CLY-DESTINATION-CONFIG-INVALID";
+const BUCKET_INVALID: &str = "CLY-DESTINATION-BUCKET-INVALID";
 
 /// A diagnostic about one field of the destination document.
 fn invalid(code: &'static str, path: &str, message: &'static str) -> Diagnostic {
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn bucket_names_follow_the_s3_rules() {
-        assert!(valid_bucket_name("runnel-data.2026"));
+        assert!(valid_bucket_name("clyote-data.2026"));
         assert!(!valid_bucket_name("ab"));
         assert!(!valid_bucket_name("Upper"));
         assert!(!valid_bucket_name("-lead"));
@@ -194,7 +194,7 @@ mod tests {
     fn endpoint_must_be_an_origin_and_loopback_http_needs_the_switch() {
         let base = |endpoint: &str, insecure: bool| {
             S3DestinationConfig::parse(&json!({
-                "bucket": "runnel-data", "endpoint": endpoint,
+                "bucket": "clyote-data", "endpoint": endpoint,
                 "allow_insecure_loopback": insecure,
             }))
         };

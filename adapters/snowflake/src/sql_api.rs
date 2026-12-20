@@ -46,13 +46,13 @@ impl ReqwestSnowflakeHttp {
     /// The client of a run: HTTPS only, no redirect followed, no proxy read from the environment,
     /// no automatic resend, and the process egress policy applied to the resolved address.
     pub fn hardened() -> Result<Self, SqlApiError> {
-        let options = runnel_http::HardenedOptions {
+        let options = clyote_http::HardenedOptions {
             connect_timeout: Some(Duration::from_secs(10)),
             never_retry: true,
-            egress: Some(runnel_http::current_egress_policy(Vec::new())),
-            ..runnel_http::HardenedOptions::https()
+            egress: Some(clyote_http::current_egress_policy(Vec::new())),
+            ..clyote_http::HardenedOptions::https()
         };
-        let client = runnel_http::hardened_blocking_builder(&options)
+        let client = clyote_http::hardened_blocking_builder(&options)
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|_| SqlApiError::Transport("client unavailable".to_owned()))?;
@@ -193,8 +193,8 @@ impl std::error::Error for SqlApiError {}
 
 /// The closed class of a failed call, for the events and counters of a destination that goes on
 /// without the answer. The text of the error never leaves with it.
-pub(crate) fn reason(error: &SqlApiError) -> runnel_core::destinations::signals::Reason {
-    use runnel_core::destinations::signals::Reason;
+pub(crate) fn reason(error: &SqlApiError) -> clyote_core::destinations::signals::Reason {
+    use clyote_core::destinations::signals::Reason;
     match error {
         SqlApiError::Auth(_) => Reason::Unauthenticated,
         SqlApiError::Transport(_) => Reason::Transport,
@@ -278,7 +278,7 @@ pub fn execute_statement(
         ("Accept".to_owned(), "application/json".to_owned()),
         (
             "User-Agent".to_owned(),
-            format!("{}-snowflake/0.1", runnel_core::product::NAME),
+            format!("{}-snowflake/0.1", clyote_core::product::NAME),
         ),
     ];
     if let Some(tt) = token_type {

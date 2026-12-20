@@ -1,7 +1,7 @@
 use super::*;
 use crate::tests::{FakeBigQueryAuth, FakeBigQueryHttp, FakeStorage, ok, status};
 use crate::{BigQueryHttpMethod, BigQueryHttpResponse};
-use runnel_gcs::GcsObjectStore;
+use clyote_gcs::GcsObjectStore;
 use std::collections::VecDeque;
 
 fn config() -> crate::bigquery_planner::DestinationConfig {
@@ -10,7 +10,7 @@ fn config() -> crate::bigquery_planner::DestinationConfig {
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "staging_method":"load_job",
         "schema":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}
@@ -146,7 +146,7 @@ fn each_batch_loads_through_its_own_object_and_job_with_continuing_row_ordinals(
             .unwrap()
             .lines()
             .map(|line| {
-                serde_json::from_str::<serde_json::Value>(line).unwrap()["_runnel_stage_ordinal"]
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["_clyote_stage_ordinal"]
                     .as_i64()
                     .unwrap()
             })
@@ -205,7 +205,7 @@ fn insert_all_batches_continue_the_row_ordinals_and_never_repeat_an_insert_id() 
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "staging_method":"insert_all",
         "schema":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}
@@ -255,7 +255,7 @@ fn insert_all_batches_continue_the_row_ordinals_and_never_repeat_an_insert_id() 
     let rows_of = |request: usize| sent(request)["rows"].as_array().unwrap().clone();
     let ordinals: Vec<_> = (0..2)
         .flat_map(rows_of)
-        .map(|row| row["json"]["_runnel_stage_ordinal"].as_i64().unwrap())
+        .map(|row| row["json"]["_clyote_stage_ordinal"].as_i64().unwrap())
         .collect();
     assert_eq!(ordinals, [0, 1, 2], "numbering continues across batches");
     let insert_ids: std::collections::BTreeSet<_> = (0..2)

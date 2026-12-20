@@ -1,4 +1,4 @@
-//! Unit tests for `runnel-redshift`: SigV4 signing, statement generation, quoting,
+//! Unit tests for `clyote-redshift`: SigV4 signing, statement generation, quoting,
 //! type mapping, polling state machine, client token, recovery decision table, and
 //! loopback HTTP server (`tiny_http`) Data API calls.
 
@@ -6,14 +6,14 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_redshift::{
+use clyote_redshift::{
     ColumnDef, CommitOutcome, DataApiConfig, DataApiError, DataApiHttpResponse, PollState,
     RecoveryDecision, RedshiftTarget, RedshiftType, ReqwestRedshiftHttp, StreamLoadPlan, WriteMode,
     build_s3_manifest, cancel_statement, check_destination_document, classify_response,
     client_token_for_run, commit_staged_run, decide_recovery, map_json_type, plan_commit_batch,
     plan_schema_evolution, qualified_table, quote_ident, sign_data_api_request,
 };
-use runnel_s3_client::StaticCredentials;
+use clyote_s3_client::StaticCredentials;
 use serde_json::json;
 
 #[test]
@@ -201,7 +201,7 @@ fn statement_generation_for_all_write_modes_and_manifest() {
 
     let append_plan = plan_commit_batch(
         "analytics",
-        runnel_redshift::DEFAULT_CONTROL_TABLE,
+        clyote_redshift::DEFAULT_CONTROL_TABLE,
         "conn-1",
         "run-1",
         None,
@@ -231,7 +231,7 @@ fn statement_generation_for_all_write_modes_and_manifest() {
 
     let overwrite_plan = plan_commit_batch(
         "analytics",
-        runnel_redshift::DEFAULT_CONTROL_TABLE,
+        clyote_redshift::DEFAULT_CONTROL_TABLE,
         "conn-1",
         "run-2",
         Some("run-1"),
@@ -261,7 +261,7 @@ fn statement_generation_for_all_write_modes_and_manifest() {
 
     let dedup_missing_pk = plan_commit_batch(
         "analytics",
-        runnel_redshift::DEFAULT_CONTROL_TABLE,
+        clyote_redshift::DEFAULT_CONTROL_TABLE,
         "conn-1",
         "run-3",
         Some("run-2"),
@@ -401,7 +401,7 @@ fn loopback_http_server_executes_commit_and_cancel() {
 /// of this destination makes, so the two spellings of every kind must say the same thing.
 #[test]
 fn the_catalog_spelling_of_every_column_kind_agrees_with_its_definition() {
-    use runnel_redshift::ColumnKind;
+    use clyote_redshift::ColumnKind;
     let kinds = [
         (
             ColumnKind::Text,

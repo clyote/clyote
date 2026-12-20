@@ -53,7 +53,7 @@ impl std::error::Error for CommitError {}
 /// Execute pre-transaction DDL and the transactional commit for `streams`.
 ///
 /// On an unknown-outcome error (`Transport` or 5xx/429 `ExecutionFailed`), this queries
-/// `_runnel_commits` for `pipeline_id` and either:
+/// `_clyote_commits` for `pipeline_id` and either:
 /// - returns `RecoveredAlreadyCommitted` if `run_key` is already present,
 /// - retries the same `request_id` with `retry=true` if `SafeToRetry`, or
 /// - returns `LostRace` if another writer committed.

@@ -1,4 +1,4 @@
-//! Google Secret Manager for every Runnel product. Construction is lazy and errors never retain SDK
+//! Google Secret Manager for every Clyote product. Construction is lazy and errors never retain SDK
 //! chains.
 //!
 //! - `secret_manager`: access with version pins, payload integrity checks and the rotation guard.

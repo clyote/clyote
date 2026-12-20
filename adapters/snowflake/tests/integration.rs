@@ -10,23 +10,23 @@
 mod fixture_pipeline;
 
 use base64::Engine as _;
-use runnel_core::commit::{
+use clyote_core::commit::{
     ExternalTableRef, RepairDedup, RunFailure, RunManifest, run_outcome_state,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     ContractRenameRequest, DestinationRuntime, RepairCountRequest, RepairCursorColumn,
     RepairTableCounts, RunInvocation, TableRename,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, RepairOptions,
     RepairRefusal, RepairRequest, RepairResolution, SecretPort, SecretValue, SystemClock,
 };
-use runnel_core::output_contract::{
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, META_COLUMN,
     PAYLOAD_COLUMN, RAW_ID_COLUMN, RETIRED_PAYLOAD_COLUMN, conformance,
 };
-use runnel_snowflake::{
+use clyote_snowflake::{
     CONTROL_OBJECTS_TABLE, SnowflakeHttpPort, SnowflakeRuntime, SqlApiError, SqlApiHttpResponse,
     SqlApiMethod,
 };
@@ -187,7 +187,7 @@ fn count(n: usize) -> Cells {
 }
 
 /// The column a repair adds to a staging table: the position of a row in the extraction.
-const STAGE_ORDINAL: &str = "runnel_stage_ordinal";
+const STAGE_ORDINAL: &str = "clyote_stage_ordinal";
 
 /// The key columns of a repair's statement, as its `PARTITION BY` names them. The clause follows
 /// the opening parenthesis of `OVER (`, so no space comes before it.
@@ -214,7 +214,7 @@ fn same_keys(existing: &Map<String, Value>, winner: &Map<String, Value>, keys: &
 /// a qualified name, so the dot before the quote tells them apart.
 fn stage_name(sql: &str) -> String {
     let at = sql
-        .find(".\"runnel_stage_")
+        .find(".\"clyote_stage_")
         .unwrap_or_else(|| panic!("the statement reads a staging table: {sql}"))
         + 2;
     sql[at..].split('"').next().unwrap().to_owned()
@@ -370,7 +370,7 @@ impl Warehouse {
                 self.tables.get_mut(&target).unwrap().rows.clear();
             }
         } else if sql.starts_with("INSERT INTO ")
-            && sql.contains(" AS runnel_winner WHERE NOT EXISTS (")
+            && sql.contains(" AS clyote_winner WHERE NOT EXISTS (")
         {
             // A repair of `skip_existing`, and of `when_changed` after its delete: the rows of the
             // window whose key the table does not hold are inserted.
@@ -509,14 +509,14 @@ impl Warehouse {
             let (rows, sum) = digest_of(&self.tables[&table_after(sql, " FROM ")]);
             vec![vec![Some(rows.to_string()), Some(sum.to_string())]]
         } else if sql.starts_with("SELECT COUNT(*) FROM (")
-            && sql.contains(" AS runnel_winner WHERE NOT EXISTS (")
+            && sql.contains(" AS clyote_winner WHERE NOT EXISTS (")
         {
             // A repair's count of the rows a window of `skip_existing` or `when_changed` inserts.
             let target = table_after(sql, "SELECT 1 FROM ");
             let keys = partition_keys(sql);
             // `when_changed` counts a row of the table with another payload as absent.
             let by_payload = sql.contains(&format!(
-                "IS NOT DISTINCT FROM runnel_winner.\"{PAYLOAD_COLUMN}\""
+                "IS NOT DISTINCT FROM clyote_winner.\"{PAYLOAD_COLUMN}\""
             ));
             let winners = self.winners(sql);
             let inserted = winners
@@ -858,7 +858,7 @@ fn source_yaml(incremental: bool, properties: &Value) -> String {
         ""
     };
     format!(
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -913,13 +913,13 @@ struct World {
 impl World {
     fn new(label: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "runnel-snowflake-{label}-{}-{}",
+            "clyote-snowflake-{label}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let _ = runnel_snowflake::register();
-        runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
+        let _ = clyote_snowflake::register();
+        clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
         Self {
             dir,
             state: Arc::new(Mutex::new(State {
@@ -945,7 +945,7 @@ impl World {
     fn try_load(
         &self,
         incremental: bool,
-    ) -> Result<runnel_core::ValidatedConfiguration, runnel_core::ValidationFailure> {
+    ) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
         let source = self.dir.join("source.yaml");
         let pipeline = self.dir.join("pipeline.yaml");
         let destination = self.dir.join("destination.yaml");
@@ -975,7 +975,7 @@ impl World {
         std::fs::write(
             &destination,
             format!(
-                "type: snowflake\naccount: {}\ndatabase: ANALYTICS\ntarget_schema: RAW\nwarehouse: WH\noauth_token_secret: env:RUNNEL_TEST_SNOWFLAKE_TOKEN\nwrite_mode: {write_mode}\nschema: {schema}\n{extra}",
+                "type: snowflake\naccount: {}\ndatabase: ANALYTICS\ntarget_schema: RAW\nwarehouse: WH\noauth_token_secret: env:CLYOTE_TEST_SNOWFLAKE_TOKEN\nwrite_mode: {write_mode}\nschema: {schema}\n{extra}",
                 json!(self.account),
                 extra = self.extra
             ),
@@ -984,14 +984,14 @@ impl World {
         fixture_pipeline::load(&source, &pipeline, &destination)
     }
 
-    fn load(&self, incremental: bool) -> runnel_core::ValidatedConfiguration {
+    fn load(&self, incremental: bool) -> clyote_core::ValidatedConfiguration {
         self.try_load(incremental)
             .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
     }
 
     fn run(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         run_id: &str,
         records: Vec<Value>,
     ) -> RunResult {
@@ -1029,7 +1029,7 @@ impl World {
     /// window with the record of its day.
     fn run_daily(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         run_id: &str,
         partitions: usize,
     ) -> RunResult {
@@ -1164,7 +1164,7 @@ fn succeeded(result: RunResult) -> RunManifest {
         Ok((manifest, _)) => {
             assert_eq!(
                 manifest.status,
-                runnel_core::commit::TerminalStatus::Succeeded
+                clyote_core::commit::TerminalStatus::Succeeded
             );
             manifest
         }
@@ -1194,7 +1194,7 @@ fn the_table_has_the_declared_and_control_columns() {
         (PAYLOAD_COLUMN.to_owned(), "VARCHAR".to_owned()),
     ];
     for column in CONTROL_COLUMNS {
-        use runnel_core::output_contract::LogicalType;
+        use clyote_core::output_contract::LogicalType;
         let kind = match column.logical_type {
             LogicalType::Text => "VARCHAR",
             LogicalType::Json => "VARIANT",
@@ -1209,7 +1209,7 @@ fn the_table_has_the_declared_and_control_columns() {
     // the record's own values.
     let row = &table.rows[0];
     let canonical =
-        runnel_core::output_contract::canonical_json(&record(1, AWKWARD, "2024-01-01")).unwrap();
+        clyote_core::output_contract::canonical_json(&record(1, AWKWARD, "2024-01-01")).unwrap();
     assert_eq!(row[PAYLOAD_COLUMN], json!(canonical));
     assert_eq!(row["name"], json!(AWKWARD));
     assert_eq!(row["id"], json!("1"));
@@ -1355,7 +1355,7 @@ fn a_full_refresh_is_staged_and_replaced_in_one_transaction() {
     )));
     assert!(parts[2].starts_with("SELECT 1 / IFF((SELECT COUNT(*) FROM "));
     assert!(parts[6].starts_with("INSERT INTO \"ANALYTICS\".\"RAW\".\"items\" ("));
-    assert!(parts[6].contains(" FROM \"ANALYTICS\".\"RAW\".\"runnel_stage_"));
+    assert!(parts[6].contains(" FROM \"ANALYTICS\".\"RAW\".\"clyote_stage_"));
     // The staged rows were loaded and read back before the publication was sent.
     let order = |needle: &str| {
         statements
@@ -1459,7 +1459,7 @@ fn two_runs_carry_their_own_generation_load_instant_and_offsets() {
         .collect();
     by_id.sort();
     for (offset, (_, raw_id)) in by_id.iter().enumerate() {
-        let context = runnel_core::mapping::RecordContext {
+        let context = clyote_core::mapping::RecordContext {
             pipeline_id: "items-pipeline".to_owned(),
             stream_key: "[null,\"items\"]".to_owned(),
             record_offset: 0,
@@ -1469,8 +1469,8 @@ fn two_runs_carry_their_own_generation_load_instant_and_offsets() {
             run_id: "run-1".to_owned(),
             attempt_id: "attempt-run-1".to_owned(),
         };
-        let expected = runnel_core::output_contract::ControlValues::derive(
-            &runnel_core::output_contract::RowInput {
+        let expected = clyote_core::output_contract::ControlValues::derive(
+            &clyote_core::output_contract::RowInput {
                 context: Some(&context),
                 stream_index: 0,
                 record_index: offset,
@@ -1589,8 +1589,8 @@ fn a_refused_publication_leaves_the_rows_and_the_cursor_where_they_were() {
 
 #[test]
 fn a_refused_publication_names_its_step_and_a_failed_clean_up_is_said_without_text() {
-    use runnel_core::destinations::signals::capture;
-    use runnel_core::sources::failure::take_failure;
+    use clyote_core::destinations::signals::capture;
+    use clyote_core::sources::failure::take_failure;
     let world = World::new("steps");
     let loaded = world.load(false);
     {
@@ -1613,7 +1613,7 @@ fn a_refused_publication_names_its_step_and_a_failed_clean_up_is_said_without_te
     // run still failed for its own reason.
     let cleanup: Vec<&Value> = events
         .iter()
-        .filter(|event| event["message"] == "runnel_destination_cleanup_failed")
+        .filter(|event| event["message"] == "clyote_destination_cleanup_failed")
         .collect();
     assert!(!cleanup.is_empty(), "{events:?}");
     for event in cleanup {
@@ -1634,7 +1634,7 @@ fn a_refused_publication_names_its_step_and_a_failed_clean_up_is_said_without_te
     for text in [
         "canary_table",
         "DROP TABLE",
-        "runnel_stage",
+        "clyote_stage",
         "test-token",
         "unavailable",
     ] {
@@ -1657,7 +1657,7 @@ fn a_lost_answer_is_settled_by_the_receipt() {
             .warehouse
             .tables
             .keys()
-            .any(|name| name.starts_with("runnel_stage_"))
+            .any(|name| name.starts_with("clyote_stage_"))
     );
 }
 
@@ -1722,7 +1722,7 @@ fn an_account_that_is_a_url_is_refused_before_any_secret_or_request() {
         let text = format!("{failure:?}");
         assert!(
             text.contains("/destination/config/account")
-                && (text.contains("RNL-VALUE-INVALID") || text.contains("RNL-SNOWFLAKE-CONFIG")),
+                && (text.contains("CLY-VALUE-INVALID") || text.contains("CLY-SNOWFLAKE-CONFIG")),
             "{account}: {text}"
         );
     }
@@ -1751,8 +1751,8 @@ fn scored_record(id: i64, name: &str, score: Value, updated_at: &str) -> Value {
 
 /// What the last runs of this thread noted: `(code, field, outcome)`.
 fn noted_drift() -> Vec<(String, String, String)> {
-    let mut all = runnel_core::schema_drift::take_applied();
-    all.extend(runnel_core::schema_drift::take_refused());
+    let mut all = clyote_core::schema_drift::take_applied();
+    all.extend(clyote_core::schema_drift::take_refused());
     all.into_iter()
         .map(|d| (d.code.to_owned(), d.field, d.outcome.to_owned()))
         .collect()
@@ -1766,7 +1766,7 @@ fn drift(code: &str, field: &str, outcome: &str) -> (String, String, String) {
 /// cause the refusal noted names the same one.
 fn diagnostic_code(result: &RunResult) -> String {
     let code = failure_code(result);
-    let noted = runnel_core::sources::failure::take_failure()
+    let noted = clyote_core::sources::failure::take_failure()
         .expect("the refusal noted its cause")
         .code;
     assert_eq!(noted, code);
@@ -1873,10 +1873,10 @@ fn an_additive_change_adds_the_column_by_default_and_is_refused_when_the_policy_
     let _ = noted_drift();
     let before = world.sent();
     let result = world.run(&refused, "run-2", vec![record(2, "two", "2024-01-03")]);
-    assert_eq!(diagnostic_code(&result), "RNL-SCHEMA-DRIFT-ADDITIVE");
+    assert_eq!(diagnostic_code(&result), "CLY-SCHEMA-DRIFT-ADDITIVE");
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-ADDITIVE", "region", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-ADDITIVE", "region", "refused")]
     );
     assert_refused_before_any_write(&world, before, &kept);
     assert!(!column_names(&world).contains(&"region".to_owned()));
@@ -1890,7 +1890,7 @@ fn an_additive_change_adds_the_column_by_default_and_is_refused_when_the_policy_
     succeeded(world.run(&applied, "run-3", vec![row]));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-ADDITIVE", "region", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-ADDITIVE", "region", "applied")]
     );
     let statements = world.statements_from(before);
     assert!(adds_column(&statements, "region"), "{statements:?}");
@@ -1917,10 +1917,10 @@ fn a_removed_field_keeps_its_column_or_is_refused_by_policy() {
     let _ = noted_drift();
     let before = world.sent();
     let result = world.run(&refused, "run-2", vec![record(2, "two", "2024-01-03")]);
-    assert_eq!(diagnostic_code(&result), "RNL-SCHEMA-DRIFT-REMOVAL");
+    assert_eq!(diagnostic_code(&result), "CLY-SCHEMA-DRIFT-REMOVAL");
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-REMOVAL", "score", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-REMOVAL", "score", "refused")]
     );
     assert_refused_before_any_write(&world, before, &kept);
     assert_eq!(world.items().len(), 1);
@@ -1931,7 +1931,7 @@ fn a_removed_field_keeps_its_column_or_is_refused_by_policy() {
     succeeded(world.run(&kept, "run-3", vec![record(2, "two", "2024-01-03")]));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-REMOVAL", "score", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-REMOVAL", "score", "applied")]
     );
     let statements = world.statements_from(before);
     assert!(
@@ -1977,10 +1977,10 @@ fn a_widening_is_refused_and_the_destination_does_not_offer_to_apply_it() {
         "run-2",
         vec![scored_record(2, "two", json!(2.5), "2024-01-03")],
     );
-    assert_eq!(diagnostic_code(&result), "RNL-SCHEMA-DRIFT-WIDENING");
+    assert_eq!(diagnostic_code(&result), "CLY-SCHEMA-DRIFT-WIDENING");
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "score", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "score", "refused")]
     );
     assert_refused_before_any_write(&world, before, &kept);
     assert_eq!(column_type(&world, "score"), "NUMBER(38, 0)");
@@ -1990,7 +1990,7 @@ fn a_widening_is_refused_and_the_destination_does_not_offer_to_apply_it() {
     let failure = world.try_load(true).err().expect("the document is refused");
     let text = format!("{failure:?}");
     assert!(
-        text.contains("RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
+        text.contains("CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
         "{text}"
     );
 }
@@ -2021,8 +2021,8 @@ fn a_breaking_change_is_refused_under_every_policy_and_names_the_types() {
         "run-2",
         vec![scored_record(2, "two", json!(true), "2024-01-03")],
     );
-    assert_eq!(diagnostic_code(&result), "RNL-SCHEMA-DRIFT-BREAKING");
-    let refused = runnel_core::schema_drift::take_refused();
+    assert_eq!(diagnostic_code(&result), "CLY-SCHEMA-DRIFT-BREAKING");
+    let refused = clyote_core::schema_drift::take_refused();
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert_eq!(refused[0].field, "score");
     assert_eq!(refused[0].old_type.as_deref(), Some("integer"));
@@ -2064,7 +2064,7 @@ fn a_publication_without_an_answer_is_not_stamped_failed_while_it_may_still_comm
     assert!(replayed, "the answer is the receipt of the first call");
     assert_eq!(
         manifest.status,
-        runnel_core::commit::TerminalStatus::Succeeded
+        clyote_core::commit::TerminalStatus::Succeeded
     );
     assert_eq!(world.items().len(), 1, "the rows were published once");
     let receipts = world.control_rows("snowflake-commits/");
@@ -2205,7 +2205,7 @@ impl World {
 
     /// The bytes of the commit pointer, as the control table holds them.
     fn pointer_bytes(&self) -> Option<Vec<u8>> {
-        let path = runnel_core::commit::pointer_path(PIPELINE);
+        let path = clyote_core::commit::pointer_path(PIPELINE);
         let state = self.state.lock().unwrap();
         let row = state
             .warehouse
@@ -2235,13 +2235,13 @@ impl World {
     /// What `repair run` resolves from the documents and the pointer it reads.
     fn resolve(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         from: &str,
         to: &str,
         dedup: RepairDedup,
     ) -> Result<RepairResolution, RepairRefusal> {
         let pointer = self.pointer_bytes().map(|bytes| {
-            runnel_core::commit::decode_pointer(&bytes)
+            clyote_core::commit::decode_pointer(&bytes)
                 .unwrap_or_else(|_| panic!("the pointer decodes"))
         });
         let request = RepairRequest {
@@ -2263,7 +2263,7 @@ impl World {
     /// The run of a resolved repair, with the run ID the resolution gives it.
     fn repair_run(
         &self,
-        mut loaded: runnel_core::ValidatedConfiguration,
+        mut loaded: clyote_core::ValidatedConfiguration,
         resolution: RepairResolution,
         http: &mut WindowHttp,
     ) -> RunResult {
@@ -2423,7 +2423,7 @@ fn a_repair_of_replace_commits_each_window_in_one_transaction_and_leaves_the_res
     let sent = world.statements_from(start);
     let windows = window_transactions(&sent);
     assert_eq!(windows.len(), 2, "one transaction for each window");
-    let pointer = format!("'{}'", runnel_core::commit::pointer_path(PIPELINE));
+    let pointer = format!("'{}'", clyote_core::commit::pointer_path(PIPELINE));
     for (transaction, (begin, end)) in windows
         .iter()
         .zip([("2024-01-02", "2024-01-03"), ("2024-01-03", "2024-01-04")])
@@ -2457,7 +2457,7 @@ fn a_repair_of_replace_commits_each_window_in_one_transaction_and_leaves_the_res
             transaction[4]
         );
         assert!(
-            transaction[4].contains(" FROM \"ANALYTICS\".\"RAW\".\"runnel_stage_"),
+            transaction[4].contains(" FROM \"ANALYTICS\".\"RAW\".\"clyote_stage_"),
             "{}",
             transaction[4]
         );
@@ -2466,7 +2466,7 @@ fn a_repair_of_replace_commits_each_window_in_one_transaction_and_leaves_the_res
             "the position column of the stage never reaches the table"
         );
         assert!(
-            transaction[5].starts_with("DELETE FROM \"ANALYTICS\".\"RAW\".\"runnel_stage_"),
+            transaction[5].starts_with("DELETE FROM \"ANALYTICS\".\"RAW\".\"clyote_stage_"),
             "{}",
             transaction[5]
         );
@@ -2605,7 +2605,7 @@ fn a_repair_by_key_counts_what_it_inserts_and_what_it_leaves() {
         "{insert}"
     );
     assert!(
-        insert.contains("IS NOT DISTINCT FROM runnel_winner.\"id\""),
+        insert.contains("IS NOT DISTINCT FROM clyote_winner.\"id\""),
         "{insert}"
     );
     let entry = world.entry();
@@ -2650,7 +2650,7 @@ fn a_repair_by_key_counts_what_it_inserts_and_what_it_leaves() {
             transaction[3]
         );
         assert!(
-            transaction[3].contains("IS DISTINCT FROM runnel_winner.\"_runnel_record_json\""),
+            transaction[3].contains("IS DISTINCT FROM clyote_winner.\"_clyote_record_json\""),
             "{}",
             transaction[3]
         );
@@ -2759,7 +2759,7 @@ fn the_destination_says_which_repairs_it_takes() {
     let overwrite = world.load(false);
     assert_eq!(
         runtime.repair_support(&overwrite),
-        Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED"),
+        Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED"),
         "a stream that is replaced as a whole has no window to repair"
     );
 
@@ -2770,7 +2770,7 @@ fn the_destination_says_which_repairs_it_takes() {
     );
     assert_eq!(
         runtime.repair_dedup_support(&append, RepairDedup::Replace, "name", &[]),
-        Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+        Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
         "the window's bounds need a date or a timestamp column"
     );
     for dedup in [RepairDedup::SkipExisting, RepairDedup::WhenChanged] {
@@ -2780,7 +2780,7 @@ fn the_destination_says_which_repairs_it_takes() {
         );
         assert_eq!(
             runtime.repair_dedup_support(&append, dedup, "updated_at", &[]),
-            Err("RNL-REPAIR-KEY-COLUMN"),
+            Err("CLY-REPAIR-KEY-COLUMN"),
             "a repair by key needs the key"
         );
     }
@@ -2838,7 +2838,7 @@ fn a_bound_the_cursor_column_cannot_hold_is_refused_before_any_window_runs() {
     let refusal = resolution
         .check_bounds_representable(&coarser)
         .expect_err("2024-01-03 is no multiple of two days");
-    assert_eq!(refusal.code.code(), "RNL-REPAIR-BOUND-UNREPRESENTABLE");
+    assert_eq!(refusal.code.code(), "CLY-REPAIR-BOUND-UNREPRESENTABLE");
     assert!(refusal.detail.contains("DATE"), "{}", refusal.detail);
 
     // A start that falls inside a day of a daily cursor does not resolve at all.
@@ -2850,14 +2850,14 @@ fn a_bound_the_cursor_column_cannot_hold_is_refused_before_any_window_runs() {
     ) else {
         panic!("a bound at noon is no day of the cursor");
     };
-    assert_eq!(refusal.code.code(), "RNL-REPAIR-WINDOW-UNALIGNED");
+    assert_eq!(refusal.code.code(), "CLY-REPAIR-WINDOW-UNALIGNED");
 
     // The range may not go past what the live run committed.
     let Err(refusal) = world.resolve(&loaded, "2024-01-02", "2024-01-10", RepairDedup::Replace)
     else {
         panic!("the range ends after the live cursor");
     };
-    assert_eq!(refusal.code.code(), "RNL-REPAIR-TO-AHEAD-OF-CURSOR");
+    assert_eq!(refusal.code.code(), "CLY-REPAIR-TO-AHEAD-OF-CURSOR");
 }
 
 /// The counts `repair plan` prints: the rows of the table by the day of the cursor column inside the
@@ -2928,9 +2928,9 @@ fn the_plan_counts_the_rows_of_the_table_by_day() {
 /// The real runtime against a real account, through the hardened HTTPS client. The target schema
 /// must be disposable: the test creates the control table and a stream table in it.
 #[test]
-#[ignore = "needs a Snowflake account: RUNNEL_TEST_SNOWFLAKE_ACCOUNT, RUNNEL_TEST_SNOWFLAKE_DATABASE, RUNNEL_TEST_SNOWFLAKE_SCHEMA (disposable), RUNNEL_TEST_SNOWFLAKE_WAREHOUSE and RUNNEL_TEST_SNOWFLAKE_TOKEN (an OAuth token)"]
+#[ignore = "needs a Snowflake account: CLYOTE_TEST_SNOWFLAKE_ACCOUNT, CLYOTE_TEST_SNOWFLAKE_DATABASE, CLYOTE_TEST_SNOWFLAKE_SCHEMA (disposable), CLYOTE_TEST_SNOWFLAKE_WAREHOUSE and CLYOTE_TEST_SNOWFLAKE_TOKEN (an OAuth token)"]
 fn snowflake_live_account_round_trip() {
-    use runnel_snowflake::{ReqwestSnowflakeHttp, SnowflakeAuth, SqlApiConfig, execute_statement};
+    use clyote_snowflake::{ReqwestSnowflakeHttp, SnowflakeAuth, SqlApiConfig, execute_statement};
 
     struct Environment;
     impl SecretPort for Environment {
@@ -2942,14 +2942,14 @@ fn snowflake_live_account_round_trip() {
         }
     }
     fn variable(name: &str) -> String {
-        let name = format!("RUNNEL_TEST_SNOWFLAKE_{name}");
+        let name = format!("CLYOTE_TEST_SNOWFLAKE_{name}");
         std::env::var(&name).unwrap_or_else(|_| panic!("{name} must be set"))
     }
 
-    let dir = std::env::temp_dir().join(format!("runnel-snowflake-live-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clyote-snowflake-live-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let _ = runnel_snowflake::register();
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
+    let _ = clyote_snowflake::register();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
     let prefix = format!("t{}", std::process::id());
     let (source, pipeline, destination) = (
         dir.join("source.yaml"),
@@ -2967,7 +2967,7 @@ fn snowflake_live_account_round_trip() {
     std::fs::write(
         &destination,
         format!(
-            "type: snowflake\naccount: {}\ndatabase: {}\ntarget_schema: {}\nwarehouse: {}\noauth_token_secret: env:RUNNEL_TEST_SNOWFLAKE_TOKEN\ntable_prefix: {prefix}\nschema: {}\n",
+            "type: snowflake\naccount: {}\ndatabase: {}\ntarget_schema: {}\nwarehouse: {}\noauth_token_secret: env:CLYOTE_TEST_SNOWFLAKE_TOKEN\ntable_prefix: {prefix}\nschema: {}\n",
             json!(variable("ACCOUNT")),
             json!(variable("DATABASE")),
             json!(variable("SCHEMA")),
@@ -3005,7 +3005,7 @@ fn snowflake_live_account_round_trip() {
     };
     let read_back = || {
         let cfg = SqlApiConfig {
-            base_url: runnel_snowflake::account_base_url(&variable("ACCOUNT")).unwrap(),
+            base_url: clyote_snowflake::account_base_url(&variable("ACCOUNT")).unwrap(),
             database: variable("DATABASE"),
             schema: variable("SCHEMA"),
             warehouse: Some(variable("WAREHOUSE")),
@@ -3016,7 +3016,7 @@ fn snowflake_live_account_round_trip() {
             poll_interval: Duration::from_millis(250),
             max_polls: 240,
         };
-        let table = runnel_snowflake::qualified_table(
+        let table = clyote_snowflake::qualified_table(
             &variable("DATABASE"),
             &variable("SCHEMA"),
             &format!("{prefix}_items"),
@@ -3043,7 +3043,7 @@ fn snowflake_live_account_round_trip() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][1].as_deref(), Some(AWKWARD));
     let canonical =
-        runnel_core::output_contract::canonical_json(&record(1, AWKWARD, "2024-01-01")).unwrap();
+        clyote_core::output_contract::canonical_json(&record(1, AWKWARD, "2024-01-01")).unwrap();
     assert_eq!(rows[0][2].as_deref(), Some(canonical.as_str()));
 
     // A full refresh that reads nothing is refused, and the row is still there.
@@ -3063,10 +3063,10 @@ fn snowflake_live_account_round_trip() {
 
 const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
 
-/// `rename_contract_columns` over the tables `names`, as `runnel-ops migrate` asks for them.
+/// `rename_contract_columns` over the tables `names`, as `clyote-ops migrate` asks for them.
 fn migrate(
     world: &World,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     names: &[&str],
     dry_run: bool,
 ) -> Result<Vec<TableRename>, &'static str> {
@@ -3294,7 +3294,7 @@ fn a_table_with_both_columns_is_refused_before_any_table_is_changed() {
 
 #[test]
 fn a_column_in_another_case_is_another_column_as_the_quoted_names_of_a_run_make_it() {
-    // A run creates its columns as quoted lower-case names, so `"_RUNNEL_RECORD_JSON"` is a column
+    // A run creates its columns as quoted lower-case names, so `"_CLYOTE_RECORD_JSON"` is a column
     // of its own, and renaming onto the lower-case name is allowed.
     let world = World::new("migrate-case");
     let loaded = world.load(true);

@@ -22,7 +22,7 @@ fn batch(first: i64, rows: usize) -> RecordBatch {
 }
 
 fn directory(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("runnel-spool-test-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clyote-spool-test-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("directory");
     dir
@@ -179,7 +179,7 @@ fn a_file_is_removed_with_its_last_reader_and_the_directory_with_the_session() {
 #[test]
 fn a_directory_that_does_not_exist_gives_no_session() {
     let config = SpoolConfig {
-        dir: PathBuf::from("/nonexistent/runnel-spool"),
+        dir: PathBuf::from("/nonexistent/clyote-spool"),
         max_bytes: 1 << 20,
     };
     assert!(matches!(

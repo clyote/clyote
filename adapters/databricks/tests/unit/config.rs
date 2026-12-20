@@ -10,9 +10,9 @@ pub(super) fn document() -> Value {
         "host": "https://workspace.example.test",
         "warehouse_id": "warehouse-1",
         "catalog": "main",
-        "target_schema": "runnel",
+        "target_schema": "clyote",
         "staging_bucket": "staging-bucket",
-        "staging_prefix": "runnel/staging",
+        "staging_prefix": "clyote/staging",
         "pat_secret": "databricks-pat",
         "schema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
     })
@@ -34,9 +34,9 @@ fn a_complete_document_parses() {
 fn the_host_must_be_a_bare_https_origin() {
     let mut doc = document();
     doc["host"] = json!("http://workspace.example.test");
-    assert_eq!(Config::parse(&doc).err(), Some("RNL-DATABRICKS-HOST"));
+    assert_eq!(Config::parse(&doc).err(), Some("CLY-DATABRICKS-HOST"));
     doc["host"] = json!("https://workspace.example.test/sql");
-    assert_eq!(Config::parse(&doc).err(), Some("RNL-DATABRICKS-HOST"));
+    assert_eq!(Config::parse(&doc).err(), Some("CLY-DATABRICKS-HOST"));
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn exactly_one_credential_source_is_accepted() {
     both["client_secret"] = json!("secret-ref");
     assert_eq!(
         Config::parse(&both).err(),
-        Some("RNL-DATABRICKS-AUTH-CONFIG")
+        Some("CLY-DATABRICKS-AUTH-CONFIG")
     );
     let mut neither = document();
     neither
@@ -55,7 +55,7 @@ fn exactly_one_credential_source_is_accepted() {
         .remove("pat_secret");
     assert_eq!(
         Config::parse(&neither).err(),
-        Some("RNL-DATABRICKS-AUTH-CONFIG")
+        Some("CLY-DATABRICKS-AUTH-CONFIG")
     );
     let mut oauth = document();
     oauth.as_object_mut().expect("object").remove("pat_secret");
@@ -68,34 +68,34 @@ fn exactly_one_credential_source_is_accepted() {
 fn staging_and_publication_settings_are_checked() {
     let mut doc = document();
     doc["staging_bucket"] = json!("Bad_Bucket!");
-    assert_eq!(Config::parse(&doc).err(), Some("RNL-DATABRICKS-STAGING"));
+    assert_eq!(Config::parse(&doc).err(), Some("CLY-DATABRICKS-STAGING"));
     let mut doc = document();
-    doc["staging_volume"] = json!("/Volumes/main/runnel");
-    assert_eq!(Config::parse(&doc).err(), Some("RNL-DATABRICKS-STAGING"));
+    doc["staging_volume"] = json!("/Volumes/main/clyote");
+    assert_eq!(Config::parse(&doc).err(), Some("CLY-DATABRICKS-STAGING"));
     let mut doc = document();
     doc["publication"] = json!("eventually");
     assert_eq!(
         Config::parse(&doc).err(),
-        Some("RNL-DATABRICKS-PUBLICATION")
+        Some("CLY-DATABRICKS-PUBLICATION")
     );
     let mut doc = document();
     doc["write_mode"] = json!("upsert");
-    assert_eq!(Config::parse(&doc).err(), Some("RNL-DATABRICKS-WRITE-MODE"));
+    assert_eq!(Config::parse(&doc).err(), Some("CLY-DATABRICKS-WRITE-MODE"));
 }
 
 #[test]
 fn target_names_are_stable_and_per_stream() {
     let config = Config::parse(&document()).expect("the document parses");
     let first = config.target("pipeline", "[null,\"orders\"]");
-    assert!(first.starts_with("runnel_orders_"), "{first}");
-    assert_eq!(first.len(), "runnel_orders_".len() + 24);
+    assert!(first.starts_with("clyote_orders_"), "{first}");
+    assert_eq!(first.len(), "clyote_orders_".len() + 24);
     assert_eq!(first, config.target("pipeline", "[null,\"orders\"]"));
     assert_ne!(first, config.target("other", "[null,\"orders\"]"));
 }
 
 #[test]
 fn an_earlier_contract_layout_has_another_format_identity() {
-    use runnel_core::destinations::LoadedDestination;
+    use clyote_core::destinations::LoadedDestination;
 
     for nested in ["string", "variant"] {
         let mut doc = document();

@@ -10,19 +10,19 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     self, CommitControlPort, CommitError, CommitPointer, ExternalCommittedOutput, ExternalTableRef,
     LeasePolicy, ObjectRef, PriorRun, RunFailure, RunManifest, TerminalStatus,
 };
-use runnel_core::destinations::signals;
-use runnel_core::destinations::{
+use clyote_core::destinations::signals;
+use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationRuntime,
     DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RepairCountRequest,
     RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
     StoreRequest,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{
     CancellationPort, CommittedExecutionError, DestinationRunContext, DestinationSecretPin,
     ExecutionError, SecretPort, resolve_destination_secret,
 };
@@ -154,7 +154,7 @@ impl DestinationRuntime for SnowflakeRuntime {
         request: StoreRequest<'_>,
     ) -> Result<Option<DestinationStore>, StoreRefusal> {
         let invalid = StoreRefusal::Failed("destination_invalid");
-        let document = runnel_core::destinations::destination_document(request.destination_bytes)
+        let document = clyote_core::destinations::destination_document(request.destination_bytes)
             .ok_or(invalid)?;
         // Only where the account is and who connects are read here: the tables of a stream are
         // no setting of the store.
@@ -175,7 +175,7 @@ impl DestinationRuntime for SnowflakeRuntime {
     /// progress in the commit pointer's control table.
     fn repair_support(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
     ) -> Result<(), &'static str> {
         Config::from_loaded(loaded)
             .ok_or("destination_invalid")?
@@ -184,7 +184,7 @@ impl DestinationRuntime for SnowflakeRuntime {
 
     fn repair_dedup_support(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         dedup: commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
@@ -196,9 +196,9 @@ impl DestinationRuntime for SnowflakeRuntime {
 
     fn repair_cursor_column(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         Config::from_loaded(loaded)?.repair_cursor_column(cursor_field)
     }
 
@@ -274,8 +274,8 @@ impl DestinationRuntime for SnowflakeRuntime {
         Ok(Some(counts))
     }
 
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     /// `ALTER TABLE ... RENAME COLUMN` of every table. Snowflake commits DDL on its own, so the
@@ -283,8 +283,8 @@ impl DestinationRuntime for SnowflakeRuntime {
     /// and each rename is idempotent: a stopped migration is finished by running it again.
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let config = Config::from_loaded(request.loaded).ok_or("destination_invalid")?;
         let transport = (self.transport)().map_err(|_| "destination_connection_failed")?;
         let (db, _) = session(
@@ -303,7 +303,7 @@ impl DestinationRuntime for SnowflakeRuntime {
                 .map_err(|_| "storage_failed")?
                 .is_none()
             {
-                report.push(runnel_core::destinations::TableRename {
+                report.push(clyote_core::destinations::TableRename {
                     stream: stream.clone(),
                     table,
                     renamed: Vec::new(),
@@ -330,7 +330,7 @@ impl DestinationRuntime for SnowflakeRuntime {
                     renamed.push(((*from).to_owned(), (*to).to_owned()));
                 }
             }
-            report.push(runnel_core::destinations::TableRename {
+            report.push(clyote_core::destinations::TableRename {
                 stream: stream.clone(),
                 table,
                 renamed,
@@ -461,7 +461,7 @@ fn run_steps(invocation: RunInvocation<'_>, transport: &TransportFactory) -> Run
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
-        runnel_core::output_contract::CONTRACT_VERSION,
+        clyote_core::output_contract::CONTRACT_VERSION,
         IO,
     )?;
     let mut publisher = store.publisher();
@@ -474,7 +474,7 @@ fn run_steps(invocation: RunInvocation<'_>, transport: &TransportFactory) -> Run
         attempt_id,
         loaded.plan.repair().is_some(),
     )?
-    .with_window_checkpoints(loaded.commit_granularity == runnel_core::CommitGranularity::Window);
+    .with_window_checkpoints(loaded.commit_granularity == clyote_core::CommitGranularity::Window);
     signals::set_step("execute");
     let result = loaded
         .plan

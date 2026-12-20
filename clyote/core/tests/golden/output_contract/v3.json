@@ -1,0 +1,83 @@
+{
+  "change_types": [
+    "nulled"
+  ],
+  "column_prefix": "_clyote_",
+  "control_columns": [
+    {
+      "name": "_clyote_raw_id",
+      "nullable": true,
+      "type": "text"
+    },
+    {
+      "name": "_clyote_extracted_at",
+      "nullable": true,
+      "type": "timestamp"
+    },
+    {
+      "name": "_clyote_loaded_at",
+      "nullable": true,
+      "type": "timestamp"
+    },
+    {
+      "name": "_clyote_generation_id",
+      "nullable": true,
+      "type": "integer"
+    },
+    {
+      "name": "_clyote_metadata_json",
+      "nullable": true,
+      "type": "json"
+    }
+  ],
+  "field_change_fields": [
+    "change_type",
+    "field_name",
+    "reason_type"
+  ],
+  "file_landing_columns": [
+    "_clyote_file_path",
+    "_clyote_file_generation",
+    "_clyote_file_bytes",
+    "_clyote_file_sha256",
+    "_clyote_file_content_type",
+    "_clyote_file_status",
+    "_clyote_file_reason",
+    "_clyote_file_http_status"
+  ],
+  "identity": {
+    "content_scoped": "uuid-v5(pipeline, stream, canonical record)",
+    "namespace": "6ba7b812-9dad-11d1-80b4-00c04fd430c8",
+    "policy": "clyote:record:v1",
+    "run_scoped": "uuid-v5(pipeline, run, stream, ordinal)"
+  },
+  "meta_fields": [
+    "field_changes",
+    "origin_type",
+    "run_id"
+  ],
+  "origin_types": [
+    "run",
+    "repair"
+  ],
+  "payload_column": {
+    "name": "_clyote_record_json",
+    "nullable": true,
+    "type": "json"
+  },
+  "reason_types": [
+    "type_mismatch"
+  ],
+  "reserved_columns": [
+    "_clyote_files"
+  ],
+  "reserved_prefixes": [
+    "_clyote_cdc_"
+  ],
+  "retired_columns": [
+    "_clyote_row_ordinal",
+    "_clyote_data_json"
+  ],
+  "version": 3,
+  "version_metadata_key": "clyote.output_contract_version"
+}

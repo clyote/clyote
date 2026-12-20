@@ -1,11 +1,11 @@
-//! A Runnel Transform stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
+//! A Clyote Transform stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
 //! the stage reads an origin in a local directory and writes its output table as objects under the
 //! output's own pipeline, and nothing under the stream it read.
 #![cfg(any(feature = "s3", feature = "azure"))]
 
 #[path = "support/local_origin.rs"]
 mod local_origin;
-#[path = "../../../runnel/cli/tests/support/object_doubles.rs"]
+#[path = "../../../clyote/cli/tests/support/object_doubles.rs"]
 mod object_doubles;
 
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) -> Val
         ],
     );
     let pipeline = local_origin::write_stage(&dir, &origin, "reading-stage", destination);
-    let output = Command::new(env!("CARGO_BIN_EXE_runnel-transform"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
         .args([
             "run",
             "--json",
@@ -40,13 +40,13 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) -> Val
             "--pipeline",
         ])
         .arg(&pipeline)
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-        .env_remove("RUNNEL_TRANSFORM_LOG_LEVEL")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .envs(environment.iter().copied())
         .current_dir(&dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run runnel-transform");
+        .expect("run clyote-transform");
     let result: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{result} {stderr}");
@@ -90,7 +90,7 @@ fn a_stage_writes_its_table_to_an_s3_bucket() {
 #[cfg(feature = "azure")]
 #[test]
 fn a_stage_writes_its_table_to_an_azure_blob_container() {
-    const KEY_ENV: &str = "RUNNEL_TEST_AZURE_STAGE_KEY";
+    const KEY_ENV: &str = "CLYOTE_TEST_AZURE_STAGE_KEY";
     let fake = object_doubles::FakeAzureBlob::start();
     run_stage(
         "azure",

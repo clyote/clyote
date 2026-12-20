@@ -1,19 +1,19 @@
 [package]
-name = "runnel-enrich-engine"
+name = "clyote-enrich-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
 publish = false
-description = "The Runnel Enrich enrichment contract: parses the Pipeline document's enrich stage and the taxonomy document, names the output columns, checks the declared table schemas and computes the digests. The library reads no file and opens no connection."
+description = "The Clyote Enrich enrichment contract: parses the Pipeline document's enrich stage and the taxonomy document, names the output columns, checks the declared table schemas and computes the digests. The library reads no file and opens no connection."
 
 [lib]
-name = "runnel_enrich"
+name = "clyote_enrich"
 path = "src/lib.rs"
 
-# Third-party crates only, like `runnel-transform`: no workspace crate, so the library has no route to a store,
-# a network client or the core. `runnel/cli/tests/architecture.rs` enforces it.
+# Third-party crates only, like `clyote-transform`: no workspace crate, so the library has no route to a store,
+# a network client or the core. `clyote/cli/tests/architecture.rs` enforces it.
 [dependencies]
 chrono.workspace = true
 hex.workspace = true

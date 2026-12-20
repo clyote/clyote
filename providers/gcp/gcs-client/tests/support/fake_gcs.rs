@@ -130,7 +130,7 @@ impl FakeGcs {
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
-    pub fn client(&self) -> runnel_gcs_client::GoogleStorageClient {
+    pub fn client(&self) -> clyote_gcs_client::GoogleStorageClient {
         // Uploads use the SDK's real JSON transport. Its metadata transport is gRPC, so
         // an injected SDK control stub forwards those typed requests to the JSON fake.
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -151,7 +151,7 @@ impl FakeGcs {
             endpoint: self.endpoint.clone(),
             http: reqwest::Client::new(),
         });
-        runnel_gcs_client::GoogleStorageClient::from_bound_clients(runtime, storage, control)
+        clyote_gcs_client::GoogleStorageClient::from_bound_clients(runtime, storage, control)
     }
 }
 impl Drop for FakeGcs {

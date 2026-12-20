@@ -1,11 +1,11 @@
 //! Destination settings, validation, and registration with the core.
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::destinations::{
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::destinations::{
     DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
     StreamSelection,
 };
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::{Diagnostic, destinations};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::{Diagnostic, destinations};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{any::Any, sync::Arc};
@@ -26,7 +26,7 @@ pub fn valid_local_database_path(path: &str) -> bool {
         && path != ":memory:"
 }
 
-/// Runnel-owned DuckDB destination settings, validated without opening the file.
+/// Clyote-owned DuckDB destination settings, validated without opening the file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DestinationConfig {
     pub path: String,
@@ -59,7 +59,7 @@ impl DestinationConfig {
         let table_prefix = object
             .get("table_prefix")
             .and_then(Value::as_str)
-            .unwrap_or("runnel");
+            .unwrap_or("clyote");
         if table_prefix.is_empty()
             || table_prefix.len() > 128
             || !table_prefix
@@ -125,7 +125,7 @@ impl DestinationConfig {
         ) {
             Ok(())
         } else {
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED")
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED")
         }
     }
 
@@ -165,7 +165,7 @@ impl DestinationConfig {
             .expect("DuckDB declares its native operation");
         mode.filter(|mode| capabilities.supports_pair(source_mode, *mode))
             .ok_or_else(|| diagnostic(
-                "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                 "destination",
                 "/write_mode",
                 "DuckDB supports full_refresh with append, overwrite, or overwrite_deduped, and incremental with append or append_deduped.",
@@ -179,7 +179,7 @@ pub fn register() -> Result<(), RegistrationError> {
     destinations::register(DestinationRegistration {
         destination_type: DESTINATION_TYPE,
         contract: Arc::new(DuckDbDestinationContract),
-        flags: runnel_core::destinations::DestinationFlags {
+        flags: clyote_core::destinations::DestinationFlags {
             skip_previous_object_reads: true,
             retries_expired_runs: true,
             accepts_files: false,
@@ -248,7 +248,7 @@ impl DestinationContract for DuckDbDestinationContract {
                 "properties": {
                     "type":{"type":"string", "const":"duckdb"},
                     "path":{"type":"string", "minLength":1, "maxLength":4096},
-                    "table_prefix":{"type":"string", "pattern":"^[A-Za-z0-9_]{1,128}$", "default":"runnel"},
+                    "table_prefix":{"type":"string", "pattern":"^[A-Za-z0-9_]{1,128}$", "default":"clyote"},
                     "write_mode":{"type":"string", "default":"overwrite"},
                     "schema":{"type":"object"},
                     "reject_empty_overwrite":{"type":"boolean", "default":true},
@@ -260,7 +260,7 @@ impl DestinationContract for DuckDbDestinationContract {
             }
         });
         Some(
-            self.capabilities(runnel_core::destinations::DestinationOperation::NativeRun)
+            self.capabilities(clyote_core::destinations::DestinationOperation::NativeRun)
                 .expect("adapter declares native execution")
                 .constrain_specification(specification),
         )
@@ -275,7 +275,7 @@ impl DestinationContract for DuckDbDestinationContract {
             Ok(config) => config,
             Err(path) => {
                 return vec![diagnostic(
-                    "RNL-DUCKDB-DESTINATION-INVALID",
+                    "CLY-DUCKDB-DESTINATION-INVALID",
                     "destination",
                     path,
                     "DuckDB destination configuration or schema is invalid.",
@@ -290,7 +290,7 @@ impl DestinationContract for DuckDbDestinationContract {
                     "incremental" => SourceSyncMode::Incremental,
                     _ => {
                         return Some(diagnostic(
-                            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                             "pipeline",
                             format!("/streams/{}", stream.index),
                             "DuckDB does not support the selected source sync mode.",
@@ -311,11 +311,11 @@ impl DestinationContract for DuckDbDestinationContract {
                             let declared = crate::columns::declared(&config.schema).unwrap_or_default();
                             // The upsert is over typed columns: a key is one declared top-level field.
                             if paths.iter().any(|path| {
-                                !runnel_core::mapping::primary_key_paths_exist(&config.schema, std::slice::from_ref(path))
+                                !clyote_core::mapping::primary_key_paths_exist(&config.schema, std::slice::from_ref(path))
                                     || !matches!(path.as_slice(), [name] if declared.iter().any(|column| &column.name == name))
                             }) {
                                 errors.push(diagnostic(
-                                    "RNL-PRIMARY-KEY-SCHEMA-MISMATCH",
+                                    "CLY-PRIMARY-KEY-SCHEMA-MISMATCH",
                                     "destination",
                                     format!("/streams/{}/primary_key", stream.index),
                                     "Every primary-key path must be one declared top-level field of the DuckDB output schema.",
@@ -323,14 +323,14 @@ impl DestinationContract for DuckDbDestinationContract {
                             }
                         }
                         _ => errors.push(diagnostic(
-                            "RNL-PRIMARY-KEY-REQUIRED",
+                            "CLY-PRIMARY-KEY-REQUIRED",
                             "destination",
                             format!("/streams/{}/primary_key", stream.index),
                             "Deduplicated DuckDB modes require a non-empty source primary_key.",
                         )),
                     }
                     if let Some(cursor) = &stream.cursor {
-                        let declared = runnel_core::dedup::declared_cursor(&config.schema, &cursor.field);
+                        let declared = clyote_core::dedup::declared_cursor(&config.schema, &cursor.field);
                         if let Some(error) = cursor.typing_diagnostic(declared) {
                             errors.push(error);
                         }
@@ -346,7 +346,7 @@ impl DestinationContract for DuckDbDestinationContract {
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = DestinationConfig::parse(destination).map_err(|path| {
             diagnostic(
-                "RNL-DUCKDB-DESTINATION-INVALID",
+                "CLY-DUCKDB-DESTINATION-INVALID",
                 "destination",
                 path,
                 "DuckDB destination configuration or schema is invalid.",
@@ -354,7 +354,7 @@ impl DestinationContract for DuckDbDestinationContract {
         })?;
         let identity = config.output_identity().map_err(|path| {
             diagnostic(
-                "RNL-DUCKDB-DESTINATION-INVALID",
+                "CLY-DUCKDB-DESTINATION-INVALID",
                 "destination",
                 path,
                 "DuckDB output schema cannot be represented canonically.",
@@ -371,7 +371,7 @@ pub struct LoadedDuckDb {
 
 /// The validated local DuckDB destination settings from a loaded pipeline.
 pub fn destination_config(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
 ) -> Option<&DestinationConfig> {
     loaded
         .external_destination
@@ -398,7 +398,7 @@ impl LoadedDestination for LoadedDuckDb {
 
     fn contract_mismatch(&self) -> Diagnostic {
         diagnostic(
-            "RNL-DUCKDB-DESTINATION-MISMATCH",
+            "CLY-DUCKDB-DESTINATION-MISMATCH",
             "destination",
             "/schema",
             "DuckDB destination output identity does not match the selected pipeline.",

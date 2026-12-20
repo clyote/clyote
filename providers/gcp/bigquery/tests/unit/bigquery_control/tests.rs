@@ -1,7 +1,7 @@
 use super::*;
 use crate::fixture_pipeline;
 use chrono::Duration as ChronoDuration;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CursorIdentity, LeasePolicy, MANIFEST_INPUTS_SCHEMA_VERSION, RunInspection,
     TerminalStatus, VersionedObject, claim_run_with_manifest_inputs, inspect_run_status,
     preflight_full_refresh, read_run_manifest, recover_expired_run,
@@ -10,14 +10,14 @@ use sha2::Digest;
 use std::collections::HashMap;
 
 fn read_success(
-    store: &mut impl runnel_core::commit::CommitControlPort,
+    store: &mut impl clyote_core::commit::CommitControlPort,
     pipeline: &str,
     run: &str,
     attempt: &str,
     timeout: std::time::Duration,
-) -> Result<Option<crate::bigquery_control::BigQueryQuerySuccess>, runnel_core::commit::CommitError>
+) -> Result<Option<crate::bigquery_control::BigQueryQuerySuccess>, clyote_core::commit::CommitError>
 {
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     crate::bigquery_control::read_bigquery_query_success_with_history(
         store,
         pipeline,
@@ -52,7 +52,7 @@ fn destination_preflight_uses_an_injected_client_and_only_dry_runs_metadata() {
 }
 
 fn test_manifest_inputs(streams: Vec<String>) -> ManifestInputs {
-    runnel_gcs::register_gcs().unwrap();
+    clyote_gcs::register_gcs().unwrap();
     ManifestInputs {
         schema_version: MANIFEST_INPUTS_SCHEMA_VERSION,
         source_sha256: "a".repeat(64),
@@ -163,7 +163,7 @@ impl CommitControlPort for MemoryStore {
 
     fn verify_output(
         &mut self,
-        _: &runnel_core::commit::ObjectRef,
+        _: &clyote_core::commit::ObjectRef,
         _: std::time::Duration,
     ) -> Result<(), CommitError> {
         Ok(())
@@ -234,7 +234,7 @@ fn checkpoint(version: &str) -> CursorCheckpoint {
             cursor_meaning: None,
         },
         sync_mode: SourceSyncMode::Incremental,
-        kind: runnel_core::commit::CursorStateKind::Datetime,
+        kind: clyote_core::commit::CursorStateKind::Datetime,
         value: serde_json::json!("2026-09-27"),
         previous: None,
     }
@@ -265,7 +265,7 @@ fn bigquery_query_intent_is_attempt_scoped_immutable_and_retryable() {
         fence,
         generation,
         now(),
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         proposed.clone(),
         timeout,
@@ -284,7 +284,7 @@ fn bigquery_query_intent_is_attempt_scoped_immutable_and_retryable() {
         fence,
         generation,
         now() + ChronoDuration::seconds(1),
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         proposed.clone(),
         timeout,
@@ -301,7 +301,7 @@ fn bigquery_query_intent_is_attempt_scoped_immutable_and_retryable() {
         "conn",
         "run-1",
         "attempt-1",
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         timeout,
     )
@@ -316,7 +316,7 @@ fn bigquery_query_intent_is_attempt_scoped_immutable_and_retryable() {
             "conn",
             "run-1",
             "attempt-1",
-            "runnel_job_123",
+            "clyote_job_123",
             &"b".repeat(64),
             timeout,
         ),
@@ -332,7 +332,7 @@ fn bigquery_query_intent_is_attempt_scoped_immutable_and_retryable() {
             fence,
             generation,
             now(),
-            "runnel_job_123",
+            "clyote_job_123",
             &"b".repeat(64),
             timeout,
         ),
@@ -348,7 +348,7 @@ fn bigquery_query_intent_is_attempt_scoped_immutable_and_retryable() {
             fence,
             generation,
             now(),
-            "runnel_job_123",
+            "clyote_job_123",
             &"a".repeat(64),
             BTreeMap::from([("not-selected".into(), checkpoint(&"c".repeat(64)))]),
             timeout,
@@ -376,14 +376,14 @@ fn bigquery_success_publishes_tables_and_cursors_as_one_terminal_pointer_cas() {
     .unwrap();
     let checkpoint = checkpoint(&"c".repeat(64));
     let stream = BigQueryStreamCommit {
-        source_schema_observation: Some(runnel_core::execution::SourceSchemaObservation {
+        source_schema_observation: Some(clyote_core::execution::SourceSchemaObservation {
             examined: 5,
             matching: 3,
             mismatching: 2,
         }),
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "items".into(),
         },
@@ -402,7 +402,7 @@ fn bigquery_success_publishes_tables_and_cursors_as_one_terminal_pointer_cas() {
         fence,
         generation,
         now(),
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         BTreeMap::from([("items".into(), checkpoint.clone())]),
         BTreeMap::from([("items".into(), stream.clone())]),
@@ -414,7 +414,7 @@ fn bigquery_success_publishes_tables_and_cursors_as_one_terminal_pointer_cas() {
         "conn",
         "run-bq",
         "attempt-bq",
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         timeout,
     )
@@ -452,7 +452,7 @@ fn bigquery_success_publishes_tables_and_cursors_as_one_terminal_pointer_cas() {
     assert_eq!(manifest.partition_states_evicted, 9);
     assert_eq!(
         manifest.source_schema_observations["items"],
-        runnel_core::execution::SourceSchemaObservation {
+        clyote_core::execution::SourceSchemaObservation {
             examined: 5,
             matching: 3,
             mismatching: 2
@@ -507,7 +507,7 @@ fn a_bigquery_commit_whose_clock_stepped_back_stays_readable() {
         source_schema_observation: None,
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "items".into(),
         },
@@ -526,7 +526,7 @@ fn a_bigquery_commit_whose_clock_stepped_back_stays_readable() {
         fence,
         generation,
         now(),
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         BTreeMap::from([("items".into(), checkpoint(&"c".repeat(64)))]),
         BTreeMap::from([("items".into(), stream)]),
@@ -538,7 +538,7 @@ fn a_bigquery_commit_whose_clock_stepped_back_stays_readable() {
         "conn",
         "run-bq",
         "attempt-bq",
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         timeout,
     )
@@ -581,14 +581,14 @@ fn expired_bigquery_attempt_recovers_success_before_marking_the_run_failed() {
     .unwrap();
     let cursor = checkpoint(&"c".repeat(64));
     let stream = BigQueryStreamCommit {
-        source_schema_observation: Some(runnel_core::execution::SourceSchemaObservation {
+        source_schema_observation: Some(clyote_core::execution::SourceSchemaObservation {
             examined: 2,
             matching: 1,
             mismatching: 1,
         }),
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "items".into(),
         },
@@ -607,7 +607,7 @@ fn expired_bigquery_attempt_recovers_success_before_marking_the_run_failed() {
         fence,
         generation,
         started,
-        "runnel_job_recovery",
+        "clyote_job_recovery",
         &"d".repeat(64),
         BTreeMap::from([("items".into(), cursor.clone())]),
         BTreeMap::from([("items".into(), stream.clone())]),
@@ -629,7 +629,7 @@ fn expired_bigquery_attempt_recovers_success_before_marking_the_run_failed() {
     .unwrap()
     .unwrap();
     assert_eq!(pending.active_run.run_id, "run-bq-recovery");
-    assert_eq!(pending.intent.job_id, "runnel_job_recovery");
+    assert_eq!(pending.intent.job_id, "clyote_job_recovery");
     assert_eq!(
         pending.pointer_generation,
         store.objects[pointer_path].generation
@@ -648,7 +648,7 @@ fn expired_bigquery_attempt_recovers_success_before_marking_the_run_failed() {
         "conn",
         "run-bq-recovery",
         "attempt-bq-recovery",
-        "runnel_job_recovery",
+        "clyote_job_recovery",
         &"d".repeat(64),
         timeout,
     )
@@ -678,7 +678,7 @@ fn expired_bigquery_attempt_recovers_success_before_marking_the_run_failed() {
         &store.objects["bigquery-commits/conn/run-bq-recovery/attempt-bq-recovery.json"].bytes,
     )
     .unwrap();
-    assert_eq!(terminal.job_id, "runnel_job_recovery");
+    assert_eq!(terminal.job_id, "clyote_job_recovery");
 }
 
 #[test]
@@ -702,7 +702,7 @@ fn expired_bigquery_intent_requires_terminal_provider_failure_evidence() {
         source_schema_observation: None,
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "items".into(),
         },
@@ -721,7 +721,7 @@ fn expired_bigquery_intent_requires_terminal_provider_failure_evidence() {
         fence,
         generation,
         started,
-        "runnel_job_failed_recovery",
+        "clyote_job_failed_recovery",
         &"e".repeat(64),
         BTreeMap::from([("items".into(), checkpoint(&"c".repeat(64)))]),
         BTreeMap::from([("items".into(), stream)]),
@@ -743,13 +743,13 @@ fn expired_bigquery_intent_requires_terminal_provider_failure_evidence() {
         ),
         Err(CommitError::ProviderReconciliationRequired)
     );
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     record_bigquery_query_failure_with_history(
         &mut store,
         "conn",
         "run-bq-failed-recovery",
         "attempt-bq-failed-recovery",
-        "runnel_job_failed_recovery",
+        "clyote_job_failed_recovery",
         &"e".repeat(64),
         BigQueryQueryFailureReason::JobFailed,
         timeout,
@@ -779,7 +779,7 @@ fn bigquery_table_references_are_first_class_and_never_decoded_as_gcs_objects() 
     let view = BigQueryStreamView {
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "pokemon".into(),
         },
@@ -846,7 +846,7 @@ fn bigquery_table_references_are_first_class_and_never_decoded_as_gcs_objects() 
 
 mod execution_boundary {
     use super::*;
-    use runnel_core::execution::{
+    use clyote_core::execution::{
         Clock, CommittedExecutionError, DestinationRecordSink, ExecutionError, HttpPort,
         HttpRequest, HttpResponse, Limits, NeverCancelled, RecordSink, SecretPort, SecretValue,
     };
@@ -921,7 +921,7 @@ mod execution_boundary {
     fn generic_destination_boundary_executes_incremental_source_under_fenced_control() {
         register().unwrap();
         let root = std::env::temp_dir().join(format!(
-            "runnel-bigquery-boundary-{}-{}",
+            "clyote-bigquery-boundary-{}-{}",
             std::process::id(),
             chrono::Utc::now().timestamp_nanos_opt().unwrap()
         ));
@@ -929,7 +929,7 @@ mod execution_boundary {
         std::fs::write(
             root.join("manifest.json"),
             r#"{
-              "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+              "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
               "base_url":"https://example.invalid/",
               "check":{"stream_names":["items"]},
               "streams":[{"name":"items","path":"items","records_path":["items"],
@@ -945,7 +945,7 @@ mod execution_boundary {
         .unwrap();
         std::fs::write(
             root.join("destination.yaml"),
-            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: runnel\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
+            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
         )
         .unwrap();
         let loaded = fixture_pipeline::load(
@@ -996,7 +996,7 @@ mod execution_boundary {
                 &Limits::default(),
                 &BTreeMap::new(),
                 |control, context, _| {
-                    use runnel_core::execution::LeaseSupervisor;
+                    use clyote_core::execution::LeaseSupervisor;
                     assert_eq!(context.selected_streams.len(), 1);
                     assert_eq!(
                         context.selected_streams[0].source_mode,
@@ -1030,13 +1030,13 @@ mod execution_boundary {
 
     #[test]
     fn generic_destination_http_failures_preserve_diagnostics_without_publication() {
-        use runnel_core::execution::{
+        use clyote_core::execution::{
             SourceHttpAction, SourceHttpDiagnostic, SourceHttpFailureCategory, SourceHttpStopReason,
         };
 
         register().unwrap();
         let root = std::env::temp_dir().join(format!(
-            "runnel-bigquery-http-failure-{}-{}",
+            "clyote-bigquery-http-failure-{}-{}",
             std::process::id(),
             chrono::Utc::now().timestamp_nanos_opt().unwrap()
         ));
@@ -1044,7 +1044,7 @@ mod execution_boundary {
         std::fs::write(
             root.join("manifest.json"),
             serde_json::to_vec(&json!({
-                "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+                "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
                 "base_url":"https://example.invalid/",
                 "check":{"stream_names":["items"]},
                 "streams":[{
@@ -1063,7 +1063,7 @@ mod execution_boundary {
         .unwrap();
         std::fs::write(
             root.join("destination.yaml"),
-            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: runnel\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
+            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
         )
         .unwrap();
         let loaded = fixture_pipeline::load(
@@ -1124,7 +1124,7 @@ mod execution_boundary {
                     schema_version: CURSOR_STATE_SCHEMA_VERSION,
                     identity: loaded.plan.cursor_identity().unwrap().clone(),
                     sync_mode: SourceSyncMode::Incremental,
-                    kind: runnel_core::commit::CursorStateKind::Datetime,
+                    kind: clyote_core::commit::CursorStateKind::Datetime,
                     value: json!("2026-09-20"),
                     previous: None,
                 },
@@ -1210,7 +1210,7 @@ mod execution_boundary {
                 reference.sha256,
                 hex::encode(sha2::Sha256::digest(&object.bytes))
             );
-            let outcome: runnel_core::commit::TerminalOutcome =
+            let outcome: clyote_core::commit::TerminalOutcome =
                 serde_json::from_slice(&object.bytes).unwrap();
             assert_eq!(outcome.status, TerminalStatus::Failed);
             assert_eq!(outcome.safe_error_code.as_deref(), Some("execution_failed"));
@@ -1257,7 +1257,7 @@ mod execution_boundary {
     fn bigquery_unparseable_cursor_fails_in_the_collector_before_staging_or_jobs() {
         register().unwrap();
         let root = std::env::temp_dir().join(format!(
-            "runnel-bigquery-bad-cursor-{}-{}",
+            "clyote-bigquery-bad-cursor-{}-{}",
             std::process::id(),
             chrono::Utc::now().timestamp_nanos_opt().unwrap()
         ));
@@ -1265,7 +1265,7 @@ mod execution_boundary {
         std::fs::write(
             root.join("manifest.json"),
             r#"{
-              "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+              "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
               "base_url":"https://example.invalid/",
               "check":{"stream_names":["items"]},
               "streams":[{"name":"items","path":"items","records_path":["items"],
@@ -1282,7 +1282,7 @@ mod execution_boundary {
         .unwrap();
         std::fs::write(
             root.join("destination.yaml"),
-            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: runnel\nwrite_mode: overwrite_deduped\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: overwrite_deduped\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         )
         .unwrap();
         let loaded = fixture_pipeline::load(
@@ -1370,7 +1370,7 @@ mod execution_boundary {
 
 #[test]
 fn recovery_hook_refuses_without_effect_when_the_pointer_moved_on() {
-    use runnel_core::commit::{ExpiredRun, ExternalRecovery, TerminalRecordReader};
+    use clyote_core::commit::{ExpiredRun, ExternalRecovery, TerminalRecordReader};
     let mut store = MemoryStore::default();
     let timeout = std::time::Duration::from_secs(1);
     let started = now();
@@ -1390,7 +1390,7 @@ fn recovery_hook_refuses_without_effect_when_the_pointer_moved_on() {
         source_schema_observation: None,
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "items".into(),
         },
@@ -1409,7 +1409,7 @@ fn recovery_hook_refuses_without_effect_when_the_pointer_moved_on() {
         fence,
         generation,
         started,
-        "runnel_job_hook",
+        "clyote_job_hook",
         &"d".repeat(64),
         BTreeMap::from([("items".into(), checkpoint(&"c".repeat(64)))]),
         BTreeMap::from([("items".into(), stream)]),
@@ -1421,7 +1421,7 @@ fn recovery_hook_refuses_without_effect_when_the_pointer_moved_on() {
         "conn",
         "run-hook",
         "attempt-hook",
-        "runnel_job_hook",
+        "clyote_job_hook",
         &"d".repeat(64),
         timeout,
     )
@@ -1485,7 +1485,7 @@ fn contract_destination(write_mode: &str) -> serde_json::Value {
         "project_id": "demo-project",
         "dataset_id": "analytics",
         "location": "US",
-        "table_prefix": "runnel",
+        "table_prefix": "clyote",
         "write_mode": write_mode,
         "schema": {
             "type": "object",
@@ -1497,12 +1497,12 @@ fn contract_destination(write_mode: &str) -> serde_json::Value {
 
 #[test]
 fn malformed_primary_keys_matter_only_to_deduplicated_bigquery_modes() {
-    use runnel_core::destinations::{DestinationContract, StreamSelection};
+    use clyote_core::destinations::{DestinationContract, StreamSelection};
     let malformed = || StreamSelection {
         index: 0,
         name: None,
         sync_mode: Some("incremental".into()),
-        primary_key: runnel_core::mapping::parse_primary_key(&serde_json::json!([
+        primary_key: clyote_core::mapping::parse_primary_key(&serde_json::json!([
             "id",
             ["tenant"]
         ]))
@@ -1520,7 +1520,7 @@ fn malformed_primary_keys_matter_only_to_deduplicated_bigquery_modes() {
     );
     let errors = contract.validate(&contract_destination("append_deduped"), &[malformed()]);
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(errors[0].code, "RNL-PRIMARY-KEY-INVALID");
+    assert_eq!(errors[0].code, "CLY-PRIMARY-KEY-INVALID");
     assert_eq!(errors[0].document, "source");
     assert_eq!(errors[0].path, "/streams/0/primary_key");
 }
@@ -1545,7 +1545,7 @@ fn archived_bigquery_outcome_still_resolves_and_replays_idempotently() {
         source_schema_observation: None,
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "items".into(),
         },
@@ -1564,7 +1564,7 @@ fn archived_bigquery_outcome_still_resolves_and_replays_idempotently() {
         fence,
         generation,
         now(),
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         BTreeMap::from([("items".into(), checkpoint(&"c".repeat(64)))]),
         BTreeMap::from([("items".into(), stream.clone())]),
@@ -1576,7 +1576,7 @@ fn archived_bigquery_outcome_still_resolves_and_replays_idempotently() {
         "conn",
         "run-bq",
         "attempt-bq",
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         timeout,
     )
@@ -1597,7 +1597,7 @@ fn archived_bigquery_outcome_still_resolves_and_replays_idempotently() {
     let receipt = publish(&mut store).unwrap();
 
     // Enough later runs to push the BigQuery outcome out of the window.
-    for index in 0..runnel_core::commit::INLINE_TERMINAL_OUTCOMES_MAX {
+    for index in 0..clyote_core::commit::INLINE_TERMINAL_OUTCOMES_MAX {
         let run = format!("later-{index}");
         let (_, fence) = claim_run(
             &mut store,
@@ -1610,7 +1610,7 @@ fn archived_bigquery_outcome_still_resolves_and_replays_idempotently() {
             timeout,
         )
         .unwrap();
-        runnel_core::commit::finish_failed_run(
+        clyote_core::commit::finish_failed_run(
             &mut store,
             "conn",
             &run,
@@ -1666,10 +1666,10 @@ fn archived_bigquery_outcome_still_resolves_and_replays_idempotently() {
 
 #[test]
 fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
-    use runnel_core::commit::{ExpiredRun, TerminalRecordReader};
+    use clyote_core::commit::{ExpiredRun, TerminalRecordReader};
     let mut store = MemoryStore::default();
     let timeout = std::time::Duration::from_secs(1);
-    for index in 0..runnel_core::commit::INLINE_TERMINAL_OUTCOMES_MAX {
+    for index in 0..clyote_core::commit::INLINE_TERMINAL_OUTCOMES_MAX {
         let run = format!("earlier-{index}");
         let (_, fence) = claim_run(
             &mut store,
@@ -1682,7 +1682,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
             timeout,
         )
         .unwrap();
-        runnel_core::commit::finish_failed_run(
+        clyote_core::commit::finish_failed_run(
             &mut store,
             "conn",
             &run,
@@ -1713,7 +1713,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
         source_schema_observation: None,
         identity: identity("schema", "bigquery-json"),
         target: BigQueryTableRef {
-            project: "runnel-project".into(),
+            project: "clyote-project".into(),
             dataset: "analytics".into(),
             table: "items".into(),
         },
@@ -1732,7 +1732,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
         fence,
         generation,
         now(),
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         BTreeMap::from([("items".into(), checkpoint(&"c".repeat(64)))]),
         BTreeMap::from([("items".into(), stream)]),
@@ -1744,7 +1744,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
         "conn",
         "run-bq",
         "attempt-bq",
-        "runnel_job_123",
+        "clyote_job_123",
         &"a".repeat(64),
         timeout,
     )
@@ -1770,7 +1770,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
     // The first archive segment starts the run index in the same CAS.
     assert_eq!(
         pointer.schema_version,
-        runnel_core::commit::POINTER_SCHEMA_VERSION_RUN_INDEX
+        clyote_core::commit::POINTER_SCHEMA_VERSION_RUN_INDEX
     );
     assert_eq!(
         pointer
@@ -1799,7 +1799,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
 
     // Version 1 with an archive head, as an older writer would leave it.
     let mut mismatched = pointer.clone();
-    mismatched.schema_version = runnel_core::commit::POINTER_SCHEMA_VERSION;
+    mismatched.schema_version = clyote_core::commit::POINTER_SCHEMA_VERSION;
     mismatched.active_run = Some(expired_active.clone());
     store.next_generation += 1;
     let mismatched_generation = store.next_generation;
@@ -1821,7 +1821,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
             fence,
             mismatched_generation,
             now(),
-            "runnel_job_456",
+            "clyote_job_456",
             &"b".repeat(64),
             timeout,
         ),
@@ -1845,7 +1845,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
 }
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 fn cursor_destination(write_mode: &str, updated_at: serde_json::Value) -> serde_json::Value {
     let mut destination = contract_destination(write_mode);
@@ -1857,13 +1857,13 @@ fn cursor_destination(write_mode: &str, updated_at: serde_json::Value) -> serde_
 fn cursor_selection(
     sync_mode: &str,
     format: Option<&str>,
-) -> runnel_core::destinations::StreamSelection {
-    runnel_core::destinations::StreamSelection {
+) -> clyote_core::destinations::StreamSelection {
+    clyote_core::destinations::StreamSelection {
         index: 0,
         name: None,
         sync_mode: Some(sync_mode.into()),
         primary_key: Ok(Some(vec![vec!["id".into()]])),
-        cursor: format.map(|format| runnel_core::dedup::SourceCursor {
+        cursor: format.map(|format| clyote_core::dedup::SourceCursor {
             field: "updated_at".into(),
             input_formats: vec![format.into()],
             path: "/streams/0/cursor_sync/cursor_field".into(),
@@ -1875,8 +1875,8 @@ const DATE_TIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
 
 #[test]
 fn bigquery_dedup_requires_the_cursor_as_a_typed_destination_column() {
-    use runnel_core::destinations::DestinationContract;
-    let has = |errors: &[runnel_core::Diagnostic], code: &str| {
+    use clyote_core::destinations::DestinationContract;
+    let has = |errors: &[clyote_core::Diagnostic], code: &str| {
         errors.iter().any(|error| {
             error.code == code
                 && error.document == "source"
@@ -1916,7 +1916,7 @@ fn bigquery_dedup_requires_the_cursor_as_a_typed_destination_column() {
             &[cursor_selection(sync_mode, Some(DATE_TIME_FORMAT))],
         );
         assert!(
-            has(&errors, runnel_core::dedup::CURSOR_UNTYPED_CODE),
+            has(&errors, clyote_core::dedup::CURSOR_UNTYPED_CODE),
             "{errors:?}"
         );
         let undeclared = contract_destination(write_mode);
@@ -1925,7 +1925,7 @@ fn bigquery_dedup_requires_the_cursor_as_a_typed_destination_column() {
             &[cursor_selection(sync_mode, Some(DATE_TIME_FORMAT))],
         );
         assert!(
-            has(&errors, runnel_core::dedup::CURSOR_UNTYPED_CODE),
+            has(&errors, clyote_core::dedup::CURSOR_UNTYPED_CODE),
             "{errors:?}"
         );
         // A day-formatted cursor cannot fill a TIMESTAMP or INT64 column.
@@ -1938,7 +1938,7 @@ fn bigquery_dedup_requires_the_cursor_as_a_typed_destination_column() {
                 &[cursor_selection(sync_mode, Some("%Y-%m-%d"))],
             );
             assert!(
-                has(&errors, runnel_core::dedup::CURSOR_FORMAT_CODE),
+                has(&errors, clyote_core::dedup::CURSOR_FORMAT_CODE),
                 "{column}: {errors:?}"
             );
         }
@@ -1966,7 +1966,7 @@ fn bigquery_dedup_requires_the_cursor_as_a_typed_destination_column() {
 /// after extraction, and one it rejects never plans.
 #[test]
 fn bigquery_cursor_validation_and_planning_agree_on_every_schema_shape() {
-    use runnel_core::destinations::DestinationContract;
+    use clyote_core::destinations::DestinationContract;
     let matrix = [
         serde_json::json!({"type": "string", "format": "date-time"}),
         serde_json::json!({"type": ["null", "string"], "format": "date-time"}),
@@ -2087,7 +2087,7 @@ fn bigquery_planned_winners(
     let extracted_at = chrono::DateTime::parse_from_rfc3339("2026-10-01T00:00:00Z")
         .unwrap()
         .with_timezone(&chrono::Utc);
-    // (REST-mapped row, _runnel_source_priority, _runnel_stage_ordinal)
+    // (REST-mapped row, _clyote_source_priority, _clyote_stage_ordinal)
     let mut rows = Vec::new();
     let map = |record: &Value, ordinal: usize| {
         let metadata =
@@ -2111,8 +2111,8 @@ fn bigquery_planned_winners(
         terms
             .iter()
             .map(|term| match term.as_str() {
-                "`_runnel_source_priority` DESC" => Key::Typed(Some(*priority)),
-                "`_runnel_stage_ordinal` DESC" => Key::Typed(Some(*ordinal)),
+                "`_clyote_source_priority` DESC" => Key::Typed(Some(*priority)),
+                "`_clyote_stage_ordinal` DESC" => Key::Typed(Some(*ordinal)),
                 term if term.starts_with("TO_JSON_STRING(STRUCT(") && term.ends_with(") DESC") => {
                     Key::Text(serde_json::to_string(row).unwrap())
                 }
@@ -2162,7 +2162,7 @@ fn bigquery_planned_winners(
 /// through the core rule GCS compaction calls directly.
 #[test]
 fn bigquery_planned_winners_match_the_shared_parity_fixture() {
-    use runnel_core::dedup::{CursorColumn, CursorType, WinnerRank};
+    use clyote_core::dedup::{CursorColumn, CursorType, WinnerRank};
     let fixture: serde_json::Value = serde_json::from_str(WINNER_PARITY_FIXTURE).unwrap();
     for case in fixture["cases"].as_array().unwrap() {
         let rows = |key: &str| case[key].as_array().unwrap().clone();
@@ -2229,7 +2229,7 @@ fn bigquery_planned_winners_match_the_shared_parity_fixture() {
 
 #[test]
 fn out_of_order_stream_completion_preserves_bigquery_sequential_dedup_winners() {
-    use runnel_core::{
+    use clyote_core::{
         commit::SourceSyncMode,
         dedup::{CursorColumn, CursorType, WinnerRank},
         execution::{RecordSink, SelectedStreamDescriptor},
@@ -2353,10 +2353,10 @@ fn out_of_order_stream_completion_preserves_bigquery_sequential_dedup_winners() 
 
 #[test]
 fn history_bigquery_recovery_callback_shares_budget_across_nested_control_reads() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         ExpiredRun, HistoryReadContext, HistoryReadFailure, TerminalRecordReader,
     };
-    use runnel_core::execution::CancellationPort;
+    use clyote_core::execution::CancellationPort;
     use std::{
         sync::{
             Arc,
@@ -2482,7 +2482,7 @@ fn history_bigquery_recovery_callback_shares_budget_across_nested_control_reads(
 
 #[test]
 fn history_evidence_record_reads_stop_before_the_next_write() {
-    use runnel_core::{
+    use clyote_core::{
         commit::{HistoryReadContext, HistoryReadFailure},
         execution::CancellationPort,
     };
@@ -2672,7 +2672,7 @@ impl CommitControlPort for RecoveryGenerationRace {
 
 #[test]
 fn bigquery_expired_recovery_matches_opaque_generation_after_observation() {
-    use runnel_core::commit::{ExpiredRun, ExternalRecovery, TerminalRecordReader};
+    use clyote_core::commit::{ExpiredRun, ExternalRecovery, TerminalRecordReader};
     let timeout = std::time::Duration::from_secs(1);
     let started = now();
     for (observed_generation, replacement, expected) in [
@@ -2708,7 +2708,7 @@ fn bigquery_expired_recovery_matches_opaque_generation_after_observation() {
             source_schema_observation: None,
             identity: identity("schema", "bigquery-json"),
             target: BigQueryTableRef {
-                project: "runnel-project".into(),
+                project: "clyote-project".into(),
                 dataset: "analytics".into(),
                 table: "items".into(),
             },
@@ -2727,7 +2727,7 @@ fn bigquery_expired_recovery_matches_opaque_generation_after_observation() {
             fence,
             generation,
             started,
-            "runnel_job_opaque",
+            "clyote_job_opaque",
             &"d".repeat(64),
             BTreeMap::from([("items".into(), checkpoint(&"c".repeat(64)))]),
             BTreeMap::from([("items".into(), stream)]),
@@ -2739,7 +2739,7 @@ fn bigquery_expired_recovery_matches_opaque_generation_after_observation() {
             "conn",
             "run-opaque",
             "attempt-opaque",
-            "runnel_job_opaque",
+            "clyote_job_opaque",
             &"d".repeat(64),
             timeout,
         )

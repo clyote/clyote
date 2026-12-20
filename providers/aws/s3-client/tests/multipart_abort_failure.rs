@@ -6,9 +6,9 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
-use runnel_core::object_failure::capture;
-use runnel_object_store::StorageClient;
-use runnel_s3_client::S3StorageClient;
+use clyote_core::object_failure::capture;
+use clyote_object_store::StorageClient;
+use clyote_s3_client::S3StorageClient;
 
 /// One byte above the client's 8 MiB multipart threshold, so `put` takes the multipart upload path.
 const ABOVE_MULTIPART_THRESHOLD: usize = 8 * 1024 * 1024 + 1;
@@ -112,7 +112,7 @@ fn an_abort_that_fails_is_said_with_its_step_and_class_and_no_text() {
     assert_eq!(events.len(), 1, "{events:?}");
     let event = &events[0];
     assert_eq!(event["severity"], "WARNING");
-    assert_eq!(event["message"], "runnel_destination_cleanup_failed");
+    assert_eq!(event["message"], "clyote_destination_cleanup_failed");
     assert_eq!(event["component"], "s3");
     assert_eq!(event["step"], "multipart_abort");
     assert_eq!(event["reason"], "forbidden");

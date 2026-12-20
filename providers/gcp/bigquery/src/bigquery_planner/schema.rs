@@ -6,7 +6,7 @@ use crate::bigquery_planner::{ConfiguredWriteMode, DestinationConfig};
 
 /// The internal deterministic row ordinal of an attempt's staged rows. It breaks dedup ties and
 /// collapses replayed `insertAll` rows, and no source field or destination column may use it.
-pub const ROW_ORDINAL_COLUMN: &str = "_runnel_stage_ordinal";
+pub const ROW_ORDINAL_COLUMN: &str = "_clyote_stage_ordinal";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldSchema {
@@ -276,7 +276,7 @@ fn valid_field_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-/// Add the control columns and `_runnel_record_json` to a cloned source schema.
+/// Add the control columns and `_clyote_record_json` to a cloned source schema.
 pub fn output_schema(source: &Value) -> Result<Value, SchemaError> {
     let mut output = source.clone();
     let object = output.as_object_mut().ok_or_else(|| SchemaError {
@@ -292,10 +292,10 @@ pub fn output_schema(source: &Value) -> Result<Value, SchemaError> {
     // The columns of the output contract, typed by their logical type. Every one is nullable: a
     // reader finds a null in the rows written before a column existed.
     let mut additions = Map::new();
-    for column in std::iter::once(&runnel_core::output_contract::PAYLOAD)
-        .chain(runnel_core::output_contract::CONTROL_COLUMNS.iter())
+    for column in std::iter::once(&clyote_core::output_contract::PAYLOAD)
+        .chain(clyote_core::output_contract::CONTROL_COLUMNS.iter())
     {
-        use runnel_core::output_contract::{LogicalType, PAYLOAD_COLUMN};
+        use clyote_core::output_contract::{LogicalType, PAYLOAD_COLUMN};
         let property = match column.logical_type {
             // The payload is text in BigQuery: its JSON type would round a number past a double.
             LogicalType::Json if column.name == PAYLOAD_COLUMN => {

@@ -8,12 +8,12 @@ use arrow::array::{Int64Array, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use chrono::{DateTime, Utc};
-use orc_rust::arrow_writer::ArrowWriterBuilder as OrcWriterBuilder;
-use runnel_core::commit::{CommitError, StagedListing};
-use runnel_core::execution::{
+use clyote_core::commit::{CommitError, StagedListing};
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, Mode, RecordSink,
     SecretPort, SecretValue, SelectedStreamDescriptor,
 };
+use orc_rust::arrow_writer::ArrowWriterBuilder as OrcWriterBuilder;
 use serde_json::{Map, Value, json};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -309,7 +309,7 @@ fn csv_reads_with_bom_delimiter_and_json_fallback() {
     store.put("exports/users/part-01.csv", csv_bytes.as_bytes().to_vec());
 
     let doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "csv",
         "delimiter": ";",
@@ -338,7 +338,7 @@ fn csv_declared_columns_enforce_projection_and_non_null() {
     );
 
     let doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "csv",
         "streams": [{
@@ -371,7 +371,7 @@ fn json_and_jsonl_read_records() {
     );
 
     let json_doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "json",
         "streams": [{"name": "events", "path": "gs://raw/exports/events/"}]
@@ -382,7 +382,7 @@ fn json_and_jsonl_read_records() {
     assert_eq!(sink.records[&0][1]["extra"], json!("ok"));
 
     let jsonl_doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "jsonl",
         "streams": [{"name": "logs", "path": "gs://raw/exports/logs/"}]
@@ -420,7 +420,7 @@ fn avro_ocf_reads_records() {
     store.put("exports/orders/part.avro", bytes);
 
     let doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "avro",
         "streams": [{"name": "orders", "path": "gs://raw/exports/orders/"}]
@@ -454,7 +454,7 @@ fn orc_reads_records() {
     store.put("exports/items/part.orc", buf);
 
     let doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "orc",
         "streams": [{"name": "items", "path": "gs://raw/exports/items/"}]
@@ -473,7 +473,7 @@ fn xlsx_reads_default_and_named_sheets_with_dates_and_sparse_cells() {
 
     // Default (first sheet: Summary)
     let summary_doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "xlsx",
         "streams": [{"name": "summary", "path": "gs://raw/exports/reports/"}]
@@ -485,7 +485,7 @@ fn xlsx_reads_default_and_named_sheets_with_dates_and_sparse_cells() {
 
     // Named sheet: Orders (shared strings, XML entity unescaping, Excel date serial, sparse row)
     let orders_doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "xlsx",
         "sheet": "Orders",
@@ -510,7 +510,7 @@ fn discover_mode_emits_schema_without_records() {
     store.put("exports/reports/q1.xlsx", build_xlsx_bytes());
 
     let doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "xlsx",
         "sheet": "Orders",
@@ -531,7 +531,7 @@ fn discover_mode_emits_schema_without_records() {
 
 #[test]
 fn local_directory_source_store_reads_file_uris_and_blocks_symlink_escape() {
-    let root = std::env::temp_dir().join(format!("runnel-files-local-test-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("clyote-files-local-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let data_dir = root.join("inbox");
     std::fs::create_dir_all(&data_dir).unwrap();
@@ -546,7 +546,7 @@ fn local_directory_source_store_reads_file_uris_and_blocks_symlink_escape() {
 
     let uri = format!("file://{}/", data_dir.display());
     let doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "xlsx",
         "sheet": "Orders",
@@ -634,7 +634,7 @@ fn xlsx_with_rows(rows: &str) -> Vec<u8> {
 
 fn xlsx_document() -> Value {
     json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "xlsx",
         "streams": [{"name": "data", "path": "gs://raw/exports/wide/"}]
@@ -676,7 +676,7 @@ fn an_object_listed_twice_is_read_once() {
     };
     store.put("exports/reports/q1.xlsx", build_xlsx_bytes());
     let doc = json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "xlsx",
         "streams": [{"name": "summary", "path": "gs://raw/exports/reports/"}]
@@ -687,7 +687,7 @@ fn an_object_listed_twice_is_read_once() {
 
 #[cfg(unix)]
 fn local_test_root(name: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("runnel-files-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("clyote-files-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     root

@@ -1,8 +1,8 @@
 //! Golden values for the BigQuery planner's persisted identities and write plans. The literals
-//! were captured from the `runnel-bigquery` crate before the planner moved into the combined GCP crate and back here
+//! were captured from the `clyote-bigquery` crate before the planner moved into the combined GCP crate and back here
 //!. A changed literal means a digest preimage, a table or job name, or a write
 //! script changed, and existing datasets would no longer match it.
-use runnel_bigquery::bigquery_planner::{
+use clyote_bigquery::bigquery_planner::{
     DestinationConfig, TableRef, WriteMode, pipeline_label_value, plan_write, query_job_id,
     scoped_pipeline_label_value,
 };
@@ -13,7 +13,7 @@ const OWNER: &str = "0123456789abcdef0123456789abcdef";
 fn document() -> Value {
     json!({
         "type": "bigquery",
-        "project_id": "runnel-test-1",
+        "project_id": "clyote-test-1",
         "dataset_id": "analytics",
         "location": "US",
         "table_prefix": "api",
@@ -48,7 +48,7 @@ fn table_staging_job_and_label_names_pin_plain_and_namespaced_streams() {
     assert_eq!(
         names(&config.table_for_stream("conn", plain).unwrap()),
         (
-            "runnel-test-1",
+            "clyote-test-1",
             "analytics",
             "api_48ac414276361201c0803640e96dc36f"
         )
@@ -56,7 +56,7 @@ fn table_staging_job_and_label_names_pin_plain_and_namespaced_streams() {
     assert_eq!(
         names(&config.table_for_stream("conn", namespaced).unwrap()),
         (
-            "runnel-test-1",
+            "clyote-test-1",
             "analytics",
             "api_122499feb3f53dde29b07f97c8ec0ea7"
         )
@@ -68,7 +68,7 @@ fn table_staging_job_and_label_names_pin_plain_and_namespaced_streams() {
                 .unwrap()
         ),
         (
-            "runnel-test-1",
+            "clyote-test-1",
             "analytics",
             "api_3c7252dc46e9527f34f168dee1e0c7bc"
         )
@@ -80,7 +80,7 @@ fn table_staging_job_and_label_names_pin_plain_and_namespaced_streams() {
                 .unwrap()
         ),
         (
-            "runnel-test-1",
+            "clyote-test-1",
             "analytics",
             "api_43311fea4776dc4cd20563510ef69fde"
         )
@@ -107,7 +107,7 @@ fn table_staging_job_and_label_names_pin_plain_and_namespaced_streams() {
     );
     assert_eq!(
         query_job_id("run-1", "attempt-1", "load:x").unwrap(),
-        "runnel_101484b4e5984549a880cc826ac91ab6ace599a41476b54624a826f1385238af"
+        "clyote_101484b4e5984549a880cc826ac91ab6ace599a41476b54624a826f1385238af"
     );
 }
 
@@ -153,32 +153,32 @@ fn write_plans_pin_all_five_modes() {
 }
 
 const FULL_REFRESH_OVERWRITE: &str = r#"BEGIN TRANSACTION;
-ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("runnel-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'RNL-BIGQUERY-TABLE-NOT-OWNED';
+ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("clyote-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'CLY-BIGQUERY-TABLE-NOT-OWNED';
 DELETE FROM `my-project`.`analytics`.`pokemon` WHERE TRUE;
-INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_runnel_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_runnel_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
+INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_clyote_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_clyote_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
 COMMIT TRANSACTION;"#;
 
 const FULL_REFRESH_APPEND: &str = r#"BEGIN TRANSACTION;
-ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("runnel-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'RNL-BIGQUERY-TABLE-NOT-OWNED';
-INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_runnel_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_runnel_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
+ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("clyote-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'CLY-BIGQUERY-TABLE-NOT-OWNED';
+INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_clyote_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_clyote_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
 COMMIT TRANSACTION;"#;
 
 const FULL_REFRESH_OVERWRITE_DEDUPED: &str = r#"BEGIN TRANSACTION;
-ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("runnel-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'RNL-BIGQUERY-TABLE-NOT-OWNED';
-CREATE TEMP TABLE `_runnel_replacement` AS SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_runnel_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_runnel_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1) QUALIFY ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_runnel_stage_ordinal` DESC, TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1;
+ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("clyote-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'CLY-BIGQUERY-TABLE-NOT-OWNED';
+CREATE TEMP TABLE `_clyote_replacement` AS SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_clyote_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_clyote_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1) QUALIFY ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_clyote_stage_ordinal` DESC, TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1;
 DELETE FROM `my-project`.`analytics`.`pokemon` WHERE TRUE;
-INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM `_runnel_replacement`;
+INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM `_clyote_replacement`;
 COMMIT TRANSACTION;"#;
 
 const INCREMENTAL_APPEND: &str = r#"BEGIN TRANSACTION;
-ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("runnel-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'RNL-BIGQUERY-TABLE-NOT-OWNED';
-INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_runnel_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_runnel_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
+ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("clyote-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'CLY-BIGQUERY-TABLE-NOT-OWNED';
+INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, `_clyote_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_clyote_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
 COMMIT TRANSACTION;"#;
 
 const INCREMENTAL_APPEND_DEDUPED: &str = r#"BEGIN TRANSACTION;
-ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("runnel-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'RNL-BIGQUERY-TABLE-NOT-OWNED';
-CREATE TEMP TABLE `_runnel_delta_keys` AS SELECT DISTINCT TO_JSON_STRING(STRUCT(`id`)) AS `_runnel_key` FROM (SELECT `id`, `extracted_at`, `_runnel_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_runnel_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
-CREATE TEMP TABLE `_runnel_replacement` AS SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, 0 AS `_runnel_source_priority`, 0 AS `_runnel_stage_ordinal` FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_runnel_key` FROM `_runnel_delta_keys`) UNION ALL SELECT `id`, `extracted_at`, 1 AS `_runnel_source_priority`, `_runnel_stage_ordinal` FROM (SELECT `id`, `extracted_at`, `_runnel_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_runnel_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1)) QUALIFY ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_runnel_source_priority` DESC, `_runnel_stage_ordinal` DESC, TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1;
-DELETE FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_runnel_key` FROM `_runnel_delta_keys`);
-INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM `_runnel_replacement`;
+ASSERT (SELECT COUNT(*) FROM `my-project`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = 'pokemon' AND option_name = 'labels' AND option_value LIKE '%STRUCT("clyote-pipeline", "0123456789abcdef0123456789abcdef")%') = 1 AS 'CLY-BIGQUERY-TABLE-NOT-OWNED';
+CREATE TEMP TABLE `_clyote_delta_keys` AS SELECT DISTINCT TO_JSON_STRING(STRUCT(`id`)) AS `_clyote_key` FROM (SELECT `id`, `extracted_at`, `_clyote_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_clyote_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1);
+CREATE TEMP TABLE `_clyote_replacement` AS SELECT `id`, `extracted_at` FROM (SELECT `id`, `extracted_at`, 0 AS `_clyote_source_priority`, 0 AS `_clyote_stage_ordinal` FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_clyote_key` FROM `_clyote_delta_keys`) UNION ALL SELECT `id`, `extracted_at`, 1 AS `_clyote_source_priority`, `_clyote_stage_ordinal` FROM (SELECT `id`, `extracted_at`, `_clyote_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123` QUALIFY ROW_NUMBER() OVER (PARTITION BY `_clyote_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1)) QUALIFY ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_clyote_source_priority` DESC, `_clyote_stage_ordinal` DESC, TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC) = 1;
+DELETE FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_clyote_key` FROM `_clyote_delta_keys`);
+INSERT INTO `my-project`.`analytics`.`pokemon` (`id`, `extracted_at`) SELECT `id`, `extracted_at` FROM `_clyote_replacement`;
 COMMIT TRANSACTION;"#;

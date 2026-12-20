@@ -2,7 +2,7 @@
 # Frees disk on a GitHub-hosted Linux runner before a job that builds the whole workspace.
 #
 # The workspace's debug test binaries, even without debug information, are larger than the free
-# space of a hosted runner (about 14 GiB). This removes software that no Runnel job uses: the
+# space of a hosted runner (about 14 GiB). This removes software that no Clyote job uses: the
 # Android SDK, .NET, Haskell, PowerShell, Swift, the Azure CLI bundle, the hosted tool
 # cache and the container images that are not in use. It keeps everything the jobs need: the Rust
 # toolchain (installed by rustup under the home directory), Docker and the images of running
@@ -10,12 +10,12 @@
 # step and runs it later without a service container: the unused images are removed.
 #
 # It prints `df -h /` before and after. It refuses to run anywhere but a GitHub-managed Linux
-# runner, so a local run removes nothing. The workflow passes RUNNEL_RUNNER_ENVIRONMENT.
+# runner, so a local run removes nothing. The workflow passes CLYOTE_RUNNER_ENVIRONMENT.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dev/scripts/ci-environment.sh
 source "$here/ci-environment.sh"
-runnel_require_hosted_linux
+clyote_require_hosted_linux
 
 echo '== disk before'
 df -h /

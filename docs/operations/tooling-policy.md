@@ -1,23 +1,23 @@
-# Runnel validation language and release readiness
+# Clyote validation language and release readiness
 
-This migration moves Runnel-owned Python verification and script safety tests to Rust. It does not relax PRD NFR-6, the PRD addendum's language decision, or architecture AD-1/AD-9. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/runnel-ci`](../../dev/tools/runnel-ci/README.md).
+This migration moves Clyote-owned Python verification and script safety tests to Rust. It does not relax PRD NFR-6, the PRD addendum's language decision, or architecture AD-1/AD-9. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/clyote-ci`](../../dev/tools/clyote-ci/README.md).
 
 ## Ownership inventory
 
 | Previous Python path | Rust replacement / caller |
 |---|---|
-| `dev/scripts/verify-memory-gate.py` and `test_memory_gate.py` | `runnel-ci memory`; `tests/memory_gate.rs`; existing cgroup shell gate |
-| `dev/scripts/verify-postman-conformance.py` and verifier portion of `test_ci_scripts.py` | `runnel-ci postman`; `tests/postman_gate.rs`; existing replay shell gate |
+| `dev/scripts/verify-memory-gate.py` and `test_memory_gate.py` | `clyote-ci memory`; `tests/memory_gate.rs`; existing cgroup shell gate |
+| `dev/scripts/verify-postman-conformance.py` and verifier portion of `test_ci_scripts.py` | `clyote-ci postman`; `tests/postman_gate.rs`; existing replay shell gate |
 | Cloud smoke safety tests in `test_ci_scripts.py` | Rust fake-command subprocess tests in `tests/script_safety.rs` |
 | `dev/scripts/tests/test_postgres_local.py` | Same Rust subprocess suite; original counted snapshot/resume test plus four explicit PostgreSQL JSON correctness checks |
-| Memory/DuckDB Cargo artifact selection | `runnel-ci cargo-executable` |
-| Postman startup event parsing | `runnel-ci postman-address` |
-| Cloud smoke JSON, evidence, scoped table discovery and HTTPS source | `runnel-ci json-get`, `smoke-*`; local token generation uses existing OpenSSL CLI |
-| `tests/provider-conformance/conformance.py` and `test_conformance.py` | `runnel-ci provider-conformance`; Rust provider conformance unit and CLI tests |
+| Memory/DuckDB Cargo artifact selection | `clyote-ci cargo-executable` |
+| Postman startup event parsing | `clyote-ci postman-address` |
+| Cloud smoke JSON, evidence, scoped table discovery and HTTPS source | `clyote-ci json-get`, `smoke-*`; local token generation uses existing OpenSSL CLI |
+| `tests/provider-conformance/conformance.py` and `test_conformance.py` | `clyote-ci provider-conformance`; Rust provider conformance unit and CLI tests |
 
-The two workflows run Rust verifier/safety tests. No Runnel-owned Python code or invocation remains under `dev/scripts/`, `dev/tools/` or `.github/workflows/`. The old sources and one-time Python differential drivers live only in ignored local `target/` directories as migration evidence; they are not a build or test dependency. Historical reports retain their original commands and counts.
+The two workflows run Rust verifier/safety tests. No Clyote-owned Python code or invocation remains under `dev/scripts/`, `dev/tools/` or `.github/workflows/`. The old sources and one-time Python differential drivers live only in ignored local `target/` directories as migration evidence; they are not a build or test dependency. Historical reports retain their original commands and counts.
 
-Installed `.agents/`, skills and third-party agent utilities belong to the development environment, not Runnel product/CI. Their Python implementations are outside this migration and have not been rewritten. Postman/Google CLIs, Docker, OpenSSL, native DuckDB and their implementation languages remain third-party tools. Existing non-CI Ruby manifest-generation utilities are unchanged; this note does not claim every repository file or external executable is Rust.
+Installed `.agents/`, skills and third-party agent utilities belong to the development environment, not Clyote product/CI. Their Python implementations are outside this migration and have not been rewritten. Postman/Google CLIs, Docker, OpenSSL, native DuckDB and their implementation languages remain third-party tools. Existing non-CI Ruby manifest-generation utilities are unchanged; this note does not claim every repository file or external executable is Rust.
 
 ## Preserved contract and explicit hardening
 
@@ -55,8 +55,8 @@ Resumed release checklist additions:
 ## Provider harness policy follow-up
 
 The provider selector and evidence tooling introduced after the earlier migration
-has been moved to `dev/tools/runnel-ci`; the former Python files are retained only in
-published Git history as migration reference. See the [tool command guide](../../dev/tools/runnel-ci/README.md#provider-conformance).
+has been moved to `dev/tools/clyote-ci`; the former Python files are retained only in
+published Git history as migration reference. See the [tool command guide](../../dev/tools/clyote-ci/README.md#provider-conformance).
 Native execution remains hard-disabled; local fixture plans and test results are
 not provider certification. Hosted/private-access and native-provider qualification
 remain separate release prerequisites. The post-publication follow-up report

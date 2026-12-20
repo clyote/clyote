@@ -4,7 +4,7 @@
 //! names the project by number in the names it returns, even when a reference names it by
 //! ID, so the project segment is the alias.
 
-use runnel_core::secrets::{Segment, SlashPathSyntax, register_syntax};
+use clyote_core::secrets::{Segment, SlashPathSyntax, register_syntax};
 use std::sync::Arc;
 
 /// The Secret Manager reference syntax.

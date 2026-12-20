@@ -1,0 +1,50 @@
+# Neutral incremental source for the configuration tests. The host is a reserved name
+# (RFC 2606), so no request leaves the test process.
+api_version: clyote/v1
+kind: manifest
+id: fixture-source
+version: 0.1.0
+base_url: https://example.invalid/api/
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [start_date]
+  properties:
+    start_date:
+      type: string
+      format: date-time
+    page_size:
+      type: integer
+      minimum: 1
+      maximum: 1000
+      default: 200
+check:
+  stream_names: [orders]
+streams:
+  - name: orders
+    path: orders
+    primary_key: [id]
+    records_path: [results]
+    incremental:
+      cursor_field: updated_at
+      format: "%Y-%m-%dT%H:%M:%S.%fZ"
+      read_formats:
+        - "%Y-%m-%dT%H:%M:%S%z"
+        - "%Y-%m-%dT%H:%M:%S.%f%z"
+      start:
+        template: "{{ config.get('start_date') }}"
+      lookback: P2D
+      start_param: updated_since
+    pagination:
+      type: offset
+      offset_param: offset
+      limit_param: limit
+      page_size: "{{ config['page_size'] }}"
+      inject_on_first_request: true
+    schema:
+      type: object
+      properties:
+        id: {type: integer}
+        updated_at: {type: string, format: date-time}
+        name: {type: string}
+      required: [id, updated_at]

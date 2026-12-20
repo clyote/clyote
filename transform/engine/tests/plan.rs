@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
-use runnel_transform::PlanError;
+use clyote_transform::PlanError;
 
 fn orders() -> BTreeMap<String, SchemaRef> {
     BTreeMap::from([(
@@ -22,7 +22,7 @@ fn orders() -> BTreeMap<String, SchemaRef> {
 }
 
 fn plan_one(sql: &str) -> Result<SchemaRef, PlanError> {
-    runnel_transform::plan(&orders(), &[("out", sql)])
+    clyote_transform::plan(&orders(), &[("out", sql)])
         .map(|mut planned| planned.remove("out").unwrap())
 }
 
@@ -117,14 +117,14 @@ fn a_plan_message_is_bounded_and_has_no_control_character() {
 fn check_sql_finds_syntax_and_unknown_tables_but_not_unknown_columns() {
     let relations = BTreeSet::from(["orders"]);
     assert!(
-        runnel_transform::check_sql(&[("out", "SELECT nothing FROM orders")], &relations).is_ok()
+        clyote_transform::check_sql(&[("out", "SELECT nothing FROM orders")], &relations).is_ok()
     );
     assert!(matches!(
-        runnel_transform::check_sql(&[("out", "SELEC 1")], &relations),
+        clyote_transform::check_sql(&[("out", "SELEC 1")], &relations),
         Err(PlanError::Syntax { .. })
     ));
     assert!(matches!(
-        runnel_transform::check_sql(&[("out", "SELECT 1 FROM other")], &relations),
+        clyote_transform::check_sql(&[("out", "SELECT 1 FROM other")], &relations),
         Err(PlanError::MissingRelation { .. })
     ));
 }
@@ -132,11 +132,11 @@ fn check_sql_finds_syntax_and_unknown_tables_but_not_unknown_columns() {
 #[test]
 fn a_malformed_request_is_refused() {
     assert!(matches!(
-        runnel_transform::plan(&orders(), &[]),
+        clyote_transform::plan(&orders(), &[]),
         Err(PlanError::Engine { .. })
     ));
     assert!(matches!(
-        runnel_transform::plan(&orders(), &[("a", "SELECT 1"), ("a", "SELECT 2")]),
+        clyote_transform::plan(&orders(), &[("a", "SELECT 1"), ("a", "SELECT 2")]),
         Err(PlanError::Engine { .. })
     ));
 }

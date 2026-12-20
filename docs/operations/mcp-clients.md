@@ -1,8 +1,8 @@
-# Connect an AI client to `runnel-mcp`: recipes
+# Connect an AI client to `clyote-mcp`: recipes
 
-This page gives one recipe each for four clients: Claude Code, Codex CLI, Antigravity and OpenCode. Each starts `runnel-mcp` as a stdio server, in the read-only mode it has by default, and shows the extra flags for a session that may write. The server, its tools and its guard are described in [MCP server](mcp.md); read [The guard](mcp.md#the-guard) before you start a server with `--allow-effects`.
+This page gives one recipe each for four clients: Claude Code, Codex CLI, Antigravity and OpenCode. Each starts `clyote-mcp` as a stdio server, in the read-only mode it has by default, and shows the extra flags for a session that may write. The server, its tools and its guard are described in [MCP server](mcp.md); read [The guard](mcp.md#the-guard) before you start a server with `--allow-effects`.
 
-> **None of these recipes has been run with its client.** Each was written from the `runnel-mcp` documents and from the configuration format the client documents, and it is marked *not yet run with the client*. Under each recipe two lines, *Client version* and *Date tested*, stay empty until a person has run the recipe and filled them in. The shape of a client's configuration file can change between versions of the client: if a snippet is refused, trust the client's own documentation and keep the arguments after the command.
+> **None of these recipes has been run with its client.** Each was written from the `clyote-mcp` documents and from the configuration format the client documents, and it is marked *not yet run with the client*. Under each recipe two lines, *Client version* and *Date tested*, stay empty until a person has run the recipe and filled them in. The shape of a client's configuration file can change between versions of the client: if a snippet is refused, trust the client's own documentation and keep the arguments after the command.
 
 ## What every recipe shares
 
@@ -10,10 +10,10 @@ All four recipes start the same program with the same arguments. Only the file o
 
 | Part | Value in the recipes | Meaning |
 |---|---|---|
-| Command | `/opt/runnel/runnel-mcp` | The absolute path of the `runnel-mcp` executable. Install `runnel` and any companion from the same release beside it; the server finds them there and never searches `PATH` ([Build and install](mcp.md#build-and-install)). |
-| `--workdir` | `/srv/runnel/work` | Required. Every path a tool receives, and every document a pipeline links, must be inside it. Use a directory made for the session, not your home directory. |
+| Command | `/opt/clyote/clyote-mcp` | The absolute path of the `clyote-mcp` executable. Install `clyote` and any companion from the same release beside it; the server finds them there and never searches `PATH` ([Build and install](mcp.md#build-and-install)). |
+| `--workdir` | `/srv/clyote/work` | Required. Every path a tool receives, and every document a pipeline links, must be inside it. Use a directory made for the session, not your home directory. |
 
-A server started with only these two arguments is read-only: it lists only the read class of tools, and a call by name to any other tool is refused with `RNL-MCP-EFFECTS-DISABLED`. There is no second switch ([Read-only mode](mcp.md#the-guard)).
+A server started with only these two arguments is read-only: it lists only the read class of tools, and a call by name to any other tool is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch ([Read-only mode](mcp.md#the-guard)).
 
 ### Flags for effects
 
@@ -21,8 +21,8 @@ To let a session create a Pipeline, add a stage, run, or reset state, add these 
 
 | Argument | In the recipes | Notes |
 |---|---|---|
-| `--allow-effects` | no value | Offers the tools with effects. The server refuses to start without `--audit-log` (`RNL-MCP-AUDIT-LOG-REQUIRED`). |
-| `--audit-log FILE` | `/var/log/runnel-mcp/audit.jsonl` | One JSON line per tool call, refused calls included. Give an absolute path in a directory only the operator can change. A file inside `--workdir`, or inside a path an allow-list names, is refused at start-up (`RNL-MCP-AUDIT-LOG-EXPOSED`). |
+| `--allow-effects` | no value | Offers the tools with effects. The server refuses to start without `--audit-log` (`CLY-MCP-AUDIT-LOG-REQUIRED`). |
+| `--audit-log FILE` | `/var/log/clyote-mcp/audit.jsonl` | One JSON line per tool call, refused calls included. Give an absolute path in a directory only the operator can change. A file inside `--workdir`, or inside a path an allow-list names, is refused at start-up (`CLY-MCP-AUDIT-LOG-EXPOSED`). |
 | `--allow-pipeline PATH` | `pipelines/orders.yaml` | A tool may load only this Pipeline document. A path from `--workdir`. Repeatable. Without one, any Pipeline inside `--workdir`. |
 | `--allow-destination-location TEXT` | `example-bucket/orders` | A tool may use only a destination at this place: a bucket, a directory, or `host/schema` for a database. Repeatable. Without one, any destination. |
 | `--max-destructive-calls N` | not set | The calls of tools that delete or reset that one process allows. Default 10. |
@@ -31,21 +31,21 @@ Set both allow-lists whenever you set `--allow-effects`: without them any Pipeli
 
 ### Credentials and the environment
 
-`runnel-mcp` hands its child commands a closed environment: only the variables you name with `--secret-env NAME` (a secret, masked in everything the server sends) and `--pass-env NAME` (no secret), plus a short fixed list ([A closed environment](mcp.md#safety)). A variable can reach the server only if the client starts the server with it. Whether and how a client forwards a variable from your shell to a stdio server is **not verified for any of the four clients**: test it with a harmless variable and `--pass-env` before you rely on it, and read the warning on [`--secret-env`](mcp.md#start-up-options) first. Do not write a secret value into a client's configuration file or a command line that a shell history keeps; pass credentials scoped to the API under test only.
+`clyote-mcp` hands its child commands a closed environment: only the variables you name with `--secret-env NAME` (a secret, masked in everything the server sends) and `--pass-env NAME` (no secret), plus a short fixed list ([A closed environment](mcp.md#safety)). A variable can reach the server only if the client starts the server with it. Whether and how a client forwards a variable from your shell to a stdio server is **not verified for any of the four clients**: test it with a harmless variable and `--pass-env` before you rely on it, and read the warning on [`--secret-env`](mcp.md#start-up-options) first. Do not write a secret value into a client's configuration file or a command line that a shell history keeps; pass credentials scoped to the API under test only.
 
 ### Checks to run in each client
 
 After you register the server, check these in order, and write what you saw under *Client version* and *Date tested*:
 
-1. The client starts one `runnel-mcp` process (`ps` shows it) and shows its tools.
+1. The client starts one `clyote-mcp` process (`ps` shows it) and shows its tools.
 2. A read-only server shows no `run`, `pipeline_create`, `state_reset` or `destination_check` tool. Ask the client to list its tools, or read `tools/list`.
 3. An offline tool works: ask for `help`, or for `explain` of a diagnostic code. Neither needs a network.
-4. The resources (`runnel://schemas/...`, `runnel://docs/...`) and the prompt `create_connector` are listed. A client may show tools and not prompts or resources: check each on its own.
+4. The resources (`clyote://schemas/...`, `clyote://docs/...`) and the prompt `create_connector` are listed. A client may show tools and not prompts or resources: check each on its own.
 5. Closing the client ends the process, and the exit code is `0`.
 6. No secret appears in a tool result, in the client's log or in the start-up line on standard error.
 7. The client's per-call timeout. The server stops a tool after 15 minutes ([One child at a time](mcp.md#safety)); a client may give up sooner.
 
-If the client does not show the prompt `create_connector`, follow the [authoring guide](connector-from-documentation.md) by hand: read it through the resource `runnel://docs/operations/connector-from-documentation.md`, or from the file, and call the tools yourself in the order the guide gives. The recipe works with tools alone.
+If the client does not show the prompt `create_connector`, follow the [authoring guide](connector-from-documentation.md) by hand: read it through the resource `clyote://docs/operations/connector-from-documentation.md`, or from the file, and call the tools yourself in the order the guide gives. The recipe works with tools alone.
 
 ## Claude Code
 
@@ -57,8 +57,8 @@ If the client does not show the prompt `create_connector`, follow the [authoring
 Read-only, registered from a shell. The options come before the name, and `--` ends them:
 
 ```sh
-claude mcp add --transport stdio runnel -- \
-  /opt/runnel/runnel-mcp --workdir /srv/runnel/work
+claude mcp add --transport stdio clyote -- \
+  /opt/clyote/clyote-mcp --workdir /srv/clyote/work
 ```
 
 The same server written by hand in a `.mcp.json` file, the file a project scope uses:
@@ -66,10 +66,10 @@ The same server written by hand in a `.mcp.json` file, the file a project scope 
 ```json
 {
   "mcpServers": {
-    "runnel": {
+    "clyote": {
       "type": "stdio",
-      "command": "/opt/runnel/runnel-mcp",
-      "args": ["--workdir", "/srv/runnel/work"]
+      "command": "/opt/clyote/clyote-mcp",
+      "args": ["--workdir", "/srv/clyote/work"]
     }
   }
 }
@@ -77,17 +77,17 @@ The same server written by hand in a `.mcp.json` file, the file a project scope 
 
 A path that is only valid on your machine does not belong in a file you commit. Without `--scope`, the command registers the server for you alone, in the project you ran it from.
 
-With effects, remove the read-only entry first (`claude mcp remove runnel`), or give this one another name, so the two never run at once:
+With effects, remove the read-only entry first (`claude mcp remove clyote`), or give this one another name, so the two never run at once:
 
 ```sh
-claude mcp add --transport stdio runnel -- \
-  /opt/runnel/runnel-mcp --workdir /srv/runnel/work \
-  --allow-effects --audit-log /var/log/runnel-mcp/audit.jsonl \
+claude mcp add --transport stdio clyote -- \
+  /opt/clyote/clyote-mcp --workdir /srv/clyote/work \
+  --allow-effects --audit-log /var/log/clyote-mcp/audit.jsonl \
   --allow-pipeline pipelines/orders.yaml \
   --allow-destination-location example-bucket/orders
 ```
 
-Check with `claude mcp list`, and `/mcp` inside a session. A server prompt appears in Claude Code as a slash command; with the server registered as `runnel`, `/mcp__runnel__create_connector` ([Prompts](mcp.md#prompts)). Check that the command is offered and that an invocation with a `name` starts the work.
+Check with `claude mcp list`, and `/mcp` inside a session. A server prompt appears in Claude Code as a slash command; with the server registered as `clyote`, `/mcp__clyote__create_connector` ([Prompts](mcp.md#prompts)). Check that the command is offered and that an invocation with a `name` starts the work.
 
 ## Codex CLI
 
@@ -99,34 +99,34 @@ Check with `claude mcp list`, and `/mcp` inside a session. A server prompt appea
 Read-only, registered from a shell:
 
 ```sh
-codex mcp add runnel -- /opt/runnel/runnel-mcp --workdir /srv/runnel/work
+codex mcp add clyote -- /opt/clyote/clyote-mcp --workdir /srv/clyote/work
 ```
 
 The same server written by hand in `~/.codex/config.toml`. `tool_timeout_sec` is the client's per-call limit in seconds; the server's own deadline is 15 minutes (900 seconds). The value is a suggestion, not a measured need:
 
 ```toml
-[mcp_servers.runnel]
-command = "/opt/runnel/runnel-mcp"
-args = ["--workdir", "/srv/runnel/work"]
+[mcp_servers.clyote]
+command = "/opt/clyote/clyote-mcp"
+args = ["--workdir", "/srv/clyote/work"]
 tool_timeout_sec = 900
 ```
 
 With effects, the same table with more arguments:
 
 ```toml
-[mcp_servers.runnel]
-command = "/opt/runnel/runnel-mcp"
+[mcp_servers.clyote]
+command = "/opt/clyote/clyote-mcp"
 args = [
-  "--workdir", "/srv/runnel/work",
+  "--workdir", "/srv/clyote/work",
   "--allow-effects",
-  "--audit-log", "/var/log/runnel-mcp/audit.jsonl",
+  "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
   "--allow-pipeline", "pipelines/orders.yaml",
   "--allow-destination-location", "example-bucket/orders",
 ]
 tool_timeout_sec = 900
 ```
 
-Check that a refused call comes back as a structured diagnostic (a code such as `RNL-MCP-EFFECTS-DISABLED` in the result) and not as a client error, and what the client does when a tool takes longer than `tool_timeout_sec`.
+Check that a refused call comes back as a structured diagnostic (a code such as `CLY-MCP-EFFECTS-DISABLED` in the result) and not as a client error, and what the client does when a tool takes longer than `tool_timeout_sec`.
 
 ## Antigravity
 
@@ -140,9 +140,9 @@ The IDE reads its servers from a file named `mcp_config.json`, which the IDE ope
 ```json
 {
   "mcpServers": {
-    "runnel": {
-      "command": "/opt/runnel/runnel-mcp",
-      "args": ["--workdir", "/srv/runnel/work"]
+    "clyote": {
+      "command": "/opt/clyote/clyote-mcp",
+      "args": ["--workdir", "/srv/clyote/work"]
     }
   }
 }
@@ -153,12 +153,12 @@ With effects:
 ```json
 {
   "mcpServers": {
-    "runnel": {
-      "command": "/opt/runnel/runnel-mcp",
+    "clyote": {
+      "command": "/opt/clyote/clyote-mcp",
       "args": [
-        "--workdir", "/srv/runnel/work",
+        "--workdir", "/srv/clyote/work",
         "--allow-effects",
-        "--audit-log", "/var/log/runnel-mcp/audit.jsonl",
+        "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
         "--allow-pipeline", "pipelines/orders.yaml",
         "--allow-destination-location", "example-bucket/orders"
       ]
@@ -182,9 +182,9 @@ The layout of the `mcp` key differs between major versions of OpenCode, and this
 {
   "mcp": {
     "servers": {
-      "runnel": {
+      "clyote": {
         "type": "local",
-        "command": ["/opt/runnel/runnel-mcp", "--workdir", "/srv/runnel/work"]
+        "command": ["/opt/clyote/clyote-mcp", "--workdir", "/srv/clyote/work"]
       }
     }
   }
@@ -197,13 +197,13 @@ With effects:
 {
   "mcp": {
     "servers": {
-      "runnel": {
+      "clyote": {
         "type": "local",
         "command": [
-          "/opt/runnel/runnel-mcp",
-          "--workdir", "/srv/runnel/work",
+          "/opt/clyote/clyote-mcp",
+          "--workdir", "/srv/clyote/work",
           "--allow-effects",
-          "--audit-log", "/var/log/runnel-mcp/audit.jsonl",
+          "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
           "--allow-pipeline", "pipelines/orders.yaml",
           "--allow-destination-location", "example-bucket/orders"
         ]
@@ -218,5 +218,5 @@ If the client reports that it cannot negotiate the protocol with the server, the
 ## What these recipes do not cover
 
 - Clients not listed. Any client that starts a stdio server from a command and arguments can use the arguments above.
-- A remote server. `runnel-mcp` has only the stdio transport ([Limits of this version](mcp.md#limits-of-this-version)).
+- A remote server. `clyote-mcp` has only the stdio transport ([Limits of this version](mcp.md#limits-of-this-version)).
 - Whether a client forwards environment variables, shows prompts or resources, or shortens a call. Each is a line of the checklist above, to be filled in after a real test.

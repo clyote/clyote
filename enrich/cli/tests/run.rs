@@ -1,4 +1,4 @@
-//! `runnel-enrich run` and `runnel-enrich plan` through the binary, offline: the origin is a pipeline committed to
+//! `clyote-enrich run` and `clyote-enrich plan` through the binary, offline: the origin is a pipeline committed to
 //! a local directory (rows with the landed audio's columns), the destination is a local directory,
 //! and the model is a fake Vertex on loopback that answers from the response schema, counts the
 //! calls it receives and can fail them or take its time.
@@ -10,7 +10,7 @@ mod fixture;
 #[path = "support/responder.rs"]
 mod responder;
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::Ordering;
@@ -32,13 +32,13 @@ fn survey_memos(count: usize) -> Vec<Memo> {
 fn control_file(destination: &Path, path: &str) -> std::path::PathBuf {
     destination
         .join("objects")
-        .join(runnel_core::digest::sha256_hex(path))
+        .join(clyote_core::digest::sha256_hex(path))
 }
 
 fn output_pointer(world: &World, pipeline: &str) -> std::path::PathBuf {
     control_file(
         &world.destination(),
-        &runnel_core::commit::pointer_path(&format!("{pipeline}--memo_enrichment")),
+        &clyote_core::commit::pointer_path(&format!("{pipeline}--memo_enrichment")),
     )
 }
 
@@ -54,7 +54,7 @@ fn event(stderr: &str, name: &str) -> Value {
 
 /// Asserts that the stage stopped with the registered `code`, for the closed `reason`.
 fn assert_stopped(stderr: &str, code: &str, reason: &str) {
-    let stopped = event(stderr, "runnel_enrich_stopped");
+    let stopped = event(stderr, "clyote_enrich_stopped");
     assert_eq!(stopped["code"], code, "{stderr}");
     assert_eq!(stopped["reason"], reason, "{stderr}");
     assert_eq!(stopped["component"], "enrich", "{stderr}");
@@ -83,8 +83,8 @@ fn audit_operation_models_route_each_request_and_identify_the_responding_models(
             "    budget:\n      max_input_tokens_per_item: 2000\n",
         )
         .replace(
-            "_runnel_enrich_status: {type: string}\n",
-            "_runnel_enrich_status: {type: string}\n            _runnel_enrich_model: {type: string}\n",
+            "_clyote_enrich_status: {type: string}\n",
+            "_clyote_enrich_status: {type: string}\n            _clyote_enrich_model: {type: string}\n",
         );
     std::fs::write(&pipeline, text).unwrap();
 
@@ -110,7 +110,7 @@ fn audit_operation_models_route_each_request_and_identify_the_responding_models(
         "memo_enrichment",
     );
     assert_eq!(
-        rows[0]["_runnel_enrich_model"],
+        rows[0]["_clyote_enrich_model"],
         "example-model,summary-model"
     );
 }
@@ -185,7 +185,7 @@ fn audit_daily_total_counts_paid_calls_from_uncommitted_runs() {
     // and what remains, and nothing of the window is published.
     assert_stopped(&stderr, "ENR-TOKEN-LIMIT-REACHED", "token_limit");
     assert_eq!(
-        event(&stderr, "runnel_enrich_stopped")["severity"],
+        event(&stderr, "clyote_enrich_stopped")["severity"],
         "WARNING",
         "{stderr}"
     );
@@ -223,12 +223,12 @@ fn audit_daily_total_counts_paid_calls_from_uncommitted_runs() {
     assert_eq!(result["cache_hits"], 2, "{result}");
     assert_eq!(generate_calls(&fake), 3, "only the missing call was paid");
     assert!(output_pointer(&world, "surveys-daily").exists());
-    let store = runnel_local::LocalObjectStore::open_existing(world.destination()).unwrap();
-    let results = runnel_enrich_cli::store::ResultStore::for_process(
+    let store = clyote_local::LocalObjectStore::open_existing(world.destination()).unwrap();
+    let results = clyote_enrich_cli::store::ResultStore::for_process(
         DestinationStore::new(store).in_directory(world.destination()),
         "",
     );
-    let (_, tokens) = runnel_enrich_cli::spend::spent_on(
+    let (_, tokens) = clyote_enrich_cli::spend::spent_on(
         &results,
         "surveys-daily",
         chrono::Utc::now().date_naive(),
@@ -263,12 +263,12 @@ fn audit_a_billed_retry_uses_a_generation_slot_and_is_recorded() {
     assert_eq!(code, Some(3), "{result} {stderr}");
     assert_stopped(&stderr, "ENR-BUDGET-EXHAUSTED", "calls_exhausted");
     assert_eq!(generate_calls(&fake), 1);
-    let store = runnel_local::LocalObjectStore::open_existing(world.destination()).unwrap();
-    let results = runnel_enrich_cli::store::ResultStore::for_process(
+    let store = clyote_local::LocalObjectStore::open_existing(world.destination()).unwrap();
+    let results = clyote_enrich_cli::store::ResultStore::for_process(
         DestinationStore::new(store).in_directory(world.destination()),
         "",
     );
-    let (usd, tokens) = runnel_enrich_cli::spend::spent_on(
+    let (usd, tokens) = clyote_enrich_cli::spend::spent_on(
         &results,
         "surveys-retry",
         chrono::Utc::now().date_naive(),
@@ -421,7 +421,7 @@ fn a_token_total_stops_the_run_and_the_next_run_makes_only_the_missing_calls() {
     let output = world
         .enrich(&["plan", "--json"], &pipeline)
         .output()
-        .expect("run runnel-enrich plan");
+        .expect("run clyote-enrich plan");
     let (code, plan, stderr) = parsed(output);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["cache_hits"].as_u64(), Some(paid), "{plan}");
@@ -460,7 +460,7 @@ fn a_sigterm_cancels_the_run_and_a_retry_pays_only_for_missing_calls() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("start runnel-enrich");
+        .expect("start clyote-enrich");
     let started = Instant::now();
     while generate_calls(&fake) < 2 {
         assert!(started.elapsed() < Duration::from_secs(30), "no call came");
@@ -471,7 +471,7 @@ fn a_sigterm_cancels_the_run_and_a_retry_pays_only_for_missing_calls() {
         .status()
         .expect("send SIGTERM");
     assert!(signalled.success());
-    let output = child.wait_with_output().expect("wait for runnel-enrich");
+    let output = child.wait_with_output().expect("wait for clyote-enrich");
     let (code, result, stderr) = parsed(output);
     assert_eq!(code, Some(4), "{result} {stderr}");
     assert_eq!(result["status"], "cancelled", "{result}");
@@ -502,7 +502,7 @@ fn item_limit_defaults_to_instance_memory_and_refuses_the_window_before_calls() 
             world
                 .enrich(&["plan", "--json"], &pipeline)
                 .env(
-                    "RUNNEL_INSTANCE_MEMORY_BYTES",
+                    "CLYOTE_INSTANCE_MEMORY_BYTES",
                     (128 * 1024 * 1024).to_string(),
                 )
                 .output()
@@ -557,7 +557,7 @@ fn the_default_item_limit_counts_captured_rows_before_guards() {
                 &pipeline,
             )
             .env(
-                "RUNNEL_INSTANCE_MEMORY_BYTES",
+                "CLYOTE_INSTANCE_MEMORY_BYTES",
                 (64 * 1024 * 1024).to_string(),
             )
             .output()
@@ -610,7 +610,7 @@ fn a_plan_prices_the_window_and_writes_nothing() {
     let output = world
         .enrich(&["plan", "--json"], &pipeline)
         .output()
-        .expect("run runnel-enrich plan");
+        .expect("run clyote-enrich plan");
     let (code, plan, stderr) = parsed(output);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["items"], 2, "{plan}");
@@ -642,7 +642,7 @@ fn an_idempotency_key_that_is_not_one_cannot_start_a_run() {
     let (code, result, stderr) = world.run(&pipeline, "has a space");
     assert_eq!(code, Some(2), "{result} {stderr}");
     assert!(
-        stderr.contains("RNL-RUN-IDEMPOTENCY-KEY-INVALID"),
+        stderr.contains("CLY-RUN-IDEMPOTENCY-KEY-INVALID"),
         "{stderr}"
     );
     assert_eq!(generated.load(Ordering::SeqCst), 0);
@@ -758,7 +758,7 @@ fn the_schema_describe_prints_is_the_schema_the_run_writes() {
             &pipeline,
         )
         .output()
-        .expect("run runnel-enrich validate");
+        .expect("run clyote-enrich validate");
     assert!(output.status.success(), "{output:?}");
     let described: Value = serde_json::from_slice(&output.stdout).expect("the description");
     let printed = described["stages"][0]["outputs"][0]["schema"].clone();
@@ -825,7 +825,7 @@ fn a_malformed_skip_list_is_refused_before_any_model_call() {
     std::fs::write(world.dir.join("skip.csv"), "wrong_column\nr1\n").unwrap();
     let (code, result, stderr) = world.run(&pipeline, "invalid-list");
     assert_ne!(code, Some(0), "{result} {stderr}");
-    assert_stopped(&stderr, "RNL-ENRICH-SKIP-INVALID", "refused");
+    assert_stopped(&stderr, "CLY-ENRICH-SKIP-INVALID", "refused");
     assert_eq!(generated.load(Ordering::SeqCst), 0);
 }
 
@@ -988,7 +988,7 @@ fn backfill_commits_updated_output_rows_without_moving_input_cursor() {
     let destination = world.destination().display().to_string();
     let analysis_yaml = |extra_field: &str, extra_schema: &str| {
         format!(
-            r#"api_version: runnel/v1
+            r#"api_version: clyote/v1
 kind: pipeline
 id: surveys-backfill
 source:
@@ -1017,7 +1017,7 @@ enrich:
     outputs:
       memo_enrichment:
         primary_key: [survey_id, memo_id]
-        order_by: _runnel_enrich_enriched_at
+        order_by: _clyote_enrich_enriched_at
         operations:
           analysis:
             kind: analysis
@@ -1025,15 +1025,15 @@ enrich:
             automatic: [summary]
 {extra_field}        schema:
           type: object
-          required: [survey_id, memo_id, _runnel_enrich_status]
+          required: [survey_id, memo_id, _clyote_enrich_status]
           properties:
             survey_id: {{type: string}}
             memo_id: {{type: string}}
             analysis_summary: {{type: [string, "null"]}}
-{extra_schema}            _runnel_enrich_status: {{type: string}}
-            _runnel_enrich_errors_json: {{type: string}}
-            _runnel_enrich_cost_usd: {{type: number}}
-            _runnel_enrich_enriched_at: {{type: string, format: date-time}}
+{extra_schema}            _clyote_enrich_status: {{type: string}}
+            _clyote_enrich_errors_json: {{type: string}}
+            _clyote_enrich_cost_usd: {{type: number}}
+            _clyote_enrich_enriched_at: {{type: string, format: date-time}}
 "#
         )
     };
@@ -1044,7 +1044,7 @@ enrich:
     assert_eq!(calls(&first), 2);
     let input_pointer = control_file(
         &world.destination(),
-        &runnel_core::commit::pointer_path("surveys-backfill"),
+        &clyote_core::commit::pointer_path("surveys-backfill"),
     );
     let pointer_before = std::fs::read(&input_pointer).expect("input pointer exists");
 
@@ -1215,7 +1215,7 @@ fn a_population_list_that_cannot_be_read_is_refused_under_its_code_before_any_mo
     assert_eq!(generated.load(Ordering::SeqCst), 0);
 }
 
-/// `runnel-enrich run --json` with the environment `vars` set.
+/// `clyote-enrich run --json` with the environment `vars` set.
 fn run_with_env(
     world: &World,
     pipeline: &Path,
@@ -1226,7 +1226,7 @@ fn run_with_env(
     for (name, value) in vars {
         command.env(name, value);
     }
-    parsed(command.output().expect("run runnel-enrich"))
+    parsed(command.output().expect("run clyote-enrich"))
 }
 
 /// A window larger than one period's total completes over several periods and publishes once. A new
@@ -1249,8 +1249,8 @@ fn a_window_over_one_periods_total_completes_over_several_periods_and_publishes_
         let ledger = world.dir.join(format!("ledger-{period}"));
         let vars: [(&str, &std::ffi::OsStr); 2] = [
             // A call reserves about 8,300 and bills 1,100: a period of 10,250 holds two answers.
-            ("RUNNEL_TOKEN_LIMIT", "10250".as_ref()),
-            ("RUNNEL_TOKEN_LEDGER", ledger.as_os_str()),
+            ("CLYOTE_TOKEN_LIMIT", "10250".as_ref()),
+            ("CLYOTE_TOKEN_LEDGER", ledger.as_os_str()),
         ];
         let (code, result, stderr) = run_with_env(&world, &pipeline, &format!("p-{period}"), &vars);
         assert_eq!(code, Some(0), "{result} {stderr}");
@@ -1299,9 +1299,9 @@ fn the_installation_total_stops_every_pipeline_that_shares_the_ledger() {
     let ledger_text = ledger.to_str().unwrap().to_owned();
     let vars = |limit: &'static str| {
         [
-            ("RUNNEL_TOKEN_LIMIT", std::ffi::OsString::from(limit)),
+            ("CLYOTE_TOKEN_LIMIT", std::ffi::OsString::from(limit)),
             (
-                "RUNNEL_TOKEN_LEDGER",
+                "CLYOTE_TOKEN_LEDGER",
                 std::ffi::OsString::from(&ledger_text),
             ),
         ]
@@ -1319,12 +1319,12 @@ fn the_installation_total_stops_every_pipeline_that_shares_the_ledger() {
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "limit_reached", "{result}");
     assert_eq!(result["limit"]["level"], "global", "{result}");
-    assert_eq!(result["limit"]["key"], "RUNNEL_TOKEN_LIMIT", "{result}");
+    assert_eq!(result["limit"]["key"], "CLYOTE_TOKEN_LIMIT", "{result}");
     assert_eq!(result["limit"]["limit"], 10_250, "{result}");
     assert_eq!(result["limit"]["used"], 2 * 1_100, "{result}");
     assert_eq!(result["limit"]["items_done"], 2, "{result}");
-    assert!(stderr.contains("RUNNEL_TOKEN_LIMIT"), "{stderr}");
-    assert!(stderr.contains("runnel_enrich_ledger_entry"), "{stderr}");
+    assert!(stderr.contains("CLYOTE_TOKEN_LIMIT"), "{stderr}");
+    assert!(stderr.contains("clyote_enrich_ledger_entry"), "{stderr}");
     assert!(stderr.contains("\"ledger_entry\""), "{stderr}");
     assert_eq!(generate_calls(&fake), 2);
     assert!(!output_pointer(&world, "surveys-global").exists());
@@ -1343,14 +1343,14 @@ fn the_installation_total_stops_every_pipeline_that_shares_the_ledger() {
     assert_eq!(result["status"], "succeeded", "{result}");
     assert_eq!(generate_calls(&fake), 3);
     assert!(output_pointer(&world, "surveys-global").exists());
-    let config = runnel_enrich_cli::ledger::GlobalConfig::from_env(|name| match name {
-        "RUNNEL_TOKEN_LIMIT" => Some("1000000".to_owned()),
-        "RUNNEL_TOKEN_LEDGER" => Some(ledger_text.clone()),
+    let config = clyote_enrich_cli::ledger::GlobalConfig::from_env(|name| match name {
+        "CLYOTE_TOKEN_LIMIT" => Some("1000000".to_owned()),
+        "CLYOTE_TOKEN_LEDGER" => Some(ledger_text.clone()),
         _ => None,
     })
     .unwrap()
     .unwrap();
-    let usage = runnel_enrich_cli::ledger::usage(&config, chrono::Utc::now()).unwrap();
+    let usage = clyote_enrich_cli::ledger::usage(&config, chrono::Utc::now()).unwrap();
     assert_eq!(usage.used, 3 * 1_100, "each answer counted once");
 }
 
@@ -1373,8 +1373,8 @@ fn a_ledger_that_cannot_be_written_stops_the_run_before_any_call() {
         &pipeline,
         "down-1",
         &[
-            ("RUNNEL_TOKEN_LIMIT", "1000000".as_ref()),
-            ("RUNNEL_TOKEN_LEDGER", ledger_text.as_ref()),
+            ("CLYOTE_TOKEN_LIMIT", "1000000".as_ref()),
+            ("CLYOTE_TOKEN_LEDGER", ledger_text.as_ref()),
         ],
     );
     std::fs::set_permissions(&ledger, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -1399,7 +1399,7 @@ fn a_limit_without_a_ledger_does_not_start() {
         &world,
         &pipeline,
         "missing-1",
-        &[("RUNNEL_TOKEN_LIMIT", "1000".as_ref())],
+        &[("CLYOTE_TOKEN_LIMIT", "1000".as_ref())],
     );
     assert_eq!(code, Some(2), "{result} {stderr}");
     assert!(stderr.contains("ENR-TOKEN-LEDGER-REQUIRED"), "{stderr}");
@@ -1409,7 +1409,7 @@ fn a_limit_without_a_ledger_does_not_start() {
 /// An output pipeline as 0.1.7 left it: a commit pointer that holds a view and no version record,
 /// which reads as output contract version 2.
 fn commit_version_two_output(world: &World, pipeline: &str) {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CasResult, CommitControlPort, CommitPointer, ObjectRef, POINTER_SCHEMA_VERSION, StreamView,
         pointer_path, stream_key,
     };
@@ -1426,7 +1426,7 @@ fn commit_version_two_output(world: &World, pipeline: &str) {
         streams: [(
             stream_key(None, "memo_enrichment"),
             StreamView {
-                identity: runnel_core::mapping::OutputIdentity {
+                identity: clyote_core::mapping::OutputIdentity {
                     schema: "1".repeat(64),
                     format: "2".repeat(64),
                 },
@@ -1439,7 +1439,7 @@ fn commit_version_two_output(world: &World, pipeline: &str) {
         .into(),
         ..CommitPointer::default()
     };
-    let mut store = runnel_local::LocalObjectStore::new(world.destination()).unwrap();
+    let mut store = clyote_local::LocalObjectStore::new(world.destination()).unwrap();
     let written = CommitControlPort::compare_and_swap(
         &mut store,
         &pointer_path(&output),
@@ -1469,10 +1469,10 @@ fn an_output_on_version_two_refuses_the_run_before_the_first_model_call() {
     assert_ne!(code, Some(0), "{result} {stderr}");
     let rendered = format!("{result} {stderr}");
     assert!(
-        rendered.contains("RNL-CONTRACT-MIGRATION-REQUIRED"),
+        rendered.contains("CLY-CONTRACT-MIGRATION-REQUIRED"),
         "{rendered}"
     );
-    assert!(rendered.contains("runnel-ops migrate"), "{rendered}");
+    assert!(rendered.contains("clyote-ops migrate"), "{rendered}");
     // No model call was paid for, and no token count was asked for.
     assert_eq!(generate_calls(&fake), 0, "{rendered}");
     assert_eq!(fake.seen().len(), 0, "{rendered}");
@@ -1482,9 +1482,9 @@ fn an_output_on_version_two_refuses_the_run_before_the_first_model_call() {
     for pipeline in ["surveys-v2", "surveys-v2--memo_enrichment"] {
         let record = control_file(
             &world.destination(),
-            &runnel_core::commit::output_contract_version_path(
+            &clyote_core::commit::output_contract_version_path(
                 pipeline,
-                runnel_core::output_contract::CONTRACT_VERSION,
+                clyote_core::output_contract::CONTRACT_VERSION,
             ),
         );
         assert!(!record.exists(), "a version was recorded for {pipeline}");

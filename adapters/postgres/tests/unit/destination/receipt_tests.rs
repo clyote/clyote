@@ -5,7 +5,7 @@ fn record_bytes(total: u64) -> Vec<u8> {
     let record = PostgresCommitRecord {
         memory_estimate: None,
         source_schema_observations: BTreeMap::new(),
-        schema_version: runnel_core::commit::POINTER_SCHEMA_VERSION,
+        schema_version: clyote_core::commit::POINTER_SCHEMA_VERSION,
         pipeline_id: "c1".to_owned(),
         run_id: "r1".to_owned(),
         attempt_id: "a1".to_owned(),
@@ -32,7 +32,7 @@ fn the_reference_carries_the_digest_size_and_row_count_of_the_bytes() {
     assert_eq!(reference.generation, 1);
     assert_eq!(reference.bytes, bytes.len() as u64);
     assert_eq!(reference.records, 42);
-    assert_eq!(reference.sha256, runnel_core::digest::sha256_hex(&bytes));
+    assert_eq!(reference.sha256, clyote_core::digest::sha256_hex(&bytes));
 }
 
 #[test]

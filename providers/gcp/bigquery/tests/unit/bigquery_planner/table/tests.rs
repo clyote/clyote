@@ -29,7 +29,7 @@ fn stream_tables_are_scoped_by_pipeline_within_a_shared_dataset_and_prefix() {
     assert_eq!(first.dataset, second.dataset);
     assert_ne!(first.table, second.table);
     let mut digest = Sha256::new();
-    digest.update(b"runnel-bigquery-table-v2\na\n[null,\"items\"]");
+    digest.update(b"clyote-bigquery-table-v2\na\n[null,\"items\"]");
     assert_eq!(
         first.table,
         format!("api_{}", &hex::encode(digest.finalize())[..32])
@@ -122,7 +122,7 @@ fn identifier_components_are_quoted_without_accepting_sql_fragments() {
 
 #[test]
 fn ownership_label_rows_are_pinned_for_the_smoke_script_rule() {
-    // dev/tools/runnel-ci/tests/ownership_label.rs pins the same rows: a change on either side fails.
+    // dev/tools/clyote-ci/tests/ownership_label.rs pins the same rows: a change on either side fails.
     for (bucket, pipeline, label) in [
         (
             "control-bucket-one",

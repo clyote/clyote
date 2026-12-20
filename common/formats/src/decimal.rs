@@ -3,7 +3,7 @@
 //! A value becomes its unscaled integer with the scale applied. A value that would need rounding
 //! or truncation is refused, never changed: the page fails and nothing is written.
 
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use serde_json::Value;
 
 /// Why a number cannot be stored at the declared precision and scale. The text itself is never
@@ -129,12 +129,12 @@ pub(crate) fn property_shape(property: &Value) -> Result<Option<(u8, u8)>, Execu
         return Ok(None);
     }
     let precision = property
-        .get("x-runnel-precision")
+        .get("x-clyote-precision")
         .and_then(Value::as_u64)
         .and_then(|value| u8::try_from(value).ok())
         .filter(|value| (1..=38).contains(value));
     let scale = property
-        .get("x-runnel-scale")
+        .get("x-clyote-scale")
         .and_then(Value::as_u64)
         .and_then(|value| u8::try_from(value).ok());
     match (precision, scale) {

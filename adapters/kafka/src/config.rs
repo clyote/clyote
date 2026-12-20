@@ -6,8 +6,8 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use runnel_core::commit::WriteMode;
-use runnel_core::destinations::{self, ControlLocation};
+use clyote_core::commit::WriteMode;
+use clyote_core::destinations::{self, ControlLocation};
 use serde_json::Value;
 
 /// The fields a destination document of this type may carry. `write_mode` and `schema` belong to
@@ -246,7 +246,7 @@ impl KafkaDestinationConfig {
                 text.as_str()
                     .filter(|reference| {
                         reference.len() <= 512
-                            && runnel_core::secrets::reference_is_valid(reference)
+                            && clyote_core::secrets::reference_is_valid(reference)
                     })
                     .ok_or("/sasl_password_secret")?
                     .to_owned(),

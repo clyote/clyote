@@ -4,7 +4,7 @@ use std::time::Duration;
 
 fn temp_root(case: &str) -> PathBuf {
     let root =
-        std::env::temp_dir().join(format!("runnel-local-files-{case}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("clyote-local-files-{case}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     root
@@ -90,7 +90,7 @@ fn an_existing_file_is_hashed_by_a_bounded_read() {
     assert_eq!((existing.bytes, existing.sha256.clone()), (7, None));
     let adopted = sink.adopt(&existing, 1 << 20).unwrap();
     assert_eq!(adopted.bytes, 7);
-    assert_eq!(adopted.sha256, runnel_core::digest::sha256_hex(b"payload"));
+    assert_eq!(adopted.sha256, clyote_core::digest::sha256_hex(b"payload"));
     assert_eq!(
         sink.adopt(&existing, 3),
         Err(FileSinkError::InvalidInput),
@@ -260,13 +260,13 @@ fn a_temporary_file_that_cannot_be_removed_is_said_with_its_step_and_class_and_n
     fs::write(&blocker, b"x").unwrap();
     // A name below a regular file fails with "not a directory", not "not found".
     let temporary = blocker.join("secret-temporary-name");
-    let ((), events) = runnel_core::object_failure::capture(|| {
+    let ((), events) = clyote_core::object_failure::capture(|| {
         remove_quietly(&temporary, step::FILE_TEMP_REMOVE);
     });
     assert_eq!(events.len(), 1, "{events:?}");
     let event = &events[0];
     assert_eq!(event["severity"], "WARNING");
-    assert_eq!(event["message"], "runnel_destination_cleanup_failed");
+    assert_eq!(event["message"], "clyote_destination_cleanup_failed");
     assert_eq!(event["component"], "local");
     assert_eq!(event["step"], "file_temp_remove");
     assert_eq!(event["reason"], "other");
@@ -274,12 +274,12 @@ fn a_temporary_file_that_cannot_be_removed_is_said_with_its_step_and_class_and_n
     for text in [
         "secret-blocker-name",
         "secret-temporary-name",
-        "runnel-local",
+        "clyote-local",
     ] {
         assert!(!line.contains(text), "{line}");
     }
     // A name that is already gone is the normal case and says nothing.
-    let ((), quiet) = runnel_core::object_failure::capture(|| {
+    let ((), quiet) = clyote_core::object_failure::capture(|| {
         remove_quietly(&root.join("absent"), step::FILE_TEMP_REMOVE);
     });
     assert!(quiet.is_empty(), "{quiet:?}");
@@ -288,6 +288,6 @@ fn a_temporary_file_that_cannot_be_removed_is_said_with_its_step_and_class_and_n
 #[test]
 fn every_cleanup_step_is_a_closed_label() {
     for step in crate::durable::step::ALL {
-        assert!(runnel_core::sources::failure::is_safe_token(step), "{step}");
+        assert!(clyote_core::sources::failure::is_safe_token(step), "{step}");
     }
 }

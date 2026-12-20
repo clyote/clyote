@@ -9,10 +9,12 @@
 //! publishes an Iceberg snapshot of the committed view through a REST catalog, in a build with the
 //! `iceberg` feature.
 //!
-//! A build that leaves this crate out refuses the type with `RNL-TYPE-NOT-COMPILED`.
+//! A build that leaves this crate out refuses the type with `CLY-TYPE-NOT-COMPILED`.
 mod config;
 mod destination;
 
+pub use clyote_object_store::ObjectStore;
+pub use clyote_s3_client::S3StorageClient;
 pub use config::{
     BUCKET_FIELD, S3_FIELDS, S3DestinationConfig, valid_bucket_name, valid_region_name,
 };
@@ -20,5 +22,3 @@ pub use destination::{
     S3_DESTINATION_TYPE, S3DestinationContract, destination_prefix_of, register_s3,
     remember_destination_prefix, s3_run_manifest_uri,
 };
-pub use runnel_object_store::ObjectStore;
-pub use runnel_s3_client::S3StorageClient;

@@ -1,6 +1,6 @@
 //! The stage that commits a derived output: the input run, the output runs and the commit protocol.
 //!
-//! A pipeline that derives tables reads the committed view of another pipeline (a `runnel-view`
+//! A pipeline that derives tables reads the committed view of another pipeline (a `clyote-view`
 //! source) or the Parquet objects under a storage prefix (a `files` source). That read is the *input
 //! run*. Its sink ([`super::sink`]) captures every page and writes nothing. When the source has read
 //! everything, the sink's finish runs [`finish_derived`]: an [`OutputProducer`] (the caller's closure
@@ -32,17 +32,17 @@ use std::time::Duration;
 
 use arrow::array::RecordBatch;
 use chrono::{DateTime, Utc};
-use runnel_core::Diagnostic;
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{
+use clyote_core::Diagnostic;
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{
     CommitControlPort, LeasePolicy, RunFailure, RunManifest, TerminalStatus,
     object_run_lease_policy,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     CancellationPort, Clock, DeduplicationProgress, ExecutionError, HttpPort, HttpRequest,
     HttpResponse, Limits, SecretPort, SecretValue,
 };
-use runnel_core::sources::failure::note_failure;
+use clyote_core::sources::failure::note_failure;
 use serde_json::{Value, json};
 
 use super::Block;
@@ -105,7 +105,7 @@ impl Inputs {
             total = total.saturating_add(relation.array_bytes());
             if total > self.memory_bytes {
                 let refusal = super::diagnostic(
-                    "RNL-TRANSFORM-LIMIT-EXCEEDED",
+                    "CLY-TRANSFORM-LIMIT-EXCEEDED",
                     self.block.stream_path(name),
                     "The origin rows the run buffers for the transform passed its memory budget, so the run stopped before any output committed.",
                 );
@@ -152,7 +152,7 @@ pub trait OutputProducer {
     ) -> Result<Vec<RecordBatch>, ExecutionError>;
 
     /// [`Self::produce`] with the run's lease supervision, for a stage that runs longer than the
-    /// lease time to live and must renew the lease while it works (Runnel Enrich's model calls). The
+    /// lease time to live and must renew the lease while it works (Clyote Enrich's model calls). The
     /// default ignores `progress`: a stage that fits in `budget` needs no renewal.
     fn produce_supervised(
         &mut self,
@@ -303,7 +303,7 @@ pub fn run_derived<C: CommitControlPort + 'static>(
     for pipeline_id in std::iter::once(&loaded.pipeline_id)
         .chain(stage.outputs.iter().map(|output| &output.pipeline_id))
     {
-        runnel_core::commit::check_current_contract(
+        clyote_core::commit::check_current_contract(
             &mut outer,
             pipeline_id,
             Duration::from_secs(10),
@@ -336,7 +336,7 @@ pub fn run_derived<C: CommitControlPort + 'static>(
     let finisher: Finisher = Box::new(move |captured, progress| {
         finish_spooled(stage, captured, progress, shared, &context, stage_spool)
     });
-    runnel_core::commit::run_object_with_destination_pins(
+    clyote_core::commit::run_object_with_destination_pins(
         loaded,
         run_id,
         attempt_id,
@@ -381,7 +381,7 @@ fn spool_failure(path: &str, error: &SpoolError) -> ExecutionError {
     match error {
         SpoolError::CapExceeded { bytes, max_bytes } => {
             let refusal = super::diagnostic(
-                "RNL-TRANSFORM-LIMIT-EXCEEDED",
+                "CLY-TRANSFORM-LIMIT-EXCEEDED",
                 path.to_owned(),
                 "The rows the run spools to local files for the transform passed the spool byte limit, so the run stopped before any output committed.",
             );
@@ -423,7 +423,7 @@ impl StageContext {
     }
 }
 
-/// The component a failure of the stage names (see [`runnel_core::sources::failure`]).
+/// The component a failure of the stage names (see [`clyote_core::sources::failure`]).
 pub const STAGE_COMPONENT: &str = "derived";
 
 /// The steps of the stage, as a failure names them.
@@ -469,7 +469,7 @@ pub fn finish_spooled<C: CommitControlPort + 'static>(
     context: &StageContext,
     spool: Option<Arc<SpoolSession>>,
 ) -> Result<(), ExecutionError> {
-    runnel_core::sources::failure::with_step(STAGE_COMPONENT, step::PREPARE, |at| {
+    clyote_core::sources::failure::with_step(STAGE_COMPONENT, step::PREPARE, |at| {
         finish_steps(
             stage,
             captured,
@@ -581,7 +581,7 @@ fn finish_steps<C: CommitControlPort + 'static>(
     at.set(step::CLAIM);
     claim_output_ids(&mut control, block, input_pipeline, &stage.outputs)?;
     at.set(step::OUTPUT_PLAN);
-    let max_view_bytes = limits.total_bytes.min(runnel_core::dedup::MAX_DEDUP_BYTES) as u64;
+    let max_view_bytes = limits.total_bytes.min(clyote_core::dedup::MAX_DEDUP_BYTES) as u64;
     let mut keys = Vec::with_capacity(stage.outputs.len());
     for (output, spec) in stage.outputs.iter().zip(&stage.specs) {
         let key = probe_key(
@@ -699,7 +699,7 @@ fn finish_steps<C: CommitControlPort + 'static>(
                     failure.safe_code()
                 );
                 return Err(
-                    if failure.safe_code() == runnel_core::raw_names::RAW_FOLDER_OWNED {
+                    if failure.safe_code() == clyote_core::raw_names::RAW_FOLDER_OWNED {
                         raw_folder_owned(&output.table)
                     } else {
                         ExecutionError::Sink
@@ -751,7 +751,7 @@ fn claim_output_ids<C: CommitControlPort>(
     let timeout = Duration::from_secs(10);
     let in_use = |output: &OutputConfig| {
         refused(Diagnostic {
-            code: "RNL-TRANSFORM-OUTPUT-PIPELINE-IN-USE",
+            code: "CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE",
             document: "pipeline",
             path: block.output_path(&output.table),
             message: "The pipeline ID of an output run is used by another pipeline or another transform, so the run would write into its view.",
@@ -777,7 +777,7 @@ fn claim_output_ids<C: CommitControlPort>(
                     return Err(in_use(output));
                 }
                 None => {
-                    let pointer = runnel_core::commit::pointer_path(&output.pipeline_id);
+                    let pointer = clyote_core::commit::pointer_path(&output.pipeline_id);
                     if control
                         .read(&pointer, timeout)
                         .map_err(|_| ExecutionError::Sink)?
@@ -787,7 +787,7 @@ fn claim_output_ids<C: CommitControlPort>(
                     }
                     match control.create_immutable(&path, mark.clone(), timeout) {
                         Ok(_) => break,
-                        Err(runnel_core::commit::CommitError::ConcurrentModification) => {}
+                        Err(clyote_core::commit::CommitError::ConcurrentModification) => {}
                         Err(_) => return Err(ExecutionError::Sink),
                     }
                 }
@@ -802,7 +802,7 @@ fn claim_output_ids<C: CommitControlPort>(
 /// on the same `raw_path` and stream refuses the new one before it writes anything.
 fn raw_folder_owned(table: &str) -> ExecutionError {
     refused(Diagnostic {
-        code: "RNL-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED",
+        code: "CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED",
         document: "destination",
         path: format!("/raw_path (output {table})"),
         message: "The raw folder of this output belongs to another pipeline, so its run stopped before writing. A new pipeline ID gives the output a new ID, which cannot publish into the folder an older pipeline owns. Set a raw_path of its own in the pipeline's output block, or keep the old pipeline ID.",
@@ -823,7 +823,7 @@ pub fn refused(diagnostic: Diagnostic) -> ExecutionError {
 /// run fails with the outputs committed so far, and the next run replays them by key.
 fn deadline_exceeded(path: String) -> ExecutionError {
     refused(Diagnostic {
-        code: "RNL-TRANSFORM-DEADLINE-EXCEEDED",
+        code: "CLY-TRANSFORM-DEADLINE-EXCEEDED",
         document: "pipeline",
         path,
         message: "The run deadline left too little time for the next output table, so the run stopped without committing it.",
@@ -835,7 +835,7 @@ fn deadline_exceeded(path: String) -> ExecutionError {
 /// code before the input run starts, so nothing is committed.
 fn worker_unavailable(block: Block) -> RunFailure {
     let diagnostic = Diagnostic {
-        code: "RNL-TRANSFORM-WORKER-UNAVAILABLE",
+        code: "CLY-TRANSFORM-WORKER-UNAVAILABLE",
         document: "pipeline",
         path: block.path(),
         message: "The run's clock or cancellation signal has no worker view, so the output runs could not share its deadline or its cancellation. Nothing is committed.",
@@ -882,8 +882,8 @@ fn committed_view<C: CommitControlPort>(
     control: &mut SharedControl<C>,
     output: &OutputConfig,
 ) -> Result<(u64, u64), ExecutionError> {
-    let stream_key = runnel_core::commit::stream_key(None, &output.table);
-    let view = runnel_core::commit::resolve_stream_view(
+    let stream_key = clyote_core::commit::stream_key(None, &output.table);
+    let view = clyote_core::commit::resolve_stream_view(
         control,
         &output.pipeline_id,
         &stream_key,

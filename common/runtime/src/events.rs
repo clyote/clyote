@@ -4,18 +4,18 @@
 //! destination declares one, is in the catalog. Its outcome is logged as one structured event and never changes the run.
 use crate::budget::AfterRunBudget;
 use crate::log;
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{
     CommitControlPort, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, ObjectRef, RunManifest,
     TerminalStatus, read_schema_document,
 };
-use runnel_core::events::{
+use clyote_core::events::{
     EventError, EventPublisher, EventReport, EventSpec, PublicationBudget, RowDecoder,
     publish_after_commit as publish_events,
 };
-use runnel_core::execution::{DestinationFormat, ExecutionError};
-use runnel_core::mapping::OutputIdentity;
-use runnel_pubsub::PubSubPublisher;
+use clyote_core::execution::{DestinationFormat, ExecutionError};
+use clyote_core::mapping::OutputIdentity;
+use clyote_pubsub::PubSubPublisher;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -24,7 +24,7 @@ use std::time::Duration;
 /// block. The GCS adapter links no message service, so a build with events calls this once beside
 /// the destination registration; a build without it refuses the block as not compiled. Idempotent.
 pub fn register_validation() {
-    runnel_gcs::register_events_validator(runnel_pubsub::validate_events_for_pubsub);
+    clyote_gcs::register_events_validator(clyote_pubsub::validate_events_for_pubsub);
 }
 
 /// The longest any one schema read may take.
@@ -45,8 +45,8 @@ pub fn prepare_run<C: CommitControlPort>(
     control: &mut C,
     pipeline_id: &str,
     destination_bytes: &[u8],
-) -> Result<Option<runnel_core::events::CursorBefore>, &'static str> {
-    let Some(destination) = runnel_core::destinations::destination_document(destination_bytes)
+) -> Result<Option<clyote_core::events::CursorBefore>, &'static str> {
+    let Some(destination) = clyote_core::destinations::destination_document(destination_bytes)
     else {
         return Ok(None);
     };
@@ -57,15 +57,15 @@ pub fn prepare_run<C: CommitControlPort>(
     if let Err(errors) = EventSpec::from_destination(&destination) {
         return Err(errors
             .first()
-            .map_or("RNL-DESTINATION-EVENTS-INVALID", |error| error.code));
+            .map_or("CLY-DESTINATION-EVENTS-INVALID", |error| error.code));
     }
-    runnel_core::events::prepare_run(control, pipeline_id)
+    clyote_core::events::prepare_run(control, pipeline_id)
         .map(Some)
-        .map_err(runnel_core::events::EventError::code)
+        .map_err(clyote_core::events::EventError::code)
 }
 
 /// Publishes the run's events when the destination declares an `events` block and the run committed.
-/// Logs the outcome as one `runnel_events_publication` event; a failure leaves the events pending for
+/// Logs the outcome as one `clyote_events_publication` event; a failure leaves the events pending for
 /// the next successful run. `durable_through` is the newest run whose Iceberg snapshot is in the catalog, or
 /// `None` when every committed run is durable: no event goes out for a run after it. Returns how
 /// many events were published.
@@ -126,7 +126,7 @@ pub fn publish_after_commit_with<C: CommitControlPort, P: EventPublisher>(
         return 0;
     }
     let Some(destination) =
-        runnel_core::destinations::destination_document(&loaded.destination_bytes)
+        clyote_core::destinations::destination_document(&loaded.destination_bytes)
     else {
         return 0;
     };
@@ -183,7 +183,7 @@ pub enum Announced {
 /// Announces a domain event that is not one committed row's, through the destination's `events`
 /// block: the same topic, the same CloudEvents `source` and the same publisher as the rows' events.
 /// The event identity is derived from the event type, `key` and `version` (`event_id`), so a repeat
-/// of the same announcement carries the same `ce-id`. Logs the outcome as one `runnel_domain_event`
+/// of the same announcement carries the same `ce-id`. Logs the outcome as one `clyote_domain_event`
 /// event.
 ///
 /// # Errors
@@ -198,7 +198,7 @@ pub fn announce_with<P: EventPublisher>(
     publisher: &mut P,
 ) -> Result<Announced, EventError> {
     let Some(destination) =
-        runnel_core::destinations::destination_document(&loaded.destination_bytes)
+        clyote_core::destinations::destination_document(&loaded.destination_bytes)
     else {
         return Ok(Announced::NotConfigured);
     };
@@ -207,14 +207,14 @@ pub fn announce_with<P: EventPublisher>(
         Ok(None) => return Ok(Announced::NotConfigured),
         Err(_) => return Err(EventError::RowInvalid),
     };
-    let id = runnel_core::events::event_id(event_type, key, version);
+    let id = clyote_core::events::event_id(event_type, key, version);
     let message = spec.domain_message(event_type, &id, data)?;
     let outcome = publisher
         .publish(spec.topic(), std::slice::from_ref(&message))
         .map_err(EventError::Publish);
     log::emit(&serde_json::json!({
         "severity": if outcome.is_ok() { "INFO" } else { "WARNING" },
-        "message": "runnel_domain_event",
+        "message": "clyote_domain_event",
         "pipeline_id": loaded.pipeline_id,
         "event_type": event_type,
         "published": outcome.is_ok(),
@@ -249,7 +249,7 @@ pub fn announce(
 pub fn pending_event(run_id: &str, reason: &str) -> serde_json::Value {
     serde_json::json!({
         "severity": "WARNING",
-        "message": "runnel_events_publication",
+        "message": "clyote_events_publication",
         "run_id": run_id,
         "pending": true,
         "reason": reason,
@@ -267,7 +267,7 @@ pub fn publication_event(run_id: &str, report: &EventReport) -> serde_json::Valu
     };
     let mut event = serde_json::json!({
         "severity": severity,
-        "message": "runnel_events_publication",
+        "message": "clyote_events_publication",
         "run_id": run_id,
         "published": report.published,
         "skipped": report.skipped,
@@ -369,7 +369,7 @@ impl<C: CommitControlPort> RowDecoder<C> for CommittedRows {
             .get(&identity.schema)
             .ok_or(EventError::DecodeFailed)?;
         let mut callback_error: Option<EventError> = None;
-        let decode_result = runnel_formats::decode_committed_records_batched(
+        let decode_result = clyote_formats::decode_committed_records_batched(
             self.format,
             bytes,
             schema,
@@ -405,7 +405,7 @@ impl<C: CommitControlPort> RowDecoder<C> for CommittedRows {
             .schemas
             .get(&identity.schema)
             .ok_or(EventError::DecodeFailed)?;
-        runnel_formats::decode_committed_records(
+        clyote_formats::decode_committed_records(
             self.format,
             bytes,
             schema,

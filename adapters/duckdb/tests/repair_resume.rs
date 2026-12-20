@@ -7,12 +7,12 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use runnel_core::commit::{CommitControlPort, CommitPointer, RepairDedup, TerminalStatus};
-use runnel_core::execution::{
+use clyote_core::commit::{CommitControlPort, CommitPointer, RepairDedup, TerminalStatus};
+use clyote_core::execution::{
     CancellationPort, Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits,
     RepairRequest, SecretPort, SecretValue,
 };
-use runnel_duckdb::RepairCommitFault;
+use clyote_duckdb::RepairCommitFault;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -22,7 +22,7 @@ use std::{
 
 const PIPELINE: &str = "events-pipeline";
 
-const SOURCE: &str = r#"api_version: runnel/v1
+const SOURCE: &str = r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -121,7 +121,7 @@ impl CancellationPort for NotCancelled {
 /// would when the next invocation comes later.
 struct Later {
     ahead: chrono::Duration,
-    inner: runnel_core::execution::SystemClock,
+    inner: clyote_core::execution::SystemClock,
 }
 
 impl Clock for Later {
@@ -148,7 +148,7 @@ impl Workspace {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("runnel-{name}-{nonce}"));
+        let dir = std::env::temp_dir().join(format!("clyote-{name}-{nonce}"));
         std::fs::create_dir_all(&dir).unwrap();
         Self { dir }
     }
@@ -174,8 +174,8 @@ fn limits() -> Limits {
     }
 }
 
-fn load(workspace: &Workspace, database: &std::path::Path) -> runnel_core::ValidatedConfiguration {
-    runnel_duckdb::register().unwrap();
+fn load(workspace: &Workspace, database: &std::path::Path) -> clyote_core::ValidatedConfiguration {
+    clyote_duckdb::register().unwrap();
     let source = workspace.dir.join("source.yaml");
     let pipeline = workspace.dir.join("pipeline.yaml");
     let destination = workspace.dir.join("destination.yaml");
@@ -190,7 +190,7 @@ fn load(workspace: &Workspace, database: &std::path::Path) -> runnel_core::Valid
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: runnel\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n  required: [id, updated_at]\n",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n  required: [id, updated_at]\n",
             database.to_string_lossy()
         ),
     )
@@ -199,13 +199,13 @@ fn load(workspace: &Workspace, database: &std::path::Path) -> runnel_core::Valid
         .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
 }
 
-type Outcome = Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure>;
+type Outcome = Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure>;
 
 fn live_run(
-    loaded: &runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
 ) -> Outcome {
-    runnel_duckdb::run_duckdb_with_ports(
+    clyote_duckdb::run_duckdb_with_ports(
         loaded,
         "live-1",
         "attempt-live-1",
@@ -217,9 +217,9 @@ fn live_run(
             requests: Arc::default(),
         },
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     )
 }
 
@@ -227,12 +227,12 @@ fn live_run(
 /// pointer says decides where it starts. Returns the days the source was asked for, the day the
 /// invocation started from, and the outcome.
 fn repair_invocation(
-    loaded: &mut runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &mut clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     ahead: chrono::Duration,
 ) -> (Vec<String>, Outcome) {
     let pointer =
-        runnel_core::commit::read_pointer_snapshot(control, PIPELINE, Duration::from_secs(10))
+        clyote_core::commit::read_pointer_snapshot(control, PIPELINE, Duration::from_secs(10))
             .unwrap();
     let request = RepairRequest {
         pipeline_id: PIPELINE,
@@ -252,7 +252,7 @@ fn repair_invocation(
     let run_id = resolution.run_id.clone().expect("an open repair has a run");
     loaded.plan.set_repair(resolution);
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let outcome = runnel_duckdb::run_duckdb_with_ports(
+    let outcome = clyote_duckdb::run_duckdb_with_ports(
         loaded,
         &run_id,
         &format!("attempt-{run_id}"),
@@ -266,16 +266,16 @@ fn repair_invocation(
         &mut NoSecrets,
         &mut Later {
             ahead,
-            inner: runnel_core::execution::SystemClock::default(),
+            inner: clyote_core::execution::SystemClock::default(),
         },
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     );
     let asked = requests.lock().unwrap().clone();
     (asked, outcome)
 }
 
-fn pointer(control: &mut runnel_duckdb::DuckDbControlStore) -> CommitPointer {
+fn pointer(control: &mut clyote_duckdb::DuckDbControlStore) -> CommitPointer {
     let object = control
         .read(
             &format!("pipelines/{PIPELINE}/commit-pointer.json"),
@@ -287,11 +287,11 @@ fn pointer(control: &mut runnel_duckdb::DuckDbControlStore) -> CommitPointer {
 }
 
 /// The ids the table holds, in order.
-fn ids(control: &runnel_duckdb::DuckDbControlStore) -> Vec<i64> {
+fn ids(control: &clyote_duckdb::DuckDbControlStore) -> Vec<i64> {
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     let mut statement = connection
-        .prepare("SELECT CAST(json_extract_string(_runnel_record_json, '$.id') AS BIGINT) FROM runnel_events ORDER BY 1")
+        .prepare("SELECT CAST(json_extract_string(_clyote_record_json, '$.id') AS BIGINT) FROM clyote_events ORDER BY 1")
         .unwrap();
     statement
         .query_map([], |row| row.get(0))
@@ -300,7 +300,7 @@ fn ids(control: &runnel_duckdb::DuckDbControlStore) -> Vec<i64> {
         .unwrap()
 }
 
-fn live_cursor(control: &mut runnel_duckdb::DuckDbControlStore) -> Option<String> {
+fn live_cursor(control: &mut clyote_duckdb::DuckDbControlStore) -> Option<String> {
     pointer(control)
         .cursor_states
         .values()
@@ -317,7 +317,7 @@ fn stopped(outcome: &Outcome) -> bool {
 
 /// What the repair's entry says it has done: the instant it is done through, and whether it is
 /// complete.
-fn progress(control: &mut runnel_duckdb::DuckDbControlStore) -> (String, bool) {
+fn progress(control: &mut clyote_duckdb::DuckDbControlStore) -> (String, bool) {
     let pointer = pointer(control);
     let entry = pointer
         .repairs
@@ -339,13 +339,13 @@ fn set_up(
     name: &str,
 ) -> (
     Workspace,
-    runnel_core::ValidatedConfiguration,
-    runnel_duckdb::DuckDbControlStore,
+    clyote_core::ValidatedConfiguration,
+    clyote_duckdb::DuckDbControlStore,
 ) {
     let workspace = Workspace::new(name);
     let database = workspace.dir.join("out.duckdb");
     let loaded = load(&workspace, &database);
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let (manifest, _) = live_run(&loaded, &mut control).expect("the live run");
     assert_eq!(manifest.status, TerminalStatus::Succeeded);
     assert_eq!(ids(&control), LIVE);

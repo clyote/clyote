@@ -1,4 +1,4 @@
-//! Amazon S3 and S3-compatible object storage client implementing [`runnel_object_store::StorageClient`].
+//! Amazon S3 and S3-compatible object storage client implementing [`clyote_object_store::StorageClient`].
 
 pub mod client;
 pub mod credentials;

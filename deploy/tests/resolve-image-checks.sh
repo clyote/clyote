@@ -62,17 +62,17 @@ log_lacks() { ! grep -q -- "$1" "$STUB_LOG"; }
 err_has() { grep -q -- "$1" "$work/err"; }
 
 check "a version exits 0" run 0 0.1.9
-check "a version prints one pinned reference" out_is "ghcr.io/juniorverli/runnel@$digest"
+check "a version prints one pinned reference" out_is "ghcr.io/clyote/clyote@$digest"
 check "the signature is checked with the release workflow identity" log_has \
-  "^cosign verify ghcr.io/juniorverli/runnel@$digest --certificate-identity-regexp ^https://github.com/juniorverli/runnel/.github/workflows/release.yml@refs/tags/v --certificate-oidc-issuer https://token.actions.githubusercontent.com\$"
+  "^cosign verify ghcr.io/clyote/clyote@$digest --certificate-identity-regexp ^https://github.com/clyote/clyote-cli/.github/workflows/release.yml@refs/tags/v --certificate-oidc-issuer https://token.actions.githubusercontent.com\$"
 
 check "--ops exits 0" run 0 --ops 0.1.9
-check "--ops resolves the -ops tag" log_has "inspect ghcr.io/juniorverli/runnel:0.1.9-ops"
+check "--ops resolves the -ops tag" log_has "inspect ghcr.io/clyote/clyote:0.1.9-ops"
 
 : > "$STUB_LOG"
-RUNNEL_IMAGE_REPOSITORY=Example-Org/Runnel "$script" 1.2.3 > "$work/out" 2> "$work/err"
-check "the image path is lower case" log_has "ghcr.io/example-org/runnel:1.2.3"
-check "the identity keeps the case of the repository" log_has "github.com/Example-Org/Runnel/"
+CLYOTE_IMAGE_REPOSITORY=Example-Org/Clyote "$script" 1.2.3 > "$work/out" 2> "$work/err"
+check "the image path is lower case" log_has "ghcr.io/example-org/clyote:1.2.3"
+check "the identity keeps the case of the repository" log_has "github.com/Example-Org/Clyote/"
 
 export STUB_COSIGN_FAIL=1
 check "a failed verification exits 1" run 1 0.1.9
@@ -83,18 +83,18 @@ STUB_DIGEST=not-a-digest check "a malformed digest exits 1" run 1 0.1.9
 check "a malformed digest is refused before cosign runs" log_lacks "^cosign"
 check "a malformed digest prints nothing on standard output" out_empty
 
-check "--mirror exits 0" run 0 --mirror registry.example/team/runnel 0.1.9
-check "--mirror prints the mirror reference" out_is "registry.example/team/runnel@$digest"
+check "--mirror exits 0" run 0 --mirror registry.example/team/clyote 0.1.9
+check "--mirror prints the mirror reference" out_is "registry.example/team/clyote@$digest"
 check "--mirror copies by digest" log_has \
-  "^docker buildx imagetools create --tag registry.example/team/runnel:0.1.9 ghcr.io/juniorverli/runnel@$digest\$"
+  "^docker buildx imagetools create --tag registry.example/team/clyote:0.1.9 ghcr.io/clyote/clyote@$digest\$"
 
-STUB_MIRROR_DIGEST=$other check "a mirror that holds another digest exits 1" run 1 --mirror registry.example/team/runnel 0.1.9
+STUB_MIRROR_DIGEST=$other check "a mirror that holds another digest exits 1" run 1 --mirror registry.example/team/clyote 0.1.9
 check "a mirror that holds another digest prints nothing" out_empty
 
 check "no version exits 2" run 2
 check "no version prints the usage" err_has "^usage:"
 check "a leading v exits 2" run 2 v0.1.9
-check "a mirror with a tag exits 2" run 2 --mirror registry.example/team/runnel:tag 0.1.9
+check "a mirror with a tag exits 2" run 2 --mirror registry.example/team/clyote:tag 0.1.9
 check "a mirror with a tag prints nothing" out_empty
 check "an unknown option exits 2" run 2 --bogus 0.1.9
 check "an unknown option is named" err_has "unknown option"

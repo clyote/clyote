@@ -4,21 +4,21 @@
 
 use std::collections::BTreeMap;
 
-use runnel_core::commit::{CursorCheckpoint, ObjectRef};
-use runnel_core::execution::{
+use clyote_core::commit::{CursorCheckpoint, ObjectRef};
+use clyote_core::execution::{
     DestinationBufferMetrics, DestinationRecordSink, ExecutionError, MemoryPermit, ObjectPort,
     RecordSink,
 };
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{Cell, ControlValues, PAYLOAD_COLUMN, RowInput, canonical_json};
-use runnel_formats::{BatchLimits, CompleteOutput, ParquetRecordSink};
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{Cell, ControlValues, PAYLOAD_COLUMN, RowInput, canonical_json};
+use clyote_formats::{BatchLimits, CompleteOutput, ParquetRecordSink};
 use serde_json::{Map, Value};
 
 use crate::Config;
 use crate::planner::{Column, ORDINAL, stage_schema, table_columns};
 
 /// Writes each record as one row of text columns, with its stream ordinal, into Parquet files.
-/// The common writer adds the `_runnel_record_json` column itself.
+/// The common writer adds the `_clyote_record_json` column itself.
 pub(crate) struct Sink<O: ObjectPort> {
     inner: ParquetRecordSink<O>,
     columns: Vec<Column>,
@@ -194,13 +194,13 @@ pub(crate) fn file_groups<'a>(
         let (parent, name) = file
             .path
             .rsplit_once('/')
-            .ok_or("RNL-DATABRICKS-STAGING-PATH")?;
+            .ok_or("CLY-DATABRICKS-STAGING-PATH")?;
         let folder = match &config.volume {
             Some(volume) => {
                 let relative = parent
                     .strip_prefix(config.prefix.as_str())
                     .and_then(|path| path.strip_prefix('/'))
-                    .ok_or("RNL-DATABRICKS-STAGING-PATH")?;
+                    .ok_or("CLY-DATABRICKS-STAGING-PATH")?;
                 format!("{volume}/{relative}")
             }
             None => format!("gs://{}/{parent}", config.bucket),

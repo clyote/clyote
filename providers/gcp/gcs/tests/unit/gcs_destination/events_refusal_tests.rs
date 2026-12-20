@@ -5,14 +5,14 @@ use serde_json::json;
 fn a_build_without_the_events_feature_refuses_the_block_with_its_own_code() {
     let destination = json!({"type":"gcs","bucket":"fixture-bucket","format":"parquet",
         "write_mode":"append","schema":{"type":"object"},
-        "events":{"topic":"projects/example-project/topics/call-events","source":"urn:runnel:example-org:pipelines:example-pipeline","key":"{{ record['id'] }}"}});
+        "events":{"topic":"projects/example-project/topics/call-events","source":"urn:clyote:example-org:pipelines:example-pipeline","key":"{{ record['id'] }}"}});
     let codes: Vec<&str> = GcsDestinationContract
         .validate(&destination, &[])
         .iter()
         .map(|error| error.code)
         .collect();
     assert!(
-        codes.contains(&"RNL-DESTINATION-EVENTS-NOT-COMPILED"),
+        codes.contains(&"CLY-DESTINATION-EVENTS-NOT-COMPILED"),
         "{codes:?}"
     );
     assert!(GcsDestinationContract.allowed_fields().contains(&"events"));

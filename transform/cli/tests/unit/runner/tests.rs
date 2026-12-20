@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     self, CasResult, CommitControlPort, CommitError, LeasePolicy, ObjectRef, TerminalStatus,
     VersionedObject,
 };
-use runnel_core::execution::{ExecutionError, Limits, NeverCancelled, ObjectPort};
+use clyote_core::execution::{ExecutionError, Limits, NeverCancelled, ObjectPort};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -97,8 +97,8 @@ static REGISTER: Once = Once::new();
 /// in-memory ports. Each test names its own pipeline: the staged rows are held by pipeline.
 fn output(pipeline: &str) -> OutputConfig {
     REGISTER.call_once(|| {
-        runnel_gcs::register_gcs().expect("the GCS destination registers");
-        runnel_iceberg::register();
+        clyote_gcs::register_gcs().expect("the GCS destination registers");
+        clyote_iceberg::register();
         family::register().expect("the output family registers");
     });
     let schema = json!({"type": "object", "properties": {
@@ -117,12 +117,12 @@ fn output(pipeline: &str) -> OutputConfig {
     });
     let pipeline_id = format!("{pipeline}--surveys");
     let documents = output_documents(&pipeline_id, &destination, &spec);
-    let loaded = runnel_core::load_pipeline_with_family(
+    let loaded = clyote_core::load_pipeline_with_family(
         &documents.pipeline,
         std::path::Path::new("pipeline.json"),
         &documents.family,
         std::path::Path::new("source.json"),
-        runnel_runtime::derived::family::SOURCE_TYPE,
+        clyote_runtime::derived::family::SOURCE_TYPE,
     )
     .unwrap_or_else(|failure| panic!("the output loads: {failure:?}"));
     OutputConfig {
@@ -165,7 +165,7 @@ fn run_once(
         },
         lease_policy: lease_policy(),
         cancellation: &NeverCancelled,
-        publication: runnel_runtime::budget::AfterRunBudget::unbounded(),
+        publication: clyote_runtime::budget::AfterRunBudget::unbounded(),
     })
     .expect("the output run starts");
     family::clear_rows(&output.pipeline_id);
@@ -213,7 +213,7 @@ fn the_production_runner_writes_an_output_deduplicated_on_its_key() {
         .iter()
         .flat_map(|object| {
             let bytes = store.read_output(object, MAX_BYTES, TIMEOUT).unwrap();
-            runnel_formats::decode_parquet_records(&bytes, MAX_BYTES, 64).unwrap()
+            clyote_formats::decode_parquet_records(&bytes, MAX_BYTES, 64).unwrap()
         })
         .map(|row| row["id"].as_i64().unwrap())
         .collect();
@@ -239,7 +239,7 @@ fn an_object_port_that_cannot_be_built_fails_the_output_run_to_start() {
         limits: &Limits::default(),
         lease_policy: lease_policy(),
         cancellation: &NeverCancelled,
-        publication: runnel_runtime::budget::AfterRunBudget::unbounded(),
+        publication: clyote_runtime::budget::AfterRunBudget::unbounded(),
     })
     .expect_err("no object port");
     family::clear_rows(&output.pipeline_id);

@@ -15,7 +15,7 @@ fn schema() -> Value {
     })
 }
 
-/// Writes one Parquet data file with Runnel's own column schema, then the Iceberg metadata
+/// Writes one Parquet data file with Clyote's own column schema, then the Iceberg metadata
 /// that lists it, under `root`. `location` is the absolute URI the metadata will name.
 fn write_table(root: &Path, location: &str) -> Vec<IcebergDataFile> {
     let data = root.join("data");
@@ -126,11 +126,11 @@ fn unpartitioned_encoding_matches_the_pinned_golden() {
     })
     .unwrap();
     // Refresh after fixture changes with:
-    // cargo test --locked --offline -p runnel-formats --lib unpartitioned_encoding_matches_the_pinned_golden
+    // cargo test --locked --offline -p clyote-formats --lib unpartitioned_encoding_matches_the_pinned_golden
     // Pin the computed canonical FNV-1a value reported by the assertion.
     // Deflate changes the manifest length recorded in the manifest list.
     // Re-pinned for output contract version 3: the table schema in the metadata names
-    // `_runnel_record_json` where version 2 named `_runnel_data_json`. Nothing else changed.
+    // `_clyote_record_json` where version 2 named `_clyote_data_json`. Nothing else changed.
     let golden: u64 = 11_840_762_185_185_864_548;
     assert_eq!(fnv1a(&canonical_snapshot(&encoded)), golden);
 }
@@ -217,7 +217,7 @@ fn entry_day(entry: &AvroValue) -> Option<i32> {
     }
 }
 
-/// An identity partition on `_runnel_partition_date`: the metadata names spec 0 with field 1000,
+/// An identity partition on `_clyote_partition_date`: the metadata names spec 0 with field 1000,
 /// the manifest header lists the field, each entry carries its file's day, and a file that
 /// disagrees with the spec is refused.
 #[test]
@@ -257,13 +257,13 @@ fn iceberg_manifest_carries_the_partition_spec_and_days() {
         })
     };
     let identity = PartitionSpec::Identity {
-        name: "_runnel_partition_date",
+        name: "_clyote_partition_date",
         source_id: 2,
     };
     let encoded = encode(&files, identity).unwrap();
 
     let fields = json!([{
-        "name": "_runnel_partition_date",
+        "name": "_clyote_partition_date",
         "transform": "identity",
         "source-id": 2,
         "field-id": 1000,
@@ -295,7 +295,7 @@ fn iceberg_manifest_carries_the_partition_spec_and_days() {
         .unwrap();
     assert_eq!(
         partition["type"]["fields"],
-        json!([{"id": 1000, "name": "_runnel_partition_date", "required": false, "type": "date"}])
+        json!([{"id": 1000, "name": "_clyote_partition_date", "required": false, "type": "date"}])
     );
     let days: Vec<Option<i32>> = apache_avro::Reader::new(&encoded.manifest[..])
         .unwrap()
@@ -314,7 +314,7 @@ fn iceberg_manifest_carries_the_partition_spec_and_days() {
 fn iceberg_decimal_type_and_double_refusal() {
     // The format schema a decimal destination compiles: `price` and nullable `discount`.
     let decimal_property = |nullable: bool| {
-        let mut property = json!({"type": "number", "format": "decimal", "x-runnel-precision": 38, "x-runnel-scale": 9});
+        let mut property = json!({"type": "number", "format": "decimal", "x-clyote-precision": 38, "x-clyote-scale": 9});
         if nullable {
             property["nullable"] = json!(true);
         }
@@ -336,7 +336,7 @@ fn iceberg_decimal_type_and_double_refusal() {
             ("discount".into(), "decimal(38,9)".into()),
             ("id".into(), "long".into()),
             ("price".into(), "decimal(38,9)".into()),
-            ("_runnel_record_json".into(), "string".into()),
+            ("_clyote_record_json".into(), "string".into()),
         ]
     );
     // A table that holds `double` for `price` has a different type string for the same column:
@@ -373,12 +373,12 @@ fn field_ids_are_added_to_an_existing_column_layout_by_position() {
         .iter()
         .map(|field| field.name().as_str())
         .collect();
-    assert_eq!(names, ["id", "name", "_runnel_record_json"]);
+    assert_eq!(names, ["id", "name", "_clyote_record_json"]);
 }
 
 #[test]
 fn snapshot_objects_decode_with_their_field_ids_and_paths() {
-    let root = std::env::temp_dir().join(format!("runnel-iceberg-unit-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("clyote-iceberg-unit-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let location = format!("file://{}", root.display());
@@ -405,7 +405,7 @@ fn snapshot_objects_decode_with_their_field_ids_and_paths() {
     assert_eq!(metadata["schemas"][0]["fields"][0]["type"], "long");
     assert_eq!(
         metadata["schemas"][0]["fields"][2]["name"],
-        "_runnel_record_json"
+        "_clyote_record_json"
     );
     let reader = apache_avro::Reader::new(&encoded.manifest[..]).unwrap();
     let entries: Vec<_> = reader.map(|value| value.unwrap()).collect();
@@ -417,20 +417,20 @@ fn snapshot_objects_decode_with_their_field_ids_and_paths() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// The `_runnel_*` control columns take their reserved IDs whatever order they arrive in, user
+/// The `_clyote_*` control columns take their reserved IDs whatever order they arrive in, user
 /// columns count up from 1 and never reach the reserved block, and a counter that would enter the
 /// block skips it.
 #[test]
-fn runnel_control_columns_take_reserved_field_ids_and_user_columns_skip_the_block() {
+fn clyote_control_columns_take_reserved_field_ids_and_user_columns_skip_the_block() {
     let mut ids = IcebergFieldIds::default();
     assert_eq!(ids.assign("id"), 1);
-    assert_eq!(ids.assign("_runnel_raw_id"), RUNNEL_FIELD_ID_BASE);
+    assert_eq!(ids.assign("_clyote_raw_id"), CLYOTE_FIELD_ID_BASE);
     assert_eq!(ids.assign("name"), 2);
     assert_eq!(
-        ids.assign("_runnel_metadata_json"),
-        RUNNEL_FIELD_ID_BASE + 4
+        ids.assign("_clyote_metadata_json"),
+        CLYOTE_FIELD_ID_BASE + 4
     );
-    assert_eq!(ids.last(), RUNNEL_FIELD_ID_BASE + 4);
+    assert_eq!(ids.last(), CLYOTE_FIELD_ID_BASE + 4);
     assert_eq!(
         ids.assign("later"),
         3,
@@ -438,29 +438,29 @@ fn runnel_control_columns_take_reserved_field_ids_and_user_columns_skip_the_bloc
     );
 
     let mut near = IcebergFieldIds {
-        last: RUNNEL_FIELD_ID_BASE - 1,
+        last: CLYOTE_FIELD_ID_BASE - 1,
         ..IcebergFieldIds::default()
     };
-    assert_eq!(near.assign("first_after"), RUNNEL_FIELD_ID_END + 1);
+    assert_eq!(near.assign("first_after"), CLYOTE_FIELD_ID_END + 1);
 
     assert_eq!(
-        reserved_field_id("_runnel_extracted_at"),
-        Some(RUNNEL_FIELD_ID_BASE + 2)
+        reserved_field_id("_clyote_extracted_at"),
+        Some(CLYOTE_FIELD_ID_BASE + 2)
     );
-    assert_eq!(reserved_field_id("_runnel_partition_date"), None);
+    assert_eq!(reserved_field_id("_clyote_partition_date"), None);
     assert_eq!(
-        reserved_field_id("_runnel_record_json"),
-        Some(RUNNEL_FIELD_ID_BASE + 5)
+        reserved_field_id("_clyote_record_json"),
+        Some(CLYOTE_FIELD_ID_BASE + 5)
     );
 }
 
-/// The `runnel` profile's table schema: the reserved IDs appear in the table's own schema, and
+/// The `clyote` profile's table schema: the reserved IDs appear in the table's own schema, and
 /// `last-column-id` names the highest of them.
 #[test]
-fn runnel_profile_schema_names_the_reserved_ids() {
+fn clyote_profile_schema_names_the_reserved_ids() {
     let mut json_schema = schema();
     let properties = json_schema["properties"].as_object_mut().unwrap();
-    properties.insert("_runnel_raw_id".into(), json!({"type": "string"}));
+    properties.insert("_clyote_raw_id".into(), json!({"type": "string"}));
     let schema = iceberg_schema(&json_schema).unwrap();
     let fields = schema["fields"].as_array().unwrap();
     let id_of = |name: &str| {
@@ -472,29 +472,29 @@ fn runnel_profile_schema_names_the_reserved_ids() {
     };
     // The names sort by property name, so the reserved column comes first and the user columns still
     // count up from 1.
-    assert_eq!(id_of("_runnel_raw_id"), RUNNEL_FIELD_ID_BASE);
+    assert_eq!(id_of("_clyote_raw_id"), CLYOTE_FIELD_ID_BASE);
     assert_eq!(id_of("id"), 1);
     assert_eq!(id_of("name"), 2);
-    assert_eq!(id_of("_runnel_record_json"), RUNNEL_FIELD_ID_BASE + 5);
-    assert_eq!(highest_field_id(&schema), RUNNEL_FIELD_ID_BASE + 5);
+    assert_eq!(id_of("_clyote_record_json"), CLYOTE_FIELD_ID_BASE + 5);
+    assert_eq!(highest_field_id(&schema), CLYOTE_FIELD_ID_BASE + 5);
 
     // A table that holds that schema recovers its user counter from its schemas, so the next user
     // column is 3, not a value in the reserved block.
     let metadata = json!({
         "current-schema-id": 0,
-        "last-column-id": RUNNEL_FIELD_ID_BASE + 5,
+        "last-column-id": CLYOTE_FIELD_ID_BASE + 5,
         "schemas": [schema],
     });
     let mut ids = IcebergFieldIds::from_metadata(&metadata);
     assert_eq!(ids.assign("added"), 3);
-    assert_eq!(ids.assign("_runnel_raw_id"), RUNNEL_FIELD_ID_BASE);
+    assert_eq!(ids.assign("_clyote_raw_id"), CLYOTE_FIELD_ID_BASE);
 }
 
 /// Two appends: the second writes one manifest for its new file and a list that carries the
 /// first manifest by reference, with the first file counted as existing.
 #[test]
 fn an_append_carries_the_previous_manifest_and_lists_only_its_new_file() {
-    let root = std::env::temp_dir().join(format!("runnel-carry-unit-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("clyote-carry-unit-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let location = format!("file://{}", root.display());
@@ -560,7 +560,7 @@ fn an_append_carries_the_previous_manifest_and_lists_only_its_new_file() {
         timestamp_ms: 1_800_000_000_000,
         files: &second_files,
         carried: &first_list,
-        summary: vec![("runnel.run-id".into(), "run-2".into())],
+        summary: vec![("clyote.run-id".into(), "run-2".into())],
         attempt: "x2",
         schema_id: 0,
         partition: PartitionSpec::Unpartitioned,
@@ -594,7 +594,7 @@ fn an_append_carries_the_previous_manifest_and_lists_only_its_new_file() {
     assert_eq!(second.snapshot["summary"]["added-data-files"], json!("1"));
     assert_eq!(second.snapshot["summary"]["total-data-files"], json!("2"));
     assert_eq!(second.snapshot["summary"]["total-records"], json!("5"));
-    assert_eq!(second.snapshot["summary"]["runnel.run-id"], json!("run-2"));
+    assert_eq!(second.snapshot["summary"]["clyote.run-id"], json!("run-2"));
     // The second snapshot names the first as its parent, in the snapshot and in the list's metadata;
     // the first has none.
     assert_eq!(second.snapshot["parent-snapshot-id"], json!(1));
@@ -698,7 +698,7 @@ fn a_manifest_list_with_overflowing_or_negative_counts_is_refused() {
 fn diff_snapshot_rewrites_affected_manifests_as_existing_and_drops_empty_manifests() {
     let json_schema = schema();
     let root =
-        std::env::temp_dir().join(format!("runnel-iceberg-diff-unit-{}", std::process::id()));
+        std::env::temp_dir().join(format!("clyote-iceberg-diff-unit-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("metadata")).unwrap();
     let location = format!("file://{}", root.display());
@@ -817,7 +817,7 @@ fn diff_snapshot_rewrites_affected_manifests_as_existing_and_drops_empty_manifes
             timestamp_ms: 1_800_000_000_200,
             files: std::slice::from_ref(&f4),
             carried: &carried,
-            summary: vec![("runnel.run-id".into(), "run-3".into())],
+            summary: vec![("clyote.run-id".into(), "run-3".into())],
             attempt: "s3",
             schema_id: 0,
             partition: PartitionSpec::Unpartitioned,
@@ -884,13 +884,13 @@ fn diff_snapshot_rewrites_affected_manifests_as_existing_and_drops_empty_manifes
 }
 
 /// Writes a table that `pyiceberg` can load from its metadata file. Run it explicitly with
-/// `RUNNEL_ICEBERG_FIXTURE_DIR` set to an empty directory, then read the table with an
+/// `CLYOTE_ICEBERG_FIXTURE_DIR` set to an empty directory, then read the table with an
 /// external Iceberg reader.
 #[test]
-#[ignore = "writes a fixture for an external Iceberg reader; set RUNNEL_ICEBERG_FIXTURE_DIR"]
+#[ignore = "writes a fixture for an external Iceberg reader; set CLYOTE_ICEBERG_FIXTURE_DIR"]
 fn writes_fixture_for_external_reader() {
     let root = std::path::PathBuf::from(
-        std::env::var("RUNNEL_ICEBERG_FIXTURE_DIR").expect("RUNNEL_ICEBERG_FIXTURE_DIR"),
+        std::env::var("CLYOTE_ICEBERG_FIXTURE_DIR").expect("CLYOTE_ICEBERG_FIXTURE_DIR"),
     );
     fs::create_dir_all(root.join("metadata")).unwrap();
     let location = format!("file://{}", root.display());

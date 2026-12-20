@@ -2,11 +2,11 @@ use super::*;
 use crate::config::{Compression, MessageKey, SaslMechanism};
 use crate::message::{BatchLimits, RUN_HEADER, STREAM_HEADER, partition_for_key};
 use chrono::TimeZone;
-use runnel_core::commit::WriteMode;
-use runnel_core::destinations::StreamSelection;
-use runnel_core::execution::ExecutionError;
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{
+use clyote_core::commit::WriteMode;
+use clyote_core::destinations::StreamSelection;
+use clyote_core::execution::ExecutionError;
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, ControlValues, GENERATION_ID_COLUMN, META_COLUMN, PAYLOAD_COLUMN,
     RAW_ID_COLUMN, RowInput,
 };
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 fn document(extra: Value) -> Value {
     // A secret reference is read through the syntaxes a binary registers; the tests register the
     // environment one.
-    runnel_core::secrets::register_syntax(std::sync::Arc::new(runnel_core::secrets::EnvSyntax));
+    clyote_core::secrets::register_syntax(std::sync::Arc::new(clyote_core::secrets::EnvSyntax));
     let mut base = json!({
         "type": "kafka",
         "bootstrap_servers": ["broker-1.example:9092"],
@@ -256,9 +256,9 @@ fn the_bounds_and_the_choices_of_the_document_are_read() {
 
 // ---- the contract -------------------------------------------------------------------------------
 
-fn contract() -> std::sync::Arc<dyn runnel_core::destinations::DestinationContract> {
+fn contract() -> std::sync::Arc<dyn clyote_core::destinations::DestinationContract> {
     let _ = register_destination();
-    runnel_core::destinations::registered("kafka")
+    clyote_core::destinations::registered("kafka")
         .expect("the destination is registered")
         .contract
         .clone()
@@ -279,9 +279,9 @@ fn a_refusal_carries_a_registered_diagnostic_and_the_path_of_the_value() {
     let contract = contract();
     let refused = contract.validate(&document(json!({"compression": "lz4"})), &[]);
     assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0].code, "RNL-KAFKA-DESTINATION-INVALID");
+    assert_eq!(refused[0].code, "CLY-KAFKA-DESTINATION-INVALID");
     assert_eq!(refused[0].path, "/compression");
-    assert!(runnel_core::diagnostic_registry::lookup(refused[0].code).is_some());
+    assert!(clyote_core::diagnostic_registry::lookup(refused[0].code).is_some());
     assert!(contract.load(&document(json!({"topic": ""}))).is_err());
     assert!(contract.load(&document(json!({}))).is_ok());
 }
@@ -290,9 +290,9 @@ fn a_refusal_carries_a_registered_diagnostic_and_the_path_of_the_value() {
 fn an_incremental_stream_without_a_control_location_names_the_setting_that_is_missing() {
     let refused = contract().validate(&document(json!({})), &[selection("incremental")]);
     assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(refused[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
     assert_eq!(refused[0].path, "/control");
-    assert!(runnel_core::diagnostic_registry::lookup(refused[0].code).is_some());
+    assert!(clyote_core::diagnostic_registry::lookup(refused[0].code).is_some());
     let full = contract().validate(&document(json!({})), &[selection("full_refresh")]);
     assert!(full.is_empty(), "{full:?}");
 }
@@ -335,7 +335,7 @@ fn a_row_carries_every_control_column_and_the_whole_record() {
     assert_eq!(row[GENERATION_ID_COLUMN], json!(7));
     assert_eq!(row[META_COLUMN]["run_id"], json!("run-1"));
     // The record ID is the one the shared derivation gives the row at that position.
-    let canonical = runnel_core::output_contract::canonical_json(&record).unwrap();
+    let canonical = clyote_core::output_contract::canonical_json(&record).unwrap();
     let expected = ControlValues::derive(&RowInput {
         stream_index: 0,
         record_index: 3,
@@ -358,10 +358,10 @@ fn a_row_carries_every_control_column_and_the_whole_record() {
 #[test]
 fn the_instants_are_millisecond_texts_in_utc() {
     let row = row_of(&encoded(&json!({"id": 1}), 0));
-    let extracted = row[runnel_core::output_contract::EXTRACTED_AT_COLUMN]
+    let extracted = row[clyote_core::output_contract::EXTRACTED_AT_COLUMN]
         .as_str()
         .unwrap();
-    let loaded = row[runnel_core::output_contract::LOADED_AT_COLUMN]
+    let loaded = row[clyote_core::output_contract::LOADED_AT_COLUMN]
         .as_str()
         .unwrap();
     assert_eq!(extracted, "2026-05-28T20:26:40.000Z");
@@ -701,26 +701,26 @@ fn a_run_with_no_message_sends_nothing_and_counts_none() {
 // ---- the failure a run notes ----------------------------------------------------------------------
 
 /// What the thread noted for the run that just failed, taken so the next test starts clean.
-fn noted_failure() -> runnel_core::sources::failure::StepFailure {
-    runnel_core::sources::failure::take_failure().expect("the failure is noted")
+fn noted_failure() -> clyote_core::sources::failure::StepFailure {
+    clyote_core::sources::failure::take_failure().expect("the failure is noted")
 }
 
 /// A note holds a component, a step, a code and a closed reason, and nothing of the document or the
 /// brokers: not the topic, not an address.
-fn assert_no_value_in(noted: &runnel_core::sources::failure::StepFailure) {
+fn assert_no_value_in(noted: &clyote_core::sources::failure::StepFailure) {
     let text = format!("{noted:?}");
     for value in ["raw-events", "broker-1", "example", "9092", "m0"] {
         assert!(!text.contains(value), "the note holds {value}: {text}");
     }
-    assert!(runnel_core::sources::failure::is_safe_token(noted.step));
-    assert!(runnel_core::sources::failure::is_safe_token(
+    assert!(clyote_core::sources::failure::is_safe_token(noted.step));
+    assert!(clyote_core::sources::failure::is_safe_token(
         noted.component
     ));
 }
 
 #[test]
 fn a_batch_the_brokers_did_not_acknowledge_notes_its_step_and_reason_class_and_no_text() {
-    let _ = runnel_core::sources::failure::take_failure();
+    let _ = clyote_core::sources::failure::take_failure();
     let messages = unkeyed(5);
     let mut producer = FakeProducer::with_partitions(&[0]);
     producer.fail_attempt = Some(1);
@@ -735,13 +735,13 @@ fn a_batch_the_brokers_did_not_acknowledge_notes_its_step_and_reason_class_and_n
     assert_eq!(noted.component, "kafka");
     assert_eq!(noted.step, "batch_send");
     assert_eq!(noted.reason, Some("timeout"));
-    assert_eq!(noted.code, "RNL-EXECUTION-SINK");
+    assert_eq!(noted.code, "CLY-EXECUTION-SINK");
     assert_no_value_in(&noted);
 }
 
 #[test]
 fn a_topic_that_is_not_there_notes_the_partition_step_with_the_not_found_class() {
-    let _ = runnel_core::sources::failure::take_failure();
+    let _ = clyote_core::sources::failure::take_failure();
     let mut producer = FakeProducer::default();
     let count = publish_stream(
         &mut producer,
@@ -758,12 +758,12 @@ fn a_topic_that_is_not_there_notes_the_partition_step_with_the_not_found_class()
 
 #[test]
 fn a_cancelled_run_notes_nothing() {
-    let _ = runnel_core::sources::failure::take_failure();
+    let _ = clyote_core::sources::failure::take_failure();
     let mut producer = FakeProducer::with_partitions(&[0]);
     let mut check = || -> Result<(), Stop> { Err(Stop::Cancelled) };
     let count = publish_stream(&mut producer, &small_batches(), &unkeyed(2), &mut check);
     assert_eq!(count, Err(Stop::Cancelled));
-    assert_eq!(runnel_core::sources::failure::take_failure(), None);
+    assert_eq!(clyote_core::sources::failure::take_failure(), None);
 }
 
 #[test]
@@ -775,11 +775,11 @@ fn every_broker_failure_has_a_class_in_the_closed_set() {
         ProduceFailure::Unconfirmed,
     ] {
         assert!(
-            runnel_core::destinations::signals::Reason::of_label(failure.reason()).is_some(),
+            clyote_core::destinations::signals::Reason::of_label(failure.reason()).is_some(),
             "{failure:?}"
         );
     }
     for step in crate::steps::STEPS {
-        assert!(runnel_core::sources::failure::is_safe_token(step), "{step}");
+        assert!(clyote_core::sources::failure::is_safe_token(step), "{step}");
     }
 }

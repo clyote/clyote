@@ -1,10 +1,10 @@
 use super::*;
+use clyote_enrich::{RetryReason, RetryReasons};
 use opentelemetry::metrics::MeterProvider;
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, SdkMeterProvider,
     data::{AggregatedMetrics, MetricData},
 };
-use runnel_enrich::{RetryReason, RetryReasons};
 
 fn usage<'a>(
     mode: &'static str,
@@ -36,7 +36,7 @@ fn exported(
     let provider = SdkMeterProvider::builder()
         .with_periodic_exporter(exporter.clone())
         .build();
-    let meter = provider.meter("runnel-enrich");
+    let meter = provider.meter("clyote-enrich");
     record(&meter);
     provider.force_flush().unwrap();
     let batches = exporter.get_finished_metrics().unwrap();

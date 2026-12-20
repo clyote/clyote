@@ -1,8 +1,8 @@
 use super::*;
-use runnel_core::commit::{
+use clyote_core::commit::{
     ExternalTableRef, MANIFEST_INPUTS_SCHEMA_VERSION, ManifestInputs, WriteMode,
 };
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::mapping::OutputIdentity;
 use std::collections::BTreeMap;
 
 const PIPELINE: &str = "conn-1";
@@ -10,11 +10,11 @@ const RUN: &str = "run-1";
 const ATTEMPT: &str = "attempt-1";
 
 // Literals captured from the code before the validators moved; the adapters must keep producing them.
-const PINNED_RECORD_JSON: &str = r##"{"schema_version":1,"pipeline_id":"conn-1","run_id":"run-1","attempt_id":"attempt-1","job_id":"job-1","query_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","created_at":"2026-11-01T10:00:00Z","finished_at":"2026-11-01T10:05:00Z","manifest_inputs":{"schema_version":1,"source_sha256":"1111111111111111111111111111111111111111111111111111111111111111","source_semantic_sha256":"2222222222222222222222222222222222222222222222222222222222222222","pipeline_sha256":"3333333333333333333333333333333333333333333333333333333333333333","pipeline_semantic_sha256":"4444444444444444444444444444444444444444444444444444444444444444","destination_sha256":"5555555555555555555555555555555555555555555555555555555555555555","destination_semantic_sha256":"6666666666666666666666666666666666666666666666666666666666666666","source_type":null,"destination_type":"bigquery","destination_bucket":"","selected_streams":2,"selected_stream_names":["orders","customers"],"runtime_execution_id":"jobs/runnel-1/executions/run-1"},"cursor_boundaries":{"orders":"7777777777777777777777777777777777777777777777777777777777777777"},"resolved_secret_versions":{},"outputs":[{"stream":"orders","identity":{"schema":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","format":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"target":{"project":"runnel-project1","dataset":"analytics_1","table":"orders"},"mode":"append","source_mode":"incremental","records":3},{"stream":"customers","identity":{"schema":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","format":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},"target":{"project":"runnel-project1","dataset":"analytics_1","table":"customers"},"mode":"overwrite","source_mode":"full_refresh","records":2}],"total_records":5,"windows_remaining":true,"partition_states_evicted":3}"##;
+const PINNED_RECORD_JSON: &str = r##"{"schema_version":1,"pipeline_id":"conn-1","run_id":"run-1","attempt_id":"attempt-1","job_id":"job-1","query_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","created_at":"2026-11-01T10:00:00Z","finished_at":"2026-11-01T10:05:00Z","manifest_inputs":{"schema_version":1,"source_sha256":"1111111111111111111111111111111111111111111111111111111111111111","source_semantic_sha256":"2222222222222222222222222222222222222222222222222222222222222222","pipeline_sha256":"3333333333333333333333333333333333333333333333333333333333333333","pipeline_semantic_sha256":"4444444444444444444444444444444444444444444444444444444444444444","destination_sha256":"5555555555555555555555555555555555555555555555555555555555555555","destination_semantic_sha256":"6666666666666666666666666666666666666666666666666666666666666666","source_type":null,"destination_type":"bigquery","destination_bucket":"","selected_streams":2,"selected_stream_names":["orders","customers"],"runtime_execution_id":"jobs/clyote-1/executions/run-1"},"cursor_boundaries":{"orders":"7777777777777777777777777777777777777777777777777777777777777777"},"resolved_secret_versions":{},"outputs":[{"stream":"orders","identity":{"schema":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","format":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"target":{"project":"clyote-project1","dataset":"analytics_1","table":"orders"},"mode":"append","source_mode":"incremental","records":3},{"stream":"customers","identity":{"schema":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","format":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},"target":{"project":"clyote-project1","dataset":"analytics_1","table":"customers"},"mode":"overwrite","source_mode":"full_refresh","records":2}],"total_records":5,"windows_remaining":true,"partition_states_evicted":3}"##;
 const PINNED_RECORD_SHA256: &str =
     "559e846165375ea84f2de5c2efebcd3b9c8170249d8c278839bcb3cf8fc460cb";
-const PINNED_MANIFEST_JSON: &str = r##"{"schema_version":1,"pipeline_id":"conn-1","run_id":"run-1","attempt_id":"attempt-1","status":"succeeded","created_at":"2026-11-01T10:00:00Z","finished_at":"2026-11-01T10:05:00Z","configuration":{"schema_version":1,"source_sha256":"1111111111111111111111111111111111111111111111111111111111111111","source_semantic_sha256":"2222222222222222222222222222222222222222222222222222222222222222","pipeline_sha256":"3333333333333333333333333333333333333333333333333333333333333333","pipeline_semantic_sha256":"4444444444444444444444444444444444444444444444444444444444444444","destination_sha256":"5555555555555555555555555555555555555555555555555555555555555555","destination_semantic_sha256":"6666666666666666666666666666666666666666666666666666666666666666","source_type":null,"destination_type":"bigquery","destination_bucket":"","selected_streams":2,"selected_stream_names":["orders","customers"],"runtime_execution_id":"jobs/runnel-1/executions/run-1"},"counts":{"records":5,"output_objects":0,"output_tables":2},"outputs":[],"external_outputs":[{"stream":"orders","identity":{"schema":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","format":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"target":{"project":"runnel-project1","dataset":"analytics_1","table":"orders"},"mode":"append","source_mode":"incremental","records":3},{"stream":"customers","identity":{"schema":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","format":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},"target":{"project":"runnel-project1","dataset":"analytics_1","table":"customers"},"mode":"overwrite","source_mode":"full_refresh","records":2}],"cursor_boundaries":{"orders":"7777777777777777777777777777777777777777777777777777777777777777"},"safe_error_code":null,"windows_remaining":true,"partition_states_evicted":3}"##;
-const PINNED_STATUS_DEBUG: &str = r##"TerminalRunStatus { status: Succeeded, attempt_id: "attempt-1", created_at: 2026-11-01T10:00:00Z, finished_at: 2026-11-01T10:05:00Z, destination_bucket: "", destination_type: "bigquery", runtime_execution_id: Some("jobs/runnel-1/executions/run-1"), safe_error_code: None, http_error: None, memory_estimate: None, run_progress: None }"##;
+const PINNED_MANIFEST_JSON: &str = r##"{"schema_version":1,"pipeline_id":"conn-1","run_id":"run-1","attempt_id":"attempt-1","status":"succeeded","created_at":"2026-11-01T10:00:00Z","finished_at":"2026-11-01T10:05:00Z","configuration":{"schema_version":1,"source_sha256":"1111111111111111111111111111111111111111111111111111111111111111","source_semantic_sha256":"2222222222222222222222222222222222222222222222222222222222222222","pipeline_sha256":"3333333333333333333333333333333333333333333333333333333333333333","pipeline_semantic_sha256":"4444444444444444444444444444444444444444444444444444444444444444","destination_sha256":"5555555555555555555555555555555555555555555555555555555555555555","destination_semantic_sha256":"6666666666666666666666666666666666666666666666666666666666666666","source_type":null,"destination_type":"bigquery","destination_bucket":"","selected_streams":2,"selected_stream_names":["orders","customers"],"runtime_execution_id":"jobs/clyote-1/executions/run-1"},"counts":{"records":5,"output_objects":0,"output_tables":2},"outputs":[],"external_outputs":[{"stream":"orders","identity":{"schema":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","format":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"target":{"project":"clyote-project1","dataset":"analytics_1","table":"orders"},"mode":"append","source_mode":"incremental","records":3},{"stream":"customers","identity":{"schema":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","format":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},"target":{"project":"clyote-project1","dataset":"analytics_1","table":"customers"},"mode":"overwrite","source_mode":"full_refresh","records":2}],"cursor_boundaries":{"orders":"7777777777777777777777777777777777777777777777777777777777777777"},"safe_error_code":null,"windows_remaining":true,"partition_states_evicted":3}"##;
+const PINNED_STATUS_DEBUG: &str = r##"TerminalRunStatus { status: Succeeded, attempt_id: "attempt-1", created_at: 2026-11-01T10:00:00Z, finished_at: 2026-11-01T10:05:00Z, destination_bucket: "", destination_type: "bigquery", runtime_execution_id: Some("jobs/clyote-1/executions/run-1"), safe_error_code: None, http_error: None, memory_estimate: None, run_progress: None }"##;
 
 fn digest(fill: char) -> String {
     fill.to_string().repeat(64)
@@ -34,7 +34,7 @@ fn fixed_record() -> BigQueryCommitRecord {
                 format: digest('b'),
             },
             target: ExternalTableRef {
-                project: "runnel-project1".into(),
+                project: "clyote-project1".into(),
                 dataset: "analytics_1".into(),
                 table: "orders".into(),
             },
@@ -50,7 +50,7 @@ fn fixed_record() -> BigQueryCommitRecord {
                 format: digest('d'),
             },
             target: ExternalTableRef {
-                project: "runnel-project1".into(),
+                project: "clyote-project1".into(),
                 dataset: "analytics_1".into(),
                 table: "customers".into(),
             },
@@ -83,7 +83,7 @@ fn fixed_record() -> BigQueryCommitRecord {
             destination_bucket: String::new(),
             selected_streams: 2,
             selected_stream_names: vec!["orders".into(), "customers".into()],
-            runtime_execution_id: Some("jobs/runnel-1/executions/run-1".into()),
+            runtime_execution_id: Some("jobs/clyote-1/executions/run-1".into()),
         },
         cursor_boundaries: BTreeMap::from([("orders".to_owned(), digest('7'))]),
         resolved_secret_versions: BTreeMap::new(),

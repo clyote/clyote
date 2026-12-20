@@ -7,20 +7,20 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     ManifestCounts, ManifestInputs, RunFailure, RunManifest, SourceSyncMode, TerminalStatus,
     WriteMode,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     self, DestinationContract, DestinationFlags, DestinationOperation, DestinationRegistration,
     DestinationRuntime, DynSecrets, LoadedDestination, ModePair, OperationCapabilities, Prepared,
     RunInvocation, RunOutputs, RunResult, StreamSelection,
 };
-use runnel_core::execution::{ExecutionError, Mode, RecordSink};
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::output_contract::{ControlValues, RowInput, RunLoad, canonical_json};
-use runnel_core::sources::{SourceRunContext, execute_selected};
-use runnel_core::{Diagnostic, ValidatedConfiguration};
+use clyote_core::execution::{ExecutionError, Mode, RecordSink};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::output_contract::{ControlValues, RowInput, RunLoad, canonical_json};
+use clyote_core::sources::{SourceRunContext, execute_selected};
+use clyote_core::{Diagnostic, ValidatedConfiguration};
 use serde_json::{Value, json};
 
 const DESTINATION_TYPE: &str = "devnull";
@@ -91,11 +91,11 @@ impl LoadedDestination for LoadedDevNull {
                 .0
                 .schema
                 .as_ref()
-                .and_then(runnel_core::mapping::schema_document_identity)
+                .and_then(clyote_core::mapping::schema_document_identity)
                 .unwrap_or_else(|| "devnull-any".to_owned()),
             format: format!(
                 "devnull:output-contract-v{}",
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             ),
         }
     }
@@ -103,8 +103,8 @@ impl LoadedDestination for LoadedDevNull {
         if capabilities().supports_pair(mode, self.0.mode) {
             Ok(self.0.mode)
         } else {
-            Err(runnel_core::diagnostic(
-                "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+            Err(clyote_core::diagnostic(
+                "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                 "destination",
                 "/write_mode",
                 "Devnull supports full_refresh with append, overwrite or overwrite_deduped. It keeps no cursor, so it refuses incremental.",
@@ -112,8 +112,8 @@ impl LoadedDestination for LoadedDevNull {
         }
     }
     fn contract_mismatch(&self) -> Diagnostic {
-        runnel_core::diagnostic(
-            "RNL-DEVNULL-DESTINATION-INVALID",
+        clyote_core::diagnostic(
+            "CLY-DEVNULL-DESTINATION-INVALID",
             "destination",
             "/schema",
             "Devnull destination output identity does not match.",
@@ -189,8 +189,8 @@ impl DestinationContract for DevNullContract {
         let cfg = match DevNullConfig::parse(value) {
             Ok(c) => c,
             Err(path) => {
-                return vec![runnel_core::diagnostic(
-                    "RNL-DEVNULL-DESTINATION-INVALID",
+                return vec![clyote_core::diagnostic(
+                    "CLY-DEVNULL-DESTINATION-INVALID",
                     "destination",
                     path,
                     "Invalid devnull destination configuration.",
@@ -205,8 +205,8 @@ impl DestinationContract for DevNullContract {
                 _ => continue,
             };
             if !capabilities().supports_pair(source_mode, cfg.mode) {
-                errors.push(runnel_core::diagnostic(
-                    "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                errors.push(clyote_core::diagnostic(
+                    "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                     "destination",
                     "/write_mode",
                     "Devnull supports full_refresh with append, overwrite or overwrite_deduped. It keeps no cursor, so it refuses incremental.",
@@ -220,8 +220,8 @@ impl DestinationContract for DevNullContract {
         DevNullConfig::parse(value)
             .map(|c| Arc::new(LoadedDevNull(c)) as Arc<dyn LoadedDestination>)
             .map_err(|path| {
-                runnel_core::diagnostic(
-                    "RNL-DEVNULL-DESTINATION-INVALID",
+                clyote_core::diagnostic(
+                    "CLY-DEVNULL-DESTINATION-INVALID",
                     "destination",
                     path,
                     "Invalid devnull destination configuration.",
@@ -291,8 +291,8 @@ pub struct DevNullRuntime;
 
 impl DestinationRuntime for DevNullRuntime {
     /// It stores nothing, so only the version is recorded.
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::VersionOnly
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::VersionOnly
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {

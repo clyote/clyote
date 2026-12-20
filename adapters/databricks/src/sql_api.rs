@@ -6,10 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use clyote_core::destinations::signals;
+use clyote_core::execution::CancellationPort;
+use clyote_http::{HardenedOptions, hardened_blocking_client};
 use reqwest::blocking::{Client, Response};
-use runnel_core::destinations::signals;
-use runnel_core::execution::CancellationPort;
-use runnel_http::{HardenedOptions, hardened_blocking_client};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -57,18 +57,18 @@ impl SqlError {
     /// The stable code of this error, as it appears in run outcomes.
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Authentication => "RNL-DATABRICKS-AUTH",
-            Self::InvalidResponse => "RNL-DATABRICKS-RESPONSE",
-            Self::Rejected => "RNL-DATABRICKS-REJECTED",
-            Self::Failed => "RNL-DATABRICKS-STATEMENT-FAILED",
-            Self::Unknown => "RNL-DATABRICKS-OUTCOME-UNKNOWN",
-            Self::Stopped => "RNL-DATABRICKS-STOPPED",
-            Self::CatalogManagedRequired => "RNL-DATABRICKS-CATALOG-MANAGED-REQUIRED",
-            Self::SchemaMismatch => "RNL-DATABRICKS-SCHEMA-MISMATCH",
-            Self::AppendAmbiguous => "RNL-DATABRICKS-APPEND-OUTCOME-UNKNOWN",
-            Self::SeparatePending => "RNL-DATABRICKS-SEPARATE-OUTCOME-UNKNOWN",
-            Self::ControlConflict => "RNL-DATABRICKS-CONTROL-CONFLICT",
-            Self::InvalidPlan => "RNL-DATABRICKS-PLAN",
+            Self::Authentication => "CLY-DATABRICKS-AUTH",
+            Self::InvalidResponse => "CLY-DATABRICKS-RESPONSE",
+            Self::Rejected => "CLY-DATABRICKS-REJECTED",
+            Self::Failed => "CLY-DATABRICKS-STATEMENT-FAILED",
+            Self::Unknown => "CLY-DATABRICKS-OUTCOME-UNKNOWN",
+            Self::Stopped => "CLY-DATABRICKS-STOPPED",
+            Self::CatalogManagedRequired => "CLY-DATABRICKS-CATALOG-MANAGED-REQUIRED",
+            Self::SchemaMismatch => "CLY-DATABRICKS-SCHEMA-MISMATCH",
+            Self::AppendAmbiguous => "CLY-DATABRICKS-APPEND-OUTCOME-UNKNOWN",
+            Self::SeparatePending => "CLY-DATABRICKS-SEPARATE-OUTCOME-UNKNOWN",
+            Self::ControlConflict => "CLY-DATABRICKS-CONTROL-CONFLICT",
+            Self::InvalidPlan => "CLY-DATABRICKS-PLAN",
         }
     }
 }
@@ -76,8 +76,8 @@ impl SqlError {
 impl SqlError {
     /// The closed class of this error, for the events and counters of a call whose answer the
     /// destination ignores. The text of the service never leaves with it.
-    pub(crate) fn reason(self) -> runnel_core::destinations::signals::Reason {
-        use runnel_core::destinations::signals::Reason;
+    pub(crate) fn reason(self) -> clyote_core::destinations::signals::Reason {
+        use clyote_core::destinations::signals::Reason;
         match self {
             Self::Authentication => Reason::Unauthenticated,
             Self::Rejected | Self::Failed | Self::InvalidPlan => Reason::Rejected,
@@ -253,7 +253,7 @@ impl SqlApi {
             "format": "JSON_ARRAY",
         });
         if let Some(tag) = tag {
-            body["query_tags"] = json!([{"key": "runnel_operation", "value": tag}]);
+            body["query_tags"] = json!([{"key": "clyote_operation", "value": tag}]);
         }
         self.request(reqwest::Method::POST, STATEMENTS, Some(body), timeout)
     }

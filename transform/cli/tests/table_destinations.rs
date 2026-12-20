@@ -1,4 +1,4 @@
-//! A Runnel Transform stage on a destination that keeps its rows in tables: the stage reads an origin in a
+//! A Clyote Transform stage on a destination that keeps its rows in tables: the stage reads an origin in a
 //! local directory and its output is written by a run of the destination's runtime, in a table of
 //! its own. One test per destination kind, each behind the feature that compiles the kind in.
 #![cfg(any(
@@ -25,20 +25,20 @@ fn world(name: &str) -> PathBuf {
 }
 
 fn transform_run(dir: &Path, pipeline: &Path, key: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_runnel-transform"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
         .args(["run", "--json", "--idempotency-key", key, "--pipeline"])
         .arg(pipeline)
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-        .env_remove("RUNNEL_TRANSFORM_LOG_LEVEL")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .env(
-            "RUNNEL_TEST_PG_PASSWORD",
-            std::env::var("RUNNEL_TEST_POSTGRES_PASSWORD")
-                .unwrap_or_else(|_| "runnel-test".to_owned()),
+            "CLYOTE_TEST_PG_PASSWORD",
+            std::env::var("CLYOTE_TEST_POSTGRES_PASSWORD")
+                .unwrap_or_else(|_| "clyote-test".to_owned()),
         )
         .current_dir(dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run runnel-transform")
+        .expect("run clyote-transform")
 }
 
 fn result(output: &Output) -> Value {
@@ -126,7 +126,7 @@ fn a_stage_writes_its_own_duckdb_table_and_a_replay_adds_no_row() {
             )
         },
         "duckdb_outputs",
-        &|records| json!([{"stream": STREAM_KEY, "table": "runnel_reading_totals", "records": records}]),
+        &|records| json!([{"stream": STREAM_KEY, "table": "clyote_reading_totals", "records": records}]),
         3,
     );
 }
@@ -135,56 +135,56 @@ fn a_stage_writes_its_own_duckdb_table_and_a_replay_adds_no_row() {
 /// writes into a schema of this test, which the disposable server takes with it.
 #[cfg(feature = "postgres-destination")]
 #[test]
-#[ignore = "needs a disposable loopback PostgreSQL: RUNNEL_TEST_POSTGRES_DISPOSABLE=1 and RUNNEL_TEST_POSTGRES_PORT"]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
 fn a_stage_writes_its_own_postgres_table_and_a_replay_adds_no_row() {
     assert_eq!(
-        std::env::var("RUNNEL_TEST_POSTGRES_DISPOSABLE").as_deref(),
+        std::env::var("CLYOTE_TEST_POSTGRES_DISPOSABLE").as_deref(),
         Ok("1"),
-        "set RUNNEL_TEST_POSTGRES_DISPOSABLE=1 for an owned disposable fixture"
+        "set CLYOTE_TEST_POSTGRES_DISPOSABLE=1 for an owned disposable fixture"
     );
-    let port: u16 = std::env::var("RUNNEL_TEST_POSTGRES_PORT")
+    let port: u16 = std::env::var("CLYOTE_TEST_POSTGRES_PORT")
         .ok()
         .and_then(|port| port.parse().ok())
-        .expect("RUNNEL_TEST_POSTGRES_PORT must be an explicit port");
+        .expect("CLYOTE_TEST_POSTGRES_PORT must be an explicit port");
     let schema = format!("transform_stage_{}", std::process::id());
     the_stage_writes_its_own_table(
         "postgres",
         &|_| {
             format!(
-                "destination:\n  manifest: postgres\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: runnel_test\n    username: runnel_test\n    ssl_mode: disable\n    target_schema: {schema}\n  secrets:\n    password_secret: env:RUNNEL_TEST_PG_PASSWORD\n"
+                "destination:\n  manifest: postgres\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: clyote_test\n    username: clyote_test\n    ssl_mode: disable\n    target_schema: {schema}\n  secrets:\n    password_secret: env:CLYOTE_TEST_PG_PASSWORD\n"
             )
         },
         "postgres_outputs",
-        &|records| json!([{"stream": STREAM_KEY, "schema": schema, "table": "runnel_reading_totals", "records": records}]),
+        &|records| json!([{"stream": STREAM_KEY, "schema": schema, "table": "clyote_reading_totals", "records": records}]),
         3,
     );
 }
 
 /// Against a disposable loopback MySQL, the fixture the adapter's own tests use, and an empty
-/// database of this test that `RUNNEL_TEST_MYSQL_DATABASE` names.
+/// database of this test that `CLYOTE_TEST_MYSQL_DATABASE` names.
 #[cfg(feature = "mysql")]
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT, RUNNEL_TEST_MYSQL_PASSWORD and an empty RUNNEL_TEST_MYSQL_DATABASE"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT, CLYOTE_TEST_MYSQL_PASSWORD and an empty CLYOTE_TEST_MYSQL_DATABASE"]
 fn a_stage_writes_its_own_mysql_table_and_a_replay_adds_no_row() {
     assert_eq!(
-        std::env::var("RUNNEL_TEST_MYSQL_DISPOSABLE").as_deref(),
+        std::env::var("CLYOTE_TEST_MYSQL_DISPOSABLE").as_deref(),
         Ok("1"),
-        "set RUNNEL_TEST_MYSQL_DISPOSABLE=1 for an owned disposable fixture"
+        "set CLYOTE_TEST_MYSQL_DISPOSABLE=1 for an owned disposable fixture"
     );
-    let port: u16 = std::env::var("RUNNEL_TEST_MYSQL_PORT")
+    let port: u16 = std::env::var("CLYOTE_TEST_MYSQL_PORT")
         .ok()
         .and_then(|port| port.parse().ok())
-        .expect("RUNNEL_TEST_MYSQL_PORT must be an explicit port");
-    let database = std::env::var("RUNNEL_TEST_MYSQL_DATABASE").expect("RUNNEL_TEST_MYSQL_DATABASE");
+        .expect("CLYOTE_TEST_MYSQL_PORT must be an explicit port");
+    let database = std::env::var("CLYOTE_TEST_MYSQL_DATABASE").expect("CLYOTE_TEST_MYSQL_DATABASE");
     the_stage_writes_its_own_table(
         "mysql",
         &|_| {
             format!(
-                "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: {database}\n    user: root\n    allow_plain_loopback: true\n  secrets:\n    password_secret: env:RUNNEL_TEST_MYSQL_PASSWORD\n"
+                "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: {database}\n    user: root\n    allow_plain_loopback: true\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n"
             )
         },
         "mysql_outputs",
-        &|records| json!([{"stream": STREAM_KEY, "table": "runnel_reading_totals", "records": records}]),
+        &|records| json!([{"stream": STREAM_KEY, "table": "clyote_reading_totals", "records": records}]),
         2,
     );
 }

@@ -22,7 +22,7 @@ fn parquet_writer_properties_pin_default_codec_and_column_dictionaries() {
     assert_eq!(props.data_page_size_limit(), DEFAULT_PAGE_SIZE);
     assert_eq!(props.writer_version(), WriterVersion::PARQUET_1_0);
 
-    for raw_col in ["_runnel_raw_id", "_runnel_record_json"] {
+    for raw_col in ["_clyote_raw_id", "_clyote_record_json"] {
         let path = ColumnPath::from(raw_col);
         assert!(!props.dictionary_enabled(&path), "{raw_col}");
         assert_eq!(props.compression(&path), default_codec, "{raw_col}");
@@ -34,9 +34,9 @@ fn parquet_writer_properties_pin_default_codec_and_column_dictionaries() {
     }
 
     for dict_col in [
-        "_runnel_extracted_at",
-        "_runnel_generation_id",
-        "_runnel_metadata_json",
+        "_clyote_extracted_at",
+        "_clyote_generation_id",
+        "_clyote_metadata_json",
         "id",
         "name",
         "status",

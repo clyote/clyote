@@ -8,9 +8,9 @@
 //! new secret mechanism. The store is the generic `ObjectStore` over that client, whose listing,
 //! generations and bounded reads the Cloud Storage source already uses, so a prefix is listed and
 //! ordered, and an object read one at a time under the run's byte cap, as it is on Cloud Storage.
-use runnel_core::execution::ExecutionError;
-use runnel_core::sources::SourceObjectStore;
-use runnel_files::StoreSettings;
+use clyote_core::execution::ExecutionError;
+use clyote_core::sources::SourceObjectStore;
+use clyote_files::StoreSettings;
 use serde_json::{Value, json};
 
 /// A settings document made of `base` and the fields of the pipeline's source config that `fields`
@@ -40,10 +40,10 @@ pub(crate) fn open_s3(
         settings,
         &["region", "endpoint", "allow_insecure_loopback"],
     );
-    let config = runnel_s3::S3DestinationConfig::parse(&document)
+    let config = clyote_s3::S3DestinationConfig::parse(&document)
         .map_err(|_| ExecutionError::Configuration)?;
-    let client = config.build_client(bucket, runnel_http::current_egress_policy)?;
-    Ok(Box::new(runnel_s3::ObjectStore::new(
+    let client = config.build_client(bucket, clyote_http::current_egress_policy)?;
+    Ok(Box::new(clyote_s3::ObjectStore::new(
         bucket.to_owned(),
         client,
     )))
@@ -74,10 +74,10 @@ pub(crate) fn open_azure(
     if let Some(reference) = settings.secret_reference() {
         document["secret"] = Value::String(reference.to_owned());
     }
-    let config = runnel_azure_blob::AzureBlobConfig::parse(&document)
+    let config = clyote_azure_blob::AzureBlobConfig::parse(&document)
         .map_err(|_| ExecutionError::Configuration)?;
-    let client = config.build_client(settings.secret(), runnel_http::current_egress_policy)?;
-    Ok(Box::new(runnel_azure_blob::ObjectStore::new(
+    let client = config.build_client(settings.secret(), clyote_http::current_egress_policy)?;
+    Ok(Box::new(clyote_azure_blob::ObjectStore::new(
         container.to_owned(),
         client,
     )))

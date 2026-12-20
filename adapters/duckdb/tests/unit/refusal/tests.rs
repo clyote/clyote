@@ -1,7 +1,7 @@
 use super::*;
 use crate::DuckDbControlStore;
-use runnel_core::commit::CommitError;
-use runnel_core::sources::failure::take_failure;
+use clyote_core::commit::CommitError;
+use clyote_core::sources::failure::take_failure;
 
 /// Text an engine message, a table or a path could carry, and a log must never hold.
 const CANARIES: [&str; 4] = [
@@ -40,7 +40,7 @@ fn a_run_whose_database_cannot_be_used_notes_its_step_and_no_engine_text() {
     let noted = take_failure().expect("the failure was noted");
     assert_eq!(noted.component, "duckdb");
     assert_eq!(noted.step, "database_lock_failed");
-    assert_eq!(noted.code, "RNL-DUCKDB-DESTINATION-DATABASE-FAILED");
+    assert_eq!(noted.code, "CLY-DUCKDB-DESTINATION-DATABASE-FAILED");
     assert_eq!(noted.reason, None);
     assert_no_canary(&noted.to_string());
 }
@@ -53,7 +53,7 @@ fn the_first_note_of_a_run_wins() {
     note_failure(&RunFailure::Execution("destination_invalid"));
     let noted = take_failure().expect("a note");
     assert_eq!(noted.step, "pointer_conflict");
-    assert_eq!(noted.code, "RNL-DUCKDB-DESTINATION-CONTROL-STATE-INVALID");
+    assert_eq!(noted.code, "CLY-DUCKDB-DESTINATION-CONTROL-STATE-INVALID");
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_failure_that_left_without_a_step_is_noted_by_its_outcome_code() {
     note_failure(&RunFailure::Execution("destination_invalid"));
     let noted = take_failure().expect("a note");
     assert_eq!(noted.step, "destination_invalid");
-    assert_eq!(noted.code, "RNL-DUCKDB-DESTINATION-INVALID");
+    assert_eq!(noted.code, "CLY-DUCKDB-DESTINATION-INVALID");
 
     note_failure(&RunFailure::Commit(CommitError::StoreFailure));
     assert_eq!(take_failure().expect("a note").step, "commit");

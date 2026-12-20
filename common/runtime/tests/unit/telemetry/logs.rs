@@ -12,7 +12,7 @@ fn formatted_event_preserves_context_and_excludes_the_masked_message() {
     let context = opentelemetry::Context::new().with_span(traces.tracer("test").start("command"));
     let _guard = context.clone().attach();
     let event = crate::log::format_event(&serde_json::json!({
-        "event": "runnel_run_terminal",
+        "event": "clyote_run_terminal",
         "severity": "ERROR",
         "message": "secret message never written to stderr",
         "records": 42,
@@ -38,7 +38,7 @@ fn exported_event_drops_record_values_and_echoed_headers() {
     let newest = "2031-04-05T06:07:08.000009Z";
     let event = serde_json::json!({
         "severity": "ERROR",
-        "event": "runnel_quality_checks",
+        "event": "clyote_quality_checks",
         "http_error": {
             "status": 503,
             "category": "server",
@@ -96,10 +96,10 @@ fn attribute(record: &opentelemetry_sdk::logs::SdkLogRecord, key: &str) -> Optio
 }
 
 fn failed_lifecycle_event(file_key: Option<String>) -> Value {
-    let failure = runnel_core::sources::failure::StepFailure {
+    let failure = clyote_core::sources::failure::StepFailure {
         component: "sink",
         step: "file_land",
-        code: "RNL-FILES-WRITE-FAILED".to_owned(),
+        code: "CLY-FILES-WRITE-FAILED".to_owned(),
         reason: Some("sink_deadline"),
         file_key,
         storage_class: None,
@@ -129,9 +129,9 @@ fn failed_lifecycle_event(file_key: Option<String>) -> Value {
 fn a_failed_lifecycle_event_exports_its_closed_fields_as_attributes() {
     let event = failed_lifecycle_event(Some("c1/part-0001.csv".to_owned()));
     let record = exported_record(&event);
-    assert_eq!(record.event_name(), Some("runnel_run_lifecycle"));
+    assert_eq!(record.event_name(), Some("clyote_run_lifecycle"));
     for (key, expected) in [
-        ("event", "runnel_run_lifecycle"),
+        ("event", "clyote_run_lifecycle"),
         ("reason", "sink_deadline"),
         ("error_code", "execution_failed"),
         ("pipeline_id", "orders-sync"),
@@ -173,7 +173,7 @@ fn trace_and_span_ids_are_attributes_when_the_event_carries_them() {
 fn a_null_field_has_no_attribute_and_stays_null_in_the_body() {
     let event = serde_json::json!({
         "severity": "INFO",
-        "event": "runnel_example",
+        "event": "clyote_example",
         "reason": null,
         "error_code": null,
         "run_id": "run-1",
@@ -208,7 +208,7 @@ fn a_quality_event_keeps_its_redaction_beside_the_attributes() {
     let newest = "2031-04-05T06:07:08.000009Z";
     let event = serde_json::json!({
         "severity": "WARNING",
-        "event": "runnel_quality_checks",
+        "event": "clyote_quality_checks",
         "run_id": "run-9",
         "pipeline_id": "orders-sync",
         "quality": {"results": [{
@@ -223,10 +223,10 @@ fn a_quality_event_keeps_its_redaction_beside_the_attributes() {
 
 #[test]
 fn an_event_name_is_kept_once_and_an_odd_name_is_only_an_attribute() {
-    assert_eq!(static_event_name("runnel_example"), Some("runnel_example"));
+    assert_eq!(static_event_name("clyote_example"), Some("clyote_example"));
     assert_eq!(
-        static_event_name("runnel_example").unwrap().as_ptr(),
-        static_event_name("runnel_example").unwrap().as_ptr(),
+        static_event_name("clyote_example").unwrap().as_ptr(),
+        static_event_name("clyote_example").unwrap().as_ptr(),
     );
     assert_eq!(static_event_name(""), None);
     assert_eq!(static_event_name("has space"), None);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every emulator-backed test of the Amazon S3 destination, against the floci AWS emulator. The
-# emulator is a third-party implementation: a pass shows that Runnel sends the conditional-write
+# emulator is a third-party implementation: a pass shows that Clyote sends the conditional-write
 # headers it should and that its commit protocol works over the S3 client against a server it did
 # not write. It says nothing about Amazon's service.
 #
@@ -27,7 +27,7 @@ case "$mode" in
   --external) endpoint=${FLOCI_AWS_ENDPOINT:-http://127.0.0.1:$port} ;;
   --local-podman)
     command -v podman >/dev/null || { echo '--local-podman needs podman' >&2; exit 69; }
-    container_name="runnel-floci-aws-${RANDOM}-${RANDOM}"
+    container_name="clyote-floci-aws-${RANDOM}-${RANDOM}"
     podman run --detach --rm --name "$container_name" --memory 768m --cpus 2 \
       --publish "127.0.0.1::$port" "$image" >/dev/null
     port=$(podman port "$container_name" "$port/tcp" | head -n 1 | sed 's/.*://')
@@ -42,21 +42,21 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 [[ $ready == true ]] || { echo "The floci AWS emulator did not answer at $endpoint." >&2; exit 1; }
-export RUNNEL_TEST_FLOCI_AWS=1 FLOCI_AWS_ENDPOINT=$endpoint
+export CLYOTE_TEST_FLOCI_AWS=1 FLOCI_AWS_ENDPOINT=$endpoint
 test_log=$(mktemp)
 trap 'rm -f "$test_log"; cleanup' EXIT
 {
-  cargo test --locked -p runnel-s3-client --test emulator_s3 -- --ignored --nocapture
-  cargo test --locked -p runnel-s3 --test emulator_conformance -- --ignored --nocapture
-  cargo test --locked -p runnel --features s3 --test object_store_emulators -- --ignored s3_proof:: --nocapture
-  cargo test --locked -p runnel --features s3 --test emulator_repair -- --ignored s3_emulator_repair --nocapture
-  cargo test --locked -p runnel --features s3 --test object_store_emulators -- --ignored drift::s3 --nocapture
-  cargo test --locked -p runnel --features s3 --test object_store_emulators -- --ignored migration::s3 --nocapture
-  cargo test --locked -p runnel-ops --features gcs,s3 --test emulator_object_stores -- --ignored s3:: --nocapture
-  cargo test --locked -p runnel-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
-  cargo test --locked -p runnel-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_files_source --nocapture
-  cargo test --locked -p runnel --features s3,files --test emulator_files_source -- --ignored s3_emulator_run --nocapture
-  cargo test --locked -p runnel-enrich-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
+  cargo test --locked -p clyote-s3-client --test emulator_s3 -- --ignored --nocapture
+  cargo test --locked -p clyote-s3 --test emulator_conformance -- --ignored --nocapture
+  cargo test --locked -p clyote --features s3 --test object_store_emulators -- --ignored s3_proof:: --nocapture
+  cargo test --locked -p clyote --features s3 --test emulator_repair -- --ignored s3_emulator_repair --nocapture
+  cargo test --locked -p clyote --features s3 --test object_store_emulators -- --ignored drift::s3 --nocapture
+  cargo test --locked -p clyote --features s3 --test object_store_emulators -- --ignored migration::s3 --nocapture
+  cargo test --locked -p clyote-ops --features gcs,s3 --test emulator_object_stores -- --ignored s3:: --nocapture
+  cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
+  cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_files_source --nocapture
+  cargo test --locked -p clyote --features s3,files --test emulator_files_source -- --ignored s3_emulator_run --nocapture
+  cargo test --locked -p clyote-enrich-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
 } 2>&1 | tee "$test_log"
 # A test that finds no emulator returns early and counts as passed: a skip, or a run of no test, fails the script.
 # The floor is counted by reading the `#[ignore]` attributes the commands above select: 4 client, 2 conformance, 6 repair attributes (the proof cells are more) and one each for the proof, drift, the contract migration proof (`s3_contract_migration_proof`), ops, the two stage tests and the two files-source tests (`s3_emulator_files_source_reads_a_prefix`, `s3_emulator_run_reads_a_files_prefix`).

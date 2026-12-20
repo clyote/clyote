@@ -3,16 +3,16 @@
 //! A failed run keeps one closed outcome code (`execution_failed` or `commit_failed`), which names
 //! no cause. The cause is noted here, on the thread that runs the destination, and the command
 //! that started the run prints it beside the outcome: `Failure: postgres step=<reason>
-//! code=RNL-POSTGRES-DESTINATION-DATABASE-FAILED`. The step is the closed reason label; nothing noted holds
+//! code=CLY-POSTGRES-DESTINATION-DATABASE-FAILED`. The step is the closed reason label; nothing noted holds
 //! a table, a column, a value or a server message.
 //!
 //! When the fallback code is used, the failure also carries the class of the server's answer as its
 //! `reason`: the first two characters of the SQLSTATE folded into a closed word (`connection`,
-//! `authorization`, `integrity`, ...; see `runnel_core::sources::failure_class`), or `unknown` when
+//! `authorization`, `integrity`, ...; see `clyote_core::sources::failure_class`), or `unknown` when
 //! the server sent none. Where a statement fails, [`saw`] keeps the class until the failure is
 //! noted. No server text is kept.
-use runnel_core::sources::failure::{note_code, note_code_reason};
-use runnel_core::sources::failure_class::{
+use clyote_core::sources::failure::{note_code, note_code_reason};
+use clyote_core::sources::failure_class::{
     database_class, remember_database_class, take_database_class,
 };
 
@@ -20,7 +20,7 @@ use runnel_core::sources::failure_class::{
 const COMPONENT: &str = "postgres";
 
 /// The diagnostic of a refusal that no more specific code names.
-const DATABASE_FAILED: &str = "RNL-POSTGRES-DESTINATION-DATABASE-FAILED";
+const DATABASE_FAILED: &str = "CLY-POSTGRES-DESTINATION-DATABASE-FAILED";
 
 /// The registered diagnostic of an internal reason, or `None` for a reason the core already
 /// reports under its own code (cancellation, a lost lease, an unknown commit outcome, an empty
@@ -33,14 +33,14 @@ pub(crate) fn diagnostic(reason: &str) -> Option<&'static str> {
         | "append_identity_mismatch"
         | "commit_outcome_unknown"
         | "empty_overwrite_rejected" => return None,
-        "table_not_owned" => "RNL-POSTGRES-DESTINATION-TABLE-NOT-OWNED",
-        "schema_type_conflict" => "RNL-POSTGRES-DESTINATION-TYPE-CONFLICT",
-        "schema_column_unfillable" => "RNL-POSTGRES-DESTINATION-COLUMN-UNFILLABLE",
-        "deduplication_key_conflict" => "RNL-POSTGRES-DESTINATION-KEY-CONFLICT",
-        "table_name_conflict" => "RNL-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT",
-        "table_name_invalid" => "RNL-POSTGRES-DESTINATION-TABLE-NAME-INVALID",
-        "cursor_type_invalid" => "RNL-POSTGRES-DESTINATION-CURSOR-INVALID",
-        "write_mode_unsupported" => "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+        "table_not_owned" => "CLY-POSTGRES-DESTINATION-TABLE-NOT-OWNED",
+        "schema_type_conflict" => "CLY-POSTGRES-DESTINATION-TYPE-CONFLICT",
+        "schema_column_unfillable" => "CLY-POSTGRES-DESTINATION-COLUMN-UNFILLABLE",
+        "deduplication_key_conflict" => "CLY-POSTGRES-DESTINATION-KEY-CONFLICT",
+        "table_name_conflict" => "CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT",
+        "table_name_invalid" => "CLY-POSTGRES-DESTINATION-TABLE-NAME-INVALID",
+        "cursor_type_invalid" => "CLY-POSTGRES-DESTINATION-CURSOR-INVALID",
+        "write_mode_unsupported" => "CLY-SYNC-DESTINATION-INCOMPATIBLE",
         "record_not_an_object"
         | "json_invalid"
         | "nul_in_text"
@@ -52,7 +52,7 @@ pub(crate) fn diagnostic(reason: &str) -> Option<&'static str> {
         | "not_a_date"
         | "not_a_timestamp"
         | "not_a_local_timestamp"
-        | "not_a_time" => "RNL-POSTGRES-DESTINATION-VALUE-REFUSED",
+        | "not_a_time" => "CLY-POSTGRES-DESTINATION-VALUE-REFUSED",
         "pointer_invalid"
         | "pointer_missing"
         | "pointer_conflict"
@@ -65,7 +65,7 @@ pub(crate) fn diagnostic(reason: &str) -> Option<&'static str> {
         | "cursor_state_invalid"
         | "source_schema_observation_invalid"
         | "destination_identity_invalid"
-        | "destination_invalid" => "RNL-POSTGRES-DESTINATION-CONTROL-STATE-INVALID",
+        | "destination_invalid" => "CLY-POSTGRES-DESTINATION-CONTROL-STATE-INVALID",
         _ => DATABASE_FAILED,
     })
 }
@@ -125,10 +125,10 @@ fn class_of(error: &(dyn std::error::Error + 'static)) -> &'static str {
 /// their own, such as a missing primary key, and pass the error on.
 pub(crate) fn note_mapping(
     step: &'static str,
-    error: runnel_core::mapping::MappingError,
-) -> runnel_core::execution::ExecutionError {
+    error: clyote_core::mapping::MappingError,
+) -> clyote_core::execution::ExecutionError {
     note_code(COMPONENT, step, error.code());
-    runnel_core::execution::ExecutionError::Mapping(error)
+    clyote_core::execution::ExecutionError::Mapping(error)
 }
 
 #[cfg(test)]

@@ -8,13 +8,13 @@
 use super::config::{DESTINATION_TYPE, DestinationConfig, destination_config};
 use super::control::{OpenError, PgControlStore};
 use super::publish::Attempt;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, CommitError, CommitPointer, EvolutionProof, ExternalTableRef, PriorRun,
     RunFailure, TerminalStatus, WriteMode, external_evolution_proof, finish_failed_run,
     materialize_run_manifest, record_external_output_schema, safe_commit_error,
     safe_execution_error,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     CancellationPort, Clock, CommittedExecutionError, DestinationSecretPin, ExecutionError,
     HttpPort, Limits, SecretPort, SelectedStreamDescriptor, resolve_destination_secret,
 };
@@ -31,8 +31,8 @@ const PASSWORD_PIN_KEY: &str = "destination-password";
 /// [`CommitError::InvalidLeasePolicy`] when the deadline cannot be covered.
 pub fn postgres_run_lease_policy(
     run_deadline_seconds: u64,
-) -> Result<runnel_core::commit::LeasePolicy, CommitError> {
-    runnel_core::commit::LeasePolicy::new(
+) -> Result<clyote_core::commit::LeasePolicy, CommitError> {
+    clyote_core::commit::LeasePolicy::new(
         Duration::from_secs(run_deadline_seconds.saturating_add(60)),
         Duration::from_secs(10),
         Duration::from_secs(2),
@@ -49,7 +49,7 @@ pub fn postgres_run_lease_policy(
 /// neither its answer nor the record of the run could be read afterwards.
 #[allow(clippy::too_many_arguments)]
 pub fn run_postgres_with_ports(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
@@ -58,8 +58,8 @@ pub fn run_postgres_with_ports(
     secrets: &mut impl SecretPort,
     clock: &mut impl Clock,
     cancellation: &impl CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-) -> Result<(runnel_core::commit::RunManifest, bool), RunFailure> {
+    lease_policy: clyote_core::commit::LeasePolicy,
+) -> Result<(clyote_core::commit::RunManifest, bool), RunFailure> {
     if loaded.destination_type != DESTINATION_TYPE {
         return Err(RunFailure::Execution("destination_adapter_unavailable"));
     }
@@ -98,8 +98,8 @@ pub fn run_postgres_with_ports(
 
     let expired_before = lease_policy.expired_before(clock.now());
     let mut history =
-        runnel_core::commit::HistoryReadContext::new(Duration::from_secs(10), Some(cancellation));
-    match runnel_core::commit::prior_terminal_with_history(
+        clyote_core::commit::HistoryReadContext::new(Duration::from_secs(10), Some(cancellation));
+    match clyote_core::commit::prior_terminal_with_history(
         &mut control,
         &loaded.pipeline_id,
         run_id,
@@ -107,7 +107,7 @@ pub fn run_postgres_with_ports(
         &mut history,
     )? {
         // A run whose instance stopped before its end is run again, as a new attempt.
-        Some(PriorRun::Terminal(manifest)) if !runnel_core::commit::ended_by_expiry(&manifest) => {
+        Some(PriorRun::Terminal(manifest)) if !clyote_core::commit::ended_by_expiry(&manifest) => {
             return Ok((*manifest, true));
         }
         Some(PriorRun::Terminal(_)) => {}
@@ -115,7 +115,7 @@ pub fn run_postgres_with_ports(
         Some(_) => return Err(RunFailure::Execution("control_state_invalid")),
         None => {}
     }
-    runnel_core::commit::recover_before_run_with_history(
+    clyote_core::commit::recover_before_run_with_history(
         &mut control,
         &loaded.pipeline_id,
         expired_before,
@@ -148,17 +148,17 @@ pub fn run_postgres_with_ports(
         &config.schema,
         Duration::from_secs(10),
     )?;
-    runnel_core::commit::record_output_contract_version(
+    clyote_core::commit::record_output_contract_version(
         &mut control,
         &loaded.pipeline_id,
-        runnel_core::output_contract::CONTRACT_VERSION,
+        clyote_core::output_contract::CONTRACT_VERSION,
         Duration::from_secs(10),
     )?;
     let mut sink = control
         .record_sink(&config, streams)
         .map_err(|_| RunFailure::Adapter)?
         .with_window_checkpoints(
-            loaded.commit_granularity == runnel_core::CommitGranularity::Window,
+            loaded.commit_granularity == clyote_core::CommitGranularity::Window,
         );
     // A repair commits each window itself and never moves the live cursor: it stages nothing
     // between windows and reads no checkpoint of its own.
@@ -204,12 +204,12 @@ pub fn run_postgres_with_ports(
                 let publication_timeout = control
                     .supervise_lease(context.source_completed_at, context.publisher_budget)
                     .map_err(CommittedExecutionError::Commit)?;
-                let pointer_path = runnel_core::commit::pointer_path(&context.pipeline_id);
+                let pointer_path = clyote_core::commit::pointer_path(&context.pipeline_id);
                 let pointer_object = control
                     .read(&pointer_path, Duration::from_secs(10))
                     .map_err(CommittedExecutionError::Commit)?
                     .ok_or(CommittedExecutionError::Commit(CommitError::InvalidPointer))?;
-                runnel_core::commit::check_pointer_object(&pointer_object)
+                clyote_core::commit::check_pointer_object(&pointer_object)
                     .map_err(CommittedExecutionError::Commit)?;
                 let pointer: CommitPointer = serde_json::from_slice(&pointer_object.bytes)
                     .map_err(|_| CommittedExecutionError::Commit(CommitError::InvalidPointer))?;
@@ -298,12 +298,12 @@ pub fn run_postgres_with_ports(
         Err(error) => {
             // The commit may have landed whatever the error says: the pointer is the authority.
             if let Ok(Some(PriorRun::Terminal(manifest))) =
-                runnel_core::commit::prior_terminal_snapshot(
+                clyote_core::commit::prior_terminal_snapshot(
                     &mut control,
                     &loaded.pipeline_id,
                     run_id,
                 )
-                && !(runnel_core::commit::ended_by_expiry(&manifest)
+                && !(clyote_core::commit::ended_by_expiry(&manifest)
                     && manifest.attempt_id != attempt_id)
             {
                 return Ok((*manifest, false));
@@ -326,10 +326,10 @@ pub fn run_postgres_with_ports(
                 // An unknown outcome is left unrecorded: the next run reads the pointer first.
                 CommittedExecutionError::Commit(_) => None,
             } {
-                let pointer_path = runnel_core::commit::pointer_path(&loaded.pipeline_id);
+                let pointer_path = clyote_core::commit::pointer_path(&loaded.pipeline_id);
                 if let Some(pointer_object) =
                     control.read(&pointer_path, Duration::from_secs(10))?
-                    && runnel_core::commit::pointer_bytes_ok(
+                    && clyote_core::commit::pointer_bytes_ok(
                         pointer_object.generation,
                         pointer_object.bytes.len(),
                     )

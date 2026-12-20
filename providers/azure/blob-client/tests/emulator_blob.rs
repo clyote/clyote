@@ -1,18 +1,18 @@
 //! Conformance cases against a Blob service emulator (floci-az). Each case is `#[ignore]`d, so it
 //! runs only with `--ignored`, and it returns early unless the environment names the emulator:
 //!
-//! - `RUNNEL_TEST_FLOCI_AZ`: the emulator's base URL, `http://host:port`. Plain HTTP is allowed for
+//! - `CLYOTE_TEST_FLOCI_AZ`: the emulator's base URL, `http://host:port`. Plain HTTP is allowed for
 //!   that one host and port.
-//! - `RUNNEL_TEST_FLOCI_AZ_KEY`: the account key of `devacct`, in base64.
-//! - `RUNNEL_TEST_FLOCI_AZ_CONTAINER`: an existing container; defaults to `runnel-conformance`.
+//! - `CLYOTE_TEST_FLOCI_AZ_KEY`: the account key of `devacct`, in base64.
+//! - `CLYOTE_TEST_FLOCI_AZ_CONTAINER`: an existing container; defaults to `clyote-conformance`.
 //!
 //! The account name is fixed to `devacct`. Nothing here has been run against Microsoft's service.
-use runnel_azure_blob_client::{AzureBlobClient, BlobCredential, BlobEndpoint};
-use runnel_core::InsecureHttpHosts;
-use runnel_core::commit::CasResult;
-use runnel_core::digest::sha256_hex;
-use runnel_http::{ClientSettings, EgressPolicy};
-use runnel_object_store::StorageClient;
+use clyote_azure_blob_client::{AzureBlobClient, BlobCredential, BlobEndpoint};
+use clyote_core::InsecureHttpHosts;
+use clyote_core::commit::CasResult;
+use clyote_core::digest::sha256_hex;
+use clyote_http::{ClientSettings, EgressPolicy};
+use clyote_object_store::StorageClient;
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -33,10 +33,10 @@ struct Target {
 }
 
 fn target() -> Option<Target> {
-    let base = std::env::var("RUNNEL_TEST_FLOCI_AZ").ok()?;
-    let key = std::env::var("RUNNEL_TEST_FLOCI_AZ_KEY").ok()?;
-    let container = std::env::var("RUNNEL_TEST_FLOCI_AZ_CONTAINER")
-        .unwrap_or_else(|_| "runnel-conformance".to_owned());
+    let base = std::env::var("CLYOTE_TEST_FLOCI_AZ").ok()?;
+    let key = std::env::var("CLYOTE_TEST_FLOCI_AZ_KEY").ok()?;
+    let container = std::env::var("CLYOTE_TEST_FLOCI_AZ_CONTAINER")
+        .unwrap_or_else(|_| "clyote-conformance".to_owned());
     Some(Target {
         base,
         key,
@@ -48,7 +48,7 @@ fn client(target: &Target) -> AzureBlobClient {
     let authority = target
         .base
         .strip_prefix("http://")
-        .expect("RUNNEL_TEST_FLOCI_AZ must be an http:// URL");
+        .expect("CLYOTE_TEST_FLOCI_AZ must be an http:// URL");
     let host = authority.split(':').next().unwrap_or_default().to_owned();
     let settings = ClientSettings::new(EgressPolicy::strict([host]))
         .insecure_http_hosts(InsecureHttpHosts::parse([authority]).expect("insecure host"));
@@ -64,7 +64,7 @@ fn object(label: &str) -> String {
 }
 
 #[test]
-#[ignore = "needs floci-az: set RUNNEL_TEST_FLOCI_AZ and RUNNEL_TEST_FLOCI_AZ_KEY"]
+#[ignore = "needs floci-az: set CLYOTE_TEST_FLOCI_AZ and CLYOTE_TEST_FLOCI_AZ_KEY"]
 fn a_create_only_write_is_won_once() {
     let Some(target) = target() else {
         return;
@@ -85,7 +85,7 @@ fn a_create_only_write_is_won_once() {
 }
 
 #[test]
-#[ignore = "needs floci-az: set RUNNEL_TEST_FLOCI_AZ and RUNNEL_TEST_FLOCI_AZ_KEY"]
+#[ignore = "needs floci-az: set CLYOTE_TEST_FLOCI_AZ and CLYOTE_TEST_FLOCI_AZ_KEY"]
 fn a_compare_and_set_with_a_stale_generation_conflicts() {
     let Some(target) = target() else {
         return;
@@ -121,7 +121,7 @@ fn a_compare_and_set_with_a_stale_generation_conflicts() {
 }
 
 #[test]
-#[ignore = "needs floci-az: set RUNNEL_TEST_FLOCI_AZ and RUNNEL_TEST_FLOCI_AZ_KEY"]
+#[ignore = "needs floci-az: set CLYOTE_TEST_FLOCI_AZ and CLYOTE_TEST_FLOCI_AZ_KEY"]
 fn racing_creates_have_exactly_one_winner() {
     let Some(target) = target() else {
         return;
@@ -168,7 +168,7 @@ fn racing_creates_have_exactly_one_winner() {
 }
 
 #[test]
-#[ignore = "needs floci-az: set RUNNEL_TEST_FLOCI_AZ and RUNNEL_TEST_FLOCI_AZ_KEY"]
+#[ignore = "needs floci-az: set CLYOTE_TEST_FLOCI_AZ and CLYOTE_TEST_FLOCI_AZ_KEY"]
 fn a_copy_creates_only_a_missing_destination_and_delete_removes_one_generation() {
     let Some(target) = target() else {
         return;
@@ -216,7 +216,7 @@ fn a_copy_creates_only_a_missing_destination_and_delete_removes_one_generation()
 }
 
 #[test]
-#[ignore = "needs floci-az: set RUNNEL_TEST_FLOCI_AZ and RUNNEL_TEST_FLOCI_AZ_KEY"]
+#[ignore = "needs floci-az: set CLYOTE_TEST_FLOCI_AZ and CLYOTE_TEST_FLOCI_AZ_KEY"]
 fn a_block_upload_above_the_threshold_reads_back_whole() {
     let Some(target) = target() else {
         return;
@@ -257,7 +257,7 @@ fn a_block_upload_refuses_to_replace_an_existing_blob() {
 }
 
 #[test]
-#[ignore = "needs floci-az: set RUNNEL_TEST_FLOCI_AZ and RUNNEL_TEST_FLOCI_AZ_KEY"]
+#[ignore = "needs floci-az: set CLYOTE_TEST_FLOCI_AZ and CLYOTE_TEST_FLOCI_AZ_KEY"]
 fn listing_and_write_access_check_work_against_emulator() {
     let Some(target) = target() else {
         return;
@@ -269,7 +269,7 @@ fn listing_and_write_access_check_work_against_emulator() {
         .check_write_access(&target.container, TIMEOUT)
         .expect("check_write_access succeeds on floci-az");
     let probes = client
-        .list_objects(&target.container, "runnel-write-probe", TIMEOUT)
+        .list_objects(&target.container, "clyote-write-probe", TIMEOUT)
         .expect("list probe prefix");
     assert!(
         probes.is_empty(),
@@ -297,6 +297,6 @@ fn listing_and_write_access_check_work_against_emulator() {
     let capped = client.list_objects_limited(&target.container, &prefix, 4, TIMEOUT);
     assert_eq!(
         capped,
-        Err(runnel_core::commit::CommitError::StagingLimitExceeded)
+        Err(clyote_core::commit::CommitError::StagingLimitExceeded)
     );
 }

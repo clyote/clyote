@@ -1,4 +1,4 @@
-//! The integration test executable of `runnel-duckdb`, next to the standalone `memory` target
+//! The integration test executable of `clyote-duckdb`, next to the standalone `memory` target
 //! (see `Cargo.toml` for why).
 //!
 //! Cargo links one executable for every file of `tests/`, so the crate turns the automatic

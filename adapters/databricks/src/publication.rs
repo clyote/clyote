@@ -10,9 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runnel_core::commit::{CommitControlPort, ExternalCommittedOutput, ObjectRef, WriteMode};
-use runnel_core::destinations::signals;
-use runnel_core::execution::CancellationPort;
+use clyote_core::commit::{CommitControlPort, ExternalCommittedOutput, ObjectRef, WriteMode};
+use clyote_core::destinations::signals;
+use clyote_core::execution::CancellationPort;
 use serde::{Deserialize, Serialize};
 
 use crate::control::{Config, DESTINATION_TYPE, Publication, digest};
@@ -109,7 +109,7 @@ fn first(row: &[Option<String>], index: usize) -> Result<&str, SqlError> {
 
 /// The control table name of a pipeline.
 fn control_name(pipeline: &str) -> String {
-    format!("_runnel_control_{}", &digest(pipeline)[..32])
+    format!("_clyote_control_{}", &digest(pipeline)[..32])
 }
 
 /// The key of one run of one pipeline.
@@ -495,7 +495,7 @@ impl Publisher<'_> {
                     // Operator confirmation applies only to one operation tag, and only when no
                     // statement id could be recovered.
                     let confirmed = id.is_none()
-                        && env::var(runnel_core::product::env::DATABRICKS_QUIESCENT_OPERATION)
+                        && env::var(clyote_core::product::env::DATABRICKS_QUIESCENT_OPERATION)
                             .is_ok_and(|tag| tag == journal.tag);
                     if !failed && !confirmed {
                         return Err(unresolved);
@@ -574,7 +574,7 @@ impl Publisher<'_> {
     /// are refused, because the tag must name one statement.
     fn find_statement(&mut self, tag: &str) -> Result<Option<(String, String)>, SqlError> {
         let rows = self.execute(
-            "SELECT statement_id, execution_status FROM system.query.history WHERE element_at(query_tags, 'runnel_operation') = :tag LIMIT 2",
+            "SELECT statement_id, execution_status FROM system.query.history WHERE element_at(query_tags, 'clyote_operation') = :tag LIMIT 2",
             &[Parameter::string("tag", tag)],
         )?;
         match rows.as_slice() {
@@ -601,7 +601,7 @@ impl Publisher<'_> {
     ) -> Result<String, SqlError> {
         data.verify_outputs(&load.files, remaining(self.end)?)
             .map_err(|_| SqlError::InvalidPlan)?;
-        let name = format!("_runnel_stage_{}", uuid::Uuid::new_v4().simple());
+        let name = format!("_clyote_stage_{}", uuid::Uuid::new_v4().simple());
         let stage = self
             .config
             .table(&name)

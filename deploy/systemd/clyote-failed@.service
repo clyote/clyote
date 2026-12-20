@@ -1,0 +1,11 @@
+# Example alert hook for clyote.service: systemd starts this template unit when clyote.service fails
+# (`OnFailure=clyote-failed@%n.service`), with `%i` set to the failed unit's name. Not tested in CI;
+# the statements about systemd here are unverified (written from memory).
+# Replace the ExecStart line with your own notification (a mail command, a webhook call). The line
+# below only writes one line to the journal so the failure is visible to a log alert.
+[Unit]
+Description=Report that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger --priority daemon.err --tag clyote-alert "%i failed: see journalctl -u %i"

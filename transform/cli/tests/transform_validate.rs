@@ -1,8 +1,8 @@
-//! `runnel-transform validate`: the offline check of a transform pipeline and its SQL.
+//! `clyote-transform validate`: the offline check of a transform pipeline and its SQL.
 //!
-//! The binary tests run the real `runnel-transform` over a project on disk and read its exit code, its
+//! The binary tests run the real `clyote-transform` over a project on disk and read its exit code, its
 //! standard output and its standard error. The in-process tests register counting store openers
-//! before `runnel-transform validate` loads anything, and assert that no opener, and so no store, request or
+//! before `clyote-transform validate` loads anything, and assert that no opener, and so no store, request or
 //! lease, is touched.
 
 use std::path::{Path, PathBuf};
@@ -10,9 +10,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 
-use runnel_core::execution::ExecutionError;
-use runnel_runtime::result::Collect;
-use runnel_transform_cli::validate::{self, ValidateArgs};
+use clyote_core::execution::ExecutionError;
+use clyote_runtime::result::Collect;
+use clyote_transform_cli::validate::{self, ValidateArgs};
 use serde_json::Value;
 
 /// The source kinds a project can have.
@@ -20,7 +20,7 @@ use serde_json::Value;
 enum Kind {
     /// A `files` source and a complete (closed) declaration of the input stream.
     Files,
-    /// A `runnel-view` source.
+    /// A `clyote-view` source.
     View,
     /// A `files` source whose stream declares its `columns`, and a stage whose stream only samples
     /// the input.
@@ -46,11 +46,11 @@ impl Project {
         let project = Self { dir, kind };
         let source = match kind {
             Kind::Files => {
-                "api_version: runnel/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: gs://example-bucket/exports/orders/\n    primary_key: [order_id]\n"
+                "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: gs://example-bucket/exports/orders/\n    primary_key: [order_id]\n"
             }
             Kind::Columns => COLUMNS_SOURCE,
             Kind::View => {
-                "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: shop-orders\n  bucket: example-bucket\n  format: parquet\nstreams:\n  - name: orders\n"
+                "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: shop-orders\n  bucket: example-bucket\n  format: parquet\nstreams:\n  - name: orders\n"
             }
         };
         project.write("source.yaml", source);
@@ -68,7 +68,7 @@ impl Project {
             input: match self.kind {
                 Kind::Columns => OPEN_INPUT,
                 Kind::Files => CLOSED_INPUT,
-                // The columns of a runnel-view input are never planned, so none are declared.
+                // The columns of a clyote-view input are never planned, so none are declared.
                 Kind::View => "",
             }
             .to_owned(),
@@ -96,7 +96,7 @@ impl Project {
     /// `destination.yaml` and the manifest in `source.yaml`, so tests can overwrite any of the
     /// three files freely.
     fn pipeline_file(&self) -> PathBuf {
-        use runnel_core::documents::read_document_value;
+        use clyote_core::documents::read_document_value;
         use serde_json::json;
         let manifest = self.dir.join("../manifests/shop-orders");
         std::fs::create_dir_all(&manifest).unwrap();
@@ -107,7 +107,7 @@ impl Project {
             read_document_value(&self.dir.join("destination.yaml"), "destination").unwrap();
         if let (Some(fields), Some(settings)) = (pipeline.as_object_mut(), settings.as_object_mut())
         {
-            fields.insert("api_version".into(), json!("runnel/v1"));
+            fields.insert("api_version".into(), json!("clyote/v1"));
             fields.insert("kind".into(), json!("pipeline"));
             fields.insert("source".into(), json!({"manifest": "shop-orders"}));
             let manifest = settings.remove("type").unwrap_or(Value::Null);
@@ -129,7 +129,7 @@ impl Project {
         }
     }
 
-    /// `runnel-transform validate --pipeline composed-pipeline.json [--json]`.
+    /// `clyote-transform validate --pipeline composed-pipeline.json [--json]`.
     fn validate(&self, json: bool) -> Output {
         let _ = self.pipeline_file();
         let mut args = vec!["validate", "--pipeline", "composed-pipeline.json"];
@@ -232,21 +232,21 @@ impl Doc {
 const CLOSED_INPUT: &str = "    schema:\n      type: object\n      additionalProperties: false\n      properties:\n        order_id: {type: integer}\n        customer: {type: string}\n        amount: {type: number}\n        updated_at: {type: string, format: date-time}\n      required: [order_id]\n";
 
 /// A `files` source whose stream `orders` declares its columns.
-const COLUMNS_SOURCE: &str = "api_version: runnel/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: gs://example-bucket/exports/orders/\n    primary_key: [order_id]\n    columns:\n      - {name: order_id, type: integer, nullable: false}\n      - {name: customer, type: string}\n      - {name: amount, type: number}\n      - {name: updated_at, type: timestamp}\n";
+const COLUMNS_SOURCE: &str = "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: gs://example-bucket/exports/orders/\n    primary_key: [order_id]\n    columns:\n      - {name: order_id, type: integer, nullable: false}\n      - {name: customer, type: string}\n      - {name: amount, type: number}\n      - {name: updated_at, type: timestamp}\n";
 
 /// The input stream `orders`, declared as a sample of its columns.
 const OPEN_INPUT: &str =
     "    schema:\n      type: object\n      properties:\n        order_id: {type: integer}\n";
 
 fn transform(args: &[&str], dir: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_runnel-transform"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
         .args(args)
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-        .env_remove("RUNNEL_TRANSFORM_LOG_LEVEL")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .current_dir(dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run runnel-transform")
+        .expect("run clyote-transform")
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -327,7 +327,7 @@ fn a_drift_policy_value_that_is_not_one_is_refused_in_the_output_of_a_stage() {
     assert!(
         codes(&findings)
             .iter()
-            .any(|code| code.starts_with("RNL-SCHEMA-DRIFT-POLICY")),
+            .any(|code| code.starts_with("CLY-SCHEMA-DRIFT-POLICY")),
         "{findings:?}"
     );
 }
@@ -355,11 +355,11 @@ fn the_document_flags_of_transform_run_load_the_documents_with_the_same_diagnost
     // The event line a refused start also writes is not part of the text diagnostic.
     let run_stderr: String = text(&run_alone.stderr)
         .split_inclusive('\n')
-        .filter(|line| !line.contains("\"event\":\"runnel_run_start_failed\""))
+        .filter(|line| !line.contains("\"event\":\"clyote_run_start_failed\""))
         .collect();
     // Under its code the refusal shows the registry action of the code and the `explain` command;
     // the diagnostics follow as `validate` prints them.
-    let hint = runnel_core::diagnostic_hint_lines("configuration_invalid").join("\n");
+    let hint = clyote_core::diagnostic_hint_lines("configuration_invalid").join("\n");
     assert_eq!(
         run_stderr,
         format!("configuration_invalid\n{hint}\n{}", text(&alone.stderr))
@@ -371,7 +371,7 @@ fn bad_sql_syntax_fails_with_its_code_the_output_name_and_exit_code_2() {
     let project = Project::new("syntax", Kind::Files);
     project.sql("SELEC order_id FROM orders");
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-TRANSFORM-SQL-SYNTAX"]);
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-SQL-SYNTAX"]);
     let finding = &findings[0];
     assert_eq!(finding["document"], "pipeline");
     assert_eq!(
@@ -389,7 +389,7 @@ fn a_statement_that_is_not_one_select_fails_as_a_syntax_error() {
     project.sql("DROP TABLE orders");
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-SQL-SYNTAX"]
+        ["CLY-TRANSFORM-SQL-SYNTAX"]
     );
 }
 
@@ -398,7 +398,7 @@ fn an_unknown_column_fails_with_the_plan_code_and_the_engine_message() {
     let project = Project::new("unknown-column", Kind::Files);
     project.sql("SELECT order_id, custmer AS customer, updated_at FROM orders");
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-TRANSFORM-SQL-PLAN"]);
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-SQL-PLAN"]);
     assert_eq!(
         findings[0]["path"],
         "/transform/orders-derived/outputs/orders_clean/sql"
@@ -415,7 +415,7 @@ fn a_type_error_fails_with_the_plan_code() {
     project.sql("SELECT order_id + customer AS order_id, customer, updated_at FROM orders");
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-SQL-PLAN"]
+        ["CLY-TRANSFORM-SQL-PLAN"]
     );
 }
 
@@ -428,7 +428,7 @@ fn an_unknown_table_fails_with_the_input_code_in_both_modes() {
         let project = Project::new(name, kind);
         project.sql("SELECT order_id FROM order_lines");
         let findings = failure(&project.validate(true));
-        assert_eq!(codes(&findings), ["RNL-TRANSFORM-INPUT-INVALID"], "{name}");
+        assert_eq!(codes(&findings), ["CLY-TRANSFORM-INPUT-INVALID"], "{name}");
         assert!(
             findings[0]["detail"]
                 .as_str()
@@ -453,7 +453,7 @@ fn a_primary_key_column_the_sql_does_not_produce_fails_and_lists_the_columns() {
     let findings = failure(&project.validate(true));
     assert_eq!(
         codes(&findings),
-        ["RNL-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT"]
+        ["CLY-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT"]
     );
     assert_eq!(
         findings[0]["path"],
@@ -476,7 +476,7 @@ fn an_order_by_column_the_sql_does_not_produce_fails() {
     );
     project.sql("SELECT order_id, customer FROM orders");
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-TRANSFORM-ORDER-NOT-IN-OUTPUT"]);
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-ORDER-NOT-IN-OUTPUT"]);
     assert_eq!(
         findings[0]["path"],
         "/transform/orders-derived/outputs/orders_clean/order_by"
@@ -492,7 +492,7 @@ fn an_order_by_column_that_is_not_an_integer_or_a_timestamp_in_the_sql_fails() {
     );
     project.sql("SELECT order_id, customer, CAST(updated_at AS VARCHAR) AS updated_at FROM orders");
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-TRANSFORM-ORDER-TYPE-INVALID"]);
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-ORDER-TYPE-INVALID"]);
     assert!(
         findings[0]["detail"].as_str().unwrap().contains("Utf8"),
         "{}",
@@ -517,12 +517,12 @@ fn an_order_by_the_stream_schema_does_not_type_is_refused_as_transform_run_refus
     project.write("pipeline.yaml", &project.doc().order_by("customer").text());
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-ORDER-INVALID"]
+        ["CLY-TRANSFORM-ORDER-INVALID"]
     );
 }
 
 #[test]
-fn a_pipeline_without_a_transform_block_fails_and_names_runnel_run() {
+fn a_pipeline_without_a_transform_block_fails_and_names_clyote_run() {
     let project = Project::new("no-block", Kind::Files);
     project.write(
         "pipeline.yaml",
@@ -530,19 +530,19 @@ fn a_pipeline_without_a_transform_block_fails_and_names_runnel_run() {
     );
     let output = project.validate(true);
     let findings = failure(&output);
-    assert_eq!(codes(&findings), ["RNL-TRANSFORM-STAGE-REQUIRED"]);
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-STAGE-REQUIRED"]);
     assert!(
         findings[0]["message"]
             .as_str()
             .unwrap()
-            .contains("`runnel run`")
+            .contains("`clyote run`")
     );
-    // The same diagnostic `runnel-transform run` gives.
+    // The same diagnostic `clyote-transform run` gives.
     let run = transform(
         &["run", "--pipeline", "composed-pipeline.json"],
         &project.dir,
     );
-    assert!(text(&run.stderr).contains("RNL-TRANSFORM-STAGE-REQUIRED"));
+    assert!(text(&run.stderr).contains("CLY-TRANSFORM-STAGE-REQUIRED"));
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn a_pipeline_with_an_enrich_block_is_refused_by_validate_and_run() {
     );
     let output = project.validate(true);
     let findings = failure(&output);
-    assert_eq!(codes(&findings), ["RNL-ENRICH-NOT-IN-RUNNEL"]);
+    assert_eq!(codes(&findings), ["CLY-ENRICH-NOT-IN-CLYOTE"]);
     assert_eq!(findings[0]["path"], "/enrich");
     assert_eq!(findings[0]["document"], "pipeline");
     let run = transform(
@@ -562,7 +562,7 @@ fn a_pipeline_with_an_enrich_block_is_refused_by_validate_and_run() {
         &project.dir,
     );
     assert_eq!(run.status.code(), Some(2));
-    assert!(text(&run.stderr).contains("RNL-ENRICH-NOT-IN-RUNNEL"));
+    assert!(text(&run.stderr).contains("CLY-ENRICH-NOT-IN-CLYOTE"));
 }
 
 #[test]
@@ -570,15 +570,15 @@ fn a_bad_document_fails_with_the_loader_code_and_exit_code_2() {
     let project = Project::new("bad-document", Kind::Files);
     project.write(
         "source.yaml",
-        "api_version: runnel/v1\nkind: files\nformat: yaml\nstreams: []\n",
+        "api_version: clyote/v1\nkind: files\nformat: yaml\nstreams: []\n",
     );
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-FILES-FORMAT-UNSUPPORTED"]);
+    assert_eq!(codes(&findings), ["CLY-FILES-FORMAT-UNSUPPORTED"]);
     assert!(findings[0].get("detail").is_none());
 }
 
 #[test]
-fn a_missing_document_fails_like_runnel_validate() {
+fn a_missing_document_fails_like_clyote_validate() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("transform-validate-empty");
     std::fs::create_dir_all(&dir).unwrap();
     let output = transform(&["validate", "--pipeline", "missing.yaml", "--json"], &dir);
@@ -587,13 +587,13 @@ fn a_missing_document_fails_like_runnel_validate() {
     let output = transform(&["validate", "--pipeline", "missing.yaml"], &dir);
     assert_eq!(output.status.code(), Some(2));
     assert!(
-        text(&output.stderr).starts_with("RNL-"),
+        text(&output.stderr).starts_with("CLY-"),
         "{}",
         text(&output.stderr)
     );
     let output = transform(&["validate"], &dir);
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(&output.stderr).contains("RNL-CLI-PIPELINE-REQUIRED"));
+    assert!(text(&output.stderr).contains("CLY-CLI-PIPELINE-REQUIRED"));
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn every_failing_output_is_reported_together() {
     let findings = failure(&project.validate(true));
     assert_eq!(
         codes(&findings),
-        ["RNL-TRANSFORM-SQL-SYNTAX", "RNL-TRANSFORM-SQL-PLAN"]
+        ["CLY-TRANSFORM-SQL-SYNTAX", "CLY-TRANSFORM-SQL-PLAN"]
     );
     assert_eq!(
         findings[0]["path"],
@@ -635,7 +635,7 @@ fn a_failure_prints_its_detail_line_without_json() {
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert_eq!(text(&output.stdout), "");
     assert!(
-        stderr.starts_with("RNL-TRANSFORM-SQL-PLAN [pipeline] "),
+        stderr.starts_with("CLY-TRANSFORM-SQL-PLAN [pipeline] "),
         "{stderr}"
     );
     assert!(stderr.contains(
@@ -644,7 +644,7 @@ fn a_failure_prints_its_detail_line_without_json() {
 }
 
 #[test]
-fn a_runnel_view_input_checks_syntax_and_names_only_and_says_so() {
+fn a_clyote_view_input_checks_syntax_and_names_only_and_says_so() {
     let project = Project::new("view", Kind::View);
     // An unknown column cannot be found: the origin's columns are known only to a run.
     project.sql("SELECT order_id, nothing AS customer, updated_at FROM orders");
@@ -653,7 +653,7 @@ fn a_runnel_view_input_checks_syntax_and_names_only_and_says_so() {
     assert!(report["transform"]["outputs"][0].get("columns").is_none());
     let warnings = report["warnings"].as_array().unwrap();
     assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0]["code"], "RNL-TRANSFORM-INPUT-SCHEMA-UNDECLARED");
+    assert_eq!(warnings[0]["code"], "CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED");
     assert_eq!(
         warnings[0]["path"],
         "/transform/orders-derived/outputs/orders_clean/sql"
@@ -662,7 +662,7 @@ fn a_runnel_view_input_checks_syntax_and_names_only_and_says_so() {
         warnings[0]["detail"]
             .as_str()
             .unwrap()
-            .contains("runnel-view"),
+            .contains("clyote-view"),
         "{}",
         warnings[0]
     );
@@ -670,12 +670,12 @@ fn a_runnel_view_input_checks_syntax_and_names_only_and_says_so() {
     project.sql("SELEC 1");
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-SQL-SYNTAX"]
+        ["CLY-TRANSFORM-SQL-SYNTAX"]
     );
 }
 
 #[test]
-fn a_runnel_view_warning_is_printed_without_json() {
+fn a_clyote_view_warning_is_printed_without_json() {
     let project = Project::new("view-text", Kind::View);
     let output = project.validate(false);
     let stdout = text(&output.stdout);
@@ -685,7 +685,7 @@ fn a_runnel_view_warning_is_printed_without_json() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("Warning: RNL-TRANSFORM-INPUT-SCHEMA-UNDECLARED"),
+        stdout.contains("Warning: CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED"),
         "{stdout}"
     );
 }
@@ -754,12 +754,12 @@ fn an_events_block_fails_closed_without_the_events_feature() {
         &project
             .doc()
             .output(
-                "      events:\n        topic: projects/example-project/topics/order-events\n        source: urn:runnel:example-org:pipelines:example-pipeline\n        key: \"{{ record['order_id'] }}\"\n",
+                "      events:\n        topic: projects/example-project/topics/order-events\n        source: urn:clyote:example-org:pipelines:example-pipeline\n        key: \"{{ record['order_id'] }}\"\n",
             )
             .text(),
     );
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-DESTINATION-EVENTS-NOT-COMPILED"]);
+    assert_eq!(codes(&findings), ["CLY-DESTINATION-EVENTS-NOT-COMPILED"]);
 }
 
 #[cfg(feature = "events")]
@@ -771,13 +771,13 @@ fn an_events_block_that_does_not_validate_fails() {
         &project
             .doc()
             .output(
-                "      events:\n        topic: not-a-topic\n        source: urn:runnel:example-org:pipelines:example-pipeline\n        key: \"{{ record['order_id'] }}\"\n",
+                "      events:\n        topic: not-a-topic\n        source: urn:clyote:example-org:pipelines:example-pipeline\n        key: \"{{ record['order_id'] }}\"\n",
             )
             .text(),
     );
     let findings = failure(&project.validate(true));
     assert!(
-        codes(&findings).iter().all(|code| code.starts_with("RNL-")),
+        codes(&findings).iter().all(|code| code.starts_with("CLY-")),
         "{findings:?}"
     );
 }
@@ -785,9 +785,9 @@ fn an_events_block_that_does_not_validate_fails() {
 #[cfg(not(feature = "iceberg-rest"))]
 #[test]
 fn an_iceberg_table_fails_closed_without_the_iceberg_feature() {
-    // Another package of a workspace build can turn the iceberg feature of `runnel-runtime` on, which
+    // Another package of a workspace build can turn the iceberg feature of `clyote-runtime` on, which
     // is what the refusal asks about: then this build accepts the table.
-    if runnel_runtime::ICEBERG_COMPILED {
+    if clyote_runtime::ICEBERG_COMPILED {
         return;
     }
     let project = Project::new("iceberg", Kind::Files);
@@ -798,7 +798,7 @@ fn an_iceberg_table_fails_closed_without_the_iceberg_feature() {
         ),
     );
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-DESTINATION-ICEBERG-NOT-COMPILED"]);
+    assert_eq!(codes(&findings), ["CLY-DESTINATION-ICEBERG-NOT-COMPILED"]);
 }
 
 #[cfg(feature = "iceberg-rest")]
@@ -811,7 +811,7 @@ fn an_iceberg_declaration_that_does_not_validate_fails() {
     );
     let findings = failure(&project.validate(true));
     assert!(
-        codes(&findings).iter().all(|code| code.starts_with("RNL-")),
+        codes(&findings).iter().all(|code| code.starts_with("CLY-")),
         "{findings:?}"
     );
 }
@@ -819,12 +819,12 @@ fn an_iceberg_declaration_that_does_not_validate_fails() {
 /// How many times a store opener ran.
 static OPENED: AtomicUsize = AtomicUsize::new(0);
 
-/// Registers store openers that count their calls and fail, before `runnel-transform validate` registers its
+/// Registers store openers that count their calls and fail, before `clyote-transform validate` registers its
 /// own: a registration of a family is idempotent and the first wins.
 fn counting_openers() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        runnel_files::register(
+        clyote_files::register(
             &["gs"],
             Arc::new(|_scheme: &str, _bucket: &str| {
                 OPENED.fetch_add(1, Ordering::SeqCst);
@@ -832,11 +832,11 @@ fn counting_openers() {
             }),
         )
         .expect("register the files family");
-        runnel_view::register(Arc::new(|_origin: &runnel_view::OriginLocation| {
+        clyote_view::register(Arc::new(|_origin: &clyote_view::OriginLocation| {
             OPENED.fetch_add(1, Ordering::SeqCst);
             Err(ExecutionError::Configuration)
         }))
-        .expect("register the runnel-view family");
+        .expect("register the clyote-view family");
     });
 }
 
@@ -871,7 +871,7 @@ fn validation_opens_no_store_for_either_source_valid_or_not() {
 
 #[test]
 fn the_check_takes_no_lease_because_it_has_no_control_store_to_take_one_in() {
-    // A lease lives in a destination's control store, which `runnel-transform run` opens through its
+    // A lease lives in a destination's control store, which `clyote-transform run` opens through its
     // `Stores`. `validate` has no such argument, and a missing bucket proves it reaches none.
     counting_openers();
     let project = Project::new("no-lease", Kind::Files);
@@ -932,7 +932,7 @@ fn declared_columns_plan_the_sql_without_a_complete_schema_on_the_stream() {
         "{stdout}"
     );
     assert!(
-        !stdout.contains("RNL-TRANSFORM-INPUT-SCHEMA-UNDECLARED"),
+        !stdout.contains("CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED"),
         "{stdout}"
     );
 }
@@ -965,7 +965,7 @@ fn declared_columns_take_precedence_over_a_complete_schema_on_the_stream() {
     project.sql("SELECT order_id, customer, updated_at, extra FROM orders");
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-SQL-PLAN"]
+        ["CLY-TRANSFORM-SQL-PLAN"]
     );
 }
 
@@ -974,13 +974,13 @@ fn an_unknown_input_column_fails_over_declared_columns() {
     let project = Project::new("columns-unknown", Kind::Columns);
     project.sql("SELECT order_id, custmer AS customer, updated_at FROM orders");
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-TRANSFORM-SQL-PLAN"]);
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-SQL-PLAN"]);
     assert!(findings[0]["detail"].as_str().unwrap().contains("custmer"));
     // A column the objects may hold but the document does not declare is hidden from the SQL.
     project.sql("SELECT order_id, customer, noise AS updated_at FROM orders");
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-SQL-PLAN"]
+        ["CLY-TRANSFORM-SQL-PLAN"]
     );
 }
 
@@ -991,7 +991,7 @@ fn a_type_error_over_declared_columns_fails_with_the_plan_code() {
     project.sql("SELECT order_id + customer AS order_id, customer, updated_at FROM orders");
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-SQL-PLAN"]
+        ["CLY-TRANSFORM-SQL-PLAN"]
     );
 }
 
@@ -1009,7 +1009,7 @@ fn a_primary_key_the_sql_does_not_produce_fails_over_declared_columns() {
     let findings = failure(&project.validate(true));
     assert_eq!(
         codes(&findings),
-        ["RNL-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT"]
+        ["CLY-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT"]
     );
     let detail = findings[0]["detail"].as_str().unwrap();
     assert!(detail.contains("`amount`"), "{detail}");
@@ -1033,12 +1033,12 @@ fn an_order_by_over_declared_columns_is_checked_for_presence_and_type() {
     project.sql("SELECT order_id, customer FROM orders");
     assert_eq!(
         codes(&failure(&project.validate(true))),
-        ["RNL-TRANSFORM-ORDER-NOT-IN-OUTPUT"]
+        ["CLY-TRANSFORM-ORDER-NOT-IN-OUTPUT"]
     );
     // In the output, but a string.
     project.sql("SELECT order_id, customer, CAST(updated_at AS VARCHAR) AS updated_at FROM orders");
     let findings = failure(&project.validate(true));
-    assert_eq!(codes(&findings), ["RNL-TRANSFORM-ORDER-TYPE-INVALID"]);
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-ORDER-TYPE-INVALID"]);
     assert!(findings[0]["detail"].as_str().unwrap().contains("Utf8"));
 }
 
@@ -1048,31 +1048,31 @@ fn an_invalid_columns_declaration_is_refused_offline_with_its_code_and_path() {
         (
             "columns-duplicate",
             "      - {name: order_id, type: integer}\n      - {name: order_id, type: string}\n",
-            "RNL-FILES-COLUMN-DUPLICATE",
+            "CLY-FILES-COLUMN-DUPLICATE",
             "/streams/0/columns/1/name",
         ),
         (
             "columns-empty-name",
             "      - {name: '', type: integer}\n",
-            "RNL-FILES-COLUMN-NAME-INVALID",
+            "CLY-FILES-COLUMN-NAME-INVALID",
             "/streams/0/columns/0/name",
         ),
         (
             "columns-unknown-type",
             "      - {name: order_id, type: decimal}\n",
-            "RNL-FILES-COLUMN-TYPE-UNKNOWN",
+            "CLY-FILES-COLUMN-TYPE-UNKNOWN",
             "/streams/0/columns/0/type",
         ),
         (
             "columns-not-a-list",
             "",
-            "RNL-FILES-COLUMNS-INVALID",
+            "CLY-FILES-COLUMNS-INVALID",
             "/streams/0/columns",
         ),
     ];
     for (name, entries, code, path) in cases {
         let project = Project::new(name, Kind::Columns);
-        let head = "api_version: runnel/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: gs://example-bucket/exports/orders/\n    primary_key: [order_id]\n    columns:";
+        let head = "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: gs://example-bucket/exports/orders/\n    primary_key: [order_id]\n    columns:";
         let source = if entries.is_empty() {
             format!("{head} []\n")
         } else {

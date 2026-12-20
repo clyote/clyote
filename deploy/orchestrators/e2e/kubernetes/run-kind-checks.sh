@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # The Kubernetes check of the orchestrator examples, on a throwaway kind cluster:
 #
-#   deploy/orchestrators/e2e/kubernetes/run-kind-checks.sh <path to the runnel binary>
+#   deploy/orchestrators/e2e/kubernetes/run-kind-checks.sh <path to the clyote binary>
 #
 # It builds a test image around the binary (the small-profile build of the workflow), loads it into a
 # new cluster, and applies deploy/gcp/gke-cronjob.yaml and deploy/short-interval/kubernetes-deployment.yaml
 # with only the image, the Pipeline documents and one host-path volume changed. It asserts:
-#   1. a Job made from the CronJob runs `runnel run` and succeeds;
+#   1. a Job made from the CronJob runs `clyote run` and succeeds;
 #   2. a second Job started while the first still holds the Pipeline's lease is refused with exit 75
 #      (`pipeline_active`) and starts nothing;
 #   3. the Deployment becomes available and its serve process commits at least one run on its own timer.
@@ -15,12 +15,12 @@
 # unverified). It deletes its cluster on exit.
 set -euo pipefail
 
-binary=${1:?usage: run-kind-checks.sh <runnel binary>}
+binary=${1:?usage: run-kind-checks.sh <clyote binary>}
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../.." && pwd)
-cluster=runnel-e2e
+cluster=clyote-e2e
 node="$cluster-control-plane"
-image=runnel-e2e:ci
+image=clyote-e2e:ci
 work=$(mktemp -d)
 server_pid=
 
@@ -54,7 +54,7 @@ done
 
 echo '== build the test image'
 mkdir "$work/image"
-cp "$binary" "$work/image/runnel"
+cp "$binary" "$work/image/clyote"
 cp "$here/Dockerfile" "$work/image/Dockerfile"
 docker build --tag "$image" "$work/image"
 
@@ -94,53 +94,53 @@ render "$here/manifest.template" "$serve_manifest_id" >"$work/serve-manifest.yam
 render "$here/serve-pipeline.template" "$serve_manifest_id" >"$work/serve-pipeline.yaml"
 : >"$work/$serve_descriptor_key"
 use_test_image() {
-  sed 's|ghcr.io/juniorverli/runnel:<version>@sha256:<image-digest>|'"$image"'|' "$1"
+  sed 's|ghcr.io/clyote/clyote:<version>@sha256:<image-digest>|'"$image"'|' "$1"
 }
 host_path_patch() { # host_path_patch <path of the pod spec in the object>
   printf '[{"op":"add","path":"%s/volumes/-","value":{"name":"data","hostPath":{"path":"/data","type":"Directory"}}},{"op":"add","path":"%s/containers/0/volumeMounts/-","value":{"name":"data","mountPath":"/data"}}]' "$1" "$1"
 }
 
 echo '== the CronJob example'
-kubectl create configmap runnel-pipeline-config \
+kubectl create configmap clyote-pipeline-config \
   --from-file=pipeline.yaml="$work/cronjob-pipeline.yaml" --from-file=manifest.yaml="$work/cronjob-manifest.yaml"
 use_test_image "$repo/deploy/gcp/gke-cronjob.yaml" >"$work/cronjob.yaml"
 kubectl apply -f "$work/cronjob.yaml"
-kubectl patch cronjob runnel-sync --type=json -p "$(host_path_patch /spec/jobTemplate/spec/template/spec)"
+kubectl patch cronjob clyote-sync --type=json -p "$(host_path_patch /spec/jobTemplate/spec/template/spec)"
 
-kubectl create job runnel-sync-first --from=cronjob/runnel-sync
+kubectl create job clyote-sync-first --from=cronjob/clyote-sync
 phase=
 for _ in $(seq 1 60); do
-  phase=$(kubectl get pods -l job-name=runnel-sync-first -o jsonpath='{.items[0].status.phase}' 2>/dev/null || true)
+  phase=$(kubectl get pods -l job-name=clyote-sync-first -o jsonpath='{.items[0].status.phase}' 2>/dev/null || true)
   [[ $phase == Running ]] && break
   sleep 2
 done
 [[ $phase == Running ]] || fail "the first Job's pod is $phase, not Running"
 # The first run holds the lease for the 20 seconds the source takes to answer.
 sleep 5
-kubectl create job runnel-sync-second --from=cronjob/runnel-sync
-kubectl wait --for=condition=failed job/runnel-sync-second --timeout=120s
-exit_code=$(kubectl get pods -l job-name=runnel-sync-second -o jsonpath='{.items[0].status.containerStatuses[0].state.terminated.exitCode}')
+kubectl create job clyote-sync-second --from=cronjob/clyote-sync
+kubectl wait --for=condition=failed job/clyote-sync-second --timeout=120s
+exit_code=$(kubectl get pods -l job-name=clyote-sync-second -o jsonpath='{.items[0].status.containerStatuses[0].state.terminated.exitCode}')
 [[ $exit_code == 75 ]] || fail "the second Job's container exited $exit_code, expected 75 (pipeline_active)"
 # Read the whole log first: `grep -q` exits at the first match, and under pipefail the writer's SIGPIPE
 # would fail the check when the log is longer than the pipe buffer.
-second_log=$(kubectl logs job/runnel-sync-second)
+second_log=$(kubectl logs job/clyote-sync-second)
 grep -q pipeline_active <<<"$second_log" || fail "the second Job's output does not name pipeline_active"
-kubectl wait --for=condition=complete job/runnel-sync-first --timeout=180s
-first_log=$(kubectl logs job/runnel-sync-first)
+kubectl wait --for=condition=complete job/clyote-sync-first --timeout=180s
+first_log=$(kubectl logs job/clyote-sync-first)
 grep -q '"run_id"' <<<"$first_log" || fail "the first Job's output holds no run_id"
 echo 'CronJob: one successful run, one refused concurrent run'
 
 echo '== the short-interval Deployment example'
-kubectl create secret generic runnel-serve-auth --from-literal=token="$(openssl rand -hex 32)"
-kubectl create configmap runnel-transit-feeds-config \
+kubectl create secret generic clyote-serve-auth --from-literal=token="$(openssl rand -hex 32)"
+kubectl create configmap clyote-transit-feeds-config \
   --from-file=serve.yaml="$repo/deploy/short-interval/serve.yaml" \
   --from-file=pipeline.yaml="$work/serve-pipeline.yaml" \
   --from-file=manifest.yaml="$work/serve-manifest.yaml" \
   --from-file="$serve_descriptor_key=$work/$serve_descriptor_key"
 use_test_image "$deployment_example" >"$work/deployment.yaml"
 kubectl apply -f "$work/deployment.yaml"
-kubectl patch deployment runnel-transit-feeds --type=json -p "$(host_path_patch /spec/template/spec)"
-kubectl rollout status deployment/runnel-transit-feeds --timeout=180s
+kubectl patch deployment clyote-transit-feeds --type=json -p "$(host_path_patch /spec/template/spec)"
+kubectl rollout status deployment/clyote-transit-feeds --timeout=180s
 committed=
 for _ in $(seq 1 60); do
   committed=$(docker exec "$node" find /data/lake-serve -type f 2>/dev/null | head -n 1 || true)

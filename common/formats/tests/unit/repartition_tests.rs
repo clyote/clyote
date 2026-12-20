@@ -1,7 +1,7 @@
 use super::*;
-use runnel_core::date_partitioning::{DateFieldKind, DatePartitionPolicy, PARTITION_COLUMN};
-use runnel_core::execution::WriteMode;
-use runnel_core::mapping::{Mapper, OutputIdentity};
+use clyote_core::date_partitioning::{DateFieldKind, DatePartitionPolicy, PARTITION_COLUMN};
+use clyote_core::execution::WriteMode;
+use clyote_core::mapping::{Mapper, OutputIdentity};
 use std::sync::Mutex;
 
 #[derive(Clone, Default)]
@@ -81,7 +81,7 @@ fn setup(format: DestinationFormat) -> (Mapper, Mapper, DestinationConfig, Repar
         stream_dirs: BTreeMap::new(),
         compact_every_runs: 1,
         incremental_merge: false,
-        compression: runnel_core::execution::Compression::Default,
+        compression: clyote_core::execution::Compression::Default,
         reject_empty_overwrite: false,
     };
     (source, target, destination, mapping)
@@ -115,10 +115,10 @@ fn verified_mapper_accepts_only_well_formed_stream_mode_identity_wrappers() {
             let document = json!({
                 "mapping_policy":base["mapping_policy"].clone(),
                 "base_output":base.clone(),
-                "stream_write_mode":{"policy":"runnel-stream-write-mode-v1","mode":mode},
+                "stream_write_mode":{"policy":"clyote-stream-write-mode-v1","mode":mode},
             });
             let identity = OutputIdentity {
-                schema: runnel_core::mapping::schema_document_identity(&document).unwrap(),
+                schema: clyote_core::mapping::schema_document_identity(&document).unwrap(),
                 format: mapper.identity().format,
             };
             assert!(crate::repartition::verified_mapper(&document, &identity, format).is_ok());
@@ -150,7 +150,7 @@ fn verified_mapper_accepts_only_well_formed_stream_mode_identity_wrappers() {
                 },
             ] {
                 let altered_identity = OutputIdentity {
-                    schema: runnel_core::mapping::schema_document_identity(&altered).unwrap(),
+                    schema: clyote_core::mapping::schema_document_identity(&altered).unwrap(),
                     format: identity.format.clone(),
                 };
                 assert!(
@@ -566,8 +566,8 @@ fn repeated_maintenance_uses_the_preserved_original_payload() {
         };
         assert_eq!(rows[0][PARTITION_COLUMN], "2026-10-31");
         assert_eq!(
-            rows[0]["_runnel_record_json"],
-            original["_runnel_record_json"]
+            rows[0]["_clyote_record_json"],
+            original["_clyote_record_json"]
         );
     }
 }

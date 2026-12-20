@@ -1,16 +1,16 @@
-//! `runnel-enrich taxonomy`: how a smart classification gets its labels.
+//! `clyote-enrich taxonomy`: how a smart classification gets its labels.
 //!
-//! - `runnel-enrich taxonomy propose` samples the texts the classification reads and drafts a taxonomy
+//! - `clyote-enrich taxonomy propose` samples the texts the classification reads and drafts a taxonomy
 //!   ([`propose`]). The draft is written to the destination's store, create-only, and never
 //!   activates anything.
-//! - `runnel-enrich taxonomy approve` checks a draft a person edited, stamps it approved and writes the
+//! - `clyote-enrich taxonomy approve` checks a draft a person edited, stamps it approved and writes the
 //!   approved file into the configuration repository ([`approve`]). When the classification
 //!   reclassifies on a version change it also writes the backfill pipeline stub ([`backfill`]).
 //!
-//! - `runnel-enrich taxonomy drift` sums the stats of the runs over a window and, when the share of `other`
+//! - `clyote-enrich taxonomy drift` sums the stats of the runs over a window and, when the share of `other`
 //!   passes the threshold, drafts the next version ([`drift`]).
 //!
-//! All the commands load the pipeline offline like `runnel-enrich validate` and exit with `0` on success,
+//! All the commands load the pipeline offline like `clyote-enrich validate` and exit with `0` on success,
 //! `2` when they refuse before changing anything (invalid documents, an invalid draft, nothing to
 //! sample), and `3` when the model or a store fails after the work began.
 
@@ -18,10 +18,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use runnel_enrich::{
+use clyote_enrich::{
     Classification, Diagnostic, EnrichBlock, Operation, OperationKind, TaxonomyRef,
 };
-use runnel_runtime::result::{Console, Process};
+use clyote_runtime::result::{Console, Process};
 
 use crate::validate::{Failure, ValidateArgs};
 
@@ -35,7 +35,7 @@ pub use approve::ApproveArgs;
 pub use drift::DriftArgs;
 pub use propose::ProposeArgs;
 
-pub(crate) use runnel_runtime::exit::EXIT_RUN_FAILED as EXIT_FAILED;
+pub(crate) use clyote_runtime::exit::EXIT_RUN_FAILED as EXIT_FAILED;
 
 #[derive(Subcommand)]
 pub enum TaxonomyCommand {
@@ -59,7 +59,7 @@ pub enum TaxonomyCommand {
     Drift(Box<DriftArgs>),
 }
 
-/// The documents of a pipeline, as every Runnel Enrich command names them.
+/// The documents of a pipeline, as every Clyote Enrich command names them.
 #[derive(clap::Args, Clone, Default)]
 pub struct Documents {
     /// Pipeline document that holds the `enrich` stage. It names its source and
@@ -82,7 +82,7 @@ impl Documents {
     }
 }
 
-/// The process entry of `runnel-enrich taxonomy`.
+/// The process entry of `clyote-enrich taxonomy`.
 pub fn taxonomy(command: &TaxonomyCommand) -> ExitCode {
     let console = &mut Process;
     ExitCode::from(match command {
@@ -173,7 +173,7 @@ pub fn select<'a>(
     ]))
 }
 
-/// Prints the diagnostics of a refusal, as `runnel-enrich validate` does, and returns exit code `2`.
+/// Prints the diagnostics of a refusal, as `clyote-enrich validate` does, and returns exit code `2`.
 pub(crate) fn refuse(console: &mut dyn Console, json: bool, failure: &Failure) -> u8 {
     let failure = &Failure(
         failure
@@ -188,7 +188,7 @@ pub(crate) fn refuse(console: &mut dyn Console, json: bool, failure: &Failure) -
     } else {
         console.err_raw(&failure.stderr_text());
     }
-    runnel_runtime::exit::EXIT_NOT_STARTED
+    clyote_runtime::exit::EXIT_NOT_STARTED
 }
 
 /// Prints one diagnostic of a failure after the work began and returns exit code `3`.

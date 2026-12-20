@@ -6,15 +6,15 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use runnel_core::commit::store_contract;
-use runnel_core::commit::{CasResult, CommitControlPort, CommitError, MAX_POINTER_BYTES};
-use runnel_core::execution::ObjectPort;
-use runnel_local::{LocalObjectStore, MAX_OBJECT_NAME_BYTES};
+use clyote_core::commit::store_contract;
+use clyote_core::commit::{CasResult, CommitControlPort, CommitError, MAX_POINTER_BYTES};
+use clyote_core::execution::ObjectPort;
+use clyote_local::{LocalObjectStore, MAX_OBJECT_NAME_BYTES};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
-const CHILD_ENV: &str = "RUNNEL_LOCAL_TEST_CHILD";
-const ROOT_ENV: &str = "RUNNEL_LOCAL_TEST_ROOT";
-const ID_ENV: &str = "RUNNEL_LOCAL_TEST_ID";
+const CHILD_ENV: &str = "CLYOTE_LOCAL_TEST_CHILD";
+const ROOT_ENV: &str = "CLYOTE_LOCAL_TEST_ROOT";
+const ID_ENV: &str = "CLYOTE_LOCAL_TEST_ID";
 const ROUNDS: usize = 40;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -29,7 +29,7 @@ impl Dir {
             .unwrap()
             .as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "runnel-local-test-{}-{}-{nanos}",
+            "clyote-local-test-{}-{}-{nanos}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         ));
@@ -157,13 +157,13 @@ fn crash_leftovers_are_ignored_and_then_cleaned() {
         .create_immutable("kept", b"whole".to_vec(), TIMEOUT)
         .unwrap();
     // A crash between creating the temporary file and renaming it leaves these behind.
-    let object_leftover = dir.root().join("objects/.runnel-tmp");
-    let root_leftover = dir.root().join(".runnel-tmp");
+    let object_leftover = dir.root().join("objects/.clyote-tmp");
+    let root_leftover = dir.root().join(".clyote-tmp");
     fs::write(&object_leftover, b"partial object").unwrap();
     fs::write(&root_leftover, b"par").unwrap();
     fs::write(dir.root().join("objects/.DS_Store"), b"finder").unwrap();
-    assert_eq!(store.read(".runnel-tmp", TIMEOUT), Ok(None));
-    let listed = runnel_local::LocalObjectStore::list(&store, "", TIMEOUT).unwrap();
+    assert_eq!(store.read(".clyote-tmp", TIMEOUT), Ok(None));
+    let listed = clyote_local::LocalObjectStore::list(&store, "", TIMEOUT).unwrap();
     assert_eq!(listed.len(), 1, "a leftover is never an object");
     assert_eq!(listed[0].generation, generation);
     // Opening the store removes them when no writer is active.
@@ -202,7 +202,7 @@ fn a_torn_object_file_is_a_failure_and_never_a_value() {
             Err(CommitError::StoreFailure),
             "{keep} bytes"
         );
-        assert!(runnel_local::LocalObjectStore::list(&store, "", TIMEOUT).is_err());
+        assert!(clyote_local::LocalObjectStore::list(&store, "", TIMEOUT).is_err());
     }
 }
 
@@ -576,7 +576,7 @@ fn listing_is_bounded_and_refuses_files_the_store_did_not_write() {
             .unwrap();
     }
     assert_eq!(
-        runnel_local::LocalObjectStore::list(&store, "staging/", TIMEOUT)
+        clyote_local::LocalObjectStore::list(&store, "staging/", TIMEOUT)
             .unwrap()
             .len(),
         5
@@ -594,7 +594,7 @@ fn listing_is_bounded_and_refuses_files_the_store_did_not_write() {
     );
     assert!(listed.iter().all(|object| object.generation > 0));
     fs::write(dir.root().join("objects/not-an-object"), b"x").unwrap();
-    assert!(runnel_local::LocalObjectStore::list(&store, "", TIMEOUT).is_err());
+    assert!(clyote_local::LocalObjectStore::list(&store, "", TIMEOUT).is_err());
 }
 
 #[test]

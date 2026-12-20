@@ -5,20 +5,20 @@ mod common;
 
 use std::sync::atomic::AtomicBool;
 
-use common::fake::{
-    self, AUDIO_BYTES, Fake, INPUT_TOKENS, MODEL_VERSION, OUTPUT_TOKENS, error, errors_of, items,
-};
-use runnel_enrich::{
+use clyote_enrich::{
     Clock, EnrichedRow, Executor, MemoryCache, ModelErrorKind, RetryReason, RunContext, RunOptions,
     RunOutcome, StopReason, VirtualClock,
+};
+use common::fake::{
+    self, AUDIO_BYTES, Fake, INPUT_TOKENS, MODEL_VERSION, OUTPUT_TOKENS, error, errors_of, items,
 };
 use serde_json::{Value, json};
 
 const ENRICHED_AT: &str = "2026-11-20T10:00:00Z";
 
 fn run_with(
-    block: &runnel_enrich::EnrichBlock,
-    items: &[runnel_enrich::ExecItem],
+    block: &clyote_enrich::EnrichBlock,
+    items: &[clyote_enrich::ExecItem],
     fake: &Fake,
     cache: &MemoryCache,
     clock: &VirtualClock,
@@ -42,7 +42,7 @@ fn run_with(
     executor.run(items, &ctx, &mut |_| Ok(()))
 }
 
-fn run(block: &runnel_enrich::EnrichBlock, count: usize, fake: &Fake) -> RunOutcome {
+fn run(block: &clyote_enrich::EnrichBlock, count: usize, fake: &Fake) -> RunOutcome {
     run_with(
         block,
         &items(count),
@@ -52,7 +52,7 @@ fn run(block: &runnel_enrich::EnrichBlock, count: usize, fake: &Fake) -> RunOutc
     )
 }
 
-fn serial(block: runnel_enrich::EnrichBlock) -> runnel_enrich::EnrichBlock {
+fn serial(block: clyote_enrich::EnrichBlock) -> clyote_enrich::EnrichBlock {
     let mut block = block;
     block.rate.max_concurrency = 1;
     block
@@ -72,8 +72,8 @@ fn operations_run_after_the_operation_they_read() {
     assert_eq!(outcome.rows.len(), 3);
     let calls = fake.calls();
     let text_of = |call: &common::fake::Call| match &call.request.parts[0] {
-        runnel_enrich::ModelPart::Text(text) => text.clone(),
-        runnel_enrich::ModelPart::Audio { uri, .. } => uri.clone(),
+        clyote_enrich::ModelPart::Text(text) => text.clone(),
+        clyote_enrich::ModelPart::Audio { uri, .. } => uri.clone(),
     };
     for index in 0..3 {
         let uri = format!("gs://example-bucket/audio/{index}.wav");
@@ -244,24 +244,24 @@ fn a_successful_row_holds_the_operation_columns_and_the_metrics() {
     assert_eq!(row.key, "c0/r0");
     assert_eq!(row.status(), "succeeded");
     let columns = &row.columns;
-    assert_eq!(columns["_runnel_enrich_errors_json"], "[]");
-    assert_eq!(columns["_runnel_enrich_model"], "gemini-2.5-flash");
-    assert_eq!(columns["_runnel_enrich_model_version"], MODEL_VERSION);
-    assert_eq!(columns["_runnel_enrich_mode"], "online");
-    assert_eq!(columns["_runnel_enrich_enriched_at"], ENRICHED_AT);
+    assert_eq!(columns["_clyote_enrich_errors_json"], "[]");
+    assert_eq!(columns["_clyote_enrich_model"], "gemini-2.5-flash");
+    assert_eq!(columns["_clyote_enrich_model_version"], MODEL_VERSION);
+    assert_eq!(columns["_clyote_enrich_mode"], "online");
+    assert_eq!(columns["_clyote_enrich_enriched_at"], ENRICHED_AT);
     let operations = block.outputs[0].operations.len() as u64;
     assert_eq!(
-        columns["_runnel_enrich_input_tokens"],
+        columns["_clyote_enrich_input_tokens"],
         INPUT_TOKENS * operations
     );
     assert_eq!(
-        columns["_runnel_enrich_output_tokens"],
+        columns["_clyote_enrich_output_tokens"],
         OUTPUT_TOKENS * operations
     );
-    let cost = columns["_runnel_enrich_cost_usd"].as_f64().unwrap();
+    let cost = columns["_clyote_enrich_cost_usd"].as_f64().unwrap();
     assert!(cost > 0.0);
     assert!((outcome.stats.cost_usd - cost).abs() < 1e-12);
-    assert!(columns["_runnel_enrich_digest"].as_str().unwrap().len() == 64);
+    assert!(columns["_clyote_enrich_digest"].as_str().unwrap().len() == 64);
     assert_eq!(
         columns["transcript"],
         "transcript transcript gs://example-bucket/audio/0.wav"
@@ -274,11 +274,11 @@ fn a_successful_row_holds_the_operation_columns_and_the_metrics() {
     assert_eq!(columns["growth_topic_taxonomy_version"], "growth-topic@3");
     // Every column of every operation is there.
     for plan in fake::plans(&block) {
-        for column in runnel_enrich::operation_columns(&plan.operation) {
+        for column in clyote_enrich::operation_columns(&plan.operation) {
             assert!(columns.contains_key(&column.name), "{}", column.name);
         }
     }
-    for column in runnel_enrich::row_columns() {
+    for column in clyote_enrich::row_columns() {
         assert!(columns.contains_key(*column), "{column}");
     }
 }
@@ -293,17 +293,17 @@ fn the_row_digest_is_the_output_digest() {
         .iter()
         .map(|p| (p.operation.name.clone(), p.digest.clone()))
         .collect();
-    let expected = runnel_enrich::output_digest(&block, &block.outputs[0], &|_| None, &|_| None);
+    let expected = clyote_enrich::output_digest(&block, &block.outputs[0], &|_| None, &|_| None);
     // `output_digest` recomputes the operation digests without the prompt and taxonomy texts the
     // plans were built with, so compare against a digest of the plans' own.
     let own = {
         use sha2::{Digest, Sha256};
         let list: Vec<Value> = digests.iter().map(|(n, d)| json!([n, d])).collect();
         hex::encode(Sha256::digest(
-            runnel_enrich::canonical_json(&Value::Array(list)).as_bytes(),
+            clyote_enrich::canonical_json(&Value::Array(list)).as_bytes(),
         ))
     };
-    assert_eq!(row(&outcome, 0).columns["_runnel_enrich_digest"], own);
+    assert_eq!(row(&outcome, 0).columns["_clyote_enrich_digest"], own);
     assert_ne!(expected, own, "the fixture must exercise the prompt text");
 }
 
@@ -584,7 +584,7 @@ fn an_item_over_its_input_cap_is_skipped_too_large_without_a_generate_call() {
                 .iter()
                 .all(|(_, code, retryable)| code == "skipped_too_large" && !retryable)
         );
-        assert_eq!(row.columns["_runnel_enrich_cost_usd"], 0.0);
+        assert_eq!(row.columns["_clyote_enrich_cost_usd"], 0.0);
     }
     assert_eq!(outcome.stats.items_skipped_too_large, 2);
     assert_eq!(outcome.stop, None);
@@ -635,20 +635,20 @@ fn an_authentication_error_stops_the_run() {
 
 struct BrokenCache;
 
-impl runnel_enrich::ResultCache for BrokenCache {
+impl clyote_enrich::ResultCache for BrokenCache {
     fn get(
         &self,
-        _: &runnel_enrich::CacheKey,
-    ) -> Result<Option<runnel_enrich::CachedResult>, runnel_enrich::CacheError> {
+        _: &clyote_enrich::CacheKey,
+    ) -> Result<Option<clyote_enrich::CachedResult>, clyote_enrich::CacheError> {
         Ok(None)
     }
 
     fn put(
         &self,
-        _: &runnel_enrich::CacheKey,
-        _: &runnel_enrich::CachedResult,
-    ) -> Result<(), runnel_enrich::CacheError> {
-        Err(runnel_enrich::CacheError("the store is down".to_owned()))
+        _: &clyote_enrich::CacheKey,
+        _: &clyote_enrich::CachedResult,
+    ) -> Result<(), clyote_enrich::CacheError> {
+        Err(clyote_enrich::CacheError("the store is down".to_owned()))
     }
 }
 
@@ -793,7 +793,7 @@ fn each_kind_sends_its_documented_instruction() {
     );
 }
 
-fn structured_block() -> runnel_enrich::EnrichBlock {
+fn structured_block() -> clyote_enrich::EnrichBlock {
     fake::block_with(|c| {
         let ops = c
             .pointer_mut("/enrich/outputs/memo_enrichment/operations")
@@ -863,7 +863,7 @@ fn a_structured_operation_is_one_call_whose_answer_fills_its_columns() {
     assert_eq!(request.parts.len(), 2);
     assert_eq!(
         request.parts[1],
-        runnel_enrich::ModelPart::Text(
+        clyote_enrich::ModelPart::Text(
             "Context about this item:\nVisitor Visitor 0, call c0.".to_owned()
         )
     );
@@ -945,7 +945,7 @@ fn an_operation_that_reads_an_input_column_uses_its_text() {
     assert_eq!(row(&outcome, 0).status(), "succeeded");
     assert_eq!(
         fake.calls()[0].request.parts[0],
-        runnel_enrich::ModelPart::Text("the visitor was upset".to_owned())
+        clyote_enrich::ModelPart::Text("the visitor was upset".to_owned())
     );
 
     let outcome = run(
@@ -974,7 +974,7 @@ fn billing_labels_name_the_pipeline_and_the_operation() {
     let request = &fake.calls()[0].request;
     assert_eq!(request.pipeline, "herbarium-memos-enriched");
     assert_eq!(request.operation, "transcript");
-    assert_eq!(request.seed, runnel_enrich::GENERATION_SEED);
+    assert_eq!(request.seed, clyote_enrich::GENERATION_SEED);
 }
 
 #[test]
@@ -1010,7 +1010,7 @@ fn every_stop_has_a_closed_name_that_carries_no_text_of_the_failure() {
 
 #[test]
 fn the_retry_reasons_are_closed_and_each_has_its_own_count() {
-    let mut counts = runnel_enrich::RetryReasons::default();
+    let mut counts = clyote_enrich::RetryReasons::default();
     for reason in RetryReason::ALL {
         counts.note(reason);
     }

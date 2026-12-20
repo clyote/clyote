@@ -8,14 +8,14 @@ Two checks stand in front of the application, and a call must pass both:
    Run reads the identity token from `Authorization` (or from `X-Serverless-Authorization`) and,
    before it hands the request to the container, replaces the token's signature with
    `SIGNATURE_REMOVED_BY_GOOGLE`.
-2. **The serve token.** `runnel serve` refuses every route except `GET /healthz` and `GET /readyz`
-   unless the request carries the token held in `RUNNEL_SERVE_AUTH_TOKEN` (or
-   `RUNNEL_SERVE_AUTH_PREVIOUS_TOKEN`). On Cloud Run the token is mandatory: `K_SERVICE` makes the
+2. **The serve token.** `clyote serve` refuses every route except `GET /healthz` and `GET /readyz`
+   unless the request carries the token held in `CLYOTE_SERVE_AUTH_TOKEN` (or
+   `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`). On Cloud Run the token is mandatory: `K_SERVICE` makes the
    default bind `0.0.0.0`, and `serve` refuses a non-loopback bind without a token.
 
 Because Cloud Run keeps the Google identity token in `Authorization`, the application cannot read its own
 token from that header on a call that comes through IAM. The job therefore sends the token in
-`X-Runnel-Token`. See [Who sends what](#who-sends-what).
+`X-Clyote-Token`. See [Who sends what](#who-sends-what).
 
 This repository does not contain a Scheduler Terraform module (`deploy/terraform/multi-pipeline`
 creates Pub/Sub topics and push subscriptions, secrets and an Artifact Registry repository). The
@@ -24,8 +24,8 @@ mention Terraform describe the Cloud Run Service module of a deployment outside 
 creates a Scheduler job or a role for an orchestrator.
 
 Batch jobs without an HTTP endpoint: [`deploy/gcp/cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) runs
-`runnel run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
-runs `runnel-transform run` and `runnel-enrich run` the same way (example only, not run; see
+`clyote run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
+runs `clyote-transform run` and `clyote-enrich run` the same way (example only, not run; see
 [scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)). Cloud Run reads
 Artifact Registry, not ghcr.io: [`deploy/resolve-image.sh --mirror`](deployment-contract.md#resolve-a-release-image)
 verifies the release image and copies it to a registry you name.
@@ -33,19 +33,19 @@ verifies the release image and copies it to a registry you name.
 ## Who sends what
 
 Every caller of `/run`, `/status` and the hosted routes sends the token. Send it as
-`X-Runnel-Token: <token>`. The header name is the default of `RUNNEL_SERVE_AUTH_HEADER`; if you set
+`X-Clyote-Token: <token>`. The header name is the default of `CLYOTE_SERVE_AUTH_HEADER`; if you set
 that variable, use the name you set. `Authorization: Bearer <token>` is accepted too, but behind Cloud
 Run IAM that header holds the identity token, so do not rely on it there. A request passes when either
 header holds the current or the previous token. An answer of `401` carries `WWW-Authenticate: Bearer`.
 
 | Caller | What it sends | Notes |
 | --- | --- | --- |
-| Cloud Scheduler (HTTP target) | OIDC token (service account, audience = Service URL), set on the job; custom header `X-Runnel-Token: <token>` | The OIDC token goes to `Authorization` and passes IAM. The custom header carries the application token. Scheduler stores header values as plain text; see [Storing the token in the job](#storing-the-token-in-the-job). Untested on a deployed revision. |
-| Google Workflows | `http.post` with `auth: {type: OIDC, audience: <Service URL>}` and `headers: {X-Runnel-Token: <token>}` | Read the token from Secret Manager in the workflow (`googleapis.secretmanager.v1.projects.secrets.versions.accessString`) instead of writing it in the workflow source. Untested here. |
-| Airflow and Cloud Composer | An identity token for the Service URL in `X-Serverless-Authorization: Bearer <id-token>` and `X-Runnel-Token: <token>` | Cloud Run accepts the identity token in `X-Serverless-Authorization`, which leaves `Authorization` free. Mint the identity token with the task's service account. Keep the serve token in an Airflow connection or secrets backend. |
+| Cloud Scheduler (HTTP target) | OIDC token (service account, audience = Service URL), set on the job; custom header `X-Clyote-Token: <token>` | The OIDC token goes to `Authorization` and passes IAM. The custom header carries the application token. Scheduler stores header values as plain text; see [Storing the token in the job](#storing-the-token-in-the-job). Untested on a deployed revision. |
+| Google Workflows | `http.post` with `auth: {type: OIDC, audience: <Service URL>}` and `headers: {X-Clyote-Token: <token>}` | Read the token from Secret Manager in the workflow (`googleapis.secretmanager.v1.projects.secrets.versions.accessString`) instead of writing it in the workflow source. Untested here. |
+| Airflow and Cloud Composer | An identity token for the Service URL in `X-Serverless-Authorization: Bearer <id-token>` and `X-Clyote-Token: <token>` | Cloud Run accepts the identity token in `X-Serverless-Authorization`, which leaves `Authorization` free. Mint the identity token with the task's service account. Keep the serve token in an Airflow connection or secrets backend. |
 | Dagster | The same as Airflow | Keep the serve token in a Dagster secret or environment variable, never in code. |
-| Kubernetes CronJob | The same as Airflow, for example `curl -fsS -X POST -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token --audiences=$URL)" -H "X-Runnel-Token: $TOKEN" $URL/run` | Mount the token from a Kubernetes Secret. The pod's identity needs `roles/run.invoker` on the Service. |
-| `curl` by hand | `curl -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H "X-Runnel-Token: $TOKEN" $URL/run` | If the Service allows unauthenticated invocations, the identity token is not needed and the serve token is the only check. |
+| Kubernetes CronJob | The same as Airflow, for example `curl -fsS -X POST -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token --audiences=$URL)" -H "X-Clyote-Token: $TOKEN" $URL/run` | Mount the token from a Kubernetes Secret. The pod's identity needs `roles/run.invoker` on the Service. |
+| `curl` by hand | `curl -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H "X-Clyote-Token: $TOKEN" $URL/run` | If the Service allows unauthenticated invocations, the identity token is not needed and the serve token is the only check. |
 | Cloud Run Job | Nothing: a Job has no HTTP endpoint | A Job is started through the Cloud Run Admin API and is protected by IAM on the Job alone (`run.jobs.run`, and `run.jobs.runWithOverrides` for per-execution overrides). The serve token does not apply. |
 | Pub/Sub push, Eventarc | They cannot send the token | See [Pub/Sub push is not usable behind the token](#pubsub-push-is-not-usable-behind-the-token). |
 
@@ -60,23 +60,23 @@ repository has not confirmed otherwise. The consequences are:
 - a Terraform-managed job also holds the token in the Terraform state file, so protect the state
   like a secret store (a `sensitive` variable hides the value in plan output only).
 
-Rotate without downtime: set the new token as `RUNNEL_SERVE_AUTH_TOKEN`, move the old one to
-`RUNNEL_SERVE_AUTH_PREVIOUS_TOKEN`, update the callers, then remove the previous variable. When a
+Rotate without downtime: set the new token as `CLYOTE_SERVE_AUTH_TOKEN`, move the old one to
+`CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, update the callers, then remove the previous variable. When a
 caller can read Secret Manager at call time (Workflows, Composer, a CronJob), prefer that to a stored
-header. To keep the token out of the service, give its digest from `runnel serve-token-digest` in `RUNNEL_SERVE_AUTH_TOKEN_SHA256` and `RUNNEL_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
+header. To keep the token out of the service, give its digest from `clyote serve-token-digest` in `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
 
 The token is at least 32 bytes of printable ASCII with no space or newline. Generate it with
 `openssl rand -base64 32 | tr -d '\n'`. Strip the newline: a token with a trailing newline, a space or a control byte
-stops the start with `RNL-SERVE-AUTH-TOKEN-MALFORMED`, because HTTP libraries trim a header value and such a
+stops the start with `CLY-SERVE-AUTH-TOKEN-MALFORMED`, because HTTP libraries trim a header value and such a
 token could never match. Add the secret version without a newline too, for example
 `openssl rand -base64 32 | tr -d '\n' | gcloud secrets versions add NAME --data-file=-`. The service refuses a shorter
-token at start-up with `RNL-SERVE-AUTH-TOKEN-TOO-SHORT` (exit code 2). The length is a floor, not a measure of randomness.
+token at start-up with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` (exit code 2). The length is a floor, not a measure of randomness.
 
 ### Pub/Sub push is not usable behind the token
 
 A Pub/Sub push subscription and an Eventarc trigger send a Google identity token and cannot add a
-custom header, so they cannot carry the serve token. `POST /pubsub` on `runnel serve` and `POST /commit`
-on `runnel-transform serve` stay behind the token and answer `401` to such a call. They are not usable behind the
+custom header, so they cannot carry the serve token. `POST /pubsub` on `clyote serve` and `POST /commit`
+on `clyote-transform serve` stay behind the token and answer `401` to such a call. They are not usable behind the
 token until Google identity-token verification is added to the application; that verification does not
 exist yet. Cloud Run IAM does not replace the token check: IAM decides who may reach the Service, and the
 application still requires the token. Until then, use `POST /run` from a caller that can send a header,
@@ -93,7 +93,7 @@ document through `pipeline_config_file`, and refuses a mismatched
 `pipeline_id`. Every job uses `Etc/UTC`.
 `pipeline_config_file` must be the exact file used to build the immutable
 pipeline document at `pipeline_path`. Terraform injects its SHA-256 digest
-into both Cloud Run candidates, and Runnel checks the packaged file against that
+into both Cloud Run candidates, and Clyote checks the packaged file against that
 digest before serving or starting a run.
 
 ```yaml
@@ -105,7 +105,7 @@ streams:
 ```
 
 Cloud Scheduler delivers at least once. It sends
-`X-CloudScheduler-ScheduleTime`; Runnel normalizes that timestamp to UTC and
+`X-CloudScheduler-ScheduleTime`; Clyote normalizes that timestamp to UTC and
 uses it as the idempotency key. Redelivery of the same occurrence therefore
 maps to the same pipeline-scoped UUIDv5 Run ID. A malformed scheduler marker
 or missing timestamp receives HTTP 400 and does not start execution. Manual
@@ -115,7 +115,7 @@ The configured retry policy retries a failed delivery for up to 15 minutes.
 A successful HTTP response reports the run result; operators should still
 inspect the Run outcome and committed pointer before treating the extraction
 as complete. A later scheduled occurrence reads the cursor from the last
-committed pointer. Runnel does not enqueue a run for each missed cadence.
+committed pointer. Clyote does not enqueue a run for each missed cadence.
 A run that finds nothing new is idle: it answers `200` with `idle: true` and writes only its lease
 claim and release, so a frequent schedule does not grow the pipeline's history
 ([runs with nothing new](run-status-and-logs.md#runs-with-nothing-new)). Runs that commit data still
@@ -143,19 +143,19 @@ operation retains its own timeout. A fixed 300-second margin is not sufficient
 for every run with many objects. A multi-day backfill runs as
 repeated Job executions with `commit_granularity: window`, each continuing
 from the last checkpoint and succeeding; while the backfill is not done, each
-run's run record (and `runnel run --json`) says `windows_remaining: true`.
+run's run record (and `clyote run --json`) says `windows_remaining: true`.
 `job_max_runs` (default 1) passes `--max-runs` to the Job, so one execution chains
 runs until the backfill is done or the chain ends; keep `job_timeout_seconds`
 above `job_max_runs` times the run deadline. `/run` stays synchronous: once a Service responds,
 Cloud Run throttles its CPU and may stop the idle instance, so a run left going
 in the background could be killed. The Job and Service run the image's
-entrypoint (`tini`, then `runnel`), which forwards SIGTERM and reaps orphaned
+entrypoint (`tini`, then `clyote`), which forwards SIGTERM and reaps orphaned
 processes.
 Editing `limits` changes the pipeline digest Terraform pins, so apply
 Terraform after the edit.
 
-`runnel serve` admits one extraction at a time per process. Each accepted
-`POST /run` holds one slot while its `runnel run` child works, and a request that
+`clyote serve` admits one extraction at a time per process. Each accepted
+`POST /run` holds one slot while its `clyote run` child works, and a request that
 finds every slot held is answered `503` with `{"code":"service_busy"}` and
 `Retry-After: 5`, without starting a child. Retry it with the same invocation
 key; Cloud Scheduler already redelivers a failed occurrence under its own retry
@@ -192,7 +192,7 @@ answers its error status (`502`), so the subscription redelivers the message.
 A redelivery finds the run's stored outcome, which is not run again. When that
 outcome is a failure or a cancellation, the service answers `200` with
 `{"code":"run_already_failed"}`, so the message is acknowledged and the redelivery stops. Each
-such answer logs `runnel_serve_pubsub_run_failed` at `WARNING`; alert on it.
+such answer logs `clyote_serve_pubsub_run_failed` at `WARNING`; alert on it.
 The objects that run did not commit are not lost, but they are late. The stream cursor did not
 advance, so the next delivery that reaches the service reads them: each derived run reads from its
 own cursor, so any later push, from any raw commit, catches the stream up. The staleness of a
@@ -205,7 +205,7 @@ topic at a fixed interval, for example every five minutes. A tick has a new `mes
 as a new invocation and needs no code. The bound is then the tick interval plus one run. A dead-letter topic is required on the push subscription. A first delivery that fails answers
 `502`, so Pub/Sub redelivers it; a redelivery of a stored failure is acknowledged, so the retries end
 there. A message that keeps receiving a non-2xx answer (for example `503` while the service is busy, or
-`401`) is retried for the subscription's retention without a dead-letter topic. Runnel does not
+`401`) is retried for the subscription's retention without a dead-letter topic. Clyote does not
 retry the same `messageId` on purpose. A retry of a stored failure would need a change to the run
 lifecycle, which is deferred; see [Considered and deferred](run-status-and-logs.md#considered-and-deferred). A run that ends
 successfully answers `200`, including a run that writes no records. The route is behind the serve token like `/run`;
@@ -223,8 +223,8 @@ second one in Cloud Run, with no error, so one instance should turn the collisio
 
 The notification filter decides which writes reach the topic. A bucket notification filters by prefix
 only, so the prefix must be the exact object name of the raw pipeline's pointer,
-`_runnel/control/pipelines/<raw pipeline id>/commit-pointer.json`. A prefix of `_runnel/control/pipelines/` loops: the derived
-pipeline keeps its own `_runnel/control/pipelines/<derived pipeline id>/commit-pointer.json` in the same bucket,
+`_clyote/control/pipelines/<raw pipeline id>/commit-pointer.json`. A prefix of `_clyote/control/pipelines/` loops: the derived
+pipeline keeps its own `_clyote/control/pipelines/<derived pipeline id>/commit-pointer.json` in the same bucket,
 every derived run writes it, and each write would notify the topic and start another run. The exact name does
 not reduce the three notifications per extraction: the proof used the exact name and still saw three
 `OBJECT_FINALIZE` messages for the three pointer writes of each run. They differ in object generation only,
@@ -242,7 +242,7 @@ first deliveries answer `403` until it does. Pub/Sub redelivers them; see the op
 [deployment contract](deployment-contract.md#operational-note-iam-changes-take-time-to-apply).
 
 `pubsub-<messageId>` is an idempotency key, so it shares one namespace with the
-`x-runnel-idempotency-key` values of `POST /run`. A `POST /run` that sends a key
+`x-clyote-idempotency-key` values of `POST /run`. A `POST /run` that sends a key
 of this form asks for the run of the same name and gets its stored outcome. Only
 `POST /pubsub` turns a stored failure into `200 run_already_failed`; `POST /run`
 keeps its `502` for a stored failure.
@@ -265,18 +265,18 @@ With `schedule: "* * * * *"` (60-second period), `interval_seconds` accepts any 
 `2`, `3`, `4`, `5`, `6`, `10`, `12`, `15`, `20`, `30`, or `60`. More generally, `interval_seconds` must be
 at least `1`, evenly divide the schedule's uniform period (default `*/15 * * * *`, 900 seconds when `schedule`
 is omitted), and launch at most `60` runs per scheduled request. Other values fail validation with
-`RNL-INTERVAL-SECONDS-INVALID`. An interval shorter than `limits.deadline_seconds` (or the default
-600-second deadline) is allowed; `runnel validate` prints a warning (and emits `interval_warning`
+`CLY-INTERVAL-SECONDS-INVALID`. An interval shorter than `limits.deadline_seconds` (or the default
+600-second deadline) is allowed; `clyote validate` prints a warning (and emits `interval_warning`
 with `--json`) to note that starts overlapping an active run will be skipped. Editing
-`interval_seconds` changes the pipeline SHA-256 digest (`RUNNEL_PIPELINE_CONFIG_SHA256`), so
+`interval_seconds` changes the pipeline SHA-256 digest (`CLYOTE_PIPELINE_CONFIG_SHA256`), so
 reapply Terraform after changing it.
 
 Billing stays request-based on Cloud Run (`min-instances` can stay zero or scale to zero when not
-handling a request): Cloud Scheduler opens one `/run` request every minute, and `runnel serve`
+handling a request): Cloud Scheduler opens one `/run` request every minute, and `clyote serve`
 runs `period / interval_seconds` iterations inside that request before answering. The
 `serve --interval-timer` in-process timer variant is not built.
 
-Inside a scheduled `POST /run` request (`X-CloudScheduler: true`), `runnel serve` derives a
+Inside a scheduled `POST /run` request (`X-CloudScheduler: true`), `clyote serve` derives a
 deterministic per-pipeline jitter delay `hash(pipeline_id) mod min(5 s, interval / 4)` from
 the SHA-256 of `pipeline_id` and schedules start `k` at
 `request_start + jitter + k * interval_seconds` until `period / interval_seconds` starts are
@@ -284,37 +284,37 @@ checked, the next start falls past the request deadline (1800 seconds), or SIGTE
 first run uses `scheduler:<ScheduleTime>` and start `k + 1` (`k >= 1`) uses
 `scheduler:<ScheduleTime>:<k + 1>`. If a previous run of the loop still holds the run slot at a
 start time (or a run returns `pipeline_active`), that start is skipped rather than queued; a
-slot-overlap skip logs `runnel_serve_interval_skipped` at `INFO`. Once the request finishes (and
-every started run releases its slot), `runnel serve` answers `200` when every started run succeeded
+slot-overlap skip logs `clyote_serve_interval_skipped` at `INFO`. Once the request finishes (and
+every started run releases its slot), `clyote serve` answers `200` when every started run succeeded
 (idle counts as success) or `502` when any started run failed, listing all started runs (`runs`)
 and `skipped`. On `502`, Cloud Scheduler marks the delivery failed and retries the same
 `ScheduleTime`: already-finished runs return `reused: true`, while idle runs run again because they
 stored no durable outcome.
 
 When Cloud Run stops an instance (scale-down, a new revision, a Job reaching
-its timeout) it sends SIGTERM and, ten seconds later, SIGKILL. `runnel serve`
-then stops taking requests, logs `runnel_serve_shutdown` with the number of runs
-in flight, sends SIGTERM to each `runnel run` child (and at once to any child
+its timeout) it sends SIGTERM and, ten seconds later, SIGKILL. `clyote serve`
+then stops taking requests, logs `clyote_serve_shutdown` with the number of runs
+in flight, sends SIGTERM to each `clyote run` child (and at once to any child
 started after shutdown began), and uses a nine-second shutdown budget. When
 telemetry is active, the last second is reserved for the final export. A
-`runnel run` installs its handler before it does anything else, so a SIGTERM
+`clyote run` installs its handler before it does anything else, so a SIGTERM
 marks the run cancelled and it records its outcome; one that arrives before the
 process reaches that point ends a run that has made no effect yet. A run still
 going when the drain ends is killed with the instance and logged as
-`runnel_serve_shutdown_incomplete`; recovery records it when its lease expires.
+`clyote_serve_shutdown_incomplete`; recovery records it when its lease expires.
 Some stops take longer than the grace: a provider request already in flight, a
 rotated refresh token's write (at least five seconds), or a BigQuery query
 waiting on its provider job. SIGHUP is handled like SIGTERM.
 
 ## Several pipelines in one service
 
-`runnel serve --serve-project serve.yaml` hosts several pipelines in one process, for a VM or a
+`clyote serve --serve-project serve.yaml` hosts several pipelines in one process, for a VM or a
 Cloud Run service with always-on CPU and `min-instances: 1`. The serve project (`kind: serve`,
-`schemas/runnel-serve.schema.json`) lists Pipeline documents (each with its own source and destination blocks) and sets
+`schemas/clyote-serve.schema.json`) lists Pipeline documents (each with its own source and destination blocks) and sets
 the limits of the whole process:
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: serve
 limits: {max_concurrent_runs: 3, memory_bytes: 1073741824, shutdown_seconds: 9}
 classes: {backfill: {max_concurrent_runs: 1}}
@@ -326,12 +326,12 @@ pipelines:
 
 - Each pipeline runs on its own timer, at `interval_seconds`, else at the uniform period and
   offset of its `schedule` (a schedule that does not fire at a constant interval is refused with
-  `RNL-SERVE-CADENCE-UNSUPPORTED`). Ticks fall on wall-clock boundaries plus the per-pipeline
+  `CLY-SERVE-CADENCE-UNSUPPORTED`). Ticks fall on wall-clock boundaries plus the per-pipeline
   jitter, and a run's idempotency key is `interval:<tick>`, so two instances on one tick derive one
   run ID and the lease refuses the second. Cloud Scheduler is not needed.
 - A tick is skipped, never queued, while the pipeline's previous run goes (`skipped_running`), or
   when every slot of the process (`max_concurrent_runs`) or of the pipeline's class is held
-  (`skipped_busy`), or while the timer waits after failed runs (`skipped_backoff`). Each skip logs `runnel_serve_interval_skipped` with a `reason`.
+  (`skipped_busy`), or while the timer waits after failed runs (`skipped_backoff`). Each skip logs `clyote_serve_interval_skipped` with a `reason`.
 - Every run of the process executes inside it, so sources that name one `budget_group` share the
   group's window and pause. `memory_bytes` (else `--memory-limit-bytes`, else the instance memory)
   is split evenly among `max_concurrent_runs`; `--max-active-runs` is not read.
@@ -340,23 +340,23 @@ pipelines:
   only when every pipeline is, and names each pipeline's checks.
 - A failing or panicking run is counted for its pipeline only. SIGTERM stops the timers, the runs
   see the cancellation at their next page, and the process waits up to `shutdown_seconds` from the
-  signal, then logs `runnel_serve_summary` with each pipeline's counts and each budget group's
+  signal, then logs `clyote_serve_summary` with each pipeline's counts and each budget group's
   requests and waits. When telemetry is active, the service reserves up to one second of that
   budget to export the final metrics and traces.
 - A change to the serve project or to a listed document takes effect on restart. Pin a document with
-  the `sha256` of its entry; `RUNNEL_PIPELINE_CONFIG_SHA256` is refused with a serve project.
-- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `runnel-transform run --stage` child, holding a slot and one run's
+  the `sha256` of its entry; `CLYOTE_PIPELINE_CONFIG_SHA256` is refused with a serve project.
+- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote-transform run --stage` child, holding a slot and one run's
   share of the memory like any run; `after: <pipeline_id>` runs an entry once after each run of that
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
-  [Runnel Transform in a serve project](transform.md#runnel-transform-in-a-serve-project).
+  [Clyote Transform in a serve project](transform.md#clyote-transform-in-a-serve-project).
 
-Check a serve project offline with `runnel validate --serve-project serve.yaml`. Without
-`--serve-project`, `runnel serve` is unchanged. The design and a local load test are in
+Check a serve project offline with `clyote validate --serve-project serve.yaml`. Without
+`--serve-project`, `clyote serve` is unchanged. The design and a local load test are in
 [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 
 ## Server timeouts and limits
 
-`runnel serve` runs on hyper over a current-thread Tokio runtime that only `serve` starts. It bounds
+`clyote serve` runs on hyper over a current-thread Tokio runtime that only `serve` starts. It bounds
 everything a client does before a run starts and nothing the run does, so a client that opens a
 connection and sends nothing, or one byte a minute, does not hold the service. Once the head of a
 `POST /run` is read, the run takes as long as it takes: the socket is not watched while a run is in
@@ -380,7 +380,7 @@ each request in flight, and waits up to nine seconds for the runs.
 
 ## Health probes
 
-`runnel serve` answers two `GET` paths that need no application credential. Each has its own pool of
+`clyote serve` answers two `GET` paths that need no application credential. Each has its own pool of
 four handlers, separate from the 64 request handlers and the run slot, and a reserve of four
 connections beyond the 64, so both answer while pushes stall, a run holds the slot and the connections
 are saturated. A saturated service still answers them, which is what the probes need.
@@ -395,10 +395,10 @@ are saturated. A saturated service still answers them, which is what the probes 
 The three readiness checks:
 
 - `configuration`: the pipeline's documents still load and validate. This is the offline path of
-  `runnel validate` and touches no network.
+  `clyote validate` and touches no network.
 - `secrets`: the secret backend serves every secret reference the pipeline declares. Each reference must
   have a registered syntax. An `env:NAME` reference needs a variable that holds a value. A reference
-  to a local secrets file (`RUNNEL_LOCAL_SECRETS_FILE`) must be in the file. A Secret Manager reference
+  to a local secrets file (`CLYOTE_LOCAL_SECRETS_FILE`) must be in the file. A Secret Manager reference
   gets one metadata call (`GetSecretVersion`, never the payload) that must answer within 2 s and name an
   enabled version. A `PERMISSION_DENIED` answer counts as reachable: the runtime identity usually holds
   `secretmanager.versions.access` only, and the answer shows that the service is up and accepts the
@@ -461,10 +461,10 @@ pipeline document to Terraform. Use [Run status and Cloud Run logs](run-status-a
 to inspect a Run after delivery:
 
 ```sh
-cargo run --locked -p runnel -- validate \
+cargo run --locked -p clyote -- validate \
   --pipeline ./pipeline.yaml
 
-terraform -chdir=<runnel-deploy>/gcp plan \
+terraform -chdir=<clyote-deploy>/gcp plan \
   -var-file=pipeline.tfvars \
   -var="pipeline_config_file=../../pipeline.yaml"
 ```
@@ -487,8 +487,8 @@ instances 0, maximum instances 1, and CPU only during requests. It allowed IAM-a
 only, and used the probes in [Health probes](#health-probes). The image was the `runtime` stage of
 `deploy/Dockerfile` with the release profile (fat LTO). Both pipeline documents were baked into the one
 image. Switching between the two modes below changed only the `serve --pipeline` argument and the
-`RUNNEL_PIPELINE_CONFIG_SHA256` pin, with no rebuild. A deploy of a prebuilt image took 20 to 21 seconds.
-`RUNNEL_INSTANCE_MEMORY_BYTES` was set to the instance memory, which gave a 72 MiB run budget.
+`CLYOTE_PIPELINE_CONFIG_SHA256` pin, with no rebuild. A deploy of a prebuilt image took 20 to 21 seconds.
+`CLYOTE_INSTANCE_MEMORY_BYTES` was set to the instance memory, which gave a 72 MiB run budget.
 
 Cloud Run needs a `linux/amd64` image. It accepted an arm64-only manifest at deploy time, but the
 container then failed with `exec format error`. Cloud Build with the default machine built the
@@ -527,7 +527,7 @@ Measured details:
   `error.kind: other`. Its job was left at the provider. Cloud Scheduler does not start an attempt while
   the previous attempt of the same job is in flight, so the next two ticks were skipped, not queued. No
   two runs overlapped in either mode, and `/readyz` answered every probe.
-- **Requests per run.** Runnel does not log a request count. From the manifest's rules and the measured
+- **Requests per run.** Clyote does not log a request count. From the manifest's rules and the measured
   duration, a run makes about four or five provider requests. These are a token request (each `run`
   child fetches its own token), a job creation, one or two status polls at the fixed five-second poll
   interval, and one results page (`pages: 1`). The five-second poll interval sets the floor of the 8.2-second
@@ -580,18 +580,18 @@ Measured details:
   the current `dt=` partition even when no survey is new. Of the rows read per run about one
   survey in twenty is new (0.9 new surveys per run at this hour, 5.3 a minute in the
   afternoon on the older layout). Deduplicate on `surveyId`, for example with a `ROW_NUMBER()` over
-  `_runnel_extracted_at`.
+  `_clyote_extracted_at`.
 - **Resources.** Memory stayed at about half of the 256 MiB instance or less (the 99th-percentile
   utilization bucket began at 0.51) and CPU under 0.1.
 - **Layout.** With `layout: flat_parts`, `prefix: herbarium` and `raw_path: herbarium`, data landed as
   `herbarium/raw/herbarium/surveys/dt=YYYY-MM-DD/part-NNNNNNNN.parquet` (the stream's `raw_name` is
   `surveys`; an unpartitioned stream has no `dt=` folder), one part file per run, and the control
-  records (staging, commits, pipelines, manifests, raw owners) under `herbarium/_runnel/`. This trial
+  records (staging, commits, pipelines, manifests, raw owners) under `herbarium/_clyote/`. This trial
   used a prefix; a persistent deployment uses none, see
   [Persistent layout: one bucket, no prefix](#persistent-layout-one-bucket-no-prefix). A BigQuery
   external table with hive partitioning over `raw/herbarium/surveys/` read the landed rows and
   distinct surveys in about 1.7 seconds, and a view that keeps the newest row of each
-  `surveyId` (`ROW_NUMBER()` over `_runnel_extracted_at`) answered in about 1.9 seconds.
+  `surveyId` (`ROW_NUMBER()` over `_clyote_extracted_at`) answered in about 1.9 seconds.
 - **Survey shape.** Across about 1,000 surveys read in one afternoon and evening, 1 percent
   were still open (no `surveyEnd`) when read. Of the ended ones, the survey duration had a
   p50 of 1 to 4 minutes, a p95 of 14 to 27 minutes and a maximum of 7.1 hours. One window crossed
@@ -617,7 +617,7 @@ hourly group of Orbital Herbarium pipelines: 192 streams (every list the OAuth c
 read, except the four short-interval streams, the 12 lists that answer `403` and the per-survey
 `surveys`), `requests_per_minute: 20`, reference lists replaced on each run (`write_mode:
 overwrite`), `survey_details` appended by `dt=`, `limits.deadline_seconds: 1700`, and the
-destination at the root of the bucket with no prefix (`raw/herbarium/<raw_name>/` and `_runnel/`).
+destination at the root of the bucket with no prefix (`raw/herbarium/<raw_name>/` and `_clyote/`).
 
 The service had 1 vCPU, 1 GiB, concurrency 1, minimum instances 0, maximum instances 1, a first-generation
 revision with CPU only during requests, and a request timeout of 3600 seconds. Cloud Scheduler posts
@@ -631,7 +631,7 @@ the pipeline documents were baked into it.
 - **A full pass.** `POST /run` answered `200` after 1,324 seconds (22 minutes) on the first pass and 1,327
   seconds on the second, each with `status: succeeded` and 99 committed outputs: 85 streams with rows
   (survey details land in 15 `dt=` folders) holding 4,040 rows in 944 KB of Parquet. The other 107
-  lists answered `200` with no rows, wrote no file and cost one request each. Runnel logs no request
+  lists answered `200` with no rows, wrote no file and cost one request each. Clyote logs no request
   count; from the manifest the pass makes about 435 requests (192 first pages, about 25 more pages of the
   long lists, one for each of the 99 queues for `queue_members` and for `queue_outcomeCodes`, one for each of
   the 6 data tables, and the analytics job's create, polls and result pages), which is what 20 a minute
@@ -644,7 +644,7 @@ the pipeline documents were baked into it.
 - **Where the time goes.** Nearly all of it is waiting for the request window, not the provider: the two
   per-queue streams alone are 198 of the requests, about ten minutes. A faster pass needs a larger share of
   the client's 300 a minute, or those two streams in a group of their own.
-- **Layout.** With no prefix, the control records (`_runnel/control/pipelines/herbarium-hourly/`, commits, manifests,
+- **Layout.** With no prefix, the control records (`_clyote/control/pipelines/herbarium-hourly/`, commits, manifests,
   staging, the raw owners) and `raw/herbarium/` sit at the bucket's root, and the short-interval service writes to
   the same root since it moved to the empty prefix (see "Persistent layout: one bucket, no prefix" below).
   The two pipelines tell their folders apart by raw name: a raw owner marker names the pipeline that
@@ -659,17 +659,17 @@ the pipeline documents were baked into it.
 
 A persistent deployment, in development as in production, keeps every source in one bucket and sets no
 `output.prefix` on its pipelines. The data lands at `raw/<raw_path>/<raw_name>/` (with `dt=` folders
-under a partitioned stream) and the control records at `_runnel/` in the bucket's root. Sources are told
+under a partitioned stream) and the control records at `_clyote/` in the bucket's root. Sources are told
 apart by `raw_path`, and pipelines by their ID: each pipeline keeps its commit pointer at
-`_runnel/control/pipelines/<pipeline id>/`, and each raw folder has one owner marker,
-`_runnel/control/owners/<raw_path>/<raw_name>.json`. Two pipelines can share `raw/herbarium/` without
+`_clyote/control/pipelines/<pipeline id>/`, and each raw folder has one owner marker,
+`_clyote/control/owners/<raw_path>/<raw_name>.json`. Two pipelines can share `raw/herbarium/` without
 colliding as long as no two of them write the same `raw_name`; a run that finds another pipeline's
 marker is refused (`raw_folder_owned`).
 
 The destination of the short-interval pipelines in the measurement above is such a destination. To move a running
 pipeline from a prefixed layout to this one:
 
-1. Change the destination, validate it with `runnel validate`, and bake it into the image.
+1. Change the destination, validate it with `clyote validate`, and bake it into the image.
 2. Expect a clean start. The new location has no commit pointer, so the pipeline reads from its
    `start_date`, not from the old cursor. Set `start_date` about three hours back for the Herbarium
    short-interval group, and `ended_surveys_start_date` only a few minutes before the first run:
@@ -677,7 +677,7 @@ pipeline from a prefixed layout to this one:
    `requests_per_minute`, and a first run that has more than a run's worth (about 20 at 30 a minute and
    a 55 second deadline) stops on the deadline and commits nothing, so the next run meets the same
    window. Measured on 2026-11-21: with a window of 25 to 40 minutes the first run failed with
-   `error_code: execution_failed` and `http_error.stop_reason: deadline` (read it with `runnel status`).
+   `error_code: execution_failed` and `http_error.stop_reason: deadline` (read it with `clyote status`).
 3. Test the new image on a tagged revision with `--no-traffic`, a destination that has a throwaway
    `prefix` (for example `_<name>-test`) in the same bucket and a lower `requests_per_minute`, then move
    the traffic and keep the previous revision for rollback. Leave the Scheduler job as it is.

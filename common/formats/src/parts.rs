@@ -1,7 +1,7 @@
 //! Writing each stream of a run into parts (staged objects) cut by record count and JSON size,
 //! with the writer schema a stream's parts are encoded with.
-use runnel_core::date_partitioning::{PARTITION_COLUMN, PartitionDate};
-use runnel_core::execution::{DestinationConfig, ExecutionError};
+use clyote_core::date_partitioning::{PARTITION_COLUMN, PartitionDate};
+use clyote_core::execution::{DestinationConfig, ExecutionError};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -77,7 +77,7 @@ impl PartKey {
         Self { stream, day: None }
     }
     pub(crate) fn directory(self, dirs: &BTreeMap<usize, String>) -> String {
-        let stream = runnel_core::execution::stream_dir(dirs, self.stream);
+        let stream = clyote_core::execution::stream_dir(dirs, self.stream);
         self.day.map_or_else(
             || stream.clone(),
             |day| format!("{stream}/{}", day.path_segment()),
@@ -101,7 +101,7 @@ pub(crate) fn admit_partition<T>(
         .keys()
         .filter(|known| known.stream == key.stream)
         .count()
-        >= runnel_core::date_partitioning::MAX_PARTITION_DAYS
+        >= clyote_core::date_partitioning::MAX_PARTITION_DAYS
         || part_bookkeeping::<T>(parts.len() + 1) > limit
     {
         return Err(ExecutionError::Budget);
@@ -174,9 +174,9 @@ const ENCODE_SLICE_BYTES: usize = 256 * 1024;
 /// Count the serialized JSON without constructing a second copy of a record. Stop as soon as
 /// it cannot fit, so admission of an indivisible oversized record does not allocate its bytes.
 fn bounded_json_size(record: &Value, limit: usize) -> Result<usize, ExecutionError> {
-    runnel_core::execution::bounded_json_size(record, limit).map_err(|error| match error {
-        runnel_core::execution::BoundedJsonSizeError::LimitExceeded => ExecutionError::Budget,
-        runnel_core::execution::BoundedJsonSizeError::Serialization => ExecutionError::Sink,
+    clyote_core::execution::bounded_json_size(record, limit).map_err(|error| match error {
+        clyote_core::execution::BoundedJsonSizeError::LimitExceeded => ExecutionError::Budget,
+        clyote_core::execution::BoundedJsonSizeError::Serialization => ExecutionError::Sink,
     })
 }
 
@@ -272,7 +272,7 @@ pub(crate) fn write_routed_page(
 }
 
 /// The staging path of one part of one stream's output, under the stream's directory in the
-/// hidden area: `[<prefix>/]_runnel/staging/<pipeline>/<run>/<attempt>/<stream>/part-NNNNN.<ext>`.
+/// hidden area: `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/<stream>/part-NNNNN.<ext>`.
 pub(crate) fn part_path(
     prefix: &str,
     pipeline_id: &str,
@@ -284,8 +284,8 @@ pub(crate) fn part_path(
 ) -> String {
     [
         prefix,
-        runnel_core::commit::hidden_area::HIDDEN_AREA,
-        runnel_core::commit::hidden_area::STAGING_DIR,
+        clyote_core::commit::hidden_area::HIDDEN_AREA,
+        clyote_core::commit::hidden_area::STAGING_DIR,
         pipeline_id,
         run_id,
         attempt_id,

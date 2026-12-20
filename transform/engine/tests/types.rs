@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use arrow::array::{Decimal128Array, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
-use runnel_transform::{LimitKind, Limits, TransformError};
+use clyote_transform::{LimitKind, Limits, TransformError};
 
 fn limits() -> Limits {
     Limits {
@@ -42,7 +42,7 @@ fn numbers(rows: i64) -> BTreeMap<String, Vec<RecordBatch>> {
 
 fn type_of(sql: &str, column: &str) -> DataType {
     let outputs =
-        runnel_transform::run(&numbers(3), &[("out", sql)], &limits()).expect("the query runs");
+        clyote_transform::run(&numbers(3), &[("out", sql)], &limits()).expect("the query runs");
     let batch = &outputs["out"][0];
     batch
         .schema()
@@ -99,7 +99,7 @@ fn the_spelling_that_keeps_a_declared_decimal_and_timestamp_type() {
 fn a_query_that_outruns_its_deadline_is_stopped_with_its_own_error() {
     // Nine million concatenations: far over the 50 ms, and not a count the planner can read off statistics.
     let sql = "SELECT max(upper(a.label || b.label)) AS h FROM numbers a CROSS JOIN numbers b";
-    let result = runnel_transform::run_with_deadline(
+    let result = clyote_transform::run_with_deadline(
         &numbers(3_000),
         &[("out", sql)],
         &limits(),
@@ -122,7 +122,7 @@ fn a_query_that_outruns_its_deadline_is_stopped_with_its_own_error() {
 
 #[test]
 fn a_query_inside_its_deadline_runs() {
-    let outputs = runnel_transform::run_with_deadline(
+    let outputs = clyote_transform::run_with_deadline(
         &numbers(3),
         &[("out", "SELECT count(*) AS n FROM numbers")],
         &limits(),
@@ -137,7 +137,7 @@ fn a_query_inside_its_deadline_runs() {
 /// live run of the engine found both refused ("could not be planned by registered expr planner").
 #[test]
 fn standard_substring_and_extract_are_planned() {
-    let outputs = runnel_transform::run(
+    let outputs = clyote_transform::run(
         &numbers(12),
         &[(
             "out",
@@ -168,7 +168,7 @@ fn standard_substring_and_extract_are_planned() {
 }
 
 /// A string function may give a string view or a large string inside DataFusion. A declared `string`
-/// column is `Utf8`, so Runnel Transform hands back plain `Utf8` and `Binary` whatever the engine used.
+/// column is `Utf8`, so Clyote Transform hands back plain `Utf8` and `Binary` whatever the engine used.
 #[test]
 fn string_and_binary_results_are_plain_utf8_and_binary() {
     for sql in [
@@ -203,7 +203,7 @@ fn views_inside_a_list_are_plain_utf8_too() {
 
 #[test]
 fn the_values_survive_the_normalisation() {
-    let outputs = runnel_transform::run(
+    let outputs = clyote_transform::run(
         &numbers(3),
         &[(
             "out",
@@ -224,7 +224,7 @@ fn the_values_survive_the_normalisation() {
 /// surrogate keys with `md5`, so a transform SQL needs it. The digests are the standard ones for "abc".
 #[test]
 fn the_hashing_functions_are_available() {
-    let outputs = runnel_transform::run(
+    let outputs = clyote_transform::run(
         &numbers(1),
         &[(
             "out",

@@ -1,10 +1,10 @@
 //! The rows the BigQuery destination stages, read back by name, pass
-//! `runnel_core::output_contract::conformance::verify`, and a retried attempt of a run stages the
+//! `clyote_core::output_contract::conformance::verify`, and a retried attempt of a run stages the
 //! raw ids of one that was not retried. The test runs offline: it judges the REST rows the sink
 //! hands to the load job, which are what the table holds.
 use chrono::NaiveDateTime;
-use runnel_bigquery::bigquery_planner::{OutputMetadata, map_output_record};
-use runnel_core::{
+use clyote_bigquery::bigquery_planner::{OutputMetadata, map_output_record};
+use clyote_core::{
     mapping::RecordContext,
     output_contract::{
         PAYLOAD_COLUMN,
@@ -33,7 +33,7 @@ fn normalized(row: &Value) -> NormalizedRow {
     let columns = row.as_object().unwrap().iter().map(|(name, value)| {
         let value = match (name.as_str(), value) {
             (PAYLOAD_COLUMN, Value::String(text)) => serde_json::from_str(text).unwrap(),
-            ("id" | "_runnel_generation_id", Value::String(text)) => {
+            ("id" | "_clyote_generation_id", Value::String(text)) => {
                 json!(text.parse::<i64>().unwrap())
             }
             (name, Value::String(text)) if name.ends_with("_at") => json!(
@@ -64,7 +64,7 @@ fn facts(context: &RecordContext) -> RunFacts {
 
 fn raw_ids(rows: &[Value]) -> Vec<Value> {
     rows.iter()
-        .map(|row| row["_runnel_raw_id"].clone())
+        .map(|row| row["_clyote_raw_id"].clone())
         .collect()
 }
 

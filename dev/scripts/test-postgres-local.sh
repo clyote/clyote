@@ -19,15 +19,15 @@ cleanup() {
 }
 case "$mode" in
   --external)
-    [[ ${RUNNEL_TEST_POSTGRES_DISPOSABLE:-} == 1 ]] || { echo '--external requires RUNNEL_TEST_POSTGRES_DISPOSABLE=1 for a disposable loopback fixture' >&2; exit 64; }
-    port=${RUNNEL_TEST_POSTGRES_PORT:-}
+    [[ ${CLYOTE_TEST_POSTGRES_DISPOSABLE:-} == 1 ]] || { echo '--external requires CLYOTE_TEST_POSTGRES_DISPOSABLE=1 for a disposable loopback fixture' >&2; exit 64; }
+    port=${CLYOTE_TEST_POSTGRES_PORT:-}
     if ! [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || ((port > 65535)); then
-      echo '--external requires RUNNEL_TEST_POSTGRES_PORT in 1..65535' >&2
+      echo '--external requires CLYOTE_TEST_POSTGRES_PORT in 1..65535' >&2
       exit 64
     fi
     ;;
   --hosted-container)
-    runnel_require_hosted_linux
+    clyote_require_hosted_linux
     ;;
   --local-podman)
     command -v podman >/dev/null || { echo '--local-podman needs podman' >&2; exit 69; }
@@ -35,29 +35,29 @@ case "$mode" in
     ;;
   *) echo 'usage: dev/scripts/test-postgres-local.sh [--external|--hosted-container|--local-podman]' >&2; exit 64 ;;
 esac
-ci_bin=$(dev/scripts/runnel-ci.sh --print-path)
+ci_bin=$(dev/scripts/clyote-ci.sh --print-path)
 test_log=$(mktemp)
 trap cleanup EXIT
 if [[ $mode == --local-podman ]]; then
-  container_name="runnel-postgres-test-${RANDOM}-${RANDOM}"
+  container_name="clyote-postgres-test-${RANDOM}-${RANDOM}"
   # The password lives in this process's environment only; the container reads it by name.
-  RUNNEL_TEST_POSTGRES_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
-  export RUNNEL_TEST_POSTGRES_PASSWORD POSTGRES_PASSWORD=$RUNNEL_TEST_POSTGRES_PASSWORD
+  CLYOTE_TEST_POSTGRES_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
+  export CLYOTE_TEST_POSTGRES_PASSWORD POSTGRES_PASSWORD=$CLYOTE_TEST_POSTGRES_PASSWORD
   podman run --detach --rm --name "$container_name" --memory 512m \
-    --env POSTGRES_DB=runnel_test --env POSTGRES_USER=runnel_test --env POSTGRES_PASSWORD \
+    --env POSTGRES_DB=clyote_test --env POSTGRES_USER=clyote_test --env POSTGRES_PASSWORD \
     --publish 127.0.0.1::5432 docker.io/library/postgres:17 -c max_connections=200 >/dev/null
   unset POSTGRES_PASSWORD
   port="$(podman port "$container_name" 5432/tcp | head -n 1 | sed 's/.*://')"
 elif [[ $mode == --hosted-container ]]; then
-  container_name="runnel-postgres-test-${RANDOM}-${RANDOM}"
+  container_name="clyote-postgres-test-${RANDOM}-${RANDOM}"
   docker run --detach --rm --name "$container_name" \
-    --env POSTGRES_DB=runnel_test --env POSTGRES_USER=runnel_test --env POSTGRES_PASSWORD=runnel-test \
+    --env POSTGRES_DB=clyote_test --env POSTGRES_USER=clyote_test --env POSTGRES_PASSWORD=clyote-test \
     --publish 127.0.0.1::5432 postgres:17-alpine >/dev/null
   port="$(docker port "$container_name" 5432/tcp | sed 's/.*://')"
 fi
 ready=false
 for _ in $(seq 1 60); do
-  if [[ -z $container_name ]] || "$container_tool" exec "$container_name" pg_isready --username=runnel_test --dbname=runnel_test >/dev/null 2>&1; then
+  if [[ -z $container_name ]] || "$container_tool" exec "$container_name" pg_isready --username=clyote_test --dbname=clyote_test >/dev/null 2>&1; then
     if nc -z -w 1 127.0.0.1 "$port"; then ready=true; break; fi
   fi
   sleep 1
@@ -98,7 +98,7 @@ tests=(
 )
 [[ $mode != --local-podman ]] || tests=()
 for test in "${tests[@]}"; do
-  check integration "$test" env RUNNEL_TEST_POSTGRES_DISPOSABLE=1 RUNNEL_TEST_POSTGRES_PORT="$port" cargo test --locked -p runnel-postgres "$test" -- --ignored --exact --nocapture
+  check integration "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres "$test" -- --ignored --exact --nocapture
 done
 # The PostgreSQL destination: its adapter tests, then the binary end to end. Each is one ignored
 # test run alone, so the harness check counts exactly one passing test per run.
@@ -142,26 +142,26 @@ destination_tests=(
   the_winner_of_each_key_follows_the_shared_parity_fixture
 )
 for test in "${destination_tests[@]}"; do
-  check destination "$test" env RUNNEL_TEST_POSTGRES_DISPOSABLE=1 RUNNEL_TEST_POSTGRES_PORT="$port" cargo test --locked -p runnel-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture
+  check destination "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture
 done
 for test in the_binary_writes_a_loopback_source_into_postgres_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
-  check end-to-end "$test" env RUNNEL_TEST_POSTGRES_DISPOSABLE=1 RUNNEL_TEST_POSTGRES_PORT="$port" cargo test --locked -p runnel --no-default-features --features http,postgres-destination --test postgres_destination "$test" -- --ignored --exact --nocapture
+  check end-to-end "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features http,postgres-destination --test postgres_destination "$test" -- --ignored --exact --nocapture
 done
-# A Runnel Transform stage and a Runnel Enrich stage write a table of their own on PostgreSQL. Both
-# tests read the password of the hosted fixture through RUNNEL_TEST_PG_PASSWORD.
-export RUNNEL_TEST_PG_PASSWORD=${RUNNEL_TEST_POSTGRES_PASSWORD:-runnel-test}
+# A Clyote Transform stage and a Clyote Enrich stage write a table of their own on PostgreSQL. Both
+# tests read the password of the hosted fixture through CLYOTE_TEST_PG_PASSWORD.
+export CLYOTE_TEST_PG_PASSWORD=${CLYOTE_TEST_POSTGRES_PASSWORD:-clyote-test}
 for stage in \
-  'runnel-transform-cli table_destinations::a_stage_writes_its_own_postgres_table_and_a_replay_adds_no_row' \
-  'runnel-enrich-cli table_destinations::a_stage_enriches_into_its_own_postgres_table'; do
+  'clyote-transform-cli table_destinations::a_stage_writes_its_own_postgres_table_and_a_replay_adds_no_row' \
+  'clyote-enrich-cli table_destinations::a_stage_enriches_into_its_own_postgres_table'; do
   read -r package test <<<"$stage"
-  check stage "$test" env RUNNEL_TEST_POSTGRES_DISPOSABLE=1 RUNNEL_TEST_POSTGRES_PORT="$port" cargo test --locked -p "$package" --features postgres-destination --test integration "$test" -- --ignored --exact --nocapture
+  check stage "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p "$package" --features postgres-destination --test integration "$test" -- --ignored --exact --nocapture
 done
 # The logical-replication source test needs a second server, started with `wal_level=logical`, that
 # the caller names; it runs only then. The full sweep starts one and requires this test in its log.
-if [[ -n ${RUNNEL_TEST_PG_CDC_PORT:-} ]]; then
-  [[ -n ${RUNNEL_TEST_PG_CDC_PASSWORD:-} ]] || { echo 'RUNNEL_TEST_PG_CDC_PORT also needs RUNNEL_TEST_PG_CDC_PASSWORD' >&2; exit 64; }
+if [[ -n ${CLYOTE_TEST_PG_CDC_PORT:-} ]]; then
+  [[ -n ${CLYOTE_TEST_PG_CDC_PASSWORD:-} ]] || { echo 'CLYOTE_TEST_PG_CDC_PORT also needs CLYOTE_TEST_PG_CDC_PASSWORD' >&2; exit 64; }
   test=cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc
-  check replication "$test" cargo test --locked -p runnel-postgres --lib "$test" -- --ignored --exact --nocapture
+  check replication "$test" cargo test --locked -p clyote-postgres --lib "$test" -- --ignored --exact --nocapture
 fi
 # Each loop above passed only after the harness check saw exactly one passing test, so this counts
 # tests that ran. It fails when none did, as an empty list or a mode that selects nothing would.

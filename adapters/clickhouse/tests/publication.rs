@@ -1,24 +1,24 @@
 //! The publication path of the runtime against a transport fake that records every statement
 //! in the order it was sent. No server is needed: each test asserts the exact statements.
 
-use runnel_clickhouse::client::ClickHouseClient;
-use runnel_clickhouse::config::{CLICKHOUSE_MODE_PAIRS, DestinationConfig};
-use runnel_clickhouse::control::{
+use clyote_clickhouse::client::ClickHouseClient;
+use clyote_clickhouse::config::{CLICKHOUSE_MODE_PAIRS, DestinationConfig};
+use clyote_clickhouse::control::{
     ClickHouseControlStore, PriorPublication, PublicationMarker, prior_publication,
 };
-use runnel_clickhouse::publish::{PublishedStream, Publisher, StreamRows};
-use runnel_clickhouse::sink::staging_table_name;
-use runnel_clickhouse::types::{ClickHouseColumn, ClickHouseType};
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::destinations::{DestinationOperation, preflight_operation};
-use runnel_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
+use clyote_clickhouse::publish::{PublishedStream, Publisher, StreamRows};
+use clyote_clickhouse::sink::staging_table_name;
+use clyote_clickhouse::types::{ClickHouseColumn, ClickHouseType};
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::destinations::{DestinationOperation, preflight_operation};
+use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use url::Url;
 
-const CONTROL: &str = "`db`.`runnel_control`";
-const TARGET: &str = "`db`.`runnel_users`";
+const CONTROL: &str = "`db`.`clyote_control`";
+const TARGET: &str = "`db`.`clyote_users`";
 
 /// Records each statement and answers it with the first scripted reply whose needle it contains.
 #[derive(Default)]
@@ -79,7 +79,7 @@ fn columns() -> Vec<ClickHouseColumn> {
             ty: ClickHouseType::Int64,
         },
         ClickHouseColumn {
-            name: "_runnel_metadata_json".to_owned(),
+            name: "_clyote_metadata_json".to_owned(),
             ty: ClickHouseType::String,
         },
     ]
@@ -87,8 +87,8 @@ fn columns() -> Vec<ClickHouseColumn> {
 
 fn rows() -> Vec<Value> {
     vec![
-        json!({"id": 1, "_runnel_metadata_json": "{\"run_id\":\"run-1\"}"}),
-        json!({"id": 2, "_runnel_metadata_json": "{\"run_id\":\"run-1\"}"}),
+        json!({"id": 1, "_clyote_metadata_json": "{\"run_id\":\"run-1\"}"}),
+        json!({"id": 2, "_clyote_metadata_json": "{\"run_id\":\"run-1\"}"}),
     ]
 }
 
@@ -99,7 +99,7 @@ fn publish(
     rows: &[Value],
 ) -> Result<Vec<PublishedStream>, &'static str> {
     let client = ClickHouseClient::with_credentials("https://ch.invalid", "db", "u", "p").unwrap();
-    let control = ClickHouseControlStore::new("db", "runnel");
+    let control = ClickHouseControlStore::new("db", "clyote");
     let columns = columns();
     let key = ["id".to_owned()];
     Publisher {
@@ -125,7 +125,7 @@ fn publish(
 }
 
 fn staging(attempt: &str) -> String {
-    staging_table_name("runnel", "conn", "run-1", attempt, "users")
+    staging_table_name("clyote", "conn", "run-1", attempt, "users")
 }
 
 fn marker_row(status: &str, attempt: &str, rows: u64) -> String {
@@ -133,7 +133,7 @@ fn marker_row(status: &str, attempt: &str, rows: u64) -> String {
         stream_key: "users".to_owned(),
         attempt_id: attempt.to_owned(),
         staging_table: staging(attempt),
-        target_table: "runnel_users".to_owned(),
+        target_table: "clyote_users".to_owned(),
         rows,
         cursor: None,
     })
@@ -205,12 +205,12 @@ fn the_empty_overwrite_refusal_cannot_be_switched_off() {
 
 #[test]
 fn an_overwrite_exchanges_only_after_the_whole_replacement_is_staged_and_counted() {
-    let mut wire = Wire::default().reply("SELECT count() FROM `db`.`runnel_stg_", "2\n");
+    let mut wire = Wire::default().reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
     let published = publish(&mut wire, WriteMode::Overwrite, "a1", &rows()).unwrap();
     assert_eq!(published[0].records, 2);
     let stg = format!("`db`.`{}`", staging("a1"));
     let definition =
-        "(`id` Int64, `_runnel_metadata_json` String) ENGINE = MergeTree() ORDER BY tuple()";
+        "(`id` Int64, `_clyote_metadata_json` String) ENGINE = MergeTree() ORDER BY tuple()";
     assert_eq!(
         wire.sent(),
         vec![
@@ -233,7 +233,7 @@ fn an_overwrite_exchanges_only_after_the_whole_replacement_is_staged_and_counted
 
 #[test]
 fn a_staging_table_that_lost_rows_is_never_exchanged() {
-    let mut wire = Wire::default().reply("SELECT count() FROM `db`.`runnel_stg_", "1\n");
+    let mut wire = Wire::default().reply("SELECT count() FROM `db`.`clyote_stg_", "1\n");
     assert_eq!(
         publish(&mut wire, WriteMode::Overwrite, "a1", &rows()),
         Err("staging_incomplete")
@@ -246,7 +246,7 @@ fn a_staging_table_that_lost_rows_is_never_exchanged() {
 #[test]
 fn two_attempts_of_a_run_never_share_a_staging_table() {
     assert_ne!(staging("a1"), staging("a2"));
-    assert!(staging("a1").starts_with("runnel_stg_"));
+    assert!(staging("a1").starts_with("clyote_stg_"));
 }
 
 #[test]
@@ -254,7 +254,7 @@ fn a_retry_drops_the_table_an_unconfirmed_exchange_left_and_never_loads_into_it(
     // Attempt a1 recorded its intent and died: its staging name may now hold the old target.
     let mut wire = Wire::default()
         .reply("SELECT status, payload", marker_row("publishing", "a1", 2))
-        .reply("SELECT count() FROM `db`.`runnel_stg_", "2\n");
+        .reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
     publish(&mut wire, WriteMode::Overwrite, "a2", &rows()).unwrap();
     let old = format!("`db`.`{}`", staging("a1"));
     let new = format!("`db`.`{}`", staging("a2"));
@@ -274,7 +274,7 @@ fn a_retry_drops_the_table_an_unconfirmed_exchange_left_and_never_loads_into_it(
     assert!(
         !sent
             .iter()
-            .any(|s| s.contains("IF NOT EXISTS `db`.`runnel_stg_"))
+            .any(|s| s.contains("IF NOT EXISTS `db`.`clyote_stg_"))
     );
     assert_eq!(sent.iter().filter(|s| s.starts_with("EXCHANGE")).count(), 1);
 }
@@ -303,7 +303,7 @@ fn markers_reduce_to_the_state_of_one_stream() {
         stream_key: "users".to_owned(),
         attempt_id: attempt.to_owned(),
         staging_table: staging(attempt),
-        target_table: "runnel_users".to_owned(),
+        target_table: "clyote_users".to_owned(),
         rows: 2,
         cursor: None,
     };
@@ -326,7 +326,7 @@ fn markers_reduce_to_the_state_of_one_stream() {
 
 #[test]
 fn a_marker_that_names_a_table_outside_the_staging_prefix_is_refused() {
-    let payload = json!({"stream_key": "users", "attempt_id": "a1", "staging_table": "runnel_users", "target_table": "runnel_users", "rows": 2}).to_string();
+    let payload = json!({"stream_key": "users", "attempt_id": "a1", "staging_table": "clyote_users", "target_table": "clyote_users", "rows": 2}).to_string();
     let mut wire = Wire::default().reply(
         "SELECT status, payload",
         format!("{}\n", json!({"status": "publishing", "payload": payload})),
@@ -346,9 +346,9 @@ fn an_append_into_a_table_with_other_columns_is_refused_before_any_write() {
         // An older layout that lacks a column.
         "{\"name\":\"id\",\"type\":\"Int64\"}\n",
         // The same columns in another order.
-        "{\"name\":\"_runnel_metadata_json\",\"type\":\"String\"}\n{\"name\":\"id\",\"type\":\"Int64\"}\n",
+        "{\"name\":\"_clyote_metadata_json\",\"type\":\"String\"}\n{\"name\":\"id\",\"type\":\"Int64\"}\n",
         // The same names with another type.
-        "{\"name\":\"id\",\"type\":\"String\"}\n{\"name\":\"_runnel_metadata_json\",\"type\":\"String\"}\n",
+        "{\"name\":\"id\",\"type\":\"String\"}\n{\"name\":\"_clyote_metadata_json\",\"type\":\"String\"}\n",
     ] {
         let mut wire = Wire::default().reply("FROM system.columns", layout);
         assert_eq!(
@@ -363,15 +363,15 @@ fn an_append_into_a_table_with_other_columns_is_refused_before_any_write() {
 fn an_append_into_a_matching_or_absent_table_stages_then_inserts() {
     for layout in [
         "",
-        "{\"name\":\"id\",\"type\":\"Int64\"}\n{\"name\":\"_runnel_metadata_json\",\"type\":\"String\"}\n",
+        "{\"name\":\"id\",\"type\":\"Int64\"}\n{\"name\":\"_clyote_metadata_json\",\"type\":\"String\"}\n",
     ] {
         let mut wire = Wire::default()
             .reply("FROM system.columns", layout)
-            .reply("SELECT count() FROM `db`.`runnel_stg_", "2\n");
+            .reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
         publish(&mut wire, WriteMode::Append, "a1", &rows()).unwrap();
         let stg = format!("`db`.`{}`", staging("a1"));
         let definition =
-            "(`id` Int64, `_runnel_metadata_json` String) ENGINE = MergeTree() ORDER BY tuple()";
+            "(`id` Int64, `_clyote_metadata_json` String) ENGINE = MergeTree() ORDER BY tuple()";
         assert_eq!(
             wire.sent(),
             vec![
@@ -384,7 +384,7 @@ fn an_append_into_a_matching_or_absent_table_stages_then_inserts() {
                 format!("CREATE TABLE IF NOT EXISTS {TARGET} {definition}"),
                 control_insert(),
                 format!(
-                    "INSERT INTO {TARGET} (`id`, `_runnel_metadata_json`) SELECT `id`, `_runnel_metadata_json` FROM {stg}"
+                    "INSERT INTO {TARGET} (`id`, `_clyote_metadata_json`) SELECT `id`, `_clyote_metadata_json` FROM {stg}"
                 ),
                 control_insert(),
                 format!("DROP TABLE IF EXISTS {stg}"),
@@ -396,13 +396,13 @@ fn an_append_into_a_matching_or_absent_table_stages_then_inserts() {
 #[test]
 fn an_unconfirmed_append_is_counted_in_the_target_before_anything_is_replayed() {
     let count =
-        "WHERE JSONExtractString(toString(`_runnel_metadata_json`), 'run_id') = {run:String}";
+        "WHERE JSONExtractString(toString(`_clyote_metadata_json`), 'run_id') = {run:String}";
     let run = |landed: &str| {
         let mut wire = Wire::default()
             .reply("SELECT status, payload", marker_row("publishing", "a1", 2))
             .reply(IN_FLIGHT, "0\n")
             .reply(count, format!("{landed}\n"))
-            .reply("SELECT count() FROM `db`.`runnel_stg_", "2\n");
+            .reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
         let result = publish(&mut wire, WriteMode::Append, "a2", &rows());
         (result, wire)
     };
@@ -438,10 +438,10 @@ fn an_unconfirmed_append_is_counted_in_the_target_before_anything_is_replayed() 
 
 #[test]
 fn overwrite_deduped_exchanges_a_complete_replacement_and_never_inserts_into_the_target() {
-    let mut wire = Wire::default().reply("SELECT count() FROM `db`.`runnel_stg_", "2\n");
+    let mut wire = Wire::default().reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
     publish(&mut wire, WriteMode::OverwriteDeduped, "a1", &rows()).unwrap();
     let stg = format!("`db`.`{}`", staging("a1"));
-    let definition = "(`id` Int64, `_runnel_metadata_json` String, `_runnel_version` UInt64) ENGINE = ReplacingMergeTree(`_runnel_version`) ORDER BY (`id`)";
+    let definition = "(`id` Int64, `_clyote_metadata_json` String, `_clyote_version` UInt64) ENGINE = ReplacingMergeTree(`_clyote_version`) ORDER BY (`id`)";
     assert_eq!(
         wire.sent(),
         vec![
@@ -460,7 +460,7 @@ fn overwrite_deduped_exchanges_a_complete_replacement_and_never_inserts_into_the
     // Each staged row carries the version of the run, so the staging table is a whole table.
     for line in wire.bodies[3].lines() {
         assert_eq!(
-            serde_json::from_str::<Value>(line).unwrap()["_runnel_version"],
+            serde_json::from_str::<Value>(line).unwrap()["_clyote_version"],
             7
         );
     }
@@ -480,7 +480,7 @@ fn incremental_selections_are_accepted_with_append_only() {
             .filter(|pair| pair.source == SourceSyncMode::Incremental)
             .all(|pair| pair.destination == WriteMode::Append)
     );
-    let _ = runnel_clickhouse::register();
+    let _ = clyote_clickhouse::register();
     let append = json!({"type": "clickhouse", "write_mode": "append"});
     for source in [SourceSyncMode::FullRefresh, SourceSyncMode::Incremental] {
         assert!(
@@ -501,7 +501,7 @@ fn incremental_selections_are_accepted_with_append_only() {
         &[SourceSyncMode::Incremental],
     )
     .unwrap_err();
-    assert_eq!(refused.code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(refused.code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
     let deduped = json!({"type": "clickhouse", "write_mode": "append_deduped"});
     let refused = preflight_operation(
         "clickhouse",
@@ -510,10 +510,10 @@ fn incremental_selections_are_accepted_with_append_only() {
         &[SourceSyncMode::Incremental],
     )
     .unwrap_err();
-    assert_eq!(refused.code, "RNL-DESTINATION-WRITE-MODE-UNSUPPORTED");
+    assert_eq!(refused.code, "CLY-DESTINATION-WRITE-MODE-UNSUPPORTED");
 
     // Validation names the stream that asked for it, and the setting it needs.
-    let contract = &runnel_core::destinations::registered("clickhouse")
+    let contract = &clyote_core::destinations::registered("clickhouse")
         .unwrap()
         .contract;
     let document = |write_mode: &str| {
@@ -527,7 +527,7 @@ fn incremental_selections_are_accepted_with_append_only() {
             "write_mode": write_mode,
         })
     };
-    let selection = |mode: &str| runnel_core::destinations::StreamSelection {
+    let selection = |mode: &str| clyote_core::destinations::StreamSelection {
         index: 3,
         name: None,
         sync_mode: Some(mode.to_owned()),
@@ -546,7 +546,7 @@ fn incremental_selections_are_accepted_with_append_only() {
     );
     let errors = contract.validate(&document("overwrite"), &[selection("incremental")]);
     assert_eq!(errors.len(), 1);
-    assert_eq!(errors[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(errors[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
     assert_eq!(errors[0].path, "/streams/3/sync_mode");
     assert!(errors[0].message.contains("write_mode append"));
 }
@@ -557,7 +557,7 @@ fn incremental_selections_are_accepted_with_append_only() {
 #[test]
 fn a_stream_takes_one_more_than_the_runs_that_published_it() {
     let client = ClickHouseClient::with_credentials("https://ch.invalid", "db", "u", "p").unwrap();
-    let control = ClickHouseControlStore::new("db", "runnel");
+    let control = ClickHouseControlStore::new("db", "clyote");
     let generation = |published: &str| {
         let mut wire = Wire::default().reply("uniqExact(run_id)", published);
         let generation = control
@@ -592,7 +592,7 @@ fn an_append_the_server_still_runs_is_neither_counted_nor_replayed() {
     let mut wire = Wire::default()
         .reply("SELECT status, payload", marker_row("publishing", "a1", 2))
         .reply(IN_FLIGHT, "1\n")
-        .reply("SELECT count() FROM `db`.`runnel_stg_", "2\n");
+        .reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
     assert_eq!(
         publish(&mut wire, WriteMode::Append, "a2", &rows()),
         Err("append_in_flight")
@@ -601,7 +601,7 @@ fn an_append_the_server_still_runs_is_neither_counted_nor_replayed() {
         !wire
             .statements
             .iter()
-            .any(|s| s.starts_with("INSERT INTO `db`.`runnel_users` (")
+            .any(|s| s.starts_with("INSERT INTO `db`.`clyote_users` (")
                 || s.starts_with("CREATE TABLE")
                 || s.contains("JSONExtractString")),
         "{:?}",
@@ -613,13 +613,13 @@ fn an_append_the_server_still_runs_is_neither_counted_nor_replayed() {
 fn every_attempt_names_the_append_statement_by_run_and_stream() {
     let query_id = |attempt: &str| {
         let mut wire = Wire::default()
-            .reply("SELECT count() FROM `db`.`runnel_stg_", "2\n")
+            .reply("SELECT count() FROM `db`.`clyote_stg_", "2\n")
             .reply(IN_FLIGHT, "0\n");
         publish(&mut wire, WriteMode::Append, attempt, &rows()).unwrap();
         let index = wire
             .statements
             .iter()
-            .position(|s| s.starts_with("INSERT INTO `db`.`runnel_users` ("))
+            .position(|s| s.starts_with("INSERT INTO `db`.`clyote_users` ("))
             .unwrap();
         Url::parse(&wire.urls[index])
             .unwrap()
@@ -629,7 +629,7 @@ fn every_attempt_names_the_append_statement_by_run_and_stream() {
             .unwrap()
     };
     assert_eq!(query_id("a1"), query_id("a2"));
-    assert!(query_id("a1").starts_with("runnel-append-"));
+    assert!(query_id("a1").starts_with("clyote-append-"));
 }
 
 #[test]
@@ -652,7 +652,7 @@ fn an_append_reconciles_against_the_attempt_whose_row_count_it_landed() {
         !wire
             .statements
             .iter()
-            .any(|s| s.starts_with("INSERT INTO `db`.`runnel_users` (")),
+            .any(|s| s.starts_with("INSERT INTO `db`.`clyote_users` (")),
         "{:?}",
         wire.statements
     );
@@ -680,7 +680,7 @@ fn an_append_reconciles_against_the_attempt_whose_row_count_it_landed() {
 
 #[test]
 fn the_lease_is_renewed_and_checked_before_a_stream_becomes_visible() {
-    let lease = runnel_clickhouse::control::Lease {
+    let lease = clyote_clickhouse::control::Lease {
         pipeline_id: "conn".to_owned(),
         run_id: "run-1".to_owned(),
         attempt_id: "a1".to_owned(),
@@ -690,12 +690,12 @@ fn the_lease_is_renewed_and_checked_before_a_stream_becomes_visible() {
     let run = |rivals: &'static str| {
         let client =
             ClickHouseClient::with_credentials("https://ch.invalid", "db", "u", "p").unwrap();
-        let control = ClickHouseControlStore::new("db", "runnel");
+        let control = ClickHouseControlStore::new("db", "clyote");
         let columns = columns();
         let key = ["id".to_owned()];
         let mut wire = Wire::default()
             .reply("SELECT count() FROM (SELECT run_id", rivals)
-            .reply("SELECT count() FROM `db`.`runnel_stg_", "2\n");
+            .reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
         let result = Publisher {
             client: &client,
             control: &control,
@@ -724,7 +724,7 @@ fn the_lease_is_renewed_and_checked_before_a_stream_becomes_visible() {
     // Nobody else holds the pipeline: the claim is renewed, then the intent is recorded.
     let (result, wire) = run("0\n");
     result.unwrap();
-    let renewed = position(&wire, "runnel_lease_log` (pipeline_id").unwrap();
+    let renewed = position(&wire, "clyote_lease_log` (pipeline_id").unwrap();
     let intent = wire
         .bodies
         .iter()

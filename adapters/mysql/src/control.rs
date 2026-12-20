@@ -1,12 +1,12 @@
+use clyote_core::commit::{
+    CasResult, CommitControlPort, CommitError, ListedObject, VersionedObject,
+};
+use clyote_core::destinations::signals::{self, Reason};
+use clyote_core::sources::failure_class::take_database_class;
 use mysql_async::{
     Conn, Opts, Params,
     prelude::{FromRow, Queryable},
 };
-use runnel_core::commit::{
-    CasResult, CommitControlPort, CommitError, ListedObject, VersionedObject,
-};
-use runnel_core::destinations::signals::{self, Reason};
-use runnel_core::sources::failure_class::take_database_class;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,11 +15,11 @@ use crate::sql::quote;
 pub(crate) const IO: Duration = Duration::from_secs(10);
 /// The control table. Same name and columns as the PostgreSQL destination's (`path`, `generation`,
 /// `bytes`, `updated_at`); MySQL needs a bounded `path` to index it.
-pub(crate) const OBJECTS: &str = "runnel_control_objects";
-const OBJECTS_COMMENT: &str = "runnel-mysql-control-v1";
+pub(crate) const OBJECTS: &str = "clyote_control_objects";
+const OBJECTS_COMMENT: &str = "clyote-mysql-control-v1";
 /// The prefix of the server-side lock that serializes the creation of the control table; the
 /// database follows it as a digest, because a lock name is server-wide and at most 64 characters.
-const CREATE_LOCK: &str = "runnel-mysql-control-v1:";
+const CREATE_LOCK: &str = "clyote-mysql-control-v1:";
 /// The longest a run waits for that lock, in seconds: below [`IO`], so the wait ends before the
 /// statement that asks for it.
 const CREATE_LOCK_WAIT_SECONDS: u64 = 8;
@@ -139,8 +139,8 @@ impl Session {
     /// lock wait that ran out. The statement had no effect, so sending it again is the same as
     /// sending it the first time. Only outside a transaction: inside one the server rolled back
     /// every statement of it, and the caller decides what to do. At most [`STATEMENT_ATTEMPTS`]
-    /// attempts, within the statement's `timeout`; each repeat is a `runnel_destination_retry`
-    /// event and a count of `runnel.destination.retries`. A statement that meets no contention
+    /// attempts, within the statement's `timeout`; each repeat is a `clyote_destination_retry`
+    /// event and a count of `clyote.destination.retries`. A statement that meets no contention
     /// makes no extra call.
     fn retrying<T>(
         &mut self,
@@ -388,7 +388,7 @@ impl Control {
     /// pointer moved and fails before it changes any data.
     pub fn fence(&self, path: &str, expected: u64, timeout: Duration) -> Result<()> {
         let rows: Vec<u64> = self.db.lock().map_err(|_| STORAGE)?.query(
-            "SELECT generation FROM runnel_control_objects WHERE path = ? AND generation = ? FOR UPDATE",
+            "SELECT generation FROM clyote_control_objects WHERE path = ? AND generation = ? FOR UPDATE",
             (path, expected), timeout,
         )?;
         if rows.as_slice() != [expected] {
@@ -405,14 +405,14 @@ pub(crate) fn update_pointer(
     bytes: Vec<u8>,
     timeout: Duration,
 ) -> Result<u64> {
-    db.exec("UPDATE runnel_control_objects SET bytes = ?, generation = generation + 1 WHERE path = ? AND generation = ?",
+    db.exec("UPDATE clyote_control_objects SET bytes = ?, generation = generation + 1 WHERE path = ? AND generation = ?",
         (bytes, path, generation), timeout)
 }
 
 impl CommitControlPort for Control {
     fn read(&mut self, path: &str, timeout: Duration) -> Result<Option<VersionedObject>> {
         let rows: Vec<(u64, Vec<u8>)> = self.db.lock().map_err(|_| STORAGE)?.query(
-            "SELECT generation, bytes FROM runnel_control_objects WHERE path = ?",
+            "SELECT generation, bytes FROM clyote_control_objects WHERE path = ?",
             (path,),
             timeout,
         )?;
@@ -427,12 +427,12 @@ impl CommitControlPort for Control {
         // Idempotent for the same bytes, so the retry of a write whose answer was lost finds its own
         // record. A record that exists with other bytes is never replaced.
         db.exec(
-            "INSERT INTO runnel_control_objects (path, generation, bytes) VALUES (?, 1, ?) ON DUPLICATE KEY UPDATE generation = generation",
+            "INSERT INTO clyote_control_objects (path, generation, bytes) VALUES (?, 1, ?) ON DUPLICATE KEY UPDATE generation = generation",
             (path, bytes.as_slice()),
             timeout,
         )?;
         let stored: Vec<(u64, Vec<u8>)> = db.query(
-            "SELECT generation, bytes FROM runnel_control_objects WHERE path = ?",
+            "SELECT generation, bytes FROM clyote_control_objects WHERE path = ?",
             (path,),
             timeout,
         )?;
@@ -452,7 +452,7 @@ impl CommitControlPort for Control {
     ) -> Result<Vec<ListedObject>> {
         // The collation of `path` is binary, so the comparison of the prefix is exact.
         let rows: Vec<(String, u64, i64, u64)> = self.db.lock().map_err(|_| STORAGE)?.query(
-            "SELECT path, generation, CAST(UNIX_TIMESTAMP(updated_at) * 1000000 AS SIGNED), LENGTH(bytes) FROM runnel_control_objects WHERE LEFT(path, CHAR_LENGTH(?)) = ? ORDER BY path LIMIT ?",
+            "SELECT path, generation, CAST(UNIX_TIMESTAMP(updated_at) * 1000000 AS SIGNED), LENGTH(bytes) FROM clyote_control_objects WHERE LEFT(path, CHAR_LENGTH(?)) = ? ORDER BY path LIMIT ?",
             (prefix, prefix, max_objects.saturating_add(1) as u64),
             timeout,
         )?;
@@ -478,7 +478,7 @@ impl CommitControlPort for Control {
         timeout: Duration,
     ) -> Result<bool> {
         let deleted = self.db.lock().map_err(|_| STORAGE)?.exec(
-            "DELETE FROM runnel_control_objects WHERE path = ? AND generation = ?",
+            "DELETE FROM clyote_control_objects WHERE path = ? AND generation = ?",
             (path, generation),
             timeout,
         )?;
@@ -509,7 +509,7 @@ impl CommitControlPort for Control {
                 // One statement decides: of two writers racing to create the object exactly one
                 // inserts a row, the other changes nothing and loses.
                 let inserted = db.exec(
-                    "INSERT INTO runnel_control_objects (path, generation, bytes) VALUES (?, 1, ?) ON DUPLICATE KEY UPDATE generation = generation",
+                    "INSERT INTO clyote_control_objects (path, generation, bytes) VALUES (?, 1, ?) ON DUPLICATE KEY UPDATE generation = generation",
                     (path, bytes),
                     timeout,
                 )?;

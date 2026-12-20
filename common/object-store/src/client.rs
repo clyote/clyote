@@ -1,12 +1,12 @@
 //! The object storage client port: every storage call the object store, the control store and the
 //! secret rotation guard make, with the bucket (or container) named per call so one client serves many.
-use runnel_core::{
+use clyote_core::{
     commit::{CasResult, CommitError, VersionedObject},
     execution::ExecutionError,
 };
 use std::time::Duration;
 
-pub use runnel_core::commit::ListingFailure;
+pub use clyote_core::commit::ListingFailure;
 
 pub trait StorageClient: Send {
     /// The scheme a message prints before the bucket of this client's locations, such as `gs://`.
@@ -59,7 +59,7 @@ pub trait StorageClient: Send {
     fn verify_output_control(
         &mut self,
         bucket: &str,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         timeout: Duration,
     ) -> Result<(), CommitError>;
 
@@ -70,7 +70,7 @@ pub trait StorageClient: Send {
     fn verify_outputs_control(
         &mut self,
         bucket: &str,
-        objects: &[runnel_core::commit::ObjectRef],
+        objects: &[clyote_core::commit::ObjectRef],
         timeout: Duration,
     ) -> Result<(), CommitError> {
         let started = std::time::Instant::now();
@@ -87,7 +87,7 @@ pub trait StorageClient: Send {
     fn read_output_control(
         &mut self,
         _bucket: &str,
-        _object: &runnel_core::commit::ObjectRef,
+        _object: &clyote_core::commit::ObjectRef,
         _max_bytes: usize,
         _timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {
@@ -100,7 +100,7 @@ pub trait StorageClient: Send {
         _bucket: &str,
         _prefix: &str,
         _timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
         Err(CommitError::StoreFailure)
     }
 
@@ -113,7 +113,7 @@ pub trait StorageClient: Send {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
         let listed = self.list_objects(bucket, prefix, timeout)?;
         if listed.len() > max_objects {
             return Err(CommitError::StagingLimitExceeded);
@@ -130,7 +130,7 @@ pub trait StorageClient: Send {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, ListingFailure> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, ListingFailure> {
         self.list_objects_limited(bucket, prefix, max_objects, timeout)
             .map_err(ListingFailure::from)
     }
@@ -143,7 +143,7 @@ pub trait StorageClient: Send {
         _prefix: &str,
         _max_objects: usize,
         _timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, CommitError> {
         Err(CommitError::StoreFailure)
     }
 

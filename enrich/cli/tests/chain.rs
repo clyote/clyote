@@ -1,7 +1,7 @@
-//! The chain, offline: an origin pipeline lands survey_memos in a local directory, `runnel-enrich run`
-//! enriches them with a fake Vertex into `<pipeline>--memo_enrichment`, and `runnel-transform run` reads that
-//! view and writes its own table. Runnel Enrich and Runnel Transform meet only in committed data: the test runs `runnel-transform`
-//! as a child process, as `runnel transform` does, and `runnel-enrich-cli` links no transform code.
+//! The chain, offline: an origin pipeline lands survey_memos in a local directory, `clyote-enrich run`
+//! enriches them with a fake Vertex into `<pipeline>--memo_enrichment`, and `clyote-transform run` reads that
+//! view and writes its own table. Clyote Enrich and Clyote Transform meet only in committed data: the test runs `clyote-transform`
+//! as a child process, as `clyote transform` does, and `clyote-enrich-cli` links no transform code.
 
 #[path = "support/fake_vertex.rs"]
 mod fake_vertex;
@@ -13,9 +13,9 @@ mod responder;
 use fixture::{Memo, Settings, World, sibling_binary, view_rows};
 use responder::Script;
 
-const SQL: &str = "SELECT survey_id, memo_id, sentiment, visit_reason, visit_reason_taxonomy_version, _runnel_enrich_enriched_at
+const SQL: &str = "SELECT survey_id, memo_id, sentiment, visit_reason, visit_reason_taxonomy_version, _clyote_enrich_enriched_at
 FROM memo_enrichment
-WHERE _runnel_enrich_status <> 'failed'
+WHERE _clyote_enrich_status <> 'failed'
 ";
 
 fn write_transform_project(world: &World, enriched_pipeline: &str) -> std::path::PathBuf {
@@ -23,7 +23,7 @@ fn write_transform_project(world: &World, enriched_pipeline: &str) -> std::path:
     world.write_manifest(
         "enriched-view",
         &format!(
-            "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: {enriched_pipeline}--memo_enrichment\n  path: {}\n  format: parquet\nstreams:\n  - name: memo_enrichment\n",
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: {enriched_pipeline}--memo_enrichment\n  path: {}\n  format: parquet\nstreams:\n  - name: memo_enrichment\n",
             world.destination().display()
         ),
     );
@@ -32,7 +32,7 @@ fn write_transform_project(world: &World, enriched_pipeline: &str) -> std::path:
     std::fs::write(
         &pipeline,
         format!(
-            "api_version: runnel/v1
+            "api_version: clyote/v1
 kind: pipeline
 id: survey-facts
 source:
@@ -52,7 +52,7 @@ transform:
       survey_facts:
         sql: survey_facts.sql
         primary_key: [survey_id, memo_id]
-        order_by: _runnel_enrich_enriched_at
+        order_by: _clyote_enrich_enriched_at
         schema:
           type: object
           required: [survey_id, memo_id]
@@ -62,7 +62,7 @@ transform:
             sentiment: {{type: string}}
             visit_reason: {{type: string}}
             visit_reason_taxonomy_version: {{type: string}}
-            _runnel_enrich_enriched_at: {{type: string, format: date-time}}
+            _clyote_enrich_enriched_at: {{type: string, format: date-time}}
 ",
             derived.display()
         ),
@@ -94,7 +94,7 @@ fn enrich_enriches_what_is_landed_and_transform_reads_the_enriched_view() {
     );
     assert_eq!(rows.len(), 2, "{rows:?}");
     for row in &rows {
-        assert_eq!(row["_runnel_enrich_status"], "succeeded", "{row}");
+        assert_eq!(row["_clyote_enrich_status"], "succeeded", "{row}");
         assert_eq!(row["sentiment"], "positive", "{row}");
         assert_eq!(row["visit_reason"], "catalogue_question", "{row}");
         assert_eq!(
@@ -102,7 +102,7 @@ fn enrich_enriches_what_is_landed_and_transform_reads_the_enriched_view() {
             "{row}"
         );
         assert!(
-            row["_runnel_file_path"]
+            row["_clyote_file_path"]
                 .as_str()
                 .unwrap()
                 .starts_with("file://"),
@@ -115,11 +115,11 @@ fn enrich_enriches_what_is_landed_and_transform_reads_the_enriched_view() {
                 .starts_with("transcript of"),
             "{row}"
         );
-        assert!(row["_runnel_enrich_cost_usd"].as_f64().unwrap() > 0.0);
+        assert!(row["_clyote_enrich_cost_usd"].as_f64().unwrap() > 0.0);
     }
 
-    // Runnel Transform reads that view with the `runnel-view` source and writes its own table.
-    let transform = sibling_binary("runnel-transform-cli", "runnel-transform");
+    // Clyote Transform reads that view with the `clyote-view` source and writes its own table.
+    let transform = sibling_binary("clyote-transform-cli", "clyote-transform");
     let facts = write_transform_project(&world, "surveys-chain");
     let output = std::process::Command::new(transform)
         .args([
@@ -130,11 +130,11 @@ fn enrich_enriches_what_is_landed_and_transform_reads_the_enriched_view() {
             "--pipeline",
         ])
         .arg(&facts)
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-        .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
         .current_dir(&world.dir)
         .output()
-        .expect("run runnel-transform");
+        .expect("run clyote-transform");
     let (code, result, stderr) = fixture::parsed(output);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "succeeded", "{result}");

@@ -4,7 +4,7 @@
 # of the control table. Both overwrite modes stage a complete replacement per attempt and publish
 # it with EXCHANGE TABLES; an append checks the columns of an existing table first. Compiled in
 # with the Cargo feature `clickhouse`.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: destination_manifest
 id: clickhouse
 destination_type: clickhouse

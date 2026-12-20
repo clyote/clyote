@@ -4,5 +4,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
-cargo test --locked -p runnel-ci --features test-fixtures
-cargo clippy --locked -p runnel-ci --all-targets --features test-fixtures -- -D warnings
+cargo test --locked -p clyote-ci --features test-fixtures
+cargo clippy --locked -p clyote-ci --all-targets --features test-fixtures -- -D warnings

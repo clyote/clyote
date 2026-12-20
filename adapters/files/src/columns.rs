@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
-use runnel_core::Diagnostic;
+use clyote_core::Diagnostic;
 use serde_json::{Map, Value, json};
 
 /// The most columns one stream declares.
@@ -179,7 +179,7 @@ pub(crate) fn compile(value: &Value, path: &str) -> Result<Declared, Diagnostic>
         .filter(|entries| (1..=MAX_COLUMNS).contains(&entries.len()))
         .ok_or_else(|| {
             super::diag(
-                "RNL-FILES-COLUMNS-INVALID",
+                "CLY-FILES-COLUMNS-INVALID",
                 at.clone(),
                 "A stream's columns is a list of 1 to 1024 entries, each with a name, a type and an optional nullable.",
             )
@@ -190,7 +190,7 @@ pub(crate) fn compile(value: &Value, path: &str) -> Result<Declared, Diagnostic>
         let at = format!("{at}/{index}");
         let fields = entry.as_object().ok_or_else(|| {
             super::diag(
-                "RNL-FILES-COLUMNS-INVALID",
+                "CLY-FILES-COLUMNS-INVALID",
                 at.clone(),
                 "A column is an object with a name, a type and an optional nullable.",
             )
@@ -214,14 +214,14 @@ fn column<'a>(
         })
         .ok_or_else(|| {
             super::diag(
-                "RNL-FILES-COLUMN-NAME-INVALID",
+                "CLY-FILES-COLUMN-NAME-INVALID",
                 format!("{at}/name"),
                 "A column name is 1 to 256 bytes without control characters.",
             )
         })?;
     if !seen.insert(name) {
         return Err(super::diag(
-            "RNL-FILES-COLUMN-DUPLICATE",
+            "CLY-FILES-COLUMN-DUPLICATE",
             format!("{at}/name"),
             "A stream declares the same column name twice.",
         ));
@@ -232,7 +232,7 @@ fn column<'a>(
         .and_then(ColumnType::parse)
         .ok_or_else(|| {
             super::diag(
-                "RNL-FILES-COLUMN-TYPE-UNKNOWN",
+                "CLY-FILES-COLUMN-TYPE-UNKNOWN",
                 format!("{at}/type"),
                 "A column type is one of string, integer, number, boolean, timestamp, date or binary.",
             )
@@ -241,7 +241,7 @@ fn column<'a>(
         None => true,
         Some(value) => value.as_bool().ok_or_else(|| {
             super::diag(
-                "RNL-FILES-COLUMNS-INVALID",
+                "CLY-FILES-COLUMNS-INVALID",
                 format!("{at}/nullable"),
                 "A column's nullable is true or false.",
             )

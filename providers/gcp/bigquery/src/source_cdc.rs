@@ -3,13 +3,13 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Duration, Utc};
-use runnel_core::commit::{CursorStateKind, SourceSyncMode};
-use runnel_core::execution::{
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, HttpMethod, Mode, SyncMode,
 };
-use runnel_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
-use runnel_core::postgres_contract::valid_identifier;
-use runnel_core::sources::{
+use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
+use clyote_core::postgres_contract::valid_identifier;
+use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition,
 };
@@ -23,7 +23,7 @@ pub(crate) fn compile_dynamic_document(
     project: &str,
     default_dataset: &str,
     cdc_enabled: bool,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
         let plan = SourceDocumentPlan {
             streams: Vec::new(),
@@ -49,8 +49,8 @@ pub(crate) fn compile_dynamic_document(
     for (idx, entry) in entries.iter().enumerate() {
         let path = format!("/streams/{idx}");
         let raw_name = entry.get("name").and_then(Value::as_str).ok_or_else(|| {
-            runnel_core::diagnostic(
-                "RNL-BIGQUERY-SELECTION-INVALID",
+            clyote_core::diagnostic(
+                "CLY-BIGQUERY-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Each selected stream must have a string name.",
@@ -67,16 +67,16 @@ pub(crate) fn compile_dynamic_document(
             ),
         };
         if !valid_bq_ident(dataset) || !valid_bq_ident(table) {
-            return Err(runnel_core::diagnostic(
-                "RNL-BIGQUERY-IDENTIFIER-INVALID",
+            return Err(clyote_core::diagnostic(
+                "CLY-BIGQUERY-IDENTIFIER-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Dataset and table names must be valid BigQuery identifiers.",
             ));
         }
         if !seen.insert((dataset.to_owned(), table.to_owned())) {
-            return Err(runnel_core::diagnostic(
-                "RNL-BIGQUERY-SELECTION-INVALID",
+            return Err(clyote_core::diagnostic(
+                "CLY-BIGQUERY-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Duplicate selected stream in pipeline.",
@@ -86,8 +86,8 @@ pub(crate) fn compile_dynamic_document(
             None | Some("full_refresh") => SyncMode::FullRefresh,
             Some("incremental") => SyncMode::Incremental,
             Some(_) => {
-                return Err(runnel_core::diagnostic(
-                    "RNL-BIGQUERY-SELECTION-INVALID",
+                return Err(clyote_core::diagnostic(
+                    "CLY-BIGQUERY-SELECTION-INVALID",
                     "pipeline",
                     format!("{path}/sync_mode"),
                     "sync_mode must be full_refresh or incremental.",
@@ -102,8 +102,8 @@ pub(crate) fn compile_dynamic_document(
             )
         } else if let Some(cf) = entry.get("cursor_field").and_then(Value::as_str) {
             if !valid_identifier(cf) {
-                return Err(runnel_core::diagnostic(
-                    "RNL-BIGQUERY-CURSOR-INVALID",
+                return Err(clyote_core::diagnostic(
+                    "CLY-BIGQUERY-CURSOR-INVALID",
                     "pipeline",
                     format!("{path}/cursor_field"),
                     "cursor_field must be a safe SQL identifier.",
@@ -141,7 +141,7 @@ pub(crate) fn compile_dynamic_document(
             "json_schema": null,
         }));
     }
-    runnel_core::sources::columns::apply_column_selections(
+    clyote_core::sources::columns::apply_column_selections(
         pipeline,
         &selected_streams,
         &mut streams,
@@ -332,7 +332,7 @@ pub(crate) fn execute_cdc(
     requests_used: &mut usize,
     outcome: &mut ExecutionOutcome,
 ) -> Result<(), ExecutionError> {
-    let _cdc = runnel_core::sources::CdcRead::start();
+    let _cdc = clyote_core::sources::CdcRead::start();
     // Bookmarks are stored with microsecond precision, so the instant is
     // truncated first: the snapshot is then pinned to the stored bookmark.
     let now = context.clock.now();
@@ -381,9 +381,9 @@ pub(crate) fn execute_cdc(
         let fq_table = format!("`{project}.{dataset}.{table}`");
         // The columns the pipeline lists: the snapshot selects only them; a change interval is read
         // whole (CHANGES() has no column list) and the rows are narrowed once decoded.
-        let selected_columns = runnel_core::sources::columns::from_plan(query)?;
+        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list =
-            runnel_core::sources::columns::select_list(selected_columns.as_deref(), &|name| {
+            clyote_core::sources::columns::select_list(selected_columns.as_deref(), &|name| {
                 format!("`{name}`")
             });
         // Each entry is one statement and the bookmark that holds once that
@@ -464,7 +464,7 @@ pub(crate) fn execute_cdc(
                                 );
                             }
                             if let Some(listed) = &selected_columns {
-                                runnel_core::sources::columns::retain_record(obj, listed);
+                                clyote_core::sources::columns::retain_record(obj, listed);
                             }
                         }
                         let rec_bytes = serde_json::to_vec(&record)

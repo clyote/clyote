@@ -38,13 +38,13 @@ streams:
         total: { type: number }
 ```
 
-A manifest of this type is saved as `manifests/<id>/manifest.yaml` of the bundle, with `api_version: runnel/v1`
+A manifest of this type is saved as `manifests/<id>/manifest.yaml` of the bundle, with `api_version: clyote/v1`
 above its `kind: postgres`. The `source` block of the Pipeline names it by id and supplies non-secret `config`,
 its secret reference and its host policy, and the `destination` block names where the rows go:
 
 ```yaml
 # pipelines/orders-prod/pipeline.yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: orders-prod
 source:
@@ -53,7 +53,7 @@ source:
     host: db.example.internal
     port: 5432
     database: commerce
-    username: runnel_reader
+    username: clyote_reader
     ssl_mode: verify-full
   secrets:
     password: projects/example/secrets/postgres-reader/versions/latest
@@ -104,7 +104,7 @@ streams:
 enforces the run's response-byte limit per serialized record together with the
 shared total-byte, record, page, and deadline limits. PostgreSQL computes the
 serialized row size, and oversized row contents are rejected before transfer to
-Runnel. Supported scalar output types
+Clyote. Supported scalar output types
 are boolean, 16/32/64-bit integers, finite float, exact `numeric` (rendered
 as a JSON number with every digit preserved), OID, text, UUID, date,
 timestamp, time, interval, money, network, bit string, XML, JSONPath and
@@ -127,19 +127,19 @@ A stream of the Pipeline can list the columns to read, with `columns: [id, updat
 its `streams` entry (1 to 1000 distinct names). The list is validated before any connection is
 opened, against the schema the source document declares for the stream:
 
-- a name the schema does not hold is refused with `RNL-COLUMNS-UNKNOWN`;
+- a name the schema does not hold is refused with `CLY-COLUMNS-UNKNOWN`;
 - a list that leaves out a primary-key column or the cursor column is refused with
-  `RNL-COLUMNS-KEY-OMITTED` (with change capture the key is always needed, because a delete is known
+  `CLY-COLUMNS-KEY-OMITTED` (with change capture the key is always needed, because a delete is known
   only by its key);
 - an empty list, a repeated name, a name that is not a plain identifier or a list over 1000 names is
-  refused with `RNL-COLUMNS-INVALID`.
+  refused with `CLY-COLUMNS-INVALID`.
 
 Without `columns` the stream reads every column, as before. With it, snapshot and cursor reads
 select only the listed columns, the declared output schema carries only them, and the record JSON
-lacks the others; the output contract (the `_runnel_*` control columns) is unchanged. In change
+lacks the others; the output contract (the `_clyote_*` control columns) is unchanged. In change
 capture the database still sends the whole row image of a change (PostgreSQL logical decoding, the
 MySQL binlog, SQL Server change tracking joins the listed columns only, BigQuery `CHANGES()`), and
-Runnel drops the unlisted columns once it has decoded them; this narrows the output, not the work
+Clyote drops the unlisted columns once it has decoded them; this narrows the output, not the work
 the server does for a change.
 
 Selecting is not erasing. A table that already exists in the destination keeps a column that is no
@@ -170,7 +170,7 @@ normalizes JSONB before extraction, so original whitespace, key order, duplicate
 keys and exponent spelling are not retained by that type. JSON objects with
 duplicate keys (including escaped spellings of the same key, at any depth)
 reject the run rather than silently losing a value. JSONB's own last-key-wins
-normalization has already occurred before Runnel receives it. These differences
+normalization has already occurred before Clyote receives it. These differences
 follow the [PostgreSQL 17 JSON type contract](https://www.postgresql.org/docs/17/datatype-json.html).
 
 Malformed JSON, invalid Unicode surrogate escapes and nesting that reaches the
@@ -179,7 +179,7 @@ to errors. PostgreSQL also validates JSON on insertion. Conversion uses its
 [`row_to_json` function](https://www.postgresql.org/docs/17/functions-json.html),
 which emits JSON/JSONB fields as values, not escaped document strings.
 
-The existing shared mapper writes undeclared fields into `_runnel_record_json` and
+The existing shared mapper writes undeclared fields into `_clyote_record_json` and
 declared object/array/union properties into lossless JSON string columns. It
 continues to govern output schema validation and evolution. Lossless numeric
 payload preservation applies to these JSON string projections; choosing a
@@ -209,7 +209,7 @@ The response-byte limit caps each server-encoded record and the sum of encoded
 record bytes in a batch. The total-byte budget spans all selected streams.
 An oversized record is replaced with SQL NULL plus its size before transfer,
 so its content is not downloaded or decoded. PostgreSQL still computes the
-encoded row on the server; this is not a server-memory limit. Runnel holds a
+encoded row on the server; this is not a server-memory limit. Clyote holds a
 bounded current record alongside a bounded batch and driver buffers. Decoded
 JSON allocation overhead is not equal to serialized bytes. Row-count scaling
 and batch measurements are recorded separately from destination writer memory.
@@ -229,7 +229,7 @@ of the `test_decoding` output plugin. The server needs `wal_level = logical`, an
 must be allowed to create and read replication slots; `check` verifies the first and that each selected table
 is readable.
 
-Each pipeline owns one slot. `replication_slot` is a prefix (default `runnel_cdc`, lower-case
+Each pipeline owns one slot. `replication_slot` is a prefix (default `clyote_cdc`, lower-case
 letters, digits and underscores), and the pipeline completes it with a digest of its id, so two
 pipelines of the same database never advance each other's slot. A slot holds write-ahead log
 until it is advanced: drop the slot of a pipeline you remove.
@@ -238,11 +238,11 @@ The first read of a table is a snapshot. It waits, for up to 60 seconds, until e
 that was open when the read started has ended, and the token records which transactions the
 snapshot contained. Later runs read whole transactions from the slot and publish one only when
 its commit record lies after the committed position and the snapshot did not contain it.
-`_runnel_cdc_cursor` is the commit position of the transaction (the slot position for snapshot
+`_clyote_cdc_cursor` is the commit position of the transaction (the slot position for snapshot
 rows), so every row of one transaction carries the same value. The slot is advanced only to
 positions a destination already committed, and only when every selected stream has one.
 
-A run is refused with `RNL-EXECUTION-SOURCE-CURSOR-INVALID` when the slot is missing, when it
+A run is refused with `CLY-EXECUTION-SOURCE-CURSOR-INVALID` when the slot is missing, when it
 was advanced past a committed position, or when the committed token belongs to another slot or
 was written before positions were commit positions. The changes in between cannot be read
 again; reset the stream's state to take a new snapshot.
@@ -250,10 +250,10 @@ again; reset the stream's state to take a new snapshot.
 Delivery is at-least-once: a run that fails after the destination published and before the
 position was committed reads the same transactions again.
 
-A `TRUNCATE` of a captured table is emitted as a marker row with `_runnel_cdc_op` set to `t`. A
+A `TRUNCATE` of a captured table is emitted as a marker row with `_clyote_cdc_op` set to `t`. A
 statement that truncates several tables yields one marker for each captured table it names, and
 a table that is not captured yields none. The marker carries the commit position in
-`_runnel_cdc_cursor`, keeps its place among the other rows of its transaction, and has null in
+`_clyote_cdc_cursor`, keeps its place among the other rows of its transaction, and has null in
 every other column. The flags of the statement (`RESTART IDENTITY`, `CASCADE`) are not recorded. A
 destination in append mode appends the marker like any row and deletes nothing, so the rows
 written before it stay in the table. See the
@@ -269,8 +269,8 @@ belongs to the previous server/test snapshot; it is separate from resumed
 verification. The original A4 report retains its earlier failed attempts.
 
 The database tests execute fixture SQL, so they require both
-`RUNNEL_TEST_POSTGRES_DISPOSABLE=1` and an explicit nonzero u16
-`RUNNEL_TEST_POSTGRES_PORT`. Pipelines stay on `127.0.0.1`; missing or malformed
+`CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and an explicit nonzero u16
+`CLYOTE_TEST_POSTGRES_PORT`. Pipelines stay on `127.0.0.1`; missing or malformed
 selection refuses before opening the connection. The marker acknowledges that
 the selected database is an owned disposable fixture. It does not discover or
 authorize an ambient database. The shared hosted gate uses the same five exact

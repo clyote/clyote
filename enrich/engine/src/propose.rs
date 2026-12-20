@@ -1,6 +1,6 @@
 //! Proposing a taxonomy from a sample of texts.
 //!
-//! `runnel-enrich taxonomy propose` reads the texts a classification would read, takes a deterministic
+//! `clyote-enrich taxonomy propose` reads the texts a classification would read, takes a deterministic
 //! sample, and asks the model for the labels that would cover it. The sample is split into chunks
 //! that each fit the model's input limit (measured with `countTokens`), every chunk is mapped to
 //! candidate labels by one call, and one reduce call merges the candidates of all chunks into the

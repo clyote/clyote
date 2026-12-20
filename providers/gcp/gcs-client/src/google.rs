@@ -2,13 +2,13 @@
 mod objects;
 pub use objects::{ObjectError, ObjectMetadata, StreamingUpload, take_storage_class};
 
-use google_cloud_storage::client::{Storage, StorageControl};
-use runnel_core::{
+use clyote_core::{
     commit::{CasResult, CommitError, VersionedObject},
     execution::ExecutionError,
 };
-use runnel_gcp_auth::LazyRuntime;
-use runnel_object_store::{ListingFailure, StorageClient};
+use clyote_gcp_auth::LazyRuntime;
+use clyote_object_store::{ListingFailure, StorageClient};
+use google_cloud_storage::client::{Storage, StorageControl};
 use std::time::Duration;
 
 /// The permissions a run needs on its bucket, which `check_write_access` asks the service about.
@@ -37,7 +37,7 @@ fn missing_permissions(granted: &[String]) -> Vec<&'static str> {
 }
 
 fn verify_output_metadata(
-    expected: &runnel_core::commit::ObjectRef,
+    expected: &clyote_core::commit::ObjectRef,
     generation: u64,
     size: u64,
     sha256: &str,
@@ -165,7 +165,7 @@ impl GoogleStorageClient {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, ListingFailure> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, ListingFailure> {
         use google_cloud_gax::paginator::ItemPaginator;
         if timeout.is_zero() {
             return Err(CommitError::StoreFailure.into());
@@ -176,7 +176,7 @@ impl GoogleStorageClient {
             .map_err(|_| ListingFailure::from(CommitError::StoreFailure))?;
         // The list lives outside the future: a timeout drops the future, and the count must
         // survive it.
-        let mut listed: Vec<runnel_core::commit::ListedObject> = Vec::new();
+        let mut listed: Vec<clyote_core::commit::ListedObject> = Vec::new();
         let result = runtime.block_on(async {
             tokio::time::timeout(timeout, async {
                 if self.control_client.is_none() {
@@ -201,7 +201,7 @@ impl GoogleStorageClient {
                         return Err(CommitError::StagingLimitExceeded);
                     }
                     let updated = item.update_time.as_ref().ok_or(CommitError::StoreFailure)?;
-                    listed.push(runnel_core::commit::ListedObject {
+                    listed.push(clyote_core::commit::ListedObject {
                         path: item.name.clone(),
                         generation: u64::try_from(item.generation)
                             .map_err(|_| CommitError::StoreFailure)?,
@@ -280,7 +280,7 @@ impl GoogleStorageClient {
 async fn verify_gcs_object(
     client: &Storage,
     bucket: &str,
-    expected: &runnel_core::commit::ObjectRef,
+    expected: &clyote_core::commit::ObjectRef,
 ) -> Result<(), CommitError> {
     use sha2::Digest;
     let mut response = client
@@ -499,7 +499,7 @@ impl StorageClient for GoogleStorageClient {
                 while let Some(chunk) = response.next().await {
                     let chunk = chunk.map_err(|_| CommitError::StoreFailure)?;
                     if bytes.len().saturating_add(chunk.len())
-                        > runnel_core::commit::MAX_POINTER_BYTES
+                        > clyote_core::commit::MAX_POINTER_BYTES
                     {
                         return Err(CommitError::PointerTooLarge);
                     }
@@ -569,7 +569,7 @@ impl StorageClient for GoogleStorageClient {
     fn verify_output_control(
         &mut self,
         bucket: &str,
-        expected: &runnel_core::commit::ObjectRef,
+        expected: &clyote_core::commit::ObjectRef,
         timeout: Duration,
     ) -> Result<(), CommitError> {
         if timeout.is_zero() {
@@ -602,7 +602,7 @@ impl StorageClient for GoogleStorageClient {
     fn verify_outputs_control(
         &mut self,
         bucket: &str,
-        objects: &[runnel_core::commit::ObjectRef],
+        objects: &[clyote_core::commit::ObjectRef],
         timeout: Duration,
     ) -> Result<(), CommitError> {
         if timeout.is_zero() || objects.len() > 8 {
@@ -640,7 +640,7 @@ impl StorageClient for GoogleStorageClient {
         bucket: &str,
         prefix: &str,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
         self.list_objects_limited(bucket, prefix, usize::MAX, timeout)
     }
 
@@ -650,7 +650,7 @@ impl StorageClient for GoogleStorageClient {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
         self.list_objects_limited_counted(bucket, prefix, max_objects, timeout)
             .map_err(|failure| failure.error)
     }
@@ -661,11 +661,11 @@ impl StorageClient for GoogleStorageClient {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, ListingFailure> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, ListingFailure> {
         Ok(self
             .list_sized_counted(bucket, prefix, max_objects, timeout)?
             .into_iter()
-            .map(|object| runnel_core::commit::StagedListing {
+            .map(|object| clyote_core::commit::StagedListing {
                 path: object.path,
                 generation: object.generation,
                 updated_at: object.updated_at,
@@ -680,7 +680,7 @@ impl StorageClient for GoogleStorageClient {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, CommitError> {
         self.list_sized_counted(bucket, prefix, max_objects, timeout)
             .map_err(|failure| failure.error)
     }
@@ -835,7 +835,7 @@ impl StorageClient for GoogleStorageClient {
         data: Vec<u8>,
         timeout: Duration,
     ) -> Result<CasResult, CommitError> {
-        if timeout.is_zero() || data.len() > runnel_core::commit::MAX_POINTER_BYTES {
+        if timeout.is_zero() || data.len() > clyote_core::commit::MAX_POINTER_BYTES {
             return Err(CommitError::StoreFailure);
         }
         let runtime = self.runtime.take().map_err(|_| CommitError::StoreFailure)?;
@@ -877,7 +877,7 @@ impl StorageClient for GoogleStorageClient {
     fn read_output_control(
         &mut self,
         bucket: &str,
-        expected: &runnel_core::commit::ObjectRef,
+        expected: &clyote_core::commit::ObjectRef,
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {

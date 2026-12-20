@@ -27,13 +27,13 @@ fn empty_overwrite_policy_is_boolean_opt_out_and_does_not_change_output_identity
 }
 
 #[test]
-fn an_absent_table_prefix_is_runnel_and_an_empty_one_is_refused() {
+fn an_absent_table_prefix_is_clyote_and_an_empty_one_is_refused() {
     let mut document = destination_config("append");
-    document["table_prefix"] = json!("runnel");
+    document["table_prefix"] = json!("clyote");
     let written = DestinationConfig::parse(&document).unwrap();
     document.as_object_mut().unwrap().remove("table_prefix");
     let absent = DestinationConfig::parse(&document).unwrap();
-    assert_eq!(absent.table_prefix, "runnel");
+    assert_eq!(absent.table_prefix, "clyote");
     assert_eq!(
         absent.output_identity().unwrap(),
         written.output_identity().unwrap()
@@ -48,9 +48,9 @@ fn an_absent_table_prefix_is_runnel_and_an_empty_one_is_refused() {
 }
 
 #[test]
-fn validates_runnel_owned_bigquery_destination_config_offline() {
+fn validates_clyote_owned_bigquery_destination_config_offline() {
     let config = DestinationConfig::parse(&destination_config("append")).unwrap();
-    assert_eq!(config.project_id, "runnel-test-1");
+    assert_eq!(config.project_id, "clyote-test-1");
     assert_eq!(config.dataset_id, "analytics");
     assert_eq!(
         config.mode_for_source("full_refresh").unwrap(),
@@ -61,7 +61,7 @@ fn validates_runnel_owned_bigquery_destination_config_offline() {
         WriteMode::IncrementalAppend
     );
     let output = config.output_schema().unwrap();
-    assert!(output["properties"].get("_runnel_raw_id").is_some());
+    assert!(output["properties"].get("_clyote_raw_id").is_some());
     assert_eq!(
         project_schema(&output)
             .unwrap()
@@ -134,7 +134,7 @@ fn bigquery_destination_rejects_unsafe_config_and_removed_fields() {
     );
     for removed in ["column_profile", "record_layout"] {
         let mut config = destination_config("append");
-        config[removed] = json!("runnel");
+        config[removed] = json!("clyote");
         assert!(DestinationConfig::parse(&config).is_err(), "{removed}");
     }
     let mut config = destination_config("append");
@@ -172,24 +172,24 @@ fn validates_google_cloud_project_id_grammar_offline() {
 fn control_metadata_contract_has_a_new_identity_for_explicit_migration() {
     let config = DestinationConfig::parse(&destination_config("append")).unwrap();
     let (_, identity) = config.output_identity().unwrap();
-    let old_v1 = hex::encode(Sha256::digest(b"runnel-bigquery-v1:legacy:direct"));
+    let old_v1 = hex::encode(Sha256::digest(b"clyote-bigquery-v1:legacy:direct"));
     let old_v2 = hex::encode(Sha256::digest(
-        b"runnel-bigquery-v2:durable-record-context;nullable-observed-loaded-at;lossless-payload:runnel:direct",
+        b"clyote-bigquery-v2:durable-record-context;nullable-observed-loaded-at;lossless-payload:clyote:direct",
     ));
     assert_ne!(identity, old_v1);
     assert_ne!(identity, old_v2);
     assert_eq!(
         identity,
         hex::encode(Sha256::digest(
-            b"runnel-bigquery-v3:durable-record-context;lossless-payload"
+            b"clyote-bigquery-v3:durable-record-context;lossless-payload"
         ))
     );
 }
 
 #[test]
 fn operation_declarations_match_runtime_modes_and_checkpoint_behavior() {
-    use runnel_core::commit::{SourceSyncMode, WriteMode as CoreMode};
-    use runnel_core::destinations::{CheckpointBehavior, DestinationOperation};
+    use clyote_core::commit::{SourceSyncMode, WriteMode as CoreMode};
+    use clyote_core::destinations::{CheckpointBehavior, DestinationOperation};
     {
         let declared = DestinationConfig::operation_capabilities(DestinationOperation::NativeRun);
         for (mode_text, core_mode) in [

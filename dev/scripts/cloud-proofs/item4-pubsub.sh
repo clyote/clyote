@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Item 4 of the cloud proof: POST /pubsub against a local `runnel serve`, with Pub/Sub push
+# Item 4 of the cloud proof: POST /pubsub against a local `clyote serve`, with Pub/Sub push
 # bodies built by hand. Two services run in turn, each on loopback with the pipeline document of
 # one pipeline, because a service runs one configured pipeline.
 #
@@ -11,7 +11,7 @@
 # Each case is checked against the documented answer. A 2xx acknowledges the message; a non-2xx
 # makes Pub/Sub redeliver it.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/item4 CLOUD_PROOF_BIN=$HOME/runnel-proof-bin/view/runnel ./item4-pubsub.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/item4 CLOUD_PROOF_BIN=$HOME/clyote-proof-bin/view/clyote ./item4-pubsub.sh
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -29,7 +29,7 @@ HTTP_CODE=""
 HTTP_BODY=""
 SERVE_PID=""
 
-# Starts `runnel serve` on a free loopback port for one pipeline document and waits until it
+# Starts `clyote serve` on a free loopback port for one pipeline document and waits until it
 # answers. Sets SERVE_PID and SERVE_PORT.
 start_service() {
     local config="$1" label="$2" port
@@ -110,7 +110,7 @@ expect_case "a body naming another pipeline runs the configured one" 200 '"statu
 stop_service
 
 echo "proof: service B, failing pipeline" >&2
-cloud_proof_require_fresh runnel-e2e-failing
+cloud_proof_require_fresh clyote-e2e-failing
 start_service "$(cloud_proof_pipeline_file failing)" service-b
 
 envelope e2e-fail-1 --data '{"name":"x"}' >"$OUT/bodies/fail.json"
@@ -121,10 +121,10 @@ expect_case "first delivery of a failing run answers an error status" 502 'code'
 post_push "$OUT/bodies/fail.json"
 expect_case "redelivery of a stored failure is acknowledged as run_already_failed" 200 'run_already_failed'
 
-if grep -q 'runnel_serve_pubsub_run_failed' "$OUT/service-b.stderr"; then
-    cloud_proof_check "the redelivered failure logs runnel_serve_pubsub_run_failed" 0
+if grep -q 'clyote_serve_pubsub_run_failed' "$OUT/service-b.stderr"; then
+    cloud_proof_check "the redelivered failure logs clyote_serve_pubsub_run_failed" 0
 else
-    cloud_proof_check "the redelivered failure logs runnel_serve_pubsub_run_failed" 1 "first_code=$first_code"
+    cloud_proof_check "the redelivered failure logs clyote_serve_pubsub_run_failed" 1 "first_code=$first_code"
 fi
 stop_service
 

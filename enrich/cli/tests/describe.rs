@@ -1,4 +1,4 @@
-//! T41 (runnel-enrich half): `runnel-enrich describe` over the repository's example, golden text and `--json`.
+//! T41 (clyote-enrich half): `clyote-enrich describe` over the repository's example, golden text and `--json`.
 //!
 //! Set `UPDATE_GOLDEN=1` to rewrite the golden files after an intended change.
 
@@ -10,18 +10,18 @@ fn example() -> PathBuf {
 }
 
 fn describe(args: &[&str]) -> (Option<i32>, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
         .arg("describe")
         .args(args)
         .arg("--pipeline")
         .arg("pipelines/herbarium-memos-enriched.yaml")
-        .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
-        .env_remove("RUNNEL_TOKEN_LIMIT")
-        .env_remove("RUNNEL_TOKEN_LIMIT_PERIOD")
-        .env_remove("RUNNEL_TOKEN_LEDGER")
+        .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
+        .env_remove("CLYOTE_TOKEN_LIMIT")
+        .env_remove("CLYOTE_TOKEN_LIMIT_PERIOD")
+        .env_remove("CLYOTE_TOKEN_LEDGER")
         .current_dir(example())
         .output()
-        .expect("run runnel-enrich describe");
+        .expect("run clyote-enrich describe");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),
@@ -66,7 +66,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "RNL-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /enrich (stage `nope`; the pipeline's stage is `herbarium-memos-enriched`)\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids.\nRun `runnel explain RNL-STAGE-NOT-FOUND` for what this code means.\n"
+        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /enrich (stage `nope`; the pipeline's stage is `herbarium-memos-enriched`)\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
     );
 }
 
@@ -76,7 +76,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused_as_json() {
     assert_eq!(code, Some(2), "{stderr}");
     assert_eq!(stdout, "");
     let value: serde_json::Value = serde_json::from_str(&stderr).expect("JSON");
-    assert_eq!(value[0]["code"], "RNL-STAGE-NOT-FOUND");
+    assert_eq!(value[0]["code"], "CLY-STAGE-NOT-FOUND");
     assert_eq!(value[0]["path"], "/enrich");
 }
 
@@ -125,19 +125,19 @@ fn with_usage_where(
         ),
     )
     .expect("write the destination");
-    let output = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
         .arg("describe")
         .args(args)
         .arg("--with-usage")
         .arg("--pipeline")
         .arg("pipelines/herbarium-memos-enriched.yaml")
-        .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
-        .env("RUNNEL_TOKEN_LIMIT", "1000000")
-        .env("RUNNEL_TOKEN_LIMIT_PERIOD", "month")
-        .env("RUNNEL_TOKEN_LEDGER", &ledger)
+        .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
+        .env("CLYOTE_TOKEN_LIMIT", "1000000")
+        .env("CLYOTE_TOKEN_LIMIT_PERIOD", "month")
+        .env("CLYOTE_TOKEN_LEDGER", &ledger)
         .current_dir(&dir)
         .output()
-        .expect("run runnel-enrich describe");
+        .expect("run clyote-enrich describe");
     let _ = std::fs::remove_dir_all(&dir);
     let normalize = |bytes: Vec<u8>| {
         String::from_utf8(bytes)
@@ -209,7 +209,7 @@ fn a_ledger_that_cannot_be_read_is_refused_with_a_registered_code() {
     assert_eq!(stdout, "");
     assert!(
         stderr.starts_with(
-            "ENR-TOKEN-LEDGER-UNREACHABLE [pipeline] The installation's token ledger cannot be read, so its use is unknown. at /environment/RUNNEL_TOKEN_LEDGER ("
+            "ENR-TOKEN-LEDGER-UNREACHABLE [pipeline] The installation's token ledger cannot be read, so its use is unknown. at /environment/CLYOTE_TOKEN_LEDGER ("
         ),
         "{stderr}"
     );

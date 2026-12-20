@@ -3,7 +3,7 @@
 mod fixture_pipeline;
 
 use super::*;
-use runnel_core::execution::{
+use clyote_core::execution::{
     CancellationPort, Clock, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort, SecretValue,
 };
 use std::{
@@ -28,7 +28,7 @@ impl Project {
         // for the existing dedup winner rule. The config keys some tests read are declared, because
         // a template may read only what `config_schema` declares.
         let source = json!({
-            "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+            "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
             "base_url":"https://fixture.invalid/",
             "config_schema":{"type":"object","additionalProperties":false,"properties":{
                 "scope":{"type":"string"},"include":{"type":"boolean"},"secret":{"type":"string"}
@@ -47,7 +47,7 @@ impl Project {
             "date_partitioning":{"source_path":["modified"],"source_type":"date-time"}});
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "runnel-date-routing-{}-{}-{label}-{}",
+            "clyote-date-routing-{}-{}-{label}-{}",
             std::process::id(),
             module_path!().replace("::", "-"),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -62,7 +62,7 @@ impl Project {
     }
     pub fn load(
         &self,
-    ) -> Result<runnel_core::ValidatedConfiguration, runnel_core::ValidationFailure> {
+    ) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
         for (name, value) in [
             ("source", &self.source),
             ("pipeline", &self.pipeline),
@@ -154,7 +154,7 @@ impl SecretPort for NoSecrets {
 }
 
 pub fn run<S: Clone + ObjectPort + CommitControlPort>(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &mut S,
     run: &str,
     attempt: &str,
@@ -166,7 +166,7 @@ pub fn run<S: Clone + ObjectPort + CommitControlPort>(
 }
 
 pub fn run_parts<S: Clone + ObjectPort + CommitControlPort>(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &mut S,
     identity: (&str, &str),
     http: &mut Http,
@@ -230,7 +230,7 @@ pub use faults::*;
 fn committed_execution_keeps_destination_reservation_through_final_upload() {
     struct CheckedOutput {
         store: Store,
-        budget: Arc<runnel_core::execution::MemoryBudget>,
+        budget: Arc<clyote_core::execution::MemoryBudget>,
         uploads: Arc<AtomicUsize>,
     }
     impl ObjectPort for CheckedOutput {
@@ -250,7 +250,7 @@ fn committed_execution_keeps_destination_reservation_through_final_upload() {
     let mut store = Store::new("reservation");
     let project = Project::new("reservation", "parquet", "overwrite", false, false);
     let mut loaded = project.load().unwrap();
-    let budget = runnel_core::execution::MemoryBudget::new(256 * 1024 * 1024);
+    let budget = clyote_core::execution::MemoryBudget::new(256 * 1024 * 1024);
     loaded.plan.share_memory_budget(Arc::clone(&budget));
     let uploads = Arc::new(AtomicUsize::new(0));
     let output = CheckedOutput {
@@ -331,7 +331,7 @@ fn committed_execution_keeps_destination_reservation_through_final_upload() {
 
 #[test]
 fn destination_admission_refuses_before_claim_under_pressure_and_accepts_a_small_cap() {
-    use runnel_core::execution::{CommittedExecutionError, MemoryBudget, ResourceLimits};
+    use clyote_core::execution::{CommittedExecutionError, MemoryBudget, ResourceLimits};
     let store = Store::new("admission");
     let project = Project::new("admission", "parquet", "overwrite", false, false);
     let mut loaded = project.load().unwrap();

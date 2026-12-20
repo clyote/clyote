@@ -1,5 +1,5 @@
-# yaml-language-server: $schema=../../schemas/runnel-pipeline.schema.json
-api_version: runnel/v1
+# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json
+api_version: clyote/v1
 kind: pipeline
 id: "pokemon-transform"
 source: {"manifest":"pokemon-view"}

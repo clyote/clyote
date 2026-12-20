@@ -231,7 +231,7 @@ const RUN: &str = "run-1";
 /// The pipeline whose pointer every publication of these tests reads.
 const PIPELINE: &str = "example-pipeline";
 const TIMEOUT: Duration = Duration::from_secs(30);
-const PARTITION: &str = "_runnel_partition_date";
+const PARTITION: &str = "_clyote_partition_date";
 
 /// `publication` with the table's partition column set.
 fn partitioned<'a>(
@@ -735,7 +735,7 @@ fn a_table_outside_the_destination_bucket_is_refused_before_any_write() {
     );
     assert_eq!(
         PublishError::LocationBucket.code(),
-        "RNL-ICEBERG-PUBLICATION-LOCATION-BUCKET"
+        "CLY-ICEBERG-PUBLICATION-LOCATION-BUCKET"
     );
     assert!(catalog.commits.is_empty());
     assert!(store.objects.is_empty());
@@ -1098,10 +1098,10 @@ fn an_unreadable_base_falls_back_to_the_full_listing() {
     assert_eq!(snapshots[1]["summary"]["total-data-files"], json!("2"));
 }
 
-/// The `runnel` profile's control columns reach the table with their reserved field IDs, and a user
+/// The `clyote` profile's control columns reach the table with their reserved field IDs, and a user
 /// column keeps an ID counted up from 1.
 #[test]
-fn a_runnel_profile_table_takes_the_reserved_field_ids() {
+fn a_clyote_profile_table_takes_the_reserved_field_ids() {
     let (mut catalog, mut store) = (FakeCatalog::default(), FakeStore::default());
     let profiled = crate::contract::with_control_columns(&schema());
     let files = [IcebergDataFile {
@@ -1129,18 +1129,18 @@ fn a_runnel_profile_table_takes_the_reserved_field_ids() {
             .unwrap_or_else(|| panic!("{name} is a table column"))
     };
     assert_eq!(
-        id_of("_runnel_raw_id"),
-        runnel_formats::iceberg::RUNNEL_FIELD_ID_BASE
+        id_of("_clyote_raw_id"),
+        clyote_formats::iceberg::CLYOTE_FIELD_ID_BASE
     );
     assert_eq!(
-        id_of("_runnel_extracted_at"),
-        runnel_formats::iceberg::RUNNEL_FIELD_ID_BASE + 2
+        id_of("_clyote_extracted_at"),
+        clyote_formats::iceberg::CLYOTE_FIELD_ID_BASE + 2
     );
     assert_eq!(id_of("id"), 1);
     assert_eq!(
-        id_of("_runnel_record_json"),
-        runnel_formats::iceberg::RUNNEL_FIELD_ID_BASE + 5,
-        "_runnel_record_json is a control column and has a reserved ID"
+        id_of("_clyote_record_json"),
+        clyote_formats::iceberg::CLYOTE_FIELD_ID_BASE + 5,
+        "_clyote_record_json is a control column and has a reserved ID"
     );
 }
 
@@ -1218,7 +1218,7 @@ fn ids_of(schema: &Value) -> Vec<(String, i64)> {
 /// A run creates its table before it writes, and writes its Parquet with the field IDs the catalog holds for
 /// it. A catalog that renumbers a new table therefore gives the run's files the IDs the table declares, and
 /// the snapshot that commits over them keeps those IDs. Before the table was created first, the run's files
-/// carried the IDs of the request, and a renumbering catalog left their `_runnel_*` columns NULL.
+/// carried the IDs of the request, and a renumbering catalog left their `_clyote_*` columns NULL.
 #[test]
 fn a_catalog_that_renumbers_a_new_table_is_never_committed_over_the_runs_files() {
     let (mut catalog, mut store) = (RenumberingCatalog::default(), FakeStore::default());
@@ -1239,9 +1239,9 @@ fn a_catalog_that_renumbers_a_new_table_is_never_committed_over_the_runs_files()
         TIMEOUT,
     )
     .unwrap();
-    let mut run_ids = runnel_formats::iceberg::IcebergFieldIds::from_metadata(&created.metadata);
+    let mut run_ids = clyote_formats::iceberg::IcebergFieldIds::from_metadata(&created.metadata);
     let written =
-        ids_of(&runnel_formats::iceberg::iceberg_schema_with_ids(&profiled, &mut run_ids).unwrap());
+        ids_of(&clyote_formats::iceberg::iceberg_schema_with_ids(&profiled, &mut run_ids).unwrap());
     publish_snapshot(
         &mut catalog,
         &mut store,
@@ -1289,8 +1289,8 @@ fn a_run_that_fails_after_creating_the_table_leaves_an_empty_table_the_next_run_
         "the next run creates nothing"
     );
     assert_eq!(
-        runnel_formats::iceberg::IcebergFieldIds::from_metadata(&next.metadata),
-        runnel_formats::iceberg::IcebergFieldIds::from_metadata(&created.metadata),
+        clyote_formats::iceberg::IcebergFieldIds::from_metadata(&next.metadata),
+        clyote_formats::iceberg::IcebergFieldIds::from_metadata(&created.metadata),
         "the next run takes the first run's field IDs"
     );
     assert_eq!(catalog.main(), None, "the failed run published nothing");
@@ -1704,7 +1704,7 @@ fn expiry_needs_a_positive_retention() {
 }
 
 #[test]
-fn enabling_the_runnel_profile_on_an_existing_table_keeps_later_publications_working() {
+fn enabling_the_clyote_profile_on_an_existing_table_keeps_later_publications_working() {
     // Enabling the profile adds its columns as optional, because the table already holds rows;
     // the profile then requires them. Later publications must still succeed.
     let (mut catalog, mut store) = (FakeCatalog::default(), FakeStore::default());
@@ -1748,14 +1748,14 @@ fn a_required_column_of_the_table_may_not_become_optional() {
         TIMEOUT,
     )
     .unwrap();
-    // The table holds `_runnel_raw_id` as required; the desired schema keeps the column optional.
+    // The table holds `_clyote_raw_id` as required; the desired schema keeps the column optional.
     let mut optional_raw_id = profiled.clone();
     optional_raw_id["required"] = json!(
         profiled["required"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|name| *name != "_runnel_raw_id")
+            .filter(|name| *name != "_clyote_raw_id")
             .cloned()
             .collect::<Vec<_>>()
     );
@@ -1848,7 +1848,7 @@ fn a_generation_published_with_another_view_is_refused_and_a_repeat_is_not() {
     );
     assert_eq!(
         PublishError::ViewMismatch.code(),
-        "RNL-ICEBERG-PUBLICATION-VIEW-MISMATCH"
+        "CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH"
     );
 }
 
@@ -1878,7 +1878,7 @@ fn a_table_that_is_not_format_version_2_is_refused_before_any_write() {
     assert_eq!(catalog.commits.len(), commits, "nothing is committed");
     assert_eq!(
         PublishError::FormatVersion.code(),
-        "RNL-ICEBERG-PUBLICATION-FORMAT-VERSION"
+        "CLY-ICEBERG-PUBLICATION-FORMAT-VERSION"
     );
 }
 
@@ -1891,7 +1891,7 @@ fn snapshot_ids_of(catalog: &FakeCatalog) -> Vec<i64> {
 
 mod diff_publication {
     use super::*;
-    use runnel_formats::iceberg::{decode_data_manifest, decode_manifest_list};
+    use clyote_formats::iceberg::{decode_data_manifest, decode_manifest_list};
 
     fn diff_pub<'a>(
         snapshot_id: u64,

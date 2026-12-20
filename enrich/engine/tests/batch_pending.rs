@@ -6,16 +6,16 @@ mod common;
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 
-use common::fake::{self, Fake, items};
-use runnel_enrich::{
+use clyote_enrich::{
     CachedResult, Executor, MemoryCache, ModelRequest, ResultCache, RunContext, RunOptions,
     StopReason, VirtualClock, call_key,
 };
+use common::fake::{self, Fake, items};
 
 const ENRICHED_AT: &str = "2026-11-20T10:00:00Z";
 
 /// The example block with only `keep` operations and the given `budget` block.
-fn capped(keep: &[&str], budget: serde_json::Value) -> runnel_enrich::EnrichBlock {
+fn capped(keep: &[&str], budget: serde_json::Value) -> clyote_enrich::EnrichBlock {
     fake::block_with(|c| {
         c["enrich"]["budget"] = budget;
         c.pointer_mut("/enrich/outputs/memo_enrichment/operations")
@@ -26,19 +26,19 @@ fn capped(keep: &[&str], budget: serde_json::Value) -> runnel_enrich::EnrichBloc
     })
 }
 
-fn executor(block: &runnel_enrich::EnrichBlock) -> Executor {
+fn executor(block: &clyote_enrich::EnrichBlock) -> Executor {
     executor_with(
         block,
         RunOptions::new("herbarium-memos-enriched", ENRICHED_AT),
     )
 }
 
-fn executor_with(block: &runnel_enrich::EnrichBlock, options: RunOptions) -> Executor {
+fn executor_with(block: &clyote_enrich::EnrichBlock, options: RunOptions) -> Executor {
     Executor::new(block, "memo_enrichment", fake::plans(block), options).expect("a plan")
 }
 
 /// Answers `call` in `cache` the way the fake model would.
-fn answer(cache: &MemoryCache, call: &runnel_enrich::PendingCall) {
+fn answer(cache: &MemoryCache, call: &clyote_enrich::PendingCall) {
     let output = fake::fabricate(
         &call.request.response_schema,
         "",
@@ -204,8 +204,8 @@ struct Total {
     down: bool,
 }
 
-impl runnel_enrich::GlobalTokens for Total {
-    fn reserve(&self, _: u64) -> Result<(), runnel_enrich::GlobalError> {
+impl clyote_enrich::GlobalTokens for Total {
+    fn reserve(&self, _: u64) -> Result<(), clyote_enrich::GlobalError> {
         unreachable!("a batch job reserves nothing")
     }
 
@@ -213,15 +213,15 @@ impl runnel_enrich::GlobalTokens for Total {
         unreachable!("a batch job settles nothing")
     }
 
-    fn check(&self, tokens: u64) -> Result<(), runnel_enrich::GlobalError> {
+    fn check(&self, tokens: u64) -> Result<(), clyote_enrich::GlobalError> {
         if self.down {
-            return Err(runnel_enrich::GlobalError::Unreachable("down".to_owned()));
+            return Err(clyote_enrich::GlobalError::Unreachable("down".to_owned()));
         }
         if tokens > self.left {
-            return Err(runnel_enrich::GlobalError::Over(
-                runnel_enrich::LimitReached {
-                    level: runnel_enrich::Level::Global,
-                    key: "RUNNEL_TOKEN_LIMIT".to_owned(),
+            return Err(clyote_enrich::GlobalError::Over(
+                clyote_enrich::LimitReached {
+                    level: clyote_enrich::Level::Global,
+                    key: "CLYOTE_TOKEN_LIMIT".to_owned(),
                     pointer: String::new(),
                     used: 0,
                     limit: self.left,
@@ -267,8 +267,8 @@ fn a_submission_is_checked_against_the_installation_total_after_the_stage_total(
     }) else {
         panic!("the installation total refuses the job");
     };
-    assert_eq!(reached.level, runnel_enrich::Level::Global);
-    assert_eq!(reached.key, "RUNNEL_TOKEN_LIMIT");
+    assert_eq!(reached.level, clyote_enrich::Level::Global);
+    assert_eq!(reached.key, "CLYOTE_TOKEN_LIMIT");
     assert!(matches!(
         submit(Total {
             left: u64::MAX,

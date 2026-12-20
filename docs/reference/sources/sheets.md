@@ -13,7 +13,7 @@
 | Against a real server | Tested against a recording transport. Not run against the live service. |
 
 
-Runnel's Google Sheets source family, in `runnel-sheets` (`sources/sheets`) behind the `sheets` feature.
+Clyote's Google Sheets source family, in `clyote-sheets` (`sources/sheets`) behind the `sheets` feature.
 
 What it does:
 

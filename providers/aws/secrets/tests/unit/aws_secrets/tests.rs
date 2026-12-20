@@ -1,5 +1,5 @@
 use super::*;
-use runnel_s3_client::credentials::StaticCredentials;
+use clyote_s3_client::credentials::StaticCredentials;
 use std::sync::Mutex;
 
 const VERSION: &str = "0123456789abcdef0123456789abcdef";
@@ -218,7 +218,7 @@ fn a_zero_time_limit_is_a_deadline_and_a_malformed_reference_is_invalid() {
 fn credentials_that_cannot_be_resolved_are_denied_before_any_call() {
     struct NoCredentials;
     impl CredentialsProvider for NoCredentials {
-        fn credentials(&self) -> Result<runnel_s3_client::credentials::S3Credentials, String> {
+        fn credentials(&self) -> Result<clyote_s3_client::credentials::S3Credentials, String> {
             Err("no credentials".to_owned())
         }
     }

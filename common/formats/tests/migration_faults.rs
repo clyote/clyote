@@ -22,17 +22,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use runnel_core::commit::store_contract::MemoryObjectStore;
-use runnel_core::commit::{
+use clyote_core::commit::store_contract::MemoryObjectStore;
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, CommittedRun, ListedObject,
     ObjectMigration, ObjectRef, POINTER_SCHEMA_VERSION, STEPS, SourceSyncMode, Step, StreamView,
     VersionedObject, WriteMode, migrate_object_streams, migrated_part_path, pointer_path,
     read_schema_document, record_output_schema, step_from,
 };
-use runnel_core::execution::{Compression, ExecutionError, ObjectPort, RecordSink};
-use runnel_core::mapping::{Mapper, OutputIdentity, RecordContext, schema_document_identity};
-use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN, conformance};
-use runnel_formats::{
+use clyote_core::execution::{Compression, ExecutionError, ObjectPort, RecordSink};
+use clyote_core::mapping::{Mapper, OutputIdentity, RecordContext, schema_document_identity};
+use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN, conformance};
+use clyote_formats::{
     AvroRecordSink, BatchLimits, CsvRecordSink, OrcRecordSink, ParquetRecordSink, rename_columns,
 };
 use serde_json::{Value, json};
@@ -485,7 +485,7 @@ fn version_two_destination(
         let object = ObjectRef {
             path: path.clone(),
             generation,
-            sha256: runnel_core::digest::sha256_hex(bytes),
+            sha256: clyote_core::digest::sha256_hex(bytes),
             bytes: bytes.len() as u64,
             records: *records,
         };

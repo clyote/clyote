@@ -1,8 +1,8 @@
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::collections::BTreeMap;
 
-use runnel_core::commit::{CasResult, CommitError, VersionedObject};
-use runnel_enrich::{LockOutcome, Usage, ensure_lock};
+use clyote_core::commit::{CasResult, CommitError, VersionedObject};
+use clyote_enrich::{LockOutcome, Usage, ensure_lock};
 
 use super::*;
 
@@ -46,12 +46,12 @@ impl CommitControlPort for Memory {
         prefix: &str,
         _: usize,
         _: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, CommitError> {
         Ok(self
             .0
             .iter()
             .filter(|(name, _)| name.starts_with(prefix))
-            .map(|(name, bytes)| runnel_core::commit::ListedObject {
+            .map(|(name, bytes)| clyote_core::commit::ListedObject {
                 path: name.clone(),
                 generation: 1,
                 updated_at: chrono::DateTime::UNIX_EPOCH,
@@ -89,8 +89,8 @@ fn names(store: &ResultStore<Memory>) -> Vec<String> {
 #[test]
 fn a_result_is_kept_create_only_under_the_hidden_area_of_the_destination_prefix() {
     for (prefix, root) in [
-        ("", "_runnel"),
-        ("derived/enrich/", "derived/enrich/_runnel"),
+        ("", "_clyote"),
+        ("derived/enrich/", "derived/enrich/_clyote"),
     ] {
         let store = ResultStore::new(Memory::default(), prefix);
         assert_eq!(store.get(&key()).unwrap(), None);
@@ -111,7 +111,7 @@ fn a_result_is_kept_create_only_under_the_hidden_area_of_the_destination_prefix(
 #[test]
 fn the_local_cache_reads_lists_and_prunes_only_through_its_own_store() {
     let root = std::env::temp_dir().join(format!("enrich-cache-test-{}", uuid::Uuid::new_v4()));
-    let local = runnel_local::LocalObjectStore::new(root.clone()).unwrap();
+    let local = clyote_local::LocalObjectStore::new(root.clone()).unwrap();
     // An entry in the object store, outside the checkpointed cache, is not a hit of a local cache.
     let plain = ResultStore::new(local.clone(), "derived");
     plain.put(&key(), &result("object store")).unwrap();
@@ -188,14 +188,14 @@ fn objects_are_written_create_only_listed_by_prefix_and_named_as_the_engine_name
     );
     assert_eq!(
         names(&store)[0],
-        "pre/_runnel/control/enrich/surveys/stats/dt=2026-11-21/derived/summary/run-1.json"
+        "pre/_clyote/control/enrich/surveys/stats/dt=2026-11-21/derived/summary/run-1.json"
     );
 }
 
 #[test]
 fn a_taxonomy_lock_is_written_once_under_the_pipeline_in_the_hidden_area() {
     let store = ResultStore::new(Memory::default(), "pre");
-    let identity = runnel_enrich::TaxonomyIdentity {
+    let identity = clyote_enrich::TaxonomyIdentity {
         name: "survey-reason".to_owned(),
         version: 2,
         labels_digest: "d1".to_owned(),
@@ -206,18 +206,18 @@ fn a_taxonomy_lock_is_written_once_under_the_pipeline_in_the_hidden_area() {
     );
     assert_eq!(
         names(&store),
-        ["pre/_runnel/control/enrich/surveys/taxonomies/survey-reason/v2.lock.json"]
+        ["pre/_clyote/control/enrich/surveys/taxonomies/survey-reason/v2.lock.json"]
     );
     assert_eq!(
         ensure_lock(&store, "surveys", &identity, "2026-11-22T00:00:00Z").unwrap(),
         LockOutcome::Matched
     );
-    let edited = runnel_enrich::TaxonomyIdentity {
+    let edited = clyote_enrich::TaxonomyIdentity {
         labels_digest: "d2".to_owned(),
         ..identity
     };
     assert!(matches!(
         ensure_lock(&store, "surveys", &edited, "2026-11-22T00:00:00Z"),
-        Err(runnel_enrich::LockError::Edited(_))
+        Err(clyote_enrich::LockError::Edited(_))
     ));
 }

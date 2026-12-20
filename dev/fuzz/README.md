@@ -1,6 +1,6 @@
 # Fuzz harness
 
-Coverage-guided fuzz targets for the template, strict JSON, document and manifest parsers in `runnel-core`.
+Coverage-guided fuzz targets for the template, strict JSON, document and manifest parsers in `clyote-core`.
 The harness compiles on stable. Coverage-guided runs with sanitizer instrumentation use nightly.
 This package is outside the workspace: the workspace build, test run and `Cargo.lock` never see it.
 
@@ -8,12 +8,12 @@ This package is outside the workspace: the workspace build, test run and `Cargo.
 
 | Target        | Entry point                                | Feature set                  |
 |---------------|--------------------------------------------|------------------------------|
-| `strict_json` | `runnel_core::fuzz_api::strict_json`        | `fuzzing`                    |
-| `template`    | `runnel_core::fuzz_api::template`           | `fuzzing`                    |
-| `document`    | `runnel_core::fuzz_api::document`           | `fuzzing`                    |
-| `manifest`    | `runnel_core::fuzz_api::manifest`           | `fuzzing`                    |
+| `strict_json` | `clyote_core::fuzz_api::strict_json`        | `fuzzing`                    |
+| `template`    | `clyote_core::fuzz_api::template`           | `fuzzing`                    |
+| `document`    | `clyote_core::fuzz_api::document`           | `fuzzing`                    |
+| `manifest`    | `clyote_core::fuzz_api::manifest`           | `fuzzing`                    |
 
-`dev/fuzz/Cargo.toml` enables `fuzzing` on `runnel-core`. The `fuzzing` feature is never set by a product build.
+`dev/fuzz/Cargo.toml` enables `fuzzing` on `clyote-core`. The `fuzzing` feature is never set by a product build.
 
 ## Install
 
@@ -42,9 +42,9 @@ cargo +nightly fuzz run manifest "$corpus" -- -runs=1000
 
 A crash writes its input to `dev/fuzz/artifacts/<target>/`. To turn it into a regression test:
 
-1. Copy the input bytes into a test in `runnel/core`.
-2. Call the same `runnel_core::fuzz_api` function from a `#[cfg(feature = "fuzzing")]` test, or call the parser directly.
-3. Run `cargo test -p runnel-core --features fuzzing --lib fuzz_api`.
+1. Copy the input bytes into a test in `clyote/core`.
+2. Call the same `clyote_core::fuzz_api` function from a `#[cfg(feature = "fuzzing")]` test, or call the parser directly.
+3. Run `cargo test -p clyote-core --features fuzzing --lib fuzz_api`.
 
 ## Corpus
 

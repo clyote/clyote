@@ -1,12 +1,12 @@
 //! Golden guards for the shared metadata names and write modes.
 //! Each assertion pins behaviour that the shared parsers must keep unchanged.
-use runnel_core::{
+use clyote_core::{
     commit::WriteMode,
     date_partitioning::{DateFieldKind, DatePartitionPolicy},
     execution::{DestinationFormat, ExecutionError},
     mapping::{Mapper, OutputIdentity, schema_document_identity},
 };
-use runnel_formats::{RepartitionMapping, deduplicate_records};
+use clyote_formats::{RepartitionMapping, deduplicate_records};
 use serde_json::{Value, json};
 
 const FORMATS: [(DestinationFormat, &str); 2] = [
@@ -25,15 +25,15 @@ fn dedupe(records: Vec<Value>) -> Vec<Value> {
 
 #[test]
 fn envelope_data_json_only_supplies_the_key() {
-    let later = json!({"_runnel_record_json": "{\"id\":1,\"v\":\"b\"}"});
-    let earlier = json!({"_runnel_record_json": "{\"id\":1,\"v\":\"a\"}"});
+    let later = json!({"_clyote_record_json": "{\"id\":1,\"v\":\"b\"}"});
+    let earlier = json!({"_clyote_record_json": "{\"id\":1,\"v\":\"a\"}"});
     assert_eq!(dedupe(vec![earlier, later.clone()]), vec![later]);
 }
 
 #[test]
 fn record_without_any_envelope_key_fails_with_response_error() {
     let result = deduplicate_records(
-        vec![json!({"_runnel_record_json": "{\"other\":1}"})],
+        vec![json!({"_clyote_record_json": "{\"other\":1}"})],
         &primary_key(),
         100,
         1_000_000,
@@ -111,7 +111,7 @@ fn repartition_target_rejects_tampered_base_output() {
         );
         assert!(
             !repartition_accepts(format, name, |base| {
-                base["column_profile"] = json!("runnel");
+                base["column_profile"] = json!("clyote");
             }),
             "{name} extra column_profile"
         );

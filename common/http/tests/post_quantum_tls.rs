@@ -8,14 +8,14 @@
 //! hybrid group before X25519 and secp256r1. A second server is limited to classical groups, which
 //! the client must still reach.
 //!
-//! This proves the behaviour of the client `runnel-http` builds in this test build. It does not
+//! This proves the behaviour of the client `clyote-http` builds in this test build. It does not
 //! prove that the explicit `prefer-post-quantum` entry of the root `Cargo.toml` is what turns it
 //! on: this crate's rustls also gets the feature through its default features, so the test passes
 //! without the entry. `dev/scripts/check-features.sh` and the architecture test guard the entry.
 //! It covers no other client (the Google SDK clients and the PostgreSQL client are not exercised).
+use clyote_core::execution::{HttpMethod, HttpPort, HttpRequest};
+use clyote_http::{ClientSettings, EgressPolicy, HttpsClient};
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
-use runnel_core::execution::{HttpMethod, HttpPort, HttpRequest};
-use runnel_http::{ClientSettings, EgressPolicy, HttpsClient};
 use rustls::{
     NamedGroup, ServerConfig, ServerConnection, StreamOwned,
     crypto::{CryptoProvider, aws_lc_rs},
@@ -40,7 +40,7 @@ fn serve(
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     params
         .distinguished_name
-        .push(DnType::CommonName, "runnel post-quantum test ca");
+        .push(DnType::CommonName, "clyote post-quantum test ca");
     let ca_key = KeyPair::generate().unwrap();
     let ca = params.self_signed(&ca_key).unwrap();
     let issuer = Issuer::from_params(&params, &ca_key);

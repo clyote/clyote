@@ -21,12 +21,12 @@ pub(crate) const MAX_OPERATIONS: usize = 32;
 const MAX_KEY_COLUMNS: usize = 16;
 pub(crate) const MAX_NAME_BYTES: usize = 64;
 
-/// The default names of the columns Runnel puts on a record row of a raw-file pipeline.
-const DEFAULT_PATH: &str = "_runnel_file_path";
-const DEFAULT_SHA256: &str = "_runnel_file_sha256";
-const DEFAULT_CONTENT_TYPE: &str = "_runnel_file_content_type";
-const DEFAULT_SIZE: &str = "_runnel_file_bytes";
-const DEFAULT_STATUS: &str = "_runnel_file_status";
+/// The default names of the columns Clyote puts on a record row of a raw-file pipeline.
+const DEFAULT_PATH: &str = "_clyote_file_path";
+const DEFAULT_SHA256: &str = "_clyote_file_sha256";
+const DEFAULT_CONTENT_TYPE: &str = "_clyote_file_content_type";
+const DEFAULT_SIZE: &str = "_clyote_file_bytes";
+const DEFAULT_STATUS: &str = "_clyote_file_status";
 /// The statuses of a raw-file row whose object is stored and can be read.
 const DEFAULT_STATUS_IN: [&str; 2] = ["stored", "reused"];
 const DEFAULT_MAX_BYTES: u64 = 104_857_600;
@@ -49,7 +49,7 @@ struct ListCodes {
 
 const SKIP_CODES: ListCodes = ListCodes {
     source: "ENR-FIELD-INVALID",
-    stream: "RNL-ENRICH-SKIP-INVALID",
+    stream: "CLY-ENRICH-SKIP-INVALID",
 };
 const ONLY_CODES: ListCodes = ListCodes {
     source: "ENR-ONLY-LIST-INVALID",

@@ -1,8 +1,8 @@
 //! Amazon S3 registration around the core's shared immutable-object rules. The bucket is the
 //! namespace, and the region, endpoint and loopback switch are read by [`S3DestinationConfig`].
 use crate::config::{S3_FIELDS, S3DestinationConfig, valid_bucket_name};
-use runnel_core::Diagnostic;
-use runnel_core::destinations::{
+use clyote_core::Diagnostic;
+use clyote_core::destinations::{
     DestinationContract, DestinationFlags, DestinationOperation, DestinationRegistration,
     LoadedDestination, OBJECT_DESTINATION_FIELDS, OBJECT_REPARTITION_CAPABILITIES,
     ObjectDestinationContract, OperationCapabilities, RegistrationError, RepartitionCapabilities,
@@ -31,7 +31,7 @@ const OBJECT: ObjectDestinationContract =
 /// # Errors
 /// Returns registry conflicts; repeated registration is idempotent.
 pub fn register_s3() -> Result<(), RegistrationError> {
-    runnel_core::destinations::register(DestinationRegistration {
+    clyote_core::destinations::register(DestinationRegistration {
         destination_type: S3_DESTINATION_TYPE,
         contract: Arc::new(S3DestinationContract),
         flags: FLAGS,
@@ -52,23 +52,23 @@ impl DestinationContract for S3DestinationContract {
     /// them, reached through the same client settings and egress rule as the run.
     fn open_control(
         &self,
-        request: runnel_core::destinations::ControlRequest<'_>,
+        request: clyote_core::destinations::ControlRequest<'_>,
     ) -> Result<
-        Option<runnel_core::destinations::ControlHandle>,
-        runnel_core::destinations::ControlOpenError,
+        Option<clyote_core::destinations::ControlHandle>,
+        clyote_core::destinations::ControlOpenError,
     > {
-        use runnel_core::destinations::{ControlHandle, ControlOpenError};
+        use clyote_core::destinations::{ControlHandle, ControlOpenError};
         let destination = request
             .loaded
             .plan
             .destination()
             .ok_or(ControlOpenError::Invalid("destination_invalid"))?;
         let document: Value = serde_json::from_slice(&request.loaded.destination_bytes)
-            .map_err(|_| ControlOpenError::Invalid("RNL-DESTINATION-CONFIG-INVALID"))?;
+            .map_err(|_| ControlOpenError::Invalid("CLY-DESTINATION-CONFIG-INVALID"))?;
         let config = S3DestinationConfig::parse(&document)
-            .map_err(|_| ControlOpenError::Invalid("RNL-DESTINATION-CONFIG-INVALID"))?;
+            .map_err(|_| ControlOpenError::Invalid("CLY-DESTINATION-CONFIG-INVALID"))?;
         let client = config
-            .build_client(&destination.bucket, runnel_http::current_egress_policy)
+            .build_client(&destination.bucket, clyote_http::current_egress_policy)
             .map_err(|_| ControlOpenError::Unavailable)?;
         let store = crate::ObjectStore::new(destination.bucket.clone(), client)
             .in_prefix(&destination.prefix);
@@ -87,8 +87,8 @@ impl DestinationContract for S3DestinationContract {
     fn object_uri(&self, namespace: &str, path: &str) -> Option<String> {
         OBJECT.object_uri(
             namespace,
-            &runnel_core::commit::hidden_area::control_object_name(
-                &runnel_core::commit::hidden_area::hidden_root(""),
+            &clyote_core::commit::hidden_area::control_object_name(
+                &clyote_core::commit::hidden_area::hidden_root(""),
                 path,
             ),
         )
@@ -145,11 +145,11 @@ impl DestinationContract for S3DestinationContract {
         let mut errors = OBJECT.validate(destination, streams);
         for error in &mut errors {
             match error.code {
-                "RNL-DESTINATION-BUCKET-REQUIRED" => {
+                "CLY-DESTINATION-BUCKET-REQUIRED" => {
                     error.message = "S3 destination requires a bucket name."
                 }
-                "RNL-DESTINATION-BUCKET-INVALID" => error.message = "S3 bucket name is invalid.",
-                "RNL-DESTINATION-PREFIX-INVALID" => {
+                "CLY-DESTINATION-BUCKET-INVALID" => error.message = "S3 bucket name is invalid.",
+                "CLY-DESTINATION-PREFIX-INVALID" => {
                     error.message =
                         "S3 prefix must be relative and cannot contain dot-segments or backslashes."
                 }
@@ -194,13 +194,13 @@ pub fn destination_prefix_of(pipeline_id: &str) -> String {
 /// The URI of a run's manifest object in a bucket: `s3://<bucket>/...`. It is a plain projection, so
 /// `status` can print it without a client.
 pub fn s3_run_manifest_uri(bucket: &str, prefix: &str, pipeline_id: &str, run_id: &str) -> String {
-    let root = runnel_core::commit::hidden_area::hidden_root(prefix);
+    let root = clyote_core::commit::hidden_area::hidden_root(prefix);
     OBJECT
         .object_uri(
             bucket,
-            &runnel_core::commit::hidden_area::control_object_name(
+            &clyote_core::commit::hidden_area::control_object_name(
                 &root,
-                &runnel_core::commit::run_manifest_path(pipeline_id, run_id),
+                &clyote_core::commit::run_manifest_path(pipeline_id, run_id),
             ),
         )
         .expect("the object contract always represents a namespace and relative path")

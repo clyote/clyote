@@ -21,7 +21,7 @@ was and was not measured.
 
 A run ID with outcomes in several segments (expired attempts) reads each of them. A pointer
 without a current index (a chain archived before the index, or one whose index was dropped or
-removed) walks: run `runnel-ops history index` to build it. Every index failure falls back to
+removed) walks: run `clyote-ops history index` to build it. Every index failure falls back to
 the walk, never to "fresh".
 
 A segment holds the outcomes moved out when the inline window passes 256 outcomes (128 are
@@ -80,7 +80,7 @@ Two costs grow instead, both in the writer, not in the claim:
   with the history (about 6.4 MiB a batch at 100,000 runs).
 - Superseded index objects are unreachable, and without collection the stored total grows with
   the square of the history: 24 MiB at 10,000 runs for a 0.6 MiB index, 2.3 GiB at 100,000 runs
-  for a 6.3 MiB one. The archive writer and `runnel-ops history index --collect` now collect them
+  for a 6.3 MiB one. The archive writer and `clyote-ops history index --collect` now collect them
   (next section). Index objects must never be removed by a lifecycle rule, which cannot tell them
   from the index in use.
 
@@ -113,7 +113,7 @@ worse trade than the collection.
 Reproduce:
 
 ```sh
-RUNS=10000,50000 cargo test --release -p runnel-core --lib commit::history_scaling::measure_claim_growth -- --ignored --nocapture
+RUNS=10000,50000 cargo test --release -p clyote-core --lib commit::history_scaling::measure_claim_growth -- --ignored --nocapture
 ```
 
 ### Measured before the index: in-memory CPU, debug build, synthetic history
@@ -121,7 +121,7 @@ RUNS=10000,50000 cargo test --release -p runnel-core --lib commit::history_scali
 Reproduce (any machine; about 50 seconds):
 
 ```sh
-cargo test -p runnel-core --lib commit::history_scaling::measure_claim_growth -- --ignored --nocapture
+cargo test -p clyote-core --lib commit::history_scaling::measure_claim_growth -- --ignored --nocapture
 ```
 
 Run on 2026-10-27, debug (unoptimized) profile, on the in-memory fake store. The history is the
@@ -170,9 +170,9 @@ applies only to a pipeline that walks: a chain archived before the index, or one
 dropped or removed. For such a pipeline, until a real provider measurement says otherwise, plan
 for **about 6,000 runs of history per pipeline (about 50 segments)** as the point to act, half of
 the pessimistic ceiling. Watch
-`segments_verified` from `runnel-ops history audit --json` (one fresh-claim walk equals that count
-plus the pointer read) and the elapsed time it reports. `runnel-ops` is the separate operator binary, and the `ops` image target ships it; `runnel` refuses `history` with `RNL-COMMAND-MOVED`. Over the envelope, do not raise the
-claim timeout; build the index with `runnel-ops history index` (it is not bounded by the claim
+`segments_verified` from `clyote-ops history audit --json` (one fresh-claim walk equals that count
+plus the pointer read) and the elapsed time it reports. `clyote-ops` is the separate operator binary, and the `ops` image target ships it; `clyote` refuses `history` with `CLY-COMMAND-MOVED`. Over the envelope, do not raise the
+claim timeout; build the index with `clyote-ops history index` (it is not bounded by the claim
 budget: one walk under its own `--timeout-seconds`, 600 by default). Per-pipeline history that
 has exceeded the ceiling without an index fails every claim closed, so it is an outage, not a
 slowdown.
@@ -205,7 +205,7 @@ Recommended index design then:
 4. **Fail closed.** An index that is missing, corrupt, mismatched or not complete falls back to
    the full walk today's code does, never to skipping history. Both orders keep the claim's
    fencing and the exact terminal-ref proof unchanged.
-5. **Migration without trust.** A separate read-only-then-write command (`runnel-ops history index`)
+5. **Migration without trust.** A separate read-only-then-write command (`clyote-ops history index`)
    walks the chain once, writes the index create-if-absent, and advances the pointer by CAS under
    the normal fence; extending it appends. New pointer field means a schema-version decision as
    with archive and view segments: every binary must be able to read it before any writer

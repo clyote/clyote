@@ -5,12 +5,12 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::{enrich_of, pipeline, yaml_file};
-use runnel_enrich::{
+use clyote_enrich::{
     Classifier, ClassifierPlan, EnrichBlock, Model, ModelError, ModelErrorKind, ModelPart,
     ModelRequest, ModelResponse, Operation, TaxonomyStatus, TokenCount, Usage, operation_columns,
     parse_enrich, parse_taxonomy,
 };
+use common::{enrich_of, pipeline, yaml_file};
 use serde_json::{Value, json};
 
 fn block() -> EnrichBlock {
@@ -25,7 +25,7 @@ fn operation(block: &EnrichBlock, name: &str) -> Operation {
 fn manual(multi_label: bool) -> Classifier {
     let block = block();
     let mut operation = operation(&block, "visit_reason");
-    if let runnel_enrich::OperationKind::Classification(c) = &mut operation.kind {
+    if let clyote_enrich::OperationKind::Classification(c) = &mut operation.kind {
         c.multi_label = multi_label;
     }
     match Classifier::plan(&operation, None, None).expect("plans") {
@@ -82,17 +82,17 @@ fn the_request_carries_input_schema_seed_and_billing_labels() {
     assert_eq!(request.parts, vec![part]);
     assert_eq!(request.system_instruction, classifier.system_instruction());
     assert_eq!(request.response_schema, classifier.response_schema());
-    assert_eq!(request.seed, runnel_enrich::GENERATION_SEED);
+    assert_eq!(request.seed, clyote_enrich::GENERATION_SEED);
     assert_eq!(request.pipeline, "herbarium-memos-enriched");
     assert_eq!(request.operation, "visit_reason");
     assert_eq!(request.thinking_budget, 0);
 }
 
-fn verdict(classifier: &Classifier, output: Value) -> Result<runnel_enrich::Verdict, ModelError> {
+fn verdict(classifier: &Classifier, output: Value) -> Result<clyote_enrich::Verdict, ModelError> {
     classifier.interpret(&output)
 }
 
-fn invalid(result: Result<runnel_enrich::Verdict, ModelError>) {
+fn invalid(result: Result<clyote_enrich::Verdict, ModelError>) {
     assert_eq!(
         result.expect_err("refused").kind,
         ModelErrorKind::InvalidOutput
@@ -238,7 +238,7 @@ fn the_columns_are_exactly_the_operation_columns() {
     for multi in [false, true] {
         let block = block();
         let mut op = operation(&block, "visit_reason");
-        if let runnel_enrich::OperationKind::Classification(c) = &mut op.kind {
+        if let clyote_enrich::OperationKind::Classification(c) = &mut op.kind {
             c.multi_label = multi;
         }
         let expected: BTreeSet<String> =
@@ -274,7 +274,7 @@ fn the_columns_are_exactly_the_operation_columns() {
 fn null_columns_hold_no_label_and_no_version() {
     let block = block();
     let op = operation(&block, "visit_reason");
-    let columns = runnel_enrich::null_classification_columns(&op);
+    let columns = clyote_enrich::null_classification_columns(&op);
     assert_eq!(columns.len(), operation_columns(&op).len());
     assert!(columns.values().all(Value::is_null));
 }
@@ -353,7 +353,7 @@ fn smart_operation() -> Operation {
     operation(&block(), "growth_topic")
 }
 
-fn taxonomy(status: &str) -> runnel_enrich::Taxonomy {
+fn taxonomy(status: &str) -> clyote_enrich::Taxonomy {
     let mut document = yaml_file("taxonomies/growth-topic.yaml");
     document["status"] = json!(status);
     if status == "draft" {
@@ -390,7 +390,7 @@ fn smart_mode_without_an_approved_file_waits_for_a_taxonomy() {
     let plan = Classifier::plan(&smart_operation(), None, None).unwrap();
     assert!(matches!(plan, ClassifierPlan::WaitingForTaxonomy));
     assert_eq!(plan.run_status(), Some("waiting_for_taxonomy"));
-    let columns = runnel_enrich::null_classification_columns(&smart_operation());
+    let columns = clyote_enrich::null_classification_columns(&smart_operation());
     assert!(columns["growth_topic"].is_null());
     assert!(columns["growth_topic_taxonomy_version"].is_null());
 }

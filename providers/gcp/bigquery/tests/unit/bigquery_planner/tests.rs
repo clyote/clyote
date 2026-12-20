@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub(crate) fn destination_config(write_mode: &str) -> Value {
     json!({
         "type":"bigquery",
-        "project_id":"runnel-test-1",
+        "project_id":"clyote-test-1",
         "dataset_id":"analytics",
         "location":"US",
         "table_prefix":"api",
@@ -21,7 +21,7 @@ fn bigquery_merge_lists_added_columns() {
     // The new column `note` sorts after every column the table has, as BigQuery appends it.
     let config = DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"runnel-test-1",
+        "project_id":"clyote-test-1",
         "dataset_id":"analytics",
         "location":"US",
         "table_prefix":"api",

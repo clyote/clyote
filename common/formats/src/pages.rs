@@ -3,7 +3,7 @@
 //! with the page's position.
 use super::parts::PartKey;
 use super::{ConfiguredRecordSink, StagedObject, take_staged};
-use runnel_core::execution::{ExecutionError, ObjectPort};
+use clyote_core::execution::{ExecutionError, ObjectPort};
 
 /// A continuing run confirms its pages once the open object holds this much (as JSON), so a
 /// crash repeats about this much reading and objects stay large.
@@ -73,7 +73,7 @@ impl<O: ObjectPort> ConfiguredRecordSink<O> {
         &mut self,
         stream_index: usize,
         enabled: impl Fn(bool, bool) -> bool,
-    ) -> Result<Option<Vec<runnel_core::commit::ObjectRef>>, ExecutionError> {
+    ) -> Result<Option<Vec<clyote_core::commit::ObjectRef>>, ExecutionError> {
         let objects = match self {
             Self::Avro(sink) if enabled(sink.checkpoints, sink.confirm_pages) => {
                 sink.flush_stream(stream_index)?;

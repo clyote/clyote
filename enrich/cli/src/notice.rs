@@ -15,14 +15,14 @@
 //!
 //! | Event | Severity | Meaning |
 //! | --- | --- | --- |
-//! | `runnel_enrich_stopped` | `ERROR`; `WARNING` for `token_limit` and `cancelled` | the command stopped or refused |
-//! | `runnel_enrich_warning` | `WARNING` | the work went on, with something that needs a look |
-//! | `runnel_enrich_ledger_entry` | `INFO` | the token ledger entry of a run, which `ledger release` takes |
+//! | `clyote_enrich_stopped` | `ERROR`; `WARNING` for `token_limit` and `cancelled` | the command stopped or refused |
+//! | `clyote_enrich_warning` | `WARNING` | the work went on, with something that needs a look |
+//! | `clyote_enrich_ledger_entry` | `INFO` | the token ledger entry of a run, which `ledger release` takes |
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use runnel_enrich::StopReason;
-use runnel_runtime::log;
+use clyote_enrich::StopReason;
+use clyote_runtime::log;
 use serde_json::{Value, json};
 
 #[cfg(test)]
@@ -33,7 +33,7 @@ mod tests;
 const COMPONENT: &str = "enrich";
 
 /// Why a command or a stage stopped. A closed set: the engine's stops by their names, and the stops
-/// that only the command has. It is the `reason` of the `runnel_enrich_stopped` line and the
+/// that only the command has. It is the `reason` of the `clyote_enrich_stopped` line and the
 /// `stop_reason` label of the run's counter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stop(&'static str);
@@ -72,7 +72,7 @@ impl Stop {
     }
 }
 
-/// What the work that needs a look was. A closed set: the `reason` of the `runnel_enrich_warning`
+/// What the work that needs a look was. A closed set: the `reason` of the `clyote_enrich_warning`
 /// line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Warning {
@@ -229,10 +229,10 @@ pub(crate) fn first_stop() -> Option<Stop> {
 }
 
 /// A registered code and nothing else: a free text can never pass as a code. A refusal of the stage
-/// carries an `ENR-*` code of its own, or the `RNL-*` code of a document the stage reads (the
-/// exclusion list, for one), which Runnel registers.
+/// carries an `ENR-*` code of its own, or the `CLY-*` code of a document the stage reads (the
+/// exclusion list, for one), which Clyote registers.
 fn registered(code: &str) -> Option<&str> {
-    (["ENR-", runnel_core::product::diagnostic::PREFIX]
+    (["ENR-", clyote_core::product::diagnostic::PREFIX]
         .iter()
         .any(|prefix| code.starts_with(prefix))
         && code.len() <= 64
@@ -259,7 +259,7 @@ fn stopped_event(
 ) -> Value {
     let mut event = json!({
         "severity": stop.severity(),
-        "message": "runnel_enrich_stopped",
+        "message": "clyote_enrich_stopped",
         "component": COMPONENT,
         "reason": stop.name(),
     });
@@ -276,7 +276,7 @@ fn stopped_event(
 fn warning_event(warning: Warning, step: Option<&'static str>, scope: &Scope) -> Value {
     let mut event = json!({
         "severity": "WARNING",
-        "message": "runnel_enrich_warning",
+        "message": "clyote_enrich_warning",
         "component": COMPONENT,
         "reason": warning.name(),
     });
@@ -290,7 +290,7 @@ fn warning_event(warning: Warning, step: Option<&'static str>, scope: &Scope) ->
 fn ledger_entry_event(entry: &str, scope: &Scope) -> Value {
     let mut event = json!({
         "severity": "INFO",
-        "message": "runnel_enrich_ledger_entry",
+        "message": "clyote_enrich_ledger_entry",
         "component": COMPONENT,
         "ledger_entry": entry,
     });
@@ -333,7 +333,7 @@ pub(crate) fn warning(warning: Warning, step: Option<&'static str>) {
     print(&event);
 }
 
-/// Reports the ledger entry of this run: the name `runnel-enrich ledger release --entry` takes if the
+/// Reports the ledger entry of this run: the name `clyote-enrich ledger release --entry` takes if the
 /// run dies with reservations held. The entry is a random identifier of the run, not a secret.
 pub(crate) fn ledger_entry(entry: &str) {
     let event = ledger_entry_event(entry, &scope());

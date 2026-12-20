@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn the_logical_run_id_is_the_uuid_v5_that_runnel_run_derives() {
+fn the_logical_run_id_is_the_uuid_v5_that_clyote_run_derives() {
     assert_eq!(
         logical_run_id("derived-pokemon", "key-1"),
         "b3b62a2b-e7de-5eb8-a249-e061be87f473"
@@ -64,7 +64,7 @@ fn a_pin_matches_only_its_own_digest_or_when_unset() {
 }
 
 /// The vectors that `docs/operations/orchestrators.md` quotes for a caller that computes the run id
-/// of its own key, so it can ask `runnel status` about it.
+/// of its own key, so it can ask `clyote status` about it.
 #[test]
 fn the_run_ids_the_orchestrators_page_quotes_are_the_ones_derived() {
     let first = logical_run_id("example-pipeline", "airflow-demo-1");
@@ -86,7 +86,7 @@ fn the_run_ids_the_orchestrators_page_quotes_are_the_ones_derived() {
     let page = std::fs::read_to_string(root.join("docs/operations/orchestrators.md"))
         .expect("the orchestrators page is in the repository");
     for quoted in [
-        "runnel:pipeline:{pipeline_id}:invocation:{key}",
+        "clyote:pipeline:{pipeline_id}:invocation:{key}",
         "4292e6a0-80d6-58ea-9fab-5429880617b9",
         "158d271f-35f4-5f1b-a72e-d763707216d8",
         "96f4ee55-b6ef-59da-b711-bc984d108351",

@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use runnel_enrich::{
+use clyote_enrich::{
     EnrichBlock, Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse, Pricing,
     TokenCount,
 };
-use runnel_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
+use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
 
 use crate::batch::port::BatchPort;
 use crate::vertex::{VertexConfig, VertexModel};
@@ -59,7 +59,7 @@ fn config(block: &EnrichBlock) -> VertexConfig {
 fn build(block: &EnrichBlock) -> Result<Box<dyn Model>, ModelError> {
     let config = config(block);
     let endpoint = block.model.endpoint.as_deref();
-    match endpoint.filter(|endpoint| runnel_gcp_auth::loopback_endpoint(endpoint).is_some()) {
+    match endpoint.filter(|endpoint| clyote_gcp_auth::loopback_endpoint(endpoint).is_some()) {
         Some(endpoint) => {
             VertexModel::loopback(endpoint, config, Placeholder).map(|m| Box::new(m) as _)
         }
@@ -81,7 +81,7 @@ pub fn factory(block: &EnrichBlock) -> Result<Arc<ModelFactory>, ModelError> {
 pub fn batch_port(block: &EnrichBlock) -> Result<Box<dyn BatchPort>, ModelError> {
     let config = config(block);
     let endpoint = block.model.endpoint.as_deref();
-    match endpoint.filter(|endpoint| runnel_gcp_auth::loopback_endpoint(endpoint).is_some()) {
+    match endpoint.filter(|endpoint| clyote_gcp_auth::loopback_endpoint(endpoint).is_some()) {
         Some(endpoint) => {
             VertexModel::loopback(endpoint, config, Placeholder).map(|m| Box::new(m) as _)
         }

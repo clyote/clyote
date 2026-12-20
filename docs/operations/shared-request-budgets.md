@@ -9,7 +9,7 @@ the same credential each assume the whole limit unless they share it.
 The `source` block of a Pipeline can name a request budget group:
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: example-api-orders
 source:
@@ -44,26 +44,26 @@ Every run of one process whose source names the same group:
   after the same wait, as its error handler says.
 - **Waits instead of failing, within bounds.** A request waits for the group's window or pause.
   When the wait would pass 300 seconds for one request, or the time left before the run deadline,
-  the run fails before waiting with `RNL-EXECUTION-BUDGET-GROUP-WAIT-EXCEEDED`, and the next attempt
+  the run fails before waiting with `CLY-EXECUTION-BUDGET-GROUP-WAIT-EXCEEDED`, and the next attempt
   may continue its saved pages as after any rate-limit stop.
 
 Every member must declare the same limits: the same policies, in the same order, with the same
 periods, intervals and call limits. The first run of a group in a process fixes them. A later run
-with other limits stops before its first request with `RNL-EXECUTION-BUDGET-GROUP-MISMATCH`.
+with other limits stops before its first request with `CLY-EXECUTION-BUDGET-GROUP-MISMATCH`.
 
-`runnel validate` refuses a name outside the pattern (`RNL-SOURCE-BUDGET-GROUP-INVALID`) and a group
-on a source whose manifest declares no `api_budget` (`RNL-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET`). A
+`clyote validate` refuses a name outside the pattern (`CLY-SOURCE-BUDGET-GROUP-INVALID`) and a group
+on a source whose manifest declares no `api_budget` (`CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET`). A
 `budget_group` at the top of the Pipeline, beside `source`, is not a field of the Pipeline and is refused.
 
 ## One process only
 
 A group is shared within one process. It does not reach:
 
-- another `runnel serve` service, or another Cloud Run instance of the same service;
-- the run children of a single-pipeline `runnel serve`: each run is its own `runnel run` process;
+- another `clyote serve` service, or another Cloud Run instance of the same service;
+- the run children of a single-pipeline `clyote serve`: each run is its own `clyote run` process;
 - any other client of the same credential, such as an older extractor.
 
-A serve project (`runnel serve --serve-project`, see [Cloud Run
+A serve project (`clyote serve --serve-project`, see [Cloud Run
 scheduling](cloud-run-scheduling.md#several-pipelines-in-one-service)) runs the runs of all its
 pipelines inside the serve process, so pipelines whose sources name one group share it there.
 
@@ -78,9 +78,9 @@ With OpenTelemetry enabled (see [observability](observability.md)), each member 
 
 | Name | Type | Unit | Attributes |
 | --- | --- | --- | --- |
-| `runnel.budget_group.requests` | counter | `{request}` | `budget_group` |
-| `runnel.budget_group.waits` | counter | `{wait}` | `budget_group` |
-| `runnel.budget_group.wait.duration` | counter | `s` | `budget_group` |
+| `clyote.budget_group.requests` | counter | `{request}` | `budget_group` |
+| `clyote.budget_group.waits` | counter | `{wait}` | `budget_group` |
+| `clyote.budget_group.wait.duration` | counter | `s` | `budget_group` |
 
 Only the group name crosses the metrics port, never a URL, header or stream. A process reports at
 most 32 group names; later ones report as `other`.

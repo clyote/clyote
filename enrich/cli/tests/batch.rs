@@ -33,13 +33,13 @@ fn survey_memos(count: usize) -> Vec<Memo> {
 fn control_file(destination: &Path, path: &str) -> std::path::PathBuf {
     destination
         .join("objects")
-        .join(runnel_core::digest::sha256_hex(path))
+        .join(clyote_core::digest::sha256_hex(path))
 }
 
 fn committed(world: &World, pipeline: &str) -> bool {
     control_file(
         &world.destination(),
-        &runnel_core::commit::pointer_path(&format!("{pipeline}--{TABLE}")),
+        &clyote_core::commit::pointer_path(&format!("{pipeline}--{TABLE}")),
     )
     .exists()
 }
@@ -68,19 +68,19 @@ fn job_calls(fake: &FakeVertex, method: &str) -> usize {
 fn metrics_schema() -> Value {
     serde_json::json!({
         "type": "object",
-        "required": ["survey_id", "memo_id", "_runnel_enrich_status"],
+        "required": ["survey_id", "memo_id", "_clyote_enrich_status"],
         "properties": {
             "survey_id": {"type": "string"},
             "memo_id": {"type": "string"},
             "transcript": {"type": "string"},
-            "_runnel_enrich_status": {"type": "string"},
-            "_runnel_enrich_errors_json": {"type": "string"},
-            "_runnel_enrich_mode": {"type": "string"},
-            "_runnel_enrich_model_version": {"type": "string"},
-            "_runnel_enrich_input_tokens": {"type": "integer"},
-            "_runnel_enrich_output_tokens": {"type": "integer"},
-            "_runnel_enrich_cost_usd": {"type": "number"},
-            "_runnel_enrich_enriched_at": {"type": "string", "format": "date-time"}
+            "_clyote_enrich_status": {"type": "string"},
+            "_clyote_enrich_errors_json": {"type": "string"},
+            "_clyote_enrich_mode": {"type": "string"},
+            "_clyote_enrich_model_version": {"type": "string"},
+            "_clyote_enrich_input_tokens": {"type": "integer"},
+            "_clyote_enrich_output_tokens": {"type": "integer"},
+            "_clyote_enrich_cost_usd": {"type": "number"},
+            "_clyote_enrich_enriched_at": {"type": "string", "format": "date-time"}
         }
     })
 }
@@ -199,11 +199,11 @@ fn the_next_run_collects_the_answers_and_commits_the_same_rows_as_online() {
     batch_rows.sort_by_key(key);
     online_rows.sort_by_key(key);
     for (batch, online) in batch_rows.iter().zip(&online_rows) {
-        assert_eq!(batch["_runnel_enrich_mode"], "batch", "{batch}");
-        assert_eq!(online["_runnel_enrich_mode"], "online", "{online}");
-        assert_eq!(batch["_runnel_enrich_input_tokens"], 1000, "{batch}");
-        assert_eq!(batch["_runnel_enrich_output_tokens"], 100, "{batch}");
-        assert!(batch["_runnel_enrich_cost_usd"].as_f64().unwrap() > 0.0);
+        assert_eq!(batch["_clyote_enrich_mode"], "batch", "{batch}");
+        assert_eq!(online["_clyote_enrich_mode"], "online", "{online}");
+        assert_eq!(batch["_clyote_enrich_input_tokens"], 1000, "{batch}");
+        assert_eq!(batch["_clyote_enrich_output_tokens"], 100, "{batch}");
+        assert!(batch["_clyote_enrich_cost_usd"].as_f64().unwrap() > 0.0);
         // Everything the contract defines is the same in both modes: only the mode and the time differ.
         let same = |row: &Value| {
             let mut out = serde_json::Map::new();
@@ -211,12 +211,12 @@ fn the_next_run_collects_the_answers_and_commits_the_same_rows_as_online() {
                 "survey_id",
                 "memo_id",
                 "transcript",
-                "_runnel_enrich_status",
-                "_runnel_enrich_errors_json",
-                "_runnel_enrich_model_version",
-                "_runnel_enrich_input_tokens",
-                "_runnel_enrich_output_tokens",
-                "_runnel_enrich_cost_usd",
+                "_clyote_enrich_status",
+                "_clyote_enrich_errors_json",
+                "_clyote_enrich_model_version",
+                "_clyote_enrich_input_tokens",
+                "_clyote_enrich_output_tokens",
+                "_clyote_enrich_cost_usd",
             ] {
                 out.insert(column.to_owned(), row[column].clone());
             }
@@ -299,9 +299,9 @@ fn a_call_the_job_could_not_answer_is_a_failed_row_and_the_window_commits() {
     );
     assert_eq!(rows.len(), 2);
     for row in &rows {
-        assert_eq!(row["_runnel_enrich_status"], "failed", "{row}");
+        assert_eq!(row["_clyote_enrich_status"], "failed", "{row}");
         let errors: Value =
-            serde_json::from_str(row["_runnel_enrich_errors_json"].as_str().unwrap()).unwrap();
+            serde_json::from_str(row["_clyote_enrich_errors_json"].as_str().unwrap()).unwrap();
         assert_eq!(errors[0]["code"], "permanent", "{row}");
         assert_eq!(errors[0]["retryable"], false);
     }
@@ -327,7 +327,7 @@ fn a_call_a_succeeded_job_left_out_of_its_output_fails_without_an_online_call() 
     );
     assert!(
         rows.iter()
-            .all(|row| row["_runnel_enrich_status"] == "failed"),
+            .all(|row| row["_clyote_enrich_status"] == "failed"),
         "{rows:?}"
     );
 }
@@ -426,26 +426,26 @@ fn transform_reads_the_batch_view_as_it_reads_the_online_one() {
     }
 }
 
-/// `runnel-transform run` over the enriched view of `enriched`, and the rows of its table.
+/// `clyote-transform run` over the enriched view of `enriched`, and the rows of its table.
 fn transform_facts(world: &World, enriched: &str) -> Vec<Value> {
     let enriched_dir = world.dir.join("enriched");
     world.write_manifest(
         "enriched-view",
         &format!(
-            "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: {enriched}--memo_enrichment\n  path: {}\n  format: parquet\nstreams:\n  - name: memo_enrichment\n",
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: {enriched}--memo_enrichment\n  path: {}\n  format: parquet\nstreams:\n  - name: memo_enrichment\n",
             world.destination().display()
         ),
     );
     std::fs::write(
         world.dir.join("survey_facts.sql"),
-        "SELECT survey_id, memo_id, transcript, _runnel_enrich_enriched_at FROM memo_enrichment WHERE _runnel_enrich_status <> 'failed'\n",
+        "SELECT survey_id, memo_id, transcript, _clyote_enrich_enriched_at FROM memo_enrichment WHERE _clyote_enrich_status <> 'failed'\n",
     )
     .unwrap();
     let pipeline = world.dir.join("survey-facts.yaml");
     std::fs::write(
         &pipeline,
         format!(
-            "api_version: runnel/v1
+            "api_version: clyote/v1
 kind: pipeline
 id: survey-facts
 source:
@@ -465,7 +465,7 @@ transform:
       survey_facts:
         sql: survey_facts.sql
         primary_key: [survey_id, memo_id]
-        order_by: _runnel_enrich_enriched_at
+        order_by: _clyote_enrich_enriched_at
         schema:
           type: object
           required: [survey_id, memo_id]
@@ -473,14 +473,14 @@ transform:
             survey_id: {{type: string}}
             memo_id: {{type: string}}
             transcript: {{type: string}}
-            _runnel_enrich_enriched_at: {{type: string, format: date-time}}
+            _clyote_enrich_enriched_at: {{type: string, format: date-time}}
 ",
             enriched_dir.display()
         ),
     )
     .unwrap();
     let output =
-        std::process::Command::new(sibling_binary("runnel-transform-cli", "runnel-transform"))
+        std::process::Command::new(sibling_binary("clyote-transform-cli", "clyote-transform"))
             .args([
                 "run",
                 "--json",
@@ -489,11 +489,11 @@ transform:
                 "--pipeline",
             ])
             .arg(&pipeline)
-            .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-            .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
             .current_dir(&world.dir)
             .output()
-            .expect("run runnel-transform");
+            .expect("run clyote-transform");
     let (code, result, stderr) = fixture::parsed(output);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "succeeded", "{result}");

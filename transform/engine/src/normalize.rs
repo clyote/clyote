@@ -1,4 +1,4 @@
-//! The Arrow types a result leaves Runnel Transform with.
+//! The Arrow types a result leaves Clyote Transform with.
 //!
 //! DataFusion may compute a string function (`substr`, `trim`, `lower`, a CASE over strings) as a
 //! string view, and a cast may give a large string. A destination column that is declared `string`

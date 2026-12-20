@@ -1,4 +1,4 @@
-//! End-to-end Runnel Transform stage tests against the three real object-store emulators (`floci-gcp`,
+//! End-to-end Clyote Transform stage tests against the three real object-store emulators (`floci-gcp`,
 //! `floci` S3, and `floci-az`): each stage reads a local origin and writes its output table as
 //! Parquet objects under the stage's own pipeline in the emulator bucket or container.
 
@@ -83,7 +83,7 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) -> Val
         ],
     );
     let pipeline = local_origin::write_stage(&dir, &origin, "reading-stage", destination);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_runnel-transform"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-transform"));
     command
         .args([
             "run",
@@ -93,9 +93,9 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) -> Val
             "--pipeline",
         ])
         .arg(&pipeline)
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-        .env_remove("RUNNEL_GCS_LOOPBACK_ENDPOINT")
-        .env_remove("RUNNEL_TRANSFORM_LOG_LEVEL")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT")
+        .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .envs(environment.iter().copied())
         .current_dir(&dir)
         .stdin(Stdio::null());
@@ -153,7 +153,7 @@ fn http_put(endpoint: &str, head: &str, body: &[u8]) -> String {
     String::from_utf8_lossy(&answer).into_owned()
 }
 
-/// A Parquet object of orders as an outside writer makes it: plain columns, no `_runnel_*` one.
+/// A Parquet object of orders as an outside writer makes it: plain columns, no `_clyote_*` one.
 #[cfg(any(feature = "s3", feature = "azure"))]
 fn orders_parquet(rows: &[(i64, &str, i64)]) -> Vec<u8> {
     let batch = RecordBatch::try_new(
@@ -182,7 +182,7 @@ fn orders_parquet(rows: &[(i64, &str, i64)]) -> Vec<u8> {
     bytes
 }
 
-/// One `runnel-transform run` of the bundle's pipeline: its JSON result. The run must exit 0.
+/// One `clyote-transform run` of the bundle's pipeline: its JSON result. The run must exit 0.
 #[cfg(any(feature = "s3", feature = "azure"))]
 fn run_pipeline(
     pipeline: &Path,
@@ -190,13 +190,13 @@ fn run_pipeline(
     key: &str,
     environment: &[(&str, &str)],
 ) -> Value {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_runnel-transform"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-transform"));
     command
         .args(["run", "--json", "--idempotency-key", key, "--pipeline"])
         .arg(pipeline)
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-        .env_remove("RUNNEL_GCS_LOOPBACK_ENDPOINT")
-        .env_remove("RUNNEL_TRANSFORM_LOG_LEVEL")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT")
+        .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .envs(environment.iter().copied())
         .current_dir(directory)
         .stdin(Stdio::null());
@@ -221,7 +221,7 @@ fn output_records(result: &Value) -> u64 {
 /// The proof of a `files` source over an object store, whatever the store: a stream whose `path`
 /// names `prefix` of the store reads the Parquet objects under it. `source_block` is the pipeline's
 /// `source` settings (`config`, `secrets`) that open the store, and `put` writes one object of the
-/// store under a key. The runs go through the shipped `runnel-transform`, into a local directory.
+/// store under a key. The runs go through the shipped `clyote-transform`, into a local directory.
 #[cfg(any(feature = "s3", feature = "azure"))]
 fn assert_a_files_source_reads_a_prefix(
     name: &str,
@@ -243,7 +243,7 @@ fn assert_a_files_source_reads_a_prefix(
     std::fs::write(
         manifest_directory.join("manifest.yaml"),
         format!(
-            "api_version: runnel/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: {stream_path}\n    primary_key: [order_id]\n"
+            "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: {stream_path}\n    primary_key: [order_id]\n"
         ),
     )
     .expect("write the files document");
@@ -256,7 +256,7 @@ fn assert_a_files_source_reads_a_prefix(
     std::fs::write(
         &pipeline,
         format!(
-            "api_version: runnel/v1
+            "api_version: clyote/v1
 kind: pipeline
 id: files-stage
 source:
@@ -348,10 +348,10 @@ fn xml_tag_values(xml: &str, tag: &str) -> Vec<String> {
 #[test]
 #[ignore = "needs the floci-gcp emulator"]
 fn gcs_emulator_stage_writes_its_table() {
-    if std::env::var_os("RUNNEL_TEST_FLOCI_GCP").is_none() {
+    if std::env::var_os("CLYOTE_TEST_FLOCI_GCP").is_none() {
         return;
     }
-    let endpoint = std::env::var("RUNNEL_FLOCI_GCP_ENDPOINT")
+    let endpoint = std::env::var("CLYOTE_FLOCI_GCP_ENDPOINT")
         .unwrap_or_else(|_| "http://127.0.0.1:4588".to_owned());
     let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
     let bucket = format!(
@@ -374,7 +374,7 @@ fn gcs_emulator_stage_writes_its_table() {
         &format!(
             "destination:\n  manifest: gcs\n  config:\n    bucket: {bucket}\n    format: parquet\n"
         ),
-        &[("RUNNEL_GCS_LOOPBACK_ENDPOINT", &endpoint)],
+        &[("CLYOTE_GCS_LOOPBACK_ENDPOINT", &endpoint)],
     );
 
     let listed = http_request(
@@ -396,9 +396,9 @@ fn gcs_emulator_stage_writes_its_table() {
 
 #[cfg(feature = "s3")]
 #[test]
-#[ignore = "needs the floci AWS emulator (RUNNEL_TEST_FLOCI_AWS=1)"]
+#[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
 fn s3_emulator_stage_writes_its_table() {
-    if std::env::var("RUNNEL_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
+    if std::env::var("CLYOTE_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
         return;
     }
     let endpoint =
@@ -441,12 +441,12 @@ fn s3_emulator_stage_writes_its_table() {
 
 #[cfg(feature = "azure")]
 #[test]
-#[ignore = "needs the floci-az emulator (RUNNEL_TEST_FLOCI_AZ)"]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
 fn azure_emulator_stage_writes_its_table() {
-    let Ok(endpoint) = std::env::var("RUNNEL_TEST_FLOCI_AZ") else {
+    let Ok(endpoint) = std::env::var("CLYOTE_TEST_FLOCI_AZ") else {
         return;
     };
-    const KEY_ENV: &str = "RUNNEL_TEST_FLOCI_AZ_KEY";
+    const KEY_ENV: &str = "CLYOTE_TEST_FLOCI_AZ_KEY";
     let key = std::env::var(KEY_ENV)
         .unwrap_or_else(|_| "cnVubmVsLWVtdWxhdG9yLXRlc3Qta2V5LTAwMDA=".to_owned());
     let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
@@ -484,9 +484,9 @@ fn azure_emulator_stage_writes_its_table() {
 
 #[cfg(feature = "s3")]
 #[test]
-#[ignore = "needs the floci AWS emulator (RUNNEL_TEST_FLOCI_AWS=1)"]
+#[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
 fn s3_emulator_files_source_reads_a_prefix() {
-    if std::env::var("RUNNEL_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
+    if std::env::var("CLYOTE_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
         return;
     }
     let endpoint =
@@ -534,12 +534,12 @@ fn s3_emulator_files_source_reads_a_prefix() {
 
 #[cfg(feature = "azure")]
 #[test]
-#[ignore = "needs the floci-az emulator (RUNNEL_TEST_FLOCI_AZ)"]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
 fn azure_emulator_files_source_reads_a_prefix() {
-    let Ok(endpoint) = std::env::var("RUNNEL_TEST_FLOCI_AZ") else {
+    let Ok(endpoint) = std::env::var("CLYOTE_TEST_FLOCI_AZ") else {
         return;
     };
-    const KEY_ENV: &str = "RUNNEL_TEST_FLOCI_AZ_KEY";
+    const KEY_ENV: &str = "CLYOTE_TEST_FLOCI_AZ_KEY";
     let key = std::env::var(KEY_ENV)
         .unwrap_or_else(|_| "cnVubmVsLWVtdWxhdG9yLXRlc3Qta2V5LTAwMDA=".to_owned());
     let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');

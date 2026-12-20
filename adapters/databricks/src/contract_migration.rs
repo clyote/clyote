@@ -3,14 +3,14 @@
 //!
 //! Delta renames a column only on a table with column mapping (`delta.columnMapping.mode` of
 //! `name` or `id`). A table without it is refused, with the property to set named in the failure,
-//! and Runnel never changes the table protocol itself: setting the property raises the minimum
+//! and Clyote never changes the table protocol itself: setting the property raises the minimum
 //! reader and writer versions, and a reader that cannot read the new protocol would stop reading.
 
 use std::time::Instant;
 
-use runnel_core::commit::ExternalTableRef;
-use runnel_core::destinations::TableRename;
-use runnel_core::execution::CancellationPort;
+use clyote_core::commit::ExternalTableRef;
+use clyote_core::destinations::TableRename;
+use clyote_core::execution::CancellationPort;
 
 use crate::planner::qualified;
 use crate::sql_api::{Parameter, SqlApi};

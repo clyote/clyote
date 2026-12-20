@@ -2,10 +2,10 @@
 //!
 //! The source URL and request headers are deliberately never included in errors. The HTTP
 //! transport must stream and must not follow redirects. Only a complete 200 response is accepted.
-use runnel_core::execution::{
+use clyote_core::execution::{
     ExecutionError, HttpMethod, HttpPort, HttpRequest, check_download_request,
 };
-use runnel_gcs_client::{GoogleStorageClient, StorageClient};
+use clyote_gcs_client::{GoogleStorageClient, StorageClient};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, OpenOptions},
@@ -256,7 +256,7 @@ fn anonymous_spool() -> Result<File, ExecutionError> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     for _ in 0..128 {
         let path = std::env::temp_dir().join(format!(
-            "runnel-binary-{}-{}",
+            "clyote-binary-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -312,7 +312,7 @@ impl BinaryObjectSink for GoogleStorageClient {
         sha256: &str,
         timeout: Duration,
     ) -> Result<(), ExecutionError> {
-        let expected = runnel_core::commit::ObjectRef {
+        let expected = clyote_core::commit::ObjectRef {
             path: object.to_owned(),
             generation,
             sha256: sha256.to_owned(),

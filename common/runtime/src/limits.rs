@@ -4,7 +4,7 @@
 //! keeps the core default (`Limits::run_default()` for runs, `Limits::default()` for probes).
 use std::time::Duration;
 
-use runnel_core::execution::{Limits, PipelineLimits};
+use clyote_core::execution::{Limits, PipelineLimits};
 
 /// The nine command-line limit flags removed in favour of the Pipeline's `limits` block, paired
 /// with the Pipeline key that replaces each flag.

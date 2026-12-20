@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Request. An overwrite is one `spreadsheets.batchUpdate` for all selected streams. An append is one request per tab, so a run over several tabs is not atomic. Without a `control` location there is no commit pointer or cursor. |
 | Schema drift | No. The destination keeps no typed columns to change. |
-| `runnel repair` | No. `runnel repair` is refused with `RNL-REPAIR-DESTINATION-UNSUPPORTED`. |
+| `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status` and `state reset`: only with a `control` location. `gc`: no. `repartition`: no. |
 | Required settings | `spreadsheet_id` |
@@ -25,7 +25,7 @@
 >
 > This destination was written against the published Google Sheets API v4 reference. Its tests use a recording transport, and it has not been run against the live service. In particular, nothing here has measured how large a single `spreadsheets.batchUpdate` or `values:append` request the service accepts, so the request bounds below are this project's own choice and untested against it.
 
-The `sheets` destination (`runnel-sheets`, Cargo feature `sheets`) writes each selected stream to one tab of one spreadsheet. A row holds the declared schema properties, then `_runnel_record_json` and the control columns of the [output contract](../output-contract.md).
+The `sheets` destination (`clyote-sheets`, Cargo feature `sheets`) writes each selected stream to one tab of one spreadsheet. A row holds the declared schema properties, then `_clyote_record_json` and the control columns of the [output contract](../output-contract.md).
 
 ## Configuration
 
@@ -43,7 +43,7 @@ The `sheets` destination (`runnel-sheets`, Cargo feature `sheets`) writes each s
 
 `full_refresh` runs as it always did: with no `control` setting, a run keeps no cursor, lease or pointer.
 
-`incremental` is accepted when the document declares a `control` location and `write_mode: append`. A spreadsheet has no conditional write that could fence a cursor, and no write that could tie a cursor to the rows it covers, so the cursor is kept elsewhere (the next section). Without `control`, `runnel validate` refuses an `incremental` selection with `RNL-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. With `write_mode: overwrite`, an incremental selection is refused too, because replacing the tab would drop the rows of the earlier runs.
+`incremental` is accepted when the document declares a `control` location and `write_mode: append`. A spreadsheet has no conditional write that could fence a cursor, and no write that could tie a cursor to the rows it covers, so the cursor is kept elsewhere (the next section). Without `control`, `clyote validate` refuses an `incremental` selection with `CLY-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. With `write_mode: overwrite`, an incremental selection is refused too, because replacing the tab would drop the rows of the earlier runs.
 
 ## Incremental streams and the control location
 
@@ -54,7 +54,7 @@ The control location is an object store or a directory of another destination ty
 - one receipt for each attempt of a run, named for this destination, which tells a later reader what the run wrote.
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: orders-sheet
 source:
@@ -65,7 +65,7 @@ destination:
     spreadsheet_id: 1AbCdEfGhIjKlMnOpQrStUvWxYz
     control:
       type: gcs
-      bucket: acme-runnel-control
+      bucket: acme-clyote-control
       prefix: sheets/orders
 streams:
   - name: orders
@@ -84,16 +84,16 @@ A run that finds a cursor reads the source from it. A run with no new records mo
 
 ## Control column values
 
-The destination keeps no state of a stream, so the control values come from the run. `_runnel_generation_id` is the start instant of the run in Unix milliseconds (high bits) joined to 20 bits of a digest of the pipeline and run identifiers (low bits): every row of a run has one generation, and a later run has a greater one on a clock that does not step back. `_runnel_extracted_at` is the reading of the run's clock when the run starts. `_runnel_loaded_at` is the reading when the load begins, after the destination is configured and before the first record is encoded, and never earlier than `_runnel_extracted_at`. The position of a row in the extraction seeds `_runnel_raw_id`. A retry of a run is a new load: it writes the same record IDs, and a new generation and load timestamp. Timestamps in cells have millisecond precision. The rule is in the [output contract](../output-contract.md#destinations-without-a-commit-pointer).
+The destination keeps no state of a stream, so the control values come from the run. `_clyote_generation_id` is the start instant of the run in Unix milliseconds (high bits) joined to 20 bits of a digest of the pipeline and run identifiers (low bits): every row of a run has one generation, and a later run has a greater one on a clock that does not step back. `_clyote_extracted_at` is the reading of the run's clock when the run starts. `_clyote_loaded_at` is the reading when the load begins, after the destination is configured and before the first record is encoded, and never earlier than `_clyote_extracted_at`. The position of a row in the extraction seeds `_clyote_raw_id`. A retry of a run is a new load: it writes the same record IDs, and a new generation and load timestamp. Timestamps in cells have millisecond precision. The rule is in the [output contract](../output-contract.md#destinations-without-a-commit-pointer).
 
 ## Schema drift
 
-Google Sheets has no typed columns, so it declares no `schema_drift` values, and `runnel validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
+Google Sheets has no typed columns, so it declares no `schema_drift` values, and `clyote validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
 
 
 ## Tab names
 
-The tab of a stream is `sheet_prefix`, then the stream's namespace and a dot when the stream has a namespace, then the stream name. The streams `sales.orders` and `audit.orders` are written to the tabs `sales.orders` and `audit.orders`. The service compares tab titles without regard to case, and so does Runnel: when two selected streams resolve to the same tab, the run fails with `destination_target_collision` before any request is sent.
+The tab of a stream is `sheet_prefix`, then the stream's namespace and a dot when the stream has a namespace, then the stream name. The streams `sales.orders` and `audit.orders` are written to the tabs `sales.orders` and `audit.orders`. The service compares tab titles without regard to case, and so does Clyote: when two selected streams resolve to the same tab, the run fails with `destination_target_collision` before any request is sent.
 
 ## Overwrite
 
@@ -111,6 +111,6 @@ A tab receives appended rows only after its layout is known:
 
 The rows go out in requests of at most 1000 rows and about 2 MiB of row text (a row over that size is sent alone); the rest of a tab's rows follow the first request through `values:append`, in order. A request that fails part-way leaves the earlier requests' rows in the tab. Overwrite is the exception and stays one request.
 
-Appending is at-least-once. Each tab is appended by its own requests, so a run over several tabs is not atomic, and a run that is retried after a failure appends again the rows that an earlier attempt already appended. Each row carries its record ID in `_runnel_raw_id`. The ID is derived from the pipeline, the run, the stream and the position of the row in the stream, so a retry of the same run writes the same IDs for the same rows and a reader of the tab can drop the repeats. A new run has new IDs.
+Appending is at-least-once. Each tab is appended by its own requests, so a run over several tabs is not atomic, and a run that is retried after a failure appends again the rows that an earlier attempt already appended. Each row carries its record ID in `_clyote_raw_id`. The ID is derived from the pipeline, the run, the stream and the position of the row in the stream, so a retry of the same run writes the same IDs for the same rows and a reader of the tab can drop the repeats. A new run has new IDs.
 
 With a `control` location, a run that wrote its tabs and then failed to write the pointer leaves the rows in the tabs and the cursor where it was. A retry of that run (the same run identifier) reads the same range and appends the same rows a second time, under the same record IDs. A run that ends failed (the service refused a write) is final: the cursor stays, and the next run is a new run that appends the same range under new record IDs, because the record ID is scoped to the run. The control location bounds the repeat to the run that did not finish; it does not remove it.

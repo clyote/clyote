@@ -1,15 +1,15 @@
-//! `runnel iceberg maintain`: expires the old snapshot references of the tables a destination publishes.
+//! `clyote iceberg maintain`: expires the old snapshot references of the tables a destination publishes.
 use super::catalog::{biglake_production, catalog_http, prepare_catalog_with};
 use super::prerun::NO_CATALOG;
 use super::table::{settings, stream_targets};
 use super::{Carried, TIMEOUT};
-use runnel_core::ValidatedConfiguration;
-use runnel_core::execution::SecretPort;
-use runnel_iceberg::contract::CatalogSettings;
-use runnel_iceberg::publish::{MaintenanceOutcome, expire_snapshots};
-use runnel_iceberg::rest::CatalogHttpPort;
+use clyote_core::ValidatedConfiguration;
+use clyote_core::execution::SecretPort;
+use clyote_iceberg::contract::CatalogSettings;
+use clyote_iceberg::publish::{MaintenanceOutcome, expire_snapshots};
+use clyote_iceberg::rest::CatalogHttpPort;
 
-/// What `runnel iceberg maintain` did: one line per table, and the code of every table the catalog or
+/// What `clyote iceberg maintain` did: one line per table, and the code of every table the catalog or
 /// the table's state refused.
 #[derive(Debug, Default)]
 pub struct MaintenanceReport {
@@ -39,7 +39,7 @@ pub fn maintain_destination_with<H>(
 where
     H: CatalogHttpPort + Send + 'static,
 {
-    if !runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
+    if !clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
         return Err("the destination does not declare table: iceberg".to_owned());
     }
     let settings = settings(loaded)?;

@@ -1,6 +1,6 @@
 //! The large objects of batch mode: a job's input and its keys, and the output files the provider
 //! writes. They lie beside the small control records under
-//! `[<prefix>/]_runnel/control/enrich/<pipeline>/batch/`, but not in the control port, whose records are
+//! `[<prefix>/]_clyote/control/enrich/<pipeline>/batch/`, but not in the control port, whose records are
 //! bounded and whose reads cannot take the provider's files.
 //!
 //! A GCS destination holds them as objects of its bucket, which the provider reads and writes by
@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use runnel_gcs_client::{GoogleStorageClient, StorageClient};
+use clyote_gcs_client::{GoogleStorageClient, StorageClient};
 
 /// How long one object call may take.
 const TIMEOUT: Duration = Duration::from_secs(120);

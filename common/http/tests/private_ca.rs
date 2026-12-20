@@ -1,9 +1,9 @@
 //! `extra_ca_file`: a server whose certificate a private CA signed. The client rejects it until
 //! the CA's PEM bundle is added as an extra trust root, and adding the root never turns any
 //! other check off. Every key and certificate is made here by rcgen.
+use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
+use clyote_http::{ClientSettings, EgressPolicy, HttpsClient};
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
-use runnel_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
-use runnel_http::{ClientSettings, EgressPolicy, HttpsClient};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::PrivatePkcs8KeyDer};
 use std::{
     io::{Read, Write},
@@ -110,7 +110,7 @@ fn client(extra: Option<&Ca>) -> HttpsClient {
 
 #[test]
 fn a_server_certified_by_a_private_ca_fails_without_extra_ca_file_and_passes_with_it() {
-    let ca = Ca::new("runnel private test ca");
+    let ca = Ca::new("clyote private test ca");
     let (url, server) = serve(&ca, vec!["127.0.0.1".into()]);
     let error = send(&mut client(None), &url)
         .err()
@@ -129,7 +129,7 @@ fn a_server_certified_by_a_private_ca_fails_without_extra_ca_file_and_passes_wit
 
 #[test]
 fn an_extra_root_adds_trust_and_never_disables_verification() {
-    let ca = Ca::new("runnel private test ca");
+    let ca = Ca::new("clyote private test ca");
     let other_ca = Ca::new("a different private ca");
     // A certificate for another host name, from the trusted CA: the host name is still checked.
     let (url, server) = serve(&ca, vec!["other.example.invalid".into()]);

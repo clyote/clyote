@@ -1,12 +1,12 @@
-//! `runnel-transform run` over an origin laid out as a flat-parts prefixed service writes it: a GCS
+//! `clyote-transform run` over an origin laid out as a flat-parts prefixed service writes it: a GCS
 //! destination with a `prefix`, `layout: flat_parts`, a `raw_path`, a stream published under a
 //! `raw_name`, a stream with its own date partitioning, so the committed schema binds the
 //! write mode around the date-partitioned document, and parts published under `dt=YYYY-MM-DD/`.
 //!
 //! The origin runs through the real object run path into an in-memory bucket, its control records
-//! under `<prefix>/_runnel/` as the GCS store keeps them, and its flat parts are published after the
+//! under `<prefix>/_clyote/` as the GCS store keeps them, and its flat parts are published after the
 //! commit. The derived pipeline is defined inline in this fixture: its pipeline, its SQL and its
-//! destination, read once through a `runnel-view` source over the committed view and once through a
+//! destination, read once through a `clyote-view` source over the committed view and once through a
 //! `files` source over the published `raw/` folder.
 
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
@@ -18,18 +18,18 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::hidden_area::{control_object_name, hidden_root};
-use runnel_core::commit::{
+use clyote_core::commit::hidden_area::{control_object_name, hidden_root};
+use clyote_core::commit::{
     self, CasResult, CommitControlPort, CommitError, ObjectRef, StagedListing, TerminalStatus,
     VersionedObject,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled, ObjectPort,
     SecretPort, SecretValue,
 };
-use runnel_core::sources::SourceObjectStore;
-use runnel_gcs::flat_parts::PublishedObjectPort;
-use runnel_transform_cli::command::{self, Collect, RunArgs, StoreDestination, Stores};
+use clyote_core::sources::SourceObjectStore;
+use clyote_gcs::flat_parts::PublishedObjectPort;
+use clyote_transform_cli::command::{self, Collect, RunArgs, StoreDestination, Stores};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -88,8 +88,8 @@ const DERIVED_SQL: &str = r#"-- survey_readings: one row per segment of each rea
 -- so each stage drops those rows before the next one.
 WITH observers AS (
   SELECT "surveyId", "surveyStart", "surveyEnd", "originDirection",
-         _runnel_extracted_at,
-         unnest(json_get_array(_runnel_record_json, 'observers')) AS observer
+         _clyote_extracted_at,
+         unnest(json_get_array(_clyote_record_json, 'observers')) AS observer
   FROM survey_details
 ),
 observers_present AS (
@@ -97,7 +97,7 @@ observers_present AS (
 ),
 readings AS (
   SELECT "surveyId", "surveyStart", "surveyEnd", "originDirection",
-         _runnel_extracted_at,
+         _clyote_extracted_at,
          json_get_str(observer, 'observerId') AS observer_id,
          json_get_str(observer, 'role') AS observer_role,
          unnest(json_get_array(observer, 'readings')) AS reading
@@ -108,7 +108,7 @@ readings_present AS (
 ),
 segments AS (
   SELECT "surveyId", "surveyStart", "surveyEnd", "originDirection",
-         _runnel_extracted_at, observer_id, observer_role,
+         _clyote_extracted_at, observer_id, observer_role,
          json_get_str(reading, 'readingId') AS reading_id,
          json_get_str(reading, 'instrument') AS instrument,
          json_get_str(reading, 'direction') AS reading_direction,
@@ -131,7 +131,7 @@ SELECT coalesce("surveyId", '') AS survey_id,
        json_get_str(segment, 'bedId') AS bed_id,
        json_get_str(segment, 'disconnectType') AS disconnect_type,
        json_get_str(segment, 'outcomeCode') AS outcome_code,
-       arrow_cast(_runnel_extracted_at, 'Timestamp(Microsecond, Some("UTC"))') AS extracted_at
+       arrow_cast(_clyote_extracted_at, 'Timestamp(Microsecond, Some("UTC"))') AS extracted_at
 FROM segments_present
 "#;
 
@@ -142,8 +142,8 @@ format: parquet
 ";
 
 const DERIVED_ORIGIN_YAML: &str = "\
-api_version: runnel/v1
-kind: runnel-view
+api_version: clyote/v1
+kind: clyote-view
 origin:
   pipeline_id: herbarium-surveys
   bucket: example-bucket
@@ -211,7 +211,7 @@ impl Bucket {
     }
 
     /// The control store of a destination with `prefix`: its logical control paths lie under
-    /// `[<prefix>/]_runnel/`, as `GcsObjectStore::in_prefix` keeps them.
+    /// `[<prefix>/]_clyote/`, as `GcsObjectStore::in_prefix` keeps them.
     fn control(&self, prefix: &str) -> Prefixed {
         Prefixed {
             root: hidden_root(prefix),
@@ -400,7 +400,7 @@ impl ObjectPort for Prefixed {
     }
 }
 
-impl runnel_iceberg::TableObjectRead for Prefixed {
+impl clyote_iceberg::TableObjectRead for Prefixed {
     fn read_table_object(
         &mut self,
         path: &str,
@@ -460,15 +460,15 @@ fn origin_store() -> Result<Bucket, ExecutionError> {
         .ok_or(ExecutionError::Configuration)
 }
 
-/// The `runnel-view` and `files` families over the origin bucket, registered before `runnel-transform run`
+/// The `clyote-view` and `files` families over the origin bucket, registered before `clyote-transform run`
 /// registers its own.
 fn register() {
     REGISTER.call_once(|| {
-        runnel_gcs::register_gcs().unwrap();
-        runnel_view::register(Arc::new(
-            |origin: &runnel_view::OriginLocation| -> Result<Box<dyn CommitControlPort>, ExecutionError> {
+        clyote_gcs::register_gcs().unwrap();
+        clyote_view::register(Arc::new(
+            |origin: &clyote_view::OriginLocation| -> Result<Box<dyn CommitControlPort>, ExecutionError> {
                 match origin {
-                    runnel_view::OriginLocation::Bucket { bucket, prefix } if bucket == ORIGIN_BUCKET => {
+                    clyote_view::OriginLocation::Bucket { bucket, prefix } if bucket == ORIGIN_BUCKET => {
                         Ok(Box::new(origin_store()?.control(prefix)))
                     }
                     _ => Err(ExecutionError::Configuration),
@@ -476,7 +476,7 @@ fn register() {
             },
         ))
         .unwrap();
-        runnel_files::register(
+        clyote_files::register(
             &["gs"],
             Arc::new(|_scheme: &str, bucket: &str| {
                 if bucket != ORIGIN_BUCKET {
@@ -563,7 +563,7 @@ fn write_json(dir: &Path, name: &str, value: &Value) {
 }
 
 /// The origin pipeline, loaded as the deployed service's documents shape it.
-fn origin_loaded(dir: &Path) -> runnel_core::ValidatedConfiguration {
+fn origin_loaded(dir: &Path) -> clyote_core::ValidatedConfiguration {
     let schema = json!({"type": "object", "additionalProperties": true, "properties": {
         "surveyId": {"type": "string"},
         "surveyStart": {"type": "string"},
@@ -574,7 +574,7 @@ fn origin_loaded(dir: &Path) -> runnel_core::ValidatedConfiguration {
         dir,
         "source.json",
         &json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "manifest",
             "id": "origin-source",
             "version": "0.1.0",
@@ -625,18 +625,18 @@ fn origin_loaded(dir: &Path) -> runnel_core::ValidatedConfiguration {
 /// One committed origin run of `surveys`, then the publication of its flat parts.
 fn run_origin(
     bucket: &Bucket,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     surveys: Vec<Value>,
 ) {
     let mut control = bucket.control(ORIGIN_PREFIX);
-    let (manifest, _) = runnel_runtime::object::run_staging_parts(
+    let (manifest, _) = clyote_runtime::object::run_staging_parts(
         loaded,
         run_id,
         &format!("{run_id}-attempt"),
         "worker",
         &Limits::default(),
-        runnel_formats::BatchLimits::run_default(),
+        clyote_formats::BatchLimits::run_default(),
         bucket.clone(),
         &mut control,
         &mut Replies(VecDeque::from([json!({"surveys": surveys})])),
@@ -647,7 +647,7 @@ fn run_origin(
     )
     .expect("the origin run starts");
     assert_eq!(manifest.status, TerminalStatus::Succeeded, "{manifest:?}");
-    let after = runnel_runtime::flat_parts::publish_after_run_with(
+    let after = clyote_runtime::flat_parts::publish_after_run_with(
         &mut control,
         &mut bucket.clone(),
         loaded,
@@ -716,10 +716,10 @@ fn example(file: &str) -> String {
 }
 
 /// The example project in `dir` (a folder of the bundle's `pipelines`), with the example's
-/// pipeline, SQL and destination values (in the test bucket), over `source`: a `runnel-view` or
+/// pipeline, SQL and destination values (in the test bucket), over `source`: a `clyote-view` or
 /// `files` manifest, kept under the id of the project folder.
 fn write_project(dir: &Path, source: &str) {
-    use runnel_core::documents::read_document_value;
+    use clyote_core::documents::read_document_value;
     std::fs::write(dir.join("raw-pipeline.yaml"), example("pipeline.yaml")).unwrap();
     std::fs::write(
         dir.join("survey_readings.sql"),
@@ -739,7 +739,7 @@ fn write_project(dir: &Path, source: &str) {
     let mut settings =
         read_document_value(&dir.join("raw-destination.yaml"), "destination").unwrap();
     if let (Some(fields), Some(settings)) = (pipeline.as_object_mut(), settings.as_object_mut()) {
-        fields.insert("api_version".into(), json!("runnel/v1"));
+        fields.insert("api_version".into(), json!("clyote/v1"));
         fields.insert("kind".into(), json!("pipeline"));
         fields.insert("source".into(), json!({"manifest": id}));
         let manifest = settings.remove("type").unwrap_or(Value::Null);
@@ -769,7 +769,7 @@ fn view_source() -> String {
 /// column the origin wrote, as a deduplicating destination requires.
 fn files_source() -> String {
     format!(
-        "api_version: runnel/v1\nkind: files\nformat: parquet\nstreams:\n  - name: {STREAM}\n    path: gs://{ORIGIN_BUCKET}/{ORIGIN_PREFIX}/raw/{RAW_PATH}/{RAW_NAME}/\n    primary_key: [_runnel_raw_id]\n"
+        "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: {STREAM}\n    path: gs://{ORIGIN_BUCKET}/{ORIGIN_PREFIX}/raw/{RAW_PATH}/{RAW_NAME}/\n    primary_key: [_clyote_raw_id]\n"
     )
 }
 
@@ -795,25 +795,25 @@ fn transform_run(world: &World, project: &str, key: &str) -> (u8, Value, String)
 #[derive(Clone)]
 struct BucketPublication(Bucket);
 
-impl runnel_runtime::derived::publication::PublicationDriver for BucketPublication {
-    fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+impl clyote_runtime::derived::publication::PublicationDriver for BucketPublication {
+    fn prepare_catalog<S: clyote_core::execution::SecretPort>(
         &mut self,
-        _: &runnel_core::ValidatedConfiguration,
+        _: &clyote_core::ValidatedConfiguration,
         _: &mut S,
-    ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, commit::RunFailure> {
+    ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, commit::RunFailure> {
         Ok(None)
     }
 
     fn publish_after_run<C: CommitControlPort>(
         &mut self,
         control: &mut C,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         manifest: &mut commit::RunManifest,
         run_id: &str,
-        events_before: runnel_runtime::object::EventsBefore,
-        budget: runnel_runtime::budget::AfterRunBudget,
+        events_before: clyote_runtime::object::EventsBefore,
+        budget: clyote_runtime::budget::AfterRunBudget,
     ) {
-        runnel_runtime::object::publish_after_run_with_flat_parts_within(
+        clyote_runtime::object::publish_after_run_with_flat_parts_within(
             control,
             &mut self.0,
             loaded,
@@ -869,7 +869,7 @@ fn readings(world: &World, pipeline: &str) -> Vec<Value> {
         .iter()
         .flat_map(|object| {
             let bytes = control.read_output(object, MAX_BYTES, TIMEOUT).unwrap();
-            runnel_formats::decode_parquet_records(&bytes, MAX_BYTES, 100_000).unwrap()
+            clyote_formats::decode_parquet_records(&bytes, MAX_BYTES, 100_000).unwrap()
         })
         .collect()
 }
@@ -901,7 +901,7 @@ fn the_fixture_has_the_deployed_layout() {
         world
             .origin
             .get(&format!(
-                "{ORIGIN_PREFIX}/_runnel/control/pipelines/{ORIGIN}/commit-pointer.json"
+                "{ORIGIN_PREFIX}/_clyote/control/pipelines/{ORIGIN}/commit-pointer.json"
             ))
             .is_some(),
         "the control records lie under the prefix's hidden root"
@@ -927,10 +927,10 @@ fn the_fixture_has_the_deployed_layout() {
     );
 }
 
-// ---- runnel-view -----------------------------------------------------------------------------------
+// ---- clyote-view -----------------------------------------------------------------------------------
 
 #[test]
-fn the_example_derived_reads_a_prefixed_flat_parts_origin_through_runnel_view() {
+fn the_example_derived_reads_a_prefixed_flat_parts_origin_through_clyote_view() {
     let world = world(&["2026-11-20", "2026-11-21"], 3);
     project(&world, "view", "view", &view_source());
     let (code, result, stderr) = transform_run(&world, "view", "view-1");
@@ -999,7 +999,7 @@ fn a_new_pipeline_over_an_older_ones_raw_folder_is_refused_naming_the_cause_and_
     assert_eq!(rows.len(), 6 * LEGS_PER_SURVEY, "{stderr}");
     let owner = world
         .derived
-        .get("herbarium-surveys-derived/_runnel/control/owners/derived-readings/survey_readings.json")
+        .get("herbarium-surveys-derived/_clyote/control/owners/derived-readings/survey_readings.json")
         .expect("the first pipeline owns the raw folder")
         .bytes;
 
@@ -1021,7 +1021,7 @@ fn a_new_pipeline_over_an_older_ones_raw_folder_is_refused_naming_the_cause_and_
     assert_eq!(
         world
             .derived
-            .get("herbarium-surveys-derived/_runnel/control/owners/derived-readings/survey_readings.json")
+            .get("herbarium-surveys-derived/_clyote/control/owners/derived-readings/survey_readings.json")
             .unwrap()
             .bytes,
         owner
@@ -1055,7 +1055,7 @@ fn the_refusal_of_a_second_pipeline_prints_its_code_and_the_fix_to_stderr() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let line = stderr
         .lines()
-        .find(|line| line.contains("RNL-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED"))
+        .find(|line| line.contains("CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED"))
         .unwrap_or_else(|| panic!("the refusal is printed: {stderr}"));
     assert!(
         line.contains("/raw_path (output survey_readings)"),
@@ -1123,25 +1123,25 @@ impl PublishedObjectPort for SwitchedBucket {
 #[derive(Clone)]
 struct SwitchedPublication(SwitchedBucket);
 
-impl runnel_runtime::derived::publication::PublicationDriver for SwitchedPublication {
-    fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+impl clyote_runtime::derived::publication::PublicationDriver for SwitchedPublication {
+    fn prepare_catalog<S: clyote_core::execution::SecretPort>(
         &mut self,
-        _: &runnel_core::ValidatedConfiguration,
+        _: &clyote_core::ValidatedConfiguration,
         _: &mut S,
-    ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, commit::RunFailure> {
+    ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, commit::RunFailure> {
         Ok(None)
     }
 
     fn publish_after_run<C: CommitControlPort>(
         &mut self,
         control: &mut C,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         manifest: &mut commit::RunManifest,
         run_id: &str,
-        events_before: runnel_runtime::object::EventsBefore,
-        budget: runnel_runtime::budget::AfterRunBudget,
+        events_before: clyote_runtime::object::EventsBefore,
+        budget: clyote_runtime::budget::AfterRunBudget,
     ) {
-        runnel_runtime::object::publish_after_run_with_flat_parts_within(
+        clyote_runtime::object::publish_after_run_with_flat_parts_within(
             control,
             &mut self.0,
             loaded,
@@ -1190,7 +1190,7 @@ fn derived_raw_rows(world: &World) -> Vec<Value> {
         .iter()
         .flat_map(|name| {
             let bytes = world.derived.get(name).expect("a listed part").bytes;
-            runnel_formats::decode_parquet_records(&bytes, MAX_BYTES, 100_000).unwrap()
+            clyote_formats::decode_parquet_records(&bytes, MAX_BYTES, 100_000).unwrap()
         })
         .collect()
 }
@@ -1262,18 +1262,18 @@ fn assert_raw_equals_committed(world: &World) {
         "the raw folder holds the committed view: {:?}",
         derived_raw_parts(world)
     );
-    let key = |row: &Value| row["_runnel_raw_id"].to_string();
+    let key = |row: &Value| row["_clyote_raw_id"].to_string();
     published.sort_by_key(key);
     let mut expected = committed;
     expected.sort_by_key(key);
     assert_eq!(
         published
             .iter()
-            .map(|row| row["_runnel_raw_id"].clone())
+            .map(|row| row["_clyote_raw_id"].clone())
             .collect::<Vec<_>>(),
         expected
             .iter()
-            .map(|row| row["_runnel_raw_id"].clone())
+            .map(|row| row["_clyote_raw_id"].clone())
             .collect::<Vec<_>>()
     );
 }
@@ -1395,21 +1395,21 @@ impl Stores for FailOuterStores {
 /// publication stays for the run that has time.
 #[test]
 fn the_retry_of_a_committed_output_with_no_time_is_reported_pending_and_touches_nothing() {
-    use runnel_runtime::derived::publication::{Catalogs, output_retry_shared};
+    use clyote_runtime::derived::publication::{Catalogs, output_retry_shared};
     let (world, driver, history) = pending_raw_world("first-1");
-    let loaded = runnel_core::load_pipeline(
+    let loaded = clyote_core::load_pipeline(
         &world.dir.join("first").join("pipeline.json"),
-        runnel_core::LoadScope::All,
+        clyote_core::LoadScope::All,
         None,
     )
     .expect("the pipeline loads");
-    let plan = runnel_transform_cli::transform::run::plan_of(&loaded)
+    let plan = clyote_transform_cli::transform::run::plan_of(&loaded)
         .expect("the block is valid")
         .expect("the pipeline has a block");
-    let outputs = runnel_transform_cli::transform::run::output_configurations(&loaded, &plan)
+    let outputs = clyote_transform_cli::transform::run::output_configurations(&loaded, &plan)
         .expect("the outputs load");
     assert!(
-        runnel_runtime::derived::publication::output_needs_publication(&outputs[0].loaded),
+        clyote_runtime::derived::publication::output_needs_publication(&outputs[0].loaded),
         "a flat-parts output has a publication to finish"
     );
     let warnings: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -1418,7 +1418,7 @@ fn the_retry_of_a_committed_output_with_no_time_is_reported_pending_and_touches_
         Arc::clone(&warnings),
         driver.clone(),
     );
-    let mut control = runnel_transform_cli::transform::shared::SharedControl::new(
+    let mut control = clyote_transform_cli::transform::shared::SharedControl::new(
         world.derived.control("herbarium-surveys-derived/"),
     );
 
@@ -1520,23 +1520,23 @@ struct Timed {
     given: Arc<Mutex<Vec<Duration>>>,
 }
 
-impl runnel_runtime::derived::publication::PublicationDriver for Timed {
-    fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+impl clyote_runtime::derived::publication::PublicationDriver for Timed {
+    fn prepare_catalog<S: clyote_core::execution::SecretPort>(
         &mut self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         secrets: &mut S,
-    ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, commit::RunFailure> {
+    ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, commit::RunFailure> {
         self.inner.prepare_catalog(loaded, secrets)
     }
 
     fn publish_after_run<C: CommitControlPort>(
         &mut self,
         control: &mut C,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         manifest: &mut commit::RunManifest,
         run_id: &str,
-        events_before: runnel_runtime::object::EventsBefore,
-        budget: runnel_runtime::budget::AfterRunBudget,
+        events_before: clyote_runtime::object::EventsBefore,
+        budget: clyote_runtime::budget::AfterRunBudget,
     ) {
         if let Some(left) = budget.left() {
             self.given.lock().unwrap().push(left);
@@ -1633,7 +1633,7 @@ fn a_view_failure_prints_its_component_step_and_code() {
     // The origin's committed schema document no longer holds the bytes its identity names.
     let schemas = world
         .origin
-        .names_under(&format!("{ORIGIN_PREFIX}/_runnel/control/"));
+        .names_under(&format!("{ORIGIN_PREFIX}/_clyote/control/"));
     let schema = schemas
         .iter()
         .find(|name| name.contains("/schemas/"))
@@ -1644,7 +1644,7 @@ fn a_view_failure_prints_its_component_step_and_code() {
     assert_eq!(code, 3, "{result} {stderr}");
     assert!(
         stderr.contains(
-            "Failure: view step=origin_schema code=RNL-EXECUTION-SOURCE-OBJECT-INTEGRITY"
+            "Failure: view step=origin_schema code=CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY"
         ),
         "{stderr}"
     );
@@ -1663,7 +1663,7 @@ fn a_files_failure_prints_its_component_step_and_code() {
     assert_eq!(result["error_code"], "execution_failed", "{result}");
     assert!(
         stderr.contains(
-            "Failure: files step=object_decode code=RNL-EXECUTION-SOURCE-OBJECT-INTEGRITY"
+            "Failure: files step=object_decode code=CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY"
         ),
         "{stderr}"
     );

@@ -11,8 +11,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use buffered_run::{RunHttp, Sent, at, properties, raw_id, records, run};
-use runnel_core::execution::HttpMethod;
-use runnel_sheets::destination::SheetsDestinationRuntime;
+use clyote_core::execution::HttpMethod;
+use clyote_sheets::destination::SheetsDestinationRuntime;
 use serde_json::{Value, json};
 
 /// The rows the run wrote into the tab, as cells: the declared columns, the payload and the
@@ -50,7 +50,7 @@ fn written_rows(sent: &[Sent]) -> Vec<Vec<Value>> {
 }
 
 fn run_once(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     start: i64,
@@ -86,11 +86,11 @@ fn run_once(
 /// start, and the offset of each row in the extraction.
 #[test]
 fn the_rows_of_two_runs_carry_the_context_of_their_run() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_sheets::destination::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_sheets::destination::register_destination();
     let documents = buffered_run::Documents::new("sheets");
     let loaded = documents.load(&format!(
-        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:RUNNEL_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
+        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     const FIRST: i64 = 1_780_000_000;
@@ -134,11 +134,11 @@ fn the_rows_of_two_runs_carry_the_context_of_their_run() {
 /// policy can be set for it.
 #[test]
 fn a_tab_is_not_compared_for_schema_drift() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_sheets::destination::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_sheets::destination::register_destination();
     let documents = buffered_run::Documents::new("sheets-drift");
     let loaded = documents.load(&format!(
-        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:RUNNEL_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
+        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     assert!(!loaded.plan.schema_drift_checked());

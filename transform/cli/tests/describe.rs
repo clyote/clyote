@@ -1,4 +1,4 @@
-//! T41 (runnel-transform half): `runnel-transform describe` over a bundle of one stage, golden text and `--json`.
+//! T41 (clyote-transform half): `clyote-transform describe` over a bundle of one stage, golden text and `--json`.
 //!
 //! The bundle is a transform of the `pokemon` pipeline: a Pipeline whose source block names a
 //! view manifest, beside the SQL file of its one output.
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const PIPELINE: &str = r#"api_version: runnel/v1
+const PIPELINE: &str = r#"api_version: clyote/v1
 kind: pipeline
 id: pokemon-transform
 source:
@@ -36,8 +36,8 @@ transform:
           required: [name, url]
 "#;
 
-const VIEW: &str = r#"api_version: runnel/v1
-kind: runnel-view
+const VIEW: &str = r#"api_version: clyote/v1
+kind: clyote-view
 origin: {bucket: example-bucket, pipeline_id: pokemon, format: parquet}
 streams: [{name: pokemon}]
 "#;
@@ -67,15 +67,15 @@ fn example() -> PathBuf {
 }
 
 fn describe(args: &[&str]) -> (Option<i32>, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_runnel-transform"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
         .arg("describe")
         .args(args)
         .arg("--pipeline")
         .arg("pipeline.yaml")
-        .env_remove("RUNNEL_TRANSFORM_LOG_LEVEL")
+        .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .current_dir(example())
         .output()
-        .expect("run runnel-transform describe");
+        .expect("run clyote-transform describe");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),
@@ -120,7 +120,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "RNL-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /transform\n  stage `nope`; the pipeline's stage is `pokemon-transform`\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids.\nRun `runnel explain RNL-STAGE-NOT-FOUND` for what this code means.\n"
+        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /transform\n  stage `nope`; the pipeline's stage is `pokemon-transform`\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
     );
 }
 
@@ -130,7 +130,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused_as_json() {
     assert_eq!(code, Some(2), "{stderr}");
     assert_eq!(stdout, "");
     let value: serde_json::Value = serde_json::from_str(&stderr).expect("JSON");
-    assert_eq!(value[0]["code"], "RNL-STAGE-NOT-FOUND");
+    assert_eq!(value[0]["code"], "CLY-STAGE-NOT-FOUND");
     assert_eq!(value[0]["path"], "/transform");
 }
 

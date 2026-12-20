@@ -1,18 +1,18 @@
-//! Provider selection shared by `runnel` and `runnel-transform`: local and cloud secrets composition
+//! Provider selection shared by `clyote` and `clyote-transform`: local and cloud secrets composition
 //! plus the GCS loopback/default client factory. Local secrets retain the existing reference/pin
 //! contract and never fall back to a cloud backend.
 #[cfg(not(feature = "secrets"))]
 use std::sync::Arc;
 use std::{path::Path, time::Duration};
 
-use runnel_core::execution::{
+use clyote_core::execution::{
     ExecutionError, SecretClass, SecretPort, SecretValue, SecretWritePort,
 };
-use runnel_core::secrets::{EnvSecrets, LocalSecrets};
+use clyote_core::secrets::{EnvSecrets, LocalSecrets};
 #[cfg(not(feature = "secrets"))]
-use runnel_core::secrets::{Segment, SlashPathSyntax};
+use clyote_core::secrets::{Segment, SlashPathSyntax};
 #[cfg(feature = "otel")]
-use runnel_core::telemetry::secret_fetch;
+use clyote_core::telemetry::secret_fetch;
 
 /// The reference shape the local file accepts in a build without `gcp`. It is the Secret
 /// Manager table under the same name, so file keys keep their meaning in that build.
@@ -42,12 +42,12 @@ const AWS_PREFIX: &str = "awssm:";
 /// AWS Secrets Manager references with `aws-secrets`. Idempotent.
 pub fn register_secret_syntaxes() {
     #[cfg(feature = "aws-secrets")]
-    runnel_aws_secrets::register_secret_syntax();
+    clyote_aws_secrets::register_secret_syntax();
     #[cfg(feature = "secrets")]
-    runnel_secret_manager::register_secret_syntax();
+    clyote_secret_manager::register_secret_syntax();
     #[cfg(not(feature = "secrets"))]
-    runnel_core::secrets::register_syntax(Arc::new(LOCAL_FILE_SYNTAX));
-    runnel_core::secrets::register_syntax(std::sync::Arc::new(runnel_core::secrets::EnvSyntax));
+    clyote_core::secrets::register_syntax(Arc::new(LOCAL_FILE_SYNTAX));
+    clyote_core::secrets::register_syntax(std::sync::Arc::new(clyote_core::secrets::EnvSyntax));
 }
 
 /// The secret port of a run. An environment reference goes to the environment, and every other
@@ -56,7 +56,7 @@ pub struct Secrets {
     backend: Backend,
     /// The AWS Secrets Manager reader, built when the first `awssm:` reference is read.
     #[cfg(feature = "aws-secrets")]
-    aws: Option<Box<runnel_aws_secrets::AwsSecrets>>,
+    aws: Option<Box<clyote_aws_secrets::AwsSecrets>>,
     /// Whether the last read was of an AWS reference, so that its failure is classed by the AWS
     /// reader that failed.
     #[cfg(feature = "aws-secrets")]
@@ -66,7 +66,7 @@ pub struct Secrets {
 /// The backend that serves every reference the environment does not take.
 enum Backend {
     #[cfg(feature = "secrets")]
-    Cloud(Box<runnel_secret_manager::SecretManager>),
+    Cloud(Box<clyote_secret_manager::SecretManager>),
     Local(LocalSecrets),
     #[cfg(not(feature = "secrets"))]
     Unavailable,
@@ -84,11 +84,11 @@ impl Secrets {
     }
 }
 
-/// Constructs the run's secret port from `RUNNEL_LOCAL_SECRETS_FILE` or the compiled cloud backend.
+/// Constructs the run's secret port from `CLYOTE_LOCAL_SECRETS_FILE` or the compiled cloud backend.
 pub fn secrets() -> Result<Secrets, ExecutionError> {
     #[cfg(not(feature = "secrets"))]
-    runnel_core::secrets::register_syntax(Arc::new(LOCAL_FILE_SYNTAX));
-    if let Some(path) = std::env::var_os(runnel_core::product::env::LOCAL_SECRETS_FILE) {
+    clyote_core::secrets::register_syntax(Arc::new(LOCAL_FILE_SYNTAX));
+    if let Some(path) = std::env::var_os(clyote_core::product::env::LOCAL_SECRETS_FILE) {
         return LocalSecrets::read(Path::new(&path))
             .map(|entries| Secrets::new(Backend::Local(entries)));
     }
@@ -104,7 +104,7 @@ pub fn secrets() -> Result<Secrets, ExecutionError> {
 
 /// The secret port of an operator command, built when the first secret is asked for. A command
 /// on a destination that needs none (an object store, a directory, a database file) never builds
-/// a backend, so a missing or unreadable `RUNNEL_LOCAL_SECRETS_FILE` does not fail it.
+/// a backend, so a missing or unreadable `CLYOTE_LOCAL_SECRETS_FILE` does not fail it.
 #[derive(Default)]
 pub struct LazySecrets {
     built: Option<Result<Secrets, ExecutionError>>,
@@ -136,7 +136,7 @@ impl SecretPort for LazySecrets {
 }
 
 /// Whether every environment reference in the plan names a variable that holds a value now.
-fn env_references_present(plan: &runnel_core::execution::ExecutionPlan) -> bool {
+fn env_references_present(plan: &clyote_core::execution::ExecutionPlan) -> bool {
     plan.secret_references()
         .values()
         .filter(|reference| EnvSecrets::handles(reference))
@@ -145,7 +145,7 @@ fn env_references_present(plan: &runnel_core::execution::ExecutionPlan) -> bool 
 
 /// Whether the plan names no AWS Secrets Manager reference that this build cannot serve. A build
 /// without `aws-secrets` has no AWS route, so such a reference would reach no backend.
-fn aws_references_absent(plan: &runnel_core::execution::ExecutionPlan) -> bool {
+fn aws_references_absent(plan: &clyote_core::execution::ExecutionPlan) -> bool {
     cfg!(feature = "aws-secrets")
         || plan
             .secret_references()
@@ -166,21 +166,21 @@ impl Secrets {
     /// resolution retains the existing lazy access and rotation semantics.
     pub fn preflight(
         &self,
-        plan: &runnel_core::execution::ExecutionPlan,
+        plan: &clyote_core::execution::ExecutionPlan,
     ) -> Result<(), &'static str> {
         // An environment reference must name a variable that holds a value now, for every backend.
         if !env_references_present(plan) {
-            return Err("RNL-SECRET-BACKEND-UNAVAILABLE");
+            return Err("CLY-SECRET-BACKEND-UNAVAILABLE");
         }
         if !aws_references_absent(plan) {
-            return Err("RNL-SECRET-BACKEND-UNAVAILABLE");
+            return Err("CLY-SECRET-BACKEND-UNAVAILABLE");
         }
         #[cfg(feature = "secrets")]
         if matches!(self.backend, Backend::Cloud(_)) {
             return Ok(());
         }
         if plan.requires_secret_writer() {
-            return Err("RNL-SECRET-WRITER-UNAVAILABLE");
+            return Err("CLY-SECRET-WRITER-UNAVAILABLE");
         }
         match &self.backend {
             #[cfg(feature = "secrets")]
@@ -201,7 +201,7 @@ impl Secrets {
             {
                 Ok(())
             }
-            _ => Err("RNL-SECRET-BACKEND-UNAVAILABLE"),
+            _ => Err("CLY-SECRET-BACKEND-UNAVAILABLE"),
         }
     }
 }
@@ -219,7 +219,7 @@ impl Secrets {
         if timeout.is_zero() {
             return Err(ExecutionError::Deadline);
         }
-        if !runnel_core::secrets::reference_is_valid(reference) {
+        if !clyote_core::secrets::reference_is_valid(reference) {
             return Err(ExecutionError::Secret);
         }
         if reference.starts_with(AWS_PREFIX) {
@@ -357,7 +357,7 @@ pub const BIGQUERY_COMMIT_PREFIX: &str = "bigquery-commits";
 pub fn register_uncompiled_destination(
     destination_type: &'static str,
     feature: &'static str,
-) -> Result<bool, runnel_core::destinations::RegistrationError> {
+) -> Result<bool, clyote_core::destinations::RegistrationError> {
     let terminal_prefix = match destination_type {
         "bigquery" => Some(BIGQUERY_COMMIT_PREFIX),
         "databricks" => Some("databricks-commits"),
@@ -367,14 +367,14 @@ pub fn register_uncompiled_destination(
         "postgres" => Some("postgres-commits"),
         _ => None,
     };
-    runnel_core::destinations::register_not_compiled(destination_type, feature, terminal_prefix)
+    clyote_core::destinations::register_not_compiled(destination_type, feature, terminal_prefix)
 }
 
 /// The GCS client of a run: the ADC client of the real endpoint, or with
-/// `RUNNEL_GCS_LOOPBACK_ENDPOINT` set, a client bound to that loopback endpoint (test only).
+/// `CLYOTE_GCS_LOOPBACK_ENDPOINT` set, a client bound to that loopback endpoint (test only).
 #[cfg(feature = "gcs")]
-pub fn gcs_client() -> Result<runnel_gcs_client::GoogleStorageClient, &'static str> {
-    match std::env::var_os(runnel_gcp_auth::LOOPBACK_ENDPOINT_ENV) {
+pub fn gcs_client() -> Result<clyote_gcs_client::GoogleStorageClient, &'static str> {
+    match std::env::var_os(clyote_gcp_auth::LOOPBACK_ENDPOINT_ENV) {
         None => gcs_client_from(None),
         Some(value) => gcs_client_from(Some(value.to_str().ok_or("gcs_endpoint_invalid")?)),
     }
@@ -385,14 +385,14 @@ pub fn gcs_client() -> Result<runnel_gcs_client::GoogleStorageClient, &'static s
 #[cfg(feature = "gcs")]
 pub fn gcs_client_from(
     env: Option<&str>,
-) -> Result<runnel_gcs_client::GoogleStorageClient, &'static str> {
+) -> Result<clyote_gcs_client::GoogleStorageClient, &'static str> {
     let Some(text) = env else {
-        return Ok(runnel_gcs_client::GoogleStorageClient::default());
+        return Ok(clyote_gcs_client::GoogleStorageClient::default());
     };
-    let endpoint = runnel_gcp_auth::loopback_endpoint(text).ok_or("gcs_endpoint_invalid")?;
-    let client = runnel_gcs_client::GoogleStorageClient::loopback(&endpoint)
+    let endpoint = clyote_gcp_auth::loopback_endpoint(text).ok_or("gcs_endpoint_invalid")?;
+    let client = clyote_gcs_client::GoogleStorageClient::loopback(&endpoint)
         .map_err(|_| "gcs_client_unavailable")?;
-    eprintln!(r#"{{"severity":"WARNING","message":"runnel_gcs_loopback_endpoint_active"}}"#);
+    eprintln!(r#"{{"severity":"WARNING","message":"clyote_gcs_loopback_endpoint_active"}}"#);
     Ok(client)
 }
 

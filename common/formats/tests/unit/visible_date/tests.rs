@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::commit::HistoryReadFailure;
+use clyote_core::commit::HistoryReadFailure;
 use serde_json::json;
 
 #[test]
@@ -11,7 +11,7 @@ fn invalid_native_dates_are_refused_even_when_outside_query() {
         json!(42),
     ] {
         assert_eq!(
-            row_date(&json!({"_runnel_partition_date": value})),
+            row_date(&json!({"_clyote_partition_date": value})),
             Err(CommitError::InvalidPreparedOutput)
         );
     }

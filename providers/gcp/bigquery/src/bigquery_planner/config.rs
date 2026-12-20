@@ -1,4 +1,4 @@
-//! The Runnel-owned BigQuery destination document: parsing, offline
+//! The Clyote-owned BigQuery destination document: parsing, offline
 //! validation, write-mode resolution, and output identities.
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -10,7 +10,7 @@ use crate::bigquery_planner::{
 
 /// The destination's write modes are the core `WriteMode`: the same variants and the same
 /// `append`, `overwrite`, `append_deduped` and `overwrite_deduped` text.
-pub type ConfiguredWriteMode = runnel_core::commit::WriteMode;
+pub type ConfiguredWriteMode = clyote_core::commit::WriteMode;
 
 fn valid_project_id(value: &str) -> bool {
     (6..=30).contains(&value.len())
@@ -33,9 +33,9 @@ pub enum StagingMethod {
 }
 
 /// The table prefix of a destination that writes none.
-pub const DEFAULT_TABLE_PREFIX: &str = "runnel";
+pub const DEFAULT_TABLE_PREFIX: &str = "clyote";
 
-/// Validated Runnel-owned BigQuery destination document. It deliberately does
+/// Validated Clyote-owned BigQuery destination document. It deliberately does
 /// not model or rewrite a foreign destination manifest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DestinationConfig {
@@ -52,10 +52,10 @@ pub struct DestinationConfig {
 impl DestinationConfig {
     /// The executable contract of a native run.
     pub fn operation_capabilities(
-        operation: runnel_core::destinations::DestinationOperation,
-    ) -> runnel_core::destinations::OperationCapabilities {
-        use runnel_core::commit::WriteMode;
-        use runnel_core::destinations::{
+        operation: clyote_core::destinations::DestinationOperation,
+    ) -> clyote_core::destinations::OperationCapabilities {
+        use clyote_core::commit::WriteMode;
+        use clyote_core::destinations::{
             CheckpointBehavior, DestinationOperation, OperationCapabilities, STANDARD_MODE_PAIRS,
         };
         match operation {
@@ -117,7 +117,7 @@ impl DestinationConfig {
             return Err(invalid("/location"));
         }
         // The table name ends in a digest of the pipeline and the stream, so the prefix only
-        // makes it readable: an absent one is `runnel`, the default of the other table destinations.
+        // makes it readable: an absent one is `clyote`, the default of the other table destinations.
         let table_prefix = match object.get("table_prefix") {
             None => DEFAULT_TABLE_PREFIX.to_owned(),
             Some(_) => required_string(object, "table_prefix")?,
@@ -160,8 +160,8 @@ impl DestinationConfig {
     }
 
     pub fn mode_for_source(&self, source_mode: &str) -> Result<WriteMode, SchemaError> {
-        use runnel_core::commit::SourceSyncMode;
-        use runnel_core::destinations::{DestinationOperation, parse_source_mode};
+        use clyote_core::commit::SourceSyncMode;
+        use clyote_core::destinations::{DestinationOperation, parse_source_mode};
         let invalid = || SchemaError {
             path: "/write_mode".to_owned(),
         };
@@ -196,7 +196,7 @@ impl DestinationConfig {
         Ok((
             hex::encode(Sha256::digest(schema_bytes)),
             hex::encode(Sha256::digest(
-                b"runnel-bigquery-v3:durable-record-context;lossless-payload",
+                b"clyote-bigquery-v3:durable-record-context;lossless-payload",
             )),
         ))
     }

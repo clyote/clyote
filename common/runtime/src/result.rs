@@ -1,13 +1,13 @@
 //! Structured run lifecycle/resource log events, console output, JSON run results, and error
-//! formatting shared by `runnel run` and `runnel-transform run`.
-use runnel_core::commit::{HistoryReadDiagnostic, RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::RunOutputs;
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{
+//! formatting shared by `clyote run` and `clyote-transform run`.
+use clyote_core::commit::{HistoryReadDiagnostic, RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::RunOutputs;
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{
     ExecutionError, ExecutionFailure, InstanceLimits, PARTITION_STATE_EVICTION_WARNING,
     ResourceLimits, SourceHttpDiagnostic,
 };
-use runnel_core::{ValidatedConfiguration, ValidationFailure};
+use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use serde_json::Value;
 
 use crate::{log, resources};
@@ -63,7 +63,7 @@ impl Console for Collect {
     }
 }
 
-/// Payload fields for emitting one `runnel_run_lifecycle` log event per selected stream.
+/// Payload fields for emitting one `clyote_run_lifecycle` log event per selected stream.
 pub struct RunLogEvent<'a> {
     pub run_id: &'a str,
     pub invocation_id: &'a str,
@@ -73,7 +73,7 @@ pub struct RunLogEvent<'a> {
     pub error_code: Option<&'a str>,
     pub http_error: Option<&'a SourceHttpDiagnostic>,
     pub execution_failure: Option<&'a ExecutionFailure>,
-    pub step_failure: Option<&'a runnel_core::sources::failure::StepFailure>,
+    pub step_failure: Option<&'a clyote_core::sources::failure::StepFailure>,
     pub history_error: Option<&'a HistoryReadDiagnostic>,
     pub execution_reference: Option<&'a str>,
     /// What an idle run published for earlier runs (see [`idle_published`]).
@@ -104,7 +104,7 @@ pub fn idle_published(manifest: &RunManifest) -> Option<Value> {
         })
 }
 
-/// Emits one `runnel_run_lifecycle` structured log event per selected stream key.
+/// Emits one `clyote_run_lifecycle` structured log event per selected stream key.
 pub fn emit_run_log_events(loaded: &ValidatedConfiguration, event: RunLogEvent<'_>) {
     let raw_names = loaded.raw_names();
     let raw_path = loaded.raw_path();
@@ -167,7 +167,7 @@ fn state_severity(state: &str) -> &'static str {
     }
 }
 
-/// Builds a `runnel_run_lifecycle` JSON log event.
+/// Builds a `clyote_run_lifecycle` JSON log event.
 #[allow(clippy::too_many_arguments)]
 pub fn run_lifecycle_event(
     pipeline_id: &str,
@@ -182,11 +182,11 @@ pub fn run_lifecycle_event(
     execution_reference: Option<&str>,
     http_error: Option<&SourceHttpDiagnostic>,
     execution_failure: Option<&ExecutionFailure>,
-    step_failure: Option<&runnel_core::sources::failure::StepFailure>,
+    step_failure: Option<&clyote_core::sources::failure::StepFailure>,
 ) -> Value {
     let mut event = serde_json::json!({
         "severity": state_severity(state),
-        "message": "runnel_run_lifecycle",
+        "message": "clyote_run_lifecycle",
         "run_id": run_id,
         "invocation_id": invocation_id,
         "attempt_id": committed_attempt_id,
@@ -209,17 +209,17 @@ pub fn run_lifecycle_event(
     // is not an error and carries no object.
     if is_failure_state(state) {
         let kind = http_error.map_or("other", SourceHttpDiagnostic::kind);
-        let class = runnel_core::execution::retry_class(http_error, error_code);
+        let class = clyote_core::execution::retry_class(http_error, error_code);
         event["error"] = serde_json::json!({
             "kind": kind,
-            "retryable": runnel_core::execution::is_retryable(class),
+            "retryable": clyote_core::execution::is_retryable(class),
             "retry_class": class,
         });
         let fallback;
         let failure = match step_failure {
             Some(failure) => failure,
             None => {
-                fallback = runnel_core::sources::failure::unrecorded(error_code);
+                fallback = clyote_core::sources::failure::unrecorded(error_code);
                 &fallback
             }
         };
@@ -234,12 +234,12 @@ pub fn run_lifecycle_event(
 
 /// Adds what a raw-file landing refusal noted to a failed run's event: its closed `reason`, and the
 /// `file_key` of its object when the key is short printable ASCII (see
-/// [`runnel_core::sources::failure::is_forwardable_file_key`]), the `storage_class` of the store's
+/// [`clyote_core::sources::failure::is_forwardable_file_key`]), the `storage_class` of the store's
 /// answer when the sink could tell, and `worker_errors`, how many file workers of the page ended in
 /// an error. Nothing is added for any other
 /// failure. No provider text, URL or header is ever held in either.
-fn add_landing_fault(event: &mut Value, failure: &runnel_core::sources::failure::StepFailure) {
-    use runnel_core::sources::failure::{is_forwardable_file_key, is_safe_token};
+fn add_landing_fault(event: &mut Value, failure: &clyote_core::sources::failure::StepFailure) {
+    use clyote_core::sources::failure::{is_forwardable_file_key, is_safe_token};
     if let Some(reason) = failure.reason.filter(|reason| is_safe_token(reason)) {
         event["reason"] = serde_json::json!(reason);
     }
@@ -261,7 +261,7 @@ fn add_landing_fault(event: &mut Value, failure: &runnel_core::sources::failure:
 /// Adds where the mapper refused a record to a failed run's event: the `stream` by name, the
 /// `field` as a JSON pointer (left out when the whole record is refused), and the zero-based
 /// `record_ordinal` in its stream. Nothing is added for any other failure, and never a value.
-fn add_record_location(event: &mut Value, failure: &runnel_core::sources::failure::StepFailure) {
+fn add_record_location(event: &mut Value, failure: &clyote_core::sources::failure::StepFailure) {
     let Some(record) = &failure.record else {
         return;
     };
@@ -272,7 +272,7 @@ fn add_record_location(event: &mut Value, failure: &runnel_core::sources::failur
     event["record_ordinal"] = serde_json::json!(record.ordinal);
 }
 
-/// Payload fields for emitting one `runnel_run_terminal` log event per run.
+/// Payload fields for emitting one `clyote_run_terminal` log event per run.
 pub struct RunTerminalEvent<'a> {
     pub run_id: &'a str,
     pub invocation_id: &'a str,
@@ -287,7 +287,7 @@ pub struct RunTerminalEvent<'a> {
     pub error_code: Option<&'a str>,
     pub http_error: Option<&'a SourceHttpDiagnostic>,
     pub execution_failure: Option<&'a ExecutionFailure>,
-    pub step_failure: Option<&'a runnel_core::sources::failure::StepFailure>,
+    pub step_failure: Option<&'a clyote_core::sources::failure::StepFailure>,
     pub history_error: Option<&'a HistoryReadDiagnostic>,
     pub execution_reference: Option<&'a str>,
     pub published: Option<Value>,
@@ -297,7 +297,7 @@ pub struct RunTerminalEvent<'a> {
 pub fn classify_transport_kind(
     error_code: Option<&str>,
     http_error: Option<&SourceHttpDiagnostic>,
-    step_failure: Option<&runnel_core::sources::failure::StepFailure>,
+    step_failure: Option<&clyote_core::sources::failure::StepFailure>,
 ) -> &'static str {
     if let Some(diagnostic) = http_error {
         return diagnostic.kind();
@@ -323,7 +323,7 @@ pub fn classify_transport_kind(
     }
 }
 
-/// Builds a single run-level `runnel_run_terminal` JSON log event.
+/// Builds a single run-level `clyote_run_terminal` JSON log event.
 pub fn run_terminal_event(
     pipeline_id: &str,
     source_sha256: &str,
@@ -331,7 +331,7 @@ pub fn run_terminal_event(
 ) -> Value {
     let mut payload = serde_json::json!({
         "severity": state_severity(event.state),
-        "message": "runnel_run_terminal",
+        "message": "clyote_run_terminal",
         "run_id": event.run_id,
         "invocation_id": event.invocation_id,
         "attempt_id": event.committed_attempt_id,
@@ -364,17 +364,17 @@ pub fn run_terminal_event(
     }
     if is_failure_state(event.state) {
         let kind = event.http_error.map_or("other", SourceHttpDiagnostic::kind);
-        let class = runnel_core::execution::retry_class(event.http_error, event.error_code);
+        let class = clyote_core::execution::retry_class(event.http_error, event.error_code);
         payload["error"] = serde_json::json!({
             "kind": kind,
-            "retryable": runnel_core::execution::is_retryable(class),
+            "retryable": clyote_core::execution::is_retryable(class),
             "retry_class": class,
         });
         let fallback;
         let failure = match event.step_failure {
             Some(failure) => failure,
             None => {
-                fallback = runnel_core::sources::failure::unrecorded(event.error_code);
+                fallback = clyote_core::sources::failure::unrecorded(event.error_code);
                 &fallback
             }
         };
@@ -392,7 +392,7 @@ pub fn run_terminal_event(
     payload
 }
 
-/// Emits exactly one `runnel_run_terminal` structured log event for the run.
+/// Emits exactly one `clyote_run_terminal` structured log event for the run.
 pub fn emit_run_terminal_event(loaded: &ValidatedConfiguration, event: RunTerminalEvent<'_>) {
     let payload = run_terminal_event(&loaded.pipeline_id, &loaded.report.source_sha256, &event);
     log::emit(&payload);
@@ -408,7 +408,7 @@ pub fn run_resources_event(
 ) -> Value {
     serde_json::json!({
         "severity": "DEBUG",
-        "message": "runnel_run_resources",
+        "message": "clyote_run_resources",
         "run_id": run_id,
         "instance_memory_bytes": instance.map(|instance| instance.memory_bytes),
         "run_memory_bytes": limits.memory_bytes,
@@ -421,7 +421,7 @@ pub fn run_resources_event(
 /// What the runtime of the manifest's destination prints, and adds to `--json`. A destination
 /// without a runtime in this build prints and adds nothing.
 pub fn describe_outputs(manifest: &RunManifest) -> RunOutputs {
-    match runnel_core::destinations::runtime(&manifest.configuration.destination_type) {
+    match clyote_core::destinations::runtime(&manifest.configuration.destination_type) {
         Some(runtime) => runtime.describe_outputs(manifest),
         None => RunOutputs {
             lines: Vec::new(),
@@ -444,7 +444,7 @@ pub fn manifest_uri_of_with(
     if manifest.idle.is_some() {
         return Value::Null;
     }
-    runnel_core::destinations::runtime(&manifest.configuration.destination_type)
+    clyote_core::destinations::runtime(&manifest.configuration.destination_type)
         .and_then(|runtime| {
             runtime.manifest_uri(
                 &manifest.configuration.destination_bucket,
@@ -469,7 +469,7 @@ pub fn run_result_value_with(
     idempotency_key: Option<&str>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
 ) -> Value {
-    let object = |output: &runnel_core::commit::ManifestOutput| {
+    let object = |output: &clyote_core::commit::ManifestOutput| {
         serde_json::json!({
             "stream": output.stream,
             "uri": output.uri,
@@ -637,7 +637,7 @@ pub fn print_run_result_with(
         for (stream, summary) in &manifest.continuation {
             console.out(&format!(
                 "Continuation {}: resumed {}, carried pages {}, carried records {}, confirmed pages {}, attempts {}",
-                runnel_core::commit::stream_label(stream),
+                clyote_core::commit::stream_label(stream),
                 summary.resumed,
                 summary.carried_pages,
                 summary.carried_records,
@@ -648,7 +648,7 @@ pub fn print_run_result_with(
         if !manifest.source_schema_observations.is_empty() {
             console.out(&format!(
                 "Source schema observations: {}",
-                serde_json::to_string(&runnel_core::commit::labelled_by_stream(
+                serde_json::to_string(&clyote_core::commit::labelled_by_stream(
                     &manifest.source_schema_observations
                 ))
                 .expect("safe counters serialize")
@@ -682,10 +682,10 @@ pub fn print_run_result_with(
 /// The publication status only when the failure code carries that evidence.
 fn commit_failure_outcome(code: &str) -> Option<(&'static str, &'static str)> {
     match code {
-        "RNL-COMMIT-STORE-FAILURE" => {
+        "CLY-COMMIT-STORE-FAILURE" => {
             Some(("not_applied", "The commit pointer write was not applied."))
         }
-        "commit_outcome_unknown" | "RNL-COMMIT-OUTCOME-UNKNOWN" => Some((
+        "commit_outcome_unknown" | "CLY-COMMIT-OUTCOME-UNKNOWN" => Some((
             "unknown",
             "The commit outcome is unknown. Run again with the same idempotency key to converge.",
         )),
@@ -700,8 +700,8 @@ fn add_retry_class(
     http_error: Option<&SourceHttpDiagnostic>,
     error_code: Option<&str>,
 ) {
-    let class = runnel_core::execution::retry_class(http_error, error_code);
-    value["retryable"] = serde_json::json!(runnel_core::execution::is_retryable(class));
+    let class = clyote_core::execution::retry_class(http_error, error_code);
+    value["retryable"] = serde_json::json!(clyote_core::execution::is_retryable(class));
     value["retry_class"] = serde_json::json!(class);
 }
 
@@ -713,7 +713,7 @@ pub fn run_error_value(
     details: Option<ValidationFailure>,
     history_error: Option<&HistoryReadDiagnostic>,
 ) -> Value {
-    let mut value = runnel_core::diagnostic_registry::with_hint(serde_json::json!({"code": code}));
+    let mut value = clyote_core::diagnostic_registry::with_hint(serde_json::json!({"code": code}));
     if let Some((outcome, message)) = commit_failure_outcome(code) {
         value["commit_outcome"] = serde_json::json!(outcome);
         value["hint"] = serde_json::json!(message);
@@ -754,7 +754,7 @@ pub fn print_run_error(
 /// Prints a run failure or startup error with optional history-read diagnostics to `console`.
 ///
 /// The text diagnostic, with its code, is always written to standard error. Under the code it
-/// carries the registry action of the code and the command that explains it (`runnel explain`).
+/// carries the registry action of the code and the command that explains it (`clyote explain`).
 /// With `json`, standard output also carries the one JSON error object, so a wrapper reads one
 /// document from standard output for every outcome of a run and finds the code on standard error
 /// without parsing; the object is not changed by the text lines.
@@ -812,11 +812,11 @@ pub fn print_run_error_in_chain(
     // failure has its own sentence, which is its hint in the JSON form too.
     if let Some((_, message)) = commit_failure_outcome(code) {
         console.err(message);
-        if let Some(line) = runnel_core::diagnostic_explain_line(&[code]) {
+        if let Some(line) = clyote_core::diagnostic_explain_line(&[code]) {
             console.err(&line);
         }
     } else {
-        for line in runnel_core::diagnostic_hint_lines(code) {
+        for line in clyote_core::diagnostic_hint_lines(code) {
             console.err(&line);
         }
     }
@@ -838,7 +838,7 @@ pub fn print_run_error_in_chain(
 }
 
 /// The closed classes of a start failure (exit code `2`): the `reason` of the
-/// `runnel_run_start_failed` event and the `class` label of the start-failure counter.
+/// `clyote_run_start_failed` event and the `class` label of the start-failure counter.
 pub const START_FAILURE_CLASSES: [&str; 8] = [
     "validation",
     "configuration",
@@ -859,12 +859,12 @@ pub fn start_failure_class(code: &str, has_details: bool) -> &'static str {
     match code {
         "configuration_invalid"
         | "manifest_config_mismatch"
-        | "RNL-RUN-PIPELINE-CONFIG-MISMATCH" => "configuration",
-        "RNL-RUN-IDEMPOTENCY-KEY-INVALID" | "deadline_invalid" | "RNL-RUN-MAX-RUNS-INVALID" => {
+        | "CLY-RUN-PIPELINE-CONFIG-MISMATCH" => "configuration",
+        "CLY-RUN-IDEMPOTENCY-KEY-INVALID" | "deadline_invalid" | "CLY-RUN-MAX-RUNS-INVALID" => {
             "arguments"
         }
-        "RNL-SECRET-BACKEND-UNAVAILABLE" | "RNL-RUN-WEBHOOK-SECRET-UNAVAILABLE" => "secrets",
-        "RNL-RUN-WEBHOOK-NOT-CONFIGURED" | "RNL-RUN-WEBHOOK-LISTENER-FAILED" => "webhook",
+        "CLY-SECRET-BACKEND-UNAVAILABLE" | "CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE" => "secrets",
+        "CLY-RUN-WEBHOOK-NOT-CONFIGURED" | "CLY-RUN-WEBHOOK-LISTENER-FAILED" => "webhook",
         "resources_invalid" => "resources",
         "signal_handler_unavailable" => "environment",
         _ => "other",
@@ -877,13 +877,13 @@ pub fn start_failure_class(code: &str, has_details: bool) -> &'static str {
 pub fn start_failed_event(run_id: Option<&str>, code: &str, class: &'static str) -> Value {
     let mut event = serde_json::json!({
         "severity": "ERROR",
-        "message": "runnel_run_start_failed",
+        "message": "clyote_run_start_failed",
         "component": "run",
         "step": "start",
         "reason": class,
         "exit_code": crate::exit::EXIT_NOT_STARTED,
     });
-    if runnel_core::sources::failure::is_safe_token(code) {
+    if clyote_core::sources::failure::is_safe_token(code) {
         event["error_code"] = serde_json::json!(code);
     }
     if let Some(id) = run_id {
@@ -904,7 +904,7 @@ fn report_start_failure(run_id: Option<&str>, code: &str, class: &'static str) {
 }
 
 /// Prints a pre-start error and returns exit code `2` (`EXIT_NOT_STARTED`). The failure is also an
-/// ERROR event (`runnel_run_start_failed`) and a count by its closed class.
+/// ERROR event (`clyote_run_start_failed`) and a count by its closed class.
 pub fn start_failed(
     console: &mut dyn Console,
     json: bool,

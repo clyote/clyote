@@ -1,5 +1,5 @@
 //! The records of batch mode, in the control area
-//! `[<prefix>/]_runnel/control/enrich/<pipeline>/batch/`:
+//! `[<prefix>/]_clyote/control/enrich/<pipeline>/batch/`:
 //!
 //! - `state.json`: when the last job was submitted, when the open jobs were last polled and since
 //!   when items have waited, so that a restart keeps the cadence;
@@ -7,7 +7,7 @@
 //! - `failures/<call_key>.json`: a call the job could not answer, with its error code;
 //! - `input/<id>.jsonl`, `keys/<id>.json`, `output/<id>/`: the job's large objects ([`Blobs`]).
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -115,10 +115,10 @@ pub struct UnitRef {
 
 impl UnitRef {
     /// The unit as the engine reads a pending unit.
-    pub fn to_pending(&self) -> runnel_enrich::PendingUnit {
-        runnel_enrich::PendingUnit {
+    pub fn to_pending(&self) -> clyote_enrich::PendingUnit {
+        clyote_enrich::PendingUnit {
             name: self.name.clone(),
-            key: runnel_enrich::CacheKey {
+            key: clyote_enrich::CacheKey {
                 operation: self.key_operation.clone(),
                 result_id: self.key_result_id.clone(),
             },
@@ -130,7 +130,7 @@ impl UnitRef {
     }
 
     /// The unit of a pending call, as a record keeps it.
-    pub fn of(pending: &runnel_enrich::PendingUnit) -> Self {
+    pub fn of(pending: &clyote_enrich::PendingUnit) -> Self {
         Self {
             name: pending.name.clone(),
             key_operation: pending.key.operation.clone(),
@@ -161,7 +161,7 @@ pub struct BatchStore {
 
 impl BatchStore {
     /// The records of `pipeline`, in the results store and in `blobs`. `hidden` is
-    /// `[<prefix>/]_runnel`, where the destination keeps its control area.
+    /// `[<prefix>/]_clyote`, where the destination keeps its control area.
     pub fn new(
         results: Arc<ResultStore<DestinationStore>>,
         blobs: Arc<dyn Blobs>,
@@ -257,7 +257,7 @@ impl BatchStore {
 
     pub(crate) fn spent_in(
         &self,
-        period: Option<runnel_enrich::Period>,
+        period: Option<clyote_enrich::Period>,
         at: chrono::NaiveDate,
     ) -> Result<(f64, u64), String> {
         crate::spend::spent_in(&self.results, &self.pipeline, period, at)
@@ -393,7 +393,7 @@ pub fn state_in(
 }
 
 /// Every job record of `pipeline` in the control store `results`, with the generation of each, in id
-/// order. Reads only: `runnel-enrich status` lists the jobs through it without opening the job files.
+/// order. Reads only: `clyote-enrich status` lists the jobs through it without opening the job files.
 ///
 /// # Errors
 /// The store's failure, or a record that does not read.

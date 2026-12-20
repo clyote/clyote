@@ -11,7 +11,7 @@ fn gcs_access_check_uses_bucket_permission_without_writing_an_object() {
 
 #[test]
 fn a_source_store_lists_with_generations_and_reads_only_the_listed_generation() {
-    use runnel_core::sources::SourceObjectStore;
+    use clyote_core::sources::SourceObjectStore;
     let timeout = Duration::from_secs(2);
     let mut store = GcsObjectStore::new(
         "example-bucket".to_owned(),

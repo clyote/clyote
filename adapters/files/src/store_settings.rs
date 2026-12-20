@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use runnel_core::Diagnostic;
-use runnel_core::execution::ExecutionError;
-use runnel_core::sources::{SourceObjectStore, SourceRunContext};
+use clyote_core::Diagnostic;
+use clyote_core::execution::ExecutionError;
+use clyote_core::sources::{SourceObjectStore, SourceRunContext};
 use serde_json::{Map, Value};
 
 /// The `secrets` entry (and `config` property) that names the secret of a store: the account key or
@@ -117,8 +117,8 @@ pub(crate) fn check(adapter_plan: &Value, pipeline: &Value) -> Result<(), Diagno
         .filter(|account| !account.is_empty());
     match account {
         Some(_) => Ok(()),
-        None => Err(runnel_core::diagnostic(
-            "RNL-FILES-STORE-CONFIG-INVALID",
+        None => Err(clyote_core::diagnostic(
+            "CLY-FILES-STORE-CONFIG-INVALID",
             "pipeline",
             "/config/account",
             "A stream with an az:// path needs the storage account in the source config of the pipeline: an az:// path names the container only.",

@@ -4,8 +4,8 @@ use super::*;
 use crate::flat_parts::tests::{
     BUCKET, CONN, KEY, PREFIX, Store, T, commit, names, publish, raw, stage, store, streams, target,
 };
-use runnel_core::commit::{CommitControlPort, pointer_path};
-use runnel_core::execution::ObjectPort;
+use clyote_core::commit::{CommitControlPort, pointer_path};
+use clyote_core::execution::ObjectPort;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const MIN_AGE: Duration = Duration::from_secs(1800);
@@ -20,7 +20,7 @@ fn data_of(control: &Store) -> Store {
 }
 
 fn staging_path(run: &str, part: usize) -> String {
-    format!("{PREFIX}/_runnel/staging/{CONN}/{run}/a/stream=items/part-{part:05}.parquet")
+    format!("{PREFIX}/_clyote/staging/{CONN}/{run}/a/stream=items/part-{part:05}.parquet")
 }
 
 fn exists(control: &Store, path: &str) -> bool {
@@ -194,7 +194,7 @@ fn raw_files_a_committed_view_references_are_never_removed() {
 fn unreachable_run_index_objects_go_and_a_pointer_without_an_index_is_no_error() {
     let (mut control, _) = committed_store(0);
     let stray = format!(
-        "{PREFIX}/_runnel/control/pipelines/{CONN}/run-index/root-{}.json",
+        "{PREFIX}/_clyote/control/pipelines/{CONN}/run-index/root-{}.json",
         "a".repeat(64)
     );
     ObjectPort::put(&mut control, &stray, b"{}".to_vec(), T).unwrap();
@@ -208,7 +208,7 @@ fn unreachable_run_index_objects_go_and_a_pointer_without_an_index_is_no_error()
         .unwrap()
         .unwrap();
     let mut pointer: serde_json::Value = serde_json::from_slice(&stored.bytes).unwrap();
-    pointer["schema_version"] = runnel_core::commit::POINTER_SCHEMA_VERSION_RUN_INDEX.into();
+    pointer["schema_version"] = clyote_core::commit::POINTER_SCHEMA_VERSION_RUN_INDEX.into();
     CommitControlPort::compare_and_swap(
         &mut control,
         &path,
@@ -842,7 +842,7 @@ fn a_files_listing_that_fails_after_some_objects_reports_how_many() {
 
 #[test]
 fn a_failure_with_no_count_reports_zero() {
-    let failure = runnel_gcs_client::ListingFailure::from(CommitError::StoreFailure);
+    let failure = clyote_gcs_client::ListingFailure::from(CommitError::StoreFailure);
     assert_eq!(failure.error, CommitError::StoreFailure);
     assert_eq!(failure.listed_so_far, 0);
 }

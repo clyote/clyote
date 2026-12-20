@@ -10,7 +10,7 @@
 # Numbers are reported as measured. Nothing is tuned here. The derived pipeline uses append_deduped,
 # the mode a view stream must use, so the memory includes the dedup of the previous view.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run3 CLOUD_PROOF_BIN=$HOME/runnel-proof-bin/integration/runnel ./item5-rss.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run3 CLOUD_PROOF_BIN=$HOME/clyote-proof-bin/integration/clyote ./item5-rss.sh
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -18,8 +18,8 @@ cloud_proof_require_work
 cloud_proof_require_binary
 cloud_proof_require_cloud
 
-BULK=runnel-e2e-pokemon-bulk
-DERIVED=runnel-e2e-derived-rss
+BULK=clyote-e2e-pokemon-bulk
+DERIVED=clyote-e2e-derived-rss
 TARGET_OBJECTS="${CLOUD_PROOF_BULK_OBJECTS:-260}"
 PACE="${CLOUD_PROOF_PACE_SECONDS:-2}"
 BULK_CONFIG="$(cloud_proof_pipeline_file bulk)"
@@ -28,8 +28,8 @@ OUT="$CLOUD_PROOF_WORK/item5"
 # The derived read of 260 objects needs the dedup spill directory (without it the run fails at about 29 s
 # with execution_failed, at the in-memory dedup buffer) and run limits above the defaults (64 MiB of
 # dedup bytes, 100,000 records). A view pipeline cannot set its limits, so the run takes them as flags.
-export RUNNEL_DEDUP_SPILL_DIR="$CLOUD_PROOF_WORK/spill"
-mkdir -p -- "$RUNNEL_DEDUP_SPILL_DIR"
+export CLYOTE_DEDUP_SPILL_DIR="$CLOUD_PROOF_WORK/spill"
+mkdir -p -- "$CLYOTE_DEDUP_SPILL_DIR"
 DERIVED_LIMITS=()
 mkdir -p -- "$OUT"
 

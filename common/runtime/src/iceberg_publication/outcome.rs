@@ -1,7 +1,7 @@
 //! What a publication reports: each table's outcome and the line it prints, the events a full listing or
 //! a pending snapshot logs, and what the publication after a commit leaves for the run.
-use runnel_core::commit::CommitPointer;
-use runnel_iceberg::publish::{PublishOutcome, RelistReason};
+use clyote_core::commit::CommitPointer;
+use clyote_iceberg::publish::{PublishOutcome, RelistReason};
 
 /// One table's publication, by the table's name.
 #[derive(Debug)]
@@ -37,7 +37,7 @@ pub fn listing_event(run_id: &str, table: &str, reason: RelistReason) -> serde_j
     };
     serde_json::json!({
         "severity": severity,
-        "message": "runnel_iceberg_full_listing",
+        "message": "clyote_iceberg_full_listing",
         "run_id": run_id,
         "table": table,
         "reason": reason.code(),
@@ -55,7 +55,7 @@ pub(super) fn committing_run_id(pointer: &CommitPointer) -> Option<&str> {
 }
 
 /// What the publication after a commit leaves for the run: whether the catalog holds the run's data,
-/// which the run's events wait for, and one `runnel_iceberg_full_listing` event per publication that
+/// which the run's events wait for, and one `clyote_iceberg_full_listing` event per publication that
 /// listed every file, for the caller to log.
 pub struct AfterCommit {
     pub durable: bool,
@@ -64,7 +64,7 @@ pub struct AfterCommit {
     /// a table is still pending.
     pub durable_through: Option<String>,
     pub listing_events: Vec<serde_json::Value>,
-    /// One `runnel_iceberg_publication_pending` event per table whose snapshot is not in the catalog.
+    /// One `clyote_iceberg_publication_pending` event per table whose snapshot is not in the catalog.
     pub pending_events: Vec<serde_json::Value>,
     /// The reason the first pending snapshot names. The run's events log it while they wait.
     #[cfg_attr(not(feature = "events"), allow(dead_code))]
@@ -81,7 +81,7 @@ pub struct AfterCommit {
 pub fn pending_event(run_id: &str, table: Option<&str>, reason: &str) -> serde_json::Value {
     serde_json::json!({
         "severity": "WARNING",
-        "message": "runnel_iceberg_publication_pending",
+        "message": "clyote_iceberg_publication_pending",
         "run_id": run_id,
         "table": table,
         "step": super::failure::step::PUBLISH,

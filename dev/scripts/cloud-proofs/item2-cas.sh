@@ -4,7 +4,7 @@
 # objects are the only ones the pointer gains (no lost update). A repeated idempotency key is
 # reused and adds nothing.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/item2 CLOUD_PROOF_BIN=$HOME/runnel-proof-bin/view/runnel ./item2-cas.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/item2 CLOUD_PROOF_BIN=$HOME/clyote-proof-bin/view/clyote ./item2-cas.sh
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -12,7 +12,7 @@ cloud_proof_require_work
 cloud_proof_require_binary
 cloud_proof_require_cloud
 
-PIPELINE=runnel-e2e-cas
+PIPELINE=clyote-e2e-cas
 CONFIG="$(cloud_proof_pipeline_file cas)"
 OUT="$CLOUD_PROOF_WORK/item2"
 mkdir -p -- "$OUT"

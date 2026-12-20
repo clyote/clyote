@@ -8,7 +8,7 @@ fn collector_config(layout: Option<&str>) -> crate::bigquery_planner::Destinatio
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -26,7 +26,7 @@ fn one_stream(index: usize) -> Vec<SelectedStreamDescriptor> {
     vec![SelectedStreamDescriptor {
         source_index: index,
         stream_key: format!("[null,\"stream{index}\"]"),
-        source_mode: runnel_core::commit::SourceSyncMode::FullRefresh,
+        source_mode: clyote_core::commit::SourceSyncMode::FullRefresh,
         primary_key_paths: Vec::new(),
         cursor_field: None,
     }]
@@ -61,7 +61,7 @@ const BIG: BigQueryStageLimits = BigQueryStageLimits {
 
 #[test]
 fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() {
-    use runnel_core::{
+    use clyote_core::{
         commit::{CursorCheckpoint, CursorIdentity, SourceSyncMode},
         execution::{RecordSink, SelectedStreamDescriptor},
     };
@@ -71,7 +71,7 @@ fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() 
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -108,7 +108,7 @@ fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() 
     collector.page(4, &[serde_json::json!({"id":2})]).unwrap();
     collector.source_schema_observations(&BTreeMap::from([(
         4,
-        runnel_core::execution::SourceSchemaObservation {
+        clyote_core::execution::SourceSchemaObservation {
             examined: 1,
             matching: 1,
             mismatching: 0,
@@ -116,7 +116,7 @@ fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() 
     )]));
     collector.source_schema_observations(&BTreeMap::from([(
         4,
-        runnel_core::execution::SourceSchemaObservation {
+        clyote_core::execution::SourceSchemaObservation {
             examined: 3,
             matching: 2,
             mismatching: 1,
@@ -136,7 +136,7 @@ fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() 
             cursor_meaning: None,
         },
         sync_mode: SourceSyncMode::Incremental,
-        kind: runnel_core::commit::CursorStateKind::Datetime,
+        kind: clyote_core::commit::CursorStateKind::Datetime,
         value: serde_json::json!({"updated_at":"2026-09-29T11:00:00Z"}),
         previous: None,
     };
@@ -154,7 +154,7 @@ fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() 
     assert_eq!(stream_inputs[0].partition_states_evicted, 13);
     assert_eq!(
         stream_inputs[0].source_schema_observation,
-        Some(runnel_core::execution::SourceSchemaObservation {
+        Some(clyote_core::execution::SourceSchemaObservation {
             examined: 3,
             matching: 2,
             mismatching: 1
@@ -207,7 +207,7 @@ fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() 
 
 #[test]
 fn bigquery_metadata_ordinals_are_stable_per_stream_when_pages_arrive_out_of_order() {
-    use runnel_core::{
+    use clyote_core::{
         commit::SourceSyncMode,
         execution::{RecordSink, SelectedStreamDescriptor},
     };
@@ -217,7 +217,7 @@ fn bigquery_metadata_ordinals_are_stable_per_stream_when_pages_arrive_out_of_ord
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -456,7 +456,7 @@ fn dedup_modes_reject_records_without_a_primary_key_before_staging_them() {
             "project_id": "demo-project",
             "dataset_id": "analytics",
             "location": "US",
-            "table_prefix": "runnel",
+            "table_prefix": "clyote",
             "write_mode": write_mode,
             "schema": {
                 "type": "object",
@@ -467,7 +467,7 @@ fn dedup_modes_reject_records_without_a_primary_key_before_staging_them() {
         let selected = vec![SelectedStreamDescriptor {
             source_index: 2,
             stream_key: r#"[null,"stream2"]"#.into(),
-            source_mode: runnel_core::commit::SourceSyncMode::Incremental,
+            source_mode: clyote_core::commit::SourceSyncMode::Incremental,
             primary_key_paths: vec![vec!["id".into()]],
             cursor_field: None,
         }];
@@ -492,7 +492,7 @@ fn dedup_modes_reject_records_without_a_primary_key_before_staging_them() {
                 .unwrap_err();
             match err {
                 ExecutionError::Mapping(mapping) => {
-                    assert_eq!(mapping.code(), runnel_core::dedup::PRIMARY_KEY_MISSING_CODE);
+                    assert_eq!(mapping.code(), clyote_core::dedup::PRIMARY_KEY_MISSING_CODE);
                     assert_eq!(mapping.stream_index(), 2);
                     assert_eq!(mapping.record_index(), 1);
                     assert_eq!(mapping.path(), "/id");

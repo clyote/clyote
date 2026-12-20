@@ -2,7 +2,7 @@
 //! create-only receipt. Source traversal, cumulative budgets and completeness
 //! reconciliation belong to the caller; this module does not claim a backup is complete.
 use crate::{BinaryObjectSink, transfer_binary_content_addressed};
-use runnel_core::{
+use clyote_core::{
     attachments::{
         AttachmentDescriptor, FailureReason, FailureReceipt, ItemInventory, ItemRequest,
         ParentSummary, SuccessReceipt,
@@ -313,7 +313,7 @@ pub fn copy_attachment_observation<S: CommitControlPort>(
         if bytes.len() > 65536 {
             return Err(AttachmentCopyError::ReceiptConflict);
         }
-        let value = runnel_core::parse_strict_json(bytes)
+        let value = clyote_core::parse_strict_json(bytes)
             .map_err(|_| AttachmentCopyError::ReceiptConflict)?;
         let receipt: SuccessReceipt =
             serde_json::from_value(value).map_err(|_| AttachmentCopyError::ReceiptConflict)?;

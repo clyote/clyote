@@ -1,11 +1,11 @@
 //! SQL Server destination runtime.
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{RunManifest, TerminalStatus};
-use runnel_core::destinations::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{RunManifest, TerminalStatus};
+use clyote_core::destinations::{
     DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
     RepairCountRequest, RepairTableCounts, RunInvocation, RunOutputs, RunResult,
 };
-use runnel_core::execution::resolve_destination_secret;
+use clyote_core::execution::resolve_destination_secret;
 use serde_json::{Value, json};
 
 /// The longest the migration of the tables may take: it validates each check it makes again
@@ -14,7 +14,7 @@ const MIGRATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(24
 
 /// The check constraints of the quoted `table` that the column `column` carries, when nothing else
 /// depends on the column: the checks `crate::sql::rename_column` drops and makes again. A
-/// dependency Runnel does not know how to make again (a check that is not the JSON check of the
+/// dependency Clyote does not know how to make again (a check that is not the JSON check of the
 /// column, a computed column, a filtered index or a view or function that names the column) is
 /// refused with `migrate_column_dependency` before anything changes, because dropping it would lose
 /// it and renaming under it would break it.
@@ -101,7 +101,7 @@ impl DestinationRuntime for MssqlRuntime {
     fn repair_dedup_support(
         &self,
         loaded: &ValidatedConfiguration,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
@@ -114,7 +114,7 @@ impl DestinationRuntime for MssqlRuntime {
         &self,
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         crate::destination_config(loaded)?.repair_cursor_column(cursor_field)
     }
 
@@ -210,8 +210,8 @@ impl DestinationRuntime for MssqlRuntime {
         Ok(Some(counts))
     }
 
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     /// Rename the columns of every table in one batch under `XACT_ABORT`, in one transaction, so a
@@ -228,8 +228,8 @@ impl DestinationRuntime for MssqlRuntime {
     /// the batch renames the column in the registration as well.
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         use crate::control::{Connector, Control, OWNERS_TABLE, Session, TIMEOUT};
         let settings = crate::destination_config(request.loaded).ok_or("destination_invalid")?;
         let credential = resolve_destination_secret(
@@ -270,7 +270,7 @@ impl DestinationRuntime for MssqlRuntime {
                 .and_then(|row| row.try_get::<i32, _>(0).ok().flatten())
                 .is_some();
             if !exists {
-                report.push(runnel_core::destinations::TableRename {
+                report.push(clyote_core::destinations::TableRename {
                     stream: stream.clone(),
                     table,
                     renamed: Vec::new(),
@@ -336,7 +336,7 @@ impl DestinationRuntime for MssqlRuntime {
                     work = true;
                 }
             }
-            report.push(runnel_core::destinations::TableRename {
+            report.push(clyote_core::destinations::TableRename {
                 stream: stream.clone(),
                 table,
                 renamed,

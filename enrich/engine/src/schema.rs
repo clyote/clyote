@@ -2,7 +2,7 @@
 //!
 //! Each declared property is one of three things: an input column (copied), an operation column or
 //! a row column. The columns that every row must carry are required: the primary key,
-//! `_runnel_enrich_status` and each classification's `<op>_taxonomy_version`.
+//! `_clyote_enrich_status` and each classification's `<op>_taxonomy_version`.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +18,7 @@ const STREAM_SCHEMAS: &str = "/output/stream_schemas";
 /// Checks the declared schema of every output table of `block` in `pipeline`. `input_columns` are
 /// the columns the input rows are known to have, as for [`crate::parse_enrich`]. When they are not
 /// known, a property that is not an operation column or a row column is presumed to be an input
-/// column, except that a name starting with `_runnel_enrich_` is never an input: Runnel Enrich reserves it.
+/// column, except that a name starting with `_clyote_enrich_` is never an input: Clyote Enrich reserves it.
 pub fn check_stream_schemas(
     block: &EnrichBlock,
     pipeline: &Value,
@@ -64,7 +64,7 @@ pub fn check_stream_schemas(
                         "ENR-REQUIRED-COLUMN-MISSING",
                         "pipeline",
                         format!("{base}/required"),
-                        "The primary key, _runnel_enrich_status and each classification's taxonomy version column are required.",
+                        "The primary key, _clyote_enrich_status and each classification's taxonomy version column are required.",
                     )
                     .with_detail(format!("column `{column}` is not in required")),
                 );
@@ -107,14 +107,14 @@ pub fn check_stream_schemas(
             let known = generated.contains(name)
                 || row_columns().contains(&name.as_str())
                 || inputs.contains(name)
-                || (input_columns.is_none() && !name.starts_with("_runnel_enrich_"));
+                || (input_columns.is_none() && !name.starts_with("_clyote_enrich_"));
             if !known {
                 found.push(
                     Diagnostic::new(
                         "ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN",
                         "pipeline",
                         format!("{base}/properties/{}", segment(name)),
-                        "A property is neither an input column nor a column an operation or the row produces. `runnel-enrich describe --table <table>` prints the columns.",
+                        "A property is neither an input column nor a column an operation or the row produces. `clyote-enrich describe --table <table>` prints the columns.",
                     )
                     .with_detail(format!("property `{name}`")),
                 );

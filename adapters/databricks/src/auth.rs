@@ -6,8 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use clyote_core::execution::{DestinationSecretPin, SecretPort, resolve_destination_secret};
 use reqwest::blocking::Client;
-use runnel_core::execution::{DestinationSecretPin, SecretPort, resolve_destination_secret};
 use serde::Deserialize;
 
 use crate::control::{Config, Credentials};

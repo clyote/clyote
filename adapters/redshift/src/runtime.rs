@@ -10,25 +10,25 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     self, CommitControlPort, CommitError, CommitPointer, ExternalCommittedOutput, ExternalTableRef,
     LeasePolicy, ObjectRef, PriorRun, RunFailure, RunManifest, TerminalStatus,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationRuntime,
     DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RepairCountRequest,
     RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
     StoreRequest,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{
     CancellationPort, CommittedExecutionError, DestinationRunContext, ExecutionError,
 };
-use runnel_core::mapping::{OutputIdentity, RecordContext};
-use runnel_core::output_contract::{ControlValues, RowInput, canonical_json};
-use runnel_core::sources::failure::note_code;
-use runnel_s3_client::DefaultCredentialsChain;
-use runnel_s3_client::credentials::CredentialsProvider;
+use clyote_core::mapping::{OutputIdentity, RecordContext};
+use clyote_core::output_contract::{ControlValues, RowInput, canonical_json};
+use clyote_core::sources::failure::note_code;
+use clyote_s3_client::DefaultCredentialsChain;
+use clyote_s3_client::credentials::CredentialsProvider;
 use serde_json::{Value, json};
 
 use crate::columns::{Column, encode_row};
@@ -89,11 +89,11 @@ fn refused(error: &PublishError) -> RunFailure {
     let (step, code) = match error {
         PublishError::TableNameInvalid => (
             "table_name_invalid",
-            "RNL-REDSHIFT-DESTINATION-TABLE-NAME-INVALID",
+            "CLY-REDSHIFT-DESTINATION-TABLE-NAME-INVALID",
         ),
         PublishError::TableNameConflict => (
             "table_name_conflict",
-            "RNL-REDSHIFT-DESTINATION-TABLE-NAME-CONFLICT",
+            "CLY-REDSHIFT-DESTINATION-TABLE-NAME-CONFLICT",
         ),
     };
     note_code(COMPONENT, step, code);
@@ -166,7 +166,7 @@ pub fn encode_redshift_row(
         note_code(
             COMPONENT,
             "value_refused",
-            "RNL-REDSHIFT-DESTINATION-VALUE-REFUSED",
+            "CLY-REDSHIFT-DESTINATION-VALUE-REFUSED",
         );
         ExecutionError::Response
     })?;
@@ -188,7 +188,7 @@ impl DestinationRuntime for RedshiftRuntime {
         request: StoreRequest<'_>,
     ) -> Result<Option<DestinationStore>, StoreRefusal> {
         let invalid = StoreRefusal::Failed("destination_invalid");
-        let document = runnel_core::destinations::destination_document(request.destination_bytes)
+        let document = clyote_core::destinations::destination_document(request.destination_bytes)
             .ok_or(invalid)?;
         let config = RedshiftDestinationConfig::parse(&document).map_err(|_| invalid)?;
         let db = session(&config, &self.connector).map_err(StoreRefusal::Failed)?;
@@ -204,7 +204,7 @@ impl DestinationRuntime for RedshiftRuntime {
     /// in the commit pointer's control table.
     fn repair_support(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
     ) -> Result<(), &'static str> {
         RedshiftDestinationConfig::from_loaded(loaded)
             .ok_or("destination_invalid")?
@@ -213,7 +213,7 @@ impl DestinationRuntime for RedshiftRuntime {
 
     fn repair_dedup_support(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         dedup: commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
@@ -225,9 +225,9 @@ impl DestinationRuntime for RedshiftRuntime {
 
     fn repair_cursor_column(
         &self,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         RedshiftDestinationConfig::from_loaded(loaded)?.repair_cursor_column(cursor_field)
     }
 
@@ -298,8 +298,8 @@ impl DestinationRuntime for RedshiftRuntime {
         Ok(Some(counts))
     }
 
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     /// `ALTER TABLE ... RENAME COLUMN` of every table in one Data API batch, which the service runs
@@ -307,8 +307,8 @@ impl DestinationRuntime for RedshiftRuntime {
     /// is refused before anything changes, and a table with the new name is left as it is.
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let config =
             RedshiftDestinationConfig::from_loaded(request.loaded).ok_or("destination_invalid")?;
         let db = session(config, &self.connector)?;
@@ -320,7 +320,7 @@ impl DestinationRuntime for RedshiftRuntime {
             let inspected = session.inspect(&name, IO).map_err(|_| "storage_failed")?;
             let table = session.qualified(&name);
             if inspected.is_absent() {
-                report.push(runnel_core::destinations::TableRename {
+                report.push(clyote_core::destinations::TableRename {
                     stream: stream.clone(),
                     table,
                     renamed: Vec::new(),
@@ -345,7 +345,7 @@ impl DestinationRuntime for RedshiftRuntime {
                     renamed.push(((*from).to_owned(), (*to).to_owned()));
                 }
             }
-            report.push(runnel_core::destinations::TableRename {
+            report.push(clyote_core::destinations::TableRename {
                 stream: stream.clone(),
                 table,
                 renamed,
@@ -471,7 +471,7 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
-        runnel_core::output_contract::CONTRACT_VERSION,
+        clyote_core::output_contract::CONTRACT_VERSION,
         IO,
     )?;
     let mut publisher = store.publisher();
@@ -483,7 +483,7 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
         &loaded.pipeline_id,
         loaded.plan.repair().map(|_| identity.clone()),
     )?
-    .with_window_checkpoints(loaded.commit_granularity == runnel_core::CommitGranularity::Window);
+    .with_window_checkpoints(loaded.commit_granularity == clyote_core::CommitGranularity::Window);
     let stages = sink.stage_names();
     let result = loaded
         .plan

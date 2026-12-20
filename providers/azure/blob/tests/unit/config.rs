@@ -3,7 +3,7 @@ use serde_json::json;
 
 fn document() -> Value {
     json!({
-        "container": "runnel-data",
+        "container": "clyote-data",
         "account": "exampleacct",
         "secret": "env:AZURE_TEST_KEY"
     })
@@ -11,20 +11,20 @@ fn document() -> Value {
 
 #[test]
 fn container_names_follow_the_storage_rules() {
-    assert!(valid_container_name("runnel-data"));
+    assert!(valid_container_name("clyote-data"));
     assert!(valid_container_name("abc"));
     assert!(!valid_container_name("ab"));
-    assert!(!valid_container_name("Runnel"));
-    assert!(!valid_container_name("runnel--data"));
-    assert!(!valid_container_name("-runnel"));
-    assert!(!valid_container_name("runnel-"));
+    assert!(!valid_container_name("Clyote"));
+    assert!(!valid_container_name("clyote--data"));
+    assert!(!valid_container_name("-clyote"));
+    assert!(!valid_container_name("clyote-"));
     assert!(!valid_container_name(&"a".repeat(64)));
 }
 
 #[test]
 fn the_container_is_the_namespace_and_the_public_endpoint_is_https() {
     let config = AzureBlobConfig::parse(&document()).unwrap();
-    assert_eq!(config.container(), "runnel-data");
+    assert_eq!(config.container(), "clyote-data");
     assert_eq!(config.secret_reference(), Some("env:AZURE_TEST_KEY"));
     assert_eq!(
         config.endpoint().unwrap().url(""),
@@ -37,7 +37,7 @@ fn a_shared_key_destination_needs_its_secret_reference() {
     let mut document = document();
     document.as_object_mut().unwrap().remove("secret");
     let error = AzureBlobConfig::parse(&document).unwrap_err();
-    assert_eq!(error.code, "RNL-SECRET-REFERENCE-REQUIRED");
+    assert_eq!(error.code, "CLY-SECRET-REFERENCE-REQUIRED");
     assert_eq!(error.path, "/secret");
 }
 
@@ -46,7 +46,7 @@ fn an_identity_takes_no_secret() {
     let mut document = document();
     document["auth"] = json!("workload_identity");
     let error = AzureBlobConfig::parse(&document).unwrap_err();
-    assert_eq!(error.code, "RNL-DESTINATION-CONFIG-INVALID");
+    assert_eq!(error.code, "CLY-DESTINATION-CONFIG-INVALID");
     assert_eq!(error.path, "/secret");
 }
 

@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::sources::failure::{is_safe_token, take_failure};
+use clyote_core::sources::failure::{is_safe_token, take_failure};
 use std::collections::BTreeSet;
 
 #[test]
@@ -14,12 +14,12 @@ fn every_step_is_a_closed_label_and_none_repeats() {
 #[test]
 fn a_refusal_notes_its_component_step_and_code() {
     let _ = take_failure();
-    let failure = refused("local", step::CONFIG, "RNL-DESTINATION-CONFIG-INVALID");
-    assert_eq!(failure.safe_code(), "RNL-DESTINATION-CONFIG-INVALID");
+    let failure = refused("local", step::CONFIG, "CLY-DESTINATION-CONFIG-INVALID");
+    assert_eq!(failure.safe_code(), "CLY-DESTINATION-CONFIG-INVALID");
     let noted = take_failure().expect("noted");
     assert_eq!(noted.component, "local");
     assert_eq!(noted.step, "config");
-    assert_eq!(noted.code, "RNL-DESTINATION-CONFIG-INVALID");
+    assert_eq!(noted.code, "CLY-DESTINATION-CONFIG-INVALID");
 }
 
 #[test]

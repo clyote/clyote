@@ -1,27 +1,27 @@
 //! The winner of each key in a ClickHouse `overwrite_deduped` table, against the shared winner
-//! fixture (`runnel/core/tests/fixtures/dedup/winner-parity.json`).
+//! fixture (`clyote/core/tests/fixtures/dedup/winner-parity.json`).
 //!
 //! No server is needed. The publication path of the runtime runs against a transport fake that
 //! captures the `JSONEachRow` body of the staging insert, and a small evaluator applies the rule
-//! of the table engine to what reached it: `ReplacingMergeTree(_runnel_version)` keeps, per key,
+//! of the table engine to what reached it: `ReplacingMergeTree(_clyote_version)` keeps, per key,
 //! the row with the greatest version, and among equal versions the row inserted last. The
 //! evaluator reads the version of each captured row, so a change in the version a row carries
 //! changes the winner.
 
-use runnel_clickhouse::client::ClickHouseClient;
-use runnel_clickhouse::control::ClickHouseControlStore;
-use runnel_clickhouse::publish::{Publisher, StreamRows};
-use runnel_clickhouse::sink::VERSION_COLUMN;
-use runnel_clickhouse::types::{ClickHouseColumn, ClickHouseType};
-use runnel_core::commit::WriteMode;
-use runnel_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
+use clyote_clickhouse::client::ClickHouseClient;
+use clyote_clickhouse::control::ClickHouseControlStore;
+use clyote_clickhouse::publish::{Publisher, StreamRows};
+use clyote_clickhouse::sink::VERSION_COLUMN;
+use clyote_clickhouse::types::{ClickHouseColumn, ClickHouseType};
+use clyote_core::commit::WriteMode;
+use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 use url::Url;
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 /// Captures the body of every staging insert and answers the count of the staged rows.
 #[derive(Default)]
@@ -44,10 +44,10 @@ impl HttpPort for Wire {
             .query_pairs()
             .find(|(key, _)| key == "query")
             .map_or_else(|| body.clone(), |(_, value)| value.into_owned());
-        let answer = if statement.starts_with("INSERT INTO `db`.`runnel_stg_") {
+        let answer = if statement.starts_with("INSERT INTO `db`.`clyote_stg_") {
             self.inserted.push(body);
             String::new()
-        } else if statement.starts_with("SELECT count() FROM `db`.`runnel_stg_") {
+        } else if statement.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
             format!("{}\n", self.staged)
         } else {
             String::new()
@@ -68,7 +68,7 @@ fn staged_rows(rows: &[Value], key: &str, mode: WriteMode) -> Vec<Value> {
         ..Wire::default()
     };
     let client = ClickHouseClient::with_credentials("https://ch.invalid", "db", "u", "p").unwrap();
-    let control = ClickHouseControlStore::new("db", "runnel");
+    let control = ClickHouseControlStore::new("db", "clyote");
     let columns = [ClickHouseColumn {
         name: key.to_owned(),
         ty: ClickHouseType::Int64,
@@ -102,7 +102,7 @@ fn staged_rows(rows: &[Value], key: &str, mode: WriteMode) -> Vec<Value> {
         .collect()
 }
 
-/// The names of the rows a `ReplacingMergeTree(_runnel_version)` table keeps from `inserted`:
+/// The names of the rows a `ReplacingMergeTree(_clyote_version)` table keeps from `inserted`:
 /// per key the greatest version, and among equal versions the row inserted last.
 fn replacing_merge_tree_survivors(inserted: &[Value], key: &str) -> Vec<String> {
     let mut kept: BTreeMap<String, (u64, &Value)> = BTreeMap::new();
@@ -175,7 +175,7 @@ fn a_clickhouse_overwrite_deduped_run_without_a_cursor_keeps_the_last_row_of_eac
 /// position second. The sink stamps every row of a run with the run's one version, so the table
 /// engine keeps the last row of a key whatever its cursor.
 #[test]
-#[ignore = "FINDING: write_batch stamps every row of a run with one _runnel_version, so ReplacingMergeTree keeps the last row of a key and never ranks by the stream's cursor"]
+#[ignore = "FINDING: write_batch stamps every row of a run with one _clyote_version, so ReplacingMergeTree keeps the last row of a key and never ranks by the stream's cursor"]
 fn open_a_clickhouse_overwrite_deduped_run_keeps_the_row_with_the_highest_cursor() {
     let fixture = fixture();
     let key = fixture["primary_key"].as_str().expect("a primary key");

@@ -1,6 +1,6 @@
 //! Google Cloud Pub/Sub record destination (`type: pubsub`).
 //!
-//! Publishes extracted records as base64-encoded JSON payloads with Runnel
+//! Publishes extracted records as base64-encoded JSON payloads with Clyote
 //! output contract attributes in bounded batches via `topics:publish`
 //! using `HttpPort` and Google ADC (or an explicit bearer token secret).
 
@@ -10,28 +10,28 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use runnel_core::commit::{
+use clyote_core::commit::{
     ExternalCommittedOutput, ExternalTableRef, ManifestCounts, ManifestInputs, RunFailure,
     RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     self, ControlLocation, ControlReceiptReader, ControlledDestination, DestinationContract,
     DestinationFlags, DestinationOperation, DestinationRegistration, DestinationRuntime,
     DynSecrets, LoadedDestination, ModePair, OperationCapabilities, Prepared, PublishFailure,
     PublishedStream, RunInvocation, RunOutputs, RunResult, StoreAccess, StreamSelection,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, DestinationRecordSink, DestinationSecretPin,
     ExecutionError, HttpMethod, HttpPort, HttpRequest, Mode, RecordSink,
 };
-use runnel_core::mapping::{OutputIdentity, RecordContext};
-use runnel_core::output_contract::{
+use clyote_core::mapping::{OutputIdentity, RecordContext};
+use clyote_core::output_contract::{
     ControlValues, EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, META_COLUMN,
     RAW_ID_COLUMN, RowInput, RunLoad, canonical_json,
 };
-use runnel_core::sources::SourceRunContext;
-use runnel_core::{Diagnostic, ValidatedConfiguration};
-use runnel_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_core::sources::SourceRunContext;
+use clyote_core::{Diagnostic, ValidatedConfiguration};
+use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Map, Value, json};
 
 use crate::steps;
@@ -103,7 +103,7 @@ impl PubSubDestinationConfig {
             None => PUBSUB_API_ROOT.to_owned(),
             Some(v) => v
                 .as_str()
-                .filter(|s| runnel_core::destinations::valid_api_root(s))
+                .filter(|s| clyote_core::destinations::valid_api_root(s))
                 .ok_or("/api_root")?
                 .trim_end_matches('/')
                 .to_owned(),
@@ -112,7 +112,7 @@ impl PubSubDestinationConfig {
             None => None,
             Some(v) => Some(
                 v.as_str()
-                    .filter(|s| s.len() <= 512 && runnel_core::secrets::reference_is_valid(s))
+                    .filter(|s| s.len() <= 512 && clyote_core::secrets::reference_is_valid(s))
                     .ok_or("/access_token_secret")?
                     .to_owned(),
             ),
@@ -177,12 +177,12 @@ impl LoadedDestination for LoadedPubSub {
                 .0
                 .schema
                 .as_ref()
-                .and_then(runnel_core::mapping::schema_document_identity)
-                .unwrap_or_else(|| runnel_core::digest::sha256_hex("pubsub-any")),
+                .and_then(clyote_core::mapping::schema_document_identity)
+                .unwrap_or_else(|| clyote_core::digest::sha256_hex("pubsub-any")),
             // A digest, as the commit records require of every identity.
-            format: runnel_core::digest::sha256_hex(format!(
+            format: clyote_core::digest::sha256_hex(format!(
                 "pubsub-json-v1:output-contract-v{}",
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             )),
         }
     }
@@ -190,8 +190,8 @@ impl LoadedDestination for LoadedPubSub {
         mode_for(&self.0, source_mode)
     }
     fn contract_mismatch(&self) -> Diagnostic {
-        runnel_core::diagnostic(
-            "RNL-PUBSUB-DESTINATION-INVALID",
+        clyote_core::diagnostic(
+            "CLY-PUBSUB-DESTINATION-INVALID",
             "destination",
             "/schema",
             "Google Cloud Pub/Sub destination output identity does not match.",
@@ -219,16 +219,16 @@ fn mode_for(
     source: SourceSyncMode,
 ) -> Result<WriteMode, Diagnostic> {
     if !capabilities().supports_pair(source, cfg.mode) {
-        return Err(runnel_core::diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+        return Err(clyote_core::diagnostic(
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/write_mode",
             "Google Cloud Pub/Sub destination supports append only.",
         ));
     }
     if source == SourceSyncMode::Incremental && cfg.control.is_none() {
-        return Err(runnel_core::diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+        return Err(clyote_core::diagnostic(
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/control",
             "An incremental stream needs a control location: a topic holds no cursor, so set control to the store that keeps it (an object store or a directory).",
@@ -294,8 +294,8 @@ impl DestinationContract for PubSubDestinationContract {
         let cfg = match PubSubDestinationConfig::parse(value) {
             Ok(c) => c,
             Err(path) => {
-                return vec![runnel_core::diagnostic(
-                    "RNL-PUBSUB-DESTINATION-INVALID",
+                return vec![clyote_core::diagnostic(
+                    "CLY-PUBSUB-DESTINATION-INVALID",
                     "destination",
                     path,
                     "Invalid Google Cloud Pub/Sub destination configuration.",
@@ -316,8 +316,8 @@ impl DestinationContract for PubSubDestinationContract {
         if let Some(control) = &cfg.control
             && !control.is_available()
         {
-            errors.push(runnel_core::diagnostic(
-                "RNL-PUBSUB-DESTINATION-INVALID",
+            errors.push(clyote_core::diagnostic(
+                "CLY-PUBSUB-DESTINATION-INVALID",
                 "destination",
                 "/control/type",
                 "The control location names a destination type that this build does not provide or that keeps no control store.",
@@ -330,8 +330,8 @@ impl DestinationContract for PubSubDestinationContract {
         PubSubDestinationConfig::parse(value)
             .map(|c| Arc::new(LoadedPubSub(c)) as Arc<dyn LoadedDestination>)
             .map_err(|path| {
-                runnel_core::diagnostic(
-                    "RNL-PUBSUB-DESTINATION-INVALID",
+                clyote_core::diagnostic(
+                    "CLY-PUBSUB-DESTINATION-INVALID",
                     "destination",
                     path,
                     "Invalid Google Cloud Pub/Sub destination configuration.",
@@ -341,8 +341,8 @@ impl DestinationContract for PubSubDestinationContract {
 }
 
 /// Encode one record into a Pub/Sub REST message carrying the lossless JSON payload
-/// and Runnel output contract attributes. The control values come from `context` (see
-/// [`runnel_core::output_contract::RunLoad`]); `record_index` is the record's position in the
+/// and Clyote output contract attributes. The control values come from `context` (see
+/// [`clyote_core::output_contract::RunLoad`]); `record_index` is the record's position in the
 /// stream's extraction.
 pub fn encode_pubsub_message(
     record: &Value,
@@ -391,7 +391,7 @@ pub fn encode_pubsub_message(
     );
     attributes.insert(META_COLUMN.to_owned(), Value::String(ctrl.meta.clone()));
     attributes.insert(
-        "runnel_stream".to_owned(),
+        "clyote_stream".to_owned(),
         Value::String(stream_key.to_owned()),
     );
     let data = base64::engine::general_purpose::STANDARD.encode(ctrl.payload.as_bytes());
@@ -420,7 +420,7 @@ pub fn encode_pubsub_message(
 /// message of the batch. The batches of a run are separate requests: when a later batch fails,
 /// the earlier ones stay published, and a retry of the run sends them again. Publication is
 /// therefore at-least-once. Each message carries the record ID of its row in the
-/// `_runnel_raw_id` attribute, which a retry of the same run derives again for the same row, so
+/// `_clyote_raw_id` attribute, which a retry of the same run derives again for the same row, so
 /// a subscriber can drop the repeats.
 pub fn publish_batches(
     http: &mut dyn HttpPort,
@@ -522,7 +522,7 @@ impl RecordSink for BufferSink {
 /// from the context the commit protocol reserved for the run, so a retry of a run derives the same
 /// record IDs for the same rows.
 struct ControlledSink {
-    contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+    contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     stream_keys: BTreeMap<usize, String>,
     ordering_key_field: Option<String>,
     messages_by_stream: BTreeMap<usize, Vec<Value>>,
@@ -536,7 +536,7 @@ impl RecordSink for ControlledSink {
 
     fn set_record_contexts(
         &mut self,
-        contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+        contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     ) {
         self.contexts = contexts;
     }
@@ -574,7 +574,7 @@ impl DestinationRecordSink for ControlledSink {
 
     fn finish_selected(
         self,
-        _: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
+        _: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> Result<Self::Input, ExecutionError> {
         Ok(self.messages_by_stream)
     }
@@ -601,7 +601,7 @@ fn run_controlled(
     let access_token = match &cfg.access_token_secret {
         None => None,
         Some(reference) => {
-            let resolved = runnel_core::execution::resolve_destination_secret(
+            let resolved = clyote_core::execution::resolve_destination_secret(
                 &mut DynSecrets(&mut *invocation.secrets),
                 reference,
                 None,
@@ -683,8 +683,8 @@ pub struct PubSubDestinationRuntime;
 
 impl DestinationRuntime for PubSubDestinationRuntime {
     /// Messages already published keep their field names; only the version is recorded.
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::VersionOnly
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::VersionOnly
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
@@ -771,9 +771,9 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConf
                 RunFailure::Execution(
                     if matches!(
                         error,
-                        runnel_core::execution::ExecutionError::QualityCheckFailed
+                        clyote_core::execution::ExecutionError::QualityCheckFailed
                     ) {
-                        runnel_core::quality::CODE_CHECK_FAILED
+                        clyote_core::quality::CODE_CHECK_FAILED
                     } else {
                         "source_execution_failed"
                     },
@@ -781,7 +781,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: PubSubDestinationConf
             })?;
 
         let bearer_token = if let Some(secret_ref) = &cfg.access_token_secret {
-            let resolved = runnel_core::execution::resolve_destination_secret(
+            let resolved = clyote_core::execution::resolve_destination_secret(
                 &mut dyn_secrets,
                 secret_ref,
                 None,

@@ -1,4 +1,4 @@
-//! AWS Secrets Manager for Runnel's secret references. A read-only backend: a reference names a
+//! AWS Secrets Manager for Clyote's secret references. A read-only backend: a reference names a
 //! region, a secret and optionally one version, and the value is read with `GetSecretValue`
 //! signed with AWS Signature Version 4. Errors never retain the answer of the service.
 //!

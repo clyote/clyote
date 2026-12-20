@@ -1,10 +1,10 @@
 //! GCS compaction of deduplicated views. The winner for each primary key is
-//! chosen by the core rule ([`runnel_core::dedup::WinnerRank`]), the same rule
+//! chosen by the core rule ([`clyote_core::dedup::WinnerRank`]), the same rule
 //! the BigQuery planner emits as SQL.
 use super::retained::RetainedMeter;
-use runnel_core::dedup::{CursorColumn, WinnerRank};
-use runnel_core::execution::retained_value_bytes;
-use runnel_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
+use clyote_core::dedup::{CursorColumn, WinnerRank};
+use clyote_core::execution::retained_value_bytes;
+use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -226,7 +226,7 @@ pub(crate) fn integral_key_number(number: &serde_json::Number) -> Option<Value> 
     })
 }
 
-/// Decode committed Runnel outputs, append current-run rows, and deduplicate the
+/// Decode committed Clyote outputs, append current-run rows, and deduplicate the
 /// combined logical table with the core winner rule, ranking by `cursor` when
 /// the stream declares one. Object bytes and decoded/output rows have
 /// independent caps so corrupt or highly expanded inputs fail before a
@@ -561,7 +561,7 @@ fn value_at_output_path(record: &Value, path: &[String]) -> Option<Value> {
         Some(value) => value.clone(),
         // The payload field is private to the core mapper, so its text stays here.
         None => record
-            .get(runnel_core::output_contract::PAYLOAD_COLUMN)
+            .get(clyote_core::output_contract::PAYLOAD_COLUMN)
             .and_then(Value::as_str)
             .and_then(|envelope| serde_json::from_str::<Value>(envelope).ok())
             .and_then(|parsed| parsed.get(first).cloned())?,

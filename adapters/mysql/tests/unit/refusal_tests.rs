@@ -1,6 +1,6 @@
 use super::*;
-use runnel_core::sources::failure::take_failure;
-use runnel_core::sources::failure_class::{DATABASE_CLASSES, take_database_class};
+use clyote_core::sources::failure::take_failure;
+use clyote_core::sources::failure_class::{DATABASE_CLASSES, take_database_class};
 
 /// Text a server message, a key or a table could carry, and a log must never hold.
 const CANARIES: [&str; 3] = ["Duplicate entry", "canary_table", "hunter2"];
@@ -31,7 +31,7 @@ fn a_refused_statement_notes_its_step_and_the_class_of_its_sqlstate_and_no_serve
     let noted = take_failure().expect("the failure was noted");
     assert_eq!(noted.component, "mysql");
     assert_eq!(noted.step, "database_commit_failed");
-    assert_eq!(noted.code, "RNL-MYSQL-DESTINATION-DATABASE-FAILED");
+    assert_eq!(noted.code, "CLY-MYSQL-DESTINATION-DATABASE-FAILED");
     assert_eq!(noted.reason, Some("integrity"));
     assert_no_canary(&noted.to_string());
     assert_no_canary(noted.reason.unwrap());
@@ -75,7 +75,7 @@ fn only_the_fallback_code_carries_a_class() {
     saw(&server_error("23000"));
     note("table_not_owned");
     let noted = take_failure().expect("a note");
-    assert_eq!(noted.code, "RNL-MYSQL-DESTINATION-TABLE-NOT-OWNED");
+    assert_eq!(noted.code, "CLY-MYSQL-DESTINATION-TABLE-NOT-OWNED");
     assert_eq!(noted.reason, None);
     assert_eq!(take_database_class(), None);
 }
@@ -93,7 +93,7 @@ fn server_error_code(code: u16, state: &str) -> mysql_async::Error {
 /// a statement that lost its connection is not known.
 #[test]
 fn a_deadlock_and_a_lock_wait_are_contention_and_nothing_else_is() {
-    use runnel_core::destinations::signals::Reason;
+    use clyote_core::destinations::signals::Reason;
     assert_eq!(
         contention(&server_error_code(1213, "40001")),
         Some(Reason::Precondition)

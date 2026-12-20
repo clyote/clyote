@@ -1,11 +1,11 @@
-# Example GKE CronJob for periodic `runnel run` invocations. Not tested in a cluster.
-# Runs `runnel run` directly (no HTTP endpoint, so no serve token applies).
+# Example GKE CronJob for periodic `clyote run` invocations. Not tested in a cluster.
+# Runs `clyote run` directly (no HTTP endpoint, so no serve token applies).
 # Replace `<version>@sha256:<image-digest>` in the image reference with the version tag and digest from
 # the release asset `image-digest.txt` (the release workflow never pushes `:latest`).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: runnel-sync
+  name: clyote-sync
 spec:
   schedule: "*/15 * * * *"
   concurrencyPolicy: Forbid
@@ -19,56 +19,56 @@ spec:
       # only matters when `backoffLimit` is above 0, which this Job does not use.
       backoffLimit: 0
       # Below the 15-minute (900s) schedule period including terminationGracePeriodSeconds (840 + 30 < 900),
-      # and above `runnel run`'s 600s default run deadline.
+      # and above `clyote run`'s 600s default run deadline.
       activeDeadlineSeconds: 840
       template:
         metadata:
           labels:
-            app: runnel-sync
+            app: clyote-sync
         spec:
-          serviceAccountName: runnel-workload-identity
+          serviceAccountName: clyote-workload-identity
           restartPolicy: Never
-          # Gives `runnel run` time to cancel cooperatively on SIGTERM at the next checkpoint or
+          # Gives `clyote run` time to cancel cooperatively on SIGTERM at the next checkpoint or
           # page boundary and record its `cancelled` outcome before SIGKILL.
           terminationGracePeriodSeconds: 30
           securityContext:
             runAsNonRoot: true
-            # Matches the `runnel` user (UID/GID 65532) in deploy/Dockerfile.
+            # Matches the `clyote` user (UID/GID 65532) in deploy/Dockerfile.
             runAsUser: 65532
             runAsGroup: 65532
             fsGroup: 65532
             seccompProfile:
               type: RuntimeDefault
           containers:
-            - name: runnel
-              image: "ghcr.io/juniorverli/runnel:<version>@sha256:<image-digest>"
+            - name: clyote
+              image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
               args:
                 - "run"
                 - "--pipeline"
-                - "/etc/runnel/config/pipelines/example-pipeline/pipeline.yaml"
+                - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
                 - "--idempotency-key"
-                - "$(RUNNEL_JOB_NAME)"
+                - "$(CLYOTE_JOB_NAME)"
                 - "--json"
               env:
                 # Kubernetes CronJob names each Job `<cronjob>-<unix-minute>` from its scheduled
                 # time. `job-name` is set by the Job controller on every Kubernetes version; passing
-                # `$(RUNNEL_JOB_NAME)` with no prefix makes an empty or unexpanded value fail loudly
-                # with exit 2 (`RNL-RUN-IDEMPOTENCY-KEY-INVALID`) instead of collapsing to a constant key.
-                - name: RUNNEL_JOB_NAME
+                # `$(CLYOTE_JOB_NAME)` with no prefix makes an empty or unexpanded value fail loudly
+                # with exit 2 (`CLY-RUN-IDEMPOTENCY-KEY-INVALID`) instead of collapsing to a constant key.
+                - name: CLYOTE_JOB_NAME
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.labels['job-name']
-                - name: RUNNEL_INSTANCE_MEMORY_BYTES
+                - name: CLYOTE_INSTANCE_MEMORY_BYTES
                   valueFrom:
                     resourceFieldRef:
-                      containerName: runnel
+                      containerName: clyote
                       resource: limits.memory
                       divisor: "1"
-                # Optional pin: sha256 of pipeline.yaml (`runnel validate` prints it).
-                # - name: RUNNEL_PIPELINE_CONFIG_SHA256
+                # Optional pin: sha256 of pipeline.yaml (`clyote validate` prints it).
+                # - name: CLYOTE_PIPELINE_CONFIG_SHA256
                 #   value: "<sha256-of-pipeline-document>"
                 # Required for BigQuery destinations; ignored by GCS destinations.
-                # - name: RUNNEL_CONTROL_BUCKET
+                # - name: CLYOTE_CONTROL_BUCKET
                 #   value: "example-control-bucket"
               resources:
                 requests:
@@ -85,18 +85,18 @@ spec:
                     - ALL
               volumeMounts:
                 # Preserves the bundle layout (`pipelines/` beside `manifests/`) so `source.manifest`
-                # (`example-source`, the folder `manifests/example-source/`) resolves inside `/etc/runnel/config`.
-                - name: runnel-config
-                  mountPath: /etc/runnel/config
+                # (`example-source`, the folder `manifests/example-source/`) resolves inside `/etc/clyote/config`.
+                - name: clyote-config
+                  mountPath: /etc/clyote/config
                   readOnly: true
                 # Writable scratch for deduplication spill, `gs://` snapshots, and binary spools.
                 # Must be at least the dedup spill cap (one quarter of limits.memory by default).
                 - name: tmp
                   mountPath: /tmp
           volumes:
-            - name: runnel-config
+            - name: clyote-config
               configMap:
-                name: runnel-pipeline-config
+                name: clyote-pipeline-config
                 items:
                   - key: pipeline.yaml
                     path: pipelines/example-pipeline/pipeline.yaml
@@ -111,6 +111,6 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: runnel-workload-identity
+  name: clyote-workload-identity
   annotations:
-    iam.gke.io/gcp-service-account: "runnel-worker@<project-id>.iam.gserviceaccount.com"
+    iam.gke.io/gcp-service-account: "clyote-worker@<project-id>.iam.gserviceaccount.com"

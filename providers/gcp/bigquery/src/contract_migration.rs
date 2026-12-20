@@ -1,9 +1,9 @@
 //! The in-place migration of the BigQuery tables to a newer output contract version: the columns
 //! a step renames are renamed with `ALTER TABLE ... RENAME COLUMN`, one query job per column.
 use crate::bigquery_rest::{BigQueryHttpPort, BigQueryRestClient};
-use runnel_core::commit::ExternalTableRef;
-use runnel_core::destinations::TableRename;
-use runnel_gcp_auth::GoogleTokenPort;
+use clyote_core::commit::ExternalTableRef;
+use clyote_core::destinations::TableRename;
+use clyote_gcp_auth::GoogleTokenPort;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -96,7 +96,7 @@ where
         return Ok(report);
     }
     for (project, location, query) in &statements {
-        let job_id = format!("runnel_migrate_{}", uuid::Uuid::new_v4().simple());
+        let job_id = format!("clyote_migrate_{}", uuid::Uuid::new_v4().simple());
         client
             .submit_query(project, &job_id, location, query, JOB_DEADLINE)
             .map_err(|_| "storage_failed")?;

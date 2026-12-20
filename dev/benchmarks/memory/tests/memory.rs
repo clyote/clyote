@@ -7,9 +7,9 @@
 //! it excludes allocator fragmentation, thread stacks, and the binary itself;
 //! `docs/operations/memory-sizing.md` adds headroom for those.
 //!
-//! Every scenario drives the real public path: `runnel_core::load_files`, then
+//! Every scenario drives the real public path: `clyote_core::load_files`, then
 //! `ExecutionPlan::execute_and_commit_selected_streams` with the production
-//! `runnel_formats::ConfiguredRecordSink` and the CLI's batch limits. A
+//! `clyote_formats::ConfiguredRecordSink` and the CLI's batch limits. A
 //! synthetic HTTP fake generates deterministic pages on demand, and an
 //! in-memory object store keeps only the size and digest of each object staged
 //! during a measured run (a real upload leaves the process once written). No
@@ -19,13 +19,13 @@
 //! its measured run. A reported peak is the highest live heap during the run
 //! minus the live heap when it started.
 //!
-//! Run `cargo test -p runnel-memory-benchmark --locked -- --nocapture` to print
+//! Run `cargo test -p clyote-memory-benchmark --locked -- --nocapture` to print
 //! the measured numbers.
 
 #[path = "../../../test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-#[path = "../../../../runnel/core/tests/common/mod.rs"]
+#[path = "../../../../clyote/core/tests/common/mod.rs"]
 mod object_fixtures;
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -40,10 +40,10 @@ use std::thread;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectRef, VersionedObject,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     Clock, CompletingRecordSink, DeduplicationInput, ExecutionError, HttpPort, HttpRequest,
     HttpResponse, HttpStreamResponse, InstanceLimits, Limits, Mode, NeverCancelled, ObjectPort,
     RecordSink, ResourceLimits, ResourceProfile, SecretPort, SecretValue,
@@ -85,7 +85,7 @@ const STREAMING_PEAK_CEILING_BYTES: usize = 16 * 1024 * 1024;
 /// room for schema and row-shape variation.
 const DEDUP_HEAP_PER_BUDGET_BYTE: f64 = 16.0;
 /// The buffer limit of a 1 GiB instance, which the N+N deduplicating merges run under: a row
-/// carries its control columns and its whole record in `_runnel_record_json`, so the 2N rows of these
+/// carries its control columns and its whole record in `_clyote_record_json`, so the 2N rows of these
 /// merges no longer fit the 64 MiB a 512 MiB instance gives.
 const DEDUP_BUFFER_1_GIB: usize = 128 * 1024 * 1024;
 
@@ -93,7 +93,7 @@ const DEDUP_BUFFER_1_GIB: usize = 128 * 1024 * 1024;
 /// page, one writer batch, and control records (the streaming peak, doubled).
 const DEDUP_FIXED_OVERHEAD_BYTES: usize = 16 * 1024 * 1024;
 
-/// Batch limits `runnel run` passes to the GCS sink (runnel/cli).
+/// Batch limits `clyote run` passes to the GCS sink (clyote/cli).
 const CLI_BATCH_RECORDS: usize = 1_000;
 const CLI_BATCH_BYTES: usize = 8 * 1024 * 1024;
 
@@ -228,7 +228,7 @@ impl MemoryStore {
             .streams
             .iter()
             .flat_map(|(stream, view)| {
-                runnel_core::commit::view_objects(
+                clyote_core::commit::view_objects(
                     &mut self.clone(),
                     pipeline_id,
                     stream,
@@ -267,7 +267,7 @@ impl ObjectPort for MemoryStore {
         }
         let output = StoredOutput {
             generation,
-            sha256: runnel_core::digest::sha256_hex(&data),
+            sha256: clyote_core::digest::sha256_hex(&data),
             len: data.len(),
             bytes: state.retain_output_bytes.then(|| Arc::from(data)),
         };
@@ -286,7 +286,7 @@ impl StoreState {
             || output.len as u64 != reference.bytes
             || output.sha256 != reference.sha256
             || output.bytes.as_ref().is_some_and(|bytes| {
-                bytes.len() != output.len || runnel_core::digest::sha256_hex(bytes) != output.sha256
+                bytes.len() != output.len || clyote_core::digest::sha256_hex(bytes) != output.sha256
             })
         {
             return Err(CommitError::InvalidPreparedOutput);
@@ -543,20 +543,20 @@ impl std::io::Write for ByteCounter {
 }
 
 impl<S: RecordSink> RecordSink for MeteredSink<S> {
-    fn file_sinks(&self) -> Option<Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.inner.file_sinks()
     }
-    fn admitted_run_memory(&self) -> Option<Arc<runnel_core::execution::MemoryBudget>> {
+    fn admitted_run_memory(&self) -> Option<Arc<clyote_core::execution::MemoryBudget>> {
         self.inner.admitted_run_memory()
     }
     fn retain_destination_reservation(
         &mut self,
-        permit: runnel_core::execution::MemoryPermit,
-    ) -> Option<runnel_core::execution::MemoryPermit> {
+        permit: clyote_core::execution::MemoryPermit,
+    ) -> Option<clyote_core::execution::MemoryPermit> {
         self.inner.retain_destination_reservation(permit)
     }
 
-    fn destination_buffer_metrics(&self) -> runnel_core::execution::DestinationBufferMetrics {
+    fn destination_buffer_metrics(&self) -> clyote_core::execution::DestinationBufferMetrics {
         self.inner.destination_buffer_metrics()
     }
 
@@ -580,7 +580,7 @@ impl<S: RecordSink> RecordSink for MeteredSink<S> {
 }
 
 impl<S: CompletingRecordSink> CompletingRecordSink for MeteredSink<S> {
-    fn finish_with_metrics(self) -> Result<runnel_core::execution::SinkCompletion, ExecutionError> {
+    fn finish_with_metrics(self) -> Result<clyote_core::execution::SinkCompletion, ExecutionError> {
         self.inner.finish_with_metrics()
     }
 
@@ -598,7 +598,7 @@ impl<S: CompletingRecordSink> CompletingRecordSink for MeteredSink<S> {
         object: Vec<u8>,
         max_records: usize,
         max_bytes: usize,
-        progress: &mut dyn runnel_core::execution::DeduplicationProgress,
+        progress: &mut dyn clyote_core::execution::DeduplicationProgress,
     ) -> Result<(), ExecutionError> {
         self.counters.lock().unwrap().committed_object_bytes += object.len();
         self.inner
@@ -641,7 +641,7 @@ fn load(
     sync_mode: &str,
     format: &str,
     write_mode: &str,
-) -> runnel_core::ValidatedConfiguration {
+) -> clyote_core::ValidatedConfiguration {
     load_from(
         name,
         sync_mode,
@@ -658,7 +658,7 @@ fn load_from(
     format: &str,
     write_mode: &str,
     url: &str,
-) -> runnel_core::ValidatedConfiguration {
+) -> clyote_core::ValidatedConfiguration {
     object_fixtures::register_objects();
     let dir = scenario_dir(name);
     let source = dir.join("manifest.json");
@@ -668,7 +668,7 @@ fn load_from(
         &source,
         format!(
             r#"{{
-              "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+              "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
               "check":{{"stream_names":["items"]}},
               "streams":[{{"name":"items","url":"{url}","primary_key":["id"],
                 "records_path":["items"],"decoder":"default",
@@ -735,7 +735,7 @@ static RUNS: AtomicUsize = AtomicUsize::new(0);
 /// construction through the pointer CAS.
 fn measure(
     label: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     rows: Rows,
 ) -> Measurement {
@@ -753,7 +753,7 @@ fn measure(
 /// a workload longer than the defaults allow needs its own.
 fn measure_limited(
     label: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     rows: Rows,
     http: &mut impl HttpPort,
@@ -765,7 +765,7 @@ fn measure_limited(
 /// `measure_limited` with the destination's buffer limit set to `buffer_limit`, when one is given.
 fn measure_limited_with_buffer(
     label: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     rows: Rows,
     http: &mut impl HttpPort,
@@ -800,13 +800,13 @@ struct CommittedRun {
     buffered_json_bytes: usize,
     committed_object_bytes: usize,
     /// The run's own account of what it retained (an estimate, never RSS).
-    memory: runnel_core::execution::MemoryMetrics,
+    memory: clyote_core::execution::MemoryMetrics,
 }
 
 /// One committed run of the loaded configuration into `store`, served by `http`; it must commit.
 fn commit_run(
     label: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     http: &mut impl HttpPort,
     limits: &Limits,
@@ -818,7 +818,7 @@ fn commit_run(
 /// What a run that did not commit left: the error, and the heap peak up to it.
 #[derive(Debug)]
 struct RefusedRun {
-    error: runnel_core::execution::CommittedExecutionError,
+    error: clyote_core::execution::CommittedExecutionError,
     peak_bytes: usize,
 }
 
@@ -826,7 +826,7 @@ struct RefusedRun {
 /// the pointer CAS, or through the refusal.
 fn try_commit_run(
     label: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     http: &mut impl HttpPort,
     limits: &Limits,
@@ -837,7 +837,7 @@ fn try_commit_run(
 /// `try_commit_run` with the destination's buffer limit set to `buffer_limit`, when one is given.
 fn try_commit_run_with_buffer(
     label: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     http: &mut impl HttpPort,
     limits: &Limits,
@@ -849,17 +849,17 @@ fn try_commit_run_with_buffer(
 /// `try_commit_run_with_buffer` with the deduplicating merge spilled under `spill`, when given.
 fn try_commit_run_spilling(
     label: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     http: &mut impl HttpPort,
     limits: &Limits,
     buffer_limit: Option<usize>,
-    spill: Option<&runnel_formats::DedupSpill>,
+    spill: Option<&clyote_formats::DedupSpill>,
 ) -> Result<CommittedRun, RefusedRun> {
     let _ = label;
     let run = RUNS.fetch_add(1, Ordering::Relaxed);
     let (run_id, attempt_id) = (format!("run-{run:04}"), format!("attempt-{run:04}"));
-    let lease = runnel_core::commit::LeasePolicy::new(
+    let lease = clyote_core::commit::LeasePolicy::new(
         Duration::from_secs(60),
         Duration::from_secs(5),
         Duration::from_secs(1),
@@ -872,13 +872,13 @@ fn try_commit_run_spilling(
     let destination = loaded.plan.destination().expect("validated destination");
 
     let baseline = reset_peak();
-    let inner = runnel_formats::ConfiguredRecordSink::new(
+    let inner = clyote_formats::ConfiguredRecordSink::new(
         store.clone(),
         destination,
         loaded.pipeline_id.clone(),
         run_id.clone(),
         attempt_id.clone(),
-        runnel_formats::BatchLimits {
+        clyote_formats::BatchLimits {
             records: CLI_BATCH_RECORDS,
             bytes: CLI_BATCH_BYTES,
             upload_timeout: Duration::from_secs(30),
@@ -889,7 +889,7 @@ fn try_commit_run_spilling(
     // budget picks the buffer limit.
     let inner = inner
         .with_buffer_limit(buffer_limit.unwrap_or_else(|| {
-            runnel_formats::buffer_limit_for_run_budget(loaded.plan.resources().memory_bytes)
+            clyote_formats::buffer_limit_for_run_budget(loaded.plan.resources().memory_bytes)
         }))
         .unwrap();
     let inner = inner.with_dedup_spill(spill).unwrap();
@@ -939,17 +939,17 @@ fn try_commit_run_spilling(
 
 /// Initialize lazy process-wide state (schema validators, codecs) outside any
 /// measured window, so the first scenario is not charged for it.
-fn warm_up(loaded: &runnel_core::ValidatedConfiguration) {
+fn warm_up(loaded: &clyote_core::ValidatedConfiguration) {
     let store = MemoryStore::default();
     let mut http = SyntheticApi::new(Rows::unique(PAGE_SIZE));
     let destination = loaded.plan.destination().unwrap();
-    let sink = runnel_formats::ConfiguredRecordSink::new(
+    let sink = clyote_formats::ConfiguredRecordSink::new(
         store.clone(),
         destination,
         loaded.pipeline_id.clone(),
         "warm-up-run".into(),
         "warm-up-attempt".into(),
-        runnel_formats::BatchLimits {
+        clyote_formats::BatchLimits {
             records: CLI_BATCH_RECORDS,
             bytes: CLI_BATCH_BYTES,
             upload_timeout: Duration::from_secs(30),
@@ -964,7 +964,7 @@ fn warm_up(loaded: &runnel_core::ValidatedConfiguration) {
             "warm-up-run".into(),
             "warm-up-attempt".into(),
             "memory-proof-worker",
-            runnel_core::commit::LeasePolicy::new(
+            clyote_core::commit::LeasePolicy::new(
                 Duration::from_secs(60),
                 Duration::from_secs(5),
                 Duration::from_secs(1),
@@ -1170,17 +1170,17 @@ fn published_rows_digest(store: &MemoryStore, format: &str) -> (usize, String) {
             .as_ref()
             .expect("the golden run retains its output bytes");
         let decoded = match format {
-            "avro" => runnel_formats::decode_avro_records(bytes, usize::MAX, usize::MAX),
-            _ => runnel_formats::decode_parquet_records(bytes, usize::MAX, usize::MAX),
+            "avro" => clyote_formats::decode_avro_records(bytes, usize::MAX, usize::MAX),
+            _ => clyote_formats::decode_parquet_records(bytes, usize::MAX, usize::MAX),
         }
         .expect("a published object decodes");
         for mut record in decoded {
             // The control columns name the run that wrote the row, so they differ between runs.
-            // The whole record (`_runnel_record_json`) does not: it stays in the digest, under a
+            // The whole record (`_clyote_record_json`) does not: it stays in the digest, under a
             // neutral name.
             if let Some(fields) = record.as_object_mut() {
-                let data = fields.remove("_runnel_record_json");
-                fields.retain(|name, _| !name.starts_with("_runnel_"));
+                let data = fields.remove("_clyote_record_json");
+                fields.retain(|name, _| !name.starts_with("_clyote_"));
                 if let Some(data) = data {
                     fields.insert("record_json".to_owned(), data);
                 }
@@ -1354,7 +1354,7 @@ fn append_deduped_refuses_a_view_past_the_sink_budget_before_reading_it() {
     assert!(
         matches!(
             refused.error,
-            runnel_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
+            clyote_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
         ),
         "the refusal is the sink's budget: {:?}",
         refused.error
@@ -1404,7 +1404,7 @@ fn spill_entries(root: &Path) -> Vec<PathBuf> {
 fn seed_golden_view(
     name: &str,
     format: &str,
-) -> (runnel_core::ValidatedConfiguration, MemoryStore) {
+) -> (clyote_core::ValidatedConfiguration, MemoryStore) {
     let seed_config = load(&format!("{name}-seed"), "full_refresh", format, "append");
     let incremental = load(name, "incremental", format, "append_deduped");
     warm_up(&seed_config);
@@ -1423,10 +1423,10 @@ fn seed_golden_view(
 /// The golden `append_deduped` run of N rows, a tenth replacing committed ids, on a seeded view.
 fn golden_append_run(
     label: &str,
-    incremental: &runnel_core::ValidatedConfiguration,
+    incremental: &clyote_core::ValidatedConfiguration,
     store: &MemoryStore,
     buffer_limit: Option<usize>,
-    spill: Option<&runnel_formats::DedupSpill>,
+    spill: Option<&clyote_formats::DedupSpill>,
 ) -> Result<CommittedRun, RefusedRun> {
     let rows = Rows::from(N - N / 10, N);
     try_commit_run_spilling(
@@ -1447,7 +1447,7 @@ fn assert_budget_refusal(label: &str, refused: &RefusedRun) {
     assert!(
         matches!(
             refused.error,
-            runnel_core::execution::CommittedExecutionError::Execution(
+            clyote_core::execution::CommittedExecutionError::Execution(
                 ExecutionError::Budget | ExecutionError::Sink | ExecutionError::DedupBufferExceeded
             )
         ),
@@ -1496,9 +1496,9 @@ fn append_deduped_spill_merges_a_view_the_buffer_refuses_into_the_in_memory_rows
 
         // Spill mode under the small buffer: the same rows.
         let root = spill_root(&name);
-        let spill = runnel_formats::DedupSpill {
+        let spill = clyote_formats::DedupSpill {
             dir: root.clone(),
-            max_bytes: runnel_formats::DedupSpill::DEFAULT_MAX_BYTES,
+            max_bytes: clyote_formats::DedupSpill::DEFAULT_MAX_BYTES,
         };
         let (incremental, store) = seed_golden_view(&format!("{name}-spill"), format);
         let spilled = golden_append_run(
@@ -1567,9 +1567,9 @@ fn append_deduped_spill_peak_stays_flat_as_the_view_grows() {
         );
         store.retain_output_bytes(false);
         let root = spill_root(&name);
-        let spill = runnel_formats::DedupSpill {
+        let spill = clyote_formats::DedupSpill {
             dir: root.clone(),
-            max_bytes: runnel_formats::DedupSpill::DEFAULT_MAX_BYTES,
+            max_bytes: clyote_formats::DedupSpill::DEFAULT_MAX_BYTES,
         };
         let rows = Rows::from(view - N / 10, N);
         let run = try_commit_run_spilling(
@@ -1630,9 +1630,9 @@ fn overwrite_deduped_spill_publishes_the_in_memory_rows_under_a_small_buffer() {
         .expect("the default mode refuses the run for the small buffer");
         assert_budget_refusal(&name, &refused);
         let root = spill_root(&name);
-        let spill = runnel_formats::DedupSpill {
+        let spill = clyote_formats::DedupSpill {
             dir: root.clone(),
-            max_bytes: runnel_formats::DedupSpill::DEFAULT_MAX_BYTES,
+            max_bytes: clyote_formats::DedupSpill::DEFAULT_MAX_BYTES,
         };
         let store = MemoryStore::default();
         store.retain_output_bytes(true);
@@ -1671,7 +1671,7 @@ fn a_spill_past_its_byte_cap_is_refused_and_leaves_no_file() {
     let (incremental, store) = seed_golden_view(name, "avro");
     let seed_objects = published_objects(&store);
     let root = spill_root(name);
-    let spill = runnel_formats::DedupSpill {
+    let spill = clyote_formats::DedupSpill {
         dir: root.clone(),
         max_bytes: 64 * 1024,
     };
@@ -1687,7 +1687,7 @@ fn a_spill_past_its_byte_cap_is_refused_and_leaves_no_file() {
     assert!(
         matches!(
             refused.error,
-            runnel_core::execution::CommittedExecutionError::Execution(
+            clyote_core::execution::CommittedExecutionError::Execution(
                 ExecutionError::DedupSpillCapExceeded
             )
         ),
@@ -1912,7 +1912,7 @@ impl PageCase {
             });
         }
         serde_json::json!({
-            "api_version": "runnel/v1", "kind": "manifest", "id": "fixture-source",
+            "api_version": "clyote/v1", "kind": "manifest", "id": "fixture-source",
             "version": "0.1.0",
             "check": {"stream_names": ["items"]},
             "streams": [stream]
@@ -1931,9 +1931,9 @@ impl PageCase {
     }
 
     /// The retained budget this case runs under, when it is not the default.
-    fn resources(self) -> Option<runnel_core::execution::ResourceLimits> {
+    fn resources(self) -> Option<clyote_core::execution::ResourceLimits> {
         matches!(self, Self::JsonUnusedSmallBudget).then(|| {
-            runnel_core::execution::ResourceLimits {
+            clyote_core::execution::ResourceLimits {
                 memory_bytes: SMALL_BUDGET_BYTES,
                 batch_bytes: 512 * 1024,
                 record_bytes: MIB,
@@ -2175,7 +2175,7 @@ struct PageMeasurement {
     input_bytes: usize,
     peak_bytes: usize,
     /// What the run's budget saw, when the run reported it: an estimate, never RSS.
-    memory: Option<runnel_core::execution::MemoryMetrics>,
+    memory: Option<clyote_core::execution::MemoryMetrics>,
     emitted: usize,
     outcome: Result<(), ExecutionError>,
 }
@@ -2192,7 +2192,7 @@ enum PageTransport {
 
 enum PagePort {
     Memory(OnePage),
-    Tls(runnel_http::HttpsClient),
+    Tls(clyote_http::HttpsClient),
 }
 
 impl HttpPort for PagePort {
@@ -2531,7 +2531,7 @@ fn the_default_read_ahead_costs_a_streamed_page_at_most_its_own_bytes_again() {
     // the first record, so that a slow consumer never leaves the connection idle mid-body. That
     // copy is the only thing the default adds to a page decoded as it arrives: the ceiling here
     // is that page's ceiling plus the body, at most the read-ahead bound.
-    let prefetch = runnel_core::execution::DEFAULT_BODY_PREFETCH_BYTES;
+    let prefetch = clyote_core::execution::DEFAULT_BODY_PREFETCH_BYTES;
     for (case, target) in [
         // Its body is produced as it is read, so without the read-ahead it never exists whole.
         (PageCase::ItemsSelected, PAGE_BYTES_SMALL),
@@ -2704,8 +2704,8 @@ impl TlsProvider {
         format!("https://localhost:{}", self.address.port())
     }
 
-    fn client(&self) -> runnel_http::HttpsClient {
-        runnel_http::HttpsClient::with_root_certificate_pem(self.certificate_pem.as_bytes())
+    fn client(&self) -> clyote_http::HttpsClient {
+        clyote_http::HttpsClient::with_root_certificate_pem(self.certificate_pem.as_bytes())
             .expect("the provider certificate is valid")
     }
 }
@@ -2977,7 +2977,7 @@ fn print_gate_result(
     outcome: Outcome,
     records: usize,
     heap_peak_bytes: usize,
-    memory: Option<runnel_core::execution::MemoryMetrics>,
+    memory: Option<clyote_core::execution::MemoryMetrics>,
 ) {
     print_gate_result_with_rss(
         case,
@@ -2997,7 +2997,7 @@ fn print_gate_result_with_rss(
     records: usize,
     heap_peak_bytes: usize,
     rss_kib: Option<u64>,
-    memory: Option<runnel_core::execution::MemoryMetrics>,
+    memory: Option<clyote_core::execution::MemoryMetrics>,
 ) {
     let cgroup = cgroup_memory_counters().map_or_else(
         || " cgroup_peak_bytes=na cgroup_shmem_current_bytes=na cgroup_oom_kill=na".to_owned(),
@@ -3100,7 +3100,7 @@ fn dedup_rows(rows_per_page: usize) -> Rows {
     }
 }
 
-fn dedup_provider_and_config(rows: Rows) -> (TlsProvider, runnel_core::ValidatedConfiguration) {
+fn dedup_provider_and_config(rows: Rows) -> (TlsProvider, clyote_core::ValidatedConfiguration) {
     let provider =
         TlsProvider::start(move |request| Arc::new(synthetic_page(rows, request).into_bytes()));
     let loaded = load_from(
@@ -3165,7 +3165,7 @@ fn gate_dedup_overwrite_refused() {
     assert!(
         matches!(
             refused.error,
-            runnel_core::execution::CommittedExecutionError::Execution(
+            clyote_core::execution::CommittedExecutionError::Execution(
                 ExecutionError::Sink | ExecutionError::Budget | ExecutionError::DedupBufferExceeded
             )
         ),
@@ -3222,7 +3222,7 @@ fn commit_prior_view(store: &MemoryStore, name: &str, rows: Rows) {
 fn append_dedup_provider_and_config(
     name: &str,
     rows: Rows,
-) -> (TlsProvider, runnel_core::ValidatedConfiguration) {
+) -> (TlsProvider, clyote_core::ValidatedConfiguration) {
     let provider =
         TlsProvider::start(move |request| Arc::new(synthetic_page(rows, request).into_bytes()));
     let loaded = load_from(
@@ -3305,7 +3305,7 @@ fn gate_dedup_append_refused() {
     assert!(
         matches!(
             refused.error,
-            runnel_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
+            clyote_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
         ),
         "the refusal is the buffer's budget: {:?}",
         refused.error

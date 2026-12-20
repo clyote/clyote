@@ -1,4 +1,4 @@
-//! Bounded readers for Runnel's staged Avro and Parquet objects.
+//! Bounded readers for Clyote's staged Avro and Parquet objects.
 use super::NoopDeduplicationProgress;
 use super::csv_read::{decode_csv_records_with_progress, visit_csv_records};
 use super::decimal;
@@ -10,13 +10,13 @@ use arrow_array::{
     Time64MicrosecondArray, TimestampMicrosecondArray,
 };
 use arrow_schema::DataType;
-use runnel_core::execution::retained_value_bytes;
-use runnel_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::execution::retained_value_bytes;
+use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
+use clyote_core::mapping::OutputIdentity;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-/// Decode a verified Runnel direct-layout committed object using its captured identity.
+/// Decode a verified Clyote direct-layout committed object using its captured identity.
 ///
 /// `max_bytes` and `max_records` bound the encoded object and its rows; `memory_limit`
 /// bounds the estimated retained object, decoding workspace and schema workspace together.
@@ -56,7 +56,7 @@ pub fn decode_committed_records(
     Ok(records)
 }
 
-/// Stream-decode a verified Runnel direct-layout committed object one batch at a time without
+/// Stream-decode a verified Clyote direct-layout committed object one batch at a time without
 /// accumulating all decoded JSON rows in memory across batches.
 #[allow(clippy::too_many_arguments)]
 pub fn decode_committed_records_batched<F>(
@@ -261,7 +261,7 @@ where
     Ok(())
 }
 
-/// Decode a verified Runnel direct-layout committed object into Arrow batches of at most
+/// Decode a verified Clyote direct-layout committed object into Arrow batches of at most
 /// `batch_rows` rows, handing each to `on_batch` as it is decoded, and return the rows decoded.
 ///
 /// Every batch has the schema [`committed_records_batch`] gives for `schema_document` and
@@ -540,7 +540,7 @@ pub(crate) fn visit_avro_records(
     Ok(())
 }
 
-/// Decode one Runnel CSV output object into mapped output records. A CSV object carries no schema,
+/// Decode one Clyote CSV output object into mapped output records. A CSV object carries no schema,
 /// so `schema` is the stream's format schema (the mapper's), whose columns the header must name.
 /// The record cap also bounds the number of rows.
 pub fn decode_csv_records(
@@ -559,7 +559,7 @@ pub fn decode_csv_records(
     )
 }
 
-/// Decode one Runnel JSON Lines output object into mapped output records. A JSON Lines object
+/// Decode one Clyote JSON Lines output object into mapped output records. A JSON Lines object
 /// carries no types, so `schema` is the stream's format schema (the mapper's), whose columns the
 /// keys of every line must name. The record cap also bounds the number of lines.
 pub fn decode_jsonl_records(
@@ -578,7 +578,7 @@ pub fn decode_jsonl_records(
     )
 }
 
-/// Decode one Runnel Parquet output object into mapped output records.
+/// Decode one Clyote Parquet output object into mapped output records.
 /// The record cap also bounds the total number of decoded Arrow rows.
 pub fn decode_parquet_records(
     bytes: &[u8],

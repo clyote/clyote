@@ -6,14 +6,14 @@ pub(crate) fn string<'a>(
     value: &'a Value,
     key: &str,
     path: &str,
-) -> Result<&'a str, runnel_core::Diagnostic> {
+) -> Result<&'a str, clyote_core::Diagnostic> {
     value
         .get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
             diag(
-                "RNL-POSTGRES-STREAM-INVALID",
+                "CLY-POSTGRES-STREAM-INVALID",
                 "source",
                 path,
                 "Required string field is missing or invalid.",
@@ -25,7 +25,7 @@ pub(crate) fn string_array(
     value: &Value,
     key: &str,
     path: &str,
-) -> Result<Vec<String>, runnel_core::Diagnostic> {
+) -> Result<Vec<String>, clyote_core::Diagnostic> {
     value
         .get(key)
         .and_then(Value::as_array)
@@ -38,7 +38,7 @@ pub(crate) fn string_array(
         .filter(|items| !items.is_empty())
         .ok_or_else(|| {
             diag(
-                "RNL-POSTGRES-PRIMARY-KEY-INVALID",
+                "CLY-POSTGRES-PRIMARY-KEY-INVALID",
                 "source",
                 path,
                 "primary_key must be a non-empty array of strings.",
@@ -52,7 +52,7 @@ pub(crate) fn reject_unknown(
     section: &'static str,
     path: &str,
     code: &'static str,
-) -> Result<(), runnel_core::Diagnostic> {
+) -> Result<(), clyote_core::Diagnostic> {
     if let Some(object) = value.as_object() {
         if object.keys().any(|key| !allowed.contains(&key.as_str())) {
             return Err(diag(
@@ -73,6 +73,6 @@ pub(crate) fn diag(
     section: &'static str,
     path: impl Into<String>,
     message: &'static str,
-) -> runnel_core::Diagnostic {
-    runnel_core::diagnostic(code, section, path, message)
+) -> clyote_core::Diagnostic {
+    clyote_core::diagnostic(code, section, path, message)
 }

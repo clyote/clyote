@@ -17,13 +17,13 @@ mod incremental_run;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use clyote_core::commit::{RunFailure, RunManifest};
+use clyote_core::output_contract::RAW_ID_COLUMN;
+use clyote_pubsub::destination::PubSubDestinationRuntime;
 use incremental_run::{
     Documents, SourceHttp, fail_next_pointer_write, failure_code, properties, record,
     register_local_control, run_attempt, succeeded,
 };
-use runnel_core::commit::{RunFailure, RunManifest};
-use runnel_core::output_contract::RAW_ID_COLUMN;
-use runnel_pubsub::destination::PubSubDestinationRuntime;
 use serde_json::{Value, json};
 
 type RunResult = Result<(RunManifest, bool), RunFailure>;
@@ -34,7 +34,7 @@ fn destination(control: &Path) -> String {
         "project": "acme-gcp",
         "topic": "raw-events",
         "api_root": "https://pubsub.example/v1",
-        "access_token_secret": "env:RUNNEL_TEST_PUBSUB_TOKEN",
+        "access_token_secret": "env:CLYOTE_TEST_PUBSUB_TOKEN",
         "batch_size": 2,
         "write_mode": "append",
         "control": {"type": "local", "path": control.to_str().unwrap()},
@@ -48,9 +48,9 @@ fn setup(
 ) -> (
     Documents,
     std::path::PathBuf,
-    runnel_core::ValidatedConfiguration,
+    clyote_core::ValidatedConfiguration,
 ) {
-    let _ = runnel_pubsub::destination::register_destination();
+    let _ = clyote_pubsub::destination::register_destination();
     register_local_control();
     let documents = Documents::new(label);
     let control = documents.directory("control");
@@ -102,7 +102,7 @@ fn accepting() -> buffered_run::Answer {
 }
 
 fn go(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt: &str,
     start: i64,
@@ -320,14 +320,14 @@ fn a_retry_after_the_publication_succeeded_and_the_pointer_failed_publishes_agai
 /// names the setting that is missing.
 #[test]
 fn an_incremental_selection_without_a_control_location_names_the_setting() {
-    let _ = runnel_pubsub::destination::register_destination();
+    let _ = clyote_pubsub::destination::register_destination();
     let documents = Documents::new("pubsub-no-control");
     let destination = json!({
         "type": "pubsub",
         "project": "acme-gcp",
         "topic": "raw-events",
         "api_root": "https://pubsub.example/v1",
-        "access_token_secret": "env:RUNNEL_TEST_PUBSUB_TOKEN",
+        "access_token_secret": "env:CLYOTE_TEST_PUBSUB_TOKEN",
         "write_mode": "append",
         "schema": {"type": "object", "properties": properties()},
     })
@@ -337,7 +337,7 @@ fn an_incremental_selection_without_a_control_location_names_the_setting() {
         .err()
         .expect("an incremental selection needs a control location");
     let text = format!("{failure:?}");
-    assert!(text.contains("RNL-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
+    assert!(text.contains("CLY-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
     assert!(text.contains("/control"), "{text}");
 
     // The same document runs a full refresh as before.
@@ -404,7 +404,7 @@ fn a_cancel_during_the_publication_stops_before_the_next_batch() {
     );
     let sent = publishes(&http.destination_requests.lock().unwrap());
     assert_eq!(
-        runnel_core::commit::run_outcome_state(&result).0,
+        clyote_core::commit::run_outcome_state(&result).0,
         "cancelled"
     );
     assert_eq!(sent.len(), 1, "no batch is sent after the cancel");
@@ -426,7 +426,7 @@ fn the_memory_budget_reserves_the_messages_the_run_buffers() {
     );
     let manifest = succeeded(run.result);
     let reserved = (buffered_run::limits().total_bytes * 2)
-        .min(runnel_core::execution::DEFAULT_MEMORY_BYTES / 2);
+        .min(clyote_core::execution::DEFAULT_MEMORY_BYTES / 2);
     let memory = manifest
         .memory_estimate
         .expect("the run reports its memory");

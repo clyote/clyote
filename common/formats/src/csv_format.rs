@@ -5,7 +5,7 @@
 //! quotes; an empty string is a quoted empty field (`""`). Every typed value is written as the
 //! canonical text its Parquet column decodes to, so the rows read back to the records Parquet
 //! gives. The columns come from the same list as Parquet's: the schema's scalar columns in order,
-//! then `_runnel_record_json`. A CSV file has no schema of its own, so its reader takes the names and
+//! then `_clyote_record_json`. A CSV file has no schema of its own, so its reader takes the names and
 //! types from the stream's schema and checks the header row against them.
 use super::decimal;
 use super::decode::{date_from_days, time_from_micros};
@@ -17,7 +17,7 @@ use arrow_array::{
     Time64MicrosecondArray, TimestampMicrosecondArray,
 };
 use arrow_schema::{DataType, TimeUnit};
-use runnel_core::execution::{Compression, DestinationConfig, ExecutionError};
+use clyote_core::execution::{Compression, DestinationConfig, ExecutionError};
 use serde_json::Value;
 use std::io::Write as _;
 

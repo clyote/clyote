@@ -3,17 +3,17 @@
 //! One session carries everything a run does: the control reads and compare-and-swaps, the
 //! `COPY` of each page into a session-local staging table, and the publication transaction. The
 //! control store keeps the pointer, the run index and the terminal records as rows of
-//! `runnel_control_objects`, with the same generation rule every control store has: a write
+//! `clyote_control_objects`, with the same generation rule every control store has: a write
 //! names the generation it read, and PostgreSQL's row lock lets exactly one of two writers
 //! change it.
 use super::config::{CONTROL_TABLE, DestinationConfig};
 use super::sql::{qualified, quote_ident};
-use postgres::config::SslMode;
-use postgres::{Client, Config, GenericClient};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
 };
-use runnel_core::postgres_contract::PostgresSslMode;
+use clyote_core::postgres_contract::PostgresSslMode;
+use postgres::config::SslMode;
+use postgres::{Client, Config, GenericClient};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -33,7 +33,7 @@ impl Connector {
             .dbname(&config.database)
             .user(&config.username)
             .password(password)
-            .application_name(runnel_core::product::NAME)
+            .application_name(clyote_core::product::NAME)
             .connect_timeout(Duration::from_secs(config.connect_timeout_seconds));
         let timeout_ms = config.statement_timeout_seconds.saturating_mul(1000);
         // UTC makes a `timestamptz` read back in one zone; the timeouts bound every statement and
@@ -243,7 +243,7 @@ pub(crate) fn read_output_object<C: GenericClient>(
         )
         .map_err(|_| CommitError::StoreFailure)?;
     let bytes: Vec<u8> = row.get(0);
-    if bytes.len() != size || runnel_core::digest::sha256_hex(&bytes) != object.sha256 {
+    if bytes.len() != size || clyote_core::digest::sha256_hex(&bytes) != object.sha256 {
         return Err(CommitError::ManifestIntegrity);
     }
     Ok(bytes)
@@ -312,7 +312,7 @@ impl PgControlStore {
         from: chrono::DateTime<chrono::Utc>,
         to: chrono::DateTime<chrono::Utc>,
         key_only: bool,
-    ) -> Result<runnel_core::destinations::RepairTableCounts, &'static str> {
+    ) -> Result<clyote_core::destinations::RepairTableCounts, &'static str> {
         let table = config
             .table_name(stream)
             .map_err(|_| "destination_invalid")?;
@@ -338,7 +338,7 @@ impl PgControlStore {
         };
         let mut guard = lock(&self.session).map_err(|_| "storage_failed")?;
         let client = guard.client().map_err(|_| "storage_failed")?;
-        let mut counts = runnel_core::destinations::RepairTableCounts::default();
+        let mut counts = clyote_core::destinations::RepairTableCounts::default();
         let exists: bool = client
             .query_one("SELECT to_regclass($1::text) IS NOT NULL", &[&target])
             .map_err(|_| "storage_failed")?
@@ -380,7 +380,7 @@ impl PgControlStore {
         streams: &[String],
         renames: &[(&str, &str)],
         dry_run: bool,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let mut guard = lock(&self.session).map_err(|_| "storage_failed")?;
         let client = guard.client().map_err(|_| "storage_failed")?;
         let mut transaction = client.transaction().map_err(|_| "storage_failed")?;
@@ -395,7 +395,7 @@ impl PgControlStore {
                 .map_err(|_| "storage_failed")?
                 .get(0);
             if !exists {
-                report.push(runnel_core::destinations::TableRename {
+                report.push(clyote_core::destinations::TableRename {
                     stream: stream.clone(),
                     table: target,
                     renamed: Vec::new(),
@@ -432,7 +432,7 @@ impl PgControlStore {
                     renamed.push(((*from).to_owned(), (*to).to_owned()));
                 }
             }
-            report.push(runnel_core::destinations::TableRename {
+            report.push(clyote_core::destinations::TableRename {
                 stream: stream.clone(),
                 table: target,
                 renamed,
@@ -460,7 +460,7 @@ fn ensure_control_table(
     let mut transaction = client.transaction()?;
     transaction.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        &[&format!("runnel:ddl:{schema}")],
+        &[&format!("clyote:ddl:{schema}")],
     )?;
     let schema_exists = transaction
         .query_opt("SELECT 1 FROM pg_namespace WHERE nspname = $1", &[&schema])?

@@ -1,4 +1,4 @@
-//! The integration test executable of `runnel-clickhouse`, next to the standalone
+//! The integration test executable of `clyote-clickhouse`, next to the standalone
 //! `clickhouse_tests` target (see `Cargo.toml` for why).
 //!
 //! Cargo links one executable for every file of `tests/`, so the crate turns the automatic

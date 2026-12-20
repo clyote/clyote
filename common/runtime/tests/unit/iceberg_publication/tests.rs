@@ -2,9 +2,9 @@ use super::credential::{CREDENTIAL_INVALID, sigv4_credentials};
 use super::maintain::maintenance_line;
 use super::outcome::{committing_run_id, listing_event};
 use super::table::partition_day;
-use runnel_core::commit::CommitPointer;
-use runnel_core::execution::SecretPort;
-use runnel_iceberg::publish::{MaintenanceOutcome, RelistReason};
+use clyote_core::commit::CommitPointer;
+use clyote_core::execution::SecretPort;
+use clyote_iceberg::publish::{MaintenanceOutcome, RelistReason};
 use serde_json::json;
 use std::time::Duration;
 
@@ -69,7 +69,7 @@ fn a_maintenance_line_names_the_table_and_the_count_removed() {
 #[test]
 fn a_full_listing_is_logged_with_its_run_table_and_reason() {
     let event = listing_event("run-7", "ice_users", RelistReason::ViewRewritten);
-    assert_eq!(event["message"], "runnel_iceberg_full_listing");
+    assert_eq!(event["message"], "clyote_iceberg_full_listing");
     assert_eq!(event["run_id"], "run-7");
     assert_eq!(event["table"], "ice_users");
     assert_eq!(event["reason"], "view_rewritten");
@@ -88,8 +88,8 @@ impl SecretPort for OneSecret {
         &mut self,
         _reference: &str,
         _timeout: Duration,
-    ) -> Result<runnel_core::execution::SecretValue, runnel_core::execution::ExecutionError> {
-        Ok(runnel_core::execution::SecretValue {
+    ) -> Result<clyote_core::execution::SecretValue, clyote_core::execution::ExecutionError> {
+        Ok(clyote_core::execution::SecretValue {
             version: "1".to_owned(),
             value: self.0.to_owned(),
         })

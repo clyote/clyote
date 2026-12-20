@@ -1,7 +1,7 @@
 //! Minimal XML helpers for S3 REST API responses.
 
-use runnel_core::commit::CommitError;
-use runnel_core::execution::ExecutionError;
+use clyote_core::commit::CommitError;
+use clyote_core::execution::ExecutionError;
 
 /// Extract the text content of the first `<tag>...</tag>` occurrence.
 pub fn extract_tag(xml: &str, tag: &str) -> Option<String> {

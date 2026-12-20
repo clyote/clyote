@@ -1,13 +1,13 @@
 //! Both consumers use the same semantic fixtures; UUID policies remain distinct.
-use runnel_bigquery::bigquery_planner::{DestinationConfig, OutputMetadata, map_output_record};
-use runnel_core::mapping::{Mapper, RecordContext};
+use clyote_bigquery::bigquery_planner::{DestinationConfig, OutputMetadata, map_output_record};
+use clyote_core::mapping::{Mapper, RecordContext};
 use serde_json::{Value, json};
 
 const V3_FORMAT_IDENTITY: &str = "0a4b359eb81861b2335b997db6b6df6555c8289ff49de7245c5c7449dd07585e";
 
 fn fixture() -> Value {
-    serde_json::from_str(&runnel_test_fixtures::read_to_string(
-        "runnel/core/tests/fixtures/record-metadata-v1.json",
+    serde_json::from_str(&clyote_test_fixtures::read_to_string(
+        "clyote/core/tests/fixtures/record-metadata-v1.json",
     ))
     .unwrap()
 }
@@ -18,7 +18,7 @@ fn metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities() {
     let context: RecordContext = serde_json::from_value(fixture["context"].clone()).unwrap();
     let config = DestinationConfig::parse(&json!({
         "type":"bigquery",
-        "project_id":"runnel-test-1",
+        "project_id":"clyote-test-1",
         "dataset_id":"analytics",
         "location":"US",
         "table_prefix":"api",
@@ -36,7 +36,7 @@ fn metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities() {
     let raw_id = |context: &RecordContext, ordinal: usize| {
         let metadata = OutputMetadata::from_context(context, "items", ordinal).unwrap();
         map_output_record(&fixture["schema"], &fixture["record"], &metadata, &[]).unwrap()
-            ["_runnel_raw_id"]
+            ["_clyote_raw_id"]
             .clone()
     };
     let first = raw_id(&context, 2);
@@ -77,17 +77,17 @@ fn metadata_shared_fixtures_match_both_consumers_without_inventing_clocks() {
         .unwrap();
     let row = map_output_record(&fixture["schema"], &fixture["record"], &metadata, &[]).unwrap();
     let core_meta: Value =
-        serde_json::from_str(core["_runnel_metadata_json"].as_str().unwrap()).unwrap();
+        serde_json::from_str(core["_clyote_metadata_json"].as_str().unwrap()).unwrap();
     assert_eq!(
         core_meta,
         json!({"field_changes": [], "origin_type": "run", "run_id": "invocation"})
     );
     // The same object, native JSON in BigQuery and text in a file.
-    assert_eq!(row["_runnel_metadata_json"], core_meta);
-    assert_eq!(row["_runnel_raw_id"], core["_runnel_raw_id"]);
-    assert_eq!(row["_runnel_extracted_at"], "2026-10-01 10:00:00");
-    assert_eq!(row["_runnel_loaded_at"], "2026-10-01 10:00:07");
-    assert_eq!(row["_runnel_generation_id"], "3");
+    assert_eq!(row["_clyote_metadata_json"], core_meta);
+    assert_eq!(row["_clyote_raw_id"], core["_clyote_raw_id"]);
+    assert_eq!(row["_clyote_extracted_at"], "2026-10-01 10:00:00");
+    assert_eq!(row["_clyote_loaded_at"], "2026-10-01 10:00:07");
+    assert_eq!(row["_clyote_generation_id"], "3");
     for field in [
         "pipeline_id",
         "stream_key",

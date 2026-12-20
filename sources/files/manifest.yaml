@@ -1,7 +1,7 @@
 # Files source type reference: the document the files family compiles (adapters/files/src/lib.rs,
 # compile_document). Each stream names objects under a local file:/// directory or gs:// prefix
 # in parquet, csv, json, jsonl, avro, orc or xlsx (Microsoft Excel) format.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: files
 format: parquet
 config_schema:

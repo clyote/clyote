@@ -1,5 +1,5 @@
 //! From a gRPC status to the class the host acts on.
-use runnel_core::execution::GrpcFailure;
+use clyote_core::execution::GrpcFailure;
 use tonic::Code;
 
 /// The class of a status the server ended a call with.

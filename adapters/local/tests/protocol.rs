@@ -8,16 +8,16 @@ use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CURSOR_STATE_SCHEMA_VERSION, CommitControlPort, CommitError, CommitPointer, CursorCheckpoint,
     CursorIdentity, CursorStateKind, LeasePolicy, MANIFEST_INPUTS_SCHEMA_VERSION, ManifestInputs,
     ObjectRef, PreparedStream, SourceSyncMode, WriteMode, claim_run_with_manifest_inputs,
     commit_selected_streams, commit_selected_streams_or_release_idle, ended_by_expiry,
     pointer_path, recover_expired_run, renew_run,
 };
-use runnel_core::execution::ObjectPort;
-use runnel_core::mapping::OutputIdentity;
-use runnel_local::LocalObjectStore;
+use clyote_core::execution::ObjectPort;
+use clyote_core::mapping::OutputIdentity;
+use clyote_local::LocalObjectStore;
 
 const T: Duration = Duration::from_secs(30);
 
@@ -26,7 +26,7 @@ struct Dir(PathBuf);
 impl Dir {
     fn new(name: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "runnel-local-protocol-{name}-{}-{}",
+            "clyote-local-protocol-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -66,7 +66,7 @@ fn policy() -> LeasePolicy {
 }
 
 fn inputs(dir: &Dir) -> ManifestInputs {
-    runnel_local::register_local().unwrap();
+    clyote_local::register_local().unwrap();
     ManifestInputs {
         schema_version: MANIFEST_INPUTS_SCHEMA_VERSION,
         source_sha256: "a".repeat(64),
@@ -75,7 +75,7 @@ fn inputs(dir: &Dir) -> ManifestInputs {
         pipeline_semantic_sha256: "d".repeat(64),
         destination_sha256: "e".repeat(64),
         destination_semantic_sha256: "f".repeat(64),
-        source_type: Some(runnel_core::sources::SourceType::API.as_str().into()),
+        source_type: Some(clyote_core::sources::SourceType::API.as_str().into()),
         destination_type: "local".into(),
         destination_bucket: dir.0.join("store").to_string_lossy().into_owned(),
         selected_streams: 1,
@@ -328,7 +328,7 @@ fn an_idle_run_leaves_the_pointer_unchanged_but_for_its_epoch() {
     let object = ObjectRef {
         path: "staging/conn/seed/seed-attempt/part-00000.avro".into(),
         generation,
-        sha256: runnel_core::digest::sha256_hex(&bytes),
+        sha256: clyote_core::digest::sha256_hex(&bytes),
         bytes: bytes.len() as u64,
         records: 1,
     };
@@ -364,6 +364,6 @@ fn an_idle_run_leaves_the_pointer_unchanged_but_for_its_epoch() {
     after.fencing_epoch = before.fencing_epoch;
     assert_eq!(after, before, "nothing but the epoch changed");
     // No record was written for the idle run.
-    let records = runnel_local::LocalObjectStore::list(&other, "commits/conn/idle", T).unwrap();
+    let records = clyote_local::LocalObjectStore::list(&other, "commits/conn/idle", T).unwrap();
     assert!(records.is_empty(), "{records:?}");
 }

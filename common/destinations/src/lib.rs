@@ -2,9 +2,9 @@
 //! registration every binary calls.
 //!
 //! The GCS, local directory, Amazon S3 and Azure Blob Storage runtimes live here, not in their
-//! adapter crates: they share the run path of `runnel-runtime`, and that crate reaches the GCS and
+//! adapter crates: they share the run path of `clyote-runtime`, and that crate reaches the GCS and
 //! local adapters, so an adapter holding its runtime would close a dependency cycle. A binary
-//! (`runnel`, `runnel-transform`, `runnel-enrich`) calls [`register`] and lists no destination itself.
+//! (`clyote`, `clyote-transform`, `clyote-enrich`) calls [`register`] and lists no destination itself.
 #[cfg(feature = "azure")]
 mod azure;
 pub mod devnull;
@@ -32,45 +32,45 @@ pub use s3::S3Runtime;
 /// reference syntaxes every build needs, each destination type its features compile in with its
 /// contract and its runtime, and every other type as not compiled (naming the feature) or not
 /// available in this release. A binary lists no destination itself, so a destination added here
-/// reaches `runnel`, `runnel-transform` and `runnel-enrich` together. Idempotent.
+/// reaches `clyote`, `clyote-transform` and `clyote-enrich` together. Idempotent.
 ///
 /// # Errors
 /// The stable message of the registration the core rejected.
 pub fn register() -> Result<(), &'static str> {
     // The Iceberg table rules validate offline in every build; publishing needs the `iceberg` feature.
-    runnel_iceberg::register();
+    clyote_iceberg::register();
     // The environment syntax in every build, the Secret Manager syntax when the cloud adapter is
     // compiled in (or the local file syntax without it).
-    runnel_runtime::composition::register_secret_syntaxes();
+    clyote_runtime::composition::register_secret_syntaxes();
     register_object_stores()?;
     #[cfg(feature = "events")]
-    runnel_runtime::events::register_validation();
-    // The origin of a `runnel-view` source is another pipeline's committed view, read through
+    clyote_runtime::events::register_validation();
+    // The origin of a `clyote-view` source is another pipeline's committed view, read through
     // the store its destination's runtime opens. An opener registered before this one is kept.
     #[cfg(feature = "view")]
-    runnel_view::register(std::sync::Arc::new(open_origin))
-        .map_err(|_| "runnel-view source registration rejected")?;
+    clyote_view::register(std::sync::Arc::new(open_origin))
+        .map_err(|_| "clyote-view source registration rejected")?;
     // Parquet, CSV, JSON, JSONL, Avro, ORC and Excel (.xlsx) files under local `file:///`,
     // Cloud Storage (`gs://`), Amazon S3 (`s3://`) or Azure Blob Storage (`az://`) prefixes. A
     // scheme is read only in a build with the feature of its store; the others are refused when
     // the document is loaded.
     #[cfg(feature = "files")]
-    runnel_files::register_configured(
+    clyote_files::register_configured(
         FILES_SCHEMES,
         std::sync::Arc::new(
             |scheme: &str,
              bucket: &str,
-             settings: &runnel_files::StoreSettings|
+             settings: &clyote_files::StoreSettings|
              -> Result<
-                Box<dyn runnel_core::sources::SourceObjectStore>,
-                runnel_core::execution::ExecutionError,
+                Box<dyn clyote_core::sources::SourceObjectStore>,
+                clyote_core::execution::ExecutionError,
             > {
                 match scheme {
-                    "file" => Ok(Box::new(runnel_files::LocalDirectorySourceStore::new())),
+                    "file" => Ok(Box::new(clyote_files::LocalDirectorySourceStore::new())),
                     #[cfg(feature = "cloud-control")]
-                    "gs" => Ok(Box::new(runnel_gcs::GcsObjectStore::new(
+                    "gs" => Ok(Box::new(clyote_gcs::GcsObjectStore::new(
                         bucket.to_owned(),
-                        runnel_gcs_client::GoogleStorageClient::default(),
+                        clyote_gcs_client::GoogleStorageClient::default(),
                     ))),
                     #[cfg(feature = "s3")]
                     "s3" => files_stores::open_s3(bucket, settings),
@@ -78,7 +78,7 @@ pub fn register() -> Result<(), &'static str> {
                     "az" => files_stores::open_azure(bucket, settings),
                     _ => {
                         let _ = (bucket, settings);
-                        Err(runnel_core::execution::ExecutionError::Configuration)
+                        Err(clyote_core::execution::ExecutionError::Configuration)
                     }
                 }
             },
@@ -86,89 +86,89 @@ pub fn register() -> Result<(), &'static str> {
     )
     .map_err(|_| "files source registration rejected")?;
     #[cfg(not(feature = "localfs"))]
-    runnel_core::destinations::register_not_compiled("local", "localfs", None)
+    clyote_core::destinations::register_not_compiled("local", "localfs", None)
         .map_err(|_| "local unavailable-adapter registration rejected")?;
     #[cfg(feature = "bigquery")]
     {
-        runnel_bigquery::bigquery_control::register()
+        clyote_bigquery::bigquery_control::register()
             .map_err(|_| "BigQuery destination registration rejected")?;
-        runnel_bigquery::register_source().map_err(|_| "BigQuery source registration rejected")?;
+        clyote_bigquery::register_source().map_err(|_| "BigQuery source registration rejected")?;
     }
     #[cfg(not(feature = "bigquery"))]
-    runnel_runtime::composition::register_uncompiled_destination("bigquery", "bigquery")
+    clyote_runtime::composition::register_uncompiled_destination("bigquery", "bigquery")
         .map_err(|_| "BigQuery unavailable-adapter registration rejected")?;
     #[cfg(feature = "databricks")]
-    runnel_databricks::register().map_err(|_| "Databricks destination registration rejected")?;
+    clyote_databricks::register().map_err(|_| "Databricks destination registration rejected")?;
     #[cfg(not(feature = "databricks"))]
-    runnel_runtime::composition::register_uncompiled_destination("databricks", "databricks")
+    clyote_runtime::composition::register_uncompiled_destination("databricks", "databricks")
         .map_err(|_| "Databricks unavailable-adapter registration rejected")?;
     #[cfg(feature = "mssql")]
     {
-        runnel_mssql::register().map_err(|_| "SQL Server destination registration rejected")?;
-        runnel_mssql::register_source().map_err(|_| "SQL Server source registration rejected")?;
+        clyote_mssql::register().map_err(|_| "SQL Server destination registration rejected")?;
+        clyote_mssql::register_source().map_err(|_| "SQL Server source registration rejected")?;
     }
     #[cfg(not(feature = "mssql"))]
-    runnel_runtime::composition::register_uncompiled_destination("mssql", "mssql")
+    clyote_runtime::composition::register_uncompiled_destination("mssql", "mssql")
         .map_err(|_| "SQL Server unavailable-adapter registration rejected")?;
     #[cfg(feature = "mysql")]
     {
-        runnel_mysql::register().map_err(|_| "MySQL destination registration rejected")?;
-        runnel_mysql::register_source().map_err(|_| "MySQL source registration rejected")?;
+        clyote_mysql::register().map_err(|_| "MySQL destination registration rejected")?;
+        clyote_mysql::register_source().map_err(|_| "MySQL source registration rejected")?;
     }
     #[cfg(not(feature = "mysql"))]
-    runnel_runtime::composition::register_uncompiled_destination("mysql", "mysql")
+    clyote_runtime::composition::register_uncompiled_destination("mysql", "mysql")
         .map_err(|_| "MySQL unavailable-adapter registration rejected")?;
     #[cfg(feature = "duckdb")]
     {
-        runnel_duckdb::register().map_err(|_| "DuckDB destination registration rejected")?;
-        runnel_duckdb::register_source().map_err(|_| "DuckDB source registration rejected")?;
+        clyote_duckdb::register().map_err(|_| "DuckDB destination registration rejected")?;
+        clyote_duckdb::register_source().map_err(|_| "DuckDB source registration rejected")?;
     }
     #[cfg(not(feature = "duckdb"))]
-    runnel_runtime::composition::register_uncompiled_destination("duckdb", "duckdb")
+    clyote_runtime::composition::register_uncompiled_destination("duckdb", "duckdb")
         .map_err(|_| "DuckDB unavailable-adapter registration rejected")?;
     #[cfg(feature = "postgres-destination")]
-    runnel_postgres::destination::register_destination()
+    clyote_postgres::destination::register_destination()
         .map_err(|_| "PostgreSQL destination registration rejected")?;
     #[cfg(not(feature = "postgres-destination"))]
-    runnel_runtime::composition::register_uncompiled_destination(
+    clyote_runtime::composition::register_uncompiled_destination(
         "postgres",
         "postgres-destination",
     )
     .map_err(|_| "PostgreSQL destination unavailable-adapter registration rejected")?;
     devnull::register_devnull()?;
-    runnel_core::destinations::register_runtime(
+    clyote_core::destinations::register_runtime(
         "devnull",
         std::sync::Arc::new(devnull::DevNullRuntime),
     );
     #[cfg(feature = "sheets")]
-    runnel_sheets::destination::register_destination()?;
+    clyote_sheets::destination::register_destination()?;
     #[cfg(not(feature = "sheets"))]
-    runnel_runtime::composition::register_uncompiled_destination("sheets", "sheets")
+    clyote_runtime::composition::register_uncompiled_destination("sheets", "sheets")
         .map_err(|_| "Google Sheets destination unavailable-adapter registration rejected")?;
     #[cfg(feature = "pubsub")]
-    runnel_pubsub::destination::register_destination()?;
+    clyote_pubsub::destination::register_destination()?;
     #[cfg(not(feature = "pubsub"))]
-    runnel_runtime::composition::register_uncompiled_destination("pubsub", "pubsub")
+    clyote_runtime::composition::register_uncompiled_destination("pubsub", "pubsub")
         .map_err(|_| "Pub/Sub destination unavailable-adapter registration rejected")?;
     #[cfg(feature = "kafka")]
-    runnel_kafka::register().map_err(|_| "Kafka destination registration rejected")?;
+    clyote_kafka::register().map_err(|_| "Kafka destination registration rejected")?;
     #[cfg(not(feature = "kafka"))]
-    runnel_runtime::composition::register_uncompiled_destination("kafka", "kafka")
+    clyote_runtime::composition::register_uncompiled_destination("kafka", "kafka")
         .map_err(|_| "Kafka destination unavailable-adapter registration rejected")?;
     #[cfg(feature = "snowflake")]
-    runnel_snowflake::register().map_err(|_| "Snowflake destination registration rejected")?;
+    clyote_snowflake::register().map_err(|_| "Snowflake destination registration rejected")?;
     #[cfg(not(feature = "snowflake"))]
-    runnel_runtime::composition::register_uncompiled_destination("snowflake", "snowflake")
+    clyote_runtime::composition::register_uncompiled_destination("snowflake", "snowflake")
         .map_err(|_| "Snowflake unavailable-adapter registration rejected")?;
     #[cfg(feature = "clickhouse")]
-    runnel_clickhouse::register().map_err(|_| "ClickHouse destination registration rejected")?;
+    clyote_clickhouse::register().map_err(|_| "ClickHouse destination registration rejected")?;
     #[cfg(not(feature = "clickhouse"))]
-    runnel_runtime::composition::register_uncompiled_destination("clickhouse", "clickhouse")
+    clyote_runtime::composition::register_uncompiled_destination("clickhouse", "clickhouse")
         .map_err(|_| "ClickHouse unavailable-adapter registration rejected")?;
     #[cfg(feature = "redshift")]
-    runnel_redshift::register().map_err(|_| "Redshift destination registration rejected")?;
+    clyote_redshift::register().map_err(|_| "Redshift destination registration rejected")?;
     #[cfg(not(feature = "redshift"))]
-    runnel_runtime::composition::register_uncompiled_destination("redshift", "redshift")
+    clyote_runtime::composition::register_uncompiled_destination("redshift", "redshift")
         .map_err(|_| "Redshift unavailable-adapter registration rejected")?;
     Ok(())
 }
@@ -196,21 +196,21 @@ mod files_schemes_tests;
 /// refused, not created, and a store this build does not compile in is unsupported.
 #[cfg(feature = "view")]
 fn open_origin(
-    origin: &runnel_view::OriginLocation,
-) -> Result<Box<dyn runnel_core::commit::CommitControlPort>, runnel_core::execution::ExecutionError>
+    origin: &clyote_view::OriginLocation,
+) -> Result<Box<dyn clyote_core::commit::CommitControlPort>, clyote_core::execution::ExecutionError>
 {
-    use runnel_core::destinations::{StoreAccess, StoreRefusal, StoreRequest};
-    use runnel_core::execution::ExecutionError;
+    use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest};
+    use clyote_core::execution::ExecutionError;
     let (destination_type, bucket, prefix) = match origin {
-        runnel_view::OriginLocation::Bucket { bucket, prefix } => {
+        clyote_view::OriginLocation::Bucket { bucket, prefix } => {
             ("gcs", bucket.as_str(), prefix.as_str())
         }
-        runnel_view::OriginLocation::Directory(path) => ("local", path.as_str(), ""),
+        clyote_view::OriginLocation::Directory(path) => ("local", path.as_str(), ""),
     };
     let runtime =
-        runnel_core::destinations::runtime(destination_type).ok_or(ExecutionError::Unsupported)?;
+        clyote_core::destinations::runtime(destination_type).ok_or(ExecutionError::Unsupported)?;
     // An origin is read with the ambient credentials of its store; it names no secret.
-    let secrets = || -> Result<Box<dyn runnel_core::execution::SecretBackend>, &'static str> {
+    let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {
         Err("secret_unavailable")
     };
     match runtime.open_store(StoreRequest {
@@ -234,48 +234,48 @@ fn open_origin(
 fn register_object_stores() -> Result<(), &'static str> {
     #[cfg(feature = "gcs")]
     {
-        runnel_gcs::register_gcs().map_err(|_| "GCS destination registration rejected")?;
-        runnel_core::destinations::register_runtime(
-            runnel_gcs::GCS_DESTINATION_TYPE,
+        clyote_gcs::register_gcs().map_err(|_| "GCS destination registration rejected")?;
+        clyote_core::destinations::register_runtime(
+            clyote_gcs::GCS_DESTINATION_TYPE,
             std::sync::Arc::new(GcsRuntime),
         );
     }
     #[cfg(all(feature = "cloud-control", not(feature = "gcs")))]
-    runnel_gcs::register_gcs_not_compiled()
+    clyote_gcs::register_gcs_not_compiled()
         .map_err(|_| "GCS writer unavailable-adapter registration rejected")?;
     #[cfg(not(feature = "cloud-control"))]
-    runnel_core::destinations::register_not_compiled("gcs", "gcs", None)
+    clyote_core::destinations::register_not_compiled("gcs", "gcs", None)
         .map_err(|_| "GCS unavailable-adapter registration rejected")?;
     #[cfg(feature = "localfs")]
     {
-        runnel_local::register_local().map_err(|_| "local destination registration rejected")?;
-        runnel_core::destinations::register_runtime(
-            runnel_local::LOCAL_DESTINATION_TYPE,
+        clyote_local::register_local().map_err(|_| "local destination registration rejected")?;
+        clyote_core::destinations::register_runtime(
+            clyote_local::LOCAL_DESTINATION_TYPE,
             std::sync::Arc::new(LocalRuntime),
         );
     }
     #[cfg(feature = "s3")]
     {
-        runnel_s3::register_s3().map_err(|_| "S3 destination registration rejected")?;
-        runnel_core::destinations::register_runtime(
-            runnel_s3::S3_DESTINATION_TYPE,
+        clyote_s3::register_s3().map_err(|_| "S3 destination registration rejected")?;
+        clyote_core::destinations::register_runtime(
+            clyote_s3::S3_DESTINATION_TYPE,
             std::sync::Arc::new(S3Runtime),
         );
     }
     #[cfg(not(feature = "s3"))]
-    runnel_core::destinations::register_not_compiled("s3", "s3", None)
+    clyote_core::destinations::register_not_compiled("s3", "s3", None)
         .map_err(|_| "S3 unavailable-adapter registration rejected")?;
     #[cfg(feature = "azure")]
     {
-        runnel_azure_blob::register_azure_blob()
+        clyote_azure_blob::register_azure_blob()
             .map_err(|_| "Azure Blob Storage destination registration rejected")?;
-        runnel_core::destinations::register_runtime(
-            runnel_azure_blob::AZURE_BLOB_DESTINATION_TYPE,
+        clyote_core::destinations::register_runtime(
+            clyote_azure_blob::AZURE_BLOB_DESTINATION_TYPE,
             std::sync::Arc::new(AzureBlobRuntime),
         );
     }
     #[cfg(not(feature = "azure"))]
-    runnel_core::destinations::register_not_compiled("azure_blob", "azure", None)
+    clyote_core::destinations::register_not_compiled("azure_blob", "azure", None)
         .map_err(|_| "Azure Blob Storage unavailable-adapter registration rejected")?;
     Ok(())
 }
@@ -285,8 +285,8 @@ mod tests {
     #[test]
     fn declared_bigquery_commit_prefix_matches_the_adapter() {
         assert_eq!(
-            runnel_runtime::composition::BIGQUERY_COMMIT_PREFIX,
-            runnel_bigquery::bigquery_control::BIGQUERY_COMMIT_PREFIX
+            clyote_runtime::composition::BIGQUERY_COMMIT_PREFIX,
+            clyote_bigquery::bigquery_control::BIGQUERY_COMMIT_PREFIX
         );
     }
 }
@@ -295,14 +295,14 @@ mod tests {
 mod store_tests {
     use std::time::Duration;
 
-    use runnel_core::commit::CommitControlPort;
-    use runnel_core::destinations::{
+    use clyote_core::commit::CommitControlPort;
+    use clyote_core::destinations::{
         DestinationStore, StoreAccess, StoreRefusal, StoreRequest, runtime,
     };
 
     fn open(path: &str, access: StoreAccess) -> Result<Option<DestinationStore>, StoreRefusal> {
         super::register_object_stores().unwrap();
-        let secrets = || -> Result<Box<dyn runnel_core::execution::SecretBackend>, &'static str> {
+        let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {
             Err("secrets_unused")
         };
         runtime("local").unwrap().open_store(StoreRequest {
@@ -316,7 +316,7 @@ mod store_tests {
 
     #[test]
     fn a_local_store_forwards_control_namespace_and_collection() {
-        let root = std::env::temp_dir().join(format!("runnel-store-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("clyote-store-{}", std::process::id()));
         let timeout = Duration::from_secs(5);
         let path = "runs/pipeline/run.json";
         let mut store = open(root.to_str().unwrap(), StoreAccess::Create)
@@ -340,25 +340,25 @@ mod store_tests {
 
     #[test]
     fn an_existing_only_open_of_a_missing_directory_creates_nothing() {
-        let root = std::env::temp_dir().join(format!("runnel-absent-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("clyote-absent-{}", std::process::id()));
         let opened = open(root.to_str().unwrap(), StoreAccess::ExistingOnly);
         assert!(matches!(opened, Ok(None)));
         assert!(!root.exists());
     }
 }
 
-/// What a tool that reads and writes beside a run (`runnel-transform`, `runnel-enrich`) gets from each destination
+/// What a tool that reads and writes beside a run (`clyote-transform`, `clyote-enrich`) gets from each destination
 /// kind: an object store opens a store for it, and every other kind refuses it, by its port.
 #[cfg(test)]
 mod tool_store_tests {
-    use runnel_core::destinations::{StoreAccess, StoreRefusal, StoreRequest, runtime};
+    use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest, runtime};
 
     /// Whether the kind says it opens a store, and what opening one answers when it says no.
     #[allow(dead_code)]
     fn refuses(kind: &str) -> bool {
         super::register().unwrap();
         let runtime = runtime(kind).expect("the kind has a runtime in this build");
-        let secrets = || -> Result<Box<dyn runnel_core::execution::SecretBackend>, &'static str> {
+        let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {
             Err("secrets_unused")
         };
         !runtime.opens_store()
@@ -437,10 +437,10 @@ mod tool_store_tests {
         super::register().unwrap();
         let runtime = runtime("duckdb").unwrap();
         assert!(runtime.opens_store());
-        let dir = std::env::temp_dir().join(format!("runnel-duckdb-store-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clyote-duckdb-store-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let document = format!(
-            "api_version: runnel/v1\nkind: destination\nid: tables\ntype: duckdb\npath: {}\n",
+            "api_version: clyote/v1\nkind: destination\nid: tables\ntype: duckdb\npath: {}\n",
             dir.join("tables.duckdb").display()
         );
         let secrets = || Err("secret_unavailable");
@@ -488,14 +488,14 @@ mod tool_store_tests {
 
 #[cfg(all(test, feature = "view", feature = "localfs"))]
 mod origin_tests {
-    use runnel_core::execution::ExecutionError;
-    use runnel_view::OriginLocation;
+    use clyote_core::execution::ExecutionError;
+    use clyote_view::OriginLocation;
 
     #[test]
     fn an_origin_directory_that_does_not_exist_is_refused_and_not_created() {
         super::register().unwrap();
         let root =
-            std::env::temp_dir().join(format!("runnel-origin-absent-{}", std::process::id()));
+            std::env::temp_dir().join(format!("clyote-origin-absent-{}", std::process::id()));
         let opened = super::open_origin(&OriginLocation::Directory(
             root.to_str().unwrap().to_owned(),
         ));
@@ -506,7 +506,7 @@ mod origin_tests {
     #[test]
     fn an_origin_directory_opens_through_the_local_runtime() {
         super::register().unwrap();
-        let root = std::env::temp_dir().join(format!("runnel-origin-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("clyote-origin-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let opened = super::open_origin(&OriginLocation::Directory(
             root.to_str().unwrap().to_owned(),

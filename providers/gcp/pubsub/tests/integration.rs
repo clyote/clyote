@@ -1,4 +1,4 @@
-//! The one integration test executable of `runnel-pubsub`.
+//! The one integration test executable of `clyote-pubsub`.
 //!
 //! Cargo links one executable for every file of `tests/`, so the crate turns the automatic
 //! discovery off (`autotests = false`) and links this file only. To add a test, put the file in

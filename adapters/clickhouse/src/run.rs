@@ -9,19 +9,19 @@ use crate::control::{
 use crate::publish::{PublishedStream, Publisher, StreamRows};
 use crate::sink::{contract_columns, encode_clickhouse_row};
 use crate::types::{ClickHouseColumn, map_json_schema_type};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitError, ExternalCommittedOutput, ExternalTableRef, LeasePolicy, ManifestCounts,
     ManifestInputs, RunFailure, RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     DestinationRuntime, DynSecrets, LoadedDestination, Prepared, RunInvocation, RunOutputs,
     RunResult,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, ExecutionError, LeaseSupervisor, Mode, RecordSink,
 };
-use runnel_core::output_contract::RunLoad;
-use runnel_core::sources::SourceRunContext;
+use clyote_core::output_contract::RunLoad;
+use clyote_core::sources::SourceRunContext;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -321,9 +321,9 @@ impl ClickHouseRuntime {
                     RunFailure::Execution(
                         if matches!(
                             error,
-                            runnel_core::execution::ExecutionError::QualityCheckFailed
+                            clyote_core::execution::ExecutionError::QualityCheckFailed
                         ) {
-                            runnel_core::quality::CODE_CHECK_FAILED
+                            clyote_core::quality::CODE_CHECK_FAILED
                         } else {
                             "source_execution_failed"
                         },
@@ -361,7 +361,7 @@ impl ClickHouseRuntime {
                         .zip(buffer.generations.get(&stream.source_index))
                         .map(|(checkpoint, generation)| CursorRecord {
                             generation: *generation,
-                            checkpoint: runnel_core::commit::carry_previous_cursor(
+                            checkpoint: clyote_core::commit::carry_previous_cursor(
                                 stored_cursors.get(&stream.source_index),
                                 checkpoint.clone(),
                             ),
@@ -392,13 +392,13 @@ impl ClickHouseRuntime {
                     "{}",
                 )
                 .map_err(RunFailure::Execution)?;
-            // Whether the run moved anything, noted for `runnel run` to report: the cursor each
+            // Whether the run moved anything, noted for `clyote run` to report: the cursor each
             // stream began from against the one this run proposed, and the rows it published.
-            let prior: BTreeMap<usize, &runnel_core::commit::CursorCheckpoint> = stored_cursors
+            let prior: BTreeMap<usize, &clyote_core::commit::CursorCheckpoint> = stored_cursors
                 .iter()
                 .map(|(index, checkpoint)| (*index, checkpoint))
                 .collect();
-            runnel_core::run_progress::note(loaded.plan.assess_progress(
+            clyote_core::run_progress::note(loaded.plan.assess_progress(
                 published.iter().map(|stream| stream.records).sum::<u64>(),
                 &prior,
                 &checkpoints,
@@ -491,14 +491,14 @@ impl ClickHouseRuntime {
 
 impl DestinationRuntime for ClickHouseRuntime {
     /// The tables are renamed in place; ClickHouse has no commit control store, so no version is recorded.
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let config = destination_config(request.loaded).ok_or("destination_invalid")?;
         let mut secrets = DynSecrets(request.secrets);
         let client = ClickHouseClient::from_secrets(
@@ -508,7 +508,7 @@ impl DestinationRuntime for ClickHouseRuntime {
             &config.password_secret,
             &mut secrets,
         )?;
-        let mut http = runnel_http::HttpsClient::new().map_err(|_| "http_transport_failed")?;
+        let mut http = clyote_http::HttpsClient::new().map_err(|_| "http_transport_failed")?;
         let keys: Vec<String> = request
             .loaded
             .plan

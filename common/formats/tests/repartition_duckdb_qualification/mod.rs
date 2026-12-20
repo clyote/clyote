@@ -1,6 +1,6 @@
 //! Explicitly opted-in external engine qualification, using only verified captured bytes.
 use super::*;
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::mapping::OutputIdentity;
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -34,7 +34,7 @@ fn with_capture<T>(
 ) -> Result<T, CommitError> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "runnel-duckdb-capture-{}-{}",
+        "clyote-duckdb-capture-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
@@ -136,7 +136,7 @@ fn sorted_without_date(mut rows: Vec<Value>) -> Vec<String> {
 
 fn capture_rows(
     store: &mut Store,
-    target: &runnel_core::ValidatedConfiguration,
+    target: &clyote_core::ValidatedConfiguration,
     engine: &Path,
     partitioned: bool,
     hidden: &[String],
@@ -154,7 +154,7 @@ fn capture_rows(
                 let types = sql(
                     engine,
                     export,
-                    "DISTINCT typeof(_runnel_partition_date) AS kind",
+                    "DISTINCT typeof(_clyote_partition_date) AS kind",
                     "",
                 );
                 assert_eq!(types, vec![json!({"kind":"DATE"})]);
@@ -264,10 +264,10 @@ fn capture_refuses_bad_output_without_running_query() {
 }
 
 #[test]
-#[ignore = "requires explicit RUNNEL_DUCKDB_QUALIFY executable and DuckDB 1.5.6"]
+#[ignore = "requires explicit CLYOTE_DUCKDB_QUALIFY executable and DuckDB 1.5.6"]
 fn duckdb_queries_pointer_selected_parquet_after_maintenance_and_incremental() {
     let engine =
-        std::env::var_os("RUNNEL_DUCKDB_QUALIFY").expect("explicit DuckDB executable required");
+        std::env::var_os("CLYOTE_DUCKDB_QUALIFY").expect("explicit DuckDB executable required");
     let engine = PathBuf::from(engine);
     assert!(
         engine.is_absolute(),
@@ -287,7 +287,7 @@ fn duckdb_queries_pointer_selected_parquet_after_maintenance_and_incremental() {
         hex::encode(Sha256::digest(executable))
     );
 
-    let mut store = Store::new("duckdb-runnel");
+    let mut store = Store::new("duckdb-clyote");
     let mut project = Project::new("duckdb-qualification", "parquet", "append", true, true);
     project
         .destination
@@ -369,7 +369,7 @@ fn duckdb_queries_pointer_selected_parquet_after_maintenance_and_incremental() {
                 &engine,
                 export,
                 "*",
-                "WHERE _runnel_partition_date = DATE '2026-11-02'",
+                "WHERE _clyote_partition_date = DATE '2026-11-02'",
             );
             assert_eq!(selected.len(), 2);
             assert!(
@@ -421,7 +421,7 @@ fn duckdb_queries_pointer_selected_parquet_after_maintenance_and_incremental() {
                 &engine,
                 export,
                 "*",
-                "WHERE _runnel_partition_date = DATE '2026-10-31'",
+                "WHERE _clyote_partition_date = DATE '2026-10-31'",
             );
             assert_eq!(selected.len(), 4);
             assert_eq!(
@@ -472,7 +472,7 @@ fn duckdb_queries_pointer_selected_parquet_after_maintenance_and_incremental() {
                 &engine,
                 export,
                 "*",
-                "WHERE _runnel_partition_date = DATE '2026-11-04'",
+                "WHERE _clyote_partition_date = DATE '2026-11-04'",
             );
             assert_eq!(selected.len(), 1);
             assert_eq!(selected[0]["id"], 3);

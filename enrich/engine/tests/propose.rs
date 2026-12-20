@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use runnel_enrich::{
+use clyote_enrich::{
     Candidate, Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, ModelResponse,
     ProposeRequest, Reason, TaxonomyStatus, TokenCount, Usage, approve_taxonomy, parse_taxonomy,
     parse_taxonomy_yaml, propose, sample,
@@ -111,7 +111,7 @@ fn fake<'a>(script: &'a Script, map: Value, reduce: Value) -> Fake<'a> {
     }
 }
 
-fn keys(sample: &runnel_enrich::Sample) -> Vec<String> {
+fn keys(sample: &clyote_enrich::Sample) -> Vec<String> {
     sample.items.iter().map(|c| c.key.clone()).collect()
 }
 
@@ -331,7 +331,7 @@ fn an_empty_sample_a_model_failure_and_an_empty_answer_are_refused() {
     assert_eq!(found.code, "ENR-TAXONOMY-PROPOSE-FAILED");
 }
 
-fn draft_taxonomy() -> runnel_enrich::Taxonomy {
+fn draft_taxonomy() -> clyote_enrich::Taxonomy {
     let script = Script::default();
     let mut model = fake(
         &script,
@@ -356,7 +356,7 @@ fn approval_stamps_the_draft_and_keeps_its_labels_and_provenance() {
     );
     assert_eq!(approved.labels, draft.labels);
     assert_eq!(approved.proposed, draft.proposed);
-    // The approved text is a valid taxonomy that Runnel Enrich may classify with.
+    // The approved text is a valid taxonomy that Clyote Enrich may classify with.
     let value: Value = serde_saphyr::from_str(&approved.to_yaml()).unwrap();
     assert_eq!(parse_taxonomy(&value).expect("valid"), approved);
 }

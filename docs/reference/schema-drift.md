@@ -1,13 +1,13 @@
 # Schema drift
 
-**Experimental.** The classes, the policy keys and the diagnostic codes below can change before 1.0. Every class is proven through the `runnel` binary against the object-store emulators and the local destination, and against real PostgreSQL and MySQL servers and a DuckDB file. For Snowflake, Redshift, ClickHouse and BigQuery the proof runs against statement-recording fakes, and for Databricks against its planner only. SQL Server is not proven (see [Proof and what is not proven](#proof-and-what-is-not-proven)). No test ran against a real cloud service.
+**Experimental.** The classes, the policy keys and the diagnostic codes below can change before 1.0. Every class is proven through the `clyote` binary against the object-store emulators and the local destination, and against real PostgreSQL and MySQL servers and a DuckDB file. For Snowflake, Redshift, ClickHouse and BigQuery the proof runs against statement-recording fakes, and for Databricks against its planner only. SQL Server is not proven (see [Proof and what is not proven](#proof-and-what-is-not-proven)). No test ran against a real cloud service.
 
-A stream's schema can change between runs: the source adds a field, drops one or changes a type. Runnel compares the schema of the current run with the schema recorded by the last committed run, classifies each difference, and decides by policy before it writes anything.
+A stream's schema can change between runs: the source adds a field, drops one or changes a type. Clyote compares the schema of the current run with the schema recorded by the last committed run, classifies each difference, and decides by policy before it writes anything.
 
 ## What is compared
 
 - The current schema is the declared schema of the stream, or the discovered schema for a database source.
-- The previous schema is the document recorded at `pipelines/<pipeline_id>/schemas/<hash>.json` by the last committed run. The commit pointer in the destination's control store names that hash. Runnel keeps no other store.
+- The previous schema is the document recorded at `pipelines/<pipeline_id>/schemas/<hash>.json` by the last committed run. The commit pointer in the destination's control store names that hash. Clyote keeps no other store.
 - Only top-level fields are columns. A nested object or array is one JSON column, and a change inside it is not drift.
 
 ## Classes
@@ -16,10 +16,10 @@ Each class has one diagnostic code.
 
 | Class | What changed | Code |
 | --- | --- | --- |
-| additive | A new nullable field. | `RNL-SCHEMA-DRIFT-ADDITIVE` |
-| removal | A field the previous schema had is gone. | `RNL-SCHEMA-DRIFT-REMOVAL` |
-| widening | A type change that keeps every value (with one precision limit, below), or a required field that became optional. | `RNL-SCHEMA-DRIFT-WIDENING` |
-| breaking | Any other type change, a new required field, an optional field that became required, or a change of the primary key. | `RNL-SCHEMA-DRIFT-BREAKING` |
+| additive | A new nullable field. | `CLY-SCHEMA-DRIFT-ADDITIVE` |
+| removal | A field the previous schema had is gone. | `CLY-SCHEMA-DRIFT-REMOVAL` |
+| widening | A type change that keeps every value (with one precision limit, below), or a required field that became optional. | `CLY-SCHEMA-DRIFT-WIDENING` |
+| breaking | Any other type change, a new required field, an optional field that became required, or a change of the primary key. | `CLY-SCHEMA-DRIFT-BREAKING` |
 
 The widening type changes are:
 
@@ -52,9 +52,9 @@ What a stream's stored cursor value means is the only thing that changes how a s
 
 Nothing else is in it. Authentication, headers, query and body, pagination, retries and rate limits, the schema, `start`, `end`, `step`, `lookback`, `granularity`, `start_param`, `end_param`, `inject_into`, `read_formats`, the values of a partition list and the manifest version can all be edited between runs: the stream resumes from its stored cursor. Streams are independent, so adding, removing, renaming or reordering a stream never touches another stream's state.
 
-The digest of the stream's whole resolved definition (`manifest_sha256`) and `manifest_version` are recorded with the checkpoint and shown by `runnel state show`, and a run that goes on from a stream whose definition differs writes an INFO [`runnel_stream_definition_changed`](../operations/observability.md) event (the two versions, the first twelve digits of the two digests, and `cursor`). They never refuse a run.
+The digest of the stream's whole resolved definition (`manifest_sha256`) and `manifest_version` are recorded with the checkpoint and shown by `clyote state show`, and a run that goes on from a stream whose definition differs writes an INFO [`clyote_stream_definition_changed`](../operations/observability.md) event (the two versions, the first twelve digits of the two digests, and `cursor`). They never refuse a run.
 
-A change that does alter the meaning (the cursor `field`, `kind`, value `format`, `start_offset`, the partition scheme or the `scope`) never refuses the run. Runnel warns with `RNL-STATE-IDENTITY-MISMATCH` and does one of two things, per stream:
+A change that does alter the meaning (the cursor `field`, `kind`, value `format`, `start_offset`, the partition scheme or the `scope`) never refuses the run. Clyote warns with `CLY-STATE-IDENTITY-MISMATCH` and does one of two things, per stream:
 
 | The stored value | What the run does | The event says |
 | --- | --- | --- |
@@ -63,20 +63,20 @@ A change that does alter the meaning (the cursor `field`, `kind`, value `format`
 
 A partitioned stream decides each stored partition value on its own: a value that reads continues, a value that does not (or a partition that no longer exists) does not hold back the others, and a new partition starts from the start.
 
-The warning names the part that changed with the old and new settings (field, kind and format names and `start_offset`, never a cursor value), says whether the stream continued or restarted, and says what to do. The event names the changed parts in `changed_parts`. A stream that continued after a change of its cursor field can miss the records that lay on the other side of the stored position under the old field and on this side under the new one (a record that began before the stored value and ended after it was read under neither). To cover that window, run a bounded backfill: `runnel repair plan --pipeline <pipeline.yaml> --stream <stream> --from <instant> --to <instant>` for the range just before the stored cursor, then the repair it plans, or set a `lookback` that covers it. `runnel state reset --pipeline <pipeline.yaml> --stream-key <stream> --confirm <stream>` is the explicit way to read the whole stream again; restoring the earlier setting goes back to the earlier cursor.
+The warning names the part that changed with the old and new settings (field, kind and format names and `start_offset`, never a cursor value), says whether the stream continued or restarted, and says what to do. The event names the changed parts in `changed_parts`. A stream that continued after a change of its cursor field can miss the records that lay on the other side of the stored position under the old field and on this side under the new one (a record that began before the stored value and ended after it was read under neither). To cover that window, run a bounded backfill: `clyote repair plan --pipeline <pipeline.yaml> --stream <stream> --from <instant> --to <instant>` for the range just before the stored cursor, then the repair it plans, or set a `lookback` that covers it. `clyote state reset --pipeline <pipeline.yaml> --stream-key <stream> --confirm <stream>` is the explicit way to read the whole stream again; restoring the earlier setting goes back to the earlier cursor.
 
-**Nothing already written is lost.** A continue or a restart only adds rows: no table, file, object, view, commit pointer entry, raw file or repair record is deleted, truncated, replaced, hidden or superseded, because an incremental stream only appends and a changed cursor does not change the output identity that the view is read under. The commit replaces the stream's stored checkpoint, as every commit does. A restarted stream writes rows it wrote before; read them with the key and the load time (`_runnel_loaded_at`) of the output contract, or deduplicate with a primary key. **The checkpoint a change replaced stays recoverable.** The commit that follows a continue or a restart keeps the checkpoint it replaced (its kind, identity and value) in a single `previous` slot of the stream's stored checkpoint, in the commit pointer or the destination's control row, whichever the destination keeps. The next change of the cursor replaces the slot; an ordinary run leaves it as it is. `runnel state show` prints it as the previous cursor with its kind, manifest version and definition (`--json` shows the value, `--redact-cursors` hides it), so the earlier position can be read and, when needed, set again by hand. The warning still names the setting and never the value. A value too large to share the stored checkpoint's size limit is left out of the slot (the state shows that it was not kept) while its identity remains. No command writes a cursor value, so nothing restores the slot automatically, and `runnel state reset` discards it along with the cursor. A restart on ClickHouse also keeps every earlier cursor marker in its control table.
+**Nothing already written is lost.** A continue or a restart only adds rows: no table, file, object, view, commit pointer entry, raw file or repair record is deleted, truncated, replaced, hidden or superseded, because an incremental stream only appends and a changed cursor does not change the output identity that the view is read under. The commit replaces the stream's stored checkpoint, as every commit does. A restarted stream writes rows it wrote before; read them with the key and the load time (`_clyote_loaded_at`) of the output contract, or deduplicate with a primary key. **The checkpoint a change replaced stays recoverable.** The commit that follows a continue or a restart keeps the checkpoint it replaced (its kind, identity and value) in a single `previous` slot of the stream's stored checkpoint, in the commit pointer or the destination's control row, whichever the destination keeps. The next change of the cursor replaces the slot; an ordinary run leaves it as it is. `clyote state show` prints it as the previous cursor with its kind, manifest version and definition (`--json` shows the value, `--redact-cursors` hides it), so the earlier position can be read and, when needed, set again by hand. The warning still names the setting and never the value. A value too large to share the stored checkpoint's size limit is left out of the slot (the state shows that it was not kept) while its identity remains. No command writes a cursor value, so nothing restores the slot automatically, and `clyote state reset` discards it along with the cursor. A restart on ClickHouse also keeps every earlier cursor marker in its control table.
 
-The one change that still refuses a run is `source_identity`: a stored cursor that belongs to another source is not read, and the run ends with `RNL-STATE-IDENTITY-MISMATCH` before any request. Restore the earlier `source_identity` or run `runnel state reset`.
+The one change that still refuses a run is `source_identity`: a stored cursor that belongs to another source is not read, and the run ends with `CLY-STATE-IDENTITY-MISMATCH` before any request. Restore the earlier `source_identity` or run `clyote state reset`.
 
-The schema and format of the append output are a different identity. They are governed by the `schema_drift` policy of the stream (the rest of this page), and a refusal there is `RNL-COMMIT-APPEND-IDENTITY-MISMATCH`, which says so.
+The schema and format of the append output are a different identity. They are governed by the `schema_drift` policy of the stream (the rest of this page), and a refusal there is `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, which says so.
 
-State written by 0.1.5 and earlier holds a digest of the former internal form and no cursor meaning. Runnel does not read that form: the first run of each stream on 0.1.7 treats the stored cursor as one whose meaning is not recorded, so it continues when the stored value reads under the current cursor and starts again from the configured start when it does not, and says so with the warning and the `runnel_stream_definition_changed` event described above. Its commit writes the identity in the current form. Nothing is refused.
+State written by 0.1.5 and earlier holds a digest of the former internal form and no cursor meaning. Clyote does not read that form: the first run of each stream on 0.1.7 treats the stored cursor as one whose meaning is not recorded, so it continues when the stored value reads under the current cursor and starts again from the configured start when it does not, and says so with the warning and the `clyote_stream_definition_changed` event described above. Its commit writes the identity in the current form. Nothing is refused.
 
-Runnel records each stream's definition (key, cursor field and cursor type) beside its committed state, at `pipelines/<pipeline_id>/definitions/<hash>.json`, and compares against it before any source request. Limits:
+Clyote records each stream's definition (key, cursor field and cursor type) beside its committed state, at `pipelines/<pipeline_id>/definitions/<hash>.json`, and compares against it before any source request. Limits:
 
 - A stream committed by a build that did not record its definition has no key comparison. The record is written by the first run that passes the check, so the next change is compared in full.
-- In a plain `append` or `overwrite` on an object store the key decides nothing that is stored, so a key change there is not drift. A change of what the stored cursor means gives a warning (`RNL-STATE-IDENTITY-MISMATCH`), never a refusal.
+- In a plain `append` or `overwrite` on an object store the key decides nothing that is stored, so a key change there is not drift. A change of what the stored cursor means gives a warning (`CLY-STATE-IDENTITY-MISMATCH`), never a refusal.
 - MySQL and SQL Server also refuse a key change of an existing table with their own diagnostics.
 
 ## Policy
@@ -105,42 +105,42 @@ streams:
 | breaking | none | refused | Always refused. No key allows it. |
 | undeclared | `ignore`, `warn`, `refuse` | `ignore` | What the run does about a field the records carry that the schema does not declare. Not a class of change: it judges the records the source sent (see [Undeclared fields](#undeclared-fields)). |
 
-`runnel validate` checks the values, and refuses a value the destination cannot honour with `RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED`. It checks only keys you wrote: the defaults are never a validation error. The defaults above are the engine's. For a destination whose manifest does not list a default value, the default is the nearest value it lists: SQL Server, BigQuery and Redshift list only `removal: refuse`, so an unwritten `removal` means `refuse` there, and a class a destination lists no value for (ClickHouse) is refused. A change that the destination's own layout check refuses first (Redshift, ClickHouse, SQL Server) ends with that destination's code, not a drift code. A value outside the vocabulary is `RNL-SCHEMA-DRIFT-POLICY-INVALID`. `undeclared` is decided in the core, so no destination manifest lists it: `runnel validate` accepts `ignore` everywhere and `warn` or `refuse` for a destination that writes typed columns, and refuses them for `sheets`, `pubsub`, `kafka` and `devnull` with `RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED`.
+`clyote validate` checks the values, and refuses a value the destination cannot honour with `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED`. It checks only keys you wrote: the defaults are never a validation error. The defaults above are the engine's. For a destination whose manifest does not list a default value, the default is the nearest value it lists: SQL Server, BigQuery and Redshift list only `removal: refuse`, so an unwritten `removal` means `refuse` there, and a class a destination lists no value for (ClickHouse) is refused. A change that the destination's own layout check refuses first (Redshift, ClickHouse, SQL Server) ends with that destination's code, not a drift code. A value outside the vocabulary is `CLY-SCHEMA-DRIFT-POLICY-INVALID`. `undeclared` is decided in the core, so no destination manifest lists it: `clyote validate` accepts `ignore` everywhere and `warn` or `refuse` for a destination that writes typed columns, and refuses them for `sheets`, `pubsub`, `kafka` and `devnull` with `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED`.
 
 ## Undeclared fields
 
-The comparison above sees only the schema you declared. A source can start to send a field the schema does not declare. Runnel keeps that field in `_runnel_record_json`, no column holds it, and nothing else changes. `undeclared` makes that visible:
+The comparison above sees only the schema you declared. A source can start to send a field the schema does not declare. Clyote keeps that field in `_clyote_record_json`, no column holds it, and nothing else changes. `undeclared` makes that visible:
 
-- `ignore` (default) is how Runnel behaved before the key existed.
-- `warn` reports, at the end of each commit unit of the stream, the top-level field names the records of the unit carried that the schema does not declare, and goes on. The report is the `runnel_schema_undeclared` event (`WARNING`), one line `Schema warning (RNL-SCHEMA-DRIFT-UNDECLARED): ...` in the text output of `runnel run`, a `schema_undeclared` array in its JSON result, and a count on `runnel.schema.drift` with `classification=undeclared`, `decision=reported`. Nothing about the column changes.
-- `refuse` ends the run before the unit is committed, with `RNL-SCHEMA-DRIFT-UNDECLARED`. The cursor does not move, so the next run reads the same records again. The same event is written at level `ERROR`, with `decision=refused` on the counter. The diagnostic names the stream, the ordinal of the first record and the first field, never a value.
+- `ignore` (default) is how Clyote behaved before the key existed.
+- `warn` reports, at the end of each commit unit of the stream, the top-level field names the records of the unit carried that the schema does not declare, and goes on. The report is the `clyote_schema_undeclared` event (`WARNING`), one line `Schema warning (CLY-SCHEMA-DRIFT-UNDECLARED): ...` in the text output of `clyote run`, a `schema_undeclared` array in its JSON result, and a count on `clyote.schema.drift` with `classification=undeclared`, `decision=reported`. Nothing about the column changes.
+- `refuse` ends the run before the unit is committed, with `CLY-SCHEMA-DRIFT-UNDECLARED`. The cursor does not move, so the next run reads the same records again. The same event is written at level `ERROR`, with `decision=refused` on the counter. The diagnostic names the stream, the ordinal of the first record and the first field, never a value.
 
 A commit unit ends at each checkpoint and at the end of the run. A report lists at most 64 names, each cut to 128 bytes; further occurrences are counted, not listed. Only top-level fields count, in line with "Only top-level fields are columns". The check reads the records after the source's transformations (`remove_fields`, `add_fields`, renames) and before the mapping to the destination, and it applies to the streams a source reads: a transform or enrich stage writes its own tables and has no such check. The key `additionalProperties` of the JSON Schema stays informative (it only changes the `mismatching` count of the source schema observation); it is not read as `refuse`.
 
-To learn the new field, run `runnel manifest infer-schema --pipeline <file> --write` and let `additive: apply` add the column on the next run.
+To learn the new field, run `clyote manifest infer-schema --pipeline <file> --write` and let `additive: apply` add the column on the next run.
 
 ## What a refusal does
 
 A refused run writes nothing and does not move the cursor. The diagnostic names the stream, the field, the old type and the new type, and tells the operator what to do. For a breaking change the choices are:
 
-- Reset the stream's state with a refresh: `runnel state reset --pipeline <file> --stream-key <key> --confirm <key>`. The stream starts a new generation under the new schema.
+- Reset the stream's state with a refresh: `clyote state reset --pipeline <file> --stream-key <key> --confirm <key>`. The stream starts a new generation under the new schema.
 - Or give the stream a new name, which writes a new table or folder and leaves the old one as it was.
 
-Neither choice reads the past again under the new type. A reset starts from the stream's initial cursor and reads what the API still returns, so for an API that keeps only a short history (a window of a few weeks) the older records stay in the old generation, as they were written. A breaking change has no `apply`, by design: the column keeps the type it was created with, and no policy key rewrites it. Runnel does not offer an automatic evolution of a breaking change.
+Neither choice reads the past again under the new type. A reset starts from the stream's initial cursor and reads what the API still returns, so for an API that keeps only a short history (a window of a few weeks) the older records stay in the old generation, as they were written. A breaking change has no `apply`, by design: the column keeps the type it was created with, and no policy key rewrites it. Clyote does not offer an automatic evolution of a breaking change.
 
 For an additive, removal or widening refusal the operator can also change the policy to `apply` (or `keep`) and run again. After a refusal, a run under the old schema, or under an allowed policy, continues normally.
 
-When any change in the run is refused, `runnel run` exits with a run failure. It prints the message and action on stderr, with one JSON line per refusal when `--json` is set. The failed run record stores the registered error code and the refused changes under `step_failure.schema_changes`. The JSON run result exposes those changes under `schema_changes` when it returns the stored record.
+When any change in the run is refused, `clyote run` exits with a run failure. It prints the message and action on stderr, with one JSON line per refusal when `--json` is set. The failed run record stores the registered error code and the refused changes under `step_failure.schema_changes`. The JSON run result exposes those changes under `schema_changes` when it returns the stored record.
 
 ## What an applied change reports
 
-An applied change appears in the run's status output as a `schema_changes` array (text mode prints one `Schema change applied` line for each). Each entry has `code`, `class`, `stream`, `field`, `old_type`, `new_type` and `outcome`. Nothing is added to the output contract: no new metadata column, and `_runnel_metadata_json` is unchanged.
+An applied change appears in the run's status output as a `schema_changes` array (text mode prints one `Schema change applied` line for each). Each entry has `code`, `class`, `stream`, `field`, `old_type`, `new_type` and `outcome`. Nothing is added to the output contract: no new metadata column, and `_clyote_metadata_json` is unchanged.
 
 ## Typed columns
 
-A stream with a declared schema lands in one typed column for each top-level field in every destination that has columns: the SQL destinations and the columnar file formats. A nested value (object or array) is a JSON column in a database that has a JSON type, and a JSON string elsewhere. The five control columns of the [output contract](output-contract.md) (`_runnel_raw_id`, `_runnel_extracted_at`, `_runnel_loaded_at`, `_runnel_generation_id` and `_runnel_metadata_json`) are unchanged, and `_runnel_record_json` still holds the whole record.
+A stream with a declared schema lands in one typed column for each top-level field in every destination that has columns: the SQL destinations and the columnar file formats. A nested value (object or array) is a JSON column in a database that has a JSON type, and a JSON string elsewhere. The five control columns of the [output contract](output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id` and `_clyote_metadata_json`) are unchanged, and `_clyote_record_json` still holds the whole record.
 
-A value that does not fit its column follows the existing rule for `field_changes` in `_runnel_metadata_json`. There is no new quarantine.
+A value that does not fit its column follows the existing rule for `field_changes` in `_clyote_metadata_json`. There is no new quarantine.
 
 ### Type mapping
 
@@ -181,11 +181,11 @@ A destination that has no column type for a kind stores the field as text: a `ti
 | `kafka` | A message carries the record as JSON text. There is no table. |
 | `devnull` | It writes no record. |
 
-A policy key on these destinations is refused by `runnel validate`, and a run does not compare the schema of their streams at all: no drift decision stands in front of the destination's own rules. A tab of a sheet has a header rule of its own that a new column can break, with the destination's own diagnostic.
+A policy key on these destinations is refused by `clyote validate`, and a run does not compare the schema of their streams at all: no drift decision stands in front of the destination's own rules. A tab of a sheet has a header rule of its own that a new column can break, with the destination's own diagnostic.
 
 ## Support by destination
 
-`apply`, `refuse` and `keep` name the values the destination accepts. The manifest of each destination declares the same lists under `schema_drift`, and `runnel validate` reads them.
+`apply`, `refuse` and `keep` name the values the destination accepts. The manifest of each destination declares the same lists under `schema_drift`, and `clyote validate` reads them.
 
 | Destination | additive | removal | widening | How a widening is applied |
 | --- | --- | --- | --- | --- |
@@ -195,7 +195,7 @@ A policy key on these destinations is refused by `runnel validate`, and a run do
 | `duckdb` | `apply`, `refuse` | `keep`, `refuse` | `refuse`, `apply` | `ALTER TABLE ... ALTER COLUMN ... SET DATA TYPE ... USING CAST(...)`, for the pairs listed under [MySQL and DuckDB](#mysql-and-duckdb), inside the run's transaction. |
 | `snowflake`, `databricks` | `apply`, `refuse` | `keep`, `refuse` | `refuse` | Not implemented. Use a state reset. |
 | `mssql`, `bigquery` | `apply`, `refuse` | `refuse` | `refuse` | Not implemented. A removed column is a layout mismatch, or cannot take nulls. |
-| `redshift` | `refuse` | `refuse` | `refuse` | Not implemented. The destination sends no `ALTER`: a table whose columns differ from the declared ones ends with `RNL-REDSHIFT-DESTINATION-LAYOUT-MISMATCH`, whatever the policy. Only a required field that became optional, or a change between kinds stored in the same `VARCHAR(65535)` column, reaches the drift check. |
+| `redshift` | `refuse` | `refuse` | `refuse` | Not implemented. The destination sends no `ALTER`: a table whose columns differ from the declared ones ends with `CLY-REDSHIFT-DESTINATION-LAYOUT-MISMATCH`, whatever the policy. Only a required field that became optional, or a change between kinds stored in the same `VARCHAR(65535)` column, reaches the drift check. |
 | `clickhouse` | none | none | none | The adapter adds no column and keeps its own layout check: any change of the declared columns ends with `append_layout_mismatch`, after the source was read and before anything is staged. The drift check does not take part. |
 | `sheets`, `pubsub`, `kafka`, `devnull` | none | none | none | No typed columns. |
 
@@ -214,15 +214,15 @@ With `widening: apply` these two destinations retype the column when the type ch
 | `date` | `string` | applied; reads as `YYYY-MM-DD` | applied; reads as `YYYY-MM-DD` |
 | `boolean`, a decimal or a timestamp | `string` | refused | refused |
 
-The drift check classes the last row as a widening, but the stored values would read differently afterwards (`1`, `7.50`, `2024-01-01 00:00:00.000000`), so these two destinations do not apply it. The run fails before it writes anything: MySQL with `RNL-MYSQL-DESTINATION-TYPE-CONFLICT`, DuckDB with the run failure `schema_type_conflict`, and the table and the cursor stay as they were. A change the drift check itself refuses (a breaking change, a widening under the default policy) ends with the `RNL-SCHEMA-DRIFT-*` code and the old and new type, as on every other destination. The type map has one integer type (`bigint`), so there is no narrower-integer-to-wider-integer change. An object or an array never widens to text, and `_runnel_record_json` and `_runnel_metadata_json` are not schema fields: their types do not change under a widening, and the output contract is unchanged.
+The drift check classes the last row as a widening, but the stored values would read differently afterwards (`1`, `7.50`, `2024-01-01 00:00:00.000000`), so these two destinations do not apply it. The run fails before it writes anything: MySQL with `CLY-MYSQL-DESTINATION-TYPE-CONFLICT`, DuckDB with the run failure `schema_type_conflict`, and the table and the cursor stay as they were. A change the drift check itself refuses (a breaking change, a widening under the default policy) ends with the `CLY-SCHEMA-DRIFT-*` code and the old and new type, as on every other destination. The type map has one integer type (`bigint`), so there is no narrower-integer-to-wider-integer change. An object or an array never widens to text, and `_clyote_record_json` and `_clyote_metadata_json` are not schema fields: their types do not change under a widening, and the output contract is unchanged.
 
 A table that outlives an `overwrite` takes the widening too. MySQL's `ALTER` rewrites the table and takes effect before the run's transaction; if the run fails afterwards the column stays wide and the next run finds nothing left to change. The time an `ALTER` takes on a large table is not measured (unverified); on MySQL it is bounded by the run's time budget.
 
 Notes:
 
 - On object stores a view carries more than one schema after a change. A reader must match columns by name and merge schemas. See [Adding a column to an append view](../compatibility/destination-output-contract.md#adding-a-column-to-an-append-view).
-- An Iceberg layout stays additive-only. A removal or a widening is refused with `RNL-ICEBERG-PUBLICATION-SCHEMA-CHANGE`.
-- Snowflake creates its transient staging table before the check, so a refused Snowflake run can leave a `runnel_stage_*` table behind, and records its control documents. Nothing is published and the cursor does not move.
+- An Iceberg layout stays additive-only. A removal or a widening is refused with `CLY-ICEBERG-PUBLICATION-SCHEMA-CHANGE`.
+- Snowflake creates its transient staging table before the check, so a refused Snowflake run can leave a `clyote_stage_*` table behind, and records its control documents. Nothing is published and the cursor does not move.
 - Streaming-feed streams and discovered database sources are checked in the same preflight as other streams, before the first write of the run. One test runs a drift scenario through a streaming feed (a change of a gRPC stream's `position.field` on the local destination, refused as a cursor change before the feed subscribes); no test does so for a discovered database source, and the schema classes are not exercised through a streaming feed.
 
 ## Proof and what is not proven
@@ -231,13 +231,13 @@ What each destination's tests show, and what they cannot.
 
 | Destination | Proof | Where |
 | --- | --- | --- |
-| `gcs`, `s3`, `azure_blob` | Every class through the `runnel` binary against the floci emulators. A refused run leaves the commit pointer's stream views and cursor states unchanged and sends the source no request. An applied run is read back: the new part holds the new column as null, a dropped field reads null, a widened id is stored as a number while the old parts keep their integers. | `drift::gcs`, `drift::s3`, `drift::azure` in `runnel/cli/tests/object_store_emulators.rs`, run by `dev/scripts/test-*-emulator.sh` |
-| `local` | Every class through the `runnel` binary against a directory, with a scripted fake API: an additive change applied and refused, a stream policy over the pipeline policy, a removal, a widening, a breaking change, a primary key change and a cursor change. A refused run leaves the commit pointer unchanged and sends the source no request. The policies of the classes are also unit-tested in the core. | `runnel/cli/tests/schema_drift_local.rs`, `runnel/core/tests/unit/schema_drift/tests.rs` |
+| `gcs`, `s3`, `azure_blob` | Every class through the `clyote` binary against the floci emulators. A refused run leaves the commit pointer's stream views and cursor states unchanged and sends the source no request. An applied run is read back: the new part holds the new column as null, a dropped field reads null, a widened id is stored as a number while the old parts keep their integers. | `drift::gcs`, `drift::s3`, `drift::azure` in `clyote/cli/tests/object_store_emulators.rs`, run by `dev/scripts/test-*-emulator.sh` |
+| `local` | Every class through the `clyote` binary against a directory, with a scripted fake API: an additive change applied and refused, a stream policy over the pipeline policy, a removal, a widening, a breaking change, a primary key change and a cursor change. A refused run leaves the commit pointer unchanged and sends the source no request. The policies of the classes are also unit-tested in the core. | `clyote/cli/tests/schema_drift_local.rs`, `clyote/core/tests/unit/schema_drift/tests.rs` |
 | `postgres`, `mysql` | Every class the destination lists, against a throwaway server. The `ALTER` statements run for real and the columns are read back from `information_schema`. The MySQL widening tests are in the suite that the hosted Gate's `mysql` job and the full sweep run against a `mysql:8.4` service container. This page records no result of a run, so treat the widening of MySQL as unverified until a run of that job shows it. | `adapters/postgres/tests/destination_db.rs`, `adapters/mysql/tests/destination.rs` (ignored by default; they need a disposable server) |
 | `duckdb` | Every class the destination lists, against a database file. A removed column is kept with nulls. The widening tests are in the DuckDB suite that the hosted Gate builds against the pinned DuckDB library. This page records no result of a run, so treat the widening of DuckDB as unverified until a run of the Gate shows it. | `adapters/duckdb/tests/run.rs` |
 | `snowflake`, `redshift`, `clickhouse`, `bigquery` | Run-level tests against statement-recording fakes. A fake records the text it receives and runs none of it. | The adapter's `tests` folder |
 | `databricks` | The planner only. No run-level fake exists. | `adapters/databricks/tests/unit/planner.rs` |
-| the external (table) path of the core check | Unit tests of the check with an in-memory store, in `overwrite` mode, including the key. | `runnel/core/tests/unit/execution/execute_commit/drift_tests.rs` |
+| the external (table) path of the core check | Unit tests of the check with an in-memory store, in `overwrite` mode, including the key. | `clyote/core/tests/unit/execution/execute_commit/drift_tests.rs` |
 
 Not proven:
 

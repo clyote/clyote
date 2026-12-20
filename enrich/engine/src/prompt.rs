@@ -18,7 +18,7 @@ pub const OTHER_LABEL: &str = "other";
 const VERSION_DIGEST_CHARS: usize = 12;
 
 /// One operation ready to run: the checked operation, its digest, and the texts the library cannot
-/// read for itself. `runnel-enrich-cli` reads the files and builds these.
+/// read for itself. `clyote-enrich-cli` reads the files and builds these.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlannedOperation {
     pub operation: Operation,
@@ -33,7 +33,7 @@ pub struct PlannedOperation {
     pub taxonomy_version: Option<String>,
 }
 
-/// A failure of one operation on one item, as `_runnel_enrich_errors_json` records it.
+/// A failure of one operation on one item, as `_clyote_enrich_errors_json` records it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemError {
     pub code: &'static str,

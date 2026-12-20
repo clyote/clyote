@@ -1,6 +1,6 @@
 # Release and upgrades runbook
 
-This page is the checklist of the people who make a release and of dependency upgrades. To move a deployment from one Runnel version to another, read [Upgrading Runnel](upgrading.md).
+This page is the checklist of the people who make a release and of dependency upgrades. To move a deployment from one Clyote version to another, read [Upgrading Clyote](upgrading.md).
 
 Capture the source revision, lockfile diff, image digests, workflow run URLs,
 job conclusions and any live proof evidence together in the records repository.
@@ -32,7 +32,7 @@ evidence exists and the checks below pass.
    `supply-chain.yml` at the same revision. Run `ci-platforms.yml` on that
    revision to qualify the platform matrix.
 2. Compare the matrix against `RUNNERS` in
-   `runnel/cli/tests/workflow_policy.rs`. The current explicit labels are
+   `clyote/cli/tests/workflow_policy.rs`. The current explicit labels are
    `ubuntu-24.04`, `ubuntu-24.04-arm` and `macos-15`, one per distributed
    target. Keep the policy that rejects `-latest`. Windows is not a target:
    the operator platform there is WSL, which the Linux jobs cover.
@@ -44,7 +44,7 @@ evidence exists and the checks below pass.
 
 1. Obtain approval for the live development proof. Inventory the locked
    `google-cloud-*` family and its direct users in the workspace manifest,
-   GCS provider manifests, memory benchmark and Runnel Enrich. Record a baseline from
+   GCS provider manifests, memory benchmark and Clyote Enrich. Record a baseline from
    the current revisions and pins.
 2. Update the SDK family and lockfile as a compatible set. Move
    `google-cloud-secretmanager-v1` from the declared 1.10.0 line to the

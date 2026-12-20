@@ -1,10 +1,10 @@
 //! Host-only coverage for the verified committed-object decoder.
-use runnel_core::{
+use clyote_core::{
     commit::*,
     date_partitioning,
     execution::{DestinationFormat, ExecutionError, NeverCancelled, ObjectPort},
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink, decode_committed_records};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink, decode_committed_records};
 use serde_json::{Value, json};
 
 #[allow(dead_code)]
@@ -56,7 +56,7 @@ fn verifies_committed_schema_and_bounds_both_formats() {
         assert_eq!(records.len(), 2);
         let payloads: Vec<Value> = records
             .iter()
-            .map(|row| serde_json::from_str(row["_runnel_record_json"].as_str().unwrap()).unwrap())
+            .map(|row| serde_json::from_str(row["_clyote_record_json"].as_str().unwrap()).unwrap())
             .collect();
         assert_eq!(payloads[0]["updated_at"], Value::Null);
         assert_eq!(payloads[1]["updated_at"], "bad");
@@ -97,7 +97,7 @@ fn verifies_committed_schema_and_bounds_both_formats() {
 
         // Batched decode emits rows in multiple chunks matching decode_committed_records.
         let mut batches = Vec::new();
-        runnel_formats::decode_committed_records_batched(
+        clyote_formats::decode_committed_records_batched(
             format,
             &bytes,
             &document,
@@ -178,12 +178,12 @@ fn arrow_batches_of_a_committed_object_are_the_typed_rows_of_its_json_decode() {
         .unwrap();
         assert_eq!(rows.len(), 3);
         let typed = |rows: &[Value]| {
-            runnel_formats::committed_records_batch(format, &document, &view.identity, rows)
+            clyote_formats::committed_records_batch(format, &document, &view.identity, rows)
                 .unwrap()
         };
         let batches_of = |batch_rows: usize, max_records: usize, memory: usize| {
             let mut batches = Vec::new();
-            runnel_formats::decode_committed_batches(
+            clyote_formats::decode_committed_batches(
                 format,
                 bytes.clone(),
                 &document,
@@ -221,7 +221,7 @@ fn arrow_batches_of_a_committed_object_are_the_typed_rows_of_its_json_decode() {
             Err(ExecutionError::Budget)
         );
         // An error of the caller's stops the decode and is returned as it is.
-        let stopped = runnel_formats::decode_committed_batches(
+        let stopped = clyote_formats::decode_committed_batches(
             format,
             bytes.clone(),
             &document,

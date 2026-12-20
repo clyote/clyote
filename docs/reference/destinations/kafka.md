@@ -9,11 +9,11 @@
 | Cargo feature | `kafka` |
 | Full refresh write modes | `append` |
 | Incremental write modes | `append` (needs a `control` location) |
-| Deduplication | No. A consumer deduplicates on the key of the message plus the control columns in its value: `_runnel_raw_id` is the same for a record in every attempt of one run. |
+| Deduplication | No. A consumer deduplicates on the key of the message plus the control columns in its value: `_clyote_raw_id` is the same for a record in every attempt of one run. |
 | Formats | none |
 | How a commit becomes visible | Request. The messages of a stream are sent to each partition in batches of `batch_max_records`, and batches are separate requests. Without a `control` location there is no commit pointer or cursor. |
 | Schema drift | No. The destination keeps no typed columns to change. |
-| `runnel repair` | No. `runnel repair` is refused with `RNL-REPAIR-DESTINATION-UNSUPPORTED`. |
+| `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status` and `state reset`: only with a `control` location. `gc`: no. `repartition`: no. |
 | Required settings | `bootstrap_servers`, `topic` |
@@ -24,16 +24,16 @@
 >
 > This destination was written against the published Kafka protocol as the `rskafka` client speaks it. Its run tests use a recording stand-in for the brokers, and it has not been run against Apache Kafka, Redpanda or any other broker.
 
-The `kafka` destination (`runnel-kafka`, Cargo feature `kafka`) sends each extracted record as one message to one topic of an Apache Kafka cluster or of a broker that speaks the Kafka protocol (Redpanda and similar). It takes the shape of the [Pub/Sub destination](pubsub.md): one message for each record, the full [output contract](../output-contract.md) row as the value, and a cursor kept in a `control` location because a topic cannot hold one.
+The `kafka` destination (`clyote-kafka`, Cargo feature `kafka`) sends each extracted record as one message to one topic of an Apache Kafka cluster or of a broker that speaks the Kafka protocol (Redpanda and similar). It takes the shape of the [Pub/Sub destination](pubsub.md): one message for each record, the full [output contract](../output-contract.md) row as the value, and a cursor kept in a `control` location because a topic cannot hold one.
 
 ## The message
 
 | Part | Content |
 | --- | --- |
 | Key | The primary key of the stream, when the stream declares one and `message_key` is `primary_key`. One field is the key as it is (a string as its text, another value as its JSON text). Several fields are the JSON array text of their values. A record with a missing or null part of the key, or a stream with no primary key, sends no key. |
-| Value | One JSON object: each control column of the output contract under its own name (`_runnel_raw_id`, `_runnel_extracted_at`, `_runnel_loaded_at`, `_runnel_generation_id`, `_runnel_metadata_json`), and `_runnel_record_json` holding the record. The record and the metadata are JSON values in the object, not JSON text inside a string, and a number keeps the token the source sent. Instants are RFC 3339 with milliseconds and a `Z` suffix. The generation is a JSON integer, and a row without one is refused. |
-| Headers | `runnel_stream` (the stream name) and `runnel_run_id` (the run identifier). |
-| Timestamp | The instant the run extracted the record (`_runnel_extracted_at`), so a retry of a run stamps the same time. |
+| Value | One JSON object: each control column of the output contract under its own name (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`), and `_clyote_record_json` holding the record. The record and the metadata are JSON values in the object, not JSON text inside a string, and a number keeps the token the source sent. Instants are RFC 3339 with milliseconds and a `Z` suffix. The generation is a JSON integer, and a row without one is refused. |
+| Headers | `clyote_stream` (the stream name) and `clyote_run_id` (the run identifier). |
+| Timestamp | The instant the run extracted the record (`_clyote_extracted_at`), so a retry of a run stamps the same time. |
 
 No column is added to the contract. A value larger than `max_message_bytes` (key, value and headers together) ends the run as a sink failure before anything is sent.
 
@@ -61,7 +61,7 @@ The client sends to a partition it names, so the destination chooses the partiti
 | `control_secret` | No | A secret reference for the control location, for a type whose store needs a credential. |
 | `write_mode` | No | Only `append`. |
 
-A login in clear text is accepted only when every broker is on this machine: `runnel validate` refuses `tls: false` with a login for any other broker, with `RNL-KAFKA-DESTINATION-INVALID` at `/tls`. Every refusal of this destination carries that code and the path of the value that cannot be used.
+A login in clear text is accepted only when every broker is on this machine: `clyote validate` refuses `tls: false` with a login for any other broker, with `CLY-KAFKA-DESTINATION-INVALID` at `/tls`. Every refusal of this destination carries that code and the path of the value that cannot be used.
 
 Settings the destination does not offer, and why:
 
@@ -72,7 +72,7 @@ Settings the destination does not offer, and why:
 - **Other logins and transports.** Kerberos and OAuth bearer logins, a custom certificate authority, a client certificate and a schema registry are not supported.
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: orders-events
 source:
@@ -83,11 +83,11 @@ destination:
     bootstrap_servers: ["broker-1.example:9093", "broker-2.example:9093"]
     topic: raw-events
     sasl_mechanism: scram-sha-512
-    sasl_username: runnel
+    sasl_username: clyote
     compression: gzip
     control:
       type: gcs
-      bucket: acme-runnel-control
+      bucket: acme-clyote-control
       prefix: kafka/raw-events
   secrets:
     sasl_password_secret: env:KAFKA_PASSWORD
@@ -108,7 +108,7 @@ What `rskafka` does not do bounds what this destination can promise: it has no i
 
 `full_refresh` runs as it always did: with no `control` setting, every successful run sends every record the source returned and keeps nothing else.
 
-`incremental` is accepted when the document declares a `control` location. A topic cannot hold a committed cursor and offers no conditional write that could fence one, so the cursor is kept elsewhere (the next section). Without `control`, `runnel validate` refuses an `incremental` selection with `RNL-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. The write mode of an incremental selection is `append`.
+`incremental` is accepted when the document declares a `control` location. A topic cannot hold a committed cursor and offers no conditional write that could fence one, so the cursor is kept elsewhere (the next section). Without `control`, `clyote validate` refuses an `incremental` selection with `CLY-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. The write mode of an incremental selection is `append`.
 
 ## Incremental streams and the control location
 
@@ -132,23 +132,23 @@ A duplicate appears in these places, and no other:
 
 - **A batch the brokers did not acknowledge.** The request may have reached the log although the answer did not come back (a timeout, a lost connection). The run ends as `destination_write_failed`, and the batches before it, and perhaps this one, stay in the topic.
 - **A request the client repeats.** The client retries a connection error by itself, and without an idempotent producer the broker cannot tell the repeat from a new request, so one batch can be in the log twice although the run succeeded.
-- **A pointer write that fails after the last acknowledgement.** The batches stay in the topic and the cursor stays where it was. A retry of that run (the same run identifier) reads the same range and sends the same messages again; it derives the same record IDs, so `_runnel_raw_id` tells a consumer the repeat.
+- **A pointer write that fails after the last acknowledgement.** The batches stay in the topic and the cursor stays where it was. A retry of that run (the same run identifier) reads the same range and sends the same messages again; it derives the same record IDs, so `_clyote_raw_id` tells a consumer the repeat.
 - **A run that ends failed.** With a `control` location, a failed run is final: the cursor stays, and the next run is a new run. It reads the same range and sends it under new record IDs, because the record ID is scoped to the run. A consumer must then tell a repeat by the key of the record.
 - **A lost answer to the pointer write.** The destination cannot tell whether the cursor moved. The run ends with `commit_outcome_unknown`, as every destination with a commit pointer does, and the next attempt reads the receipt to decide. The batches are already in the topic either way.
 
-A consumer therefore deduplicates on the key of the message together with the control columns of its value: within the retries of one run, on `_runnel_raw_id`; across runs, on the key, keeping the message with the greatest `_runnel_generation_id`. A topic with `cleanup.policy=compact` keeps the last message of each key and does this on its own for keyed messages. The control location bounds a repeat to the run that did not finish; it does not remove it.
+A consumer therefore deduplicates on the key of the message together with the control columns of its value: within the retries of one run, on `_clyote_raw_id`; across runs, on the key, keeping the message with the greatest `_clyote_generation_id`. A topic with `cleanup.policy=compact` keeps the last message of each key and does this on its own for keyed messages. The control location bounds a repeat to the run that did not finish; it does not remove it.
 
 ## Control column values
 
-The destination keeps no state of a stream, so the control values come from the run, by the rule in the [output contract](../output-contract.md#destinations-without-a-commit-pointer): `_runnel_generation_id` is the start instant of the run in Unix milliseconds in the high bits joined to 20 bits of a digest of the connection and run identifiers in the low bits, the same for every message of a run, and it is never left out. `_runnel_extracted_at` is the reading of the run's clock when the run starts. `_runnel_loaded_at` is the reading when the load begins, never earlier than `_runnel_extracted_at`. A retry of a run sends the same record IDs under a new generation and load timestamp, so a consumer drops repeats by `_runnel_raw_id` and not by generation.
+The destination keeps no state of a stream, so the control values come from the run, by the rule in the [output contract](../output-contract.md#destinations-without-a-commit-pointer): `_clyote_generation_id` is the start instant of the run in Unix milliseconds in the high bits joined to 20 bits of a digest of the connection and run identifiers in the low bits, the same for every message of a run, and it is never left out. `_clyote_extracted_at` is the reading of the run's clock when the run starts. `_clyote_loaded_at` is the reading when the load begins, never earlier than `_clyote_extracted_at`. A retry of a run sends the same record IDs under a new generation and load timestamp, so a consumer drops repeats by `_clyote_raw_id` and not by generation.
 
 ## Message identity for deduplication
 
-`_runnel_raw_id` is a UUID derived from the pipeline, the run, the stream and the position of the record in the stream. The attempt and the clocks are not part of it, so a retry of the same run that reads the same records in the same order sends the same IDs. The record ID is scoped to the run: another run of the same connection sends the same source records under new IDs, because a full refresh is a new copy of the data. To recognise a record across runs, use the key.
+`_clyote_raw_id` is a UUID derived from the pipeline, the run, the stream and the position of the record in the stream. The attempt and the clocks are not part of it, so a retry of the same run that reads the same records in the same order sends the same IDs. The record ID is scoped to the run: another run of the same connection sends the same source records under new IDs, because a full refresh is a new copy of the data. To recognise a record across runs, use the key.
 
 ## Schema drift
 
-A message is JSON and has no typed columns, so the destination declares no `schema_drift` values, and `runnel validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
+A message is JSON and has no typed columns, so the destination declares no `schema_drift` values, and `clyote validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
 
 ## Tests
 

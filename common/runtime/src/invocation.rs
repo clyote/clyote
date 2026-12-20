@@ -1,6 +1,6 @@
 //! Run identity derivation, `--max-runs` continuation policy, idempotency-key validation, and
-//! pinned pipeline digest checking shared by `runnel` and `runnel-transform`.
-use runnel_core::commit::{RunManifest, TerminalStatus};
+//! pinned pipeline digest checking shared by `clyote` and `clyote-transform`.
+use clyote_core::commit::{RunManifest, TerminalStatus};
 use uuid::Uuid;
 
 /// The logical ID of a run: a UUID v5 over the pipeline ID and the idempotency key, so a retry
@@ -8,7 +8,7 @@ use uuid::Uuid;
 pub fn logical_run_id(pipeline_id: &str, idempotency_key: &str) -> String {
     Uuid::new_v5(
         &Uuid::NAMESPACE_URL,
-        format!("runnel:pipeline:{pipeline_id}:invocation:{idempotency_key}").as_bytes(),
+        format!("clyote:pipeline:{pipeline_id}:invocation:{idempotency_key}").as_bytes(),
     )
     .to_string()
 }
@@ -47,9 +47,9 @@ pub fn valid_idempotency_key(key: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
 }
 
-/// The configuration SHA-256 digest pin the operator set via `RUNNEL_PIPELINE_CONFIG_SHA256`, if any.
+/// The configuration SHA-256 digest pin the operator set via `CLYOTE_PIPELINE_CONFIG_SHA256`, if any.
 pub fn configured_pipeline_digest() -> Option<String> {
-    std::env::var(runnel_core::product::env::PIPELINE_CONFIG_SHA256).ok()
+    std::env::var(clyote_core::product::env::PIPELINE_CONFIG_SHA256).ok()
 }
 
 /// Whether the Pipeline document's digest matches the pinned one, or no pin is set.

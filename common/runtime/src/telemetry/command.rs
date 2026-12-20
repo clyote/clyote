@@ -27,7 +27,7 @@ struct Providers {
     meter: Meter,
     commands: Counter<u64>,
     start_failures: Counter<u64>,
-    features: Option<Arc<runnel_core::telemetry::FeatureMetrics>>,
+    features: Option<Arc<clyote_core::telemetry::FeatureMetrics>>,
 }
 
 #[cfg(feature = "otel-otlp")]
@@ -46,8 +46,8 @@ impl Providers {
                 "Commands that could not start (exit code 2), by closed class (validation, configuration, arguments, secrets, webhook, resources, environment, other) ({failure})",
             )
             .build();
-        let features = (service == runnel_core::product::binary::CLI)
-            .then(|| Arc::new(runnel_core::telemetry::FeatureMetrics::new(&meter)));
+        let features = (service == clyote_core::product::binary::CLI)
+            .then(|| Arc::new(clyote_core::telemetry::FeatureMetrics::new(&meter)));
         Self {
             traces,
             metrics,
@@ -251,7 +251,7 @@ fn outcome_of(status: ExitCode) -> &'static str {
 
 /// One command of a process that already started [`ProcessTelemetry`]: the span `name`, one count
 /// of `{service}.commands` with `operation`, `outcome` and, when it failed, the closed `code` of
-/// [`failure_code`], and the `runnel_command_finished` event. A command that ends with exit code
+/// [`failure_code`], and the `clyote_command_finished` event. A command that ends with exit code
 /// `2` is also counted once as a start failure of `start_failure_class` (one of
 /// `result::START_FAILURE_CLASSES`), unless it already counted one itself through
 /// [`record_start_failure`] or `result::start_failed`. Nothing is exported without an endpoint.
@@ -310,13 +310,13 @@ impl Operation {
                 providers.features.as_ref().map_or_else(
                     || context.clone(),
                     |metrics| {
-                        let context = runnel_core::telemetry::with_phase_tracer(
+                        let context = clyote_core::telemetry::with_phase_tracer(
                             context.clone(),
                             opentelemetry::global::BoxedTracer::new(Box::new(
                                 providers.tracer.clone(),
                             )),
                         );
-                        runnel_core::telemetry::with_feature_metrics(context, metrics.clone())
+                        clyote_core::telemetry::with_feature_metrics(context, metrics.clone())
                     },
                 )
             });
@@ -347,7 +347,7 @@ impl Operation {
     }
 
     /// End the span of an operation nested in a command that is counted and reported once
-    /// elsewhere (`runnel-ops migrate` inside `runnel-ops.migrate`): the `outcome` and each closed
+    /// elsewhere (`clyote-ops migrate` inside `clyote-ops.migrate`): the `outcome` and each closed
     /// detail are attributes of the span, and an outcome other than `succeeded` is its Error status,
     /// but nothing is counted and no finish event is written, or the one command would be counted
     /// twice.
@@ -406,7 +406,7 @@ impl Operation {
     }
 }
 
-/// The `runnel_command_finished` event: the operation, the outcome and each closed detail as a
+/// The `clyote_command_finished` event: the operation, the outcome and each closed detail as a
 /// top-level key.
 #[cfg(feature = "otel-otlp")]
 fn finished_event(
@@ -415,7 +415,7 @@ fn finished_event(
     details: &[(&'static str, &'static str)],
 ) -> serde_json::Value {
     let mut event = serde_json::json!({
-        "event": "runnel_command_finished",
+        "event": "clyote_command_finished",
         "severity": "INFO",
         "operation": operation,
         "outcome": outcome,
@@ -434,14 +434,14 @@ pub fn configure_child(command: &mut std::process::Command) {
     {
         use opentelemetry::trace::TraceContextExt;
         command
-            .env_remove(runnel_core::product::env::TRACEPARENT)
-            .env_remove(runnel_core::product::env::TRACESTATE);
+            .env_remove(clyote_core::product::env::TRACEPARENT)
+            .env_remove(clyote_core::product::env::TRACESTATE);
         let context = opentelemetry::Context::current();
         let span = context.span();
         let ids = span.span_context();
         if ids.is_valid() {
             command.env(
-                runnel_core::product::env::TRACEPARENT,
+                clyote_core::product::env::TRACEPARENT,
                 format!(
                     "00-{}-{}-{:02x}",
                     ids.trace_id(),
@@ -451,7 +451,7 @@ pub fn configure_child(command: &mut std::process::Command) {
             );
             let state = ids.trace_state().header();
             if !state.is_empty() {
-                command.env(runnel_core::product::env::TRACESTATE, state);
+                command.env(clyote_core::product::env::TRACESTATE, state);
             }
         }
     }

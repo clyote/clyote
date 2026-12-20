@@ -1,11 +1,11 @@
 //! The stats of the runs of a pipeline, kept in its store (slice S8).
 //!
-//! `runnel-enrich run` writes them after output commit ([`write_run`]). The drift check reads a window's
+//! `clyote-enrich run` writes them after output commit ([`write_run`]). The drift check reads a window's
 //! stats ([`read_days`]). The daily caps use the separate spend records.
 
-use runnel_core::commit::CommitControlPort;
-use runnel_enrich::CreateOutcome;
-use runnel_enrich::stats::{OperationRunStats, day_prefix, stats_path};
+use clyote_core::commit::CommitControlPort;
+use clyote_enrich::CreateOutcome;
+use clyote_enrich::stats::{OperationRunStats, day_prefix, stats_path};
 
 use crate::store::ResultStore;
 

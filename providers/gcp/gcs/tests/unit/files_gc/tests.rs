@@ -3,8 +3,8 @@
 use super::*;
 use crate::flat_parts::tests::{BUCKET, CONN, KEY, PREFIX, Store, T, commit};
 use chrono::{DateTime, Utc};
-use runnel_core::commit::ObjectRef;
-use runnel_core::execution::ObjectPort;
+use clyote_core::commit::ObjectRef;
+use clyote_core::execution::ObjectPort;
 use sha2::Digest;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -44,7 +44,7 @@ fn exists(store: &Store, file: &str) -> bool {
 /// the tests' reader returns as the column. The real column readers are tested with the formats.
 fn commit_part(store: &mut Store, run: &str, part: usize, files: &[&str]) {
     let path =
-        format!("{PREFIX}/_runnel/staging/{CONN}/{run}/a/stream=items/part-{part:05}.parquet");
+        format!("{PREFIX}/_clyote/staging/{CONN}/{run}/a/stream=items/part-{part:05}.parquet");
     let bytes = files
         .iter()
         .map(|file| uri(file))
@@ -160,7 +160,7 @@ fn a_young_orphan_stays_and_so_does_a_file_a_reuse_touched() {
     let now = Utc::now();
     // A run is uploading it right now.
     age(&store, "young.opus", now - chrono::Duration::minutes(5));
-    // A reuse patched `runnel-last-run` six days ago, which set its update time; the object itself
+    // A reuse patched `clyote-last-run` six days ago, which set its update time; the object itself
     // was created a month back.
     age(&store, "reused.opus", now - DAY * 6);
     age(&store, "stale.opus", now - DAY * 8);
@@ -202,7 +202,7 @@ fn an_object_rewritten_after_it_was_listed_is_kept() {
         let generation = fake.next_generation;
         fake.output.insert(
             format!("{BUCKET}/{}", name("orphan.opus")),
-            runnel_core::commit::VersionedObject {
+            clyote_core::commit::VersionedObject {
                 bytes: b"new".to_vec(),
                 generation,
             },

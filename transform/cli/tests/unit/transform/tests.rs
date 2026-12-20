@@ -18,8 +18,8 @@ fn run_outputs(
     super::run_outputs(outputs, inputs, targets, TargetKind::Iceberg)
 }
 
-use runnel_core::Diagnostic;
-use runnel_transform::{Limits, TransformError};
+use clyote_core::Diagnostic;
+use clyote_transform::{Limits, TransformError};
 
 /// Relation names that both products take: a lower-case identifier of letters, digits and underscores.
 const ACCEPTED_NAMES: &[&str] = &["a", "_", "__", "_9", "survey_readings", "a1b2", "x_1_y"];
@@ -28,19 +28,19 @@ const REFUSED_NAMES: &[&str] = &[
     "", "A", "Surveys", "1a", "-", "a-b", "a b", "a.b", "a/b", " a", "a\n", "é",
 ];
 
-/// Whether Runnel Transform takes `name` as an input relation. Only its request check refuses a name, so a name that
+/// Whether Clyote Transform takes `name` as an input relation. Only its request check refuses a name, so a name that
 /// passes it runs the query, which reads no relation and completes.
 fn transform_takes_relation(name: &str) -> bool {
     let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)]));
     let inputs = BTreeMap::from([(name.to_owned(), vec![RecordBatch::new_empty(schema)])]);
-    match runnel_transform::run(&inputs, &[("out", "SELECT 1 AS v")], &LIMITS) {
+    match clyote_transform::run(&inputs, &[("out", "SELECT 1 AS v")], &LIMITS) {
         Ok(_) => true,
         Err(TransformError::InvalidRequest { message })
             if message.contains("lower-case identifier") =>
         {
             false
         }
-        Err(error) => panic!("runnel-transform refused {name:?} for another reason: {error:?}"),
+        Err(error) => panic!("clyote-transform refused {name:?} for another reason: {error:?}"),
     }
 }
 
@@ -49,16 +49,16 @@ fn transform_takes_relation(name: &str) -> bool {
 fn core_takes_stream_name(name: &str) -> bool {
     let block = serde_json::json!({"outputs": {"out": {"sql": "out.sql", "primary_key": ["v"]}}});
     let pipeline = serde_json::json!({"streams": [{"name": name}]});
-    match runnel_core::transform::parse(&block, &pipeline) {
+    match clyote_core::transform::parse(&block, &pipeline) {
         Ok(_) => true,
         Err(diagnostics) => !diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == "RNL-TRANSFORM-INPUT-NAME-INVALID"),
+            .any(|diagnostic| diagnostic.code == "CLY-TRANSFORM-INPUT-NAME-INVALID"),
     }
 }
 
-/// Runnel Transform and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
-/// also caps a name at 64 bytes, so every name the core takes, Runnel Transform takes too.
+/// Clyote Transform and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
+/// also caps a name at 64 bytes, so every name the core takes, Clyote Transform takes too.
 #[test]
 fn transform_and_the_core_agree_on_relation_names() {
     for name in ACCEPTED_NAMES {
@@ -76,25 +76,25 @@ fn transform_and_the_core_agree_on_relation_names() {
     let longest = "a".repeat(64);
     assert!(
         transform_takes_relation(&longest) && core_takes_stream_name(&longest),
-        "64 bytes is the core's limit, and Runnel Transform takes it"
+        "64 bytes is the core's limit, and Clyote Transform takes it"
     );
     let too_long = "a".repeat(65);
     assert!(
         transform_takes_relation(&too_long) && !core_takes_stream_name(&too_long),
-        "the core refuses 65 bytes, and Runnel Transform has no length limit"
+        "the core refuses 65 bytes, and Clyote Transform has no length limit"
     );
 }
 
 const ABILITIES_SQL: &str = include_str!("../../fixtures/transform/pokemon_abilities.sql");
 const PRIMARY_TYPE_SQL: &str = include_str!("../../fixtures/transform/pokemon_primary_type.sql");
 
-/// Raw rows of the `pokemon` stream: the runnel metadata, the top-level fields, and the raw JSON.
+/// Raw rows of the `pokemon` stream: the clyote metadata, the top-level fields, and the raw JSON.
 fn raw(rows: &[(&str, i64, &str, &str)]) -> BTreeMap<String, Vec<RecordBatch>> {
     let schema = Arc::new(Schema::new(vec![
-        Field::new("_runnel_raw_id", DataType::Utf8, false),
+        Field::new("_clyote_raw_id", DataType::Utf8, false),
         Field::new("id", DataType::Int64, true),
         Field::new("name", DataType::Utf8, true),
-        Field::new("_runnel_record_json", DataType::Utf8, true),
+        Field::new("_clyote_record_json", DataType::Utf8, true),
     ]));
     let batch = RecordBatch::try_new(
         schema,
@@ -295,7 +295,7 @@ fn a_sql_error_is_refused_and_names_its_output() {
         abilities_target(),
     );
     let (code, path) = code_of(run_outputs(&sql, &pokemon(), &targets));
-    assert_eq!(code, "RNL-TRANSFORM-SQL-INVALID");
+    assert_eq!(code, "CLY-TRANSFORM-SQL-INVALID");
     assert_eq!(path, "/transform/outputs/pokemon_abilities/sql");
 }
 
@@ -307,7 +307,7 @@ fn a_read_of_a_relation_that_is_no_input_stream_is_refused() {
         target(&[("pokemon_id", DataType::Int64, true, Some(1))]),
     );
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
-    assert_eq!(code, "RNL-TRANSFORM-INPUT-INVALID");
+    assert_eq!(code, "CLY-TRANSFORM-INPUT-INVALID");
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn a_column_of_another_type_is_a_schema_mismatch() {
         ]),
     );
     let (code, path) = code_of(run_outputs(&sql, &pokemon(), &targets));
-    assert_eq!(code, "RNL-TRANSFORM-SCHEMA-MISMATCH");
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
     assert_eq!(path, "/transform/outputs/pokemon_primary_type");
 }
 
@@ -336,7 +336,7 @@ fn a_column_the_output_lacks_and_one_it_does_not_declare_are_schema_mismatches()
     ]);
     let (sql, targets) = one("pokemon_primary_type", PRIMARY_TYPE_SQL, missing);
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
-    assert_eq!(code, "RNL-TRANSFORM-SCHEMA-MISMATCH");
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
 
     let extra = target(&[
         ("pokemon_id", DataType::Int64, true, Some(1)),
@@ -344,7 +344,7 @@ fn a_column_the_output_lacks_and_one_it_does_not_declare_are_schema_mismatches()
     ]);
     let (sql, targets) = one("pokemon_primary_type", PRIMARY_TYPE_SQL, extra);
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
-    assert_eq!(code, "RNL-TRANSFORM-SCHEMA-MISMATCH");
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
 }
 
 #[test]
@@ -357,22 +357,22 @@ fn a_non_null_column_that_the_output_leaves_nullable_is_a_schema_mismatch() {
     ]);
     let (sql, targets) = one("pokemon_primary_type", PRIMARY_TYPE_SQL, strict);
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
-    assert_eq!(code, "RNL-TRANSFORM-SCHEMA-MISMATCH");
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
 }
 
 #[test]
-fn a_runnel_column_in_the_output_is_refused() {
-    let sql = "SELECT \"id\" AS pokemon_id, _runnel_raw_id AS _runnel_raw_id FROM pokemon";
+fn a_clyote_column_in_the_output_is_refused() {
+    let sql = "SELECT \"id\" AS pokemon_id, _clyote_raw_id AS _clyote_raw_id FROM pokemon";
     let (sql, targets) = one(
         "pokemon_primary_type",
         sql,
         target(&[
             ("pokemon_id", DataType::Int64, true, Some(1)),
-            ("_runnel_raw_id", DataType::Utf8, true, Some(2)),
+            ("_clyote_raw_id", DataType::Utf8, true, Some(2)),
         ]),
     );
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
-    assert_eq!(code, "RNL-TRANSFORM-RESERVED-COLUMN");
+    assert_eq!(code, "CLY-TRANSFORM-RESERVED-COLUMN");
 }
 
 #[test]
@@ -392,7 +392,7 @@ fn the_destination_field_ids_are_checked_before_any_sql_runs() {
             ]),
         ),
         (
-            "a field ID in the runnel reserved range",
+            "a field ID in the clyote reserved range",
             target(&[("pokemon_id", DataType::Int64, true, Some(1_000_000_000))]),
         ),
         (
@@ -403,17 +403,17 @@ fn the_destination_field_ids_are_checked_before_any_sql_runs() {
     for (case, schema) in cases {
         let (sql, targets) = one("pokemon_primary_type", invalid_sql, schema);
         let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
-        assert_eq!(code, "RNL-TRANSFORM-FIELD-ID-INVALID", "{case}");
+        assert_eq!(code, "CLY-TRANSFORM-FIELD-ID-INVALID", "{case}");
     }
     let (sql, targets) = one(
         "pokemon_primary_type",
         invalid_sql,
-        target(&[("_runnel_metadata_json", DataType::Utf8, true, Some(7))]),
+        target(&[("_clyote_metadata_json", DataType::Utf8, true, Some(7))]),
     );
     let (code, _) = code_of(run_outputs(&sql, &pokemon(), &targets));
     assert_eq!(
-        code, "RNL-TRANSFORM-RESERVED-COLUMN",
-        "a runnel column in the table"
+        code, "CLY-TRANSFORM-RESERVED-COLUMN",
+        "a clyote column in the table"
     );
 }
 
@@ -421,7 +421,7 @@ fn the_destination_field_ids_are_checked_before_any_sql_runs() {
 fn an_output_without_a_destination_schema_is_refused() {
     let sql = BTreeMap::from([("pokemon_abilities".to_owned(), ABILITIES_SQL.to_owned())]);
     let (code, path) = code_of(run_outputs(&sql, &pokemon(), &BTreeMap::new()));
-    assert_eq!(code, "RNL-TRANSFORM-TARGET-MISSING");
+    assert_eq!(code, "CLY-TRANSFORM-TARGET-MISSING");
     assert_eq!(path, "/transform/outputs/pokemon_abilities");
 }
 
@@ -453,7 +453,7 @@ fn one_refused_output_leaves_no_output_at_all() {
     targets.insert("pokemon_primary_type".to_owned(), abilities_target());
     let result = run_outputs(&both_outputs(), &pokemon(), &targets);
     let (code, path) = code_of(result);
-    assert_eq!(code, "RNL-TRANSFORM-SCHEMA-MISMATCH");
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
     assert_eq!(path, "/transform/outputs/pokemon_primary_type");
 }
 
@@ -473,7 +473,7 @@ fn the_row_limit_stops_the_run_without_output() {
         None,
     );
     let (code, _) = code_of(result);
-    assert_eq!(code, "RNL-TRANSFORM-LIMIT-EXCEEDED");
+    assert_eq!(code, "CLY-TRANSFORM-LIMIT-EXCEEDED");
 }
 
 #[test]
@@ -493,7 +493,7 @@ fn a_limit_refusal_names_the_limit_and_its_value_on_standard_error() {
         None,
     );
     let (code, _) = code_of(result);
-    assert_eq!(code, "RNL-TRANSFORM-LIMIT-EXCEEDED");
+    assert_eq!(code, "CLY-TRANSFORM-LIMIT-EXCEEDED");
     let details = super::take_details().join("\n");
     assert!(
         details.starts_with(
@@ -522,7 +522,7 @@ fn an_object_destination_checks_no_field_id() {
         &targets,
         TargetKind::Iceberg,
     ));
-    assert_eq!(code, "RNL-TRANSFORM-FIELD-ID-INVALID");
+    assert_eq!(code, "CLY-TRANSFORM-FIELD-ID-INVALID");
     // Names, types and nullability are still checked for an object table.
     let wrong = target(&[
         ("pokemon_id", DataType::Utf8, true, None),
@@ -536,7 +536,7 @@ fn an_object_destination_checks_no_field_id() {
         &targets,
         TargetKind::Object,
     ));
-    assert_eq!(code, "RNL-TRANSFORM-SCHEMA-MISMATCH");
+    assert_eq!(code, "CLY-TRANSFORM-SCHEMA-MISMATCH");
 }
 
 /// A relation with an integer, a text and a decimal column, for the type-spelling tests.
@@ -600,7 +600,7 @@ fn a_decimal_sum_needs_a_cast_to_match_the_declared_precision() {
     // The sum widens the precision, so the bare sum is refused with the schema code.
     assert_eq!(
         run_typed("SELECT SUM(price) AS c FROM items", "c", declared.clone()),
-        Err("RNL-TRANSFORM-SCHEMA-MISMATCH")
+        Err("CLY-TRANSFORM-SCHEMA-MISMATCH")
     );
     assert_eq!(
         run_typed(
@@ -621,7 +621,7 @@ fn a_timestamp_needs_arrow_cast_to_match_the_stored_type() {
             "c",
             stored.clone()
         ),
-        Err("RNL-TRANSFORM-SCHEMA-MISMATCH")
+        Err("CLY-TRANSFORM-SCHEMA-MISMATCH")
     );
     assert_eq!(
         run_typed(
@@ -635,7 +635,7 @@ fn a_timestamp_needs_arrow_cast_to_match_the_stored_type() {
 
 #[test]
 fn file_metadata_columns_can_pass_through_a_transform() {
-    use runnel_core::mapping::file_columns::FILE_COLUMNS;
+    use clyote_core::mapping::file_columns::FILE_COLUMNS;
 
     for column in FILE_COLUMNS {
         let (sql, targets) = one(
@@ -643,12 +643,12 @@ fn file_metadata_columns_can_pass_through_a_transform() {
             &format!("SELECT 'fixture' AS {column} FROM pokemon"),
             target(&[(column, DataType::Utf8, false, Some(1))]),
         );
-        run_outputs(&sql, &pokemon(), &targets).expect("file metadata is carried to Runnel Enrich");
+        run_outputs(&sql, &pokemon(), &targets).expect("file metadata is carried to Clyote Enrich");
     }
     for column in [
-        "_runnel_file_unknown",
-        "_runnel_extracted_at",
-        "_runnel_scope_id",
+        "_clyote_file_unknown",
+        "_clyote_extracted_at",
+        "_clyote_scope_id",
     ] {
         let (sql, targets) = one(
             "survey_memos",
@@ -657,7 +657,7 @@ fn file_metadata_columns_can_pass_through_a_transform() {
         );
         assert_eq!(
             code_of(run_outputs(&sql, &pokemon(), &targets)).0,
-            "RNL-TRANSFORM-RESERVED-COLUMN"
+            "CLY-TRANSFORM-RESERVED-COLUMN"
         );
     }
 }

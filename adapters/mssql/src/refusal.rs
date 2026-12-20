@@ -3,23 +3,23 @@
 //! A failed run keeps one closed outcome code (`execution_failed` or `commit_failed`), which names
 //! no cause. The cause is noted here, on the thread that runs the destination, and the command
 //! that started the run prints it beside the outcome: `Failure: mssql step=<reason>
-//! code=RNL-MSSQL-DESTINATION-DATABASE-FAILED`. The step is the closed reason label; nothing noted
+//! code=CLY-MSSQL-DESTINATION-DATABASE-FAILED`. The step is the closed reason label; nothing noted
 //! holds a table, a column, a value or a server message.
 //!
 //! When the fallback code is used, the failure also carries a closed class of the server's answer
 //! as its `reason` (`connection`, `authorization`, `integrity`, ...; see
-//! `runnel_core::sources::failure_class`), or `unknown` when none was seen. SQL Server sends an
+//! `clyote_core::sources::failure_class`), or `unknown` when none was seen. SQL Server sends an
 //! error number rather than a SQLSTATE, so the class is read from a short table of its documented
 //! numbers; the server's message is never looked at. Where a statement fails, [`saw_outcome`] and
 //! [`saw`] keep the class until the failure is noted.
-use runnel_core::sources::failure::{note_code, note_code_reason};
-use runnel_core::sources::failure_class::{remember_database_class, take_database_class};
+use clyote_core::sources::failure::{note_code, note_code_reason};
+use clyote_core::sources::failure_class::{remember_database_class, take_database_class};
 
 /// The component that stopped, as the failure line names it.
 const COMPONENT: &str = "mssql";
 
 /// The diagnostic of a refusal that no more specific code names.
-const DATABASE_FAILED: &str = "RNL-MSSQL-DESTINATION-DATABASE-FAILED";
+const DATABASE_FAILED: &str = "CLY-MSSQL-DESTINATION-DATABASE-FAILED";
 
 /// The registered diagnostic of an internal reason, or `None` for a reason the core already
 /// reports under its own code (an unknown commit outcome, an empty overwrite that was refused on
@@ -27,15 +27,15 @@ const DATABASE_FAILED: &str = "RNL-MSSQL-DESTINATION-DATABASE-FAILED";
 pub(crate) fn diagnostic(reason: &str) -> Option<&'static str> {
     Some(match reason {
         "commit_outcome_unknown" | "empty_overwrite_rejected" => return None,
-        "table_not_owned" => "RNL-MSSQL-DESTINATION-TABLE-NOT-OWNED",
-        "schema_type_conflict" => "RNL-MSSQL-DESTINATION-TYPE-CONFLICT",
-        "key_policy_conflict" => "RNL-MSSQL-DESTINATION-KEY-CONFLICT",
-        "table_name_conflict" => "RNL-MSSQL-DESTINATION-TABLE-NAME-CONFLICT",
-        "table_name_invalid" => "RNL-MSSQL-DESTINATION-TABLE-NAME-INVALID",
-        "write_mode_unsupported" => "RNL-SYNC-DESTINATION-INCOMPATIBLE",
-        "value_refused" => "RNL-MSSQL-DESTINATION-VALUE-REFUSED",
+        "table_not_owned" => "CLY-MSSQL-DESTINATION-TABLE-NOT-OWNED",
+        "schema_type_conflict" => "CLY-MSSQL-DESTINATION-TYPE-CONFLICT",
+        "key_policy_conflict" => "CLY-MSSQL-DESTINATION-KEY-CONFLICT",
+        "table_name_conflict" => "CLY-MSSQL-DESTINATION-TABLE-NAME-CONFLICT",
+        "table_name_invalid" => "CLY-MSSQL-DESTINATION-TABLE-NAME-INVALID",
+        "write_mode_unsupported" => "CLY-SYNC-DESTINATION-INCOMPATIBLE",
+        "value_refused" => "CLY-MSSQL-DESTINATION-VALUE-REFUSED",
         "control_table_not_owned" | "pointer_invalid" | "run_receipt_invalid" => {
-            "RNL-MSSQL-DESTINATION-CONTROL-STATE-INVALID"
+            "CLY-MSSQL-DESTINATION-CONTROL-STATE-INVALID"
         }
         _ => DATABASE_FAILED,
     })
@@ -82,7 +82,7 @@ pub(crate) fn saw(error: &(dyn std::error::Error + 'static)) {
     remember_database_class(class);
 }
 
-/// Keeps `class`, a word of [`runnel_core::sources::failure_class::DATABASE_CLASSES`], for the
+/// Keeps `class`, a word of [`clyote_core::sources::failure_class::DATABASE_CLASSES`], for the
 /// failure that is about to be noted.
 pub(crate) fn saw_class(class: &str) {
     remember_database_class(class);
@@ -119,10 +119,10 @@ pub(crate) fn class_of_number(number: u32) -> &'static str {
 /// their own, such as a missing primary key, and pass the error on.
 pub(crate) fn note_mapping(
     step: &'static str,
-    error: runnel_core::mapping::MappingError,
-) -> runnel_core::execution::ExecutionError {
+    error: clyote_core::mapping::MappingError,
+) -> clyote_core::execution::ExecutionError {
     note_code(COMPONENT, step, error.code());
-    runnel_core::execution::ExecutionError::Mapping(error)
+    clyote_core::execution::ExecutionError::Mapping(error)
 }
 
 #[cfg(test)]

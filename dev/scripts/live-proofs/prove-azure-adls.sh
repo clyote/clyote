@@ -10,7 +10,7 @@ set -euo pipefail
 az_account=(--subscription "$AZURE_SUBSCRIPTION")
 storage=(--account-name "$AZURE_STORAGE_ACCOUNT" --auth-mode login "${az_account[@]}")
 work=$(mktemp -d)
-container="runnel-proof-$(date +%s)-$(openssl rand -hex 6)"
+container="clyote-proof-$(date +%s)-$(openssl rand -hex 6)"
 created=0
 cleanup() {
     local rc=$?

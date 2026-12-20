@@ -4,7 +4,7 @@
 //! with no whitespace between tokens, each line ended by a line feed (`\n`, never CRLF), and no
 //! header. The keys of every object are the columns of the same list as Parquet's and CSV's, in
 //! that order: the schema's scalar columns, which include the control columns of the output
-//! contract, then `_runnel_record_json`. Every column is a key on every line, a null included, so a
+//! contract, then `_clyote_record_json`. Every column is a key on every line, a null included, so a
 //! line never leaves a column out.
 //!
 //! How each logical type is encoded (the reader reverses each row of this table, and the same row
@@ -21,7 +21,7 @@
 //! | time | a JSON string, `HH:MM:SS` with a fraction of 3 or 6 digits only when it is not zero |
 //! | timestamp | a JSON string, RFC 3339 in UTC with a `Z` suffix and 0, 3 or 6 fraction digits |
 //! | object or array value | a JSON string of its JSON text (the column is a string column, as it is in every format) |
-//! | `_runnel_record_json`, `_runnel_metadata_json` | a JSON string of the JSON text, not an embedded value (see below) |
+//! | `_clyote_record_json`, `_clyote_metadata_json` | a JSON string of the JSON text, not an embedded value (see below) |
 //! | null | `null` (an empty string is `""`, so the two stay apart) |
 //!
 //! The payload and the metadata are strings, not embedded objects. The payload is the record exactly
@@ -47,7 +47,7 @@ use arrow_array::{
     Time64MicrosecondArray, TimestampMicrosecondArray,
 };
 use arrow_schema::{DataType, TimeUnit};
-use runnel_core::execution::{Compression, DestinationConfig, ExecutionError};
+use clyote_core::execution::{Compression, DestinationConfig, ExecutionError};
 use serde_json::Value;
 use std::io::Write as _;
 

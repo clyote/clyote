@@ -1,7 +1,7 @@
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
-  name: runnel-on-demand
+  name: clyote-on-demand
 spec:
   template:
     metadata:
@@ -9,30 +9,30 @@ spec:
         autoscaling.knative.dev/minScale: "0"
         autoscaling.knative.dev/maxScale: "1"
     spec:
-      serviceAccountName: "runnel-runtime@<project-id>.iam.gserviceaccount.com"
+      serviceAccountName: "clyote-runtime@<project-id>.iam.gserviceaccount.com"
       containerConcurrency: 1
       timeoutSeconds: 3600
       containers:
-        - name: runnel
+        - name: clyote
           image: "<artifact-registry-image>@sha256:<image-digest>"
-          args: ["serve", "--pipeline", "gs://<config-bucket>/_runnel/config/pipelines/<pipeline>.yaml", "--bind", "0.0.0.0", "--port", "8080"]
+          args: ["serve", "--pipeline", "gs://<config-bucket>/_clyote/config/pipelines/<pipeline>.yaml", "--bind", "0.0.0.0", "--port", "8080"]
           ports:
             - name: http1
               containerPort: 8080
           env:
-            - name: RUNNEL_PIPELINE_CONFIG_SHA256
+            - name: CLYOTE_PIPELINE_CONFIG_SHA256
               value: "<pipeline-sha256>"
             # BigQuery requires a control bucket. GCS output keeps state in its data bucket.
-            - name: RUNNEL_CONTROL_BUCKET
+            - name: CLYOTE_CONTROL_BUCKET
               value: "<control-bucket>"
             # The serve token: at least 32 bytes of printable ASCII with no space or newline, generated with
             # `openssl rand -base64 32 | tr -d '\n'` and stored without a trailing newline.
-            # Callers send it as `X-Runnel-Token: <token>`. Behind Cloud Run IAM the Authorization
+            # Callers send it as `X-Clyote-Token: <token>`. Behind Cloud Run IAM the Authorization
             # header holds the caller's Google identity token, so the token cannot travel there.
-            # Set RUNNEL_SERVE_AUTH_PREVIOUS_TOKEN the same way while rotating, and
-            # RUNNEL_SERVE_AUTH_HEADER to rename the header. POST /pubsub stays behind the token:
+            # Set CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN the same way while rotating, and
+            # CLYOTE_SERVE_AUTH_HEADER to rename the header. POST /pubsub stays behind the token:
             # a Pub/Sub push cannot send it, so the route is not usable here.
-            - name: RUNNEL_SERVE_AUTH_TOKEN
+            - name: CLYOTE_SERVE_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: "<serve-auth-secret>"

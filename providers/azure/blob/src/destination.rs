@@ -2,8 +2,8 @@
 //! is the namespace, and the account, endpoint, authorization and secret are read by
 //! [`AzureBlobConfig`](crate::config::AzureBlobConfig).
 use crate::config::{AZURE_FIELDS, AzureBlobConfig, EXCLUDED_OBJECT_FIELDS, valid_container_name};
-use runnel_core::Diagnostic;
-use runnel_core::destinations::{
+use clyote_core::Diagnostic;
+use clyote_core::destinations::{
     DestinationContract, DestinationFlags, DestinationOperation, DestinationRegistration,
     LoadedDestination, OBJECT_DESTINATION_FIELDS, OBJECT_REPARTITION_CAPABILITIES,
     ObjectDestinationContract, OperationCapabilities, RegistrationError, RepartitionCapabilities,
@@ -31,7 +31,7 @@ const OBJECT: ObjectDestinationContract =
 /// # Errors
 /// Returns registry conflicts; repeated registration is idempotent.
 pub fn register_azure_blob() -> Result<(), RegistrationError> {
-    runnel_core::destinations::register(DestinationRegistration {
+    clyote_core::destinations::register(DestinationRegistration {
         destination_type: AZURE_BLOB_DESTINATION_TYPE,
         contract: Arc::new(AzureBlobDestinationContract),
         flags: FLAGS,
@@ -52,21 +52,21 @@ impl DestinationContract for AzureBlobDestinationContract {
     /// writes them, reached through the same client settings, secret and egress rule as the run.
     fn open_control(
         &self,
-        request: runnel_core::destinations::ControlRequest<'_>,
+        request: clyote_core::destinations::ControlRequest<'_>,
     ) -> Result<
-        Option<runnel_core::destinations::ControlHandle>,
-        runnel_core::destinations::ControlOpenError,
+        Option<clyote_core::destinations::ControlHandle>,
+        clyote_core::destinations::ControlOpenError,
     > {
-        use runnel_core::destinations::{ControlHandle, ControlOpenError};
+        use clyote_core::destinations::{ControlHandle, ControlOpenError};
         let destination = request
             .loaded
             .plan
             .destination()
             .ok_or(ControlOpenError::Invalid("destination_invalid"))?;
         let document: Value = serde_json::from_slice(&request.loaded.destination_bytes)
-            .map_err(|_| ControlOpenError::Invalid("RNL-DESTINATION-CONFIG-INVALID"))?;
+            .map_err(|_| ControlOpenError::Invalid("CLY-DESTINATION-CONFIG-INVALID"))?;
         let config = crate::AzureBlobConfig::parse(&document)
-            .map_err(|_| ControlOpenError::Invalid("RNL-DESTINATION-CONFIG-INVALID"))?;
+            .map_err(|_| ControlOpenError::Invalid("CLY-DESTINATION-CONFIG-INVALID"))?;
         let secret = match config.secret_reference() {
             None => None,
             Some(reference) => Some(
@@ -78,7 +78,7 @@ impl DestinationContract for AzureBlobDestinationContract {
             ),
         };
         let client = config
-            .build_client(secret.as_deref(), runnel_http::current_egress_policy)
+            .build_client(secret.as_deref(), clyote_http::current_egress_policy)
             .map_err(|_| ControlOpenError::Unavailable)?;
         let store = crate::ObjectStore::new(destination.bucket.clone(), client)
             .in_prefix(&destination.prefix);
@@ -97,8 +97,8 @@ impl DestinationContract for AzureBlobDestinationContract {
     fn object_uri(&self, namespace: &str, path: &str) -> Option<String> {
         OBJECT.object_uri(
             namespace,
-            &runnel_core::commit::hidden_area::control_object_name(
-                &runnel_core::commit::hidden_area::hidden_root(""),
+            &clyote_core::commit::hidden_area::control_object_name(
+                &clyote_core::commit::hidden_area::hidden_root(""),
                 path,
             ),
         )
@@ -184,13 +184,13 @@ impl DestinationContract for AzureBlobDestinationContract {
         let mut errors = OBJECT.validate(destination, streams);
         for error in &mut errors {
             match error.code {
-                "RNL-DESTINATION-BUCKET-REQUIRED" => {
+                "CLY-DESTINATION-BUCKET-REQUIRED" => {
                     error.message = "Azure Blob Storage destination requires a container name."
                 }
-                "RNL-DESTINATION-BUCKET-INVALID" => {
+                "CLY-DESTINATION-BUCKET-INVALID" => {
                     error.message = "Azure Blob Storage container name is invalid."
                 }
-                "RNL-DESTINATION-PREFIX-INVALID" => {
+                "CLY-DESTINATION-PREFIX-INVALID" => {
                     error.message = "Azure Blob Storage prefix must be relative and cannot contain dot-segments or backslashes."
                 }
                 _ => {}
@@ -239,13 +239,13 @@ pub fn azure_blob_run_manifest_uri(
     pipeline_id: &str,
     run_id: &str,
 ) -> String {
-    let root = runnel_core::commit::hidden_area::hidden_root(prefix);
+    let root = clyote_core::commit::hidden_area::hidden_root(prefix);
     OBJECT
         .object_uri(
             container,
-            &runnel_core::commit::hidden_area::control_object_name(
+            &clyote_core::commit::hidden_area::control_object_name(
                 &root,
-                &runnel_core::commit::run_manifest_path(pipeline_id, run_id),
+                &clyote_core::commit::run_manifest_path(pipeline_id, run_id),
             ),
         )
         .expect("the object contract always represents a namespace and relative path")

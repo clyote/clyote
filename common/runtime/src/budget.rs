@@ -87,7 +87,7 @@ pub struct Bounded<S> {
 
 mod ports {
     use super::Bounded;
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
     };
     use std::time::Duration;
@@ -198,8 +198,8 @@ mod ports {
 #[cfg(feature = "gcs")]
 mod published {
     use super::Bounded;
-    use runnel_core::commit::{CommitError, ObjectRef, StagedListing};
-    use runnel_gcs::flat_parts::PublishedObjectPort;
+    use clyote_core::commit::{CommitError, ObjectRef, StagedListing};
+    use clyote_gcs::flat_parts::PublishedObjectPort;
     use std::time::Duration;
 
     impl<D: PublishedObjectPort + ?Sized> PublishedObjectPort for Bounded<&mut D> {
@@ -270,8 +270,8 @@ mod published {
 
 mod iceberg {
     use super::Bounded;
-    use runnel_core::execution::{ExecutionError, ObjectPort};
-    use runnel_iceberg::{
+    use clyote_core::execution::{ExecutionError, ObjectPort};
+    use clyote_iceberg::{
         CatalogError, CommitOutcome, IcebergCatalog, LoadedTable, TableObjectRead,
     };
     use serde_json::Value;
@@ -293,7 +293,7 @@ mod iceberg {
 
         fn file_sinks(
             &self,
-        ) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+        ) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
             self.store.file_sinks()
         }
     }
@@ -430,7 +430,7 @@ mod iceberg {
 #[cfg(feature = "events")]
 mod events {
     use super::Bounded;
-    use runnel_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
+    use clyote_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
 
     impl<P: EventPublisher + ?Sized> EventPublisher for Bounded<&mut P> {
         fn limits(&self) -> PublishLimits {

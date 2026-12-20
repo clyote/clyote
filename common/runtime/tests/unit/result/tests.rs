@@ -50,7 +50,7 @@ fn terminal_manifest(status: TerminalStatus) -> RunManifest {
         memory_estimate: None,
         continuation: Default::default(),
         source_schema_observations: Default::default(),
-        schema_version: runnel_core::commit::POINTER_SCHEMA_VERSION,
+        schema_version: clyote_core::commit::POINTER_SCHEMA_VERSION,
         pipeline_id: "pipeline-a".into(),
         run_id: "run-1".into(),
         attempt_id: "attempt-1".into(),
@@ -284,15 +284,15 @@ fn a_start_failure_has_a_closed_class_by_its_code() {
     for (code, details, class) in [
         ("configuration_invalid", true, "validation"),
         ("configuration_invalid", false, "configuration"),
-        ("RNL-RUN-PIPELINE-CONFIG-MISMATCH", false, "configuration"),
+        ("CLY-RUN-PIPELINE-CONFIG-MISMATCH", false, "configuration"),
         ("manifest_config_mismatch", false, "configuration"),
-        ("RNL-RUN-IDEMPOTENCY-KEY-INVALID", false, "arguments"),
+        ("CLY-RUN-IDEMPOTENCY-KEY-INVALID", false, "arguments"),
         ("deadline_invalid", false, "arguments"),
-        ("RNL-RUN-MAX-RUNS-INVALID", false, "arguments"),
-        ("RNL-SECRET-BACKEND-UNAVAILABLE", false, "secrets"),
-        ("RNL-RUN-WEBHOOK-SECRET-UNAVAILABLE", false, "secrets"),
-        ("RNL-RUN-WEBHOOK-NOT-CONFIGURED", false, "webhook"),
-        ("RNL-RUN-WEBHOOK-LISTENER-FAILED", false, "webhook"),
+        ("CLY-RUN-MAX-RUNS-INVALID", false, "arguments"),
+        ("CLY-SECRET-BACKEND-UNAVAILABLE", false, "secrets"),
+        ("CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE", false, "secrets"),
+        ("CLY-RUN-WEBHOOK-NOT-CONFIGURED", false, "webhook"),
+        ("CLY-RUN-WEBHOOK-LISTENER-FAILED", false, "webhook"),
         ("resources_invalid", false, "resources"),
         ("signal_handler_unavailable", false, "environment"),
         ("a code no table lists", false, "other"),
@@ -307,7 +307,7 @@ fn a_start_failure_has_a_closed_class_by_its_code() {
 fn a_start_failure_event_names_its_class_code_and_exit_code_and_nothing_else() {
     let event = start_failed_event(Some("run-1"), "deadline_invalid", "arguments");
     assert_eq!(event["severity"], "ERROR");
-    assert_eq!(event["message"], "runnel_run_start_failed");
+    assert_eq!(event["message"], "clyote_run_start_failed");
     assert_eq!(event["component"], "run");
     assert_eq!(event["step"], "start");
     assert_eq!(event["reason"], "arguments");
@@ -338,13 +338,13 @@ fn a_start_failure_still_prints_its_code_and_exits_with_two() {
 /// The two lines a registered code adds under it on standard error.
 fn hint_text(code: &str) -> String {
     let action =
-        runnel_core::diagnostic_registry::hint(code).expect("a registered code with an action");
-    format!("Action: {action}\nRun `runnel explain {code}` for what this code means.\n")
+        clyote_core::diagnostic_registry::hint(code).expect("a registered code with an action");
+    format!("Action: {action}\nRun `clyote explain {code}` for what this code means.\n")
 }
 
 #[test]
 fn a_start_failure_shows_the_registry_action_and_the_explain_command_under_its_code() {
-    let code = "RNL-RUN-MAX-RUNS-INVALID";
+    let code = "CLY-RUN-MAX-RUNS-INVALID";
     let mut console = Collect::default();
     assert_eq!(start_failed(&mut console, false, None, None, code, None), 2);
     assert_eq!(console.stderr, format!("{code}\n{}", hint_text(code)));
@@ -371,7 +371,7 @@ fn a_start_failure_shows_the_registry_action_and_the_explain_command_under_its_c
 
 #[test]
 fn the_json_object_of_a_failure_does_not_carry_the_text_lines() {
-    let code = "RNL-RUN-MAX-RUNS-INVALID";
+    let code = "CLY-RUN-MAX-RUNS-INVALID";
     let mut console = Collect::default();
     start_failed(&mut console, true, None, None, code, None);
     // Standard output holds the one object, as before: the registry action is its `hint`.
@@ -394,21 +394,21 @@ fn a_code_that_is_not_registered_adds_no_line() {
 
 #[test]
 fn a_commit_failure_keeps_its_own_sentence_and_adds_only_the_explain_command() {
-    let code = "RNL-COMMIT-OUTCOME-UNKNOWN";
+    let code = "CLY-COMMIT-OUTCOME-UNKNOWN";
     let mut console = Collect::default();
     print_run_error(&mut console, false, None, None, code, None);
     assert_eq!(
         console.stderr,
         format!(
-            "{code}\nThe commit outcome is unknown. Run again with the same idempotency key to converge.\nRun `runnel explain {code}` for what this code means.\n"
+            "{code}\nThe commit outcome is unknown. Run again with the same idempotency key to converge.\nRun `clyote explain {code}` for what this code means.\n"
         )
     );
 }
 
 #[test]
 fn the_diagnostics_of_a_failure_carry_the_action_of_each_code() {
-    let failure = ValidationFailure(vec![runnel_core::diagnostic(
-        "RNL-FILE-READ",
+    let failure = ValidationFailure(vec![clyote_core::diagnostic(
+        "CLY-FILE-READ",
         "pipeline",
         "",
         "Document file could not be read.",
@@ -422,12 +422,12 @@ fn the_diagnostics_of_a_failure_carry_the_action_of_each_code() {
         "configuration_invalid",
         Some(failure),
     );
-    let action = runnel_core::diagnostic_registry::hint("RNL-FILE-READ").unwrap();
-    let hint = runnel_core::diagnostic_registry::hint("configuration_invalid").unwrap();
+    let action = clyote_core::diagnostic_registry::hint("CLY-FILE-READ").unwrap();
+    let hint = clyote_core::diagnostic_registry::hint("configuration_invalid").unwrap();
     assert_eq!(
         console.stderr,
         format!(
-            "configuration_invalid\nAction: {hint}\nRun `runnel explain configuration_invalid` for what this code means.\nRNL-FILE-READ [pipeline] Document file could not be read.\n  Action: {action}\nRun `runnel explain RNL-FILE-READ` for what this code means.\n"
+            "configuration_invalid\nAction: {hint}\nRun `clyote explain configuration_invalid` for what this code means.\nCLY-FILE-READ [pipeline] Document file could not be read.\n  Action: {action}\nRun `clyote explain CLY-FILE-READ` for what this code means.\n"
         )
     );
 }

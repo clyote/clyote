@@ -1,7 +1,7 @@
 {
   "name": "killed",
   "recorded": false,
-  "source": "written by hand from common/runtime/src/result.rs and runnel/cli/src/commands/run.rs; not recorded from a binary",
+  "source": "written by hand from common/runtime/src/result.rs and clyote/cli/src/commands/run.rs; not recorded from a binary",
   "exit_code": 137,
   "stdout": "",
   "stderr": "",

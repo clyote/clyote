@@ -24,7 +24,7 @@ fn object_store_delegates_to_an_injectable_storage_client() {
 
 #[test]
 fn commit_control_adapter_writes_record_before_pointer_cas() {
-    use runnel_core::{
+    use clyote_core::{
         commit::{
             ObjectRef, PreparedStream, SourceSyncMode, WriteMode, claim_run_with_manifest_inputs,
             commit_selected_streams,
@@ -36,7 +36,7 @@ fn commit_control_adapter_writes_record_before_pointer_cas() {
     let now = chrono::DateTime::parse_from_rfc3339("2026-09-28T12:00:00Z")
         .unwrap()
         .to_utc();
-    let policy = runnel_core::commit::LeasePolicy::new(
+    let policy = clyote_core::commit::LeasePolicy::new(
         Duration::from_secs(60),
         Duration::from_secs(5),
         Duration::from_secs(1),
@@ -105,7 +105,7 @@ fn commit_control_adapter_writes_record_before_pointer_cas() {
     assert_eq!(receipt.prepared_path, "commits/conn/run-1/attempt-1.json");
     assert_eq!(store.client.requests.len(), 3);
     // The control records lie in the hidden area of the bucket.
-    let hidden = |path: &str| format!("_runnel/control/{path}");
+    let hidden = |path: &str| format!("_clyote/control/{path}");
     assert_eq!(store.client.requests[0].1, hidden(&receipt.pointer_path));
     assert_eq!(store.client.requests[1].1, hidden(&receipt.prepared_path));
     assert_eq!(store.client.requests[2].1, hidden(&receipt.pointer_path));
@@ -113,7 +113,7 @@ fn commit_control_adapter_writes_record_before_pointer_cas() {
 
 #[test]
 fn a_first_claim_reads_the_pointer_at_its_one_path_and_nothing_outside_the_prefix() {
-    use runnel_core::commit::{LeasePolicy, claim_run_with_manifest_inputs, pointer_path};
+    use clyote_core::commit::{LeasePolicy, claim_run_with_manifest_inputs, pointer_path};
 
     let timeout = Duration::from_secs(2);
     let policy = LeasePolicy::new(
@@ -129,8 +129,8 @@ fn a_first_claim_reads_the_pointer_at_its_one_path_and_nothing_outside_the_prefi
     // Objects with the pointer's name outside the control area of this prefix belong to someone
     // else: the claim neither reads nor refuses them.
     for name in [
-        "prefix/_runnel/pipelines/conn/commit-pointer.json",
-        "prefix/_runnel/control/pipeline-state/conn/commit-pointer.json",
+        "prefix/_clyote/pipelines/conn/commit-pointer.json",
+        "prefix/_clyote/control/pipeline-state/conn/commit-pointer.json",
         "pipelines/conn/commit-pointer.json",
     ] {
         store.client.control.insert(
@@ -162,7 +162,7 @@ fn a_first_claim_reads_the_pointer_at_its_one_path_and_nothing_outside_the_prefi
     assert!(!store.client.requests.is_empty());
     for (_, name, ..) in &store.client.requests {
         assert!(
-            name.starts_with("prefix/_runnel/control/"),
+            name.starts_with("prefix/_clyote/control/"),
             "the claim touched {name}"
         );
     }
@@ -170,7 +170,7 @@ fn a_first_claim_reads_the_pointer_at_its_one_path_and_nothing_outside_the_prefi
 
 #[test]
 fn recovery_control_records_use_create_only_and_generation_cas() {
-    use runnel_core::commit::{CasResult, CommitControlPort};
+    use clyote_core::commit::{CasResult, CommitControlPort};
     let timeout = Duration::from_secs(1);
     let mut store = GcsObjectStore::new("example-bucket".into(), FakeStorage::default());
     let path = "runs/conn/run.json";
@@ -192,17 +192,17 @@ fn recovery_control_records_use_create_only_and_generation_cas() {
 
 #[test]
 fn pointer_reader_verifies_referenced_output_generation_and_digest() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         ObjectRef, PreparedStream, SourceSyncMode, WriteMode, claim_run_with_manifest_inputs,
         commit_selected_streams, resolve_stream_view,
     };
-    use runnel_core::mapping::OutputIdentity;
+    use clyote_core::mapping::OutputIdentity;
 
     let timeout = Duration::from_secs(2);
     let now = chrono::DateTime::parse_from_rfc3339("2026-09-28T12:00:00Z")
         .unwrap()
         .to_utc();
-    let policy = runnel_core::commit::LeasePolicy::new(
+    let policy = clyote_core::commit::LeasePolicy::new(
         Duration::from_secs(60),
         Duration::from_secs(5),
         Duration::from_secs(1),
@@ -280,7 +280,7 @@ fn pointer_reader_verifies_referenced_output_generation_and_digest() {
 
 #[test]
 fn output_reader_requires_exact_generation_integrity_and_size_budget() {
-    use runnel_core::commit::{CommitControlPort, ObjectRef};
+    use clyote_core::commit::{CommitControlPort, ObjectRef};
 
     let timeout = Duration::from_secs(1);
     let mut store = GcsObjectStore::new("example-bucket".into(), FakeStorage::default());
@@ -351,9 +351,9 @@ fn an_upload_whose_response_was_lost_returns_the_object_it_created() {
 
 #[test]
 fn staging_garbage_is_listed_and_deleted_only_when_nothing_references_it() {
-    use runnel_core::commit::CommitControlPort;
+    use clyote_core::commit::CommitControlPort;
     let part =
-        |run: &str| format!("base/_runnel/staging/conn/{run}/attempt/stream-00000/part-00000.avro");
+        |run: &str| format!("base/_clyote/staging/conn/{run}/attempt/stream-00000/part-00000.avro");
     let mut store = GcsObjectStore::new("bucket".into(), FakeStorage::default()).in_prefix("base");
     for run in ["r1", "r2", "r3", "r5"] {
         store
@@ -366,7 +366,7 @@ fn staging_garbage_is_listed_and_deleted_only_when_nothing_references_it() {
         chrono::Utc::now() - chrono::Duration::minutes(1),
     );
     let pointer = serde_json::json!({
-        "schema_version": runnel_core::commit::POINTER_SCHEMA_VERSION,
+        "schema_version": clyote_core::commit::POINTER_SCHEMA_VERSION,
         "active_run": {
             "run_id": "r5", "attempt_id": "attempt", "owner": "o", "fence": 1,
             "lease_deadline": "2999-01-01T00:00:00Z"
@@ -424,7 +424,7 @@ fn staging_garbage_is_listed_and_deleted_only_when_nothing_references_it() {
 
 #[test]
 fn a_part_rewritten_or_gone_since_it_was_listed_is_skipped_not_failed() {
-    let path = "base/_runnel/staging/conn/r2/attempt/stream-00000/part-00000.avro";
+    let path = "base/_clyote/staging/conn/r2/attempt/stream-00000/part-00000.avro";
     let mut client = FakeStorage::default();
     client
         .put("bucket", path, b"x".to_vec(), Duration::from_secs(1))
@@ -448,14 +448,14 @@ fn options(min_age: Duration, delete: bool) -> StagingGcOptions<'static> {
 
 /// A store with `parts` unpublished, old staged parts and an idle commit pointer.
 fn garbage_store(parts: usize) -> GcsObjectStore<Spy> {
-    use runnel_core::commit::CommitControlPort;
+    use clyote_core::commit::CommitControlPort;
     // The pointer lies under the hidden root of the destination prefix the collection names.
     let mut store = GcsObjectStore::new("bucket".into(), Spy::default()).in_prefix("base");
     for index in 0..parts {
         store
             .put(
                 &format!(
-                    "base/_runnel/staging/conn/r{index:03}/attempt/stream-00000/part-00000.avro"
+                    "base/_clyote/staging/conn/r{index:03}/attempt/stream-00000/part-00000.avro"
                 ),
                 b"x".to_vec(),
                 Duration::from_secs(1),
@@ -467,7 +467,7 @@ fn garbage_store(parts: usize) -> GcsObjectStore<Spy> {
             "pipelines/conn/commit-pointer.json",
             None,
             serde_json::to_vec(&serde_json::json!({
-                "schema_version": runnel_core::commit::POINTER_SCHEMA_VERSION
+                "schema_version": clyote_core::commit::POINTER_SCHEMA_VERSION
             }))
             .unwrap(),
             Duration::from_secs(1),
@@ -492,7 +492,7 @@ struct Spy {
 
 struct Signal(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
-impl runnel_core::execution::CancellationPort for Signal {
+impl clyote_core::execution::CancellationPort for Signal {
     fn is_cancelled(&self) -> bool {
         self.0.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -546,7 +546,7 @@ impl StorageClient for Spy {
     fn verify_output_control(
         &mut self,
         bucket: &str,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         timeout: Duration,
     ) -> Result<(), CommitError> {
         self.inner.verify_output_control(bucket, object, timeout)
@@ -557,7 +557,7 @@ impl StorageClient for Spy {
         bucket: &str,
         prefix: &str,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
         let listed = self.inner.list_objects(bucket, prefix, timeout);
         if self.cancel_after_list {
             self.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -631,8 +631,8 @@ fn cancellation_after_a_successful_listing_deletes_nothing() {
     assert!(matches!(
         report,
         Err(CommitError::HistoryRead(
-            runnel_core::commit::HistoryReadDiagnostic {
-                failure: runnel_core::commit::HistoryReadFailure::Cancelled,
+            clyote_core::commit::HistoryReadDiagnostic {
+                failure: clyote_core::commit::HistoryReadFailure::Cancelled,
                 ..
             }
         ))
@@ -645,15 +645,15 @@ fn cancellation_after_a_successful_listing_deletes_nothing() {
 /// parts, so collecting garbage must enter the view-segment phase and read it before reaching a
 /// verdict. With `segment_exists` false the segment the pointer names is not stored.
 fn garbage_store_with_a_view_segment(parts: usize, segment_exists: bool) -> GcsObjectStore<Spy> {
-    use runnel_core::commit::CommitControlPort;
+    use clyote_core::commit::CommitControlPort;
     use sha2::Digest;
     let mut store = garbage_store(parts);
-    let segment = serde_json::to_vec(&runnel_core::commit::ViewSegment {
-        schema_version: runnel_core::commit::VIEW_SEGMENT_SCHEMA_VERSION,
+    let segment = serde_json::to_vec(&clyote_core::commit::ViewSegment {
+        schema_version: clyote_core::commit::VIEW_SEGMENT_SCHEMA_VERSION,
         pipeline_id: "conn".into(),
         stream: "items".into(),
-        objects: vec![runnel_core::commit::ObjectRef {
-            path: "base/_runnel/staging/conn/published/attempt/stream-00000/part-00000.avro".into(),
+        objects: vec![clyote_core::commit::ObjectRef {
+            path: "base/_clyote/staging/conn/published/attempt/stream-00000/part-00000.avro".into(),
             generation: 1,
             sha256: "c".repeat(64),
             bytes: 1,
@@ -662,7 +662,7 @@ fn garbage_store_with_a_view_segment(parts: usize, segment_exists: bool) -> GcsO
     })
     .unwrap();
     let sha256 = hex::encode(sha2::Sha256::digest(&segment));
-    let path = runnel_core::commit::view_segment_path("conn", &sha256);
+    let path = clyote_core::commit::view_segment_path("conn", &sha256);
     let generation = if segment_exists {
         store
             .create_immutable(&path, segment.clone(), Duration::from_secs(1))
@@ -671,7 +671,7 @@ fn garbage_store_with_a_view_segment(parts: usize, segment_exists: bool) -> GcsO
         1
     };
     let pointer = serde_json::json!({
-        "schema_version": runnel_core::commit::POINTER_SCHEMA_VERSION_VIEW_SEGMENTS,
+        "schema_version": clyote_core::commit::POINTER_SCHEMA_VERSION_VIEW_SEGMENTS,
         "streams": {"items": {
             "identity": {"schema": "a".repeat(64), "format": "b".repeat(64)},
             "objects": [],
@@ -719,8 +719,8 @@ fn cancellation_while_visiting_view_segments_deletes_nothing() {
     assert!(matches!(
         report,
         Err(CommitError::HistoryRead(
-            runnel_core::commit::HistoryReadDiagnostic {
-                failure: runnel_core::commit::HistoryReadFailure::Cancelled,
+            clyote_core::commit::HistoryReadDiagnostic {
+                failure: clyote_core::commit::HistoryReadFailure::Cancelled,
                 ..
             }
         ))
@@ -791,7 +791,7 @@ fn cancellation_between_deletions_leaves_the_rest_untouched_and_reported() {
     assert!(report.failed.is_empty() && report.skipped.is_empty());
     assert_eq!(
         report.stopped.map(|stopped| stopped.failure),
-        Some(runnel_core::commit::HistoryReadFailure::Cancelled)
+        Some(clyote_core::commit::HistoryReadFailure::Cancelled)
     );
     assert_eq!(
         store.client.delete_timeouts.len(),
@@ -835,7 +835,7 @@ fn one_deadline_bounds_every_deletion_not_each_deletion() {
     );
     assert_eq!(
         report.stopped.map(|stopped| stopped.failure),
-        Some(runnel_core::commit::HistoryReadFailure::DeadlineExceeded)
+        Some(clyote_core::commit::HistoryReadFailure::DeadlineExceeded)
     );
     // Each call received at most what was left, so the timeouts only shrink.
     let timeouts = &store.client.delete_timeouts;
@@ -849,10 +849,10 @@ fn an_unreadable_history_deletes_nothing() {
     let mut store = garbage_store(3);
     // A pointer that names an archive segment nobody stored: the references are unknowable.
     store.client.inner.control.insert(
-        "bucket/base/_runnel/control/pipelines/conn/commit-pointer.json".into(),
+        "bucket/base/_clyote/control/pipelines/conn/commit-pointer.json".into(),
         VersionedObject {
             bytes: serde_json::to_vec(&serde_json::json!({
-                "schema_version": runnel_core::commit::POINTER_SCHEMA_VERSION_ARCHIVED,
+                "schema_version": clyote_core::commit::POINTER_SCHEMA_VERSION_ARCHIVED,
                 "archive_head": {
                     "path": format!("pipelines/conn/pointer-archive/1-{}.json", "a".repeat(64)),
                     "generation": 1,
@@ -878,7 +878,7 @@ fn an_unreadable_history_deletes_nothing() {
 
 #[test]
 fn the_control_store_lists_with_sizes_and_deletes_one_exact_generation() {
-    use runnel_core::commit::CommitControlPort;
+    use clyote_core::commit::CommitControlPort;
     let timeout = Duration::from_secs(1);
     let mut store = GcsObjectStore::new("bucket".into(), FakeStorage::default());
     assert!(store.collects_objects());
@@ -920,7 +920,7 @@ fn the_control_store_lists_with_sizes_and_deletes_one_exact_generation() {
         store
             .client
             .output
-            .contains_key("bucket/_runnel/control/pipelines/conn/run-index/root-1-a.json"),
+            .contains_key("bucket/_clyote/control/pipelines/conn/run-index/root-1-a.json"),
         "a control record is an object of the hidden area"
     );
     assert_eq!(
@@ -952,15 +952,15 @@ fn the_control_store_lists_with_sizes_and_deletes_one_exact_generation() {
 
 #[test]
 fn control_records_lie_under_the_prefix_and_another_prefix_does_not_find_the_pipeline() {
-    use runnel_core::commit::CommitControlPort;
+    use clyote_core::commit::CommitControlPort;
     let timeout = Duration::from_secs(1);
     let mut store =
         GcsObjectStore::new("bucket".into(), FakeStorage::default()).in_prefix("herbarium/");
-    assert_eq!(store.control_root(), "herbarium/_runnel");
-    assert_eq!(store.control_location(), "gs://bucket/herbarium/_runnel/");
+    assert_eq!(store.control_root(), "herbarium/_clyote");
+    assert_eq!(store.control_location(), "gs://bucket/herbarium/_clyote/");
     store
         .create_immutable(
-            &runnel_core::commit::pointer_path("conn"),
+            &clyote_core::commit::pointer_path("conn"),
             b"{}".to_vec(),
             timeout,
         )
@@ -969,7 +969,7 @@ fn control_records_lie_under_the_prefix_and_another_prefix_does_not_find_the_pip
         store
             .client
             .output
-            .contains_key("bucket/herbarium/_runnel/control/pipelines/conn/commit-pointer.json")
+            .contains_key("bucket/herbarium/_clyote/control/pipelines/conn/commit-pointer.json")
     );
     let location = store.control_location();
     assert_eq!(
@@ -984,7 +984,7 @@ fn control_records_lie_under_the_prefix_and_another_prefix_does_not_find_the_pip
     assert_eq!(
         crate::require_pipeline(&mut elsewhere, &location, "conn", timeout),
         Err(crate::PipelineLookup::NotFound {
-            location: "gs://bucket/other/_runnel/".into()
+            location: "gs://bucket/other/_clyote/".into()
         })
     );
     let refusal = crate::require_pipeline(&mut elsewhere, &location, "conn", timeout)
@@ -1007,20 +1007,20 @@ fn control_records_use_the_one_canonical_control_directory() {
         store
             .client
             .control
-            .contains_key("example-bucket/warehouse/_runnel/control/owners/raw/trailers.json")
+            .contains_key("example-bucket/warehouse/_clyote/control/owners/raw/trailers.json")
     );
 }
 
 #[test]
 fn the_hidden_area_writes_only_staging_and_control() {
-    use runnel_core::commit::CommitControlPort;
-    use runnel_core::commit::hidden_area::CONTROL_ROOTS;
-    use runnel_core::execution::ObjectPort;
+    use clyote_core::commit::CommitControlPort;
+    use clyote_core::commit::hidden_area::CONTROL_ROOTS;
+    use clyote_core::execution::ObjectPort;
     let timeout = Duration::from_secs(1);
     let mut store = GcsObjectStore::new("bucket".into(), FakeStorage::default()).in_prefix("pre");
     store
         .put(
-            "pre/_runnel/staging/conn/run/attempt/part.avro",
+            "pre/_clyote/staging/conn/run/attempt/part.avro",
             b"x".to_vec(),
             timeout,
         )
@@ -1033,7 +1033,7 @@ fn the_hidden_area_writes_only_staging_and_control() {
     let mut top = std::collections::BTreeSet::new();
     for key in store.client.control.keys() {
         let rest = key
-            .strip_prefix("bucket/pre/_runnel/")
+            .strip_prefix("bucket/pre/_clyote/")
             .expect("every record lies under the hidden root");
         top.insert(rest.split('/').next().unwrap().to_owned());
     }
@@ -1049,14 +1049,14 @@ fn the_hidden_area_writes_only_staging_and_control() {
         "outcomes/",
         "maintenance/",
         "raw-owners/",
-        "_runnel_enrich/",
+        "_clyote_enrich/",
     ] {
         assert!(
             !store
                 .client
                 .control
                 .keys()
-                .any(|key| key.contains(&format!("_runnel/{retired}"))),
+                .any(|key| key.contains(&format!("_clyote/{retired}"))),
             "no record is written under the retired name {retired}"
         );
     }

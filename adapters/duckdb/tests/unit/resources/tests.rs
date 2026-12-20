@@ -1,12 +1,12 @@
 use super::*;
 use crate::{DestinationConfig, DuckDbControlStore};
-use runnel_core::execution::{InstanceLimits, MIB};
+use clyote_core::execution::{InstanceLimits, MIB};
 use serde_json::json;
 
 fn destination(extra: Value) -> Value {
     let mut value = json!({
         "type": "duckdb",
-        "path": "/data/runnel.duckdb",
+        "path": "/data/clyote.duckdb",
         "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
     });
     for (key, field) in extra.as_object().unwrap() {
@@ -117,7 +117,7 @@ fn an_enormous_limit_saturates_the_estimate_instead_of_overflowing() {
 #[test]
 fn a_pipeline_opened_with_resources_runs_under_them() {
     let dir = std::env::temp_dir().join(format!(
-        "runnel-duckdb-resources-{}",
+        "clyote-duckdb-resources-{}",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -232,7 +232,7 @@ fn a_fully_set_document_is_returned_unchanged_by_the_profile() {
 #[test]
 fn a_pipeline_opened_with_the_derived_resources_of_a_512_mib_instance_runs_under_them() {
     let dir = std::env::temp_dir().join(format!(
-        "runnel-duckdb-derived-resources-{}",
+        "clyote-duckdb-derived-resources-{}",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()

@@ -13,13 +13,13 @@
 /// Logs one refused ETag. `etag` is the text the service returned, or `None` when it sent none.
 pub fn log_unreadable_etag(provider: &str, operation: &str, object: &str, etag: Option<&str>) {
     let reason = refusal_reason(etag);
-    runnel_core::commit::emit_process_event_line(&etag_line(provider, operation, object, reason));
+    clyote_core::commit::emit_process_event_line(&etag_line(provider, operation, object, reason));
 }
 
 /// The one JSON line that names a refused ETag.
 fn etag_line(provider: &str, operation: &str, object: &str, reason: &str) -> String {
     format!(
-        "{{\"severity\":\"ERROR\",\"level\":\"ERROR\",\"message\":\"runnel_store_etag_unreadable\",\
+        "{{\"severity\":\"ERROR\",\"level\":\"ERROR\",\"message\":\"clyote_store_etag_unreadable\",\
          \"provider\":{},\"operation\":{},\"object\":{},\"reason\":{}}}",
         json_string(provider),
         json_string(operation),
@@ -75,7 +75,7 @@ mod tests {
         let line = etag_line("s3", "list_all", "a/b\"c", "weak");
         assert!(!line.contains('\n'), "{line}");
         assert!(line.starts_with("{\"severity\":\"ERROR\""), "{line}");
-        assert!(line.contains("\"message\":\"runnel_store_etag_unreadable\""));
+        assert!(line.contains("\"message\":\"clyote_store_etag_unreadable\""));
         assert!(line.contains("\"provider\":\"s3\""));
         assert!(line.contains("\"operation\":\"list_all\""));
         assert!(line.contains("\"object\":\"a/b\\\"c\""), "{line}");

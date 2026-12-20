@@ -1,7 +1,7 @@
-# One long-lived `runnel serve --serve-project serve.yaml` process hosts the Pipeline and runs it
+# One long-lived `clyote serve --serve-project serve.yaml` process hosts the Pipeline and runs it
 # on its own timer, at the `interval_seconds` of the document. A start that finds the previous run
 # still going is skipped, never queued.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: serve
 limits:
   # One run at a time is enough for one Pipeline; a tick that finds the slot held is skipped.

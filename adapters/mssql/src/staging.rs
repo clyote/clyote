@@ -1,8 +1,8 @@
 //! Each run has one session, one temporary table per stream and no durable staging.
 use std::{borrow::Cow, collections::BTreeMap};
 
-use runnel_core::commit::{CommitError, CursorCheckpoint, WriteMode};
-use runnel_core::execution::{
+use clyote_core::commit::{CommitError, CursorCheckpoint, WriteMode};
+use clyote_core::execution::{
     DestinationBufferMetrics, DestinationRecordSink, ExecutionError, RecordSink,
     SelectedStreamDescriptor,
 };
@@ -61,7 +61,7 @@ pub(crate) struct Stage {
     pub(crate) mode: WriteMode,
     pub(crate) layout: Layout,
     required_cursor: Option<(String, bool)>,
-    source_mode: runnel_core::commit::SourceSyncMode,
+    source_mode: clyote_core::commit::SourceSyncMode,
     /// The cursor field of the stream, which a repair that replaces rows by their cursor reads.
     repair_cursor: Option<String>,
     /// The primary key a repair that compares keys requires on every record: the layout keeps the
@@ -76,7 +76,7 @@ pub(crate) struct Staging {
     pub(crate) tables: BTreeMap<usize, Stage>,
     pub(crate) buffer: DestinationBufferMetrics,
     /// The durable context of each stream, by stream key: the source of the contract columns.
-    contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+    contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     connector: Connector,
     /// Set for a repair run: each window commits its rows and the repair's progress in one
     /// transaction.
@@ -138,7 +138,7 @@ impl Staging {
                 refusal::note("key_policy_conflict");
                 return Err(CommitError::InvalidPreparedOutput);
             }
-            let name = format!("#runnel_stage_{}", stream.source_index);
+            let name = format!("#clyote_stage_{}", stream.source_index);
             session.batch(
                 &format!(
                     "CREATE TABLE {name} ([ordinal] bigint NOT NULL, [fields] nvarchar(max) NOT NULL);"
@@ -169,7 +169,7 @@ impl Staging {
                         .map(|field| {
                             (
                                 field.clone(),
-                                runnel_core::dedup::cursor_allows_null(&settings.schema, field),
+                                clyote_core::dedup::cursor_allows_null(&settings.schema, field),
                             )
                         }),
                     layout: Layout {
@@ -237,12 +237,12 @@ impl Staging {
     fn commit_repair(
         &mut self,
         index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<runnel_core::execution::RepairWindowCommitted, CommitError> {
+    ) -> Result<clyote_core::execution::RepairWindowCommitted, CommitError> {
         use crate::control::Control;
-        use runnel_core::commit::RepairDedup;
+        use clyote_core::commit::RepairDedup;
         let expected = expected_generation.ok_or(CommitError::InvalidPreparedOutput)?;
         let repair = self
             .repair
@@ -281,9 +281,9 @@ impl Staging {
                 "SET XACT_ABORT ON; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; BEGIN TRANSACTION;",
                 REPAIR_STATEMENT,
             )?;
-            let path = runnel_core::commit::pointer_path(&pipeline_id);
+            let path = clyote_core::commit::pointer_path(&pipeline_id);
             let current =
-                runnel_core::commit::CommitControlPort::read(&mut tx, &path, REPAIR_STATEMENT)?
+                clyote_core::commit::CommitControlPort::read(&mut tx, &path, REPAIR_STATEMENT)?
                     .ok_or(CommitError::InvalidPointer)?;
             if current.generation != expected {
                 return Err(CommitError::FencedOwner);
@@ -390,12 +390,12 @@ impl Staging {
                 tx.session
                     .batch(&format!("DELETE FROM {}", stage.name), REPAIR_STATEMENT)?;
             }
-            let output = runnel_core::commit::ExternalCommittedOutput {
+            let output = clyote_core::commit::ExternalCommittedOutput {
                 stream: stream_key.clone(),
                 identity: settings
                     .output_identity()
                     .map_err(|_| CommitError::InvalidPreparedOutput)?,
-                target: runnel_core::commit::ExternalTableRef {
+                target: clyote_core::commit::ExternalTableRef {
                     project: settings.database.clone(),
                     dataset: settings.target_schema.clone(),
                     table: stage.target.clone(),
@@ -405,13 +405,13 @@ impl Staging {
                 records: staged,
                 evolution: None,
             };
-            let progress = runnel_core::commit::RepairProgress {
+            let progress = clyote_core::commit::RepairProgress {
                 repair_id: window.repair_id.to_owned(),
                 done_through: window.done_through,
                 windows: window.windows,
                 counts,
             };
-            let Some((pointer, next_bytes)) = runnel_core::commit::external_repair_window_pointer(
+            let Some((pointer, next_bytes)) = clyote_core::commit::external_repair_window_pointer(
                 current.generation,
                 &current.bytes,
                 expected,
@@ -422,16 +422,16 @@ impl Staging {
             else {
                 return Ok(None);
             };
-            match runnel_core::commit::CommitControlPort::compare_and_swap(
+            match clyote_core::commit::CommitControlPort::compare_and_swap(
                 &mut tx,
                 &path,
                 Some(current.generation),
                 next_bytes,
                 REPAIR_STATEMENT,
             )? {
-                runnel_core::commit::CasResult::Written { generation } => {
+                clyote_core::commit::CasResult::Written { generation } => {
                     let next_context = match pointer.active_run.as_ref() {
-                        Some(active) if staged > 0 => runnel_core::commit::record_context_in(
+                        Some(active) if staged > 0 => clyote_core::commit::record_context_in(
                             &pointer,
                             &pipeline_id,
                             &active.run_id,
@@ -445,7 +445,7 @@ impl Staging {
                         .map_err(|_| CommitError::OutcomeUnknown)?;
                     Ok(Some((generation, counts, next_context)))
                 }
-                runnel_core::commit::CasResult::Conflict => {
+                clyote_core::commit::CasResult::Conflict => {
                     Err(CommitError::ConcurrentModification)
                 }
             }
@@ -460,7 +460,7 @@ impl Staging {
         tx.session.clear_deadline();
         self.session = tx.session;
         let Some((generation, counts, next_context)) = outcome? else {
-            return Ok(runnel_core::execution::RepairWindowCommitted {
+            return Ok(clyote_core::execution::RepairWindowCommitted {
                 generation: None,
                 counts: window.counts,
             });
@@ -471,14 +471,14 @@ impl Staging {
         if let Some(next) = next_context {
             self.contexts.insert(stream_key, next);
         }
-        Ok(runnel_core::execution::RepairWindowCommitted {
+        Ok(clyote_core::execution::RepairWindowCommitted {
             generation: Some(generation),
             counts,
         })
     }
 }
 
-fn window_source_mode(stage: &Stage) -> runnel_core::commit::SourceSyncMode {
+fn window_source_mode(stage: &Stage) -> clyote_core::commit::SourceSyncMode {
     stage.source_mode
 }
 
@@ -495,7 +495,7 @@ impl RecordSink for Staging {
 
     fn set_record_contexts(
         &mut self,
-        contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+        contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     ) {
         self.contexts = contexts;
     }
@@ -511,10 +511,10 @@ impl RecordSink for Staging {
     fn commit_repair_window(
         &mut self,
         stream_index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> SinkResult<runnel_core::execution::RepairWindowCommitted> {
+    ) -> SinkResult<clyote_core::execution::RepairWindowCommitted> {
         self.commit_repair(stream_index, window, expected_generation, now)
             .map_err(|_| {
                 refusal::note("database_commit_failed");
@@ -545,7 +545,7 @@ impl RecordSink for Staging {
                 for record in records {
                     // Admission covers a conservative allowance for field encoding, the TDS
                     // UTF-16 copy and the negotiated packet scratch, one row at a time.
-                    let estimate = runnel_core::execution::retained_value_bytes(record)
+                    let estimate = clyote_core::execution::retained_value_bytes(record)
                         .saturating_mul(16)
                         .saturating_add(stage.layout.columns.len().saturating_mul(128))
                         .saturating_add(128 * 1024);
@@ -585,8 +585,8 @@ impl DestinationRecordSink for Staging {
 }
 
 /// A contract cell as the text its column stores, the form `OPENJSON` hands back to `CONVERT`.
-fn cell_text(cell: &runnel_core::output_contract::Cell) -> Option<String> {
-    use runnel_core::output_contract::Cell;
+fn cell_text(cell: &clyote_core::output_contract::Cell) -> Option<String> {
+    use clyote_core::output_contract::Cell;
     match cell {
         Cell::Text(text) | Cell::Json(text) => Some(text.clone()),
         Cell::Timestamp(at) => Some(at.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)),
@@ -600,7 +600,7 @@ impl Stage {
         stream_index: usize,
         index: usize,
         record: &Value,
-        context: &runnel_core::mapping::RecordContext,
+        context: &clyote_core::mapping::RecordContext,
     ) -> SinkResult<TokenRow<'static>> {
         // A deduplicating stream's rows compete by their key, so a record without one has no place
         // to compete: it is refused with its position.
@@ -610,11 +610,11 @@ impl Stage {
             &self.layout.primary_key
         };
         if !required_keys.is_empty()
-            && let Some(path) = runnel_core::dedup::missing_primary_key_path(record, required_keys)
+            && let Some(path) = clyote_core::dedup::missing_primary_key_path(record, required_keys)
         {
             return Err(refusal::note_mapping(
                 "primary_key_missing",
-                runnel_core::dedup::primary_key_missing_error(stream_index, index, path),
+                clyote_core::dedup::primary_key_missing_error(stream_index, index, path),
             ));
         }
         if let Some((field, nullable)) = &self.required_cursor
@@ -624,19 +624,19 @@ impl Stage {
         {
             return Err(refusal::note_mapping(
                 "cursor_value_missing",
-                runnel_core::dedup::required_cursor_error(stream_index, index, field),
+                clyote_core::dedup::required_cursor_error(stream_index, index, field),
             ));
         }
         // The payload and the control columns come from the contract, already as the text each
         // column stores; the declared columns are encoded by their type.
-        let canonical = runnel_core::output_contract::canonical_json(record).map_err(|_| {
+        let canonical = clyote_core::output_contract::canonical_json(record).map_err(|_| {
             refusal::note("value_refused");
             ExecutionError::Sink
         })?;
         let offset = usize::try_from(context.record_offset).map_err(|_| ExecutionError::Sink)?;
         let record_index = index.checked_add(offset).ok_or(ExecutionError::Sink)?;
-        let control = runnel_core::output_contract::ControlValues::derive(
-            &runnel_core::output_contract::RowInput {
+        let control = clyote_core::output_contract::ControlValues::derive(
+            &clyote_core::output_contract::RowInput {
                 context: Some(context),
                 stream_index,
                 record_index,
@@ -649,7 +649,7 @@ impl Stage {
         .map_err(|error| refusal::note_mapping("metadata_invalid", error))?;
         let mut generated = BTreeMap::new();
         generated.insert(
-            runnel_core::output_contract::PAYLOAD_COLUMN,
+            clyote_core::output_contract::PAYLOAD_COLUMN,
             Some(control.payload.clone()),
         );
         for (column, cell) in control.cells() {
@@ -712,7 +712,7 @@ impl Stage {
                  FROM {owners} AS owned WITH (UPDLOCK, HOLDLOCK)
                  JOIN sys.extended_properties AS marker
                    ON marker.class = 1 AND marker.major_id = owned.[object_id]
-                   AND marker.minor_id = 0 AND marker.name = N'runnel_owner_v1'
+                   AND marker.minor_id = 0 AND marker.name = N'clyote_owner_v1'
                  WHERE owned.[object_id] = @P1 AND CONVERT(nvarchar(128), marker.value) = @P2"
                     ),
                     &[&object, &pipeline_id],
@@ -771,7 +771,7 @@ impl Stage {
                 TIMEOUT,
             )?;
             session.query(
-                "EXEC sys.sp_addextendedproperty @name = N'runnel_owner_v1', @value = @P1,
+                "EXEC sys.sp_addextendedproperty @name = N'clyote_owner_v1', @value = @P1,
                     @level0type = N'SCHEMA', @level0name = @P2,
                     @level1type = N'TABLE', @level1name = @P3",
                 &[&pipeline_id, &settings.target_schema, &self.target],
@@ -846,10 +846,10 @@ mod layout_tests {
 
     #[test]
     fn a_registered_layout_follows_the_renamed_column() {
-        let renames = [("_runnel_data_json", "_runnel_record_json")];
-        let migrated = Layout::renamed(&layout("_runnel_data_json"), &renames).unwrap();
+        let renames = [("_clyote_data_json", "_clyote_record_json")];
+        let migrated = Layout::renamed(&layout("_clyote_data_json"), &renames).unwrap();
         // The registration of a table a run of the current version made.
-        assert_eq!(migrated, layout("_runnel_record_json"));
+        assert_eq!(migrated, layout("_clyote_record_json"));
         // A second pass changes nothing, and neither does a text that is no layout.
         assert_eq!(Layout::renamed(&migrated, &renames), None);
         assert_eq!(Layout::renamed("not a layout", &renames), None);
@@ -861,11 +861,11 @@ mod layout_tests {
             stream: "items".into(),
             columns: vec![
                 Column {
-                    name: "_runnel_data_json".into(),
+                    name: "_clyote_data_json".into(),
                     kind: SqlType::Json,
                 },
                 Column {
-                    name: "_runnel_record_json".into(),
+                    name: "_clyote_record_json".into(),
                     kind: SqlType::Json,
                 },
             ],
@@ -874,7 +874,7 @@ mod layout_tests {
         })
         .unwrap();
         assert_eq!(
-            Layout::renamed(&both, &[("_runnel_data_json", "_runnel_record_json")]),
+            Layout::renamed(&both, &[("_clyote_data_json", "_clyote_record_json")]),
             None
         );
     }

@@ -1,6 +1,6 @@
-//! Runnel Enrich's enrichment contract.
+//! Clyote Enrich's enrichment contract.
 //!
-//! Runnel Enrich is to enrichment what Runnel Transform is to transform. A Pipeline document with an `enrich` stage
+//! Clyote Enrich is to enrichment what Clyote Transform is to transform. A Pipeline document with an `enrich` stage
 //! says which operations (transcription, summary, sentiment, classification) run over each input row
 //! and which columns the output tables hold. This library holds the part that needs no file, no
 //! network and no store:
@@ -18,7 +18,7 @@
 //!   and the clock ([`Clock`]) are ports, and [`MemoryCache`] and [`VirtualClock`] are the fakes.
 //!
 //! Every refusal is a [`Diagnostic`] with a registered `ENR-*` code ([`diagnostics`]) and the JSON
-//! pointer of the offending value. The composition root, `runnel-enrich-cli`, reads the files and passes the
+//! pointer of the offending value. The composition root, `clyote-enrich-cli`, reads the files and passes the
 //! parsed documents in. The library depends on third-party crates only.
 
 mod allow;
@@ -68,7 +68,7 @@ pub use classify::{
     WAITING_FOR_TAXONOMY, null_classification_columns,
 };
 pub use clock::{Clock, SystemClock, VirtualClock};
-pub use columns::{Column, RUNNEL_ENRICH_STATUSES, operation_columns, output_schema, row_columns};
+pub use columns::{CLYOTE_ENRICH_STATUSES, Column, operation_columns, output_schema, row_columns};
 pub use diagnostics::Diagnostic;
 pub use digest::{
     GENERATION_SEED, GENERATION_TEMPERATURE, canonical_json, label_set_digest, manual_identity,

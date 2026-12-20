@@ -22,12 +22,12 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, VersionedObject,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::sources::failure::note_code;
-use runnel_s3_client::credentials::CredentialsProvider;
+use clyote_core::digest::sha256_hex;
+use clyote_core::sources::failure::note_code;
+use clyote_s3_client::credentials::CredentialsProvider;
 use serde_json::Value;
 
 use crate::columns::{CatalogType, Column, column_definitions};
@@ -42,8 +42,8 @@ pub(crate) const STORAGE: CommitError = CommitError::StoreFailure;
 /// The component named in a failure line.
 pub(crate) const COMPONENT: &str = "redshift";
 /// The control table of the shared commit protocol, in the target schema. A stream table cannot
-/// take this name: names that start with `_runnel_` are refused.
-pub const OBJECTS: &str = "_runnel_control_objects";
+/// take this name: names that start with `_clyote_` are refused.
+pub const OBJECTS: &str = "_clyote_control_objects";
 /// The columns of the control table, in order, with the types the catalog reports for them. A
 /// table of that name with other columns, in another order or under other types, is not one this
 /// destination made, and it is refused.
@@ -880,7 +880,7 @@ pub(crate) fn publication_with(
         note_code(
             COMPONENT,
             "batch_too_large",
-            "RNL-REDSHIFT-DESTINATION-BATCH-TOO-LARGE",
+            "CLY-REDSHIFT-DESTINATION-BATCH-TOO-LARGE",
         );
         return Err(CommitError::InvalidPreparedOutput);
     }

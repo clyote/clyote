@@ -1,32 +1,32 @@
 //! Golden values of the BigQuery metadata contract. Each literal pins one observable output:
 //! the partition column, both output identities, the schema digest, one mapped row, and the
 //! columns the schema adds.
-use runnel_bigquery::bigquery_planner::{
+use clyote_bigquery::bigquery_planner::{
     DestinationConfig, OutputMetadata, ROW_ORDINAL_COLUMN, output_schema,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-const GOLDEN_PARTITION: &str = "_runnel_extracted_at";
+const GOLDEN_PARTITION: &str = "_clyote_extracted_at";
 const GOLDEN_SCHEMA_IDENTITY: &str =
     "f6744e391dcb67a65dd4922d694f518ec72615ab97ea3fd839f5f1c044d8f7d0";
 const GOLDEN_FORMAT_IDENTITY: &str =
     "0a4b359eb81861b2335b997db6b6df6555c8289ff49de7245c5c7449dd07585e";
-const GOLDEN_ROW: &str = r#"{"_runnel_extracted_at":"2026-11-12 00:00:00","_runnel_generation_id":"3","_runnel_loaded_at":"2026-11-12 00:00:00","_runnel_metadata_json":{"field_changes":[],"origin_type":"run","run_id":"run"},"_runnel_raw_id":"18859122-fb8f-5450-b3a2-6569347e4b8a","_runnel_record_json":"{\"id\":1,\"name\":\"a\"}","id":"1"}"#;
+const GOLDEN_ROW: &str = r#"{"_clyote_extracted_at":"2026-11-12 00:00:00","_clyote_generation_id":"3","_clyote_loaded_at":"2026-11-12 00:00:00","_clyote_metadata_json":{"field_changes":[],"origin_type":"run","run_id":"run"},"_clyote_raw_id":"18859122-fb8f-5450-b3a2-6569347e4b8a","_clyote_record_json":"{\"id\":1,\"name\":\"a\"}","id":"1"}"#;
 // Sorted by name, as `added_columns` returns them; the row above is in the canonical key order.
 const GOLDEN_ADDED: &[&str] = &[
-    "_runnel_extracted_at",
-    "_runnel_generation_id",
-    "_runnel_loaded_at",
-    "_runnel_metadata_json",
-    "_runnel_raw_id",
-    "_runnel_record_json",
+    "_clyote_extracted_at",
+    "_clyote_generation_id",
+    "_clyote_loaded_at",
+    "_clyote_metadata_json",
+    "_clyote_raw_id",
+    "_clyote_record_json",
 ];
 
 fn destination(write_mode: &str) -> DestinationConfig {
     DestinationConfig::parse(&json!({
         "type":"bigquery",
-        "project_id":"runnel-test-1",
+        "project_id":"clyote-test-1",
         "dataset_id":"analytics",
         "location":"US",
         "table_prefix":"api",
@@ -42,7 +42,7 @@ fn metadata() -> OutputMetadata {
     let at = chrono::DateTime::parse_from_rfc3339("2026-11-12T00:00:00Z")
         .unwrap()
         .to_utc();
-    let context = runnel_core::mapping::RecordContext {
+    let context = clyote_core::mapping::RecordContext {
         pipeline_id: "connection".into(),
         stream_key: "items".into(),
         record_offset: 0,
@@ -93,7 +93,7 @@ fn metadata_names_match_the_golden_contract() {
 
 #[test]
 fn row_ordinal_column_is_used_by_every_dedup_plan() {
-    assert_eq!(ROW_ORDINAL_COLUMN, "_runnel_stage_ordinal");
+    assert_eq!(ROW_ORDINAL_COLUMN, "_clyote_stage_ordinal");
     let primary_key = ["id".to_owned()];
     for write_mode in ["append", "overwrite", "append_deduped", "overwrite_deduped"] {
         let config = destination(write_mode);

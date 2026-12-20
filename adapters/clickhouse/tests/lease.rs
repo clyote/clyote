@@ -2,9 +2,9 @@
 //! table has no unique key and no conditional write, so two writers can both insert a claim, and
 //! only a read that follows a writer's own insert tells whether another claim exists.
 
-use runnel_clickhouse::client::ClickHouseClient;
-use runnel_clickhouse::control::{ClickHouseControlStore, Lease};
-use runnel_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
+use clyote_clickhouse::client::ClickHouseClient;
+use clyote_clickhouse::control::{ClickHouseControlStore, Lease};
+use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -45,7 +45,7 @@ impl HttpPort for Server {
         let sql = String::from_utf8(request.body.clone().unwrap()).unwrap();
         let mut log = self.0.lock().unwrap();
         let mut answer = String::new();
-        if sql.starts_with("INSERT INTO `db`.`runnel_lease_log`") {
+        if sql.starts_with("INSERT INTO `db`.`clyote_lease_log`") {
             let release = sql.contains("toUInt64(1)");
             let ttl: u64 = param("ttl").parse().unwrap_or(0);
             let now = log.now_ms;
@@ -99,7 +99,7 @@ fn client() -> ClickHouseClient {
 #[test]
 fn a_second_writer_is_refused_while_the_first_holds_the_lease() {
     let log = Arc::new(Mutex::new(Log::default()));
-    let (client, control) = (client(), ClickHouseControlStore::new("db", "runnel"));
+    let (client, control) = (client(), ClickHouseControlStore::new("db", "clyote"));
     let mut http = Server(log.clone());
     control
         .acquire_lease(&client, &mut http, &lease("a"))
@@ -123,7 +123,7 @@ fn a_second_writer_is_refused_while_the_first_holds_the_lease() {
 #[test]
 fn a_claim_that_ran_past_its_end_does_not_block_the_next_writer() {
     let log = Arc::new(Mutex::new(Log::default()));
-    let (client, control) = (client(), ClickHouseControlStore::new("db", "runnel"));
+    let (client, control) = (client(), ClickHouseControlStore::new("db", "clyote"));
     let mut http = Server(log.clone());
     control
         .acquire_lease(&client, &mut http, &lease("a"))
@@ -154,7 +154,7 @@ fn two_writers_never_both_proceed_in_any_interleaving() {
     let steps = [Step::Claim(0), Step::Read(0), Step::Claim(1), Step::Read(1)];
     for order in orders {
         let log = Arc::new(Mutex::new(Log::default()));
-        let (client, control) = (client(), ClickHouseControlStore::new("db", "runnel"));
+        let (client, control) = (client(), ClickHouseControlStore::new("db", "clyote"));
         let mut http = Server(log);
         let leases = [lease("a"), lease("b")];
         let mut alone = [false, false];

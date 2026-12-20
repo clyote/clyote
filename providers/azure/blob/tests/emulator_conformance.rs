@@ -4,27 +4,27 @@
 //!
 //! What a pass shows: the commit protocol (staged outputs, create-only records, the pointer's
 //! compare-and-set, exact-generation reads and deletes) works over the Blob client against a server
-//! Runnel did not write. It says nothing about Microsoft's service. It also does not prove that a
+//! Clyote did not write. It says nothing about Microsoft's service. It also does not prove that a
 //! block upload refuses to replace an existing blob: the emulator ignores `If-None-Match` on Put
 //! Block List (see `a_block_upload_refuses_to_replace_an_existing_blob` in the client's tests), and
 //! the contract cases write blobs below the block threshold.
 //!
-//! Ignored by default, and each test returns early unless `RUNNEL_TEST_FLOCI_AZ` names the
+//! Ignored by default, and each test returns early unless `CLYOTE_TEST_FLOCI_AZ` names the
 //! emulator's base URL (`http://127.0.0.1:4577`). The emulator takes any account key, so the test
 //! makes one up for the run. Run:
 //!
 //! ```text
-//! RUNNEL_TEST_FLOCI_AZ=http://127.0.0.1:4577 rcargo test --locked --offline -p runnel-azure-blob --test emulator_conformance -- --ignored
+//! CLYOTE_TEST_FLOCI_AZ=http://127.0.0.1:4577 rcargo test --locked --offline -p clyote-azure-blob --test emulator_conformance -- --ignored
 //! ```
 #[path = "../../../../common/formats/tests/support/object_publication.rs"]
 mod contract;
 #[path = "../../../aws/s3/tests/support/shared_store.rs"]
 mod shared_store;
 
-use runnel_azure_blob_client::{AzureBlobClient, BlobCredential, BlobEndpoint};
-use runnel_core::InsecureHttpHosts;
-use runnel_http::{ClientSettings, EgressPolicy};
-use runnel_object_store::ObjectStore;
+use clyote_azure_blob_client::{AzureBlobClient, BlobCredential, BlobEndpoint};
+use clyote_core::InsecureHttpHosts;
+use clyote_http::{ClientSettings, EgressPolicy};
+use clyote_object_store::ObjectStore;
 use shared_store::SharedStore;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -37,7 +37,7 @@ const KEY: &str = "cnVubmVsLWVtdWxhdG9yLXRlc3Qta2V5LTAwMDA=";
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 fn base() -> Option<String> {
-    std::env::var("RUNNEL_TEST_FLOCI_AZ").ok()
+    std::env::var("CLYOTE_TEST_FLOCI_AZ").ok()
 }
 
 /// A container of its own, made with one plain request.
@@ -76,24 +76,24 @@ fn store(base: &str, container: &str) -> SharedStore<AzureBlobClient> {
 }
 
 #[test]
-#[ignore = "needs the floci-az emulator (RUNNEL_TEST_FLOCI_AZ)"]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
 fn azure_shared_format_and_two_commit_contract_over_the_client() {
     let Some(base) = base() else {
         return;
     };
     let container = create_container(&base, "pub");
-    runnel_azure_blob::register_azure_blob().unwrap();
+    clyote_azure_blob::register_azure_blob().unwrap();
     contract::assert_publication_contract(|_| store(&base, &container), "azure_blob", &container);
 }
 
 #[test]
-#[ignore = "needs the floci-az emulator (RUNNEL_TEST_FLOCI_AZ)"]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
 fn azure_shared_fault_and_precondition_contract_over_the_client() {
     let Some(base) = base() else {
         return;
     };
     let container = create_container(&base, "fail");
-    runnel_azure_blob::register_azure_blob().unwrap();
+    clyote_azure_blob::register_azure_blob().unwrap();
     contract::assert_publication_failures(|_| store(&base, &container), "azure_blob", &container);
     contract::assert_control_preconditions(store(&base, &container));
 }

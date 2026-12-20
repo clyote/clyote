@@ -1,14 +1,14 @@
 //! The settings of an `azure_blob` destination document that the shared object rules do not read,
 //! and the client they name. The container is the destination's namespace; the rest of the
 //! document is the object contract's.
-use runnel_azure_blob_client::{
+use clyote_azure_blob_client::{
     AzureBlobClient, BlobCredential, BlobEndpoint, ManagedIdentity, WorkloadIdentity,
     valid_account_name,
 };
-use runnel_core::Diagnostic;
-use runnel_core::InsecureHttpHosts;
-use runnel_core::execution::ExecutionError;
-use runnel_http::{ClientSettings, EgressPolicy};
+use clyote_core::Diagnostic;
+use clyote_core::InsecureHttpHosts;
+use clyote_core::execution::ExecutionError;
+use clyote_http::{ClientSettings, EgressPolicy};
 use serde_json::Value;
 
 /// The document field that names the storage account.
@@ -30,10 +30,10 @@ pub const AZURE_FIELDS: &[&str] = &[
 /// location that names the container and the storage account.
 pub const EXCLUDED_OBJECT_FIELDS: &[&str] = &["bucket", "raw_path"];
 
-const CONFIG_INVALID: &str = "RNL-DESTINATION-CONFIG-INVALID";
-const CONTAINER_INVALID: &str = "RNL-DESTINATION-BUCKET-INVALID";
-const SECRET_REQUIRED: &str = "RNL-SECRET-REFERENCE-REQUIRED";
-const SECRET_INVALID: &str = "RNL-SECRET-REFERENCE-INVALID";
+const CONFIG_INVALID: &str = "CLY-DESTINATION-CONFIG-INVALID";
+const CONTAINER_INVALID: &str = "CLY-DESTINATION-BUCKET-INVALID";
+const SECRET_REQUIRED: &str = "CLY-SECRET-REFERENCE-REQUIRED";
+const SECRET_INVALID: &str = "CLY-SECRET-REFERENCE-INVALID";
 
 /// How requests to the Blob service are authorized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +166,7 @@ impl AzureBlobConfig {
             Some(value) => Some(
                 value
                     .as_str()
-                    .filter(|reference| runnel_core::secrets::reference_is_valid(reference))
+                    .filter(|reference| clyote_core::secrets::reference_is_valid(reference))
                     .ok_or_else(|| {
                         invalid(
                             SECRET_INVALID,

@@ -25,13 +25,13 @@ cloud_proof_download() {
     cp -- "$FIXTURES/${name//\//_}" "$dest"
 }
 
-# A Parquet file of one column, _runnel_raw_id, holding the given ids. Stored under the object name.
+# A Parquet file of one column, _clyote_raw_id, holding the given ids. Stored under the object name.
 make_object() {
     local name="$1"
     shift
     local sql="" id
     for id in "$@"; do
-        sql="${sql}SELECT '${id}' AS _runnel_raw_id UNION ALL "
+        sql="${sql}SELECT '${id}' AS _clyote_raw_id UNION ALL "
     done
     sql="${sql% UNION ALL }"
     duckdb -c "COPY (${sql}) TO '$FIXTURES/${name//\//_}' (FORMAT PARQUET)"
@@ -121,7 +121,7 @@ in_scope() {
     if cloud_proof_in_scope "$1"; then echo 0; else echo 1; fi
 }
 cloud_proof_check "data object in scope" "$(in_scope "e2e-view/derived/x.parquet")"
-cloud_proof_check "own control pointer in scope" "$(in_scope "$(cloud_proof_pointer_name_of runnel-e2e-derived)")"
+cloud_proof_check "own control pointer in scope" "$(in_scope "$(cloud_proof_pointer_name_of clyote-e2e-derived)")"
 cloud_proof_check "another proof's data prefix out of scope" "$([[ "$(in_scope "e2e-iceberg/pointer/x.parquet")" -eq 1 ]] && echo 0 || echo 1)"
 cloud_proof_check "the example pipeline's control prefix out of scope" "$([[ "$(in_scope "pipelines/pokeapi-example/commit-pointer.json")" -eq 1 ]] && echo 0 || echo 1)"
 # The Iceberg proof's pipeline matches the approved name pattern, so the scope check passes it. It is
@@ -132,8 +132,8 @@ own_list_has() {
         *) echo 1 ;;
     esac
 }
-cloud_proof_check "another proof's pipeline is not in this proof's own list" "$([[ "$(own_list_has runnel-e2e-pokeapi)" -eq 1 ]] && echo 0 || echo 1)"
-cloud_proof_check "every own pipeline is in the own list" "$([[ "$(own_list_has runnel-e2e-derived)" -eq 0 ]] && echo 0 || echo 1)"
+cloud_proof_check "another proof's pipeline is not in this proof's own list" "$([[ "$(own_list_has clyote-e2e-pokeapi)" -eq 1 ]] && echo 0 || echo 1)"
+cloud_proof_check "every own pipeline is in the own list" "$([[ "$(own_list_has clyote-e2e-derived)" -eq 0 ]] && echo 0 || echo 1)"
 
 # 7. Pipeline ids: the approved prefix only.
 if ( cloud_proof_require_pipeline_id pokeapi-example ) >/dev/null 2>&1; then
@@ -141,14 +141,14 @@ if ( cloud_proof_require_pipeline_id pokeapi-example ) >/dev/null 2>&1; then
 else
     cloud_proof_check "the example's pipeline id is refused" 0
 fi
-if ( cloud_proof_require_pipeline_id runnel-e2e-derived-rss ) >/dev/null 2>&1; then
+if ( cloud_proof_require_pipeline_id clyote-e2e-derived-rss ) >/dev/null 2>&1; then
     cloud_proof_check "an approved pipeline id is accepted" 0
 else
     cloud_proof_check "an approved pipeline id is accepted" 1
 fi
 
 # 8. Cleanup prefixes: the one prefix of each named pipeline (data and control records).
-prefixes="$(cloud_proof_prefixes_for runnel-e2e-derived-rss | tr '\n' ' ')"
+prefixes="$(cloud_proof_prefixes_for clyote-e2e-derived-rss | tr '\n' ' ')"
 cloud_proof_check "cleanup prefixes of one pipeline" "$([[ "$prefixes" == "e2e-view/derived-rss/ " ]] && echo 0 || echo 1)" "prefixes=$prefixes"
 
 # 9. Envelopes: a body of exact size, and a push envelope that decodes to its message.
@@ -159,7 +159,7 @@ cloud_proof_check "push envelope carries its message id and data" "$([[ "$decode
 
 # 10. Generated configs: every pipeline id in every document is an approved name.
 "$CLOUD_PROOF_SCRIPT_DIR/gen-configs.sh" >/dev/null
-bad_ids="$(find "$CLOUD_PROOF_WORK/configs" -name pipeline.yaml -exec grep -h '^id:' {} + | { grep -v 'id: runnel-e2e-' || true; } | wc -l | tr -d ' ')"
+bad_ids="$(find "$CLOUD_PROOF_WORK/configs" -name pipeline.yaml -exec grep -h '^id:' {} + | { grep -v 'id: clyote-e2e-' || true; } | wc -l | tr -d ' ')"
 cloud_proof_check "generated pipeline ids all use the approved prefix" "$([[ "$bad_ids" -eq 0 ]] && echo 0 || echo 1)" "bad=$bad_ids"
 # A pipeline names itself with `id`; a view origin names the pipeline it reads with `pipeline_id`.
 {
@@ -179,7 +179,7 @@ cloud_proof_check "generated data prefixes are under the approved prefix" "$([[ 
 
 # 11. Rate limits: a 429 named in an HTTP line counts; a 429 inside an unrelated count does not.
 printf '%s\n' '{"level":"warn","message":"HTTP request answered status 429, retrying"}' >"$TMP/log-429.txt"
-printf '%s\n' '{"message":"runnel_run_lifecycle","records":429,"bytes":1024}' >"$TMP/log-count.txt"
+printf '%s\n' '{"message":"clyote_run_lifecycle","records":429,"bytes":1024}' >"$TMP/log-count.txt"
 cloud_proof_check "an HTTP 429 in a run log is named" "$(cloud_proof_names_429 "$TMP/log-429.txt" && echo 0 || echo 1)"
 cloud_proof_check "a count of 429 is not taken for a rate limit" "$(cloud_proof_names_429 "$TMP/log-count.txt" && echo 1 || echo 0)"
 

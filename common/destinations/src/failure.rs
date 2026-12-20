@@ -2,14 +2,14 @@
 //! run, a check or the opening of a store stops before the commit protocol notes a step of its own.
 //!
 //! A failed run keeps one closed outcome code, which names no step. The runtime notes its step with
-//! [`note_code`], the way a source family does (see [`runnel_core::sources::failure`]), so the
+//! [`note_code`], the way a source family does (see [`clyote_core::sources::failure`]), so the
 //! terminal event says `component` and `step` instead of `unrecorded`. The first note of a run
 //! wins: a step the core already noted (the sink's write, the commit) is not replaced. Every step
 //! is a literal of this crate and every code a registered one; no path, bucket, container, URL,
 //! secret reference or error text of a store crosses this module.
 
-use runnel_core::commit::{CommitError, RunFailure};
-use runnel_core::sources::failure::note_code;
+use clyote_core::commit::{CommitError, RunFailure};
+use clyote_core::sources::failure::note_code;
 
 /// The components, as the failure line and the events name them.
 pub(crate) mod component {

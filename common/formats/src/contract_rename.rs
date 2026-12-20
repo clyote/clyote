@@ -24,6 +24,8 @@ use apache_avro::{Schema, Writer, types::Value as AvroValue};
 use arrow_array::RecordBatch;
 use arrow_schema::{Field, Schema as ArrowSchema, SchemaRef};
 use bytes::Bytes;
+use clyote_core::execution::{Compression, ExecutionError};
+use clyote_core::output_contract::VERSION_METADATA_KEY;
 use orc_rust::arrow_reader::ArrowReaderBuilder;
 use orc_rust::arrow_writer::ArrowWriterBuilder;
 use orc_rust::schema::TimestampPrecision;
@@ -32,8 +34,6 @@ use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::file::metadata::KeyValue;
 use parquet::file::properties::WriterProperties;
 use parquet::schema::types::ColumnPath;
-use runnel_core::execution::{Compression, ExecutionError};
-use runnel_core::output_contract::VERSION_METADATA_KEY;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -275,7 +275,7 @@ fn rename_avro(
 /// The sync marker of the part rewritten from `source`: the first 16 bytes of the digest of the
 /// source part, so the same part always gets the same marker.
 fn sync_marker(source: &[u8]) -> [u8; 16] {
-    let digest = runnel_core::digest::sha256_hex(source);
+    let digest = clyote_core::digest::sha256_hex(source);
     let mut marker = [0_u8; 16];
     for (at, byte) in marker.iter_mut().enumerate() {
         *byte = digest

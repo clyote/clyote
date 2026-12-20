@@ -1,6 +1,6 @@
 # GTFS Realtime feeds: vehicle positions, trip updates and service alerts. The body of each feed
 # is one protobuf message, `transit_realtime.FeedMessage`, which the publisher replaces with a new
-# snapshot every few seconds; Runnel reads it by pulling at short intervals. The message is read
+# snapshot every few seconds; Clyote reads it by pulling at short intervals. The message is read
 # through gtfs-realtime.pb, the descriptor built from gtfs-realtime.proto (see the README and
 # build-descriptor.sh), and its `entity` list is the records.
 #
@@ -16,7 +16,7 @@
 #
 # The three feed URLs are the publisher's (nothing here names one), and an API key, when the
 # publisher asks for one, is a secret reference of the Pipeline.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: manifest
 id: gtfs-realtime
 version: 0.1.0

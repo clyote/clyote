@@ -39,7 +39,7 @@ fn bigquery_metadata_preflight_is_a_dry_run_and_maps_permission_denial() {
     );
     assert_eq!(
         BigQueryApiError::TableMetadataPermissionDenied.diagnostic_code(),
-        Some("RNL-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED")
+        Some("CLY-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED")
     );
 }
 
@@ -183,7 +183,7 @@ fn staged_record_ordinals_and_insert_ids_are_deterministic_across_retries() {
     let second: Value =
         serde_json::from_slice(client.http.requests[1].3.as_ref().unwrap()).unwrap();
     assert_eq!(first["rows"][0]["insertId"], second["rows"][0]["insertId"]);
-    assert_eq!(first["rows"][0]["json"]["_runnel_stage_ordinal"], 7);
+    assert_eq!(first["rows"][0]["json"]["_clyote_stage_ordinal"], 7);
     assert_eq!(first["ignoreUnknownValues"], false);
 }
 
@@ -236,7 +236,7 @@ fn ensure_staging_table_reconciles_create_and_rejects_schema_reuse() {
     let schema = serde_json::json!({
         "fields":[
             {"name":"id","type":"INT64","mode":"REQUIRED"},
-            {"name":"_runnel_stage_ordinal","type":"INT64","mode":"REQUIRED"}
+            {"name":"_clyote_stage_ordinal","type":"INT64","mode":"REQUIRED"}
         ]
     });
     let table = serde_json::json!({"schema":schema});
@@ -427,7 +427,7 @@ fn ensure_table_labels_new_tables_and_refuses_unowned_existing_tables() {
         let result = client.ensure_table(
             "project",
             "dataset",
-            "runnel_target",
+            "clyote_target",
             definition.clone(),
             owner,
             false,
@@ -446,7 +446,7 @@ fn ensure_table_labels_new_tables_and_refuses_unowned_existing_tables() {
     assert_eq!(requests[1].0, BigQueryHttpMethod::Post);
     assert_eq!(
         created["labels"],
-        serde_json::json!({"runnel-pipeline": label})
+        serde_json::json!({"clyote-pipeline": label})
     );
 
     // An existing table owned by this pipeline is reused.
@@ -486,7 +486,7 @@ fn ensure_table_labels_new_tables_and_refuses_unowned_existing_tables() {
     assert!(requests.is_empty());
     assert_eq!(
         BigQueryApiError::TableNotOwned.diagnostic_code(),
-        Some("RNL-BIGQUERY-TABLE-NOT-OWNED")
+        Some("CLY-BIGQUERY-TABLE-NOT-OWNED")
     );
 }
 
@@ -494,7 +494,7 @@ fn ensure_table_labels_new_tables_and_refuses_unowned_existing_tables() {
 fn bigquery_job_id_claim_burns_the_id_and_reports_existing_jobs() {
     let cases = [
         (
-            ok(br#"{"jobReference":{"jobId":"runnel_job_claim"}}"#.to_vec()),
+            ok(br#"{"jobReference":{"jobId":"clyote_job_claim"}}"#.to_vec()),
             Ok(BigQueryJobClaim::Claimed),
         ),
         (status(409), Ok(BigQueryJobClaim::AlreadyExists)),
@@ -513,7 +513,7 @@ fn bigquery_job_id_claim_burns_the_id_and_reports_existing_jobs() {
             FakeBigQueryAuth,
         );
         assert_eq!(
-            client.claim_job_id("project", "runnel_job_claim", "US", Duration::from_secs(2)),
+            client.claim_job_id("project", "clyote_job_claim", "US", Duration::from_secs(2)),
             expected
         );
         assert_eq!(client.http.requests.len(), 1);
@@ -523,17 +523,17 @@ fn bigquery_job_id_claim_burns_the_id_and_reports_existing_jobs() {
         let body: Value = serde_json::from_slice(body.as_ref().unwrap()).unwrap();
         assert_eq!(
             body["jobReference"],
-            serde_json::json!({"projectId":"project","jobId":"runnel_job_claim","location":"US"})
+            serde_json::json!({"projectId":"project","jobId":"clyote_job_claim","location":"US"})
         );
         assert_eq!(
             body["configuration"]["query"]["query"],
-            "SELECT 1 AS runnel_job_id_claim"
+            "SELECT 1 AS clyote_job_id_claim"
         );
     }
     // An unanswered claim is ambiguous and stays an error for the caller.
     let mut client = BigQueryRestClient::new(FakeBigQueryHttp::default(), FakeBigQueryAuth);
     assert_eq!(
-        client.claim_job_id("project", "runnel_job_claim", "US", Duration::from_secs(2)),
+        client.claim_job_id("project", "clyote_job_claim", "US", Duration::from_secs(2)),
         Err(BigQueryApiError::Transport)
     );
     assert_eq!(
@@ -547,7 +547,7 @@ fn claimed_job_id_rejects_late_submission_and_reconciles_as_claimed() {
     let query = "INSERT INTO `p`.`d`.`target` (`id`) SELECT `id` FROM `p`.`d`.`stage`";
     let placeholder = |state: &str| {
         serde_json::json!({
-            "jobReference":{"projectId":"p","jobId":"runnel_job_late","location":"US"},
+            "jobReference":{"projectId":"p","jobId":"clyote_job_late","location":"US"},
             "configuration":{"query":{"query":crate::bigquery_planner::JOB_ID_CLAIM_SQL}},
             "status":{"state":state}
         })
@@ -564,7 +564,7 @@ fn claimed_job_id_rejects_late_submission_and_reconciles_as_claimed() {
         FakeBigQueryAuth,
     );
     assert_eq!(
-        client.submit_query("p", "runnel_job_late", "US", query, Duration::from_secs(2)),
+        client.submit_query("p", "clyote_job_late", "US", query, Duration::from_secs(2)),
         Err(BigQueryApiError::InvalidResponse)
     );
     assert_eq!(client.http.requests.len(), 2);
@@ -575,7 +575,7 @@ fn claimed_job_id_rejects_late_submission_and_reconciles_as_claimed() {
         pipeline_id: "pipeline".into(),
         run_id: "run".into(),
         attempt_id: "attempt".into(),
-        job_id: "runnel_job_late".into(),
+        job_id: "clyote_job_late".into(),
         query_sha256: hex::encode(Sha256::digest(query.as_bytes())),
         proposed_cursor_states: Default::default(),
         proposed_streams: Default::default(),
@@ -639,7 +639,7 @@ fn bigquery_query_recovery_checks_stable_job_and_intent_digest() {
         pipeline_id: "pipeline".into(),
         run_id: "run".into(),
         attempt_id: "attempt".into(),
-        job_id: "runnel_job_recovery".into(),
+        job_id: "clyote_job_recovery".into(),
         query_sha256: hex::encode(Sha256::digest(query.as_bytes())),
         proposed_cursor_states: Default::default(),
         proposed_streams: Default::default(),
@@ -649,7 +649,7 @@ fn bigquery_query_recovery_checks_stable_job_and_intent_digest() {
     };
     let job_response = |state: &str| {
         serde_json::json!({
-            "jobReference": {"projectId":"project", "jobId":"runnel_job_recovery", "location":"US"},
+            "jobReference": {"projectId":"project", "jobId":"clyote_job_recovery", "location":"US"},
             "configuration": {"query":{"query": query}},
             "status": {"state":state}
         })
@@ -681,7 +681,7 @@ fn bigquery_query_recovery_checks_stable_job_and_intent_digest() {
         responses: VecDeque::from([BigQueryHttpResponse {
             status: 200,
             body: serde_json::json!({
-                "jobReference": {"projectId":"project", "jobId":"runnel_job_recovery", "location":"US"},
+                "jobReference": {"projectId":"project", "jobId":"clyote_job_recovery", "location":"US"},
                 "configuration": {"query":{"query":"SELECT 2"}},
                 "status": {"state":"DONE"}
             })
@@ -767,14 +767,14 @@ fn bigquery_rest_rejects_partial_rows_failed_jobs_and_unsafe_resource_names() {
 }
 
 #[test]
-fn a_table_schema_as_the_api_returns_it_matches_the_one_runnel_creates() {
+fn a_table_schema_as_the_api_returns_it_matches_the_one_clyote_creates() {
     let desired = serde_json::json!({"schema":{"fields":[
         {"name":"id","type":"INT64","mode":"REQUIRED"},
         {"name":"amount","type":"NUMERIC","mode":"NULLABLE"},
         {"name":"active","type":"BOOL","mode":"NULLABLE"},
         {"name":"payload","type":"JSON","mode":"NULLABLE"}
     ]}});
-    // Alternate type names, a defaulted mode and properties Runnel never sets.
+    // Alternate type names, a defaulted mode and properties Clyote never sets.
     let returned = serde_json::json!({"schema":{"fields":[
         {"name":"id","type":"INTEGER","mode":"REQUIRED","description":""},
         {"name":"amount","type":"NUMERIC","policyTags":{"names":[]}},
@@ -846,7 +846,7 @@ fn a_read_is_retried_on_a_server_error_and_a_job_submission_is_not() {
 
 #[test]
 fn a_repeated_read_is_said_by_step_and_class_and_never_by_its_text() {
-    use runnel_core::destinations::signals::capture;
+    use clyote_core::destinations::signals::capture;
     let http = FakeBigQueryHttp {
         responses: VecDeque::from([status(429), status(503), status(503)]),
         ..FakeBigQueryHttp::default()
@@ -868,7 +868,7 @@ fn a_repeated_read_is_said_by_step_and_class_and_never_by_its_text() {
         vec![
             serde_json::json!({
                 "severity": "WARNING",
-                "message": "runnel_destination_retry",
+                "message": "clyote_destination_retry",
                 "component": "bigquery",
                 "step": "read",
                 "reason": "rate_limited",
@@ -877,7 +877,7 @@ fn a_repeated_read_is_said_by_step_and_class_and_never_by_its_text() {
             }),
             serde_json::json!({
                 "severity": "WARNING",
-                "message": "runnel_destination_retry",
+                "message": "clyote_destination_retry",
                 "component": "bigquery",
                 "step": "read",
                 "reason": "server",
@@ -894,7 +894,7 @@ fn a_repeated_read_is_said_by_step_and_class_and_never_by_its_text() {
 
 #[test]
 fn a_request_that_is_not_repeated_says_nothing_and_a_failed_clean_up_is_said_by_class() {
-    use runnel_core::destinations::signals::capture;
+    use clyote_core::destinations::signals::capture;
     let http = FakeBigQueryHttp {
         responses: VecDeque::from([status(503)]),
         ..FakeBigQueryHttp::default()
@@ -933,7 +933,7 @@ fn a_request_that_is_not_repeated_says_nothing_and_a_failed_clean_up_is_said_by_
         events,
         vec![serde_json::json!({
             "severity": "WARNING",
-            "message": "runnel_destination_cleanup_failed",
+            "message": "clyote_destination_cleanup_failed",
             "component": "bigquery",
             "step": "cleanup_staging",
             "reason": "other",
@@ -944,7 +944,7 @@ fn a_request_that_is_not_repeated_says_nothing_and_a_failed_clean_up_is_said_by_
 
 #[test]
 fn every_error_has_a_closed_class() {
-    use runnel_core::sources::failure::is_safe_token;
+    use clyote_core::sources::failure::is_safe_token;
     for error in [
         BigQueryApiError::Deadline,
         BigQueryApiError::LeaseExpired,
@@ -1181,7 +1181,7 @@ fn ensure_table_patches_only_when_allowed() {
 
 #[test]
 fn bigquery_schema_relation_accepts_a_payload_column_renamed_in_place() {
-    use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
     let id = column("id", "INT64", "REQUIRED");
     let extracted = column("extracted", "TIMESTAMP", "NULLABLE");
     let loaded = column("loaded", "TIMESTAMP", "NULLABLE");

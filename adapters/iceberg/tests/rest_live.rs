@@ -5,58 +5,58 @@
 //! bucket, because a default would be a shared resource. The test is skipped (it prints a line and
 //! passes) unless every variable below is set:
 //!
-//! - `RUNNEL_LIVE_REST_ICEBERG=1`: the opt-in.
-//! - `RUNNEL_LIVE_REST_ICEBERG_URI`: the catalog endpoint before `/v1`, such as
+//! - `CLYOTE_LIVE_REST_ICEBERG=1`: the opt-in.
+//! - `CLYOTE_LIVE_REST_ICEBERG_URI`: the catalog endpoint before `/v1`, such as
 //!   `http://127.0.0.1:8181/api/catalog`. Plain http is accepted for a loopback address only.
-//! - `RUNNEL_LIVE_REST_ICEBERG_CLIENT_ID` and `RUNNEL_LIVE_REST_ICEBERG_CLIENT_SECRET`: the OAuth2
+//! - `CLYOTE_LIVE_REST_ICEBERG_CLIENT_ID` and `CLYOTE_LIVE_REST_ICEBERG_CLIENT_SECRET`: the OAuth2
 //!   client credentials of the catalog.
-//! - `RUNNEL_LIVE_REST_ICEBERG_NAMESPACE`: the namespace, starting with `runnel_e2e_`.
-//! - `RUNNEL_LIVE_REST_ICEBERG_S3_ENDPOINT`, `..._S3_BUCKET`, `..._S3_ACCESS_KEY` and
+//! - `CLYOTE_LIVE_REST_ICEBERG_NAMESPACE`: the namespace, starting with `clyote_e2e_`.
+//! - `CLYOTE_LIVE_REST_ICEBERG_S3_ENDPOINT`, `..._S3_BUCKET`, `..._S3_ACCESS_KEY` and
 //!   `..._S3_SECRET_KEY`: the object store the table lives in. The endpoint is loopback http or https.
 //!
 //! Optional: `..._WAREHOUSE`, `..._SCOPE` (the OAuth2 scope), `..._CLIENT_AUTH=basic` (send the client
 //! credentials as HTTP Basic authentication), `..._S3_REGION` (default `us-east-1`) and
 //! `..._TABLE_LOCATION`, an `s3://<bucket>/<prefix>` location the table is created at. Without it the
-//! catalog chooses the location. The table is named `runnel_e2e_live_<unix time>`.
+//! catalog chooses the location. The table is named `clyote_e2e_live_<unix time>`.
 //!
 //! What it proves: the REST client authenticates, creates the table, publishes two snapshots, a retry of
 //! the second writes nothing, and the catalog reports both snapshots. Reading the rows back with a
 //! query engine, with and without vended credentials, is the job of
 //! `dev/scripts/live-proofs/prove-rest-iceberg.sh`, which runs this test first.
 //!
-//! `cargo test -p runnel-iceberg --features rest,publish,sigv4 --test rest_live -- --ignored --nocapture`
+//! `cargo test -p clyote-iceberg --features rest,publish,sigv4 --test rest_live -- --ignored --nocapture`
 //!
 //! Nothing here was run against a real catalog when it was written.
-use runnel_core::execution::ObjectPort;
-use runnel_formats::iceberg::{IcebergDataFile, encode_iceberg_parquet, iceberg_schema};
-use runnel_http::EgressPolicy;
-use runnel_iceberg::publish::{Publication, PublishOutcome, publish_snapshot};
-use runnel_iceberg::rest::{OAuth2ClientCredentials, ReqwestCatalogHttp, RestCatalog};
-use runnel_iceberg::{ClientAuth, LocationScheme};
-use runnel_object_store::ObjectStore;
-use runnel_s3_client::{S3Config, S3StorageClient, StaticCredentials};
+use clyote_core::execution::ObjectPort;
+use clyote_formats::iceberg::{IcebergDataFile, encode_iceberg_parquet, iceberg_schema};
+use clyote_http::EgressPolicy;
+use clyote_iceberg::publish::{Publication, PublishOutcome, publish_snapshot};
+use clyote_iceberg::rest::{OAuth2ClientCredentials, ReqwestCatalogHttp, RestCatalog};
+use clyote_iceberg::{ClientAuth, LocationScheme};
+use clyote_object_store::ObjectStore;
+use clyote_s3_client::{S3Config, S3StorageClient, StaticCredentials};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const TIMEOUT: Duration = Duration::from_secs(120);
-const OPT_IN: &str = "RUNNEL_LIVE_REST_ICEBERG";
-const URI_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_URI";
-const CLIENT_ID_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_CLIENT_ID";
-const CLIENT_SECRET_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_CLIENT_SECRET";
-const NAMESPACE_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_NAMESPACE";
-const S3_ENDPOINT_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_S3_ENDPOINT";
-const S3_BUCKET_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_S3_BUCKET";
-const S3_ACCESS_KEY_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_S3_ACCESS_KEY";
-const S3_SECRET_KEY_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_S3_SECRET_KEY";
-const S3_REGION_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_S3_REGION";
-const WAREHOUSE_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_WAREHOUSE";
-const SCOPE_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_SCOPE";
-const CLIENT_AUTH_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_CLIENT_AUTH";
-const TABLE_LOCATION_VAR: &str = "RUNNEL_LIVE_REST_ICEBERG_TABLE_LOCATION";
+const OPT_IN: &str = "CLYOTE_LIVE_REST_ICEBERG";
+const URI_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_URI";
+const CLIENT_ID_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_CLIENT_ID";
+const CLIENT_SECRET_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_CLIENT_SECRET";
+const NAMESPACE_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_NAMESPACE";
+const S3_ENDPOINT_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_S3_ENDPOINT";
+const S3_BUCKET_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_S3_BUCKET";
+const S3_ACCESS_KEY_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_S3_ACCESS_KEY";
+const S3_SECRET_KEY_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_S3_SECRET_KEY";
+const S3_REGION_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_S3_REGION";
+const WAREHOUSE_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_WAREHOUSE";
+const SCOPE_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_SCOPE";
+const CLIENT_AUTH_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_CLIENT_AUTH";
+const TABLE_LOCATION_VAR: &str = "CLYOTE_LIVE_REST_ICEBERG_TABLE_LOCATION";
 /// Every namespace and table the proof creates starts with this. Underscores, not hyphens, so the
 /// same name is valid on a catalog that restricts identifiers.
-const NAME_PREFIX: &str = "runnel_e2e_";
+const NAME_PREFIX: &str = "clyote_e2e_";
 
 /// Where one live run writes, as the operator named it.
 #[derive(Debug, PartialEq, Eq)]
@@ -175,7 +175,7 @@ fn full_env<'a>(extra: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<Stri
             (URI_VAR, "http://127.0.0.1:8181/api/catalog"),
             (CLIENT_ID_VAR, "id"),
             (CLIENT_SECRET_VAR, "secret"),
-            (NAMESPACE_VAR, "runnel_e2e_ns"),
+            (NAMESPACE_VAR, "clyote_e2e_ns"),
             (S3_ENDPOINT_VAR, "http://127.0.0.1:9000"),
             (S3_BUCKET_VAR, "lake"),
             (S3_ACCESS_KEY_VAR, "key"),
@@ -252,7 +252,7 @@ fn the_live_test_refuses_a_shared_namespace_and_an_unsafe_location() {
 }
 
 #[test]
-#[ignore = "writes to the catalog and bucket the operator names; set RUNNEL_LIVE_REST_ICEBERG=1 and the RUNNEL_LIVE_REST_ICEBERG_* variables"]
+#[ignore = "writes to the catalog and bucket the operator names; set CLYOTE_LIVE_REST_ICEBERG=1 and the CLYOTE_LIVE_REST_ICEBERG_* variables"]
 fn publishes_snapshots_to_a_rest_catalog_on_s3() {
     let target = match live_target(process_env) {
         Ok(target) => target,
@@ -315,8 +315,8 @@ fn publishes_snapshots_to_a_rest_catalog_on_s3() {
         "required": ["id"],
     });
     let records = vec![
-        json!({"id": 1, "name": "a", "_runnel_record_json": "{\"id\":1}"}),
-        json!({"id": 2, "name": null, "_runnel_record_json": "{\"id\":2}"}),
+        json!({"id": 1, "name": "a", "_clyote_record_json": "{\"id\":1}"}),
+        json!({"id": 2, "name": null, "_clyote_record_json": "{\"id\":2}"}),
     ];
     let bytes = encode_iceberg_parquet(&schema, &records).expect("parquet");
 
@@ -368,7 +368,7 @@ fn publishes_snapshots_to_a_rest_catalog_on_s3() {
         json_schema: &schema,
         snapshot_id,
         run_id: "live-run",
-        pipeline_id: "runnel-e2e-live",
+        pipeline_id: "clyote-e2e-live",
         timestamp_ms: run as i64 * 1000 + snapshot_id as i64,
         operation: "append",
         diff: false,

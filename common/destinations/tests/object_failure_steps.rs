@@ -4,9 +4,9 @@
 #![allow(unused_imports, dead_code)]
 use std::time::Duration;
 
-use runnel_core::destinations::DestinationRuntime;
-use runnel_core::execution::SecretBackend;
-use runnel_core::sources::failure::take_failure;
+use clyote_core::destinations::DestinationRuntime;
+use clyote_core::execution::SecretBackend;
+use clyote_core::sources::failure::take_failure;
 use serde_json::json;
 
 const SECRET_TEXT: &str = "secret-document-text";
@@ -36,10 +36,10 @@ fn refusal(
 #[test]
 fn a_local_document_without_a_path_names_its_step() {
     let (code, at) = refusal(
-        &runnel_destinations::LocalRuntime,
+        &clyote_destinations::LocalRuntime,
         &json!({"type": "local", "note": SECRET_TEXT}),
     );
-    assert_eq!(code, "RNL-DESTINATION-CONFIG-INVALID");
+    assert_eq!(code, "CLY-DESTINATION-CONFIG-INVALID");
     assert_eq!(at, "local/check_config");
 }
 
@@ -47,10 +47,10 @@ fn a_local_document_without_a_path_names_its_step() {
 #[test]
 fn an_s3_document_without_a_bucket_names_its_step() {
     let (code, at) = refusal(
-        &runnel_destinations::S3Runtime,
+        &clyote_destinations::S3Runtime,
         &json!({"type": "s3", "note": SECRET_TEXT}),
     );
-    assert_eq!(code, "RNL-DESTINATION-CONFIG-INVALID");
+    assert_eq!(code, "CLY-DESTINATION-CONFIG-INVALID");
     assert_eq!(at, "s3/check_config");
 }
 
@@ -58,9 +58,9 @@ fn an_s3_document_without_a_bucket_names_its_step() {
 #[test]
 fn an_azure_document_without_a_container_names_its_step() {
     let (code, at) = refusal(
-        &runnel_destinations::AzureBlobRuntime,
+        &clyote_destinations::AzureBlobRuntime,
         &json!({"type": "azure_blob", "note": SECRET_TEXT}),
     );
-    assert_eq!(code, "RNL-DESTINATION-CONFIG-INVALID");
+    assert_eq!(code, "CLY-DESTINATION-CONFIG-INVALID");
     assert_eq!(at, "azure_blob/check_config");
 }

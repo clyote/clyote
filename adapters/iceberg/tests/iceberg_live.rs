@@ -5,32 +5,32 @@
 //! be a shared resource. The operator names all three, and the test is skipped (it prints a line and
 //! passes) unless every variable is set:
 //!
-//! - `RUNNEL_LIVE_ICEBERG=1`: the opt-in.
-//! - `RUNNEL_LIVE_ICEBERG_CATALOG`: the BigLake catalog, starting with `runnel-e2e-`.
-//! - `RUNNEL_LIVE_ICEBERG_NAMESPACE`: the namespace, starting with `runnel-e2e-`.
-//! - `RUNNEL_LIVE_ICEBERG_BUCKET_PREFIX`: the object prefix in the test bucket, such as
+//! - `CLYOTE_LIVE_ICEBERG=1`: the opt-in.
+//! - `CLYOTE_LIVE_ICEBERG_CATALOG`: the BigLake catalog, starting with `clyote-e2e-`.
+//! - `CLYOTE_LIVE_ICEBERG_NAMESPACE`: the namespace, starting with `clyote-e2e-`.
+//! - `CLYOTE_LIVE_ICEBERG_BUCKET_PREFIX`: the object prefix in the test bucket, such as
 //!   `e2e-iceberg`. The table the catalog creates must sit under it, or the test stops before it
 //!   writes a data file.
 //!
-//! The table is named `runnel-e2e-live-<unix time>`. Run it with ADC credentials that can write to the
+//! The table is named `clyote-e2e-live-<unix time>`. Run it with ADC credentials that can write to the
 //! catalog and the bucket, after creating the catalog and namespace under the bucket prefix:
 //!
-//! `RUNNEL_LIVE_ICEBERG=1 RUNNEL_LIVE_ICEBERG_CATALOG=runnel-e2e-... RUNNEL_LIVE_ICEBERG_NAMESPACE=runnel-e2e-... RUNNEL_LIVE_ICEBERG_BUCKET_PREFIX=e2e-... cargo test -p runnel-iceberg --features biglake,publish --test iceberg_live -- --ignored --nocapture`
-use runnel_core::execution::ObjectPort;
-use runnel_formats::iceberg::{IcebergDataFile, encode_iceberg_parquet, iceberg_schema};
-use runnel_gcp_auth::GoogleAdcTokenProvider;
-use runnel_gcs::GcsObjectStore;
-use runnel_gcs_client::GoogleStorageClient;
-use runnel_iceberg::LocationScheme;
-use runnel_iceberg::biglake::{biglake_catalog, biglake_http};
-use runnel_iceberg::publish::{Publication, PublishOutcome, publish_snapshot};
+//! `CLYOTE_LIVE_ICEBERG=1 CLYOTE_LIVE_ICEBERG_CATALOG=clyote-e2e-... CLYOTE_LIVE_ICEBERG_NAMESPACE=clyote-e2e-... CLYOTE_LIVE_ICEBERG_BUCKET_PREFIX=e2e-... cargo test -p clyote-iceberg --features biglake,publish --test iceberg_live -- --ignored --nocapture`
+use clyote_core::execution::ObjectPort;
+use clyote_formats::iceberg::{IcebergDataFile, encode_iceberg_parquet, iceberg_schema};
+use clyote_gcp_auth::GoogleAdcTokenProvider;
+use clyote_gcs::GcsObjectStore;
+use clyote_gcs_client::GoogleStorageClient;
+use clyote_iceberg::LocationScheme;
+use clyote_iceberg::biglake::{biglake_catalog, biglake_http};
+use clyote_iceberg::publish::{Publication, PublishOutcome, publish_snapshot};
 use serde_json::json;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_PROJECT: &str = "example-project";
 const DEFAULT_BUCKET: &str = "example-bucket";
-const PROJECT_VAR: &str = "RUNNEL_LIVE_ICEBERG_PROJECT";
-const BUCKET_VAR: &str = "RUNNEL_LIVE_ICEBERG_BUCKET";
+const PROJECT_VAR: &str = "CLYOTE_LIVE_ICEBERG_PROJECT";
+const BUCKET_VAR: &str = "CLYOTE_LIVE_ICEBERG_BUCKET";
 
 fn live_project_and_bucket(env: impl Fn(&str) -> Option<String>) -> (String, String) {
     let project = env(PROJECT_VAR)
@@ -47,15 +47,15 @@ const BASE: &str = "https://biglake.googleapis.com/iceberg/v1/restcatalog";
 const TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The operator's opt-in: `1` allows the test to write to the dev project.
-const OPT_IN: &str = "RUNNEL_LIVE_ICEBERG";
+const OPT_IN: &str = "CLYOTE_LIVE_ICEBERG";
 /// The catalog the test writes to. It has no default: a default would be a shared resource.
-const CATALOG_VAR: &str = "RUNNEL_LIVE_ICEBERG_CATALOG";
+const CATALOG_VAR: &str = "CLYOTE_LIVE_ICEBERG_CATALOG";
 /// The namespace the test creates its table in. It has no default either.
-const NAMESPACE_VAR: &str = "RUNNEL_LIVE_ICEBERG_NAMESPACE";
+const NAMESPACE_VAR: &str = "CLYOTE_LIVE_ICEBERG_NAMESPACE";
 /// The object prefix inside the bucket that every table and data file must live under.
-const PREFIX_VAR: &str = "RUNNEL_LIVE_ICEBERG_BUCKET_PREFIX";
+const PREFIX_VAR: &str = "CLYOTE_LIVE_ICEBERG_BUCKET_PREFIX";
 /// Rule of the cloud proofs: every catalog, namespace and table the cloud tests create starts with this.
-const NAME_PREFIX: &str = "runnel-e2e-";
+const NAME_PREFIX: &str = "clyote-e2e-";
 
 /// Where one live run writes, as the operator named it.
 #[derive(Debug, PartialEq, Eq)]
@@ -153,8 +153,8 @@ fn the_live_test_is_skipped_until_the_operator_names_every_target() {
     );
     // The names without the opt-in are not enough either.
     let names_only = |name: &str| match name {
-        CATALOG_VAR => Some("runnel-e2e-iceberg".to_owned()),
-        NAMESPACE_VAR => Some("runnel-e2e-ns".to_owned()),
+        CATALOG_VAR => Some("clyote-e2e-iceberg".to_owned()),
+        NAMESPACE_VAR => Some("clyote-e2e-ns".to_owned()),
         PREFIX_VAR => Some("e2e-live".to_owned()),
         _ => None,
     };
@@ -185,10 +185,10 @@ fn named(catalog: &str, namespace: &str, prefix: &str) -> impl Fn(&str) -> Optio
 #[test]
 fn the_live_test_takes_the_names_the_operator_set() {
     assert_eq!(
-        live_target(named("runnel-e2e-iceberg", "runnel-e2e-ns", "e2e-live/")),
+        live_target(named("clyote-e2e-iceberg", "clyote-e2e-ns", "e2e-live/")),
         Ok(LiveTarget {
-            catalog: "runnel-e2e-iceberg".into(),
-            namespace: "runnel-e2e-ns".into(),
+            catalog: "clyote-e2e-iceberg".into(),
+            namespace: "clyote-e2e-ns".into(),
             bucket_prefix: "e2e-live".into(),
         })
     );
@@ -198,13 +198,13 @@ fn the_live_test_takes_the_names_the_operator_set() {
 fn the_live_test_refuses_the_shared_catalog_and_namespace_and_an_unsafe_prefix() {
     // The names the test used to hardcode are shared resources.
     for (catalog, namespace, prefix) in [
-        ("runnel-iceberg-test", "runnel-e2e-ns", "e2e-live"),
-        ("runnel-e2e-iceberg", "runnel_live", "e2e-live"),
-        ("runnel-e2e-iceberg", "runnel-e2e-ns", "/"),
-        ("runnel-e2e-iceberg", "runnel-e2e-ns", "/e2e-live"),
-        ("runnel-e2e-iceberg", "runnel-e2e-ns", "e2e-live/../other"),
-        ("runnel-e2e-iceberg", "runnel-e2e-ns", "e2e-live//x"),
-        ("runnel-e2e-iceberg", "runnel-e2e-ns", "./e2e-live"),
+        ("clyote-iceberg-test", "clyote-e2e-ns", "e2e-live"),
+        ("clyote-e2e-iceberg", "clyote_live", "e2e-live"),
+        ("clyote-e2e-iceberg", "clyote-e2e-ns", "/"),
+        ("clyote-e2e-iceberg", "clyote-e2e-ns", "/e2e-live"),
+        ("clyote-e2e-iceberg", "clyote-e2e-ns", "e2e-live/../other"),
+        ("clyote-e2e-iceberg", "clyote-e2e-ns", "e2e-live//x"),
+        ("clyote-e2e-iceberg", "clyote-e2e-ns", "./e2e-live"),
     ] {
         assert!(
             matches!(
@@ -219,8 +219,8 @@ fn the_live_test_refuses_the_shared_catalog_and_namespace_and_an_unsafe_prefix()
 #[test]
 fn a_table_must_sit_under_the_bucket_prefix() {
     let target = LiveTarget {
-        catalog: "runnel-e2e-iceberg".into(),
-        namespace: "runnel-e2e-ns".into(),
+        catalog: "clyote-e2e-iceberg".into(),
+        namespace: "clyote-e2e-ns".into(),
         bucket_prefix: "e2e-live".into(),
     };
     assert!(target.holds(
@@ -241,15 +241,15 @@ fn a_table_must_sit_under_the_bucket_prefix() {
     assert!(!target.holds("gs://another-bucket/e2e-live/t", DEFAULT_BUCKET));
 
     let (proj, bkt) = live_project_and_bucket(|k| match k {
-        "RUNNEL_LIVE_ICEBERG_PROJECT" => Some("custom-proj".into()),
-        "RUNNEL_LIVE_ICEBERG_BUCKET" => Some("custom-bkt".into()),
+        "CLYOTE_LIVE_ICEBERG_PROJECT" => Some("custom-proj".into()),
+        "CLYOTE_LIVE_ICEBERG_BUCKET" => Some("custom-bkt".into()),
         _ => None,
     });
     assert_eq!((proj.as_str(), bkt.as_str()), ("custom-proj", "custom-bkt"));
 }
 
 #[test]
-#[ignore = "writes to example-project; set RUNNEL_LIVE_ICEBERG=1 and the catalog, namespace and bucket prefix variables"]
+#[ignore = "writes to example-project; set CLYOTE_LIVE_ICEBERG=1 and the catalog, namespace and bucket prefix variables"]
 fn publishes_snapshots_to_a_biglake_catalog() {
     let target = match live_target(process_env) {
         Ok(target) => target,
@@ -285,8 +285,8 @@ fn publishes_snapshots_to_a_biglake_catalog() {
         "required": ["id"],
     });
     let records = vec![
-        json!({"id": 1, "name": "a", "_runnel_record_json": "{\"id\":1}"}),
-        json!({"id": 2, "name": null, "_runnel_record_json": "{\"id\":2}"}),
+        json!({"id": 1, "name": "a", "_clyote_record_json": "{\"id\":1}"}),
+        json!({"id": 2, "name": null, "_clyote_record_json": "{\"id\":2}"}),
     ];
     let bytes = encode_iceberg_parquet(&schema, &records).expect("parquet");
 
@@ -343,7 +343,7 @@ fn publishes_snapshots_to_a_biglake_catalog() {
             json_schema: &schema,
             snapshot_id: 1,
             run_id: "live-run",
-            pipeline_id: "runnel-e2e-live",
+            pipeline_id: "clyote-e2e-live",
             timestamp_ms: run as i64 * 1000,
             operation: "append",
             diff: false,
@@ -374,7 +374,7 @@ fn publishes_snapshots_to_a_biglake_catalog() {
             json_schema: &schema,
             snapshot_id: 2,
             run_id: "live-run",
-            pipeline_id: "runnel-e2e-live",
+            pipeline_id: "clyote-e2e-live",
             timestamp_ms: run as i64 * 1000 + 1,
             operation: "append",
             diff: false,
@@ -405,7 +405,7 @@ fn publishes_snapshots_to_a_biglake_catalog() {
             json_schema: &schema,
             snapshot_id: 2,
             run_id: "live-run",
-            pipeline_id: "runnel-e2e-live",
+            pipeline_id: "clyote-e2e-live",
             timestamp_ms: run as i64 * 1000 + 1,
             operation: "append",
             diff: false,

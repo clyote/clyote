@@ -1,5 +1,5 @@
 {
-  "origin": "Runnel-authored descriptors of the destinations the binary registers, including those it reports as not available in this release, and of the source family.",
+  "origin": "Clyote-authored descriptors of the destinations the binary registers, including those it reports as not available in this release, and of the source family.",
   "license": "Product license for project-authored code and descriptors.",
   "patterns": [
     "sources/api/0.1.0/manifest.yaml",

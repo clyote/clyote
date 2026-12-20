@@ -13,12 +13,12 @@
 #   deny    cargo deny check licenses bans sources advisories (needs cargo-deny 0.20.2)
 #
 # One more step runs only when it is named:
-#   battery the full profile of the audit regression battery (runnel/cli/tests/audit_regression.rs):
+#   battery the full profile of the audit regression battery (clyote/cli/tests/audit_regression.rs):
 #           the scenarios that wait for a 90 s lease to expire. About four minutes. The `test` step
 #           already runs the fast profile.
 #
 # Profiles: `--profile NAME` comes first and takes the place of the full run. It runs `fmt`, `clippy`
-# and `test` for the `runnel` package with the feature set of the profile and nothing else (the
+# and `test` for the `clyote` package with the feature set of the profile and nothing else (the
 # steps `deny` and `battery` do not take a profile). Name steps after the profile to run
 # only those. The profiles are the four of docs/operations/build-features.md:
 #   small       --no-default-features --features http,localfs
@@ -37,7 +37,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # The one feature list of the gate. A change that renames a feature updates it here.
-FEATURES=runnel/duckdb,runnel/bigquery,runnel/postgres,runnel/iceberg
+FEATURES=clyote/duckdb,clyote/bigquery,clyote/postgres,clyote/iceberg
 ALL_STEPS=(fmt clippy test deny)
 # Steps that run only when named.
 EXTRA_STEPS=(battery)
@@ -48,7 +48,7 @@ PROFILE_STEPS=(fmt clippy test)
 PROFILE=
 PROFILE_ARGS=()
 
-# Sets PROFILE_ARGS to the cargo arguments of the profile $1, after `-p runnel`.
+# Sets PROFILE_ARGS to the cargo arguments of the profile $1, after `-p clyote`.
 profile_arguments() {
   case $1 in
     small) PROFILE_ARGS=(--no-default-features --features http,localfs) ;;
@@ -73,7 +73,7 @@ step_fmt() {
 
 step_clippy() {
   if [[ -n $PROFILE ]]; then
-    run cargo clippy --locked -p runnel --all-targets ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} -- -D warnings
+    run cargo clippy --locked -p clyote --all-targets ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} -- -D warnings
   else
     run cargo clippy --workspace --all-targets --locked --features "$FEATURES" -- -D warnings
   fi
@@ -81,7 +81,7 @@ step_clippy() {
 
 step_test() {
   if [[ -n $PROFILE ]]; then
-    run cargo test --locked --no-fail-fast -p runnel ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
+    run cargo test --locked --no-fail-fast -p clyote ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
   else
     run cargo test --workspace --locked --no-fail-fast --features "$FEATURES"
   fi
@@ -92,7 +92,7 @@ step_deny() {
 }
 
 step_battery() {
-  run cargo test --locked -p runnel --features "$FEATURES" --test audit_regression -- --ignored full_
+  run cargo test --locked -p clyote --features "$FEATURES" --test audit_regression -- --ignored full_
 }
 
 if [[ ${1:-} == --profile ]]; then

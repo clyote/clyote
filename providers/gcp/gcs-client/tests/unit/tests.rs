@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn production_output_metadata_check_rejects_generation_size_and_digest_mismatch() {
-    let expected = runnel_core::commit::ObjectRef {
+    let expected = clyote_core::commit::ObjectRef {
         path: "staging/conn/run/attempt/stream-00000/part.avro".into(),
         generation: 17,
         sha256: "a".repeat(64),
@@ -64,7 +64,7 @@ fn production_output_verification_distinguishes_absence_from_unknown_storage_fai
     assert_eq!(
         GoogleStorageClient::default().verify_output_control(
             "bucket",
-            &runnel_core::commit::ObjectRef {
+            &clyote_core::commit::ObjectRef {
                 path: "staging/part.avro".into(),
                 generation: 1,
                 sha256: "a".repeat(64),
@@ -125,9 +125,9 @@ fn parallel_verification_collects_all_successes_and_prioritizes_integrity_failur
 #[test]
 #[ignore = "requires explicit committed GCS pointer and credentials"]
 fn live_batch_and_sequential_verify_same_committed_objects() {
-    let pointer_file = std::env::var("RUNNEL_GCS_AUDIT_POINTER").unwrap();
-    let bucket = std::env::var("RUNNEL_GCS_AUDIT_BUCKET").unwrap();
-    let pointer: runnel_core::commit::CommitPointer =
+    let pointer_file = std::env::var("CLYOTE_GCS_AUDIT_POINTER").unwrap();
+    let bucket = std::env::var("CLYOTE_GCS_AUDIT_BUCKET").unwrap();
+    let pointer: clyote_core::commit::CommitPointer =
         serde_json::from_slice(&std::fs::read(pointer_file).unwrap()).unwrap();
     let objects = pointer
         .streams

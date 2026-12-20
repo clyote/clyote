@@ -3,13 +3,13 @@
 //! anonymous credentials. Nothing here reaches a non-loopback host.
 
 use crate::google::GoogleStorageClient;
+use clyote_core::execution::ExecutionError;
 use google_cloud_auth::credentials::anonymous;
 use google_cloud_storage::client::{Storage, StorageControl};
-use runnel_core::execution::ExecutionError;
 
 impl GoogleStorageClient {
     /// Clients bound to `endpoint`, with anonymous credentials and one current-thread runtime of
-    /// their own. `endpoint` must come from [`runnel_gcp_auth::loopback_endpoint`]. Building makes no request.
+    /// their own. `endpoint` must come from [`clyote_gcp_auth::loopback_endpoint`]. Building makes no request.
     pub fn loopback(endpoint: &str) -> Result<Self, ExecutionError> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -34,15 +34,15 @@ impl GoogleStorageClient {
     }
 
     /// Build the default Cloud Storage client, or a loopback-bound client when
-    /// `RUNNEL_GCS_LOOPBACK_ENDPOINT` is set. A non-loopback value is refused and never falls back
+    /// `CLYOTE_GCS_LOOPBACK_ENDPOINT` is set. A non-loopback value is refused and never falls back
     /// to the real Cloud Storage endpoint.
     pub fn from_environment() -> Result<Self, &'static str> {
-        match std::env::var_os(runnel_gcp_auth::LOOPBACK_ENDPOINT_ENV) {
+        match std::env::var_os(clyote_gcp_auth::LOOPBACK_ENDPOINT_ENV) {
             None => Ok(Self::default()),
             Some(value) => {
                 let text = value.to_str().ok_or("gcs_endpoint_invalid")?;
                 let endpoint =
-                    runnel_gcp_auth::loopback_endpoint(text).ok_or("gcs_endpoint_invalid")?;
+                    clyote_gcp_auth::loopback_endpoint(text).ok_or("gcs_endpoint_invalid")?;
                 Self::loopback(&endpoint).map_err(|_| "gcs_client_unavailable")
             }
         }

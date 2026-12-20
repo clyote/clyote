@@ -2,7 +2,7 @@
 //! flag with its replacement, settling the log level, answering `--version --json`, starting the
 //! process telemetry and wrapping the command a table observes.
 //!
-//! `runnel`, `runnel-ops`, `runnel-transform` and `runnel-enrich` call these functions in this
+//! `clyote`, `clyote-ops`, `clyote-transform` and `clyote-enrich` call these functions in this
 //! order, and keep in `main` only what differs between them: their `Cli`, their help annotations,
 //! their command telemetry table and their dispatch. The order is part of the contract: a usage
 //! refusal and an invalid level end the process with exit code 2 before any other effect.
@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 use clap::Parser;
-use runnel_core::product::env;
+use clyote_core::product::env;
 
 use crate::exit::{EXIT_NOT_STARTED, EXIT_USAGE, format_cli_error};
 use crate::log;
@@ -45,17 +45,17 @@ pub struct LogEnvironment {
     pub quiet: &'static str,
 }
 
-/// The variables of `runnel` and `runnel-ops`.
+/// The variables of `clyote` and `clyote-ops`.
 pub const RUNTIME_LOG: LogEnvironment = LogEnvironment {
     level: env::LOG_LEVEL,
     quiet: env::QUIET,
 };
-/// The variables of `runnel-transform`.
+/// The variables of `clyote-transform`.
 pub const TRANSFORM_LOG: LogEnvironment = LogEnvironment {
     level: env::TRANSFORM_LOG_LEVEL,
     quiet: env::TRANSFORM_QUIET,
 };
-/// The variables of `runnel-enrich`.
+/// The variables of `clyote-enrich`.
 pub const ENRICH_LOG: LogEnvironment = LogEnvironment {
     level: env::ENRICH_LOG_LEVEL,
     quiet: env::ENRICH_QUIET,
@@ -160,7 +160,7 @@ pub fn answer_version_json(binary: &str, version: &str) -> Option<ExitCode> {
 
 /// Settle the level of the structured events on stderr from `--log-level`, `--quiet` and the
 /// variables of `environment`, and send the run index warnings through the same filter. An invalid
-/// level prints `RNL-LOG-LEVEL-INVALID` and is `Err` with exit code 2. `--quiet` and the quiet
+/// level prints `CLY-LOG-LEVEL-INVALID` and is `Err` with exit code 2. `--quiet` and the quiet
 /// variable lower the level to `error` unless `--log-level` named one.
 pub fn start_logging(
     environment: &LogEnvironment,
@@ -181,7 +181,7 @@ pub fn start_logging(
     } else {
         level
     });
-    runnel_core::commit::set_run_index_warning_sink(log::emit);
+    clyote_core::commit::set_run_index_warning_sink(log::emit);
     Ok(())
 }
 

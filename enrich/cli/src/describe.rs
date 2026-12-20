@@ -1,21 +1,21 @@
-//! `runnel-enrich describe`: print what an `enrich` stage reads, calls and writes, offline.
+//! `clyote-enrich describe`: print what an `enrich` stage reads, calls and writes, offline.
 //!
-//! The command loads the Pipeline as `runnel-enrich validate` does (the same documents, the same
+//! The command loads the Pipeline as `clyote-enrich validate` does (the same documents, the same
 //! diagnostics), skips the check of the output table schemas, and prints, per stage: the stage id,
 //! the input stream, what each operation reads (`input.<column>`, `audio`, or another operation of
 //! the same output), the model, the three token limits (with `--with-usage`, what each has spent), and per output table its primary key,
 //! its complete schema (the one to copy into `output.stream_schemas.<table>`) and the id of its
 //! output pipeline. It writes nothing, opens no store and exits `0`; a Pipeline that does not
-//! load exits `2` with the diagnostics of `runnel-enrich validate`.
+//! load exits `2` with the diagnostics of `clyote-enrich validate`.
 //!
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use chrono::Utc;
-use runnel_enrich::{Operation, OperationKind, Source};
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use runnel_runtime::result::{Console, Process};
+use clyote_enrich::{Operation, OperationKind, Source};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::result::{Console, Process};
 use serde_json::{Value, json};
 
 use crate::cost::OperationCost;
@@ -28,14 +28,14 @@ const SCHEMA_VERSION: u64 = 1;
 /// The joiner of a stage id and an output table name in an output pipeline id.
 const OUTPUT_ID_JOINER: &str = "--";
 
-/// The flags of `runnel-enrich describe`.
+/// The flags of `clyote-enrich describe`.
 #[derive(clap::Args, Clone, Default)]
 pub struct DescribeArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and destination
     /// documents itself.
     #[arg(long)]
     pub pipeline: Option<PathBuf>,
-    /// The stage to describe: its key under `enrich`. Without it, every Runnel Enrich stage of the Pipeline
+    /// The stage to describe: its key under `enrich`. Without it, every Clyote Enrich stage of the Pipeline
     /// is described.
     #[arg(long, value_name = "ID")]
     pub stage: Option<String>,
@@ -60,9 +60,9 @@ struct Stage<'a> {
 /// The Pipeline read once for each stage to describe: the stage `--stage` names, else every stage
 /// of the map of stages.
 fn read_stages(args: &DescribeArgs) -> Result<Vec<Valid>, crate::validate::Failure> {
-    let ids = runnel_runtime::load::stage_ids(
+    let ids = clyote_runtime::load::stage_ids(
         args.pipeline.as_deref(),
-        runnel_core::transform::Tool::Enrich,
+        clyote_core::transform::Tool::Enrich,
     );
     let wanted: Vec<Option<&str>> = match &args.stage {
         Some(stage) => vec![Some(stage.as_str())],
@@ -73,8 +73,8 @@ fn read_stages(args: &DescribeArgs) -> Result<Vec<Valid>, crate::validate::Failu
         && !ids.contains(named)
     {
         return Err(crate::validate::Failure(vec![
-            runnel_enrich::Diagnostic::new(
-                "RNL-STAGE-NOT-FOUND",
+            clyote_enrich::Diagnostic::new(
+                "CLY-STAGE-NOT-FOUND",
                 "pipeline",
                 "/enrich",
                 "--stage names a stage the pipeline does not hold.",
@@ -125,8 +125,8 @@ impl Limits {
 }
 
 /// The store that holds the stage's spend records cannot be read.
-fn spend_store_failed(stage: &str, detail: String) -> runnel_enrich::Diagnostic {
-    runnel_enrich::Diagnostic::new(
+fn spend_store_failed(stage: &str, detail: String) -> clyote_enrich::Diagnostic {
+    clyote_enrich::Diagnostic::new(
         "ENR-SPEND-STORE-FAILED",
         "destination",
         format!("{}/budget", limits::stage_pointer(stage)),
@@ -141,12 +141,12 @@ fn spend_store_failed(stage: &str, detail: String) -> runnel_enrich::Diagnostic 
 /// # Errors
 /// A diagnostic with a registered code: the token variables do not read, or a store that holds what
 /// was spent cannot be read.
-fn read_limits(stage: &Stage<'_>, with_usage: bool) -> Result<Limits, runnel_enrich::Diagnostic> {
+fn read_limits(stage: &Stage<'_>, with_usage: bool) -> Result<Limits, clyote_enrich::Diagnostic> {
     let global = ledger::GlobalConfig::from_process_env().map_err(|refusal| {
-        runnel_enrich::Diagnostic::new(
+        clyote_enrich::Diagnostic::new(
             refusal.code,
             "pipeline",
-            "/environment/RUNNEL_TOKEN_LIMIT",
+            "/environment/CLYOTE_TOKEN_LIMIT",
             "The installation's token limit cannot be read from the environment.",
         )
         .with_detail(refusal.message)
@@ -184,10 +184,10 @@ fn read_limits(stage: &Stage<'_>, with_usage: bool) -> Result<Limits, runnel_enr
         .map(|config| ledger::usage(config, now))
         .transpose()
         .map_err(|message| {
-            runnel_enrich::Diagnostic::new(
+            clyote_enrich::Diagnostic::new(
                 "ENR-TOKEN-LEDGER-UNREACHABLE",
                 "pipeline",
-                "/environment/RUNNEL_TOKEN_LEDGER",
+                "/environment/CLYOTE_TOKEN_LEDGER",
                 "The installation's token ledger cannot be read, so its use is unknown.",
             )
             .with_detail(message)
@@ -232,7 +232,7 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
                 "primary_key": output.primary_key,
                 "order_by": output.order_by,
                 "operations": operations,
-                "schema": runnel_enrich::output_schema(block, &output.table),
+                "schema": clyote_enrich::output_schema(block, &output.table),
             })
         })
         .collect();
@@ -271,7 +271,7 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
 fn describe_value(stages: &[Stage<'_>], table: Option<&str>, limits: &[Limits]) -> Value {
     json!({
         "schema_version": SCHEMA_VERSION,
-        "tool": runnel_core::product::binary::ENRICH,
+        "tool": clyote_core::product::binary::ENRICH,
         "stages": stages.iter().zip(limits).map(|(s, l)| stage_value(s, table, l)).collect::<Vec<_>>(),
     })
 }
@@ -325,7 +325,7 @@ fn describe_text(
                     OperationCost::of(block, operation, &stage.id).line()
                 ));
             }
-            if let Some(schema) = runnel_enrich::output_schema(block, &output.table) {
+            if let Some(schema) = clyote_enrich::output_schema(block, &output.table) {
                 console.out("    Schema:");
                 let text = serde_json::to_string_pretty(&schema).expect("schema serializes");
                 for line in text.lines() {
@@ -363,7 +363,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
             .iter()
             .any(|valid| valid.block.outputs.iter().any(|o| &o.table == wanted))
     {
-        let diagnostic = runnel_enrich::Diagnostic::new(
+        let diagnostic = clyote_enrich::Diagnostic::new(
             "ENR-TABLE-UNKNOWN",
             "pipeline",
             match stages.as_slice() {
@@ -408,7 +408,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
     EXIT_SUCCESS
 }
 
-/// The process entry of `runnel-enrich describe`.
+/// The process entry of `clyote-enrich describe`.
 pub fn describe(args: &DescribeArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

@@ -8,18 +8,18 @@ use crate::generation::{etag_of_generation, generation_of_etag};
 use crate::rest::{self, Call, Reply};
 use crate::signing;
 use base64::Engine as _;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitError, ListedObject, MAX_POINTER_BYTES, ObjectRef, StagedListing,
     VersionedObject,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{
     ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpTransportOptions,
 };
-use runnel_core::file_download::StorageClass;
-use runnel_core::object_failure::{class_of_status, cleanup_failed};
-use runnel_http::{ClientSettings, HttpsClient};
-use runnel_object_store::{ListingFailure, StorageClient, log_unreadable_etag};
+use clyote_core::file_download::StorageClass;
+use clyote_core::object_failure::{class_of_status, cleanup_failed};
+use clyote_http::{ClientSettings, HttpsClient};
+use clyote_object_store::{ListingFailure, StorageClient, log_unreadable_etag};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -42,7 +42,7 @@ const COPY_POLL_INTERVAL: Duration = Duration::from_millis(200);
 /// How long an abort of a pending copy may take.
 const COPY_ABORT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The blob a write-access check puts one uncommitted block to. An uncommitted block creates no blob.
-const ACCESS_PROBE_BLOB: &str = "runnel-write-probe";
+const ACCESS_PROBE_BLOB: &str = "clyote-write-probe";
 /// The location prefix that messages print for this client.
 const LOCATION_SCHEME: &str = "azure-blob://";
 

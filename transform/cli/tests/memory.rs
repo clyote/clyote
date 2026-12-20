@@ -1,4 +1,4 @@
-//! Peak heap of `runnel-transform run`, end to end, as its input grows.
+//! Peak heap of `clyote-transform run`, end to end, as its input grows.
 //!
 //! This binary installs a counting global allocator that wraps `std::alloc::System` and tracks live
 //! and peak heap bytes, as `transform/engine/tests/memory.rs` does for the engine alone and
@@ -9,14 +9,14 @@
 //! The workload is the one the audit measured: an origin view of rows of about 365 bytes, written
 //! by the real object writer to a local directory, and a pipeline with two outputs, one
 //! projection that keeps every row and one aggregation into 50 groups, written with
-//! `append_deduped` to a second local directory. The measured call is `runnel-transform run --pipeline`
+//! `append_deduped` to a second local directory. The measured call is `clyote-transform run --pipeline`
 //! with no other flag and no environment variable: the command's own entry, its own stores, its
 //! default limits. Both directories are on disk, so the heap holds no object of either.
 //!
 //! Scenarios run one at a time under `SERIAL`, and each resets the peak before its measured run. A
 //! reported peak is the highest live heap during the run minus the live heap when it started.
 //!
-//! Run `cargo test -p runnel-transform-cli --locked --test memory -- --nocapture` to print the numbers.
+//! Run `cargo test -p clyote-transform-cli --locked --test memory -- --nocapture` to print the numbers.
 
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
@@ -29,14 +29,14 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{self, LeasePolicy, TerminalStatus};
-use runnel_core::execution::{
+use clyote_core::commit::{self, LeasePolicy, TerminalStatus};
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled,
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink};
-use runnel_local::LocalObjectStore;
-use runnel_transform_cli::command::{self, ProcessStores, RunArgs};
-use runnel_transform_cli::transform::run::NoSecrets;
+use clyote_formats::{BatchLimits, ConfiguredRecordSink};
+use clyote_local::LocalObjectStore;
+use clyote_transform_cli::command::{self, ProcessStores, RunArgs};
+use clyote_transform_cli::transform::run::NoSecrets;
 use serde_json::{Value, json};
 
 // ---------------------------------------------------------------------------
@@ -291,7 +291,7 @@ impl World {
         command::register();
         let dir = self.dir.join("origin");
         let source = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "manifest",
             "id": "origin-source",
             "version": "0.1.0",
@@ -389,7 +389,7 @@ impl World {
                 TerminalStatus::Succeeded,
                 "the origin run {run_id} failed: {:?} at {:?}",
                 manifest.safe_error_code,
-                runnel_core::sources::failure::take_failure()
+                clyote_core::sources::failure::take_failure()
             );
         }
     }
@@ -402,12 +402,12 @@ impl World {
         write(
             &dir.join("../manifests/origin/manifest.yaml"),
             &format!(
-                "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: {ORIGIN_ID}\n  path: {}\n  format: parquet\nstreams:\n  - name: items\n",
+                "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: {ORIGIN_ID}\n  path: {}\n  format: parquet\nstreams:\n  - name: items\n",
                 self.raw().display()
             ),
         );
         let pipeline = json!({
-            "api_version": "runnel/v1", "kind": "pipeline", "id": DERIVED_ID,
+            "api_version": "clyote/v1", "kind": "pipeline", "id": DERIVED_ID,
             "source": {"manifest": "origin"},
             "destination": {
                 "manifest": "local",
@@ -467,7 +467,7 @@ struct Cli {
     run: RunArgs,
 }
 
-/// `runnel-transform run --pipeline <file>`, with no other flag, through the command's own entry and
+/// `clyote-transform run --pipeline <file>`, with no other flag, through the command's own entry and
 /// stores. Returns the exit code, what the command printed, and the peak heap above the baseline.
 fn transform_run(pipeline: &Path) -> (u8, String, usize) {
     use clap::Parser;
@@ -526,7 +526,7 @@ fn a_run_with_default_settings_does_not_grow_with_its_input() {
     let (small_peak, large_peak) = (highest(&small), highest(&large));
     let ratio = large_peak as f64 / small_peak as f64;
     eprintln!(
-        "runnel-transform run: small group {}; large group {}; highest {:.2} MiB and {:.2} MiB; ratio {ratio:.2}",
+        "clyote-transform run: small group {}; large group {}; highest {:.2} MiB and {:.2} MiB; ratio {ratio:.2}",
         points(&small),
         points(&large),
         mib(small_peak),
@@ -551,33 +551,33 @@ fn a_run_with_default_settings_does_not_grow_with_its_input() {
 }
 
 /// Not a test: prints the peak heap of the run at several sizes, to see its shape when a threshold
-/// above trips. `RUNNEL_TRANSFORM_MEMORY_SIZES` names the sizes, in rows, separated by commas.
+/// above trips. `CLYOTE_TRANSFORM_MEMORY_SIZES` names the sizes, in rows, separated by commas.
 #[test]
-#[ignore = "prints the peak heap at the sizes RUNNEL_TRANSFORM_MEMORY_SIZES names"]
+#[ignore = "prints the peak heap at the sizes CLYOTE_TRANSFORM_MEMORY_SIZES names"]
 fn print_the_peak_at_several_sizes() {
     let _serial = serial();
-    let sizes = std::env::var("RUNNEL_TRANSFORM_MEMORY_SIZES").expect("the sizes");
+    let sizes = std::env::var("CLYOTE_TRANSFORM_MEMORY_SIZES").expect("the sizes");
     for rows in sizes.split(',') {
         let rows: usize = rows.trim().parse().expect("a number of rows");
         eprintln!(
-            "runnel-transform run: {rows} rows peak {:.2} MiB",
+            "clyote-transform run: {rows} rows peak {:.2} MiB",
             mib(measure(rows))
         );
     }
 }
 
-/// Not a test: writes the workload to a directory, for measuring the `runnel-transform` binary itself under
-/// `/usr/bin/time -l` or a cgroup. `RUNNEL_TRANSFORM_MEMORY_FIXTURE_DIR` names an absolute directory, which
-/// is replaced, and `RUNNEL_TRANSFORM_MEMORY_FIXTURE_ROWS` the rows of the origin. Then run
-/// `runnel-transform run --pipeline <dir>/project/pipeline.json`.
+/// Not a test: writes the workload to a directory, for measuring the `clyote-transform` binary itself under
+/// `/usr/bin/time -l` or a cgroup. `CLYOTE_TRANSFORM_MEMORY_FIXTURE_DIR` names an absolute directory, which
+/// is replaced, and `CLYOTE_TRANSFORM_MEMORY_FIXTURE_ROWS` the rows of the origin. Then run
+/// `clyote-transform run --pipeline <dir>/project/pipeline.json`.
 #[test]
-#[ignore = "writes a fixture for measuring the binary; needs RUNNEL_TRANSFORM_MEMORY_FIXTURE_DIR and RUNNEL_TRANSFORM_MEMORY_FIXTURE_ROWS"]
+#[ignore = "writes a fixture for measuring the binary; needs CLYOTE_TRANSFORM_MEMORY_FIXTURE_DIR and CLYOTE_TRANSFORM_MEMORY_FIXTURE_ROWS"]
 fn write_the_workload_for_measuring_the_binary() {
     let _serial = serial();
     let dir =
-        PathBuf::from(std::env::var("RUNNEL_TRANSFORM_MEMORY_FIXTURE_DIR").expect("the directory"));
+        PathBuf::from(std::env::var("CLYOTE_TRANSFORM_MEMORY_FIXTURE_DIR").expect("the directory"));
     assert!(dir.is_absolute(), "the directory must be absolute");
-    let rows: usize = std::env::var("RUNNEL_TRANSFORM_MEMORY_FIXTURE_ROWS")
+    let rows: usize = std::env::var("CLYOTE_TRANSFORM_MEMORY_FIXTURE_ROWS")
         .expect("the rows")
         .parse()
         .expect("a number of rows");
@@ -585,7 +585,7 @@ fn write_the_workload_for_measuring_the_binary() {
     world.publish_origin(rows);
     let pipeline = world.write_derived();
     eprintln!(
-        "wrote {rows} origin rows; run: runnel-transform run --pipeline {}",
+        "wrote {rows} origin rows; run: clyote-transform run --pipeline {}",
         pipeline.display()
     );
 }

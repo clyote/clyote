@@ -2,12 +2,12 @@
 //! tokens used in the current period, and the installation total with the ledger's use.
 //!
 //! [`View`] is plain data: [`View::to_json`] gives the `limits` object (`call`, `pipeline`,
-//! `global`) that `runnel-enrich describe --json` and `status` carry, and [`View::lines`] the text. Reading
+//! `global`) that `clyote-enrich describe --json` and `status` carry, and [`View::lines`] the text. Reading
 //! the use is separate ([`stage_usage`], [`crate::ledger::usage`]), so a command that stays offline
 //! builds the view without it and prints the limits only.
 
 use chrono::{DateTime, Utc};
-use runnel_enrich::{DEFAULT_MAX_OUTPUT_TOKENS, EnrichBlock, Period};
+use clyote_enrich::{DEFAULT_MAX_OUTPUT_TOKENS, EnrichBlock, Period};
 use serde_json::{Value, json};
 
 use crate::ledger::{GlobalConfig, Usage};
@@ -27,7 +27,7 @@ pub struct StageUsage {
 ///
 /// # Errors
 /// The store's failure, or a spend record that does not read.
-pub fn stage_usage<C: runnel_core::commit::CommitControlPort>(
+pub fn stage_usage<C: clyote_core::commit::CommitControlPort>(
     results: &ResultStore<C>,
     pipeline: &str,
     period: Option<Period>,

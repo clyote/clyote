@@ -1,7 +1,7 @@
 //! Between JSON and protobuf messages, from descriptors alone.
+use clyote_core::execution::GrpcFailure;
 use prost::Message;
 use prost_reflect::{DescriptorPool, DeserializeOptions, DynamicMessage, MessageDescriptor};
-use runnel_core::execution::GrpcFailure;
 use serde_json::Value;
 
 /// The method a call names, found in a descriptor pool.
@@ -49,15 +49,15 @@ pub(super) fn encode_request(
 
 /// One response message as a JSON record: proto field names, 64-bit integers as numbers, enums as
 /// names, and a field with its default value present, so every record has the same shape. The
-/// conversion is the one the `protobuf` response decoder uses (`runnel_core::protobuf`).
+/// conversion is the one the `protobuf` response decoder uses (`clyote_core::protobuf`).
 pub(super) fn decode_response(
     output: &MessageDescriptor,
     bytes: &[u8],
 ) -> Result<Value, GrpcFailure> {
-    runnel_core::protobuf::message_to_json(output, bytes).map_err(|_| GrpcFailure::Descriptor)
+    clyote_core::protobuf::message_to_json(output, bytes).map_err(|_| GrpcFailure::Descriptor)
 }
 
 /// A pool from a compiled `FileDescriptorSet`.
 pub(super) fn pool_from_descriptor(bytes: &[u8]) -> Result<DescriptorPool, GrpcFailure> {
-    runnel_core::protobuf::pool_from_descriptor(bytes).map_err(|_| GrpcFailure::Descriptor)
+    clyote_core::protobuf::pool_from_descriptor(bytes).map_err(|_| GrpcFailure::Descriptor)
 }

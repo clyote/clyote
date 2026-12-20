@@ -9,15 +9,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use postgres::Client;
-use runnel_core::commit::CursorStateKind;
-use runnel_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
-use runnel_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
-use runnel_core::postgres_contract::valid_identifier;
-use runnel_core::sources::{
+use clyote_core::commit::CursorStateKind;
+use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
+use clyote_core::postgres_contract::valid_identifier;
+use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition,
 };
+use postgres::Client;
 use serde_json::{Map, Value, json};
 
 mod decoding;
@@ -31,12 +31,12 @@ const PAGE_ROWS: usize = 512;
 /// Compile a PostgreSQL source when `streams` is omitted from the source manifest:
 /// - If `pipeline.streams` specifies tables directly (`"table"` or `"schema.table"`),
 ///   synthesize their stream definitions directly without pre-declaring anything in the source.
-/// - If `pipeline.streams` is also omitted (e.g. `runnel discover`), return a `dynamic_catalog`
+/// - If `pipeline.streams` is also omitted (e.g. `clyote discover`), return a `dynamic_catalog`
 ///   plan so `Mode::Discover` inspects `information_schema` for all user tables.
 pub(crate) fn compile_dynamic_document(
     pipeline: &Value,
     cdc_enabled: bool,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
         let plan = SourceDocumentPlan {
             streams: Vec::new(),
@@ -62,8 +62,8 @@ pub(crate) fn compile_dynamic_document(
     for (idx, entry) in entries.iter().enumerate() {
         let path = format!("/streams/{idx}");
         let raw_name = entry.get("name").and_then(Value::as_str).ok_or_else(|| {
-            runnel_core::diagnostic(
-                "RNL-POSTGRES-SELECTION-INVALID",
+            clyote_core::diagnostic(
+                "CLY-POSTGRES-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Each selected stream must have a string name.",
@@ -80,16 +80,16 @@ pub(crate) fn compile_dynamic_document(
             ),
         };
         if !valid_identifier(schema) || !valid_identifier(table) {
-            return Err(runnel_core::diagnostic(
-                "RNL-POSTGRES-IDENTIFIER-INVALID",
+            return Err(clyote_core::diagnostic(
+                "CLY-POSTGRES-IDENTIFIER-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Table and schema names must be safe PostgreSQL identifiers.",
             ));
         }
         if !seen.insert((schema.to_owned(), table.to_owned())) {
-            return Err(runnel_core::diagnostic(
-                "RNL-POSTGRES-SELECTION-INVALID",
+            return Err(clyote_core::diagnostic(
+                "CLY-POSTGRES-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Duplicate selected stream in pipeline.",
@@ -99,8 +99,8 @@ pub(crate) fn compile_dynamic_document(
             None | Some("full_refresh") => SyncMode::FullRefresh,
             Some("incremental") => SyncMode::Incremental,
             Some(_) => {
-                return Err(runnel_core::diagnostic(
-                    "RNL-POSTGRES-SELECTION-INVALID",
+                return Err(clyote_core::diagnostic(
+                    "CLY-POSTGRES-SELECTION-INVALID",
                     "pipeline",
                     format!("{path}/sync_mode"),
                     "sync_mode must be full_refresh or incremental.",
@@ -115,8 +115,8 @@ pub(crate) fn compile_dynamic_document(
             )
         } else if let Some(cf) = entry.get("cursor_field").and_then(Value::as_str) {
             if !valid_identifier(cf) {
-                return Err(runnel_core::diagnostic(
-                    "RNL-POSTGRES-CURSOR-INVALID",
+                return Err(clyote_core::diagnostic(
+                    "CLY-POSTGRES-CURSOR-INVALID",
                     "pipeline",
                     format!("{path}/cursor_field"),
                     "cursor_field must be a safe PostgreSQL column identifier.",
@@ -148,8 +148,8 @@ pub(crate) fn compile_dynamic_document(
                         .collect::<Option<Vec<_>>>()
                 })
                 .ok_or_else(|| {
-                    runnel_core::diagnostic(
-                        "RNL-POSTGRES-PRIMARY-KEY-INVALID",
+                    clyote_core::diagnostic(
+                        "CLY-POSTGRES-PRIMARY-KEY-INVALID",
                         "pipeline",
                         format!("{path}/primary_key"),
                         "primary_key must be an array of column names of 1 to 63 bytes without control characters.",
@@ -180,7 +180,7 @@ pub(crate) fn compile_dynamic_document(
             "json_schema": { "type": "object" },
         }));
     }
-    runnel_core::sources::columns::apply_column_selections(
+    clyote_core::sources::columns::apply_column_selections(
         pipeline,
         &selected_streams,
         &mut streams,
@@ -396,7 +396,7 @@ impl CdcSession for Client {
 
 const SNAPSHOT_GATE_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
 const SNAPSHOT_GATE_ATTEMPTS: usize = 120;
-const DEFAULT_SLOT_BASE: &str = "runnel_cdc";
+const DEFAULT_SLOT_BASE: &str = "clyote_cdc";
 
 pub(crate) const SLOT_STATE_SQL: &str = "SELECT plugin::text, (database = current_database())::text, confirmed_flush_lsn::text \
      FROM pg_replication_slots WHERE slot_name = $1::text";
@@ -415,7 +415,7 @@ pub(crate) const WAL_LEVEL_SQL: &str = "SELECT current_setting('wal_level')";
 /// The replication slot of one pipeline. Two pipelines never share a slot, because advancing
 /// it for one would discard the changes the other has not read yet: the configured name (or the
 /// default) is a prefix, and a stable digest of the pipeline id completes it.
-pub(crate) fn pipeline_slot_name(pipeline: &Value) -> Result<String, runnel_core::Diagnostic> {
+pub(crate) fn pipeline_slot_name(pipeline: &Value) -> Result<String, clyote_core::Diagnostic> {
     let base = pipeline
         .get("config")
         .and_then(|config| config.get("replication_slot"))
@@ -426,8 +426,8 @@ pub(crate) fn pipeline_slot_name(pipeline: &Value) -> Result<String, runnel_core
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
     {
-        return Err(runnel_core::diagnostic(
-            "RNL-POSTGRES-CONFIG-INVALID",
+        return Err(clyote_core::diagnostic(
+            "CLY-POSTGRES-CONFIG-INVALID",
             "pipeline",
             "/config/replication_slot",
             "replication_slot may contain only lower-case letters, digits and underscores.",
@@ -686,7 +686,7 @@ pub(crate) fn execute_cdc(
     slot_name: &str,
     outcome: &mut ExecutionOutcome,
 ) -> Result<(), ExecutionError> {
-    let _cdc = runnel_core::sources::CdcRead::start();
+    let _cdc = clyote_core::sources::CdcRead::start();
     if !valid_identifier(slot_name) {
         return Err(ExecutionError::Configuration);
     }
@@ -756,7 +756,7 @@ pub(crate) fn execute_cdc(
             .filter(|s| valid_identifier(s))
             .ok_or(ExecutionError::Configuration)?;
 
-        let columns = runnel_core::sources::columns::from_plan(query)?;
+        let columns = clyote_core::sources::columns::from_plan(query)?;
         let next = if let Some(token) = token {
             if pending_changes.is_none() {
                 let limit = emitter.context.limits.records.min(i32::MAX as usize);
@@ -893,7 +893,7 @@ fn read_changes(
                             // does not list arrive and are dropped here, never delivered.
                             if let (Some(columns), Some(object)) = (columns, record.as_object_mut())
                             {
-                                runnel_core::sources::columns::retain_record(object, columns);
+                                clyote_core::sources::columns::retain_record(object, columns);
                             }
                             record
                         })
@@ -975,7 +975,7 @@ fn read_snapshot(
         None => format!("SELECT row_to_json(t)::text FROM {table_sql} AS t"),
         Some(columns) => format!(
             "SELECT row_to_json(t)::text FROM (SELECT {} FROM {table_sql}) AS t",
-            runnel_core::sources::columns::select_list(Some(columns), &crate::quote_identifier)
+            clyote_core::sources::columns::select_list(Some(columns), &crate::quote_identifier)
         ),
     };
     let rows = session.rows(&sql, &[])?;
@@ -1004,8 +1004,8 @@ fn read_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runnel_core::commit::SourceSyncMode;
-    use runnel_core::execution::{
+    use clyote_core::commit::SourceSyncMode;
+    use clyote_core::execution::{
         Clock, HttpPort, HttpRequest, HttpResponse, Limits, Mode, RecordSink, SecretPort,
         SecretValue, SelectedStreamDescriptor,
     };
@@ -1060,7 +1060,7 @@ mod tests {
         }
     }
 
-    const SLOT: &str = "runnel_cdc_test";
+    const SLOT: &str = "clyote_cdc_test";
 
     /// A session that records every statement in order and answers from a script.
     #[derive(Default)]
@@ -1228,10 +1228,10 @@ mod tests {
         assert_eq!(records[0]["id"], json!(1));
         assert_eq!(records[0][CDC_CURSOR_COLUMN], json!("0/150"));
         assert_eq!(records[1]["id"], json!(3));
-        assert_eq!(records[1]["_runnel_cdc_op"], json!("d"));
+        assert_eq!(records[1]["_clyote_cdc_op"], json!("d"));
         assert_eq!(records[1][CDC_CURSOR_COLUMN], json!("0/180"));
         assert_eq!(
-            records[1]["_runnel_cdc_deleted_at"],
+            records[1]["_clyote_cdc_deleted_at"],
             json!("2026-06-01 10:00:02+00")
         );
         // The position is the last whole transaction, not the trailing one without a COMMIT,
@@ -1293,7 +1293,7 @@ mod tests {
         );
         let records = &records[&0];
         assert_eq!(records.len(), 2);
-        assert_eq!(records[0]["_runnel_cdc_op"], json!("r"));
+        assert_eq!(records[0]["_clyote_cdc_op"], json!("r"));
         assert_eq!(records[0][CDC_CURSOR_COLUMN], json!("0/100"));
         assert_eq!(
             next_token(&outcome, 0),
@@ -1339,7 +1339,7 @@ mod tests {
             first,
             pipeline_slot_name(&pipeline("orders_to_lake", None)).unwrap()
         );
-        assert!(first.starts_with("runnel_cdc_"));
+        assert!(first.starts_with("clyote_cdc_"));
         // A configured name is a prefix: two pipelines of one source still differ.
         let named = pipeline_slot_name(&pipeline("orders_to_lake", Some("sales"))).unwrap();
         assert!(named.starts_with("sales_"));
@@ -1354,7 +1354,7 @@ mod tests {
             pipeline_slot_name(&pipeline("a", Some("Sales")))
                 .unwrap_err()
                 .code,
-            "RNL-POSTGRES-CONFIG-INVALID"
+            "CLY-POSTGRES-CONFIG-INVALID"
         );
     }
 
@@ -1387,7 +1387,7 @@ mod tests {
     #[test]
     fn a_token_of_another_slot_or_without_commit_positions_is_refused() {
         for token in [
-            json!({ "mode": "cdc", "position": "commit", "slot": "runnel_cdc_slot", "lsn": "0/200" }),
+            json!({ "mode": "cdc", "position": "commit", "slot": "clyote_cdc_slot", "lsn": "0/200" }),
             json!({ "mode": "cdc", "slot": SLOT, "lsn": "0/200", "inclusive": true }),
         ] {
             let mut session = ScriptedSession::default();
@@ -1614,9 +1614,9 @@ mod tests {
         assert_eq!(
             marker,
             json!({
-                "_runnel_cdc_op": "t",
-                "_runnel_cdc_cursor": "0/16B3748",
-                "_runnel_cdc_deleted_at": null,
+                "_clyote_cdc_op": "t",
+                "_clyote_cdc_cursor": "0/16B3748",
+                "_clyote_cdc_deleted_at": null,
             })
         );
     }
@@ -1648,7 +1648,7 @@ mod tests {
         let records = &records[&0];
         let ops: Vec<_> = records
             .iter()
-            .map(|r| r["_runnel_cdc_op"].clone())
+            .map(|r| r["_clyote_cdc_op"].clone())
             .collect();
         assert_eq!(ops, [json!("c"), json!("t"), json!("c")], "{records:?}");
         assert_eq!(records[1][CDC_CURSOR_COLUMN], json!("0/120"));
@@ -1674,7 +1674,7 @@ mod tests {
                 compile_dynamic_document(&pipeline(refused), false)
                     .unwrap_err()
                     .code,
-                "RNL-POSTGRES-PRIMARY-KEY-INVALID"
+                "CLY-POSTGRES-PRIMARY-KEY-INVALID"
             );
         }
     }
@@ -1703,9 +1703,9 @@ mod tests {
         assert_eq!(ins["name"], json!("Alice O'Brien"));
         assert_eq!(ins["active"], json!(true));
         assert_eq!(ins["note"], Value::Null);
-        assert_eq!(ins["_runnel_cdc_op"], json!("c"));
-        assert_eq!(ins["_runnel_cdc_cursor"], json!("0/16B3748"));
-        assert_eq!(ins["_runnel_cdc_deleted_at"], Value::Null);
+        assert_eq!(ins["_clyote_cdc_op"], json!("c"));
+        assert_eq!(ins["_clyote_cdc_cursor"], json!("0/16B3748"));
+        assert_eq!(ins["_clyote_cdc_deleted_at"], Value::Null);
 
         let del = parse_test_decoding_change(
             "DELETE: id[bigint]:42",
@@ -1714,20 +1714,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(del["id"], json!(42));
-        assert_eq!(del["_runnel_cdc_op"], json!("d"));
-        assert_eq!(del["_runnel_cdc_deleted_at"], json!("2026-06-01T12:00:00Z"));
+        assert_eq!(del["_clyote_cdc_op"], json!("d"));
+        assert_eq!(del["_clyote_cdc_deleted_at"], json!("2026-06-01T12:00:00Z"));
     }
 
     #[test]
-    #[ignore = "needs disposable postgres:17 with -c wal_level=logical (RUNNEL_TEST_PG_CDC_PORT & RUNNEL_TEST_PG_CDC_PASSWORD)"]
+    #[ignore = "needs disposable postgres:17 with -c wal_level=logical (CLYOTE_TEST_PG_CDC_PORT & CLYOTE_TEST_PG_CDC_PASSWORD)"]
     fn live_postgres_dynamic_discover_and_logical_replication_cdc() {
-        use runnel_core::sources::SourceAdapter;
+        use clyote_core::sources::SourceAdapter;
 
-        let port: u16 = std::env::var("RUNNEL_TEST_PG_CDC_PORT")
+        let port: u16 = std::env::var("CLYOTE_TEST_PG_CDC_PORT")
             .unwrap()
             .parse()
             .unwrap();
-        let password = std::env::var("RUNNEL_TEST_PG_CDC_PASSWORD").unwrap();
+        let password = std::env::var("CLYOTE_TEST_PG_CDC_PASSWORD").unwrap();
 
         let mut admin = postgres::Config::new()
             .host("127.0.0.1")
@@ -1751,7 +1751,7 @@ mod tests {
 
         let _ = crate::register();
         let adapter = crate::PostgresSource;
-        let source_doc = json!({ "api_version": "runnel/v1", "kind": "postgres" });
+        let source_doc = json!({ "api_version": "clyote/v1", "kind": "postgres" });
         let base_cfg = json!({
             "host": "127.0.0.1",
             "port": port,
@@ -1759,12 +1759,12 @@ mod tests {
             "username": "postgres",
             "ssl_mode": "disable",
             "replication_method": "cdc",
-            "replication_slot": "runnel_live_cdc_slot"
+            "replication_slot": "clyote_live_cdc_slot"
         });
         let cfg_map = base_cfg.as_object().unwrap().clone();
         let secret_refs = BTreeMap::from([(
             "password".into(),
-            runnel_core::secrets::SecretRef::from_backend("env:PG_PASSWORD".into()),
+            clyote_core::secrets::SecretRef::from_backend("env:PG_PASSWORD".into()),
         )]);
         let limits = Limits::default();
 
@@ -1867,7 +1867,7 @@ mod tests {
             .expect("cdc snapshot");
         committer.join().unwrap();
         assert_eq!(sink.0[&0].len(), 3, "the in-flight row is in the snapshot");
-        assert_eq!(sink.0[&0][0]["_runnel_cdc_op"], json!("r"));
+        assert_eq!(sink.0[&0][0]["_clyote_cdc_op"], json!("r"));
         let cursor1 = first.next_cursor_states[&0].clone();
 
         // 3. Mutate table: INSERT, UPDATE, DELETE
@@ -1907,15 +1907,15 @@ mod tests {
             4,
             "expected INSERT+UPDATE+DELETE+TRUNCATE: {events:?}"
         );
-        assert_eq!(events[0]["_runnel_cdc_op"], json!("c"));
+        assert_eq!(events[0]["_clyote_cdc_op"], json!("c"));
         assert_eq!(events[0]["id"], json!(3));
-        assert_eq!(events[1]["_runnel_cdc_op"], json!("u"));
+        assert_eq!(events[1]["_clyote_cdc_op"], json!("u"));
         assert_eq!(events[1]["name"], json!("Alice Updated"));
-        assert_eq!(events[2]["_runnel_cdc_op"], json!("d"));
+        assert_eq!(events[2]["_clyote_cdc_op"], json!("d"));
         assert_eq!(events[2]["id"], json!(2));
-        assert!(!events[2]["_runnel_cdc_deleted_at"].is_null());
-        assert_eq!(events[3]["_runnel_cdc_op"], json!("t"));
-        assert!(events[3]["_runnel_cdc_deleted_at"].is_null());
+        assert!(!events[2]["_clyote_cdc_deleted_at"].is_null());
+        assert_eq!(events[3]["_clyote_cdc_op"], json!("t"));
+        assert!(events[3]["_clyote_cdc_deleted_at"].is_null());
         let cursor2 = second.next_cursor_states[&0].clone();
 
         // 5. Third CDC run with no mutations advances slot cleanly and emits 0 records

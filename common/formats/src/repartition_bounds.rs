@@ -1,5 +1,5 @@
 //! Inspect native writer blocks/pages before their decompressors can allocate output.
-use runnel_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_core::execution::{DeduplicationProgress, ExecutionError};
 
 /// Bound work between lease, deadline and cancellation checks, including nested scans.
 struct ScanProgress<'a> {
@@ -255,7 +255,7 @@ fn avro_cell(
             let branch = union.variants().get(index).ok_or(ExecutionError::Sink)?;
             avro_cell(bytes, at, branch)
         }
-        // Runnel's current mapper stores all complex columns as JSON strings.
+        // Clyote's current mapper stores all complex columns as JSON strings.
         _ => Err(ExecutionError::Unsupported),
     }
 }

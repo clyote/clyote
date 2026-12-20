@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::sources::failure::{is_safe_token, take_failure};
+use clyote_core::sources::failure::{is_safe_token, take_failure};
 
 #[test]
 fn every_step_and_reason_class_is_a_closed_label() {
@@ -16,16 +16,16 @@ fn each_sentence_of_the_publication_falls_in_one_class() {
         ("catalog credential unavailable", "credential"),
         ("catalog Transport", "catalog"),
         ("table Unauthorized", "catalog"),
-        ("RNL-ICEBERG-PUBLICATION-CATALOG", "catalog"),
+        ("CLY-ICEBERG-PUBLICATION-CATALOG", "catalog"),
         ("pointer read StoreFailure", "storage"),
         ("view StoreFailure", "storage"),
-        ("RNL-ICEBERG-PUBLICATION-STORAGE", "storage"),
-        ("RNL-ICEBERG-PUBLICATION-STALE", "conflict"),
-        ("RNL-ICEBERG-PUBLICATION-VIEW-MISMATCH", "conflict"),
+        ("CLY-ICEBERG-PUBLICATION-STORAGE", "storage"),
+        ("CLY-ICEBERG-PUBLICATION-STALE", "conflict"),
+        ("CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH", "conflict"),
         ("the table's schema changed during the run", "conflict"),
-        ("RNL-ICEBERG-PUBLICATION-SCHEMA-CHANGE", "schema"),
-        ("RNL-ICEBERG-PUBLICATION-INVALID", "config"),
-        ("RNL-ICEBERG-PUBLICATION-LOCATION-BUCKET", "config"),
+        ("CLY-ICEBERG-PUBLICATION-SCHEMA-CHANGE", "schema"),
+        ("CLY-ICEBERG-PUBLICATION-INVALID", "config"),
+        ("CLY-ICEBERG-PUBLICATION-LOCATION-BUCKET", "config"),
         ("destination unreadable", "config"),
         ("no object store was supplied for the publication", "setup"),
         ("no catalog was opened before the run", "setup"),
@@ -40,7 +40,7 @@ fn each_sentence_of_the_publication_falls_in_one_class() {
 #[test]
 fn a_sentence_with_text_never_reaches_the_event_whole() {
     let text = "catalog secret-catalog-host.example/secret-table";
-    let ((), events) = runnel_core::object_failure::capture(|| say(step::PUBLISH, text));
+    let ((), events) = clyote_core::object_failure::capture(|| say(step::PUBLISH, text));
     assert_eq!(events.len(), 1);
     let line = events[0].to_string();
     assert!(!line.contains("secret"), "{line}");
@@ -52,7 +52,7 @@ fn a_sentence_with_text_never_reaches_the_event_whole() {
 #[test]
 fn a_failure_notes_its_step_and_code_and_says_its_class() {
     let _ = take_failure();
-    let ((), events) = runnel_core::object_failure::capture(|| {
+    let ((), events) = clyote_core::object_failure::capture(|| {
         failed(
             step::CATALOG_OPEN,
             "catalog credential invalid",
@@ -73,7 +73,7 @@ fn the_pending_event_carries_the_step_and_the_class_and_not_the_sentence() {
         Some("example_records"),
         "catalog secret-catalog-host.example Transport",
     );
-    assert_eq!(event["message"], "runnel_iceberg_publication_pending");
+    assert_eq!(event["message"], "clyote_iceberg_publication_pending");
     assert_eq!(event["step"], "publish");
     assert_eq!(event["reason"], "catalog");
     assert!(

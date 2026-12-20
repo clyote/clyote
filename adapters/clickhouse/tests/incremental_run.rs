@@ -19,18 +19,18 @@ mod incremental_run;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use clyote_clickhouse::run::ClickHouseRuntime;
+use clyote_core::commit::{RunFailure, RunManifest};
+use clyote_core::execution::HttpRequest;
+use clyote_core::output_contract::META_COLUMN;
 use incremental_run::{
     Documents, SourceHttp, failure_code, properties, record, run_attempt, succeeded,
 };
-use runnel_clickhouse::run::ClickHouseRuntime;
-use runnel_core::commit::{RunFailure, RunManifest};
-use runnel_core::execution::HttpRequest;
-use runnel_core::output_contract::META_COLUMN;
 use serde_json::{Value, json};
 
 type RunResult = Result<(RunManifest, bool), RunFailure>;
 
-const DESTINATION: &str = "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: runnel\nuser_secret: env:RUNNEL_TEST_CLICKHOUSE_USER\npassword_secret: env:RUNNEL_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: append\n";
+const DESTINATION: &str = "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: clyote\nuser_secret: env:CLYOTE_TEST_CLICKHOUSE_USER\npassword_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: append\n";
 
 fn destination(write_mode: &str) -> String {
     destination_with(write_mode, &properties(), "")
@@ -135,7 +135,7 @@ impl Server {
     fn apply(&mut self, statement: &str, body: &str, params: &BTreeMap<String, String>) -> String {
         let param = |name: &str| params.get(name).cloned().unwrap_or_default();
         self.statements.push(statement.to_owned());
-        if statement.starts_with("CREATE TABLE IF NOT EXISTS `db`.`runnel_[") {
+        if statement.starts_with("CREATE TABLE IF NOT EXISTS `db`.`clyote_[") {
             // `IF NOT EXISTS`: a table that exists keeps the layout it has.
             if self.layout.is_none() {
                 self.layout = Some(declared_layout(statement));
@@ -147,7 +147,7 @@ impl Server {
                 .flatten()
                 .map(|(name, ty)| format!("{}\n", json!({"name": name, "type": ty})))
                 .collect()
-        } else if statement.starts_with("INSERT INTO `db`.`runnel_lease_log`") {
+        } else if statement.starts_with("INSERT INTO `db`.`clyote_lease_log`") {
             let released = statement.contains("toUInt64(1)");
             let ttl: u64 = param("ttl").parse().unwrap_or(0);
             self.claims.push(Claim {
@@ -179,7 +179,7 @@ impl Server {
                 })
                 .count();
             format!("{rivals}\n")
-        } else if statement.starts_with("INSERT INTO `db`.`runnel_control`") {
+        } else if statement.starts_with("INSERT INTO `db`.`clyote_control`") {
             let row: Value = serde_json::from_str(body.trim()).unwrap();
             self.control.push(ControlRow {
                 run_id: row["run_id"].as_str().unwrap().to_owned(),
@@ -187,21 +187,21 @@ impl Server {
                 payload: row["payload"].as_str().unwrap().to_owned(),
             });
             String::new()
-        } else if statement.contains("`db`.`runnel_stg_")
+        } else if statement.contains("`db`.`clyote_stg_")
             && (statement.starts_with("DROP TABLE") || statement.starts_with("CREATE TABLE"))
         {
             // One staging table at a time: dropping or creating it leaves it empty.
             self.staged.clear();
             String::new()
-        } else if statement.starts_with("INSERT INTO `db`.`runnel_stg_") {
+        } else if statement.starts_with("INSERT INTO `db`.`clyote_stg_") {
             self.staged
                 .extend(body.lines().map(|line| serde_json::from_str(line).unwrap()));
             String::new()
-        } else if statement.contains(") SELECT `") && statement.contains("FROM `db`.`runnel_stg_") {
+        } else if statement.contains(") SELECT `") && statement.contains("FROM `db`.`clyote_stg_") {
             // The visibility statement of an append: the staged rows join the target.
             self.target.append(&mut self.staged.clone());
             String::new()
-        } else if statement.starts_with("SELECT count() FROM `db`.`runnel_stg_") {
+        } else if statement.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
             format!("{}\n", self.staged.len())
         } else if statement.contains("JSONExtractString(toString(") {
             let landed = self
@@ -221,7 +221,7 @@ impl Server {
                 .map(|row| row.run_id.as_str())
                 .collect();
             format!("{}\n", runs.len())
-        } else if statement.starts_with("SELECT status, payload FROM `db`.`runnel_control`") {
+        } else if statement.starts_with("SELECT status, payload FROM `db`.`clyote_control`") {
             self.control
                 .iter()
                 .filter(|row| row.run_id == param("run"))
@@ -319,9 +319,9 @@ fn answering(state: &Arc<Mutex<Server>>) -> buffered_run::Answer {
     Box::new(move |request| answer(&state, request))
 }
 
-fn setup(label: &str) -> (Documents, runnel_core::ValidatedConfiguration) {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_clickhouse::register();
+fn setup(label: &str) -> (Documents, clyote_core::ValidatedConfiguration) {
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
     let documents = Documents::new(label);
     let loaded = documents.load(&destination("append"), true);
     (documents, loaded)
@@ -333,7 +333,7 @@ struct Run {
 }
 
 fn go(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     state: &Arc<Mutex<Server>>,
     run_id: &str,
     attempt: &str,
@@ -406,7 +406,7 @@ fn a_resumed_run_reads_from_the_cursor_the_first_run_committed() {
 fn a_run_notes_whether_it_moved_anything() {
     let (_documents, loaded) = setup("clickhouse-progress");
     let state = Arc::new(Mutex::new(Server::default()));
-    let _ = runnel_core::run_progress::take();
+    let _ = clyote_core::run_progress::take();
 
     let first = go(
         &loaded,
@@ -417,13 +417,13 @@ fn a_run_notes_whether_it_moved_anything() {
         vec![record(1, "2024-01-02")],
     );
     succeeded(first.result);
-    let progress = runnel_core::run_progress::take().expect("the first run noted its progress");
+    let progress = clyote_core::run_progress::take().expect("the first run noted its progress");
     assert!(progress.progress, "a run that published rows moved");
     assert!(progress.streams.is_empty());
 
     let second = go(&loaded, &state, "run-2", "attempt-2", LATER, Vec::new());
     succeeded(second.result);
-    let progress = runnel_core::run_progress::take().expect("the second run noted its progress");
+    let progress = clyote_core::run_progress::take().expect("the second run noted its progress");
     assert!(!progress.progress, "a run that read nothing moved nothing");
     assert_eq!(progress.streams.len(), 1);
     assert!(!progress.streams[0].cursor_advanced);
@@ -496,7 +496,7 @@ fn two_competing_runs_do_not_both_load() {
     let observing: buffered_run::Answer = Box::new(move |request| {
         let (statement, _, _) = statement_of(request);
         // The first run is loading its staging table: its claim is live.
-        if statement.starts_with("INSERT INTO `db`.`runnel_stg_") && slot.lock().unwrap().is_none()
+        if statement.starts_with("INSERT INTO `db`.`clyote_stg_") && slot.lock().unwrap().is_none()
         {
             let rival_documents = Documents::new("clickhouse-rival");
             let rival_loaded = rival_documents.load(&rival_document, true);
@@ -637,15 +637,15 @@ fn a_new_run_after_the_rows_landed_and_the_marker_failed_publishes_the_range_aga
 /// names the setting.
 #[test]
 fn an_incremental_selection_without_append_names_the_setting() {
-    let _ = runnel_clickhouse::register();
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
     let documents = Documents::new("clickhouse-overwrite");
     let failure = documents
         .try_load(&destination("overwrite"), true)
         .err()
         .expect("an incremental stream needs append");
     let text = format!("{failure:?}");
-    assert!(text.contains("RNL-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
+    assert!(text.contains("CLY-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
     assert!(text.contains("write_mode append"), "{text}");
 
     documents
@@ -659,7 +659,7 @@ fn an_incremental_selection_without_append_names_the_setting() {
 // otherwise in two places (see the last test):
 //
 // - The destination does not take part in the core's schema drift check. A run reports no drift
-//   note for any class and never ends in a `RNL-SCHEMA-DRIFT-*` diagnostic.
+//   note for any class and never ends in a `CLY-SCHEMA-DRIFT-*` diagnostic.
 // - Its only guard is the layout check of an append (`append_layout_mismatch`): the columns of
 //   the run must equal those of the target table, in name, type and order. It runs when the
 //   stream is published, after the source was read and before any row is staged, so a changed
@@ -671,8 +671,8 @@ fn an_incremental_selection_without_append_names_the_setting() {
 // proven here and "ClickHouse would have accepted or refused it" is not.
 
 fn noted_drift() -> Vec<(String, String, String)> {
-    let mut all = runnel_core::schema_drift::take_applied();
-    all.extend(runnel_core::schema_drift::take_refused());
+    let mut all = clyote_core::schema_drift::take_applied();
+    all.extend(clyote_core::schema_drift::take_refused());
     all.into_iter()
         .map(|d| (d.code.to_owned(), d.field, d.outcome.to_owned()))
         .collect()
@@ -748,8 +748,8 @@ fn a_changed_schema_is_refused_by_the_append_layout_check_and_writes_nothing() {
             let sent = &server.statements[before..];
             assert!(
                 sent.iter().all(|statement| !statement.contains("ALTER")
-                    && !statement.starts_with("INSERT INTO `db`.`runnel_stg_")
-                    && !statement.starts_with("CREATE TABLE `db`.`runnel_stg_")
+                    && !statement.starts_with("INSERT INTO `db`.`clyote_stg_")
+                    && !statement.starts_with("CREATE TABLE `db`.`clyote_stg_")
                     && !statement.contains(") SELECT `")),
                 "{label}: a refused run altered or staged something: {sent:?}"
             );
@@ -787,8 +787,8 @@ fn a_changed_schema_is_refused_by_the_append_layout_check_and_writes_nothing() {
 /// one source schema.
 #[test]
 fn a_destination_type_the_source_cannot_fill_is_refused_at_validation() {
-    let _ = runnel_clickhouse::register();
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
     let documents = Documents::new("clickhouse-drift-breaking");
     let mut retyped = properties();
     retyped["id"] = json!({"type": "boolean"});
@@ -798,7 +798,7 @@ fn a_destination_type_the_source_cannot_fill_is_refused_at_validation() {
         .expect("the schema was accepted");
     let text = format!("{failure:?}");
     assert!(
-        text.contains("RNL-DESTINATION-SCHEMA-INCOMPATIBLE"),
+        text.contains("CLY-DESTINATION-SCHEMA-INCOMPATIBLE"),
         "{text}"
     );
 }
@@ -808,8 +808,8 @@ fn a_destination_type_the_source_cannot_fill_is_refused_at_validation() {
 /// with any value is refused, and a document with none is valid.
 #[test]
 fn no_policy_value_passes_validation() {
-    let _ = runnel_clickhouse::register();
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
     let documents = Documents::new("clickhouse-drift-policy");
     documents
         .try_load(&destination_with("append", &properties(), ""), true)
@@ -828,7 +828,7 @@ fn no_policy_value_passes_validation() {
             .unwrap_or_else(|| panic!("{refused:?} was accepted"));
         let text = format!("{failure:?}");
         assert!(
-            text.contains("RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
+            text.contains("CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED"),
             "{refused:?}: {text}"
         );
     }

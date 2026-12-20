@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 #[derive(Parser)]
-#[command(name = "runnel-cloud-run-benchmark")]
+#[command(name = "clyote-cloud-run-benchmark")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -163,7 +163,7 @@ struct BaselineComparison {
     percent_savings: Option<f64>,
     meets_fifty_percent_target: bool,
     baseline_monthly_cost: f64,
-    runnel_monthly_cost: f64,
+    clyote_monthly_cost: f64,
 }
 
 fn main() {
@@ -231,7 +231,7 @@ fn build_cost_result(
                         percent_savings: savings,
                         meets_fifty_percent_target: *cost <= base.monthly_execution_cost * 0.5,
                         baseline_monthly_cost: base.monthly_execution_cost,
-                        runnel_monthly_cost: *cost,
+                        clyote_monthly_cost: *cost,
                     },
                 )
             })

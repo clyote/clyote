@@ -1,26 +1,26 @@
 # Docker Compose: load PokeAPI into PostgreSQL
 
-![A spring feeds a channel that runs to a lake with a sign.](../assets/runnel-scene-channel-only.svg)
+![A spring feeds a channel that runs to a lake with a sign.](../assets/clyote-scene-channel-only.svg)
 
-[`deploy/compose/compose.yaml`](../../deploy/compose/compose.yaml) runs PostgreSQL 17 and one `runnel` load of the bundled [PokeAPI source](../../sources/pokeapi/0.1.0/manifest.yaml) into it. `runnel` alone does the load; no companion tool runs.
+[`deploy/compose/compose.yaml`](../../deploy/compose/compose.yaml) runs PostgreSQL 17 and one `clyote` load of the bundled [PokeAPI source](../../sources/pokeapi/0.1.0/manifest.yaml) into it. `clyote` alone does the load; no companion tool runs.
 
-> **Validated as a file, not run.** The file was checked against the Compose specification schema. It has not been run: its image is built by [`deploy/Dockerfile`](../../deploy/Dockerfile) in the release profile, and that build was not made for this example. Neither `docker compose config` nor `podman compose config` was available on the host that checked it. Expect to fix details when you run it for the first time, and [open an issue](https://github.com/juniorverli/runnel/issues) if the file is wrong.
+> **Validated as a file, not run.** The file was checked against the Compose specification schema. It has not been run: its image is built by [`deploy/Dockerfile`](../../deploy/Dockerfile) in the release profile, and that build was not made for this example. Neither `docker compose config` nor `podman compose config` was available on the host that checked it. Expect to fix details when you run it for the first time, and [open an issue](https://github.com/clyote/clyote-cli/issues) if the file is wrong.
 
 ## What it starts
 
 | Service | What it does |
 | --- | --- |
-| `postgres` | PostgreSQL 17 with the database `runnel`, the role `runnel` and a volume for its data. It is ready when `pg_isready` answers. |
-| `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `runnel pipeline create`, then exits. |
-| `run` | Runs `runnel run` on that Pipeline once the `create` service has completed, then exits. |
+| `postgres` | PostgreSQL 17 with the database `clyote`, the role `clyote` and a volume for its data. It is ready when `pg_isready` answers. |
+| `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `clyote pipeline create`, then exits. |
+| `run` | Runs `clyote run` on that Pipeline once the `create` service has completed, then exits. |
 
-`create` and `run` use one image, built from `deploy/Dockerfile` with `RUNNEL_FEATURES=http,postgres-destination`: the [HTTP source](../reference/sources/api.md) and the [PostgreSQL destination](../reference/destinations/postgres.md), which are separate [build features](build-features.md). The image runs as the user `runnel` and holds the bundled manifests under `/usr/share/runnel/manifests/`, so `--source pokeapi` finds the PokeAPI manifest ([release image](release-image.md)).
+`create` and `run` use one image, built from `deploy/Dockerfile` with `CLYOTE_FEATURES=http,postgres-destination`: the [HTTP source](../reference/sources/api.md) and the [PostgreSQL destination](../reference/destinations/postgres.md), which are separate [build features](build-features.md). The image runs as the user `clyote` and holds the bundled manifests under `/usr/share/clyote/manifests/`, so `--source pokeapi` finds the PokeAPI manifest ([release image](release-image.md)).
 
-The two `runnel` services share the network of the `postgres` service (`network_mode: "service:postgres"`), so they reach the database at `localhost`. That is deliberate: the PostgreSQL destination accepts `ssl_mode: disable` only for a loopback host. For a database at another host name, leave `ssl_mode` out and give the server a certificate, because the default is TLS with host name verification ([TLS](../reference/destinations/postgres.md#tls)).
+The two `clyote` services share the network of the `postgres` service (`network_mode: "service:postgres"`), so they reach the database at `localhost`. That is deliberate: the PostgreSQL destination accepts `ssl_mode: disable` only for a loopback host. For a database at another host name, leave `ssl_mode` out and give the server a certificate, because the default is TLS with host name verification ([TLS](../reference/destinations/postgres.md#tls)).
 
 ## The password
 
-The Pipeline holds a reference, never the password: `password_secret: env:POSTGRES_PASSWORD`. Compose gives the variable to the `postgres` service, which uses it to create the role, and to the two `runnel` services, which read it through the reference ([`env:` references](build-features.md#environment-secret-references)).
+The Pipeline holds a reference, never the password: `password_secret: env:POSTGRES_PASSWORD`. Compose gives the variable to the `postgres` service, which uses it to create the role, and to the two `clyote` services, which read it through the reference ([`env:` references](build-features.md#environment-secret-references)).
 
 Copy [`.env.example`](../../deploy/compose/.env.example) to `.env` beside `compose.yaml` and replace the placeholder. Compose stops with a message when the variable is not set. `.env` is ignored by Git; do not commit it.
 
@@ -32,14 +32,14 @@ cp .env.example .env     # replace the placeholder password
 docker compose up --build --exit-code-from run
 ```
 
-The first run builds the image, which compiles `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich` and `runnel-mcp` in the release profile, so the build is long. The command ends with the exit code of `run`.
+The first run builds the image, which compiles `clyote`, `clyote-ops`, `clyote-transform`, `clyote-enrich` and `clyote-mcp` in the release profile, so the build is long. The command ends with the exit code of `run`.
 
-Each run replaces the table `runnel_pokemon` with the current list, as the `overwrite` write mode says. The table also holds the `_runnel_*` control columns of the [output contract](../reference/output-contract.md). To read a record, start the database again; its data is in the `postgres-data` volume:
+Each run replaces the table `clyote_pokemon` with the current list, as the `overwrite` write mode says. The table also holds the `_clyote_*` control columns of the [output contract](../reference/output-contract.md). To read a record, start the database again; its data is in the `postgres-data` volume:
 
 ```sh
 docker compose up --detach postgres
-docker compose exec postgres psql --username runnel --dbname runnel \
-  --command 'SELECT _runnel_record_json FROM runnel_pokemon LIMIT 1'
+docker compose exec postgres psql --username clyote --dbname clyote \
+  --command 'SELECT _clyote_record_json FROM clyote_pokemon LIMIT 1'
 docker compose down --volumes     # removes the database and the bundle
 ```
 

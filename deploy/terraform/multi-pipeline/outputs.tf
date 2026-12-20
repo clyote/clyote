@@ -19,6 +19,6 @@ output "secret_references" {
 }
 
 output "artifact_registry_docker_uri" {
-  description = "Docker repository URI prefix to use when tagging Runnel images."
-  value       = "${google_artifact_registry_repository.runnel.location}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.runnel.repository_id}"
+  description = "Docker repository URI prefix to use when tagging Clyote images."
+  value       = "${google_artifact_registry_repository.clyote.location}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.clyote.repository_id}"
 }

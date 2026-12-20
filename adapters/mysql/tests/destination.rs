@@ -1,7 +1,7 @@
 //! Run-level proofs for the MySQL destination against a disposable loopback server.
 //!
-//! Every test is ignored by default and needs `RUNNEL_TEST_MYSQL_DISPOSABLE=1`,
-//! `RUNNEL_TEST_MYSQL_PORT` and `RUNNEL_TEST_MYSQL_PASSWORD` (the account is `root` of a throwaway
+//! Every test is ignored by default and needs `CLYOTE_TEST_MYSQL_DISPOSABLE=1`,
+//! `CLYOTE_TEST_MYSQL_PORT` and `CLYOTE_TEST_MYSQL_PASSWORD` (the account is `root` of a throwaway
 //! server). A fake HTTP transport stands in for the source, so nothing reaches beyond the loopback
 //! server. Each test owns one MySQL database and drops it at its end.
 //!
@@ -15,13 +15,13 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus, run_outcome_state};
-use runnel_core::destinations::{DestinationRuntime, RunInvocation};
-use runnel_core::execution::{
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus, run_outcome_state};
+use clyote_core::destinations::{DestinationRuntime, RunInvocation};
+use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort,
     SecretValue, SystemClock,
 };
+use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -31,27 +31,27 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Condvar, Mutex};
 use std::time::Duration;
 
-const PASSWORD_REFERENCE: &str = "env:RUNNEL_TEST_MYSQL_PASSWORD";
+const PASSWORD_REFERENCE: &str = "env:CLYOTE_TEST_MYSQL_PASSWORD";
 
 type RunResult = Result<(RunManifest, bool), RunFailure>;
 
 fn password() -> String {
-    std::env::var("RUNNEL_TEST_MYSQL_PASSWORD").expect("RUNNEL_TEST_MYSQL_PASSWORD")
+    std::env::var("CLYOTE_TEST_MYSQL_PASSWORD").expect("CLYOTE_TEST_MYSQL_PASSWORD")
 }
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 fn server_port() -> u16 {
     assert_eq!(
-        std::env::var("RUNNEL_TEST_MYSQL_DISPOSABLE").as_deref(),
+        std::env::var("CLYOTE_TEST_MYSQL_DISPOSABLE").as_deref(),
         Ok("1"),
-        "set RUNNEL_TEST_MYSQL_DISPOSABLE=1 for an owned disposable fixture"
+        "set CLYOTE_TEST_MYSQL_DISPOSABLE=1 for an owned disposable fixture"
     );
-    std::env::var("RUNNEL_TEST_MYSQL_PORT")
+    std::env::var("CLYOTE_TEST_MYSQL_PORT")
         .ok()
         .and_then(|port| port.parse::<u16>().ok())
         .filter(|port| *port != 0)
-        .expect("RUNNEL_TEST_MYSQL_PORT must be an explicit nonzero port")
+        .expect("CLYOTE_TEST_MYSQL_PORT must be an explicit nonzero port")
 }
 
 fn admin_options() -> Opts {
@@ -204,7 +204,7 @@ fn source_yaml_declaring(
     stream: &str,
 ) -> String {
     format!(
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -253,10 +253,10 @@ impl World {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("runnel-mysqldest-{label}-{nonce}-{serial}"));
+        let dir = std::env::temp_dir().join(format!("clyote-mysqldest-{label}-{nonce}-{serial}"));
         std::fs::create_dir_all(&dir).unwrap();
-        runnel_mysql::register().unwrap();
-        runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
+        clyote_mysql::register().unwrap();
+        clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
         let database: String = format!("t_{label}_{nonce}_{serial}")
             .chars()
             .take(60)
@@ -286,7 +286,7 @@ impl World {
         required: &[&str],
         incremental: bool,
         pipeline_id: &str,
-    ) -> runnel_core::ValidatedConfiguration {
+    ) -> clyote_core::ValidatedConfiguration {
         std::fs::create_dir_all(dir).unwrap();
         let source = dir.join("source.yaml");
         let pipeline = dir.join("pipeline.yaml");
@@ -314,7 +314,7 @@ impl World {
         std::fs::write(
             &destination,
             format!(
-                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nuser: root\npassword_secret: {PASSWORD_REFERENCE}\nallow_plain_loopback: true\ntable_prefix: runnel\nwrite_mode: {mode}\n{}schema: {schema}\n",
+                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nuser: root\npassword_secret: {PASSWORD_REFERENCE}\nallow_plain_loopback: true\ntable_prefix: clyote\nwrite_mode: {mode}\n{}schema: {schema}\n",
                 self.port, self.database, self.extra
             ),
         )
@@ -329,7 +329,7 @@ impl World {
         properties: &Value,
         required: &[&str],
         incremental: bool,
-    ) -> runnel_core::ValidatedConfiguration {
+    ) -> clyote_core::ValidatedConfiguration {
         self.load_in(
             &self.dir.clone(),
             mode,
@@ -356,7 +356,7 @@ impl World {
     fn receipts(&self) -> Vec<String> {
         self.rows(&format!(
             "SELECT CAST(path AS CHAR) FROM {} WHERE path LIKE 'mysql-commits/%'",
-            self.table("runnel_control_objects")
+            self.table("clyote_control_objects")
         ))
         .into_iter()
         .map(|row| row[0].clone().unwrap())
@@ -366,7 +366,7 @@ impl World {
     fn generation(&self) -> u64 {
         self.rows(&format!(
             "SELECT CAST(generation AS CHAR) FROM {} WHERE path = 'pipelines/items-pipeline/commit-pointer.json'",
-            self.table("runnel_control_objects")
+            self.table("clyote_control_objects")
         ))
         .first()
         .and_then(|row| row[0].as_deref().and_then(|text| text.parse().ok()))
@@ -420,7 +420,7 @@ fn records(values: Vec<Value>) -> Records {
 }
 
 fn run_with(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt: &str,
     source: &Records,
@@ -433,7 +433,7 @@ fn run_with(
         requests: requests.clone(),
         delay,
     };
-    runnel_mysql::MysqlRuntime.run(
+    clyote_mysql::MysqlRuntime.run(
         RunInvocation {
             loaded,
             run_id,
@@ -453,7 +453,7 @@ fn run_with(
     )
 }
 
-fn run(loaded: &runnel_core::ValidatedConfiguration, run_id: &str, source: &Records) -> RunResult {
+fn run(loaded: &clyote_core::ValidatedConfiguration, run_id: &str, source: &Records) -> RunResult {
     run_with(
         loaded,
         run_id,
@@ -478,7 +478,7 @@ fn refusal(result: RunResult) -> Refusal {
     let (state, code) = run_outcome_state(&result);
     assert_eq!(state, "failed", "the run was expected to fail");
     let code = code.expect("a failed run carries a code").to_owned();
-    let noted = runnel_core::sources::failure::take_failure()
+    let noted = clyote_core::sources::failure::take_failure()
         .map(|failure| (failure.step.to_owned(), failure.code));
     Refusal { code, noted }
 }
@@ -494,7 +494,7 @@ fn id_name(world: &World, order: &str) -> Vec<(String, String)> {
     world
         .rows(&format!(
             "SELECT CAST(id AS CHAR), name FROM {} ORDER BY {order}",
-            world.table("runnel_items")
+            world.table("clyote_items")
         ))
         .into_iter()
         .map(|row| (row[0].clone().unwrap(), row[1].clone().unwrap()))
@@ -511,7 +511,7 @@ fn pairs(values: &[(i64, &str)]) -> Vec<(String, String)> {
 // ---- one writer ------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn thirty_concurrent_runs_produce_a_single_commit() {
     let world = Arc::new(World::new("thirty"));
     let source = records(vec![record(1, "one"), record(2, "two"), record(3, "three")]);
@@ -577,7 +577,7 @@ fn thirty_concurrent_runs_produce_a_single_commit() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds() {
     for round in 0..30 {
         let world = Arc::new(World::new(&format!("race{round}")));
@@ -628,9 +628,9 @@ fn two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn two_pipelines_of_one_database_do_not_block_each_other() {
-    // The inherited design held a database-wide named lock for a whole run, so a second Runnel
+    // The inherited design held a database-wide named lock for a whole run, so a second Clyote
     // pipeline to the same database was refused as "pipeline active" while the first ran.
     let world = Arc::new(World::new("twoconn"));
     let source = records(vec![record(1, "one")]);
@@ -764,7 +764,7 @@ impl Relay {
 }
 
 /// The start of the statement that moves the pointer, as it travels in a prepare packet.
-const UPDATE_POINTER: &[u8] = b"UPDATE runnel_control_objects SET bytes";
+const UPDATE_POINTER: &[u8] = b"UPDATE clyote_control_objects SET bytes";
 
 /// One MySQL packet: the four byte header and its payload.
 fn packet(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
@@ -861,7 +861,7 @@ fn relay_connection(
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_connection_killed_before_commit_leaves_no_rows_and_no_cursor() {
     let mut world = World::new("cutbefore");
     let relay = Relay::start(Cut::BeforeCommit);
@@ -879,12 +879,12 @@ fn a_connection_killed_before_commit_leaves_no_rows_and_no_cursor() {
         refused.diagnostic(),
         (
             "database_commit_failed",
-            "RNL-MYSQL-DESTINATION-DATABASE-FAILED"
+            "CLY-MYSQL-DESTINATION-DATABASE-FAILED"
         )
     );
     // The rows were inserted in the transaction that never committed. The table was created before
     // it (MySQL commits DDL at once), so it exists and is empty.
-    assert!(world.table_exists("runnel_items"));
+    assert!(world.table_exists("clyote_items"));
     assert!(id_name(&world, "id").is_empty());
     assert!(world.receipts().is_empty(), "no receipt of a commit");
 
@@ -896,7 +896,7 @@ fn a_connection_killed_before_commit_leaves_no_rows_and_no_cursor() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
     let mut world = World::new("cutafter");
     // The commit is still unfinished when the run looks for it, whatever the server's speed.
@@ -945,7 +945,7 @@ fn a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows() {
     let mut world = World::new("unknown");
     let relay = Relay::start_unreachable_after_cut(Cut::AfterCommitSent);
@@ -1010,7 +1010,7 @@ fn an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor() {
     // The overwrite deletes and inserts inside the publication transaction. A kill before COMMIT
     // rolls both back: the earlier rows stay, and the pointer is the earlier run's.
@@ -1029,7 +1029,7 @@ fn an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor() {
     assert!(relay.fired.load(Ordering::SeqCst));
     assert_eq!(
         refused.diagnostic().1,
-        "RNL-MYSQL-DESTINATION-DATABASE-FAILED"
+        "CLY-MYSQL-DESTINATION-DATABASE-FAILED"
     );
     assert_eq!(
         id_name(&world, "id"),
@@ -1044,7 +1044,7 @@ fn an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn an_overwrite_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
     let mut world = World::new("owcutafter");
     let first_source = records(vec![record(1, "old-one"), record(2, "old-two")]);
@@ -1075,7 +1075,7 @@ fn an_overwrite_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture() {
     // A reader that takes a consistent snapshot of the rows and the pointer together, over and over
     // while an overwrite runs, only ever sees (old rows, old pointer) or (new rows, new pointer).
@@ -1099,11 +1099,11 @@ fn a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture(
                 conn.run("START TRANSACTION WITH CONSISTENT SNAPSHOT");
                 let rows = conn.rows(&format!(
                     "SELECT CAST(COUNT(*) AS CHAR), IFNULL(MIN(name), 'none') FROM {}",
-                    world.table("runnel_items")
+                    world.table("clyote_items")
                 ));
                 let generation = conn.rows(&format!(
                     "SELECT CAST(generation AS CHAR) FROM {} WHERE path = 'pipelines/items-pipeline/commit-pointer.json'",
-                    world.table("runnel_control_objects")
+                    world.table("clyote_control_objects")
                 ));
                 conn.run("COMMIT");
                 observed.lock().unwrap().insert((
@@ -1144,7 +1144,7 @@ fn a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture(
 // ---- write modes, with exact contents --------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn overwrite_replaces_the_table_with_exactly_the_last_run() {
     let world = World::new("overwrite");
     let loaded = world.load("overwrite", &plain_properties(), &["id", "name"], false);
@@ -1169,14 +1169,14 @@ fn overwrite_replaces_the_table_with_exactly_the_last_run() {
     assert_eq!(
         tables,
         vec![
-            vec![Some("runnel_control_objects".to_owned())],
-            vec![Some("runnel_items".to_owned())]
+            vec![Some("clyote_control_objects".to_owned())],
+            vec![Some("clyote_items".to_owned())]
         ]
     );
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn append_keeps_every_row_of_every_run() {
     let world = World::new("append");
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
@@ -1194,7 +1194,7 @@ fn append_keeps_every_row_of_every_run() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn overwrite_deduped_keeps_the_latest_row_of_each_key_in_the_run() {
     let world = World::new("owdedup");
     let loaded = world.load(
@@ -1216,7 +1216,7 @@ fn overwrite_deduped_keeps_the_latest_row_of_each_key_in_the_run() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn append_deduped_updates_by_key_and_lets_a_newer_cursor_win() {
     let world = World::new("apdedup");
     let loaded = world.load(
@@ -1255,7 +1255,7 @@ fn append_deduped_updates_by_key_and_lets_a_newer_cursor_win() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn deduplicating_modes_refuse_a_record_with_a_null_or_missing_key() {
     for mode in ["overwrite_deduped", "append_deduped"] {
         let world = World::new("nullkey");
@@ -1288,8 +1288,8 @@ fn deduplicating_modes_refuse_a_record_with_a_null_or_missing_key() {
             ));
             let (step, code) = refused.diagnostic();
             assert_eq!(step, "primary_key_missing", "{mode}");
-            assert!(code.starts_with("RNL-"), "{mode}: {code}");
-            assert_ne!(code, "RNL-EXECUTION-SINK", "{mode}");
+            assert!(code.starts_with("CLY-"), "{mode}: {code}");
+            assert_ne!(code, "CLY-EXECUTION-SINK", "{mode}");
         }
         assert_eq!(id_name(&world, "id"), pairs(&[(1, "kept")]), "{mode}");
     }
@@ -1300,7 +1300,7 @@ fn deduplicating_modes_refuse_a_record_with_a_null_or_missing_key() {
 /// The fixture every deduplicating destination keeps: rows already committed, rows of the run, and
 /// the rows that must remain, for each write mode with and without a cursor.
 const WINNER_PARITY: &str =
-    include_str!("../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 /// A column the records of the fixture never carry. MySQL deduplicates `append_deduped` only for an
 /// incremental stream, and an incremental stream declares a cursor field; a stream "without a
@@ -1335,7 +1335,7 @@ impl World {
         required: &[&str],
         cursor: &str,
         sync_mode: &str,
-    ) -> runnel_core::ValidatedConfiguration {
+    ) -> clyote_core::ValidatedConfiguration {
         let source = self.dir.join("source.yaml");
         let pipeline = self.dir.join("pipeline.yaml");
         let destination = self.dir.join("destination.yaml");
@@ -1357,7 +1357,7 @@ impl World {
         std::fs::write(
             &destination,
             format!(
-                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nuser: root\npassword_secret: {PASSWORD_REFERENCE}\nallow_plain_loopback: true\ntable_prefix: runnel\nwrite_mode: {mode}\n{}schema: {schema}\n",
+                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nuser: root\npassword_secret: {PASSWORD_REFERENCE}\nallow_plain_loopback: true\ntable_prefix: clyote\nwrite_mode: {mode}\n{}schema: {schema}\n",
                 self.port, self.database, self.extra
             ),
         )
@@ -1411,7 +1411,7 @@ fn parity_remaining(case: &Value, mode: &str, with_cursor: bool) -> Vec<String> 
         });
     }
     let mut names: Vec<String> = world
-        .rows(&format!("SELECT name FROM {}", world.table("runnel_items")))
+        .rows(&format!("SELECT name FROM {}", world.table("clyote_items")))
         .into_iter()
         .map(|row| row[0].clone().expect("a stored row has a name"))
         .collect();
@@ -1420,7 +1420,7 @@ fn parity_remaining(case: &Value, mode: &str, with_cursor: bool) -> Vec<String> 
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn the_winner_of_each_key_follows_the_shared_parity_fixture() {
     let fixture: Value = serde_json::from_str(WINNER_PARITY).expect("the fixture is JSON");
     assert_eq!(fixture["primary_key"].as_str(), Some("id"));
@@ -1495,12 +1495,12 @@ impl HttpPort for DailyHttp {
 
 /// A run that holds at most `partitions` windows.
 fn run_daily(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     http: &mut DailyHttp,
     partitions: usize,
 ) -> RunResult {
-    runnel_mysql::MysqlRuntime.run(
+    clyote_mysql::MysqlRuntime.run(
         RunInvocation {
             loaded,
             run_id,
@@ -1524,7 +1524,7 @@ fn run_daily(
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_backfill_with_more_windows_than_the_partition_limit_finishes_over_chained_runs() {
     // Four daily windows, two per run: each run reads what it can hold and commits it with its
     // cursor, ends with `windows_remaining`, and the next run starts at that cursor.
@@ -1567,7 +1567,7 @@ fn a_backfill_with_more_windows_than_the_partition_limit_finishes_over_chained_r
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
     let mut world = World::new("windowfail");
     world.pipeline_extra = "commit_granularity: window\n".to_owned();
@@ -1617,14 +1617,14 @@ fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
 // ---- types -----------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn every_type_round_trips_with_nulls_and_undeclared_fields() {
     let world = World::new("types");
     let properties = json!({
         "id": {"type": "integer"},
         "name": {"type": "string"},
         "price": {"type": ["number", "null"]},
-        "exact": {"type": ["number", "null"], "format": "decimal", "x-runnel-precision": 20, "x-runnel-scale": 4},
+        "exact": {"type": ["number", "null"], "format": "decimal", "x-clyote-precision": 20, "x-clyote-scale": 4},
         "active": {"type": ["boolean", "null"]},
         "born": {"type": ["string", "null"], "format": "date"},
         "seen_at": {"type": ["string", "null"], "format": "date-time"},
@@ -1652,8 +1652,8 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
     let sparse = json!({"id": 2, "name": "sparse"});
     run(&loaded, "run-1", &records(vec![full, sparse])).unwrap();
     let rows = world.rows(&format!(
-        "SELECT CAST(id AS CHAR), name, CAST(price AS CHAR), CAST(exact AS CHAR), CAST(active AS CHAR), CAST(born AS CHAR), CAST(seen_at AS CHAR), CAST(local_at AS CHAR), CAST(tags AS CHAR), CAST(meta AS CHAR), note, CAST(_runnel_record_json AS CHAR) FROM {} ORDER BY id",
-        world.table("runnel_items")
+        "SELECT CAST(id AS CHAR), name, CAST(price AS CHAR), CAST(exact AS CHAR), CAST(active AS CHAR), CAST(born AS CHAR), CAST(seen_at AS CHAR), CAST(local_at AS CHAR), CAST(tags AS CHAR), CAST(meta AS CHAR), note, CAST(_clyote_record_json AS CHAR) FROM {} ORDER BY id",
+        world.table("clyote_items")
     ));
     // The sparse row comes first: id 2 sorts before the large id.
     let expected_sparse: Vec<Option<String>> = vec![
@@ -1701,7 +1701,7 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
     // The column types are the ones the schema asked for.
     let types: BTreeMap<String, String> = world
         .rows(&format!(
-            "SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'runnel_items'",
+            "SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'clyote_items'",
             world.database
         ))
         .into_iter()
@@ -1716,22 +1716,22 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
     assert_eq!(types["local_at"], "datetime(6)");
     assert_eq!(types["meta"], "json");
     // The payload is the record's JSON text: MySQL's `json` would keep a number as a double.
-    assert_eq!(types["_runnel_record_json"], "longtext");
-    assert_eq!(types["_runnel_raw_id"], "longtext");
-    assert_eq!(types["_runnel_extracted_at"], "datetime(6)");
-    assert_eq!(types["_runnel_loaded_at"], "datetime(6)");
-    assert_eq!(types["_runnel_generation_id"], "bigint");
-    assert_eq!(types["_runnel_metadata_json"], "json");
+    assert_eq!(types["_clyote_record_json"], "longtext");
+    assert_eq!(types["_clyote_raw_id"], "longtext");
+    assert_eq!(types["_clyote_extracted_at"], "datetime(6)");
+    assert_eq!(types["_clyote_loaded_at"], "datetime(6)");
+    assert_eq!(types["_clyote_generation_id"], "bigint");
+    assert_eq!(types["_clyote_metadata_json"], "json");
     assert_eq!(types["note"], "longtext");
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_decimal_that_would_lose_digits_is_refused_and_publishes_nothing() {
     let world = World::new("decimal");
     let properties = json!({
         "id": {"type": "integer"},
-        "exact": {"type": "number", "format": "decimal", "x-runnel-precision": 10, "x-runnel-scale": 2}
+        "exact": {"type": "number", "format": "decimal", "x-clyote-precision": 10, "x-clyote-scale": 2}
     });
     let loaded = world.load("overwrite", &properties, &["id", "exact"], false);
     let refused = refusal(run(
@@ -1744,21 +1744,21 @@ fn a_decimal_that_would_lose_digits_is_refused_and_publishes_nothing() {
     ));
     assert_eq!(
         refused.diagnostic().1,
-        "RNL-MYSQL-DESTINATION-VALUE-REFUSED"
+        "CLY-MYSQL-DESTINATION-VALUE-REFUSED"
     );
-    assert!(!world.table_exists("runnel_items"));
+    assert!(!world.table_exists("clyote_items"));
 }
 
 // ---- identifiers -----------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn hostile_column_names_are_quoted_and_never_executed() {
     let world = World::new("hostile");
     let hostile = [
         "select",
         "a`b",
-        "x`; DROP TABLE runnel_control_objects; --",
+        "x`; DROP TABLE clyote_control_objects; --",
         "with space",
         "Ünï",
         "UPPER",
@@ -1777,12 +1777,12 @@ fn hostile_column_names_are_quoted_and_never_executed() {
     }
     run(&loaded, "run-1", &records(vec![Value::Object(row)])).unwrap();
     // The control table survived, and every column holds its own value.
-    assert!(world.table_exists("runnel_control_objects"));
+    assert!(world.table_exists("clyote_control_objects"));
     for name in hostile {
         let value = world.rows(&format!(
             "SELECT `{}` FROM {}",
             name.replace('`', "``"),
-            world.table("runnel_items")
+            world.table("clyote_items")
         ));
         assert_eq!(
             value[0][0].as_deref(),
@@ -1792,21 +1792,21 @@ fn hostile_column_names_are_quoted_and_never_executed() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_hostile_stream_name_makes_a_quoted_table_and_nothing_else() {
     let mut world = World::new("hoststream");
-    world.stream = "sample`; DROP TABLE runnel_control_objects; --".into();
+    world.stream = "sample`; DROP TABLE clyote_control_objects; --".into();
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
     run(&loaded, "run-1", &records(vec![record(1, "one")])).unwrap();
-    assert!(world.table_exists("runnel_control_objects"));
-    let table = format!("runnel_{}", world.stream);
+    assert!(world.table_exists("clyote_control_objects"));
+    let table = format!("clyote_{}", world.stream);
     assert!(world.table_exists(&table));
     let rows = world.rows(&format!("SELECT name FROM {}", world.table(&table)));
     assert_eq!(rows, vec![vec![Some("one".to_owned())]]);
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_stream_that_would_take_the_control_table_name_or_overflow_a_name_is_refused() {
     let mut world = World::new("names");
     world.stream = "control_objects".into();
@@ -1814,21 +1814,21 @@ fn a_stream_that_would_take_the_control_table_name_or_overflow_a_name_is_refused
     let refused = refusal(run(&loaded, "run-1", &records(vec![record(1, "a")])));
     assert_eq!(
         refused.diagnostic().1,
-        "RNL-MYSQL-DESTINATION-TABLE-NAME-CONFLICT"
+        "CLY-MYSQL-DESTINATION-TABLE-NAME-CONFLICT"
     );
     world.stream = "s".repeat(70);
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
     let refused = refusal(run(&loaded, "run-2", &records(vec![record(1, "a")])));
     assert_eq!(
         refused.diagnostic().1,
-        "RNL-MYSQL-DESTINATION-TABLE-NAME-INVALID"
+        "CLY-MYSQL-DESTINATION-TABLE-NAME-INVALID"
     );
 }
 
 // ---- schema evolution and foreign tables -----------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn schema_evolution_accepts_additive_changes_and_refuses_the_rest() {
     let world = World::new("evolve");
     let first = world.load("append", &plain_properties(), &["id", "name"], false);
@@ -1848,7 +1848,7 @@ fn schema_evolution_accepts_additive_changes_and_refuses_the_rest() {
     .unwrap();
     let rows = world.rows(&format!(
         "SELECT CAST(id AS CHAR), extra FROM {} ORDER BY id",
-        world.table("runnel_items")
+        world.table("clyote_items")
     ));
     assert_eq!(rows[0], vec![Some("1".into()), None]);
     assert_eq!(rows[1], vec![Some("2".into()), Some("x".into())]);
@@ -1865,7 +1865,7 @@ fn schema_evolution_accepts_additive_changes_and_refuses_the_rest() {
         "run-3",
         &records(vec![json!({"id": 3, "name": 3})]),
     ));
-    assert_eq!(refused.diagnostic().1, "RNL-SCHEMA-DRIFT-BREAKING");
+    assert_eq!(refused.diagnostic().1, "CLY-SCHEMA-DRIFT-BREAKING");
     assert_eq!(id_name(&world, "id"), pairs(&[(1, "a"), (2, "b")]));
 }
 
@@ -1885,8 +1885,8 @@ fn scored_row(id: i64, name: &str, score: Value) -> Value {
 
 /// What the last runs of this thread noted: `(code, field, outcome)`.
 fn noted_drift() -> Vec<(String, String, String)> {
-    let mut all = runnel_core::schema_drift::take_applied();
-    all.extend(runnel_core::schema_drift::take_refused());
+    let mut all = clyote_core::schema_drift::take_applied();
+    all.extend(clyote_core::schema_drift::take_refused());
     all.into_iter()
         .map(|d| (d.code.to_owned(), d.field, d.outcome.to_owned()))
         .collect()
@@ -1899,14 +1899,14 @@ fn drift(code: &str, field: &str, outcome: &str) -> (String, String, String) {
 fn has_column(world: &World, name: &str) -> bool {
     !world
         .rows(&format!(
-            "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'runnel_items' AND COLUMN_NAME = '{name}'",
+            "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'clyote_items' AND COLUMN_NAME = '{name}'",
             world.database
         ))
         .is_empty()
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn an_additive_change_is_applied_by_default_and_refused_when_the_policy_says() {
     let mut world = World::new("drift-add");
     let first = world.load("append", &scored(), &["id", "name"], false);
@@ -1927,10 +1927,10 @@ fn an_additive_change_is_applied_by_default_and_refused_when_the_policy_says() {
         "run-2",
         &records(vec![json!({"id": 2, "name": "b"})]),
     ));
-    assert_eq!(result.diagnostic().1, "RNL-SCHEMA-DRIFT-ADDITIVE");
+    assert_eq!(result.diagnostic().1, "CLY-SCHEMA-DRIFT-ADDITIVE");
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-ADDITIVE", "region", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-ADDITIVE", "region", "refused")]
     );
     assert_eq!(id_name(&world, "id"), pairs(&[(1, "a")]));
     assert!(
@@ -1948,13 +1948,13 @@ fn an_additive_change_is_applied_by_default_and_refused_when_the_policy_says() {
     .unwrap();
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-ADDITIVE", "region", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-ADDITIVE", "region", "applied")]
     );
     assert!(has_column(&world, "region"));
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_removed_field_keeps_its_column_with_nulls_or_is_refused_by_policy() {
     let mut world = World::new("drift-remove");
     let first = world.load("append", &scored(), &["id", "name", "score"], false);
@@ -1970,10 +1970,10 @@ fn a_removed_field_keeps_its_column_with_nulls_or_is_refused_by_policy() {
     let refused = world.load("append", &without, &["id", "name"], false);
     let _ = noted_drift();
     let result = refusal(run(&refused, "run-2", &records(vec![record(2, "b")])));
-    assert_eq!(result.diagnostic().1, "RNL-SCHEMA-DRIFT-REMOVAL");
+    assert_eq!(result.diagnostic().1, "CLY-SCHEMA-DRIFT-REMOVAL");
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-REMOVAL", "score", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-REMOVAL", "score", "refused")]
     );
     assert_eq!(id_name(&world, "id"), pairs(&[(1, "a")]));
 
@@ -1982,11 +1982,11 @@ fn a_removed_field_keeps_its_column_with_nulls_or_is_refused_by_policy() {
     run(&kept, "run-3", &records(vec![record(3, "c")])).unwrap();
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-REMOVAL", "score", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-REMOVAL", "score", "applied")]
     );
     let rows = world.rows(&format!(
         "SELECT CAST(id AS CHAR), CAST(score AS CHAR) FROM {} ORDER BY id",
-        world.table("runnel_items")
+        world.table("clyote_items")
     ));
     assert_eq!(rows[0], vec![Some("1".into()), Some("7".into())]);
     assert_eq!(rows[1], vec![Some("3".into()), None]);
@@ -1996,7 +1996,7 @@ fn a_removed_field_keeps_its_column_with_nulls_or_is_refused_by_policy() {
 fn column_type(world: &World, name: &str) -> String {
     world
         .rows(&format!(
-            "SELECT CAST(COLUMN_TYPE AS CHAR) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'runnel_items' AND COLUMN_NAME = '{name}'",
+            "SELECT CAST(COLUMN_TYPE AS CHAR) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'clyote_items' AND COLUMN_NAME = '{name}'",
             world.database
         ))
         .first()
@@ -2009,7 +2009,7 @@ fn id_scores(world: &World) -> Vec<(String, Option<String>)> {
     world
         .rows(&format!(
             "SELECT CAST(id AS CHAR), CAST(score AS CHAR) FROM {} ORDER BY id",
-            world.table("runnel_items")
+            world.table("clyote_items")
         ))
         .into_iter()
         .map(|row| {
@@ -2033,7 +2033,7 @@ fn scores(values: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_widening_is_refused_by_default_and_retypes_the_column_when_allowed() {
     let mut world = World::new("drift-widen");
     let first = world.load("append", &scored(), &["id", "name"], false);
@@ -2054,10 +2054,10 @@ fn a_widening_is_refused_by_default_and_retypes_the_column_when_allowed() {
         "run-2",
         &records(vec![scored_row(2, "b", json!(2.5))]),
     ));
-    assert_eq!(result.diagnostic().1, "RNL-SCHEMA-DRIFT-WIDENING");
+    assert_eq!(result.diagnostic().1, "CLY-SCHEMA-DRIFT-WIDENING");
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "score", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "score", "refused")]
     );
     assert_eq!(column_type(&world, "score"), "bigint");
     assert_eq!(id_name(&world, "id"), pairs(&[(1, "a")]));
@@ -2072,7 +2072,7 @@ fn a_widening_is_refused_by_default_and_retypes_the_column_when_allowed() {
     .unwrap();
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "score", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "score", "applied")]
     );
     // `number` is decimal(65,30): every stored integer is kept, and the new row has its fraction.
     assert_eq!(column_type(&world, "score"), "decimal(65,30)");
@@ -2083,7 +2083,7 @@ fn a_widening_is_refused_by_default_and_retypes_the_column_when_allowed() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn an_integer_that_becomes_text_keeps_its_digits_and_the_rows_stay() {
     let mut world = World::new("drift-widen-text");
     let first = world.load("append", &scored(), &["id", "name"], false);
@@ -2105,7 +2105,7 @@ fn an_integer_that_becomes_text_keeps_its_digits_and_the_rows_stay() {
     .unwrap();
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "score", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "score", "applied")]
     );
     assert_eq!(column_type(&world, "score"), "longtext");
     assert_eq!(
@@ -2115,7 +2115,7 @@ fn an_integer_that_becomes_text_keeps_its_digits_and_the_rows_stay() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn an_overwrite_takes_an_approved_widening_and_holds_only_the_last_run() {
     let mut world = World::new("drift-widen-overwrite");
     let first = world.load("overwrite", &scored(), &["id", "name"], false);
@@ -2140,12 +2140,12 @@ fn an_overwrite_takes_an_approved_widening_and_holds_only_the_last_run() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_widening_that_would_change_how_values_read_is_a_type_conflict_and_changes_nothing() {
     let mut world = World::new("drift-widen-conflict");
     let decimal = json!({
         "type": "number", "format": "decimal",
-        "x-runnel-precision": 10, "x-runnel-scale": 2
+        "x-clyote-precision": 10, "x-clyote-scale": 2
     });
     let mut first_properties = scored();
     first_properties["score"] = decimal;
@@ -2170,13 +2170,13 @@ fn a_widening_that_would_change_how_values_read_is_a_type_conflict_and_changes_n
         "run-2",
         &records(vec![scored_row(2, "b", json!("high"))]),
     ));
-    assert_eq!(result.diagnostic().1, "RNL-MYSQL-DESTINATION-TYPE-CONFLICT");
+    assert_eq!(result.diagnostic().1, "CLY-MYSQL-DESTINATION-TYPE-CONFLICT");
     assert_eq!(column_type(&world, "score"), "decimal(10,2)");
     assert_eq!(id_scores(&world), scores(&[("1", Some("7.5"))]));
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_breaking_change_is_refused_under_every_policy_and_names_the_types() {
     let mut world = World::new("drift-break");
     let first = world.load("append", &scored(), &["id", "name"], false);
@@ -2196,8 +2196,8 @@ fn a_breaking_change_is_refused_under_every_policy_and_names_the_types() {
         "run-2",
         &records(vec![scored_row(2, "b", json!(true))]),
     ));
-    assert_eq!(result.diagnostic().1, "RNL-SCHEMA-DRIFT-BREAKING");
-    let refused = runnel_core::schema_drift::take_refused();
+    assert_eq!(result.diagnostic().1, "CLY-SCHEMA-DRIFT-BREAKING");
+    let refused = clyote_core::schema_drift::take_refused();
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert_eq!(refused[0].field, "score");
     assert_eq!(refused[0].old_type.as_deref(), Some("integer"));
@@ -2206,7 +2206,7 @@ fn a_breaking_change_is_refused_under_every_policy_and_names_the_types() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn an_overwrite_never_retypes_a_column_and_says_so() {
     let world = World::new("retype");
     let first = world.load("overwrite", &plain_properties(), &["id", "name"], false);
@@ -2220,7 +2220,7 @@ fn an_overwrite_never_retypes_a_column_and_says_so() {
     ));
     assert_eq!(
         refused.diagnostic(),
-        ("preflight", "RNL-SCHEMA-DRIFT-BREAKING")
+        ("preflight", "CLY-SCHEMA-DRIFT-BREAKING")
     );
     // A retyped column is a breaking change. The schema drift check compares the stream with its
     // last committed run before any write (docs/reference/schema-drift.md), so it refuses first;
@@ -2231,7 +2231,7 @@ fn an_overwrite_never_retypes_a_column_and_says_so() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_table_built_for_another_key_policy_is_refused_and_says_so() {
     let world = World::new("keypolicy");
     let appending = world.load("append", &plain_properties(), &["id", "name"], false);
@@ -2250,7 +2250,7 @@ fn a_table_built_for_another_key_policy_is_refused_and_says_so() {
     let refused = refusal(run(&deduplicating, "run-2", &records(vec![record(2, "b")])));
     assert_eq!(
         refused.diagnostic(),
-        ("key_policy_conflict", "RNL-MYSQL-DESTINATION-KEY-CONFLICT")
+        ("key_policy_conflict", "CLY-MYSQL-DESTINATION-KEY-CONFLICT")
     );
     assert_eq!(
         id_name(&world, "id, name"),
@@ -2259,7 +2259,7 @@ fn a_table_built_for_another_key_policy_is_refused_and_says_so() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_value_a_column_cannot_take_is_refused_with_its_reason_and_publishes_nothing() {
     let world = World::new("value");
     let properties = json!({"id": {"type": "integer"}, "name": {"type": "string"}, "born": {"type": ["string", "null"], "format": "date"}});
@@ -2274,13 +2274,13 @@ fn a_value_a_column_cannot_take_is_refused_with_its_reason_and_publishes_nothing
     ));
     assert_eq!(
         refused.diagnostic(),
-        ("value_refused", "RNL-MYSQL-DESTINATION-VALUE-REFUSED")
+        ("value_refused", "CLY-MYSQL-DESTINATION-VALUE-REFUSED")
     );
-    assert!(!world.table_exists("runnel_items"));
+    assert!(!world.table_exists("clyote_items"));
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn reject_empty_overwrite_keeps_the_table_when_a_run_reads_nothing() {
     // Explicit opt-out lets an empty answer replace the table.
     let mut plain = World::new("emptyplain");
@@ -2323,17 +2323,17 @@ fn reject_empty_overwrite_keeps_the_table_when_a_run_reads_nothing() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_table_the_destination_did_not_create_is_never_written_or_dropped() {
     let world = World::new("foreign");
     let mut client = admin();
     client.run(&format!(
         "CREATE TABLE {table} (id BIGINT, name TEXT) ENGINE=InnoDB",
-        table = world.table("runnel_items"),
+        table = world.table("clyote_items"),
     ));
     client.run(&format!(
         "INSERT INTO {} VALUES (7, 'mine')",
-        world.table("runnel_items")
+        world.table("clyote_items")
     ));
     for mode in ["overwrite", "append"] {
         let loaded = world.load(mode, &plain_properties(), &["id", "name"], false);
@@ -2344,7 +2344,7 @@ fn a_table_the_destination_did_not_create_is_never_written_or_dropped() {
         ));
         assert_eq!(
             refused.diagnostic(),
-            ("table_not_owned", "RNL-MYSQL-DESTINATION-TABLE-NOT-OWNED"),
+            ("table_not_owned", "CLY-MYSQL-DESTINATION-TABLE-NOT-OWNED"),
             "{mode}"
         );
         assert_eq!(id_name(&world, "id"), pairs(&[(7, "mine")]), "{mode}");
@@ -2352,7 +2352,7 @@ fn a_table_the_destination_did_not_create_is_never_written_or_dropped() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_run_reports_its_table_and_record_count_in_the_manifest() {
     // The manifest of a run names the table and the number of records it wrote.
     let world = World::new("manifest");
@@ -2365,7 +2365,7 @@ fn a_run_reports_its_table_and_record_count_in_the_manifest() {
     .unwrap();
     assert_eq!(manifest.status, TerminalStatus::Succeeded);
     assert_eq!(manifest.external_outputs.len(), 1);
-    assert_eq!(manifest.external_outputs[0].target.table, "runnel_items");
+    assert_eq!(manifest.external_outputs[0].target.table, "clyote_items");
     assert_eq!(manifest.external_outputs[0].records, 2);
 }
 
@@ -2386,7 +2386,7 @@ fn now_micros() -> i64 {
 fn contract_rows(
     world: &World,
     table: &str,
-) -> Vec<runnel_core::output_contract::conformance::NormalizedRow> {
+) -> Vec<clyote_core::output_contract::conformance::NormalizedRow> {
     let visible = world
         .rows(&format!(
             "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = '{table}' AND EXTRA NOT LIKE '%INVISIBLE%'",
@@ -2396,7 +2396,7 @@ fn contract_rows(
         .map(|row| row[0].clone().unwrap())
         .collect::<Vec<_>>();
     let rows = world.rows(&format!(
-        "SELECT CAST(id AS CHAR), name, CAST(_runnel_record_json AS CHAR), _runnel_raw_id, CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', _runnel_extracted_at) AS CHAR), CAST(_runnel_generation_id AS CHAR), CAST(_runnel_metadata_json AS CHAR), CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', _runnel_loaded_at) AS CHAR) FROM {}",
+        "SELECT CAST(id AS CHAR), name, CAST(_clyote_record_json AS CHAR), _clyote_raw_id, CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', _clyote_extracted_at) AS CHAR), CAST(_clyote_generation_id AS CHAR), CAST(_clyote_metadata_json AS CHAR), CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', _clyote_loaded_at) AS CHAR) FROM {}",
         world.table(table)
     ));
     let text = |cell: &Option<String>| cell.clone().map_or(Value::Null, Value::String);
@@ -2413,25 +2413,25 @@ fn contract_rows(
             let mut columns = BTreeMap::new();
             columns.insert("id".to_owned(), number(&row[0]));
             columns.insert("name".to_owned(), text(&row[1]));
-            columns.insert("_runnel_record_json".to_owned(), parsed(&row[2]));
-            columns.insert("_runnel_raw_id".to_owned(), text(&row[3]));
-            columns.insert("_runnel_extracted_at".to_owned(), number(&row[4]));
-            columns.insert("_runnel_generation_id".to_owned(), number(&row[5]));
-            columns.insert("_runnel_metadata_json".to_owned(), parsed(&row[6]));
-            columns.insert("_runnel_loaded_at".to_owned(), number(&row[7]));
+            columns.insert("_clyote_record_json".to_owned(), parsed(&row[2]));
+            columns.insert("_clyote_raw_id".to_owned(), text(&row[3]));
+            columns.insert("_clyote_extracted_at".to_owned(), number(&row[4]));
+            columns.insert("_clyote_generation_id".to_owned(), number(&row[5]));
+            columns.insert("_clyote_metadata_json".to_owned(), parsed(&row[6]));
+            columns.insert("_clyote_loaded_at".to_owned(), number(&row[7]));
             // A visible column the contract does not name shows up and fails the check.
             for name in &visible {
                 columns.entry(name.clone()).or_insert(Value::Null);
             }
-            runnel_core::output_contract::conformance::normalized(columns)
+            clyote_core::output_contract::conformance::normalized(columns)
         })
         .collect()
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn conforms_to_output_contract() {
-    use runnel_core::output_contract::conformance;
+    use clyote_core::output_contract::conformance;
     let world = World::new("contract");
     let loaded = world.load("append", &plain_properties(), &["id"], false);
     let input = conformance::records();
@@ -2449,26 +2449,26 @@ fn conforms_to_output_contract() {
         not_before_micros: before,
         not_after_micros: after,
     };
-    let rows = contract_rows(&world, "runnel_items");
+    let rows = contract_rows(&world, "clyote_items");
     conformance::verify(&facts, &rows).unwrap_or_else(|violation| panic!("{violation}"));
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_table_without_the_contract_columns_is_refused() {
     let world = World::new("earlier");
     let loaded = world.load("append", &plain_properties(), &["id"], false);
     // The first run builds the table with its marker; a table that lacks the contract columns is
     // made by dropping them.
     run(&loaded, "earlier-run-1", &records(vec![record(1, "old")])).unwrap();
-    let table = world.table("runnel_items");
+    let table = world.table("clyote_items");
     let mut admin = admin();
     for column in [
-        "_runnel_raw_id",
-        "_runnel_extracted_at",
-        "_runnel_loaded_at",
-        "_runnel_generation_id",
-        "_runnel_metadata_json",
+        "_clyote_raw_id",
+        "_clyote_extracted_at",
+        "_clyote_loaded_at",
+        "_clyote_generation_id",
+        "_clyote_metadata_json",
     ] {
         admin.run(&format!("ALTER TABLE {table} DROP COLUMN `{column}`"));
     }
@@ -2483,8 +2483,8 @@ fn a_table_without_the_contract_columns_is_refused() {
 /// table comment, which a table made by hand does not have. Afterwards a second migration changes
 /// nothing, and a run in the same mode takes the table.
 fn migrate_a_table_made_by_a_run(label: &str, mode: &str, deduplicating: bool) {
-    use runnel_core::destinations::ContractRenameRequest;
-    use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+    use clyote_core::destinations::ContractRenameRequest;
+    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
     let renames: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
     let world = World::new(label);
     let properties = if deduplicating {
@@ -2511,30 +2511,30 @@ fn migrate_a_table_made_by_a_run(label: &str, mode: &str, deduplicating: bool) {
     ]);
     run(&loaded, "run-1", &source).unwrap();
     // The table a run of the earlier contract version left.
-    let table = world.table("runnel_items");
+    let table = world.table("clyote_items");
     admin().run(&format!(
         "ALTER TABLE {table} RENAME COLUMN `{PAYLOAD_COLUMN}` TO `{RETIRED_PAYLOAD_COLUMN}`"
     ));
     let tables = vec![
         (
             "items".to_owned(),
-            runnel_core::commit::ExternalTableRef {
+            clyote_core::commit::ExternalTableRef {
                 project: String::new(),
                 dataset: String::new(),
-                table: "runnel_items".to_owned(),
+                table: "clyote_items".to_owned(),
             },
         ),
         (
             "absent".to_owned(),
-            runnel_core::commit::ExternalTableRef {
+            clyote_core::commit::ExternalTableRef {
                 project: String::new(),
                 dataset: String::new(),
-                table: "runnel_absent".to_owned(),
+                table: "clyote_absent".to_owned(),
             },
         ),
     ];
     let migrate = |dry_run: bool| {
-        runnel_mysql::MysqlRuntime
+        clyote_mysql::MysqlRuntime
             .rename_contract_columns(ContractRenameRequest {
                 loaded: &loaded,
                 secrets: &mut Password,
@@ -2548,7 +2548,7 @@ fn migrate_a_table_made_by_a_run(label: &str, mode: &str, deduplicating: bool) {
     let columns = || {
         world
             .rows(&format!(
-                "SELECT CAST(COLUMN_NAME AS CHAR) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'runnel_items' ORDER BY ORDINAL_POSITION",
+                "SELECT CAST(COLUMN_NAME AS CHAR) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'clyote_items' ORDER BY ORDINAL_POSITION",
                 world.database
             ))
             .into_iter()
@@ -2557,7 +2557,7 @@ fn migrate_a_table_made_by_a_run(label: &str, mode: &str, deduplicating: bool) {
     };
     let marker = || {
         world.rows(&format!(
-            "SELECT CAST(TABLE_COMMENT AS CHAR) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'runnel_items'",
+            "SELECT CAST(TABLE_COMMENT AS CHAR) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{}' AND TABLE_NAME = 'clyote_items'",
             world.database
         ))[0][0]
             .clone()
@@ -2573,7 +2573,7 @@ fn migrate_a_table_made_by_a_run(label: &str, mode: &str, deduplicating: bool) {
     assert!(before.iter().any(|name| name == RETIRED_PAYLOAD_COLUMN));
     if deduplicating {
         assert!(
-            before.iter().any(|name| name == "_runnel_key"),
+            before.iter().any(|name| name == "_clyote_key"),
             "{before:?}"
         );
     }
@@ -2625,7 +2625,7 @@ fn migrate_a_table_made_by_a_run(label: &str, mode: &str, deduplicating: bool) {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn the_migration_renames_the_payload_column_and_is_idempotent() {
     migrate_a_table_made_by_a_run("migrate_append", "append", false);
     migrate_a_table_made_by_a_run("migrate_dedup", "append_deduped", true);

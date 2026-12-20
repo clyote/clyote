@@ -1,7 +1,7 @@
 //! What the exporters say about themselves: failed exports, and the log records and spans their
 //! queues dropped.
 //!
-//! The line on stderr comes first (`runnel_telemetry_exporter_failed`, written without being
+//! The line on stderr comes first (`clyote_telemetry_exporter_failed`, written without being
 //! exported, since the exporter that failed would only fail again). The same numbers are
 //! observable counters, read from atomics when the metric reader collects, so the export path
 //! never calls into the metric SDK. No error text of a collector, no endpoint and no header is
@@ -224,7 +224,7 @@ impl Health {
     fn line(&self, signal: Signal, reason: &'static str, suppressed: u64) -> Value {
         json!({
             "severity": "WARNING",
-            "message": "runnel_telemetry_exporter_failed",
+            "message": "clyote_telemetry_exporter_failed",
             "signal": signal.name(),
             "reason": reason,
             "failures": self.failures_of(signal),
@@ -368,7 +368,7 @@ pub(super) fn global() -> &'static Arc<Health> {
 pub(super) fn register(meter: &Meter, health: &Arc<Health>) {
     let failures = Arc::clone(health);
     let _ = meter
-        .u64_observable_counter("runnel.telemetry.export.failures")
+        .u64_observable_counter("clyote.telemetry.export.failures")
         .with_description("Exports an exporter reported as failed, by signal and closed reason.")
         .with_unit("{export}")
         .with_callback(move |observer| {
@@ -390,7 +390,7 @@ pub(super) fn register(meter: &Meter, health: &Arc<Health>) {
         .build();
     let lost = Arc::clone(health);
     let _ = meter
-        .u64_observable_counter("runnel.telemetry.export.items_lost")
+        .u64_observable_counter("clyote.telemetry.export.items_lost")
         .with_description("Spans and log records in the batches of failed exports, by signal.")
         .with_unit("{item}")
         .with_callback(move |observer| {
@@ -404,7 +404,7 @@ pub(super) fn register(meter: &Meter, health: &Arc<Health>) {
         .build();
     let dropped = Arc::clone(health);
     let _ = meter
-        .u64_observable_counter("runnel.telemetry.queue.dropped")
+        .u64_observable_counter("clyote.telemetry.queue.dropped")
         .with_description(
             "Log records and spans the export queue dropped when it was full, by signal (a lower bound until the queue drains).",
         )

@@ -1,7 +1,7 @@
 //! A reader that keeps the start of the body it reads, so a failed upload can begin again.
 //!
 //! The body of a raw file is a stream: it cannot be read twice. The upload of that body runs
-//! through a small pipe in `runnel-gcs-client`, so by the time the store answers a refused session
+//! through a small pipe in `clyote-gcs-client`, so by the time the store answers a refused session
 //! the reader is already a few blocks ahead. [`ReplayReader`] keeps up to [`REPLAY_LIMIT_BYTES`] of
 //! what it has read. [`ReplayReader::rewind`] starts the next attempt from the first byte while
 //! everything read is still held; once more than the limit was read, nothing is held and the

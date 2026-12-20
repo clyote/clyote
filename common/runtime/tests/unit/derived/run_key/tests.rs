@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Once};
 
 use chrono::Duration as ChronoDuration;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitError, MANIFEST_INPUTS_SCHEMA_VERSION, ManifestInputs, ObjectRef,
     VersionedObject, claim_run_with_manifest_inputs, object_run_lease_policy, parse_pointer_object,
     pointer_path,
@@ -67,7 +67,7 @@ const DEFINITION: &str = "definition-1";
 /// of the first key of `WINDOW` finds live. Returns the store, the run, the policy and the lease's
 /// deadline.
 fn claimed_nested_run(pipeline: &str) -> (Store, String, LeasePolicy, DateTime<Utc>) {
-    REGISTER.call_once(|| runnel_gcs::register_gcs().expect("the GCS destination registers"));
+    REGISTER.call_once(|| clyote_gcs::register_gcs().expect("the GCS destination registers"));
     let mut store = Store::default();
     let lease = object_run_lease_policy(300).expect("a valid lease policy");
     let claimed_at = DateTime::parse_from_rfc3339("2026-11-18T10:00:00Z")

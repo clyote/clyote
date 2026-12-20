@@ -1,13 +1,13 @@
 //! Claim through the shared run coordinator, then publish rows and control state together.
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{
     self, CommitControlPort, CommitError, CommitPointer, ExternalCommittedOutput, ExternalTableRef,
     PriorRun, RunFailure, RunManifest, TerminalStatus, WriteMode,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DynSecrets,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     CancellationPort, Clock, CommittedExecutionError, DestinationRunContext, DestinationSecretPin,
     ExecutionError, HttpPort, Limits, SecretPort, resolve_destination_secret,
 };
@@ -125,7 +125,7 @@ pub fn run(
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
-        runnel_core::output_contract::CONTRACT_VERSION,
+        clyote_core::output_contract::CONTRACT_VERSION,
         TIMEOUT,
     )?;
     let streams = loaded.plan.selected_stream_descriptors();
@@ -141,7 +141,7 @@ pub fn run(
         );
     let mut sink = Staging::new(settings, connector, &streams, buffer_limit)?
         .with_window_checkpoints(
-            loaded.commit_granularity == runnel_core::CommitGranularity::Window,
+            loaded.commit_granularity == clyote_core::CommitGranularity::Window,
         );
     // A repair commits each window itself and never moves the live cursor: it stages nothing
     // between windows and reads no checkpoint of its own.
@@ -253,7 +253,7 @@ fn read_terminal(
     run: &str,
     attempt: &str,
 ) -> Result<Option<PriorRun>, CommitError> {
-    use runnel_core::commit::TerminalRecordReader;
+    use clyote_core::commit::TerminalRecordReader;
 
     let path = receipt_path(pipeline, run, attempt);
     let Some(object) = store.read(&path, TIMEOUT)? else {

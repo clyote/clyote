@@ -6,8 +6,8 @@ use crate::{
     AvroRecordSink, BatchLimits, CsvRecordSink, JsonlRecordSink, NoopDeduplicationProgress,
     merge_output_records,
 };
-use runnel_core::dedup::{CursorColumn, CursorType};
-use runnel_core::execution::{DestinationFormat, ExecutionError, ObjectPort, RecordSink};
+use clyote_core::dedup::{CursorColumn, CursorType};
+use clyote_core::execution::{DestinationFormat, ExecutionError, ObjectPort, RecordSink};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -59,7 +59,7 @@ fn cursor() -> CursorColumn {
 }
 
 fn row(id: u64, name: &str, cursor: u64) -> Value {
-    json!({"id": id, "active": true, "name": name, "cursor": cursor, "_runnel_record_json": "{}"})
+    json!({"id": id, "active": true, "name": name, "cursor": cursor, "_clyote_record_json": "{}"})
 }
 
 /// One committed Avro object holding `rows`, as an earlier run staged it.

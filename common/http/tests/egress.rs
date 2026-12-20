@@ -1,8 +1,8 @@
 //! The egress policy refuses private, link-local, metadata and local-name destinations unless the
 //! operator names the host. A refusal happens before any socket is opened. Offline only: the
 //! fixtures are loopback listeners and the names are never resolved by the network.
-use runnel_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest};
-use runnel_http::{EgressPolicy, EgressRefused, HttpsClient, RefusalReason, classify_address};
+use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest};
+use clyote_http::{EgressPolicy, EgressRefused, HttpsClient, RefusalReason, classify_address};
 use std::{
     collections::BTreeMap,
     net::{IpAddr, SocketAddr, TcpListener},

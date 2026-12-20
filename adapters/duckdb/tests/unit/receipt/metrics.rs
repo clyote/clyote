@@ -1,6 +1,6 @@
 //! Regression coverage for durable execution evidence and receipts that carry none.
 use super::*;
-use runnel_core::{
+use clyote_core::{
     commit::ActiveRun,
     execution::{DestinationRecordSink, MemoryMetrics, RecordSink},
 };
@@ -104,9 +104,9 @@ fn publication_persists_all_memory_counters_and_retry_preserves_original_receipt
                 PIPELINE,
                 &active,
                 &BTreeMap::new(),
-                &runnel_core::execution::Limits::default(),
-                &runnel_core::execution::NeverCancelled,
-                &runnel_core::execution::SystemClock::default(),
+                &clyote_core::execution::Limits::default(),
+                &clyote_core::execution::NeverCancelled,
+                &clyote_core::execution::SystemClock::default(),
                 Duration::ZERO,
                 Duration::from_secs(30),
             )

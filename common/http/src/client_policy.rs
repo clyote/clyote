@@ -3,8 +3,8 @@
 use crate::egress::EgressPolicy;
 use crate::hardened::{HardenedOptions, hardened_blocking_builder};
 use crate::retirement::Retirement;
-use runnel_core::InsecureHttpHosts;
-use runnel_core::execution::{ExecutionError, HttpTransportOptions};
+use clyote_core::InsecureHttpHosts;
+use clyote_core::execution::{ExecutionError, HttpTransportOptions};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use std::{collections::VecDeque, sync::Arc, sync::Mutex, time::Duration};
 

@@ -1,4 +1,4 @@
-//! The integration test executable of `runnel-redshift`, next to the standalone `runs` target
+//! The integration test executable of `clyote-redshift`, next to the standalone `runs` target
 //! (see `Cargo.toml` for why). It is named `integration_tests` because `tests/integration.rs`
 //! is a test file of its own.
 //!

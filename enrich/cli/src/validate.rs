@@ -1,31 +1,31 @@
-//! `runnel-enrich validate`: check an enrich pipeline offline, before anything is deployed.
+//! `clyote-enrich validate`: check an enrich pipeline offline, before anything is deployed.
 //!
-//! The command takes the same documents as `runnel-transform validate` and stops before any effect: it opens
+//! The command takes the same documents as `clyote-transform validate` and stops before any effect: it opens
 //! no store, sends no request and takes no lease. In order:
 //!
-//! 1. The source, pipeline and destination documents load as every Runnel tool loads them
+//! 1. The source, pipeline and destination documents load as every Clyote tool loads them
 //!    ([`crate::documents::load_documents_offline`]), so the same registrations and diagnostics apply.
 //! 2. The pipeline holds an `enrich` stage, and its destination is one the tool writes (GCS or local).
-//! 3. `runnel-enrich-engine` parses the block: unknown keys, names, `from` references, classification modes,
+//! 3. `clyote-enrich-engine` parses the block: unknown keys, names, `from` references, classification modes,
 //!    labels, the budget and its prices.
 //! 4. The files the block names are read: a smart classification's taxonomy file (a draft is
 //!    refused, a missing file is a warning) and each `prompt:` template.
-//! 5. `runnel-enrich-engine` checks each output table's schema in `output.stream_schemas`. The complete
-//!    schema to copy into it is printed by `runnel-enrich describe`, not here.
+//! 5. `clyote-enrich-engine` checks each output table's schema in `output.stream_schemas`. The complete
+//!    schema to copy into it is printed by `clyote-enrich describe`, not here.
 //!
-//! A failure is a list of diagnostics, as for `runnel-transform validate`: registered codes, a JSON pointer, and
+//! A failure is a list of diagnostics, as for `clyote-transform validate`: registered codes, a JSON pointer, and
 //! a `detail` line that names the value. The exit code is `0` when valid and `2` when not.
 
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use runnel_core::{ValidatedConfiguration, ValidationFailure};
-use runnel_enrich::{
+use clyote_core::{ValidatedConfiguration, ValidationFailure};
+use clyote_enrich::{
     Diagnostic, EnrichBlock, OperationKind, Taxonomy, TaxonomyRef, TaxonomyStatus,
 };
-use runnel_runtime::result::{Console, Process};
+use clyote_runtime::result::{Console, Process};
 use serde_json::{Map, Value, json};
 
 use crate::documents::load_documents_offline;
@@ -33,7 +33,7 @@ use crate::documents::load_documents_offline;
 /// The largest prompt or taxonomy file `validate` reads, in bytes.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 
-/// The flags of `runnel-enrich validate`: the document flags of `runnel-transform validate` and `--json`.
+/// The flags of `clyote-enrich validate`: the document flags of `clyote-transform validate` and `--json`.
 #[derive(clap::Args, Clone, Default)]
 pub struct ValidateArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and
@@ -75,7 +75,7 @@ impl Failure {
 
 /// Diagnostics as a text error on standard error, as [`Failure::stderr_text`] writes them.
 pub fn diagnostics_stderr_text(diagnostics: &[Diagnostic]) -> String {
-    runnel_core::diagnostic_stderr_text(
+    clyote_core::diagnostic_stderr_text(
         diagnostics
             .iter()
             .map(|diagnostic| (diagnostic.code, format!("{diagnostic}\n"))),
@@ -142,8 +142,8 @@ pub fn check(args: &ValidateArgs) -> Result<Valid, Failure> {
 /// A refusal or a warning of the rebuilt block, as the person reads it: at the pointer of the stage,
 /// not of the block, and naming the keys of the stage (`enrich.<stage>.model.pricing`).
 pub(crate) fn in_stage(d: Diagnostic) -> Diagnostic {
-    let path = runnel_core::transform::retarget(&d.path);
-    let stage = runnel_enrich::diagnostics::stage_of_path(&path).map(str::to_owned);
+    let path = clyote_core::transform::retarget(&d.path);
+    let stage = clyote_enrich::diagnostics::stage_of_path(&path).map(str::to_owned);
     let d = Diagnostic { path, ..d };
     match stage {
         Some(stage) => d.in_stage(&stage),
@@ -154,7 +154,7 @@ pub(crate) fn in_stage(d: Diagnostic) -> Diagnostic {
 fn check_stage(args: &ValidateArgs) -> Result<Valid, Failure> {
     let (valid, input) = check_block(args.pipeline.as_deref(), args.stage.as_deref())?;
     let pipeline = pipeline_value(&valid.loaded);
-    let found = runnel_enrich::check_stream_schemas(&valid.block, &pipeline, input.as_ref());
+    let found = clyote_enrich::check_stream_schemas(&valid.block, &pipeline, input.as_ref());
     if !found.is_empty() {
         return Err(Failure(found));
     }
@@ -163,7 +163,7 @@ fn check_stage(args: &ValidateArgs) -> Result<Valid, Failure> {
 }
 
 /// Every check of `check` except the output table schemas: the documents, the block of the stage
-/// `stage`, the files it names. `runnel-enrich describe` reads a block through this, so it describes a
+/// `stage`, the files it names. `clyote-enrich describe` reads a block through this, so it describes a
 /// block whose schemas are still to be written. Also returns the input columns the pipeline
 /// declares, when it does.
 pub(crate) fn check_block(
@@ -185,7 +185,7 @@ pub(crate) fn check_block(
 /// (`/enrich/<stage>/model`, `/enrich/<stage>/outputs/t/schema`). A pointer that is not in the block,
 /// or is in a stage already, is returned as it is.
 pub(crate) fn at_stage(stage: &str, pointer: &str) -> String {
-    runnel_core::transform::shown_in(runnel_core::transform::Tool::Enrich, stage, pointer)
+    clyote_core::transform::shown_in(clyote_core::transform::Tool::Enrich, stage, pointer)
 }
 
 fn stage_required() -> Diagnostic {
@@ -193,7 +193,7 @@ fn stage_required() -> Diagnostic {
         "ENR-STAGE-REQUIRED",
         "pipeline",
         "/enrich",
-        "This pipeline holds no enrich stage, so there is nothing for Runnel Enrich to run. Run it with `runnel run` or `runnel-transform run`.",
+        "This pipeline holds no enrich stage, so there is nothing for Clyote Enrich to run. Run it with `clyote run` or `clyote-transform run`.",
     )
 }
 
@@ -206,8 +206,8 @@ fn read_block(
     // asked this tool about.
     if let Some(document) = pipeline
         .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| runnel_core::transform::pipeline_document(&bytes))
-        && runnel_core::transform::stages(&document, runnel_core::transform::Tool::Enrich)
+        .and_then(|bytes| clyote_core::transform::pipeline_document(&bytes))
+        && clyote_core::transform::stages(&document, clyote_core::transform::Tool::Enrich)
             .is_empty()
     {
         return Err(Failure(vec![stage_required()]));
@@ -217,11 +217,11 @@ fn read_block(
     let Some(block_value) = pipeline.get("enrich") else {
         return Err(Failure(vec![stage_required()]));
     };
-    if !runnel_core::destinations::runtime(&loaded.destination_type)
+    if !clyote_core::destinations::runtime(&loaded.destination_type)
         .is_some_and(|runtime| runtime.opens_store())
     {
         return Err(Failure(vec![Diagnostic::new(
-            runnel_core::destinations::OPERATION_UNSUPPORTED,
+            clyote_core::destinations::OPERATION_UNSUPPORTED,
             "destination",
             "/type",
             "This destination type has no writer for enrichment outputs in this build or this release.",
@@ -240,14 +240,14 @@ fn read_block(
                     "The input columns are not declared offline, so operation names and `from: input.` columns were not checked against them: a run finds the rest.",
                 )
                 .with_detail(
-                    "a runnel-view input has the origin pipeline's committed columns, which only a run can read",
+                    "a clyote-view input has the origin pipeline's committed columns, which only a run can read",
                 ),
             );
             None
         }
     };
     let mut block =
-        runnel_enrich::parse_enrich(block_value, &pipeline, input.as_ref()).map_err(Failure)?;
+        clyote_enrich::parse_enrich(block_value, &pipeline, input.as_ref()).map_err(Failure)?;
     if block.model.pricing.is_none() {
         warnings.push(Diagnostic::new(
             "ENR-PRICING-MISSING",
@@ -263,7 +263,7 @@ fn read_block(
     // The instruction files of analysis fields are read into the block, so digests and calls use
     // their text.
     if let Err(path) =
-        runnel_enrich::resolve_instructions(&mut block, &|path| read_text(&dir, path).ok())
+        clyote_enrich::resolve_instructions(&mut block, &|path| read_text(&dir, path).ok())
     {
         return Err(Failure(vec![
             Diagnostic::new(
@@ -315,11 +315,11 @@ fn require_token_limit(block: &EnrichBlock) -> Result<(), Failure> {
 /// block (`/output/stream_schemas/...`); [`in_stage`] shows them where the document holds the value.
 pub(crate) fn pipeline_value(loaded: &ValidatedConfiguration) -> Value {
     let mut pipeline =
-        runnel_core::transform::pipeline_document(&loaded.pipeline_bytes).unwrap_or(Value::Null);
-    let destination = runnel_core::destinations::destination_document(&loaded.destination_bytes)
+        clyote_core::transform::pipeline_document(&loaded.pipeline_bytes).unwrap_or(Value::Null);
+    let destination = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .unwrap_or(Value::Null);
     let mut output = Map::new();
-    for field in runnel_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS {
+    for field in clyote_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS {
         if let Some(value) = destination.get(*field) {
             output.insert((*field).to_owned(), value.clone());
         }
@@ -342,14 +342,14 @@ pub(crate) fn pipeline_value(loaded: &ValidatedConfiguration) -> Value {
 /// The columns the enrich stream is known to have: a `files` source that declares them. `None` for
 /// every other input.
 fn input_columns(loaded: &ValidatedConfiguration, block: &Value) -> Option<BTreeSet<String>> {
-    if loaded.source_type != runnel_files::SOURCE_TYPE {
+    if loaded.source_type != clyote_files::SOURCE_TYPE {
         return None;
     }
     let stream = block.get("stream")?.as_str()?;
     let declared = loaded
         .plan
         .source_adapter_plan()
-        .map(runnel_files::declared_schemas)?;
+        .map(clyote_files::declared_schemas)?;
     let schema = declared.get(stream)?;
     Some(schema.fields().iter().map(|f| f.name().clone()).collect())
 }
@@ -380,7 +380,7 @@ fn read_files(
                         )
                         .with_detail(format!("{prompt}: {reason}")),
                     ),
-                    Ok(text) => match runnel_enrich::check_prompt_template(&text) {
+                    Ok(text) => match clyote_enrich::check_prompt_template(&text) {
                         Err(reason) => failures.push(
                             Diagnostic::new(
                                 "ENR-PROMPT-FILE-UNREADABLE",
@@ -457,7 +457,7 @@ fn read_taxonomy(dir: &Path, path: &str, at: &str) -> Result<Option<Taxonomy>, V
             .with_detail(format!("{path}: {reason}")),
         ]
     })?;
-    let taxonomy = runnel_enrich::parse_taxonomy_yaml(&text).map_err(|found| {
+    let taxonomy = clyote_enrich::parse_taxonomy_yaml(&text).map_err(|found| {
         found
             .into_iter()
             .map(|d| d.with_detail(format!("in {path}")))
@@ -469,7 +469,7 @@ fn read_taxonomy(dir: &Path, path: &str, at: &str) -> Result<Option<Taxonomy>, V
                 "ENR-TAXONOMY-DRAFT",
                 "taxonomy",
                 "/status",
-                "The taxonomy file is a draft: Runnel Enrich classifies only with an approved taxonomy.",
+                "The taxonomy file is a draft: Clyote Enrich classifies only with an approved taxonomy.",
             )
             .with_detail(format!("in {path}")),
         ]);
@@ -519,14 +519,14 @@ fn reports(block: &EnrichBlock, files: &Files) -> Vec<OutputReport> {
             };
             OutputReport {
                 table: output.table.clone(),
-                digest: runnel_enrich::output_digest(block, output, &prompt, &taxonomy),
+                digest: clyote_enrich::output_digest(block, output, &prompt, &taxonomy),
                 operations: output
                     .operations
                     .iter()
                     .map(|operation| OperationReport {
                         name: operation.name.clone(),
                         kind: operation.kind.name(),
-                        digest: runnel_enrich::operation_digest(
+                        digest: clyote_enrich::operation_digest(
                             &block.model,
                             operation,
                             prompt(&operation.name).as_deref(),
@@ -539,7 +539,7 @@ fn reports(block: &EnrichBlock, files: &Files) -> Vec<OutputReport> {
         .collect()
 }
 
-/// The `--json` report: what `runnel validate` prints for the documents, then what the enrich checks
+/// The `--json` report: what `clyote validate` prints for the documents, then what the enrich checks
 /// found.
 fn report_value(valid: &Valid) -> Value {
     let mut value = serde_json::to_value(&valid.loaded.report).expect("report serializes");
@@ -631,7 +631,7 @@ pub(crate) fn warn_if_unpriced(valid: &Valid, console: &mut dyn Console) {
     }
 }
 
-/// The process entry of `runnel-enrich validate`.
+/// The process entry of `clyote-enrich validate`.
 pub fn validate(args: &ValidateArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

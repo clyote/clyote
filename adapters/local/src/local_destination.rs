@@ -2,7 +2,7 @@
 //!
 //! ```yaml
 //! type: local
-//! path: /var/lib/runnel/raw   # absolute; created at the first run
+//! path: /var/lib/clyote/raw   # absolute; created at the first run
 //! format: parquet
 //! write_mode: append
 //! schema: { ... }
@@ -13,8 +13,8 @@
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use runnel_core::Diagnostic;
-use runnel_core::destinations::{
+use clyote_core::Diagnostic;
+use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationContract,
     DestinationFlags, DestinationOperation, DestinationRegistration, LoadedDestination,
     ObjectDestinationContract, OperationCapabilities, RegistrationError, StorageRequirements,
@@ -40,7 +40,7 @@ const OBJECT: ObjectDestinationContract = ObjectDestinationContract::new(LOCAL_D
 /// Whether `path` names a store directory: the core's rule for an absolute directory written one
 /// way. A pure check of the text; it touches no file.
 pub fn valid_local_path(path: &str) -> bool {
-    runnel_core::destinations::valid_absolute_directory(path)
+    clyote_core::destinations::valid_absolute_directory(path)
 }
 
 /// Register the local destination through the same boundary as other adapters.
@@ -48,7 +48,7 @@ pub fn valid_local_path(path: &str) -> bool {
 /// # Errors
 /// Returns registry conflicts; repeated registration is idempotent.
 pub fn register_local() -> Result<(), RegistrationError> {
-    runnel_core::destinations::register(DestinationRegistration {
+    clyote_core::destinations::register(DestinationRegistration {
         destination_type: LOCAL_DESTINATION_TYPE,
         contract: Arc::new(LocalDestinationContract),
         flags: FLAGS,
@@ -124,7 +124,7 @@ impl DestinationContract for LocalDestinationContract {
             }
         }
         properties[PATH_FIELD] = json!({
-            "type": "string", "minLength": 2, "maxLength": runnel_core::destinations::MAX_DIRECTORY_PATH_BYTES,
+            "type": "string", "minLength": 2, "maxLength": clyote_core::destinations::MAX_DIRECTORY_PATH_BYTES,
             "description": "Absolute path of the directory that holds the data and the control state. Created at the first run. A local file system on one machine; not a network mount."
         });
         Some(spec)
@@ -169,8 +169,8 @@ impl DestinationContract for LocalDestinationContract {
                 .split('/')
                 .any(|part| part.is_empty() || part == "." || part == "..")
         {
-            return Err(vec![runnel_core::diagnostic(
-                "RNL-DESTINATION-PATH-INVALID",
+            return Err(vec![clyote_core::diagnostic(
+                "CLY-DESTINATION-PATH-INVALID",
                 "destination",
                 "/path",
                 "A relative local path must have no parent, empty or dot segment, no trailing slash, backslash, tilde prefix or control character.",
@@ -181,8 +181,8 @@ impl DestinationContract for LocalDestinationContract {
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let base = std::fs::canonicalize(parent).map_err(|_| {
-            vec![runnel_core::diagnostic(
-                "RNL-DESTINATION-PATH-INVALID",
+            vec![clyote_core::diagnostic(
+                "CLY-DESTINATION-PATH-INVALID",
                 "destination",
                 "/path",
                 "The destination document directory could not be resolved.",
@@ -190,8 +190,8 @@ impl DestinationContract for LocalDestinationContract {
         })?;
         let resolved = base.join(relative);
         let resolved = resolved.to_str().ok_or_else(|| {
-            vec![runnel_core::diagnostic(
-                "RNL-DESTINATION-PATH-INVALID",
+            vec![clyote_core::diagnostic(
+                "CLY-DESTINATION-PATH-INVALID",
                 "destination",
                 "/path",
                 "The local store path must be valid UTF-8.",
@@ -203,10 +203,10 @@ impl DestinationContract for LocalDestinationContract {
 
     fn validate(&self, destination: &Value, streams: &[StreamSelection]) -> Vec<Diagnostic> {
         let mut errors = OBJECT.validate(destination, streams);
-        errors.retain(|error| error.code != "RNL-DESTINATION-BUCKET-INVALID");
+        errors.retain(|error| error.code != "CLY-DESTINATION-BUCKET-INVALID");
         for error in &mut errors {
-            if error.code == "RNL-DESTINATION-BUCKET-REQUIRED" {
-                error.code = "RNL-DESTINATION-PATH-REQUIRED";
+            if error.code == "CLY-DESTINATION-BUCKET-REQUIRED" {
+                error.code = "CLY-DESTINATION-PATH-REQUIRED";
                 error.message =
                     "A local destination requires path, the absolute path of its store directory.";
             }
@@ -218,12 +218,12 @@ impl DestinationContract for LocalDestinationContract {
         {
             let (code, message) = if Path::new(path).is_absolute() {
                 (
-                    "RNL-DESTINATION-PATH-INVALID",
+                    "CLY-DESTINATION-PATH-INVALID",
                     "A local destination path must have no empty, dot or dot-dot segment, no trailing slash, no backslash and no control character.",
                 )
             } else {
                 (
-                    "RNL-DESTINATION-PATH-RELATIVE",
+                    "CLY-DESTINATION-PATH-RELATIVE",
                     "A local destination path must be absolute: it names one directory whatever the working directory is.",
                 )
             };
@@ -244,7 +244,7 @@ impl DestinationContract for LocalDestinationContract {
 }
 
 /// The destination fields of a shared object destination, which this type adapts.
-const OBJECT_FIELDS: &[&str] = runnel_core::destinations::OBJECT_DESTINATION_FIELDS;
+const OBJECT_FIELDS: &[&str] = clyote_core::destinations::OBJECT_DESTINATION_FIELDS;
 
 /// The URI of a run's manifest object: a `file://` URI of the object's name under the store
 /// directory. The store keeps each object under a hashed file name, so the URI identifies the
@@ -253,7 +253,7 @@ pub fn local_run_manifest_uri(path: &str, pipeline_id: &str, run_id: &str) -> St
     OBJECT
         .object_uri(
             path,
-            &runnel_core::commit::run_manifest_path(pipeline_id, run_id),
+            &clyote_core::commit::run_manifest_path(pipeline_id, run_id),
         )
         .expect("the object contract always represents a namespace and relative path")
 }

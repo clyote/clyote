@@ -1,6 +1,6 @@
-//! The output contract through `runnel-enrich run`, on a local destination: a destination still on
+//! The output contract through `clyote-enrich run`, on a local destination: a destination still on
 //! contract version 2 is refused before anything is written, and an enrich output carries the six
-//! `_runnel_*` columns of the contract with its names and types and records the contract version as
+//! `_clyote_*` columns of the contract with its names and types and records the contract version as
 //! an extractor destination does.
 //!
 //! The version 2 destination is made from a real run of the current build: the version records of
@@ -18,15 +18,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use arrow::datatypes::{DataType, TimeUnit};
-use fixture::{Memo, Ops, Settings, World};
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use responder::Script;
-use runnel_core::commit::{self, CommitControlPort, DataVersion};
-use runnel_core::output_contract::{
+use clyote_core::commit::{self, CommitControlPort, DataVersion};
+use clyote_core::output_contract::{
     COLUMN_PREFIX, CONTRACT_VERSION, CONTROL_COLUMNS, ENRICH_COLUMN_PREFIX, LogicalType, PAYLOAD,
     VERSION_METADATA_KEY,
 };
-use runnel_local::LocalObjectStore;
+use clyote_local::LocalObjectStore;
+use fixture::{Memo, Ops, Settings, World};
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use responder::Script;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_BYTES: usize = 64 << 20;
@@ -41,7 +41,7 @@ fn output_pipeline(pipeline: &str) -> String {
 fn control_file(destination: &Path, path: &str) -> PathBuf {
     destination
         .join("objects")
-        .join(runnel_core::digest::sha256_hex(path))
+        .join(clyote_core::digest::sha256_hex(path))
 }
 
 /// What the control store of the destination says the data of `pipeline` was written under.
@@ -91,7 +91,7 @@ fn listing(root: &Path) -> Vec<(PathBuf, String)> {
                 walk(&entry.path(), out);
             } else {
                 let bytes = std::fs::read(entry.path()).expect("read a file");
-                out.push((entry.path(), runnel_core::digest::sha256_hex(bytes)));
+                out.push((entry.path(), clyote_core::digest::sha256_hex(bytes)));
             }
         }
     }
@@ -123,7 +123,7 @@ fn committed_parts(world: &World, pipeline: &str) -> Vec<Vec<u8>> {
 /// records.
 fn part_footer(bytes: &[u8]) -> (Vec<(String, DataType)>, Option<String>) {
     let path = std::env::temp_dir().join(format!(
-        "runnel-stage-contract-{}.parquet",
+        "clyote-stage-contract-{}.parquet",
         uuid::Uuid::new_v4()
     ));
     std::fs::write(&path, bytes).expect("write the part");
@@ -189,7 +189,7 @@ fn enrich_run_refuses_a_destination_on_contract_version_2_and_writes_nothing() {
     assert!(
         refused["hint"]
             .as_str()
-            .is_some_and(|hint| hint.contains("runnel-ops migrate")),
+            .is_some_and(|hint| hint.contains("clyote-ops migrate")),
         "the refusal names the command: {refused}"
     );
     assert_eq!(fake.seen().len(), calls, "a refused run called the model");
@@ -261,7 +261,7 @@ fn enrich_outputs_carry_the_six_control_columns_and_record_the_contract_version(
             type_of(name);
         }
         // The writer adds these six under the prefix. The only other names under it are the row
-        // columns of Runnel Enrich, which the table's own schema declares.
+        // columns of Clyote Enrich, which the table's own schema declares.
         let (enrich, mut writer): (Vec<&str>, Vec<&str>) = columns
             .iter()
             .map(|(name, _)| name.as_str())
@@ -272,8 +272,8 @@ fn enrich_outputs_carry_the_six_control_columns_and_record_the_contract_version(
         assert!(!enrich.is_empty(), "the table declares row columns");
         for name in enrich {
             assert!(
-                runnel_enrich::row_columns().contains(&name),
-                "{name} is not a row column of Runnel Enrich"
+                clyote_enrich::row_columns().contains(&name),
+                "{name} is not a row column of Clyote Enrich"
             );
         }
     }

@@ -2,23 +2,23 @@
 //! client against the `floci-gcp` emulator. `flat_parts_run.rs` runs the same path over an
 //! in-memory bucket; here the commit pointer, the staged parts, the checkpoint publication
 //! (a create-only copy through the gRPC `RewriteObject`) and the final publication all go to a
-//! server Runnel did not write.
+//! server Clyote did not write.
 //!
 //! What a pass shows: a complete run commits, its parts read back as the source served them, a
 //! repeated run changes nothing, a second run that starts while the first holds the pipeline is
 //! refused, and of two runs that claim the same pointer generation exactly one commits. It says
 //! nothing about Google's service.
 //!
-//! This test lives in `runnel-runtime` because that crate is where the run path
+//! This test lives in `clyote-runtime` because that crate is where the run path
 //! (`run_staging_parts_prepared_with_checkpoint_publication`) and the publication step
 //! (`flat_parts::publish_after_run_with`) are, and with the `gcs` feature it can build
 //! `GcsObjectStore<GoogleStorageClient>`.
 //!
 //! Ignored by default, and each test returns early with a printed reason unless
-//! `RUNNEL_TEST_FLOCI_GCP` is set and the emulator answers its health check. Run:
+//! `CLYOTE_TEST_FLOCI_GCP` is set and the emulator answers its health check. Run:
 //!
 //! ```text
-//! RUNNEL_TEST_FLOCI_GCP=1 cargo test -p runnel-runtime --features gcs --test emulator_flat_parts_run -- --ignored
+//! CLYOTE_TEST_FLOCI_GCP=1 cargo test -p clyote-runtime --features gcs --test emulator_flat_parts_run -- --ignored
 //! ```
 #[path = "../../../providers/gcp/gcs-client/tests/support/emulator.rs"]
 mod emulator;
@@ -27,16 +27,16 @@ mod fixture_pipeline;
 #[path = "../../../providers/gcp/gcs/tests/support/shared_gcs.rs"]
 mod shared_gcs;
 
-use emulator::{Bucket, Emulator};
-use runnel_core::commit::{
+use clyote_core::commit::{
     self, CommitControlPort, LeasePolicy, RunFailure, RunManifest, TerminalStatus,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled, SecretPort,
     SecretValue,
 };
-use runnel_gcs::{GcsObjectStore, flat_parts::PublishedObjectPort};
-use runnel_gcs_client::GoogleStorageClient;
+use clyote_gcs::{GcsObjectStore, flat_parts::PublishedObjectPort};
+use clyote_gcs_client::GoogleStorageClient;
+use emulator::{Bucket, Emulator};
 use serde_json::{Value, json};
 use shared_gcs::SharedGcs;
 use std::collections::BTreeMap;
@@ -128,14 +128,14 @@ static LOADS: AtomicUsize = AtomicUsize::new(0);
 /// The pipeline `pipeline`: incremental windows of an hour over `updated_at`, one checkpoint
 /// per window, Parquet parts published under `base/raw/<pipeline>/published-items/`, into
 /// `bucket`.
-fn loaded(bucket: &str, pipeline: &str) -> runnel_core::ValidatedConfiguration {
-    runnel_gcs::register_gcs().unwrap();
+fn loaded(bucket: &str, pipeline: &str) -> clyote_core::ValidatedConfiguration {
+    clyote_gcs::register_gcs().unwrap();
     let schema = json!({
         "type": "object", "required": ["id"],
         "properties": {"id": {"type": "integer"}, "updated_at": {"type": "string"}}
     });
     let source = json!({
-        "api_version": "runnel/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
+        "api_version": "clyote/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
         "base_url": "https://api.example.com/",
         "check": {"stream_names": ["items"]},
         "streams": [{
@@ -164,7 +164,7 @@ fn loaded(bucket: &str, pipeline: &str) -> runnel_core::ValidatedConfiguration {
         "date_partitioning": {"source_path": ["updated_at"], "source_type": "date-time"}
     });
     let dir = std::env::temp_dir().join(format!(
-        "runnel-emulator-flat-parts-{}-{}",
+        "clyote-emulator-flat-parts-{}-{}",
         std::process::id(),
         LOADS.fetch_add(1, Ordering::Relaxed)
     ));
@@ -191,7 +191,7 @@ fn loaded(bucket: &str, pipeline: &str) -> runnel_core::ValidatedConfiguration {
 fn run(
     emulator: &Emulator,
     bucket: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     now: &str,
     http: &mut impl HttpPort,
@@ -206,7 +206,7 @@ fn run(
 fn run_publishing(
     emulator: &Emulator,
     bucket: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     now: &str,
     http: &mut impl HttpPort,
@@ -216,17 +216,17 @@ fn run_publishing(
     let objects = store(emulator, bucket);
     let data = objects.clone();
     let publisher = if checkpoint_publication {
-        runnel_runtime::flat_parts::checkpoint_publication(loaded, run_id, move || Ok(data.clone()))
+        clyote_runtime::flat_parts::checkpoint_publication(loaded, run_id, move || Ok(data.clone()))
     } else {
         None
     };
-    runnel_runtime::object::run_staging_parts_prepared_with_checkpoint_publication(
+    clyote_runtime::object::run_staging_parts_prepared_with_checkpoint_publication(
         loaded,
         run_id,
         &format!("{run_id}-attempt"),
         "worker",
         &Limits::default(),
-        runnel_formats::BatchLimits::run_default(),
+        clyote_formats::BatchLimits::run_default(),
         objects.clone(),
         &mut objects.clone(),
         http,
@@ -243,11 +243,11 @@ fn run_publishing(
 fn publish(
     emulator: &Emulator,
     bucket: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &RunManifest,
-) -> runnel_runtime::flat_parts::AfterCommit {
+) -> clyote_runtime::flat_parts::AfterCommit {
     let (mut control, mut data) = (store(emulator, bucket), store(emulator, bucket));
-    runnel_runtime::flat_parts::publish_after_run_with(
+    clyote_runtime::flat_parts::publish_after_run_with(
         &mut control,
         &mut data,
         loaded,
@@ -270,7 +270,7 @@ fn published(emulator: &Emulator, bucket: &str, pipeline: &str) -> Vec<(String, 
                 .read_published(&part.path, part.generation, 1 << 20, TIMEOUT)
                 .unwrap()
                 .unwrap_or_else(|| panic!("{} is listed but cannot be read", part.path));
-            let ids = runnel_formats::decode_parquet_records(&bytes, 1 << 20, 100)
+            let ids = clyote_formats::decode_parquet_records(&bytes, 1 << 20, 100)
                 .unwrap()
                 .iter()
                 .map(|row| row["id"].as_i64().unwrap())
@@ -545,7 +545,7 @@ fn a_second_holder_is_refused_while_a_lease_is_valid_and_takes_over_after_it_exp
     commit::record_version(
         &mut holder,
         pipeline,
-        runnel_core::output_contract::CONTRACT_VERSION,
+        clyote_core::output_contract::CONTRACT_VERSION,
         TIMEOUT,
     )
     .expect("the version of the new destination is recorded");
@@ -741,7 +741,7 @@ impl<S: PublishedObjectPort> PublishedObjectPort for Paced<S> {
 #[test]
 #[ignore = "needs the floci-gcp emulator"]
 fn a_publication_that_runs_out_of_budget_is_pending_and_the_next_run_finishes_it() {
-    use runnel_runtime::budget::AfterRunBudget;
+    use clyote_runtime::budget::AfterRunBudget;
     let Some(emulator) = Emulator::locate("publication_budget") else {
         return;
     };
@@ -773,7 +773,7 @@ fn a_publication_that_runs_out_of_budget_is_pending_and_the_next_run_finishes_it
             delay,
         };
         let started = std::time::Instant::now();
-        let after = runnel_runtime::flat_parts::publish_after_run_with_budget(
+        let after = clyote_runtime::flat_parts::publish_after_run_with_budget(
             &mut control,
             &mut data,
             &loaded,

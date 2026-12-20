@@ -9,12 +9,12 @@ mod prerequisites;
 
 use google_cloud_storage::client::StorageControl;
 
-use runnel_core::{
+use clyote_core::{
     commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject},
     execution::{ExecutionError, ObjectPort},
 };
-use runnel_gcs::GcsObjectStore;
-use runnel_gcs_client::{GoogleStorageClient, StorageClient};
+use clyote_gcs::GcsObjectStore;
+use clyote_gcs_client::{GoogleStorageClient, StorageClient};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -152,7 +152,7 @@ impl HostProbe {
         let ledger = Arc::new(Mutex::new(Ledger::new(
             "fixture-bucket",
             "fixture-pipeline",
-            "runnel-conformance/0123456789abcdef",
+            "clyote-conformance/0123456789abcdef",
             512,
             512 * 1024 * 1024,
             Instant::now() + Duration::from_secs(30),
@@ -215,7 +215,7 @@ impl CommitControlPort for HostProbe {
     }
     fn verify_output(&mut self, object: &ObjectRef, timeout: Duration) -> Result<(), CommitError> {
         let target = object.path.starts_with(
-            "runnel-conformance/0123456789abcdef/_runnel/staging/fixture-pipeline/invalid/attempt/",
+            "clyote-conformance/0123456789abcdef/_clyote/staging/fixture-pipeline/invalid/attempt/",
         );
         let armed = {
             let mut hook = self.hook.lock().unwrap();
@@ -239,7 +239,7 @@ impl CommitControlPort for HostProbe {
                 _ => {}
             }
             let expected_path = candidate.0.starts_with(
-                "runnel-conformance/0123456789abcdef/_runnel/staging/fixture-pipeline/invalid/attempt/",
+                "clyote-conformance/0123456789abcdef/_clyote/staging/fixture-pipeline/invalid/attempt/",
             );
             let owned = self.ledger.lock().unwrap().confirmed.contains(&candidate);
             let current = storage
@@ -281,7 +281,7 @@ impl CommitControlPort for HostProbe {
 
 #[test]
 fn missing_owned_staged_generation_preserves_visible_rows_and_cursor() {
-    runnel_gcs::register_gcs().unwrap();
+    clyote_gcs::register_gcs().unwrap();
     let probe = HostProbe::new(Action::Missing);
     let state = probe.hook.clone();
     contract::assert_failed_verification_preserves_visible(
@@ -289,7 +289,7 @@ fn missing_owned_staged_generation_preserves_visible_rows_and_cursor() {
         "gcs",
         "fixture-bucket",
         "fixture-pipeline",
-        "runnel-conformance/0123456789abcdef",
+        "clyote-conformance/0123456789abcdef",
         |probe| probe.hook.lock().unwrap().armed = true,
         CommitError::InvalidPreparedOutput,
     );
@@ -310,7 +310,7 @@ fn missing_owned_staged_generation_preserves_visible_rows_and_cursor() {
 
 #[test]
 fn unknown_or_unowned_outcome_refuses_without_deletion() {
-    runnel_gcs::register_gcs().unwrap();
+    clyote_gcs::register_gcs().unwrap();
     for action in [
         Action::Permission,
         Action::Timeout,
@@ -324,7 +324,7 @@ fn unknown_or_unowned_outcome_refuses_without_deletion() {
             "gcs",
             "fixture-bucket",
             "fixture-pipeline",
-            "runnel-conformance/0123456789abcdef",
+            "clyote-conformance/0123456789abcdef",
             |probe| probe.hook.lock().unwrap().armed = true,
             CommitError::StoreFailure,
         );
@@ -344,7 +344,7 @@ fn bounded_ledger_refuses_wrong_scope_budget_and_unknown_write_ownership() {
     let ledger = Arc::new(Mutex::new(Ledger::new(
         "fixture-bucket",
         "fixture-pipeline",
-        "runnel-conformance/0123456789abcdef",
+        "clyote-conformance/0123456789abcdef",
         8,
         8,
         Instant::now() + Duration::from_secs(30),
@@ -355,10 +355,10 @@ fn bounded_ledger_refuses_wrong_scope_budget_and_unknown_write_ownership() {
     };
     let timeout = Duration::from_secs(1);
     for path in [
-        "_runnel/control/pipelines/foreign/file",
-        "_runnel/control/runs/foreign/first.json",
-        "_runnel/control/pipelines/fixture-pipeline/../escape",
-        "runnel-conformance/0123456789abcdef/_runnel/staging/foreign/file",
+        "_clyote/control/pipelines/foreign/file",
+        "_clyote/control/runs/foreign/first.json",
+        "_clyote/control/pipelines/fixture-pipeline/../escape",
+        "clyote-conformance/0123456789abcdef/_clyote/staging/foreign/file",
     ] {
         assert!(
             bounded
@@ -370,7 +370,7 @@ fn bounded_ledger_refuses_wrong_scope_budget_and_unknown_write_ownership() {
         bounded
             .put(
                 "foreign-bucket",
-                "_runnel/control/pipelines/fixture-pipeline/pointer",
+                "_clyote/control/pipelines/fixture-pipeline/pointer",
                 vec![1],
                 timeout
             )
@@ -380,14 +380,14 @@ fn bounded_ledger_refuses_wrong_scope_budget_and_unknown_write_ownership() {
         bounded
             .put(
                 "fixture-bucket",
-                "_runnel/control/pipelines/fixture-pipeline/pointer",
+                "_clyote/control/pipelines/fixture-pipeline/pointer",
                 vec![0; 9],
                 timeout
             )
             .is_err()
     );
     assert!(client.0.lock().unwrap().objects.is_empty());
-    let path = "_runnel/control/pipelines/fixture-pipeline/pointer";
+    let path = "_clyote/control/pipelines/fixture-pipeline/pointer";
     client.0.lock().unwrap().fail_after_write = true;
     assert!(
         bounded
@@ -406,7 +406,7 @@ fn bounded_ledger_refuses_wrong_scope_budget_and_unknown_write_ownership() {
         bounded
             .put(
                 "fixture-bucket",
-                "_runnel/control/pipelines/fixture-pipeline/second",
+                "_clyote/control/pipelines/fixture-pipeline/second",
                 vec![1],
                 timeout
             )
@@ -418,7 +418,7 @@ fn bounded_ledger_refuses_wrong_scope_budget_and_unknown_write_ownership() {
             .lock()
             .unwrap()
             .objects
-            .contains_key("_runnel/control/pipelines/fixture-pipeline/second")
+            .contains_key("_clyote/control/pipelines/fixture-pipeline/second")
     );
 }
 
@@ -428,7 +428,7 @@ fn bounded_ledger_requires_confirmed_exact_generation_for_reads() {
     let ledger = Arc::new(Mutex::new(Ledger::new(
         "fixture-bucket",
         "fixture-pipeline",
-        "runnel-conformance/0123456789abcdef",
+        "clyote-conformance/0123456789abcdef",
         8,
         1024,
         Instant::now() + Duration::from_secs(30),
@@ -438,7 +438,7 @@ fn bounded_ledger_requires_confirmed_exact_generation_for_reads() {
         ledger: ledger.clone(),
     };
     let path =
-        "runnel-conformance/0123456789abcdef/_runnel/staging/fixture-pipeline/run/attempt/part";
+        "clyote-conformance/0123456789abcdef/_clyote/staging/fixture-pipeline/run/attempt/part";
     let generation = bounded
         .put(
             "fixture-bucket",
@@ -472,18 +472,18 @@ fn ledger_enforces_five_prefixes_operation_limit_and_deadline() {
     let mut ledger = Ledger::new(
         "fixture-bucket",
         "fixture-pipeline",
-        "runnel-conformance/0123456789abcdef",
+        "clyote-conformance/0123456789abcdef",
         5,
         5,
         Instant::now() + Duration::from_secs(30),
     );
     let timeout = Duration::from_secs(1);
     for path in [
-        "_runnel/control/pipelines/fixture-pipeline/pointer",
-        "_runnel/control/commits/fixture-pipeline/first/attempt.json",
-        "_runnel/control/outcomes/fixture-pipeline/invalid/attempt.json",
-        "_runnel/control/runs/fixture-pipeline/first.json",
-        "runnel-conformance/0123456789abcdef/_runnel/staging/fixture-pipeline/first/attempt/part",
+        "_clyote/control/pipelines/fixture-pipeline/pointer",
+        "_clyote/control/commits/fixture-pipeline/first/attempt.json",
+        "_clyote/control/outcomes/fixture-pipeline/invalid/attempt.json",
+        "_clyote/control/runs/fixture-pipeline/first.json",
+        "clyote-conformance/0123456789abcdef/_clyote/staging/fixture-pipeline/first/attempt/part",
     ] {
         assert!(
             ledger
@@ -495,7 +495,7 @@ fn ledger_enforces_five_prefixes_operation_limit_and_deadline() {
         ledger
             .reserve(
                 "fixture-bucket",
-                "_runnel/control/pipelines/fixture-pipeline/pointer",
+                "_clyote/control/pipelines/fixture-pipeline/pointer",
                 0,
                 false,
                 timeout
@@ -508,7 +508,7 @@ fn ledger_enforces_five_prefixes_operation_limit_and_deadline() {
         ledger
             .reserve(
                 "fixture-bucket",
-                "_runnel/control/pipelines/fixture-pipeline/pointer",
+                "_clyote/control/pipelines/fixture-pipeline/pointer",
                 0,
                 false,
                 timeout
@@ -904,8 +904,8 @@ fn native_gcs_failed_verification_preserves_visible_state() {
         .reserve(DirectCall::Bucket)
         .expect("bucket metadata cap");
     let (runtime, control) = prerequisites::checked_bucket(&approved, started, work_limit);
-    let pipeline = format!("runnel-{}", approved.run_id);
-    let prefix = format!("runnel-conformance/{}", approved.run_id);
+    let pipeline = format!("clyote-{}", approved.run_id);
+    let prefix = format!("clyote-conformance/{}", approved.run_id);
     let ledger = Arc::new(Mutex::new(Ledger::new(
         &approved.bucket,
         &pipeline,
@@ -1000,7 +1000,7 @@ fn native_gcs_failed_verification_preserves_visible_state() {
 
 #[test]
 fn bounded_control_refuses_unowned_generation_after_freshness_race() {
-    let bucket = "runnel-conformance-fixture";
+    let bucket = "clyote-conformance-fixture";
     let path = "pipelines/probe/commit-pointer.json";
     let mut inner = HostClient::default();
     let generation = inner

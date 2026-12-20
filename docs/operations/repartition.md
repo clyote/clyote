@@ -1,20 +1,20 @@
 # Repartitioning committed objects
 
-`runnel-ops repartition` rewrites one committed stream without requesting its records again from the source. It ships in the separate `runnel-ops` binary, which the `ops` image target builds; `runnel` refuses the command with `RNL-COMMAND-MOVED`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
+`clyote-ops repartition` rewrites one committed stream without requesting its records again from the source. It ships in the separate `clyote-ops` binary, which the `ops` image target builds; `clyote` refuses the command with `CLY-COMMAND-MOVED`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
 
-The initial implementation supports the existing GCS destination with Avro or Parquet output, which always carries the `_runnel_*` control columns. A CSV, ORC or JSON Lines destination is refused with `repartition_target_unsupported`. Source and target must use the same format, append/overwrite mode, schema apart from the owned partition column, and destination namespace/prefix. The target configuration must specify `date_partitioning`. Empty views, format conversion, dynamic sources and ambiguous transformed/compacted history are outside this release.
+The initial implementation supports the existing GCS destination with Avro or Parquet output, which always carries the `_clyote_*` control columns. A CSV, ORC or JSON Lines destination is refused with `repartition_target_unsupported`. Source and target must use the same format, append/overwrite mode, schema apart from the owned partition column, and destination namespace/prefix. The target configuration must specify `date_partitioning`. Empty views, format conversion, dynamic sources and ambiguous transformed/compacted history are outside this release.
 
 ## Plan and apply
 
 Prepare a Pipeline document whose `output` block holds the desired `date_partitioning`, retaining the original `source` and `destination` blocks and the rest of the pipeline. The commands use offline configuration loading; they do not resolve source secrets or call the source API. They do read GCS control records, and apply writes GCS objects. Use the normal destination credentials for those storage operations.
 
 ```sh
-runnel-ops repartition plan \
+clyote-ops repartition plan \
   --pipeline pipeline-with-date-policy.yaml \
   --stream vehicles \
   --plan repartition.json --json
 
-runnel-ops repartition apply \
+clyote-ops repartition apply \
   --pipeline pipeline-with-date-policy.yaml \
   --plan repartition.json --json
 ```
@@ -29,7 +29,7 @@ For a pipeline with multiple selected streams, keep scheduled extraction paused 
 
 ## What is preserved
 
-The operation preserves record order, duplicates, typed values, payload/meta strings, raw IDs, extraction timestamps and generation IDs. Only `_runnel_partition_date` and physical file organization change. It does not remap, normalize, filter or deduplicate existing rows. The selected stream's checkpoint and metadata allocation state remain unchanged, as do other streams.
+The operation preserves record order, duplicates, typed values, payload/meta strings, raw IDs, extraction timestamps and generation IDs. Only `_clyote_partition_date` and physical file organization change. It does not remap, normalize, filter or deduplicate existing rows. The selected stream's checkpoint and metadata allocation state remain unchanged, as do other streams.
 
 Date selection uses the same policy as normal extraction. A present valid source value selects its date; zoned timestamps use UTC. Only an absent member permits fallback to the stored extraction date. Explicit null, invalid values and scalar/array ancestors fail. The rewrite clock never becomes an ingestion fallback. Original source-selection values must be provable from the payload and producing configuration history; unknown or transformed provenance is refused.
 
@@ -37,7 +37,7 @@ Rows are processed in committed order. A date switch can flush a file, so altern
 
 ## Bounds, failures and compatibility
 
-Plan limits cover input object count, encoded bytes per object and in total, record count, memory, output objects and elapsed time. Apply checks physical schemas and compressed block/page sizes before decoding, and shares the regular writer's partition and buffer limits. It reads one encoded object at a time; it is not an unbounded streaming reader. An oversized historical object can be refused even when the total view fits. Use `runnel-ops repartition plan --help` for the exact limits.
+Plan limits cover input object count, encoded bytes per object and in total, record count, memory, output objects and elapsed time. Apply checks physical schemas and compressed block/page sizes before decoding, and shares the regular writer's partition and buffer limits. It reads one encoded object at a time; it is not an unbounded streaming reader. An oversized historical object can be refused even when the total view fits. Use `clyote-ops repartition plan --help` for the exact limits.
 
 The memory limit is a conservative retained-buffer estimate, not a hard process-RSS ceiling. Accounting includes encoded input/copies, decoded blocks/pages/rows, Arrow batches, payload parsing allowance, writer buffers and output references. Existing encoder conversion and codec scratch can temporarily exceed their retained-buffer share. Size the process with headroom; neither the configured encoded-byte ceiling nor the total-view ceiling guarantees that an individual object fits its decoding budget.
 
@@ -49,17 +49,17 @@ The continuation allows eight attempts and expires after seven days without a co
 
 Cleanup shares the operation deadline. If it expires before a failure can be recorded, the ordinary expired-run recovery resolves the remaining lease on a later attempt. Retrying the saved plan can still reconcile a publication whose acknowledgement was lost.
 
-Maintenance introduces sticky commit-pointer schema version 8 when its continuation is registered, plus a segmented version 2 `maintenance/` terminal record. A saved plan or a terminal record of version 1, which an earlier build wrote, is refused: plan again with `runnel repartition plan`. Older binaries must fail closed on newer state. Upgrade all readers and writers before applying maintenance; reverting a binary is not a pointer-format rollback.
+Maintenance introduces sticky commit-pointer schema version 8 when its continuation is registered, plus a segmented version 2 `maintenance/` terminal record. A saved plan or a terminal record of version 1, which an earlier build wrote, is refused: plan again with `clyote repartition plan`. Older binaries must fail closed on newer state. Upgrade all readers and writers before applying maintenance; reverting a binary is not a pointer-format rollback.
 
 The materialized run record API refuses maintenance inventories above 20,000 objects or 16 MiB of serialized output entries. Persisted manifest projections additionally must fit the common 1 MiB control-record read limit, including their envelope, so retries can read back exactly what was written. These projection limits do not truncate the committed view. Run status and bounded stream-view traversal remain available for larger output inventories.
 
 Atomic visibility applies to readers that resolve the commit pointer. A bucket prefix listing or wildcard can include staged, historical and current files together and therefore cannot determine the visible dataset. No live GCS or external query-engine qualification is implied by the local codec and injected-store tests.
 
-The separate November 3 qualification records actual disposable GCS execution and host memory measurements. Native execution uses the production Rust storage adapter and coordinator with a synthetic source; it is not a managed-cloud deployment or a cloud throughput benchmark. Its opt-in `native_gcs_repartition_qualification` test requires explicit project, project number, bucket, location, account and fresh run ID through `RUNNEL_MAINTENANCE_*`; it verifies identity and bucket policies, refuses existing namespaces and removes only confirmed exact generations. Ordinary test runs do not enable provider effects.
+The separate November 3 qualification records actual disposable GCS execution and host memory measurements. Native execution uses the production Rust storage adapter and coordinator with a synthetic source; it is not a managed-cloud deployment or a cloud throughput benchmark. Its opt-in `native_gcs_repartition_qualification` test requires explicit project, project number, bucket, location, account and fresh run ID through `CLYOTE_MAINTENANCE_*`; it verifies identity and bucket policies, refuses existing namespaces and removes only confirmed exact generations. Ordinary test runs do not enable provider effects.
 
 ## Reading a committed date range
 
-Applications using Runnel's Rust crates can call `runnel_formats::scan_visible_dates` with the pipeline and stream, the published output identity and its schema document, an inclusive date range, and explicit object, byte, row, memory and time limits. The reader currently supports Avro or Parquet output with date partitioning. It captures the pointer once and visits each verified view segment in order, reads each referenced exact generation under a byte cap, checks its digest and physical schema, and filters the native `_runnel_partition_date` values in decoded rows. The callback receives matching rows in committed order, including duplicates. A callback can run before a later object fails, so retain its results only if the scan returns success. A missing stream returns `None`.
+Applications using Clyote's Rust crates can call `clyote_formats::scan_visible_dates` with the pipeline and stream, the published output identity and its schema document, an inclusive date range, and explicit object, byte, row, memory and time limits. The reader currently supports Avro or Parquet output with date partitioning. It captures the pointer once and visits each verified view segment in order, reads each referenced exact generation under a byte cap, checks its digest and physical schema, and filters the native `_clyote_partition_date` values in decoded rows. The callback receives matching rows in committed order, including duplicates. A callback can run before a later object fails, so retain its results only if the scan returns success. A missing stream returns `None`.
 
 The returned metrics report objects and bytes read, rows read and matched, the largest reference batch and an estimated peak of decoder buffers. The estimate is not process RSS. The scan reads every visible object; it never infers dates from path names, lists a bucket, or claims object pruning. The core `visit_stream_view_for_read` API exposes the same bounded segment traversal to other consumers, which must use `read_output` on every object they consume and honor its shared history deadline.
 

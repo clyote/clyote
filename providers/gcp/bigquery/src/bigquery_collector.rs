@@ -15,7 +15,7 @@
 //! `reject_empty_overwrite: false` (rows then stage as they are read).
 use crate::bigquery_rest::{BigQueryApiError, bounded_json};
 use crate::bigquery_stage::{RowStager, StageBatch};
-use runnel_core::{
+use clyote_core::{
     commit::CursorCheckpoint,
     execution::{
         DestinationBufferMetrics, ExecutionError, RecordSink, SelectedStreamDescriptor,
@@ -33,15 +33,15 @@ pub(crate) const MAX_BIGQUERY_RUN_RECORDS: usize = 1_000_000;
 /// metadata so projection is done here rather than by the source interpreter.
 pub struct BigQueryStreamInput {
     pub stream_key: String,
-    pub source_mode: runnel_core::commit::SourceSyncMode,
+    pub source_mode: clyote_core::commit::SourceSyncMode,
     pub primary_keys: Vec<String>,
     pub cursor_field: Option<String>,
     pub records: Vec<(Value, crate::bigquery_planner::OutputMetadata)>,
-    pub cursor_checkpoint: Option<runnel_core::commit::CursorCheckpoint>,
+    pub cursor_checkpoint: Option<clyote_core::commit::CursorCheckpoint>,
     /// The stream read the windows its run could hold and left the rest.
     pub windows_remaining: bool,
     pub partition_states_evicted: usize,
-    pub source_schema_observation: Option<runnel_core::execution::SourceSchemaObservation>,
+    pub source_schema_observation: Option<clyote_core::execution::SourceSchemaObservation>,
 }
 
 /// Run-level bound for the mapped data a run may stage: a cost quota, not a memory bound (the
@@ -90,7 +90,7 @@ struct StreamBuffer {
 /// this adapter.
 pub struct BigQueryRecordCollector<'a> {
     config: crate::bigquery_planner::DestinationConfig,
-    record_contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+    record_contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     selected: Vec<SelectedStreamDescriptor>,
     stager: Box<dyn RowStager + 'a>,
     /// Hold every mapped row until the source ends instead of staging (see the module comment).
@@ -107,7 +107,7 @@ pub struct BigQueryRecordCollector<'a> {
     /// Streams that read the windows their run could hold and left the rest.
     windows_remaining: std::collections::BTreeSet<usize>,
     partition_states_evicted: BTreeMap<usize, usize>,
-    source_schema_observations: BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+    source_schema_observations: BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
 }
 
 impl<'a> BigQueryRecordCollector<'a> {
@@ -251,7 +251,7 @@ impl<'a> BigQueryRecordCollector<'a> {
             .into_iter()
             .map(|stream| {
                 let checkpoint = cursor_checkpoints.get(&stream.source_index).cloned();
-                if stream.source_mode == runnel_core::commit::SourceSyncMode::FullRefresh
+                if stream.source_mode == clyote_core::commit::SourceSyncMode::FullRefresh
                     && checkpoint.is_some()
                 {
                     return Err(ExecutionError::Configuration);
@@ -324,14 +324,14 @@ impl RecordSink for BigQueryRecordCollector<'_> {
 
     fn set_record_contexts(
         &mut self,
-        contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+        contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     ) {
         self.record_contexts = contexts;
     }
 
     fn source_schema_observations(
         &mut self,
-        observations: &BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        observations: &BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     ) {
         self.source_schema_observations = observations.clone();
     }
@@ -363,12 +363,12 @@ impl RecordSink for BigQueryRecordCollector<'_> {
                 })
                 .unwrap_or(0);
             for (offset, record) in records.iter().enumerate() {
-                if let Some(path) = runnel_core::dedup::missing_primary_key_path(
+                if let Some(path) = clyote_core::dedup::missing_primary_key_path(
                     record,
                     &selected.primary_key_paths,
                 ) {
                     return Err(ExecutionError::Mapping(
-                        runnel_core::dedup::primary_key_missing_error(
+                        clyote_core::dedup::primary_key_missing_error(
                             stream_index,
                             first.saturating_add(offset),
                             path,
@@ -465,7 +465,7 @@ impl RecordSink for BigQueryRecordCollector<'_> {
     }
 }
 
-impl runnel_core::execution::DestinationRecordSink for BigQueryRecordCollector<'_> {
+impl clyote_core::execution::DestinationRecordSink for BigQueryRecordCollector<'_> {
     type Input = BigQueryStagedRun;
 
     fn finish_selected(

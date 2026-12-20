@@ -29,8 +29,8 @@
 //! subdirectory is removed when the sink is dropped: after success, failure or cancellation.
 use super::dedup::primary_key_bytes;
 use super::retained::RetainedMeter;
-use runnel_core::dedup::{CursorColumn, WinnerRank};
-use runnel_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
+use clyote_core::dedup::{CursorColumn, WinnerRank};
+use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -56,7 +56,7 @@ const IO_BLOCK_BYTES: usize = 16 * 1024;
 /// The most sorted runs merged at once.
 const MAX_FAN_IN: usize = 64;
 /// The largest frame a spill file may name; a larger one means the file is not ours.
-const MAX_FRAME_BYTES: u64 = runnel_core::dedup::MAX_DEDUP_BYTES as u64;
+const MAX_FRAME_BYTES: u64 = clyote_core::dedup::MAX_DEDUP_BYTES as u64;
 /// What a held run row costs beyond its JSON bytes.
 pub(crate) const PENDING_ROW_OVERHEAD: usize = std::mem::size_of::<Vec<u8>>();
 /// What a sorted entry costs beyond its key and JSON bytes.
@@ -106,9 +106,9 @@ impl SpillSession {
         // The sessions of one process are numbered: two runs of one identity in one process
         // (an output run and its retry, or two tests) each take their own subdirectory.
         static SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let digest = runnel_core::digest::sha256_hex(identity.as_bytes());
+        let digest = clyote_core::digest::sha256_hex(identity.as_bytes());
         let dir = config.dir.join(format!(
-            "runnel-dedup-{}-{}-{}",
+            "clyote-dedup-{}-{}-{}",
             &digest[..24],
             std::process::id(),
             SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

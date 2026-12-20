@@ -1,5 +1,5 @@
 [package]
-name = "runnel-reference-reconcile"
+name = "clyote-reference-reconcile"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "runnel-reference-reconcile"
+name = "clyote-reference-reconcile"
 path = "src/main.rs"
 
 [dependencies]

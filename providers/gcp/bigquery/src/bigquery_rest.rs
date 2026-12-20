@@ -2,11 +2,11 @@
 //! provider job reconciliation.
 use crate::bigquery_publication::supervise_control_timeout;
 use chrono::{DateTime, Utc};
-use runnel_core::commit::CommitControlPort;
-use runnel_gcp_auth::{
+use clyote_core::commit::CommitControlPort;
+use clyote_gcp_auth::{
     BigQueryAccessToken, BigQueryAuthError, GoogleAdcTokenProvider, GoogleTokenPort,
 };
-use runnel_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{HardenedOptions, hardened_blocking_client};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -74,8 +74,8 @@ pub enum BigQueryApiError {
 impl BigQueryApiError {
     /// The closed class of this error, for the events and counters of a call whose answer the
     /// destination ignores or repeats. The text of the service never leaves with it.
-    pub(crate) fn reason(self) -> runnel_core::destinations::signals::Reason {
-        use runnel_core::destinations::signals::Reason;
+    pub(crate) fn reason(self) -> clyote_core::destinations::signals::Reason {
+        use clyote_core::destinations::signals::Reason;
         match self {
             Self::Deadline | Self::LeaseExpired => Reason::Timeout,
             Self::Credentials => Reason::Unauthenticated,
@@ -100,7 +100,7 @@ impl BigQueryApiError {
         match self {
             Self::TableNotOwned => Some(crate::bigquery_planner::TABLE_NOT_OWNED_CODE),
             Self::TableMetadataPermissionDenied => {
-                Some("RNL-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED")
+                Some("CLY-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED")
             }
             Self::TableAdoptionRequired => {
                 Some(crate::bigquery_planner::TABLE_ADOPTION_REQUIRED_CODE)
@@ -320,12 +320,12 @@ impl<H, A> BigQueryRestClient<H, A> {
             }
             // Said before the wait: the class of the answer that earned the repeat, and which
             // attempt of how many it was. Never the URL, the body or the table.
-            runnel_core::destinations::signals::retry(
+            clyote_core::destinations::signals::retry(
                 crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
                 retry_step(method, &url),
                 match &result {
                     Ok(response) => {
-                        runnel_core::destinations::signals::Reason::of_status(response.status)
+                        clyote_core::destinations::signals::Reason::of_status(response.status)
                     }
                     Err(error) => error.reason(),
                 },
@@ -1097,12 +1097,12 @@ pub(crate) fn staged_insert_entry(
         Value::Number((ordinal as i64).into()),
     );
     let mut digest = Sha256::new();
-    digest.update(b"runnel-bigquery-insert-v1\0");
+    digest.update(b"clyote-bigquery-insert-v1\0");
     digest.update((attempt_id.len() as u64).to_be_bytes());
     digest.update(attempt_id.as_bytes());
     digest.update(ordinal.to_be_bytes());
     Ok(serde_json::json!({
-        "insertId": format!("rnl_{}", hex::encode(digest.finalize())),
+        "insertId": format!("cly_{}", hex::encode(digest.finalize())),
         "json": Value::Object(record)
     }))
 }

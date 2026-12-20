@@ -5,14 +5,14 @@
 use crate::decode::decode_committed_object;
 use crate::parts::PartSink;
 use crate::{BatchLimits, CompleteOutput, ConfiguredRecordSink};
-use runnel_core::commit::WriteMode;
-use runnel_core::date_partitioning::{DateFieldKind, DatePartitionPolicy, PARTITION_COLUMN};
-use runnel_core::execution::{
+use clyote_core::commit::WriteMode;
+use clyote_core::date_partitioning::{DateFieldKind, DatePartitionPolicy, PARTITION_COLUMN};
+use clyote_core::execution::{
     DeduplicationProgress, DestinationConfig, DestinationFormat, ExecutionError, ObjectPort,
     RecordSink,
 };
-use runnel_core::mapping::{
-    Mapper, OutputIdentity, RUNNEL_EXTRACTED_AT_COLUMN, schema_document_identity,
+use clyote_core::mapping::{
+    CLYOTE_EXTRACTED_AT_COLUMN, Mapper, OutputIdentity, schema_document_identity,
 };
 use serde_json::{Value, json};
 
@@ -78,7 +78,7 @@ pub(crate) fn verified_mapper(
         let expected = json!({
             "mapping_policy": inner["mapping_policy"],
             "base_output": inner,
-            "stream_write_mode": {"policy":"runnel-stream-write-mode-v1", "mode":mode_name},
+            "stream_write_mode": {"policy":"clyote-stream-write-mode-v1", "mode":mode_name},
         });
         if *document != expected || inner.get("stream_write_mode").is_some() {
             return Err(ExecutionError::Unsupported);
@@ -97,7 +97,7 @@ pub(crate) fn verified_mapper(
     } else {
         (document, false)
     };
-    let extracted_column = RUNNEL_EXTRACTED_AT_COLUMN;
+    let extracted_column = CLYOTE_EXTRACTED_AT_COLUMN;
     let name = match format {
         DestinationFormat::Avro => "avro",
         DestinationFormat::Parquet => "parquet",
@@ -316,7 +316,7 @@ impl<O: ObjectPort> RepartitionWriter<O> {
                 progress.checkpoint()?;
             }
             let payload = row
-                .get(runnel_core::output_contract::PAYLOAD_COLUMN)
+                .get(clyote_core::output_contract::PAYLOAD_COLUMN)
                 .and_then(Value::as_str)
                 .ok_or(ExecutionError::Response)?;
             // Charge a conservative allowance before parsing; the original string remains intact.
@@ -393,7 +393,7 @@ impl<O: ObjectPort> RepartitionWriter<O> {
     /// flushing or confirming fails, abandon this writer and retry from the last confirmed input.
     pub fn finish_input_object(
         &mut self,
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         match &mut self.sink {
             ConfiguredRecordSink::Avro(sink) => {
                 let keys = sink

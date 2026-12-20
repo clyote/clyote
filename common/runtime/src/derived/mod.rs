@@ -1,5 +1,5 @@
 //! The derived-output runner shared by the tools that write tables derived from a pipeline's
-//! committed rows: Runnel Transform (SQL over the rows) and Runnel Enrich (enrichment of the rows).
+//! committed rows: Clyote Transform (SQL over the rows) and Clyote Enrich (enrichment of the rows).
 //!
 //! The runner owns what is the same for every such tool: the input run that captures the origin
 //! view ([`sink`]), the output pipeline `<pipeline>--<table>` of each table ([`output`]), the
@@ -11,7 +11,7 @@
 //! from the captured input relations to the rows of an output: an [`run::OutputProducer`]. The
 //! runner names no SQL engine and no model provider.
 
-use runnel_core::Diagnostic;
+use clyote_core::Diagnostic;
 
 pub mod convert;
 pub mod family;
@@ -27,7 +27,7 @@ pub mod spool;
 pub mod table;
 pub mod target;
 
-/// The block of the pipeline document that a derived stage runs for: `runnel-transform` or `runnel-enrich`. A
+/// The block of the pipeline document that a derived stage runs for: `clyote-transform` or `clyote-enrich`. A
 /// refusal of the stage points at the block's own keys, so each tool's diagnostics name its own
 /// block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub fn diagnostic(code: &'static str, path: String, message: &'static str) -> Di
     Diagnostic {
         code,
         document: "pipeline",
-        path: runnel_core::transform::retarget(&path),
+        path: clyote_core::transform::retarget(&path),
         message,
         http_error: None,
     }

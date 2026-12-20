@@ -5,7 +5,7 @@
 #
 # actions/checkout fetches the commit under test and nothing else, so `origin/main` does not exist
 # in the job. The test the_published_entries_of_the_base_index_are_unchanged
-# (runnel/core/tests/shipped_sources.rs) compares sources/index.json with the one of `origin/main`:
+# (clyote/core/tests/shipped_sources.rs) compares sources/index.json with the one of `origin/main`:
 # a published version never changes. With CI set that test fails when it cannot read the base, so a
 # job that runs it fetches the branch first, with this script. It fetches one commit, no history and
 # no tags.

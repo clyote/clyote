@@ -1,9 +1,9 @@
 //! DuckDB-backed control store for the local commit protocol.
-use duckdb::{AccessMode, Config, Connection, Error};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, SourceSyncMode,
     VersionedObject,
 };
+use duckdb::{AccessMode, Config, Connection, Error};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 
@@ -82,7 +82,7 @@ impl DuckDbControlStore {
         })
     }
 
-    /// Open an existing database for reading only when it already holds `runnel_control_objects`.
+    /// Open an existing database for reading only when it already holds `clyote_control_objects`.
     /// Creates nothing; returns `Ok(None)` when the file or the control table does not exist.
     /// Returns an error when the path exists but is not a regular file.
     pub fn open_existing_read_only(
@@ -102,7 +102,7 @@ impl DuckDbControlStore {
         Ok(Some(store))
     }
 
-    /// Open an existing database for writing only when it already holds `runnel_control_objects`.
+    /// Open an existing database for writing only when it already holds `clyote_control_objects`.
     /// Creates nothing; returns `Ok(None)` when the file or the control table does not exist.
     /// Returns an error when the path exists but is not a regular file.
     pub fn open_existing(path: impl AsRef<std::path::Path>) -> Result<Option<Self>, Error> {
@@ -130,7 +130,7 @@ impl DuckDbControlStore {
         connection.query_row(
             "SELECT COUNT(*) > 0 FROM information_schema.tables \
              WHERE table_catalog = current_database() AND table_schema = 'main' \
-             AND table_name = 'runnel_control_objects'",
+             AND table_name = 'clyote_control_objects'",
             [],
             |row| row.get(0),
         )
@@ -151,7 +151,7 @@ impl DuckDbControlStore {
     }
 
     fn objects_table(&self) -> String {
-        format!("{}.runnel_control_objects", self.durable_schema)
+        format!("{}.clyote_control_objects", self.durable_schema)
     }
 
     /// Put `resources` in force on the shared writer connection. A run applies its
@@ -183,7 +183,7 @@ impl DuckDbControlStore {
                 Option<String>,
             ),
         >,
-    ) -> Result<DuckDbRecordSink, runnel_core::execution::ExecutionError> {
+    ) -> Result<DuckDbRecordSink, clyote_core::execution::ExecutionError> {
         DuckDbRecordSink::new_shared(self.connection(), streams)
             .map(|sink| sink.with_repair_fault(self.repair_fault.clone()))
     }

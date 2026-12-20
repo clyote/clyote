@@ -1,4 +1,4 @@
-//! The integration test executable of `runnel-local`, next to the standalone `store` target
+//! The integration test executable of `clyote-local`, next to the standalone `store` target
 //! (see `Cargo.toml` for why).
 //!
 //! Cargo links one executable for every file of `tests/`, so the crate turns the automatic

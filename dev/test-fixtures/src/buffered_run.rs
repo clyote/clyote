@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeZone, Utc};
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::{DestinationRuntime, RunInvocation};
-use runnel_core::execution::{
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::{DestinationRuntime, RunInvocation};
+use clyote_core::execution::{
     CancellationPort, Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits,
     SecretPort, SecretValue,
 };
@@ -173,7 +173,7 @@ pub(crate) fn properties() -> Value {
 
 fn source_yaml() -> String {
     format!(
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: manifest
 id: items-api
 version: 0.1.0
@@ -210,7 +210,7 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 impl Documents {
     pub(crate) fn new(label: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "runnel-run-{label}-{}-{}-{}",
+            "clyote-run-{label}-{}-{}-{}",
             std::process::id(),
             module_path!().replace("::", "-"),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -221,7 +221,7 @@ impl Documents {
 
     /// Load the source, a full-refresh pipeline of its one stream, and `destination` (the text
     /// of the destination document).
-    pub(crate) fn load(&self, destination: &str) -> runnel_core::ValidatedConfiguration {
+    pub(crate) fn load(&self, destination: &str) -> clyote_core::ValidatedConfiguration {
         let source = self.dir.join("source.yaml");
         let pipeline = self.dir.join("pipeline.yaml");
         let destination_path = self.dir.join("destination.yaml");
@@ -247,7 +247,7 @@ impl Drop for Documents {
 /// run `run_id`, against `http`.
 pub(crate) fn run(
     runtime: &dyn DestinationRuntime,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     start_second: i64,
@@ -294,7 +294,7 @@ pub(crate) fn at(second: i64) -> DateTime<Utc> {
 /// The identity the shared derivation gives the row at `offset` of the run `run_id`'s extraction
 /// of the stand-in stream.
 pub(crate) fn raw_id(run_id: &str, offset: usize) -> String {
-    let context = runnel_core::mapping::RecordContext {
+    let context = clyote_core::mapping::RecordContext {
         pipeline_id: "items-pipeline".to_owned(),
         stream_key: "[null,\"items\"]".to_owned(),
         record_offset: 0,
@@ -304,7 +304,7 @@ pub(crate) fn raw_id(run_id: &str, offset: usize) -> String {
         run_id: run_id.to_owned(),
         attempt_id: "attempt".to_owned(),
     };
-    runnel_core::output_contract::ControlValues::derive(&runnel_core::output_contract::RowInput {
+    clyote_core::output_contract::ControlValues::derive(&clyote_core::output_contract::RowInput {
         context: Some(&context),
         stream_index: 0,
         record_index: offset,

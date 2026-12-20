@@ -1,10 +1,10 @@
-# Azure Blob Storage destination. Compiled in with the Cargo feature `azure` (runnel/cli/Cargo.toml); a
-# build without it refuses the type with RNL-TYPE-NOT-COMPILED. The object fields are the shared object
-# contract in runnel/core/src/destinations/objects.rs. The bucket and raw_path fields are left out:
+# Azure Blob Storage destination. Compiled in with the Cargo feature `azure` (clyote/cli/Cargo.toml); a
+# build without it refuses the type with CLY-TYPE-NOT-COMPILED. The object fields are the shared object
+# contract in clyote/core/src/destinations/objects.rs. The bucket and raw_path fields are left out:
 # the adapter does not accept them (allowed_fields in providers/azure/blob/src/destination.rs). The
 # container and the storage account replace the bucket, so an Iceberg table lives under an abfss://
 # location of them.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: destination_manifest
 id: azure_blob
 destination_type: azure_blob

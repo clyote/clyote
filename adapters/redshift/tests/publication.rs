@@ -3,10 +3,10 @@
 //! asserted in `runs.rs`. No test here needs the service.
 
 use chrono::{DateTime, Utc};
-use runnel_core::destinations::{StreamSelection, registered};
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{CONTRACT_VERSION, CONTROL_COLUMNS, PAYLOAD_COLUMN};
-use runnel_redshift::{
+use clyote_core::destinations::{StreamSelection, registered};
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{CONTRACT_VERSION, CONTROL_COLUMNS, PAYLOAD_COLUMN};
+use clyote_redshift::{
     Column, ColumnKind, MAX_BATCH_STATEMENTS, MAX_INSERT_BYTES, PublishError,
     check_destination_document, encode_redshift_row, format_identity, plan_tables, project_columns,
     staging_inserts, target_table,
@@ -27,11 +27,11 @@ fn columns() -> Vec<Column> {
 fn the_output_identity_is_versioned() {
     assert_eq!(
         format_identity(),
-        runnel_core::digest::sha256_hex(format!(
+        clyote_core::digest::sha256_hex(format!(
             "redshift-columns-v1:output-contract-v{CONTRACT_VERSION}"
         ))
     );
-    runnel_redshift::register().unwrap();
+    clyote_redshift::register().unwrap();
     let contract = &registered("redshift").unwrap().contract;
     let identity = |schema: Value| {
         let mut document = destination();
@@ -71,7 +71,7 @@ fn the_namespace_is_part_of_the_table_name() {
             Err(PublishError::TableNameConflict)
         );
     }
-    for invalid in ["[null,\"_runnel_stage_x\"]", "[null,\"\"]"] {
+    for invalid in ["[null,\"_clyote_stage_x\"]", "[null,\"\"]"] {
         assert_eq!(
             plan_tables(&[invalid.to_owned()], "nonce"),
             Err(PublishError::TableNameInvalid)
@@ -92,7 +92,7 @@ fn the_declared_fields_are_typed_columns() {
         "type": "object",
         "properties": {
             "active": {"type": ["boolean", "null"]},
-            "amount": {"type": "number", "format": "decimal", "x-runnel-precision": 12, "x-runnel-scale": 2},
+            "amount": {"type": "number", "format": "decimal", "x-clyote-precision": 12, "x-clyote-scale": 2},
             "born": {"type": "string", "format": "date"},
             "id": {"type": "integer"},
             "ratio": {"type": "number"},
@@ -124,7 +124,7 @@ fn the_declared_fields_are_typed_columns() {
 
     // A name the contract reserves, and two names the service folds into one, are refused.
     for properties in [
-        json!({"_runnel_raw_id": {"type": "string"}}),
+        json!({"_clyote_raw_id": {"type": "string"}}),
         json!({"Id": {"type": "integer"}, "id": {"type": "integer"}}),
     ] {
         assert!(project_columns(&json!({"type": "object", "properties": properties})).is_err());
@@ -253,8 +253,8 @@ fn selection(index: usize, sync_mode: &str) -> StreamSelection {
 /// incremental selection needs `write_mode: append`; a full refresh takes either mode.
 #[test]
 fn an_incremental_stream_appends_and_a_full_refresh_overwrites_or_appends() {
-    use runnel_core::commit::{SourceSyncMode, WriteMode};
-    runnel_redshift::register().unwrap();
+    use clyote_core::commit::{SourceSyncMode, WriteMode};
+    clyote_redshift::register().unwrap();
     let registration = registered("redshift").unwrap();
     let contract = &registration.contract;
     assert!(contract.supports_control_store());
@@ -264,7 +264,7 @@ fn an_incremental_stream_appends_and_a_full_refresh_overwrites_or_appends() {
     assert!(contract.validate(&destination(), &both[..1]).is_empty());
     let errors = contract.validate(&destination(), &both);
     assert_eq!(errors.len(), 1);
-    assert_eq!(errors[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(errors[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
     let loaded = contract.load(&destination()).unwrap();
     assert_eq!(
         loaded.write_mode(SourceSyncMode::FullRefresh).unwrap(),
@@ -311,9 +311,9 @@ fn the_document_takes_a_record_schema_and_a_target_schema() {
         Err("/schema".to_owned())
     );
     let mut document = destination();
-    document["schema"] = json!({"type": "object", "properties": {"_runnel_x": {"type": "string"}}});
+    document["schema"] = json!({"type": "object", "properties": {"_clyote_x": {"type": "string"}}});
     assert_eq!(
         check_destination_document(&document),
-        Err("/schema/properties/_runnel_x".to_owned())
+        Err("/schema/properties/_clyote_x".to_owned())
     );
 }

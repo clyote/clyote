@@ -3,8 +3,8 @@ use crate::{
     AvroRecordSink, BatchLimits, CsvRecordSink, JsonlRecordSink, NoopDeduplicationProgress,
     OrcRecordSink, ParquetRecordSink,
 };
-use runnel_core::dedup::CursorType;
-use runnel_core::execution::{ObjectPort, RecordSink};
+use clyote_core::dedup::CursorType;
+use clyote_core::execution::{ObjectPort, RecordSink};
 use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,14 +12,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 static SCRATCH: AtomicUsize = AtomicUsize::new(0);
 
 /// A fresh, empty directory for one test's spill root.
 fn scratch_root() -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "runnel-spill-test-{}-{}",
+        "clyote-spill-test-{}-{}",
         std::process::id(),
         SCRATCH.fetch_add(1, Ordering::Relaxed)
     ));
@@ -235,19 +235,19 @@ fn spill_and_memory_merges_agree_on_composite_nested_keys() {
     let key = vec![vec!["id".into()], vec!["tenant".into(), "id".into()]];
     let rows = vec![
         (
-            json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"old","_runnel_record_json":"{}"}),
+            json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"old","_clyote_record_json":"{}"}),
             false,
         ),
         (
-            json!({"id":2,"value":"other","_runnel_record_json":"{\"tenant\":{\"id\":\"south\"}}"}),
+            json!({"id":2,"value":"other","_clyote_record_json":"{\"tenant\":{\"id\":\"south\"}}"}),
             true,
         ),
         (
-            json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"new","_runnel_record_json":"{}"}),
+            json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"new","_clyote_record_json":"{}"}),
             true,
         ),
         (
-            json!({"id":1,"tenant":"{\"id\":\"south\"}","value":"other-tenant","_runnel_record_json":"{}"}),
+            json!({"id":1,"tenant":"{\"id\":\"south\"}","value":"other-tenant","_clyote_record_json":"{}"}),
             true,
         ),
     ];
@@ -308,7 +308,7 @@ fn a_spill_session_is_private_and_removed_when_dropped() {
     let dir = session.dir().to_owned();
     assert_eq!(dir.parent(), Some(root.as_path()));
     let name = dir.file_name().unwrap().to_str().unwrap().to_owned();
-    assert!(name.starts_with("runnel-dedup-"), "{name}");
+    assert!(name.starts_with("clyote-dedup-"), "{name}");
     assert!(!name.contains("attempt"), "the ids are digested: {name}");
     // The same run and attempt in the same process never share a live directory: a second
     // session takes its own, and removes only its own.
@@ -508,7 +508,7 @@ fn a_committed_object_spills_and_merges_the_same_winners_in_every_format() {
     });
     let rows: Vec<Value> = (0..6)
         .map(
-            |id| json!({"id": id, "name": format!("row, {id} \"q\""), "_runnel_record_json": "{}"}),
+            |id| json!({"id": id, "name": format!("row, {id} \"q\""), "_clyote_record_json": "{}"}),
         )
         .collect();
     let mut first: Option<Vec<Value>> = None;

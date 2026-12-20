@@ -13,10 +13,10 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, VersionedObject,
 };
-use runnel_core::digest::sha256_hex;
+use clyote_core::digest::sha256_hex;
 
 use crate::columns::DescribedColumn;
 use crate::planner::{BindParam, quote_ident};
@@ -25,9 +25,9 @@ use crate::sql_api::{SnowflakeHttpPort, SqlApiConfig, SqlApiError, execute_state
 pub(crate) const IO: Duration = Duration::from_secs(30);
 pub(crate) const STORAGE: CommitError = CommitError::StoreFailure;
 /// The control table of the shared commit protocol, in the target schema.
-pub const OBJECTS: &str = "runnel_control_objects";
+pub const OBJECTS: &str = "clyote_control_objects";
 /// The comment of a control table this destination made.
-const OBJECTS_COMMENT: &str = "runnel-snowflake-control-v1";
+const OBJECTS_COMMENT: &str = "clyote-snowflake-control-v1";
 
 pub(crate) type Result<T> = std::result::Result<T, CommitError>;
 pub(crate) type Rows = Vec<Vec<Option<String>>>;
@@ -723,7 +723,7 @@ mod tests {
         (
             Control {
                 db,
-                table: "\"DB\".\"RAW\".\"runnel_control_objects\"".into(),
+                table: "\"DB\".\"RAW\".\"clyote_control_objects\"".into(),
             },
             log,
         )

@@ -1,11 +1,11 @@
-//! `runnel-enrich status`: what a stage holds in its control area, read and never changed.
+//! `clyote-enrich status`: what a stage holds in its control area, read and never changed.
 //!
 //! The command lists the batch jobs of the stage with their phase, the holds the installation's
 //! ledger keeps for batch jobs and for running runs, and the tokens used in the period at
 //! each level. It reads only the stage's control records and the ledger's entries of the current
 //! period. It calls no model, asks no provider for the state of a job, reads no prediction, writes
-//! nothing, releases nothing and submits nothing: to move a job along, run `runnel-enrich run`; to take
-//! back a hold nobody settled, run `runnel-enrich ledger release`.
+//! nothing, releases nothing and submits nothing: to move a job along, run `clyote-enrich run`; to take
+//! back a hold nobody settled, run `clyote-enrich ledger release`.
 //!
 //! A job's phase is the last one a run recorded. A job that finished at the provider since the last
 //! poll is still `open` here, and `next_poll_after` says when a run asks again.
@@ -14,9 +14,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use chrono::{DateTime, Duration, Utc};
-use runnel_enrich::Mode;
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use runnel_runtime::result::{Console, Process};
+use clyote_enrich::Mode;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::result::{Console, Process};
 use serde_json::{Value, json};
 
 use crate::batch::records::{BatchState, JobPhase, JobRecord, jobs_in, state_in};
@@ -27,7 +27,7 @@ use crate::{ledger, limits};
 /// The version of the `--json` shape.
 const SCHEMA_VERSION: u64 = 1;
 
-/// The flags of `runnel-enrich status`.
+/// The flags of `clyote-enrich status`.
 #[derive(clap::Args, Clone, Default)]
 pub struct StatusArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and destination
@@ -43,7 +43,7 @@ pub struct StatusArgs {
     pub json: bool,
 }
 
-fn refuse(console: &mut dyn Console, json: bool, diagnostics: &[runnel_enrich::Diagnostic]) -> u8 {
+fn refuse(console: &mut dyn Console, json: bool, diagnostics: &[clyote_enrich::Diagnostic]) -> u8 {
     if json {
         console.err(&serde_json::to_string(diagnostics).expect("diagnostics serialize"));
     } else {
@@ -52,8 +52,8 @@ fn refuse(console: &mut dyn Console, json: bool, diagnostics: &[runnel_enrich::D
     EXIT_NOT_STARTED
 }
 
-fn store_failed(stage: &str, detail: String) -> runnel_enrich::Diagnostic {
-    runnel_enrich::Diagnostic::new(
+fn store_failed(stage: &str, detail: String) -> clyote_enrich::Diagnostic {
+    clyote_enrich::Diagnostic::new(
         "ENR-SPEND-STORE-FAILED",
         "destination",
         format!("{}/budget", limits::stage_pointer(stage)),
@@ -62,11 +62,11 @@ fn store_failed(stage: &str, detail: String) -> runnel_enrich::Diagnostic {
     .with_detail(detail)
 }
 
-fn ledger_failed(detail: String) -> runnel_enrich::Diagnostic {
-    runnel_enrich::Diagnostic::new(
+fn ledger_failed(detail: String) -> clyote_enrich::Diagnostic {
+    clyote_enrich::Diagnostic::new(
         "ENR-TOKEN-LEDGER-UNREACHABLE",
         "pipeline",
-        "/environment/RUNNEL_TOKEN_LEDGER",
+        "/environment/CLYOTE_TOKEN_LEDGER",
         "The installation's token ledger cannot be read, so its holds and its use are unknown.",
     )
     .with_detail(detail)
@@ -123,7 +123,7 @@ struct Found {
 }
 
 fn read_found(
-    results: Option<&ResultStore<runnel_core::destinations::DestinationStore>>,
+    results: Option<&ResultStore<clyote_core::destinations::DestinationStore>>,
     stage: &str,
 ) -> Result<Found, String> {
     let Some(results) = results else {
@@ -298,10 +298,10 @@ pub fn execute(args: &StatusArgs, console: &mut dyn Console) -> u8 {
             return refuse(
                 console,
                 args.json,
-                &[runnel_enrich::Diagnostic::new(
+                &[clyote_enrich::Diagnostic::new(
                     refusal.code,
                     "pipeline",
-                    "/environment/RUNNEL_TOKEN_LIMIT",
+                    "/environment/CLYOTE_TOKEN_LIMIT",
                     "The installation's token limit cannot be read from the environment.",
                 )
                 .with_detail(refusal.message)],
@@ -332,7 +332,7 @@ pub fn execute(args: &StatusArgs, console: &mut dyn Console) -> u8 {
     if args.json {
         let value = json!({
             "schema_version": SCHEMA_VERSION,
-            "tool": runnel_core::product::binary::ENRICH,
+            "tool": clyote_core::product::binary::ENRICH,
             "stage": stage,
             "mode": valid.block.mode.name(),
             "observed_at": stamp(now),
@@ -356,7 +356,7 @@ pub fn execute(args: &StatusArgs, console: &mut dyn Console) -> u8 {
     EXIT_SUCCESS
 }
 
-/// The process entry of `runnel-enrich status`.
+/// The process entry of `clyote-enrich status`.
 pub fn status(args: &StatusArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

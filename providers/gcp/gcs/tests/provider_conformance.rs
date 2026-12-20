@@ -3,12 +3,12 @@
 #[path = "../../../../common/formats/tests/support/object_publication.rs"]
 mod contract;
 
-use runnel_core::{
+use clyote_core::{
     commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject},
     execution::{ExecutionError, ObjectPort},
 };
-use runnel_gcs::GcsObjectStore;
-use runnel_gcs_client::StorageClient;
+use clyote_gcs::GcsObjectStore;
+use clyote_gcs_client::StorageClient;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -171,13 +171,13 @@ impl CommitControlPort for HostGcs {
 
 #[test]
 fn gcs_adapter_shared_format_and_two_commit_contract_on_host_storage() {
-    runnel_gcs::register_gcs().unwrap();
+    clyote_gcs::register_gcs().unwrap();
     contract::assert_publication_contract(|_| HostGcs::default(), "gcs", "fixture-bucket");
 }
 
 #[test]
 fn gcs_adapter_shared_fault_and_precondition_contract_on_host_storage() {
-    runnel_gcs::register_gcs().unwrap();
+    clyote_gcs::register_gcs().unwrap();
     contract::assert_publication_failures(|_| HostGcs::default(), "gcs", "fixture-bucket");
     contract::assert_control_preconditions(HostGcs::default());
 }

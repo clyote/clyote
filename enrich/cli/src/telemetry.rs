@@ -1,7 +1,7 @@
 #[cfg(feature = "otel-otlp")]
-use runnel_runtime::telemetry::{KeyValue, Meter, meter};
+use clyote_runtime::telemetry::{KeyValue, Meter, meter};
 
-use runnel_enrich::RetryReasons;
+use clyote_enrich::RetryReasons;
 
 #[cfg(all(test, feature = "otel-otlp"))]
 #[path = "../tests/unit/telemetry.rs"]
@@ -96,7 +96,7 @@ fn record(meter: &Meter, usage: &Usage<'_>) {
         .u64_counter("enrich.model.retries")
         .with_unit("{retry}")
         .build();
-    for reason in runnel_enrich::RetryReason::ALL {
+    for reason in clyote_enrich::RetryReason::ALL {
         let count = usage.retries.get(reason);
         if count > 0 {
             retries.add(

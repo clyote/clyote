@@ -3,7 +3,7 @@
 # them offline. No cloud call is made. The documents are the PokeAPI example's shape, with
 # pipeline ids, prefixes and the bucket of this proof. The source manifest is the repository's.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run1 CLOUD_PROOF_BIN=$HOME/runnel-proof-bin/view/runnel ./gen-configs.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run1 CLOUD_PROOF_BIN=$HOME/clyote-proof-bin/view/clyote ./gen-configs.sh
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -21,7 +21,7 @@ write_origin() {
     mkdir -p -- "$dir/manifests/pokeapi" "$dir/pipelines/$id"
     cp -- "$manifest" "$dir/manifests/pokeapi/manifest.yaml"
     cat >"$dir/pipelines/$id/pipeline.yaml" <<EOF
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: $id
 source:
@@ -48,7 +48,7 @@ output:
 EOF
 }
 
-# A runnel-view derived pipeline: the view manifest reads the origin's committed view through its pointer.
+# A clyote-view derived pipeline: the view manifest reads the origin's committed view through its pointer.
 write_derived() {
     local dir="$1" id="$2" origin="$3" prefix="$4" write_mode="$5"
     cloud_proof_require_pipeline_id "$id"
@@ -57,8 +57,8 @@ write_derived() {
     origin_prefix="$(cloud_proof_data_prefix_of "$origin")"
     mkdir -p -- "$dir/manifests/pokemon-view" "$dir/pipelines/$id"
     cat >"$dir/manifests/pokemon-view/manifest.yaml" <<EOF
-api_version: runnel/v1
-kind: runnel-view
+api_version: clyote/v1
+kind: clyote-view
 origin:
   pipeline_id: $origin
   bucket: $CLOUD_PROOF_BUCKET
@@ -68,7 +68,7 @@ streams:
   - name: pokemon
 EOF
     cat >"$dir/pipelines/$id/pipeline.yaml" <<EOF
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: $id
 source:
@@ -93,21 +93,21 @@ output:
 EOF
 }
 
-write_origin "$CONFIGS/origin" runnel-e2e-pokemon 200 e2e-view/pokemon/ "$CLOUD_PROOF_SOURCE_MANIFEST"
-write_origin "$CONFIGS/cas" runnel-e2e-cas 200 e2e-view/cas/ "$CLOUD_PROOF_SOURCE_MANIFEST"
-write_origin "$CONFIGS/bulk" runnel-e2e-pokemon-bulk 1000 e2e-view/pokemon-bulk/ "$CLOUD_PROOF_SOURCE_MANIFEST"
+write_origin "$CONFIGS/origin" clyote-e2e-pokemon 200 e2e-view/pokemon/ "$CLOUD_PROOF_SOURCE_MANIFEST"
+write_origin "$CONFIGS/cas" clyote-e2e-cas 200 e2e-view/cas/ "$CLOUD_PROOF_SOURCE_MANIFEST"
+write_origin "$CONFIGS/bulk" clyote-e2e-pokemon-bulk 1000 e2e-view/pokemon-bulk/ "$CLOUD_PROOF_SOURCE_MANIFEST"
 
 # A PokeAPI origin whose list path does not exist: its run fails after it claims the pipeline.
 failing_manifest="$CONFIGS/failing-manifest.yaml"
-sed 's/path: pokemon$/path: runnel-e2e-does-not-exist/' "$CLOUD_PROOF_SOURCE_MANIFEST" >"$failing_manifest"
-write_origin "$CONFIGS/failing" runnel-e2e-failing 200 e2e-view/failing/ "$failing_manifest"
+sed 's/path: pokemon$/path: clyote-e2e-does-not-exist/' "$CLOUD_PROOF_SOURCE_MANIFEST" >"$failing_manifest"
+write_origin "$CONFIGS/failing" clyote-e2e-failing 200 e2e-view/failing/ "$failing_manifest"
 rm -f -- "$failing_manifest"
 
-# A runnel-view stream must write a deduplicating mode (the M3 guard refuses append): the view source
-# keys rows on _runnel_raw_id, so a replay does not duplicate them. The RSS measurement (item 5) is
+# A clyote-view stream must write a deduplicating mode (the M3 guard refuses append): the view source
+# keys rows on _clyote_raw_id, so a replay does not duplicate them. The RSS measurement (item 5) is
 # therefore of a view read with dedup buffering included.
-write_derived "$CONFIGS/derived" runnel-e2e-derived runnel-e2e-pokemon e2e-view/derived/ append_deduped
-write_derived "$CONFIGS/derived-rss" runnel-e2e-derived-rss runnel-e2e-pokemon-bulk e2e-view/derived-rss/ append_deduped
+write_derived "$CONFIGS/derived" clyote-e2e-derived clyote-e2e-pokemon e2e-view/derived/ append_deduped
+write_derived "$CONFIGS/derived-rss" clyote-e2e-derived-rss clyote-e2e-pokemon-bulk e2e-view/derived-rss/ append_deduped
 
 echo "proof: configs written to $CONFIGS" >&2
 

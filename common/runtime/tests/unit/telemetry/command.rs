@@ -58,7 +58,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     // command would otherwise write into this test's counters. That was the `resources` class the
     // start failure counter once held here. The providers live for the rest of the process.
     let own: &'static Providers = Box::leak(Box::new(Providers::new(
-        "runnel-mcp",
+        "clyote-mcp",
         traces,
         metrics.clone(),
     )));
@@ -69,7 +69,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     );
 
     let operation = Operation::start(
-        "runnel-mcp.tool.call",
+        "clyote-mcp.tool.call",
         &[("tool.name", "run"), ("tool.effect", "writes_destination")],
     );
     operation.finish("cancelled");
@@ -81,7 +81,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         .flat_map(|scope| scope.metrics())
         .next()
         .unwrap();
-    assert_eq!(metric.name(), "runnel-mcp.commands");
+    assert_eq!(metric.name(), "clyote-mcp.commands");
     let AggregatedMetrics::U64(MetricData::Sum(sum)) = metric.data() else {
         panic!("command counter")
     };
@@ -95,7 +95,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     );
     let spans = span_exporter.get_finished_spans().unwrap();
     assert_eq!(spans.len(), 1);
-    assert_eq!(spans[0].name, "runnel-mcp.tool.call");
+    assert_eq!(spans[0].name, "clyote-mcp.tool.call");
     assert!(
         spans[0]
             .attributes
@@ -114,12 +114,12 @@ fn command_count_and_trace_use_bounded_operation_labels() {
 
     // A call that finishes with closed details: they are span attributes and counter labels, and
     // the series without details keeps its two labels.
-    let refused = Operation::start("runnel-mcp.tool.call", &[("tool.effect", "none")]);
+    let refused = Operation::start("clyote-mcp.tool.call", &[("tool.effect", "none")]);
     refused.finish_with(
         "failed",
         &[
             ("tool.name", "run"),
-            ("refusal.code", "RNL-MCP-NOT-ALLOWED"),
+            ("refusal.code", "CLY-MCP-NOT-ALLOWED"),
         ],
     );
     metrics.force_flush().unwrap();
@@ -141,7 +141,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         .find(|point| {
             point
                 .attributes()
-                .any(|label| *label == KeyValue::new("refusal.code", "RNL-MCP-NOT-ALLOWED"))
+                .any(|label| *label == KeyValue::new("refusal.code", "CLY-MCP-NOT-ALLOWED"))
         })
         .expect("the series with details");
     assert_eq!(detailed.value(), 1);
@@ -162,7 +162,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     assert!(
         spans[1]
             .attributes
-            .contains(&KeyValue::new("refusal.code", "RNL-MCP-NOT-ALLOWED"))
+            .contains(&KeyValue::new("refusal.code", "CLY-MCP-NOT-ALLOWED"))
     );
     assert!(
         spans[1]
@@ -176,7 +176,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     metrics.force_flush().unwrap();
     // The newest export holds the counter's running total: one series with its one closed label.
     // The labels and the series count are in the message when this fails.
-    let exported = counter_points(&metric_exporter, "runnel-mcp.start_failures");
+    let exported = counter_points(&metric_exporter, "clyote-mcp.start_failures");
     assert_eq!(
         exported,
         vec![(vec![KeyValue::new("class", "validation")], 1)],
@@ -186,31 +186,31 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     // A command the CLI wraps: `validate` refused with exit code 2 and `state show` that succeeds.
     // Each is one span, one count of `operation` and `outcome` (and the `code` of a failure), and
     // the refusal is one start failure of the class the caller named.
-    let refused = super::observed_command("runnel.validate", "validation", || {
+    let refused = super::observed_command("clyote.validate", "validation", || {
         ExitCode::from(crate::exit::EXIT_NOT_STARTED)
     });
     assert_eq!(refused, ExitCode::from(crate::exit::EXIT_NOT_STARTED));
-    let shown = super::observed_command("runnel.state.show", "other", || ExitCode::SUCCESS);
+    let shown = super::observed_command("clyote.state.show", "other", || ExitCode::SUCCESS);
     assert_eq!(shown, ExitCode::SUCCESS);
     // A command that has counted its own start failure is not counted a second time, and a
     // command that fails after it started (exit code 1) is no start failure at all.
-    let own = super::observed_command("runnel.repair.run", "other", || {
+    let own = super::observed_command("clyote.repair.run", "other", || {
         super::record_start_failure("configuration");
         ExitCode::from(crate::exit::EXIT_NOT_STARTED)
     });
     assert_eq!(own, ExitCode::from(crate::exit::EXIT_NOT_STARTED));
-    let negative = super::observed_command("runnel.status", "other", || {
+    let negative = super::observed_command("clyote.status", "other", || {
         ExitCode::from(crate::exit::EXIT_FAILURE)
     });
     assert_eq!(negative, ExitCode::from(crate::exit::EXIT_FAILURE));
     metrics.force_flush().unwrap();
 
-    let commands = counter_points(&metric_exporter, "runnel-mcp.commands");
+    let commands = counter_points(&metric_exporter, "clyote-mcp.commands");
     assert_eq!(
         series(
             &commands,
             &[
-                ("operation", "runnel.validate"),
+                ("operation", "clyote.validate"),
                 ("outcome", "failed"),
                 ("code", "not_started")
             ]
@@ -220,7 +220,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     assert_eq!(
         series(
             &commands,
-            &[("operation", "runnel.state.show"), ("outcome", "succeeded")]
+            &[("operation", "clyote.state.show"), ("outcome", "succeeded")]
         ),
         Some(1),
         "a success carries no code"
@@ -229,7 +229,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         series(
             &commands,
             &[
-                ("operation", "runnel.repair.run"),
+                ("operation", "clyote.repair.run"),
                 ("outcome", "failed"),
                 ("code", "not_started")
             ]
@@ -241,14 +241,14 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         series(
             &commands,
             &[
-                ("operation", "runnel.status"),
+                ("operation", "clyote.status"),
                 ("outcome", "failed"),
                 ("code", "exit_failure")
             ]
         ),
         Some(1)
     );
-    let started = counter_points(&metric_exporter, "runnel-mcp.start_failures");
+    let started = counter_points(&metric_exporter, "clyote-mcp.start_failures");
     // The `validation` class was counted once above, by the direct call of the first section.
     assert_eq!(series(&started, &[("class", "validation")]), Some(2));
     assert_eq!(
@@ -265,7 +265,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     let spans = span_exporter.get_finished_spans().unwrap();
     let validate = spans
         .iter()
-        .find(|span| span.name == "runnel.validate")
+        .find(|span| span.name == "clyote.validate")
         .expect("the validate span");
     assert_eq!(validate.status, Status::error("failed"));
     assert!(
@@ -280,7 +280,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     );
     let state_show = spans
         .iter()
-        .find(|span| span.name == "runnel.state.show")
+        .find(|span| span.name == "clyote.state.show")
         .expect("the state show span");
     assert_ne!(state_show.status, Status::error("failed"));
     assert!(
@@ -297,26 +297,26 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     assert_eq!(
         spans
             .iter()
-            .filter(|span| span.name == "runnel.repair.run")
+            .filter(|span| span.name == "clyote.repair.run")
             .count(),
         1
     );
 
-    // A span nested in a command that is counted once elsewhere (`runnel-ops migrate`): it keeps
+    // A span nested in a command that is counted once elsewhere (`clyote-ops migrate`): it keeps
     // its outcome and detail as attributes and its Error status, and adds no count and no series.
-    let migrated = super::observed_command("runnel-ops.migrate", "other", || {
-        let nested = Operation::start("runnel.migrate", &[]);
+    let migrated = super::observed_command("clyote-ops.migrate", "other", || {
+        let nested = Operation::start("clyote.migrate", &[]);
         nested.finish_span("failed", &[("mode", "tables")]);
         ExitCode::from(crate::exit::EXIT_FAILURE)
     });
     assert_eq!(migrated, ExitCode::from(crate::exit::EXIT_FAILURE));
     metrics.force_flush().unwrap();
-    let commands = counter_points(&metric_exporter, "runnel-mcp.commands");
+    let commands = counter_points(&metric_exporter, "clyote-mcp.commands");
     assert_eq!(
         series(
             &commands,
             &[
-                ("operation", "runnel-ops.migrate"),
+                ("operation", "clyote-ops.migrate"),
                 ("outcome", "failed"),
                 ("code", "exit_failure")
             ]
@@ -327,13 +327,13 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     assert!(
         commands
             .iter()
-            .all(|(labels, _)| !labels.contains(&KeyValue::new("operation", "runnel.migrate"))),
+            .all(|(labels, _)| !labels.contains(&KeyValue::new("operation", "clyote.migrate"))),
         "the nested span is not a series: {commands:?}"
     );
     let spans = span_exporter.get_finished_spans().unwrap();
     let nested = spans
         .iter()
-        .find(|span| span.name == "runnel.migrate")
+        .find(|span| span.name == "clyote.migrate")
         .expect("the nested span");
     assert_eq!(nested.status, Status::error("failed"));
     assert!(nested.attributes.contains(&KeyValue::new("mode", "tables")));
@@ -344,7 +344,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     );
     let outer = spans
         .iter()
-        .find(|span| span.name == "runnel-ops.migrate")
+        .find(|span| span.name == "clyote-ops.migrate")
         .expect("the command span");
     assert_eq!(nested.parent_span_id, outer.span_context.span_id());
     // A harness that runs tests one after another on one thread must not hand the next test a
@@ -355,19 +355,19 @@ fn command_count_and_trace_use_bounded_operation_labels() {
 
 #[test]
 fn finish_event_names_the_operation_outcome_and_code() {
-    let failed = finished_event("runnel.validate", "failed", &[("code", "not_started")]);
+    let failed = finished_event("clyote.validate", "failed", &[("code", "not_started")]);
     assert_eq!(
         failed,
         serde_json::json!({
-            "event": "runnel_command_finished",
+            "event": "clyote_command_finished",
             "severity": "INFO",
-            "operation": "runnel.validate",
+            "operation": "clyote.validate",
             "outcome": "failed",
             "code": "not_started",
         })
     );
-    let succeeded = finished_event("runnel.state.show", "succeeded", &[]);
-    assert_eq!(succeeded["operation"], "runnel.state.show");
+    let succeeded = finished_event("clyote.state.show", "succeeded", &[]);
+    assert_eq!(succeeded["operation"], "clyote.state.show");
     assert_eq!(succeeded["outcome"], "succeeded");
     assert!(succeeded.get("code").is_none());
 }
@@ -410,11 +410,11 @@ fn no_endpoint_starts_no_provider_exporter_or_worker() {
         logs: None,
     };
     assert!(
-        ProcessTelemetry::start(&none, "runnel-test", "0")
+        ProcessTelemetry::start(&none, "clyote-test", "0")
             .logs
             .is_none()
     );
     // The log exporter is the one that holds a process-wide provider and a batch worker.
-    let _ = LogExport::start(None, "runnel-test", "0");
+    let _ = LogExport::start(None, "clyote-test", "0");
     assert!(!super::super::logs::started());
 }

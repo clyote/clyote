@@ -1,5 +1,5 @@
 //! Column naming. Every column of an output table is an input column (copied), an operation column
-//! (named by the operation and its kind) or a row column (`_runnel_enrich_*`).
+//! (named by the operation and its kind) or a row column (`_clyote_enrich_*`).
 
 use serde_json::{Map, Value, json};
 
@@ -8,24 +8,24 @@ use crate::operations::property_type;
 
 /// The columns every output row has, besides the input columns and the operation columns.
 const ROW_COLUMNS: [&str; 10] = [
-    "_runnel_enrich_status",
-    "_runnel_enrich_errors_json",
-    "_runnel_enrich_model",
-    "_runnel_enrich_model_version",
-    "_runnel_enrich_digest",
-    "_runnel_enrich_mode",
-    "_runnel_enrich_input_tokens",
-    "_runnel_enrich_output_tokens",
-    "_runnel_enrich_cost_usd",
-    "_runnel_enrich_enriched_at",
+    "_clyote_enrich_status",
+    "_clyote_enrich_errors_json",
+    "_clyote_enrich_model",
+    "_clyote_enrich_model_version",
+    "_clyote_enrich_digest",
+    "_clyote_enrich_mode",
+    "_clyote_enrich_input_tokens",
+    "_clyote_enrich_output_tokens",
+    "_clyote_enrich_cost_usd",
+    "_clyote_enrich_enriched_at",
 ];
 
-/// The values of `_runnel_enrich_status`. A row is `succeeded` when every operation did, `partial` when some
+/// The values of `_clyote_enrich_status`. A row is `succeeded` when every operation did, `partial` when some
 /// did, `failed` when none did, and `skipped_too_large` when its input is over a per-item token cap.
 /// `waiting_for_batch` is the status of a run that has submitted a batch job and committed nothing:
 /// no committed row carries it in this release, and the column accepts it so that a later slice that
 /// writes it needs no schema change.
-pub const RUNNEL_ENRICH_STATUSES: [&str; 5] = [
+pub const CLYOTE_ENRICH_STATUSES: [&str; 5] = [
     "succeeded",
     "partial",
     "failed",
@@ -43,8 +43,8 @@ pub fn row_columns() -> &'static [&'static str] {
 pub struct Column {
     pub name: String,
     pub schema: Value,
-    /// Whether a row of a failed or partial enrichment holds a null here. The `_runnel_enrich_status`
-    /// column, `_runnel_enrich_enriched_at` and the primary key never are null.
+    /// Whether a row of a failed or partial enrichment holds a null here. The `_clyote_enrich_status`
+    /// column, `_clyote_enrich_enriched_at` and the primary key never are null.
     pub nullable: bool,
 }
 
@@ -162,10 +162,10 @@ pub(crate) fn operation_column_names(operation: &Operation) -> Vec<String> {
 }
 
 /// The generated columns that every row of `table` must declare as required: the primary key,
-/// `_runnel_enrich_status`, and the `<op>_taxonomy_version` of each classification. In a fixed order.
+/// `_clyote_enrich_status`, and the `<op>_taxonomy_version` of each classification. In a fixed order.
 pub(crate) fn required_columns(output: &crate::block::OutputSpec) -> Vec<String> {
     let mut required: Vec<String> = output.primary_key.clone();
-    required.push("_runnel_enrich_status".to_owned());
+    required.push("_clyote_enrich_status".to_owned());
     for operation in &output.operations {
         if matches!(operation.kind, OperationKind::Classification(_)) {
             required.push(format!("{}_taxonomy_version", operation.name));
@@ -176,19 +176,19 @@ pub(crate) fn required_columns(output: &crate::block::OutputSpec) -> Vec<String>
 
 fn row_column(name: &str) -> Column {
     let (schema, nullable) = match name {
-        "_runnel_enrich_status" => (
-            json!({"type": "string", "enum": RUNNEL_ENRICH_STATUSES}),
+        "_clyote_enrich_status" => (
+            json!({"type": "string", "enum": CLYOTE_ENRICH_STATUSES}),
             false,
         ),
-        "_runnel_enrich_mode" => (json!({"type": "string", "enum": ["online", "batch"]}), true),
-        "_runnel_enrich_errors_json"
-        | "_runnel_enrich_model"
-        | "_runnel_enrich_model_version"
-        | "_runnel_enrich_digest" => (json!({"type": "string"}), true),
-        "_runnel_enrich_input_tokens" | "_runnel_enrich_output_tokens" => {
+        "_clyote_enrich_mode" => (json!({"type": "string", "enum": ["online", "batch"]}), true),
+        "_clyote_enrich_errors_json"
+        | "_clyote_enrich_model"
+        | "_clyote_enrich_model_version"
+        | "_clyote_enrich_digest" => (json!({"type": "string"}), true),
+        "_clyote_enrich_input_tokens" | "_clyote_enrich_output_tokens" => {
             (json!({"type": "integer", "minimum": 0}), true)
         }
-        "_runnel_enrich_cost_usd" => (json!({"type": "number", "minimum": 0}), true),
+        "_clyote_enrich_cost_usd" => (json!({"type": "number", "minimum": 0}), true),
         _ => (json!({"type": "string", "format": "date-time"}), false),
     };
     Column {

@@ -1,19 +1,19 @@
 //! Fakes shared by the BigQuery adapter's unit tests.
 use crate::*;
-use runnel_core::commit::{MANIFEST_INPUTS_SCHEMA_VERSION, ManifestInputs};
-use runnel_gcp_auth::{BigQueryAccessToken, BigQueryAuthError, GoogleTokenPort};
+use clyote_core::commit::{MANIFEST_INPUTS_SCHEMA_VERSION, ManifestInputs};
+use clyote_gcp_auth::{BigQueryAccessToken, BigQueryAuthError, GoogleTokenPort};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::time::Duration;
 
 #[path = "../../../gcs/tests/unit/fake_storage.rs"]
 mod fake_storage;
-pub(crate) use fake_storage::FakeStorage;
 #[allow(unused_imports)]
-pub(crate) use runnel_gcs::GcsObjectStore;
+pub(crate) use clyote_gcs::GcsObjectStore;
+pub(crate) use fake_storage::FakeStorage;
 
 pub(crate) fn test_manifest_inputs() -> ManifestInputs {
-    runnel_gcs::register_gcs().unwrap();
+    clyote_gcs::register_gcs().unwrap();
     // Tests switch these inputs to BigQuery, which the core only accepts
     // once the destination is registered, as the composition root does.
     bigquery_control::register().unwrap();
@@ -104,8 +104,8 @@ pub(crate) fn test_context(
     run_id: &str,
     stream_key: &str,
     extracted_at: chrono::DateTime<chrono::Utc>,
-) -> runnel_core::mapping::RecordContext {
-    runnel_core::mapping::RecordContext {
+) -> clyote_core::mapping::RecordContext {
+    clyote_core::mapping::RecordContext {
         pipeline_id: "test-pipeline".into(),
         stream_key: stream_key.into(),
         record_offset: 0,
@@ -149,11 +149,11 @@ pub(crate) fn collector<'a>(
     config: crate::bigquery_planner::DestinationConfig,
     run_id: &str,
     extracted_at: chrono::DateTime<chrono::Utc>,
-    selected: Vec<runnel_core::execution::SelectedStreamDescriptor>,
+    selected: Vec<clyote_core::execution::SelectedStreamDescriptor>,
     limits: crate::BigQueryStageLimits,
     stager: Box<dyn crate::bigquery_stage::RowStager + 'a>,
-) -> Result<crate::BigQueryRecordCollector<'a>, runnel_core::execution::ExecutionError> {
-    use runnel_core::execution::RecordSink;
+) -> Result<crate::BigQueryRecordCollector<'a>, clyote_core::execution::ExecutionError> {
+    use clyote_core::execution::RecordSink;
     let contexts = selected
         .iter()
         .map(|stream| {

@@ -4,11 +4,11 @@
 //! A run that dies after uploading a file and before the pointer commit leaves an object that
 //! nothing names. A file is deleted only when all of these hold:
 //!
-//! * no row of a committed part carries its `gs://` path in `_runnel_file_path`. Every part of the
+//! * no row of a committed part carries its `gs://` path in `_clyote_file_path`. Every part of the
 //!   pointer's stream views that can hold the column is read by projection, and the references are
 //!   struck from the candidates; a failure, the deadline or the cancellation anywhere in that
 //!   traversal ends the collection with nothing deleted;
-//! * it was last updated before `now - max(min_age, 7 days)`. A reuse patches `runnel-last-run`
+//! * it was last updated before `now - max(min_age, 7 days)`. A reuse patches `clyote-last-run`
 //!   onto the object, which refreshes its update time and makes it young again; the floor is far
 //!   above the longest run, so a file of a run in progress is never old enough;
 //! * it is deleted at the generation that was listed, so an object rewritten since stays.
@@ -17,23 +17,23 @@
 use crate::flat_parts::FlatStream;
 #[cfg(test)]
 use crate::storage::GcsObjectStore;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitError, HistoryReadContext, HistoryReadDiagnostic, StagedListing, strike_file_references,
 };
-use runnel_core::execution::CancellationPort;
-use runnel_gcs_client::StorageClient;
-use runnel_object_store::{ListingFailure, ObjectStore};
+use clyote_core::execution::CancellationPort;
+use clyote_gcs_client::StorageClient;
+use clyote_object_store::{ListingFailure, ObjectStore};
 use std::collections::HashSet;
 use std::time::Duration;
 
 /// The youngest a landed file may be to be collected, whatever `min_age` says.
 pub const FILES_MIN_AGE_FLOOR: Duration =
-    Duration::from_secs(runnel_core::maintenance::FILES_MIN_AGE_FLOOR_SECONDS);
+    Duration::from_secs(clyote_core::maintenance::FILES_MIN_AGE_FLOOR_SECONDS);
 /// The directory below `raw/<raw_path>/` that holds landed files.
 const FILES_DIRECTORY: &str = "_files";
 const RAW_DIRECTORY: &str = "raw";
 /// The largest committed part the traversal reads, as the other readers of committed parts do.
-const MAX_PART_BYTES: usize = runnel_core::commit::MAX_OBJECT_BYTES;
+const MAX_PART_BYTES: usize = clyote_core::commit::MAX_OBJECT_BYTES;
 
 /// Where a pipeline lands files.
 #[derive(Clone, Copy, Debug)]
@@ -49,7 +49,7 @@ pub struct FilesTarget<'a> {
     pub selected_keys: &'a [String],
 }
 
-/// Reads the `_runnel_file_path` values of one committed part (its object name and bytes). An
+/// Reads the `_clyote_file_path` values of one committed part (its object name and bytes). An
 /// `Err` means the part could not be read.
 pub type PathColumnReader<'a> = dyn Fn(&str, &[u8]) -> Result<Vec<String>, ()> + 'a;
 
@@ -135,7 +135,7 @@ impl<C: StorageClient> FileGarbageCollection for ObjectStore<C> {
         now: chrono::DateTime<chrono::Utc>,
         options: &FilesGcOptions<'_>,
     ) -> Result<FilesGarbage, ListingFailure> {
-        if !runnel_core::commit::valid_segment(target.pipeline_id) {
+        if !clyote_core::commit::valid_segment(target.pipeline_id) {
             return Err(CommitError::InvalidPipelineId.into());
         }
         // The pointer lies under the same prefix as the files.

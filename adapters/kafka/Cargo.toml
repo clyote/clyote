@@ -1,5 +1,5 @@
 [package]
-name = "runnel-kafka"
+name = "clyote-kafka"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -11,7 +11,7 @@ description = "The Kafka-compatible topic destination: one message per record, p
 [dependencies]
 chrono.workspace = true
 jsonschema.workspace = true
-runnel-core = { path = "../../runnel/core" }
+clyote-core = { path = "../../clyote/core" }
 # The client: the Kafka wire protocol over tokio, in Rust. No default features, because the default
 # set turns on the lz4 and zstd compression codecs, which wrap C libraries. `transport-tls` is the
 # rustls transport; the gzip and snappy codecs are Rust. rskafka 0.6.0 declares its `rustls` and
@@ -27,7 +27,7 @@ serde_json = { workspace = true, features = ["arbitrary_precision"] }
 tokio = { workspace = true, features = ["net"] }
 
 [dev-dependencies]
-runnel-local = { path = "../local" }
+clyote-local = { path = "../local" }
 
 [lints]
 workspace = true

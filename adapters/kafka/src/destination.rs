@@ -16,25 +16,25 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     ExternalCommittedOutput, ExternalTableRef, ManifestCounts, ManifestInputs, RunFailure,
     RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     self, ControlLocation, ControlReceiptReader, ControlledDestination, DestinationContract,
     DestinationFlags, DestinationOperation, DestinationRegistration, DestinationRuntime,
     DynSecrets, LoadedDestination, ModePair, OperationCapabilities, Prepared, PublishFailure,
     PublishedStream, RunInvocation, RunOutputs, RunResult, StoreAccess, StreamSelection,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     BufferedRows, CancellationPort, DestinationBufferMetrics, DestinationRecordSink,
     DestinationSecretPin, ExecutionError, Mode, RecordSink, SecretBackend,
     SelectedStreamDescriptor,
 };
-use runnel_core::mapping::{OutputIdentity, RecordContext};
-use runnel_core::output_contract::RunLoad;
-use runnel_core::sources::SourceRunContext;
-use runnel_core::{Diagnostic, ValidatedConfiguration};
+use clyote_core::mapping::{OutputIdentity, RecordContext};
+use clyote_core::output_contract::RunLoad;
+use clyote_core::sources::SourceRunContext;
+use clyote_core::{Diagnostic, ValidatedConfiguration};
 use serde_json::{Value, json};
 
 use crate::config::{KafkaDestinationConfig, MessageKey, SUPPORTED_FIELDS};
@@ -51,10 +51,10 @@ const TARGET_CLUSTER: &str = "kafka";
 /// The collection part of the target a receipt names.
 const TARGET_COLLECTION: &str = "topics";
 /// The diagnostic of an unusable document.
-const INVALID: &str = "RNL-KAFKA-DESTINATION-INVALID";
+const INVALID: &str = "CLY-KAFKA-DESTINATION-INVALID";
 
 fn invalid(path: &str) -> Diagnostic {
-    runnel_core::diagnostic(
+    clyote_core::diagnostic(
         INVALID,
         "destination",
         path,
@@ -75,12 +75,12 @@ impl LoadedDestination for LoadedKafka {
                 .0
                 .schema
                 .as_ref()
-                .and_then(runnel_core::mapping::schema_document_identity)
-                .unwrap_or_else(|| runnel_core::digest::sha256_hex("kafka-any")),
+                .and_then(clyote_core::mapping::schema_document_identity)
+                .unwrap_or_else(|| clyote_core::digest::sha256_hex("kafka-any")),
             // A digest, as the commit records require of every identity.
-            format: runnel_core::digest::sha256_hex(format!(
+            format: clyote_core::digest::sha256_hex(format!(
                 "kafka-json-v1:output-contract-v{}",
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             )),
         }
     }
@@ -90,7 +90,7 @@ impl LoadedDestination for LoadedKafka {
     }
 
     fn contract_mismatch(&self) -> Diagnostic {
-        runnel_core::diagnostic(
+        clyote_core::diagnostic(
             INVALID,
             "destination",
             "/schema",
@@ -117,16 +117,16 @@ const KAFKA_MODE_PAIRS: &[ModePair] = &[
 /// The write mode of a source mode for this document, or the refusal that names what is missing.
 fn mode_for(cfg: &KafkaDestinationConfig, source: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
     if !capabilities().supports_pair(source, cfg.mode) {
-        return Err(runnel_core::diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+        return Err(clyote_core::diagnostic(
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/write_mode",
             "Kafka destination supports append only.",
         ));
     }
     if source == SourceSyncMode::Incremental && cfg.control.is_none() {
-        return Err(runnel_core::diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+        return Err(clyote_core::diagnostic(
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/control",
             "An incremental stream needs a control location: a topic holds no cursor, so set control to the store that keeps it (an object store or a directory).",
@@ -218,7 +218,7 @@ impl DestinationContract for KafkaDestinationContract {
         if let Some(control) = &cfg.control
             && !control.is_available()
         {
-            errors.push(runnel_core::diagnostic(
+            errors.push(clyote_core::diagnostic(
                 INVALID,
                 "destination",
                 "/control/type",
@@ -410,7 +410,7 @@ impl DestinationRecordSink for ControlledSink {
 
     fn finish_selected(
         self,
-        _: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
+        _: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> Result<Self::Input, ExecutionError> {
         Ok(self.messages_by_stream)
     }
@@ -437,7 +437,7 @@ fn login_password(
     let Some(sasl) = &cfg.sasl else {
         return Ok((None, Vec::new()));
     };
-    let resolved = runnel_core::execution::resolve_destination_secret(
+    let resolved = clyote_core::execution::resolve_destination_secret(
         &mut DynSecrets(secrets),
         &sasl.password_secret,
         None,
@@ -568,8 +568,8 @@ impl Default for KafkaDestinationRuntime {
 
 impl DestinationRuntime for KafkaDestinationRuntime {
     /// Messages already published keep their field names; only the version is recorded.
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::VersionOnly
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::VersionOnly
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
@@ -661,9 +661,9 @@ fn run_without_control(
             RunFailure::Execution(
                 if matches!(
                     error,
-                    runnel_core::execution::ExecutionError::QualityCheckFailed
+                    clyote_core::execution::ExecutionError::QualityCheckFailed
                 ) {
-                    runnel_core::quality::CODE_CHECK_FAILED
+                    clyote_core::quality::CODE_CHECK_FAILED
                 } else {
                     "source_execution_failed"
                 },

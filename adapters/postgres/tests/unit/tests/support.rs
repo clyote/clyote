@@ -1,33 +1,33 @@
 use super::*;
+use clyote_core::commit::SourceSyncMode;
+use clyote_core::execution::{RecordSink, SelectedStreamDescriptor};
+use clyote_core::secrets::SecretRef;
 use postgres::NoTls;
-use runnel_core::commit::SourceSyncMode;
-use runnel_core::execution::{RecordSink, SelectedStreamDescriptor};
-use runnel_core::secrets::SecretRef;
 
 pub(super) fn database() -> postgres::Client {
     let mut config = Config::new();
     config
         .host("127.0.0.1")
         .port(port())
-        .dbname("runnel_test")
-        .user("runnel_test")
-        .password("runnel-test");
+        .dbname("clyote_test")
+        .user("clyote_test")
+        .password("clyote-test");
     config.connect(NoTls).unwrap()
 }
 
 pub(super) fn port() -> u16 {
     selected_port(
-        std::env::var("RUNNEL_TEST_POSTGRES_DISPOSABLE")
+        std::env::var("CLYOTE_TEST_POSTGRES_DISPOSABLE")
             .ok()
             .as_deref(),
-        std::env::var("RUNNEL_TEST_POSTGRES_PORT").ok().as_deref(),
+        std::env::var("CLYOTE_TEST_POSTGRES_PORT").ok().as_deref(),
     )
     .expect("native tests require explicit disposable PostgreSQL selection before any SQL")
 }
 
 fn selected_port(disposable: Option<&str>, port: Option<&str>) -> Result<u16, &'static str> {
     if disposable != Some("1") {
-        return Err("set RUNNEL_TEST_POSTGRES_DISPOSABLE=1 for an owned disposable fixture");
+        return Err("set CLYOTE_TEST_POSTGRES_DISPOSABLE=1 for an owned disposable fixture");
     }
     port.filter(|value| {
         value
@@ -38,7 +38,7 @@ fn selected_port(disposable: Option<&str>, port: Option<&str>) -> Result<u16, &'
     })
     .and_then(|value| value.parse::<u16>().ok())
     .filter(|port| *port != 0)
-    .ok_or("RUNNEL_TEST_POSTGRES_PORT must be an explicit nonzero u16 port")
+    .ok_or("CLYOTE_TEST_POSTGRES_PORT must be an explicit nonzero u16 port")
 }
 
 #[test]
@@ -72,7 +72,7 @@ pub(super) fn source(table: &str) -> Value {
 }
 
 pub(super) fn pipeline() -> Value {
-    json!({"id":"postgres-json-test","streams":[{"name":"items","sync_mode":"incremental"}],"config":{"host":"127.0.0.1","port":port(),"database":"runnel_test","username":"runnel_test","ssl_mode":"disable"},"secrets":{"password":"local/disposable-postgres"}})
+    json!({"id":"postgres-json-test","streams":[{"name":"items","sync_mode":"incremental"}],"config":{"host":"127.0.0.1","port":port(),"database":"clyote_test","username":"clyote_test","ssl_mode":"disable"},"secrets":{"password":"local/disposable-postgres"}})
 }
 
 pub(super) fn plan(table: &str) -> SourceDocumentPlan {

@@ -1,9 +1,9 @@
 name: Orchestrator examples
 # Checks the example files under deploy/orchestrators/ on a hosted runner. Jobs `classifier`, `airflow`
 # and `dagster`: the result classifier against its fixtures, the Airflow DAGs (import and rendered
-# keys) and the Dagster assets (load and materialize against a fake `runnel` that replays fixtures);
-# they run no Runnel binary. Jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes`: one
-# small-profile build of `runnel`, run by an Airflow DAG and by the Dagster example asset against a
+# keys) and the Dagster assets (load and materialize against a fake `clyote` that replays fixtures);
+# they run no Clyote binary. Jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes`: one
+# small-profile build of `clyote`, run by an Airflow DAG and by the Dagster example asset against a
 # loopback source and a `local` destination, and applied by the Kubernetes examples on a throwaway
 # kind cluster. None of them runs an orchestrator service, a cloud or a managed cluster. A change
 # to the Rust sources does not start this workflow by itself. The pinned versions in the requirements
@@ -58,7 +58,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -r deploy/orchestrators/requirements-test.txt
       - name: Replay the fixtures through the classifier
         run: |
-          "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/tests/test_runnel_result.py
+          "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/tests/test_clyote_result.py
 
   airflow:
     runs-on: ubuntu-24.04
@@ -92,15 +92,15 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -r deploy/orchestrators/requirements-test.txt -r deploy/orchestrators/requirements-dagster.txt
-      - name: Load and materialize the assets against a fake runnel
+      - name: Load and materialize the assets against a fake clyote
         run: |
           "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/tests/test_dagster_examples.py
-      - name: Test the unpublished example package against a fake runnel
+      - name: Test the unpublished example package against a fake clyote
         run: |
-          "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/dagster-runnel/tests
+          "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/dagster-clyote/tests
 
   binary:
-    # One build of `runnel` for the three jobs below: the `small` profile of docs/operations/build-features.md
+    # One build of `clyote` for the three jobs below: the `small` profile of docs/operations/build-features.md
     # (the HTTP source and the local directory destination, no cloud crate, no DuckDB). The dev profile
     # without debug information keeps the build short and the artifact small. Same settings as gate.yml.
     runs-on: ubuntu-24.04
@@ -114,15 +114,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Build runnel with the small profile
-        run: cargo build --locked -p runnel --no-default-features --features http,localfs
+      - name: Build clyote with the small profile
+        run: cargo build --locked -p clyote --no-default-features --features http,localfs
       - name: Check that the binary starts
-        run: target/debug/runnel --version
+        run: target/debug/clyote --version
       - name: Keep the binary for the end-to-end jobs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: runnel-small
-          path: target/debug/runnel
+          name: clyote-small
+          path: target/debug/clyote
           if-no-files-found: error
           retention-days: 1
 
@@ -138,7 +138,7 @@ jobs:
       - name: Download the binary
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: runnel-small
+          name: clyote-small
           path: ${{ runner.temp }}/bin
       - name: Install Airflow with its constraints file
         run: |
@@ -148,7 +148,7 @@ jobs:
             --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-${python_version}.txt"
       - name: Run the DAG against the real binary
         run: |
-          chmod +x "$RUNNER_TEMP/bin/runnel"
+          chmod +x "$RUNNER_TEMP/bin/clyote"
           cp -r deploy/orchestrators/e2e/bundle "$RUNNER_TEMP/bundle"
           python3 deploy/orchestrators/e2e/fixture_server.py --directory "$RUNNER_TEMP/bundle/source" --port 8765 &
           server=$!
@@ -158,19 +158,19 @@ jobs:
             sleep 0.2
           done
           curl -fsS http://127.0.0.1:8765/items.json
-          export RUNNEL_E2E_BIN="$RUNNER_TEMP/bin/runnel"
-          export RUNNEL_E2E_PIPELINE="$RUNNER_TEMP/bundle/pipelines/e2e-items/pipeline.yaml"
-          export RUNNEL_E2E_OUT="$RUNNER_TEMP/e2e-out"
+          export CLYOTE_E2E_BIN="$RUNNER_TEMP/bin/clyote"
+          export CLYOTE_E2E_PIPELINE="$RUNNER_TEMP/bundle/pipelines/e2e-items/pipeline.yaml"
+          export CLYOTE_E2E_OUT="$RUNNER_TEMP/e2e-out"
           export AIRFLOW_HOME="$RUNNER_TEMP/airflow-e2e"
           export AIRFLOW__CORE__LOAD_EXAMPLES=False
           export AIRFLOW__CORE__DAGS_FOLDER="$PWD/deploy/orchestrators/e2e/airflow"
           "$RUNNER_TEMP/venv/bin/airflow" db migrate
-          "$RUNNER_TEMP/venv/bin/airflow" dags test runnel_e2e_airflow 2026-01-01
+          "$RUNNER_TEMP/venv/bin/airflow" dags test clyote_e2e_airflow 2026-01-01
       - name: Check the results of the four tasks
         run: python3 deploy/orchestrators/e2e/check_results.py "$RUNNER_TEMP/e2e-out"
 
   dagster-e2e:
-    # The example asset of deploy/orchestrators/dagster/runnel_asset.py, unchanged, materialized twice
+    # The example asset of deploy/orchestrators/dagster/clyote_asset.py, unchanged, materialized twice
     # against the real binary, and once against a pipeline file that does not exist.
     needs: binary
     runs-on: ubuntu-24.04
@@ -180,7 +180,7 @@ jobs:
       - name: Download the binary
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: runnel-small
+          name: clyote-small
           path: ${{ runner.temp }}/bin
       - name: Install Dagster
         run: |
@@ -188,7 +188,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -r deploy/orchestrators/requirements-test.txt -r deploy/orchestrators/requirements-dagster.txt
       - name: Materialize the asset against the real binary
         run: |
-          chmod +x "$RUNNER_TEMP/bin/runnel"
+          chmod +x "$RUNNER_TEMP/bin/clyote"
           cp -r deploy/orchestrators/e2e/bundle "$RUNNER_TEMP/bundle"
           python3 deploy/orchestrators/e2e/fixture_server.py --directory "$RUNNER_TEMP/bundle/source" --port 8765 &
           server=$!
@@ -198,8 +198,8 @@ jobs:
             sleep 0.2
           done
           curl -fsS http://127.0.0.1:8765/items.json
-          export RUNNEL_E2E_BIN="$RUNNER_TEMP/bin/runnel"
-          export RUNNEL_E2E_PIPELINE="$RUNNER_TEMP/bundle/pipelines/e2e-items/pipeline.yaml"
+          export CLYOTE_E2E_BIN="$RUNNER_TEMP/bin/clyote"
+          export CLYOTE_E2E_PIPELINE="$RUNNER_TEMP/bundle/pipelines/e2e-items/pipeline.yaml"
           "$RUNNER_TEMP/venv/bin/python" -m pytest -rA deploy/orchestrators/e2e/test_dagster_e2e.py
 
   kubernetes:
@@ -214,7 +214,7 @@ jobs:
       - name: Download the binary
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: runnel-small
+          name: clyote-small
           path: ${{ runner.temp }}/bin
       - name: Show the tools of the runner
         run: |
@@ -223,8 +223,8 @@ jobs:
           kubectl version --client
       - name: Run the checks on a kind cluster
         run: |
-          chmod +x "$RUNNER_TEMP/bin/runnel"
-          deploy/orchestrators/e2e/kubernetes/run-kind-checks.sh "$RUNNER_TEMP/bin/runnel"
+          chmod +x "$RUNNER_TEMP/bin/clyote"
+          deploy/orchestrators/e2e/kubernetes/run-kind-checks.sh "$RUNNER_TEMP/bin/clyote"
 
   deploy-helpers:
     # The image resolver and the scheduled-stage examples. No registry, no cluster, no cloud.
@@ -247,7 +247,7 @@ jobs:
           import sys
           import yaml
 
-          names = {"runnel-transform", "runnel-enrich"}
+          names = {"clyote-transform", "clyote-enrich"}
           failed = False
           for path in sys.argv[1:]:
               with open(path, encoding="utf-8") as handle:

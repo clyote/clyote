@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use chrono::{DateTime, Utc};
-use runnel_core::execution::{ExecutionError, LeaseSupervisor, MAX_SOURCE_JOB_RECORD_BYTES};
+use clyote_core::execution::{ExecutionError, LeaseSupervisor, MAX_SOURCE_JOB_RECORD_BYTES};
 use serde_json::{Map, Value, json};
 
 /// The most objects one stream's prefix may list.
@@ -57,7 +57,7 @@ type Record = (u64, Map<String, Value>);
 
 /// The identity of `generation` of the object `name`.
 pub fn object_id(name: &str, generation: u64) -> ObjectId {
-    let digest = runnel_core::digest::sha256_hex(format!("{name}\0{generation}"));
+    let digest = clyote_core::digest::sha256_hex(format!("{name}\0{generation}"));
     let mut id = [0_u8; ID_BYTES];
     hex::decode_to_slice(&digest[..ID_BYTES * 2], &mut id)
         .expect("a SHA-256 digest is lowercase hexadecimal");
@@ -92,7 +92,7 @@ impl Token {
         let digest = |value: &Value| {
             value
                 .as_str()
-                .filter(|text| runnel_core::digest::is_lowercase_sha256_hex(text))
+                .filter(|text| clyote_core::digest::is_lowercase_sha256_hex(text))
                 .map(str::to_owned)
         };
         let shards = token
@@ -142,11 +142,11 @@ impl<'a, 'l> Records<'a, 'l> {
     }
 
     fn shard_key(&self, index: usize) -> String {
-        runnel_core::digest::sha256_hex(format!("runnel-files:consumed:v1:{}:{index}", self.stream))
+        clyote_core::digest::sha256_hex(format!("clyote-files:consumed:v1:{}:{index}", self.stream))
     }
 
     fn schema_key(&self) -> String {
-        runnel_core::digest::sha256_hex(format!("runnel-files:schema:v1:{}", self.stream))
+        clyote_core::digest::sha256_hex(format!("clyote-files:schema:v1:{}", self.stream))
     }
 
     /// The set `token` names. A missing or altered record is a corrupt cursor.
@@ -248,7 +248,7 @@ impl<'a, 'l> Records<'a, 'l> {
             .and_then(Value::as_str)
             .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
             .ok_or(ExecutionError::SourceCursorInvalid)?;
-        if runnel_core::digest::sha256_hex(&bytes) != digest {
+        if clyote_core::digest::sha256_hex(&bytes) != digest {
             return Err(ExecutionError::SourceCursorInvalid);
         }
         Ok(bytes)
@@ -263,7 +263,7 @@ impl<'a, 'l> Records<'a, 'l> {
         bytes: &[u8],
         keep: Option<&str>,
     ) -> Result<String, ExecutionError> {
-        let digest = runnel_core::digest::sha256_hex(bytes);
+        let digest = clyote_core::digest::sha256_hex(bytes);
         let (generation, versions) = match self.read_record(key)? {
             Some((generation, versions)) => (Some(generation), versions),
             None => (None, Map::new()),
@@ -283,7 +283,7 @@ impl<'a, 'l> Records<'a, 'l> {
             .map_err(|_| ExecutionError::SourceJobControl)?;
         if record.len() > MAX_SOURCE_JOB_RECORD_BYTES {
             super::refuse(
-                "RNL-FILES-PREFIX-TOO-LARGE",
+                "CLY-FILES-PREFIX-TOO-LARGE",
                 super::step::CURSOR_WRITE,
                 "/streams",
                 "The consumed objects of a stream do not fit the bounded cursor records, so the run stopped before it committed.",

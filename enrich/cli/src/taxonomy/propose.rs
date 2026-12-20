@@ -1,4 +1,4 @@
-//! `runnel-enrich taxonomy propose`: a draft taxonomy from a sample of the texts a classification reads.
+//! `clyote-enrich taxonomy propose`: a draft taxonomy from a sample of the texts a classification reads.
 //!
 //! In order: the pipeline is checked offline; the classification is selected; the name and the
 //! version of the draft are settled (the next one after the approved file, or 1); the draft's object
@@ -8,16 +8,16 @@
 //! create-only to `enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's
 //! store, and optionally as a file in `--out-dir`.
 
-use runnel_runtime::exit::EXIT_SUCCESS;
+use clyote_runtime::exit::EXIT_SUCCESS;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use runnel_enrich::{
+use clyote_enrich::{
     CreateOutcome, DEFAULT_CHUNK_TOKENS, Diagnostic, MIN_CHUNK_TOKENS, ProposeRequest, Reason,
     TaxonomyLockStore,
 };
-use runnel_runtime::limits;
-use runnel_runtime::result::{Console, start_failed};
+use clyote_runtime::limits;
+use clyote_runtime::result::{Console, start_failed};
 use serde_json::{Value, json};
 
 use super::{Documents, Target, failed, file_stem, refuse, select};
@@ -122,14 +122,14 @@ fn settings(args: &ProposeArgs, target: &Target<'_>) -> (u32, u32, u64) {
 fn identity(
     args: &ProposeArgs,
     target: &Target<'_>,
-    approved: Option<&runnel_enrich::Taxonomy>,
+    approved: Option<&clyote_enrich::Taxonomy>,
 ) -> Result<(String, u32, Option<u32>), Failure> {
     let name = args
         .name
         .clone()
         .or_else(|| approved.map(|t| t.name.clone()))
         .unwrap_or_else(|| file_stem(target.file).to_owned());
-    if !runnel_enrich::is_taxonomy_name(&name) {
+    if !clyote_enrich::is_taxonomy_name(&name) {
         return Err(Failure(vec![
             Diagnostic::new(
                 "ENR-FIELD-INVALID",
@@ -191,7 +191,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Err(failure) => return refuse(console, json, &failure),
     };
     let (sample_size, max_labels, seed) = settings(args, &target);
-    let limits = limits::run_limits(&runnel_core::read_pipeline_limits(
+    let limits = limits::run_limits(&clyote_core::read_pipeline_limits(
         args.documents.pipeline.as_deref(),
     ));
     let (bucket, prefix) = loaded
@@ -204,7 +204,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Ok(store) => Arc::new(ResultStore::for_process(store, &prefix)),
         Err(code) => return start_failed(console, json, None, None, code, None),
     };
-    let path = runnel_enrich::draft_path(&loaded.pipeline_id, &name, version);
+    let path = clyote_enrich::draft_path(&loaded.pipeline_id, &name, version);
     let mut result = json!({
         "pipeline": loaded.pipeline_id,
         "operation": target.operation.name,
@@ -247,7 +247,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Err(code) => return start_failed(console, json, None, None, code, None),
     };
     let texts_found = candidates.len();
-    let sample = runnel_enrich::sample(candidates, seed, sample_size as usize);
+    let sample = clyote_enrich::sample(candidates, seed, sample_size as usize);
 
     let block = &valid.block;
     let factory = match models::factory(block) {
@@ -307,7 +307,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Ok((_, tokens)) => tokens,
         Err(detail) => return failed(console, json, write_failed(detail)),
     };
-    let meter = Arc::new(runnel_enrich::Meter::new(
+    let meter = Arc::new(clyote_enrich::Meter::new(
         block.budget.as_ref(),
         &crate::limits::stage_pointer(&loaded.pipeline_id),
         prior_tokens,
@@ -322,7 +322,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         false,
     );
     let mut model = crate::metered::Metered::new(factory(), meter, Box::new(journal), stop.clone());
-    let draft = match runnel_enrich::propose(&mut model, &sample, &request) {
+    let draft = match clyote_enrich::propose(&mut model, &sample, &request) {
         Ok(draft) => draft,
         Err(diagnostic) if diagnostic.code == SAMPLE_EMPTY => {
             return refuse(console, json, &Failure(vec![diagnostic]));
@@ -370,20 +370,20 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
 
 /// The refusal of a proposal that a token limit stopped: nothing is written, and what was paid is
 /// recorded.
-fn stop_diagnostic(stop: &runnel_enrich::MeterStop) -> Diagnostic {
+fn stop_diagnostic(stop: &clyote_enrich::MeterStop) -> Diagnostic {
     match stop {
-        runnel_enrich::MeterStop::Ledger(message) => Diagnostic::new(
+        clyote_enrich::MeterStop::Ledger(message) => Diagnostic::new(
             "ENR-TOKEN-LEDGER-UNREACHABLE",
             "environment",
-            "/environment/RUNNEL_TOKEN_LEDGER",
+            "/environment/CLYOTE_TOKEN_LEDGER",
             "The installation's token ledger cannot be read or written, so no model call was made.",
         )
         .with_detail(message),
-        runnel_enrich::MeterStop::Limit(reached) => Diagnostic::new(
+        clyote_enrich::MeterStop::Limit(reached) => Diagnostic::new(
             "ENR-TOKEN-LIMIT-REACHED",
             "pipeline",
             if reached.pointer.is_empty() {
-                "/environment/RUNNEL_TOKEN_LIMIT".to_owned()
+                "/environment/CLYOTE_TOKEN_LIMIT".to_owned()
             } else {
                 reached.pointer.clone()
             },
@@ -394,7 +394,7 @@ fn stop_diagnostic(stop: &runnel_enrich::MeterStop) -> Diagnostic {
             reached.level.name(),
             crate::enrich::limit_message(reached, None, chrono::Utc::now().date_naive())
         )),
-        runnel_enrich::MeterStop::Call { key, used, limit } => Diagnostic::new(
+        clyote_enrich::MeterStop::Call { key, used, limit } => Diagnostic::new(
             "ENR-TOKEN-LIMIT-REACHED",
             "pipeline",
             "/enrich/budget",

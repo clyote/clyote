@@ -1,10 +1,10 @@
 //! The REST catalog client against a scripted HTTP port: request shapes, authentication, prefix
 //! rules, refusals and the canary rule. Every reply is scripted; nothing leaves the process.
-use runnel_iceberg::rest::{
+use clyote_iceberg::rest::{
     BasicCredentials, BearerToken, CatalogHttpPort, CatalogHttpResponse, CatalogMethod, NoAuth,
     OAuth2ClientCredentials, RestCatalog, StaticBearer,
 };
-use runnel_iceberg::{CatalogError, ClientAuth};
+use clyote_iceberg::{CatalogError, ClientAuth};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -222,7 +222,7 @@ fn rest_catalog_bearer_and_no_auth() {
 fn rest_catalog_oauth2_form_cache_and_refresh() {
     // Golden form with a scope: values percent-encoded, the default token URL under the base.
     let scoped = OAuth2ClientCredentials::new(
-        "runnel-client",
+        "clyote-client",
         "s3cr+t/=",
         Some("PRINCIPAL_ROLE:ALL".into()),
         None,
@@ -242,14 +242,14 @@ fn rest_catalog_oauth2_form_cache_and_refresh() {
     assert_eq!(
         sent[0].body.as_deref(),
         Some(
-            "grant_type=client_credentials&client_id=runnel-client&client_secret=s3cr%2Bt%2F%3D&scope=PRINCIPAL_ROLE%3AALL"
+            "grant_type=client_credentials&client_id=clyote-client&client_secret=s3cr%2Bt%2F%3D&scope=PRINCIPAL_ROLE%3AALL"
         )
     );
     assert_eq!(sent[1].token.as_deref(), Some("tok-1"));
     assert_eq!(sent[2].token.as_deref(), Some("tok-1"));
 
     // Golden form without a scope, and with an explicit token URL that is not under the base.
-    let unscoped = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let unscoped = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     let wire = Wire::new(vec![
         token_reply("tok-1", Some(3600)),
         reply(200, json!({})),
@@ -259,10 +259,10 @@ fn rest_catalog_oauth2_form_cache_and_refresh() {
     catalog.ensure_namespace("raw", TIMEOUT).unwrap();
     assert_eq!(
         wire.sent()[0].body.as_deref(),
-        Some("grant_type=client_credentials&client_id=runnel-client&client_secret=s3cr%2Bt%2F%3D")
+        Some("grant_type=client_credentials&client_id=clyote-client&client_secret=s3cr%2Bt%2F%3D")
     );
     let elsewhere = OAuth2ClientCredentials::new(
-        "runnel-client",
+        "clyote-client",
         "s3cr+t/=",
         None,
         Some("https://auth.example.com/token".into()),
@@ -284,7 +284,7 @@ fn rest_catalog_oauth2_form_cache_and_refresh() {
         reply(200, json!({})),
         reply(404, json!({})),
     ]);
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     let mut catalog = RestCatalog::new(BASE, None, wire.clone(), auth).unwrap();
     catalog.ensure_namespace("raw", TIMEOUT).unwrap();
     assert_eq!(catalog.load_table("raw", "records", TIMEOUT), Ok(None));
@@ -301,7 +301,7 @@ fn rest_catalog_oauth2_form_cache_and_refresh() {
 #[test]
 fn rest_catalog_oauth2_basic_client_auth_leaves_the_credentials_out_of_the_form() {
     let auth =
-        OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", Some("all-apis".into()), None)
+        OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", Some("all-apis".into()), None)
             .unwrap()
             .with_client_auth(ClientAuth::Basic);
     let wire = Wire::new(vec![
@@ -317,7 +317,7 @@ fn rest_catalog_oauth2_basic_client_auth_leaves_the_credentials_out_of_the_form(
     assert_eq!(sent[0].token, None);
     assert_eq!(
         sent[0].basic,
-        Some(("runnel-client".to_owned(), "s3cr+t/=".to_owned()))
+        Some(("clyote-client".to_owned(), "s3cr+t/=".to_owned()))
     );
     assert_eq!(
         sent[0].body.as_deref(),
@@ -331,7 +331,7 @@ fn rest_catalog_oauth2_basic_client_auth_leaves_the_credentials_out_of_the_form(
 /// The default client auth is unchanged: the credentials are in the form, none as Basic.
 #[test]
 fn rest_catalog_oauth2_body_client_auth_is_the_default() {
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     // The token, the configuration read (no prefix is set), then the namespace.
     let wire = Wire::new(vec![
         token_reply("tok-1", Some(3600)),
@@ -368,7 +368,7 @@ fn rest_catalog_oauth2_refetches_after_expiry_by_the_injected_clock() {
     // expires_in 3600 is cached until 60 seconds before expiry: at 3539 s the first token serves,
     // and at 3541 s a second token is fetched.
     let clock = Clock::new();
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None)
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None)
         .unwrap()
         .with_clock(clock.reader());
     let wire = Wire::new(vec![
@@ -401,7 +401,7 @@ fn rest_catalog_oauth2_refetches_after_expiry_by_the_injected_clock() {
 fn rest_catalog_oauth2_default_lifetime_is_300_seconds() {
     // No expires_in: the token is cached for 240 seconds (300 less the 60 second margin).
     let clock = Clock::new();
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None)
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None)
         .unwrap()
         .with_clock(clock.reader());
     let wire = Wire::new(vec![
@@ -429,7 +429,7 @@ fn rest_catalog_oauth2_default_lifetime_is_300_seconds() {
 
 #[test]
 fn a_catalog_that_refuses_the_token_twice_says_its_one_retry_with_step_and_class_and_no_text() {
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     let wire = Wire::new(vec![
         token_reply("tok-1", Some(3600)),
         reply(200, json!({})),
@@ -438,14 +438,14 @@ fn a_catalog_that_refuses_the_token_twice_says_its_one_retry_with_step_and_class
         reply(401, json!({"error": "secret-catalog-text"})),
     ]);
     let mut catalog = RestCatalog::new(BASE, None, wire.clone(), auth).unwrap();
-    let (result, events) = runnel_core::object_failure::capture(|| {
+    let (result, events) = clyote_core::object_failure::capture(|| {
         catalog.load_table("secret-namespace", "secret-table", TIMEOUT)
     });
     assert_eq!(result, Err(CatalogError::Unauthorized));
     assert_eq!(events.len(), 1, "{events:?}");
     let event = &events[0];
     assert_eq!(event["severity"], "WARNING");
-    assert_eq!(event["message"], "runnel_destination_retry");
+    assert_eq!(event["message"], "clyote_destination_retry");
     assert_eq!(event["component"], "iceberg");
     assert_eq!(event["step"], "catalog_request");
     assert_eq!(event["reason"], "unauthenticated");
@@ -468,7 +468,7 @@ fn a_catalog_that_refuses_the_token_twice_says_its_one_retry_with_step_and_class
 #[test]
 fn rest_catalog_oauth2_refetches_once_after_a_401_then_refuses() {
     // A 401 invalidates the token, the request is sent once more with a new token, and it succeeds.
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     let wire = Wire::new(vec![
         token_reply("tok-1", Some(3600)),
         reply(200, json!({})),
@@ -488,7 +488,7 @@ fn rest_catalog_oauth2_refetches_once_after_a_401_then_refuses() {
     assert_eq!(sent[4].token.as_deref(), Some("tok-2"));
 
     // A second 401 after the refresh is Unauthorized, with no third attempt.
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     let wire = Wire::new(vec![
         token_reply("tok-1", Some(3600)),
         reply(200, json!({})),
@@ -504,7 +504,7 @@ fn rest_catalog_oauth2_refetches_once_after_a_401_then_refuses() {
     assert_eq!(wire.sent().len(), 5);
 
     // A token endpoint that refuses the client is Credentials, and no API call is made.
-    let auth = OAuth2ClientCredentials::new("runnel-client", "wrong", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "wrong", None, None).unwrap();
     let wire = Wire::new(vec![reply(401, json!({"error": "unauthorized_client"}))]);
     let mut catalog = RestCatalog::new(BASE, None, wire.clone(), auth).unwrap();
     assert_eq!(
@@ -514,7 +514,7 @@ fn rest_catalog_oauth2_refetches_once_after_a_401_then_refuses() {
     assert_eq!(wire.sent().len(), 1);
 
     // A token type other than bearer, or a token with a space, is refused before any API call.
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     let wire = Wire::new(vec![reply(
         200,
         json!({"access_token": "tok-1", "token_type": "mac"}),
@@ -524,7 +524,7 @@ fn rest_catalog_oauth2_refetches_once_after_a_401_then_refuses() {
         catalog.load_table("raw", "records", TIMEOUT),
         Err(CatalogError::InvalidResponse)
     );
-    let auth = OAuth2ClientCredentials::new("runnel-client", "s3cr+t/=", None, None).unwrap();
+    let auth = OAuth2ClientCredentials::new("clyote-client", "s3cr+t/=", None, None).unwrap();
     let wire = Wire::new(vec![reply(
         200,
         json!({"access_token": "tok 1", "expires_in": 3600}),

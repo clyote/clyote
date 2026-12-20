@@ -7,7 +7,7 @@
 //! (default 512) picks the profile's run budget and `MX_BUDGET_BYTES` overrides it.
 
 use super::*;
-use runnel_core::execution::{HttpStreamResponse, Limits};
+use clyote_core::execution::{HttpStreamResponse, Limits};
 
 /// The scripted provider as an in-memory port: it answers as the TLS provider does.
 struct MatrixApi {

@@ -24,7 +24,7 @@ fn exported(name: &str, record: impl FnOnce(&Meter)) -> Option<(String, Vec<Poin
     let provider = SdkMeterProvider::builder()
         .with_periodic_exporter(exporter.clone())
         .build();
-    record(&provider.meter("runnel-transform"));
+    record(&provider.meter("clyote-transform"));
     provider.force_flush().unwrap();
     let batches = exporter.get_finished_metrics().unwrap();
     let metric = batches

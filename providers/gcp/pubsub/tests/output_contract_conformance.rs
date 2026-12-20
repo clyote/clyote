@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use buffered_run::{RunHttp, Sent, at};
 use chrono::DateTime;
-use runnel_core::output_contract::{
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, LogicalType, PAYLOAD, PAYLOAD_COLUMN, conformance,
 };
-use runnel_pubsub::destination::PubSubDestinationRuntime;
+use clyote_pubsub::destination::PubSubDestinationRuntime;
 use serde_json::{Value, json};
 
 /// An attribute or a payload text, read into the normalized value of its column: instants in
@@ -75,11 +75,11 @@ fn published_rows(sent: &[Sent]) -> Vec<conformance::NormalizedRow> {
 /// undeclared field that the payload keeps.
 #[test]
 fn conforms_to_output_contract() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_pubsub::destination::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_pubsub::destination::register_destination();
     let documents = buffered_run::Documents::new("pubsub-conformance");
     let loaded = documents.load(&format!(
-        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:RUNNEL_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
+        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
         conformance::schema()
     ));
     let sent = Arc::new(Mutex::new(Vec::new()));

@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::execution::HttpTransportOptions;
+use clyote_core::execution::HttpTransportOptions;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 

@@ -90,7 +90,7 @@ fn the_dedup_buffer_follows_the_instance_only_when_a_limit_is_detected() {
 #[cfg(any(feature = "gcs", feature = "localfs"))]
 #[test]
 fn the_dedup_spill_is_opt_in_with_a_default_cap() {
-    use runnel_formats::DedupSpill;
+    use clyote_formats::DedupSpill;
     let os = |text: &str| Some(std::ffi::OsString::from(text));
     // Unset or empty: the in-memory merge, whatever the cap says.
     assert_eq!(dedup_spill_with(None, os("1024"), None), None);
@@ -126,7 +126,7 @@ fn the_dedup_spill_is_opt_in_with_a_default_cap() {
 #[cfg(any(feature = "gcs", feature = "localfs"))]
 #[test]
 fn the_default_spill_is_the_temporary_directory_when_it_can_be_written() {
-    use runnel_formats::DedupSpill;
+    use clyote_formats::DedupSpill;
     let temp = std::env::temp_dir();
     assert_eq!(
         default_dedup_spill_with(temp.clone(), None, None),
@@ -148,14 +148,14 @@ fn the_default_spill_is_the_temporary_directory_when_it_can_be_written() {
     );
     // No directory, a relative one, or a file: no spill.
     assert_eq!(
-        default_dedup_spill_with("/nonexistent/runnel-spill".into(), None, None),
+        default_dedup_spill_with("/nonexistent/clyote-spill".into(), None, None),
         None
     );
     assert_eq!(
         default_dedup_spill_with("relative".into(), None, None),
         None
     );
-    let file = temp.join(format!("runnel-spill-not-a-dir-{}", std::process::id()));
+    let file = temp.join(format!("clyote-spill-not-a-dir-{}", std::process::id()));
     std::fs::write(&file, b"").expect("file");
     assert_eq!(default_dedup_spill_with(file.clone(), None, None), None);
     let _ = std::fs::remove_file(file);
@@ -163,13 +163,13 @@ fn the_default_spill_is_the_temporary_directory_when_it_can_be_written() {
 
 /// The spill directory may be backed by the instance's memory (Cloud Run's local filesystem is),
 /// so a cap above what the instance can hold ends in a kill by the kernel, not in
-/// `RNL-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`. On the Linux gate at 512 MiB a 100,000-row merge held
+/// `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`. On the Linux gate at 512 MiB a 100,000-row merge held
 /// 270 MiB of spill and peaked the cgroup at 433 MiB. The default cap is a quarter of the instance
 /// memory when it is known, at most 1 GiB; a cap the operator sets is kept.
 #[cfg(any(feature = "gcs", feature = "localfs"))]
 #[test]
 fn the_default_spill_cap_is_a_quarter_of_the_instance_and_an_explicit_cap_wins() {
-    use runnel_formats::DedupSpill;
+    use clyote_formats::DedupSpill;
     let os = |text: &str| Some(std::ffi::OsString::from(text));
     let cap = |instance_mib, explicit: Option<&str>| {
         dedup_spill_with(
@@ -193,7 +193,7 @@ fn a_service_child_is_given_its_share_of_the_instance() {
     assert_eq!(
         child_environment_with(Some(instance(512)), 2),
         [(
-            "RUNNEL_INSTANCE_MEMORY_BYTES".to_owned(),
+            "CLYOTE_INSTANCE_MEMORY_BYTES".to_owned(),
             "268435456".to_owned()
         )]
     );
@@ -356,7 +356,7 @@ fn the_transform_stage_holds_a_quarter_of_the_instance_for_each_buffer() {
 
 #[test]
 fn the_peak_resident_set_is_read_from_the_kernels_status_text() {
-    let status = "Name:\trunnel\nVmPeak:\t  99999 kB\nVmHWM:\t  123456 kB\nVmRSS:\t  100 kB\n";
+    let status = "Name:\tclyote\nVmPeak:\t  99999 kB\nVmHWM:\t  123456 kB\nVmRSS:\t  100 kB\n";
     assert_eq!(parse_peak_rss_kib(status), Some(123_456));
     assert_eq!(parse_peak_rss_kib("VmRSS:\t 5 kB\n"), None);
     assert_eq!(parse_peak_rss_kib("VmHWM:\t lots kB\n"), None);

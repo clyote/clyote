@@ -6,18 +6,18 @@ mod common;
 
 use std::collections::BTreeSet;
 
+use clyote_enrich::{EnrichBlock, parse_enrich};
 use common::{edited, enrich_of, found, pipeline};
-use runnel_enrich::{EnrichBlock, parse_enrich};
 use serde_json::{Value, json};
 
-fn parse(pipeline: &Value) -> Result<EnrichBlock, Vec<runnel_enrich::Diagnostic>> {
+fn parse(pipeline: &Value) -> Result<EnrichBlock, Vec<clyote_enrich::Diagnostic>> {
     parse_enrich(enrich_of(pipeline), pipeline, None)
 }
 
 fn parse_with_inputs(
     pipeline: &Value,
     inputs: &[&str],
-) -> Result<EnrichBlock, Vec<runnel_enrich::Diagnostic>> {
+) -> Result<EnrichBlock, Vec<clyote_enrich::Diagnostic>> {
     let columns: BTreeSet<String> = inputs.iter().map(|c| (*c).to_owned()).collect();
     parse_enrich(enrich_of(pipeline), pipeline, Some(&columns))
 }

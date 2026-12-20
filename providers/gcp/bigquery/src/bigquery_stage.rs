@@ -10,11 +10,11 @@ use crate::bigquery_planner::{DestinationConfig, QueryPlan};
 use crate::bigquery_publication::supervise_control_timeout;
 use crate::bigquery_rest::{BigQueryApiError, BigQueryHttpPort, BigQueryRestClient};
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, CommitError, CommitPointer, SourceSyncMode, parse_pointer_object,
 };
-use runnel_core::execution::SelectedStreamDescriptor;
-use runnel_gcp_auth::GoogleTokenPort;
+use clyote_core::execution::SelectedStreamDescriptor;
+use clyote_gcp_auth::GoogleTokenPort;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -159,7 +159,7 @@ pub(crate) fn read_active_pointer(
     timeout: Duration,
 ) -> Result<(u64, CommitPointer), BigQueryApiError> {
     let (run_id, attempt_id, owner) = run;
-    let path = runnel_core::commit::pointer_path(pipeline_id);
+    let path = clyote_core::commit::pointer_path(pipeline_id);
     let object = store
         .read(&path, timeout)
         .map_err(|_| BigQueryApiError::ControlStore)?
@@ -384,7 +384,7 @@ impl<S: CommitControlPort> CommitControlPort for SharedStore<'_, S> {
         &mut self,
         path: &str,
         timeout: Duration,
-    ) -> Result<Option<runnel_core::commit::VersionedObject>, CommitError> {
+    ) -> Result<Option<clyote_core::commit::VersionedObject>, CommitError> {
         self.with(|store| store.read(path, timeout))
     }
 
@@ -403,7 +403,7 @@ impl<S: CommitControlPort> CommitControlPort for SharedStore<'_, S> {
         expected_generation: Option<u64>,
         bytes: Vec<u8>,
         timeout: Duration,
-    ) -> Result<runnel_core::commit::CasResult, CommitError> {
+    ) -> Result<clyote_core::commit::CasResult, CommitError> {
         self.with(|store| store.compare_and_swap(path, expected_generation, bytes, timeout))
     }
 
@@ -417,7 +417,7 @@ impl<S: CommitControlPort> CommitControlPort for SharedStore<'_, S> {
 
     fn verify_output(
         &mut self,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         timeout: Duration,
     ) -> Result<(), CommitError> {
         self.with(|store| store.verify_output(object, timeout))
@@ -425,7 +425,7 @@ impl<S: CommitControlPort> CommitControlPort for SharedStore<'_, S> {
 
     fn read_output(
         &mut self,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {

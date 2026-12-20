@@ -4,14 +4,14 @@ The row control-column contract is defined on one page: [Output contract](../ref
 
 ## Scope
 
-Runnel sources are `kind: manifest` documents. Destinations are Runnel-owned adapters configured in YAML.
+Clyote sources are `kind: manifest` documents. Destinations are Clyote-owned adapters configured in YAML.
 
-Runnel's GCS destination writes Runnel-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate opt-in adapter (`--features bigquery`) implementing append, overwrite, and key-based deduplication with transactional DML.
+Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate opt-in adapter (`--features bigquery`) implementing append, overwrite, and key-based deduplication with transactional DML.
 
 ## Sync-mode matrix
 
 Every destination type, one row each, from the manifests under `destinations/` and the pairs each type declares. A test
-(`runnel/cli/tests/type_pages.rs`) keeps the table equal to them. `Implemented` is a stable destination, `Experimental` a
+(`clyote/cli/tests/type_pages.rs`) keeps the table equal to them. `Implemented` is a stable destination, `Experimental` a
 destination that no test has run against a real service or an emulator, `Not accepted` a pair the type refuses. What each
 write mode promises, and where a destination does less, is stated once in
 [Write modes: one contract](../reference/delivery-guarantees.md#write-modes-one-contract). Iceberg is an option of `gcs`,
@@ -19,10 +19,10 @@ write mode promises, and where a destination does less, is stated once in
 
 | Destination | Full Refresh - Overwrite | Full Refresh - Append | Full Refresh - Overwrite + Deduped | Incremental - Append | Incremental - Append + Deduped |
 | --- | --- | --- | --- | --- | --- |
-| `local` | Implemented | Implemented | Implemented (Runnel-managed compaction) | Implemented | Implemented (Runnel-managed compaction) |
-| `gcs` (object view) | Implemented | Implemented | Implemented (Runnel-managed compaction) | Implemented | Implemented (Runnel-managed compaction) |
-| `s3` | Implemented | Implemented | Implemented (Runnel-managed compaction) | Implemented | Implemented (Runnel-managed compaction) |
-| `azure_blob` | Implemented | Implemented | Implemented (Runnel-managed compaction) | Implemented | Implemented (Runnel-managed compaction) |
+| `local` | Implemented | Implemented | Implemented (Clyote-managed compaction) | Implemented | Implemented (Clyote-managed compaction) |
+| `gcs` (object view) | Implemented | Implemented | Implemented (Clyote-managed compaction) | Implemented | Implemented (Clyote-managed compaction) |
+| `s3` | Implemented | Implemented | Implemented (Clyote-managed compaction) | Implemented | Implemented (Clyote-managed compaction) |
+| `azure_blob` | Implemented | Implemented | Implemented (Clyote-managed compaction) | Implemented | Implemented (Clyote-managed compaction) |
 | `bigquery` | Implemented | Implemented | Implemented (transactional DML) | Implemented | Implemented (transactional DML) |
 | `duckdb` | Implemented | Implemented | Implemented (one transaction) | Implemented | Implemented (one transaction) |
 | `postgres` | Implemented | Implemented | Implemented (one transaction) | Implemented | Implemented (one transaction) |
@@ -37,7 +37,7 @@ write mode promises, and where a destination does less, is stated once in
 | `kafka` | Not accepted | Experimental | Not accepted | Experimental (needs a `control` location) | Not accepted |
 | `devnull` | Implemented (nothing stored) | Implemented (nothing stored) | Implemented (nothing stored) | Not accepted | Not accepted |
 
-GCS implements all five sync-mode semantics, including bounded deduplication and atomic pointer publication of the visible object set, over a Runnel-managed logical table. Offline Rust suites cover every mode, file format, corrupt prior output, bounded compaction, partial staging, output verification, cancellation, and fenced pointer publication. Plain GCS object views are not Iceberg tables; use the opt-in Iceberg destination integration when catalog table interoperability is required. See [Delivery guarantees](../reference/delivery-guarantees.md) for the exact commit boundaries and tested guarantees of every destination.
+GCS implements all five sync-mode semantics, including bounded deduplication and atomic pointer publication of the visible object set, over a Clyote-managed logical table. Offline Rust suites cover every mode, file format, corrupt prior output, bounded compaction, partial staging, output verification, cancellation, and fenced pointer publication. Plain GCS object views are not Iceberg tables; use the opt-in Iceberg destination integration when catalog table interoperability is required. See [Delivery guarantees](../reference/delivery-guarantees.md) for the exact commit boundaries and tested guarantees of every destination.
 
 ## Control columns
 
@@ -48,7 +48,7 @@ and per-stream policy.
 
 ### Value types
 
-For GCS Avro/Parquet, Runnel now maps declared objects, arrays, and unions of
+For GCS Avro/Parquet, Clyote now maps declared objects, arrays, and unions of
 more than one kind to deterministic, lossless JSON strings in their own columns. An
 optional scalar written as `{type: [null, T]}` is a nullable column of type `T` (a nullable `date-time` is a
 nullable timestamp), not JSON text, and stays nullable when it is also
@@ -57,7 +57,7 @@ for GCS Avro/Parquet, Iceberg and BigQuery. A `date-time` value without an offse
 (`timestamp_without_timezone`) is read as UTC. This typing began with mapping policy v6.
 Mapping policy v7 and later (the current one is v10) preserve exact JSON number tokens, including
 integers beyond 2^53 and beyond the signed/unsigned 64-bit ranges, in complex
-columns and `_runnel_record_json`. Object keys are sorted
+columns and `_clyote_record_json`. Object keys are sorted
 by UTF-16 code units; array order and number tokens are retained. Unlike RFC 8785,
 this encoding does not convert numbers to IEEE 754 or normalize equivalent
 number spellings. Typed scalar destination limits still apply.
@@ -69,7 +69,7 @@ outside the signed/unsigned 64-bit range. For example, `9007199254740993.0` and
 is representable but `18446744073709551617` is not. Fractional `number` values
 retain the ordinary binary64 representation contract. Use a string field or
 preserved JSON when an identifier or decimal requires its full original precision.
-Unmapped fields remain in `_runnel_record_json`. This matches the documented GCS nested-value representation at
+Unmapped fields remain in `_clyote_record_json`. This matches the documented GCS nested-value representation at
 the field level, with deterministic key ordering. Declared JSON Schema `date`,
 `time`, and RFC 3339 `date-time` formats are written as typed Avro/Parquet
 logical values; explicit offsets are normalized to UTC for time/timestamp
@@ -83,7 +83,7 @@ The GCS destination takes two optional fields: `compression` and
 `compression_level`. Each stored Avro, Parquet or ORC object uses the codec named
 there. Absent, Avro writes `snappy` and Parquet writes `zstd` (level 1, with
 dictionary encoding disabled on the per-row raw ID and JSON payload columns
-`_runnel_raw_id` and `_runnel_record_json`).
+`_clyote_raw_id` and `_clyote_record_json`).
 
 | Format | `compression` values | Default when omitted | `compression_level` |
 |---|---|---|---|
@@ -93,13 +93,13 @@ dictionary encoding disabled on the per-row raw ID and JSON payload columns
 | ORC | `snappy`, `zstd`, `lz4`, `none` | `snappy` | not accepted: the library chooses the zstd level |
 | JSON Lines | `none` | `none` | not accepted |
 
-CSV and JSON Lines accept only `none`; any other codec is refused with `RNL-DESTINATION-COMPRESSION-INVALID`. ORC accepts
+CSV and JSON Lines accept only `none`; any other codec is refused with `CLY-DESTINATION-COMPRESSION-INVALID`. ORC accepts
 `snappy`, `zstd`, `lz4` and `none`. `gzip` and `deflate` are refused with the same code, and so is any
 `compression_level` with ORC.
 
 A level is accepted only with `deflate`, `gzip` or `zstd`, and never with ORC. The Avro deflate
 levels are limited to 0, 1, 6 and 9 because the Avro library names only those
-miniz_oxide levels; other levels are refused with `RNL-DESTINATION-COMPRESSION-INVALID`
+miniz_oxide levels; other levels are refused with `CLY-DESTINATION-COMPRESSION-INVALID`
 at `/compression_level`. A codec that the other format writes (for example
 `gzip` on Avro) is refused with the same code at `/compression`. Lz4 is the Parquet
 LZ4_RAW codec.
@@ -160,7 +160,7 @@ these files.
 
 An ORC destination writes Apache ORC through the `orc-rust` library, version 0.9.0, with its default features off. Each
 object is one part, named like the parts of the other formats, and holds the columns of the output contract in the same
-order as Parquet. An ORC file has no `runnel.output_contract_version` key; see [ORC files](../reference/output-contract.md#orc-files).
+order as Parquet. An ORC file has no `clyote.output_contract_version` key; see [ORC files](../reference/output-contract.md#orc-files).
 
 | Stream type | ORC type | Notes |
 | --- | --- | --- |
@@ -172,16 +172,16 @@ order as Parquet. An ORC file has no `runnel.output_contract_version` key; see [
 | `decimal` | `string` | the decimal text with the declared scale: the library cannot write `decimal` |
 | `time` format | `string` | the `HH:MM:SS` text with an optional fraction: the library cannot write `time` |
 | `string` | `string` | |
-| objects, arrays and `_runnel_record_json` | `string` | JSON text, as in Parquet |
+| objects, arrays and `_clyote_record_json` | `string` | JSON text, as in Parquet |
 
 - The codec is `snappy` by default, or `zstd`, `lz4` or `none`. The library chooses the zstd level. `gzip` and any
   `compression_level` are refused, as the [compression table](#object-compression) states.
 - A stripe is flushed each time about 4 MiB of buffered Arrow data is written, so an object of many stripes reads back
   in row order.
 - The library refuses a timestamp from `1969-12-31T23:59:59.001000Z` up to, but not including, the Unix epoch
-  (ORC-763). The page fails with `RNL-EXECUTION-SINK`, and the run fails. The instant is never stored as another
+  (ORC-763). The page fails with `CLY-EXECUTION-SINK`, and the run fails. The instant is never stored as another
   instant. Parquet and CSV store these instants.
-- Runnel's reader accepts an ORC object only when its columns are the stream's columns, with the same names, order and
+- Clyote's reader accepts an ORC object only when its columns are the stream's columns, with the same names, order and
   types, and refuses any other object. A decimal or time column is read back from its text.
 - The unit tests in `common/formats/tests/unit/orc_format/` check every type with nulls against the Parquet decode, the
   types the mapping names, hostile strings and JSON text, several stripes, other columns, a damaged object, the row
@@ -199,27 +199,27 @@ command before it touches storage, and it carries the diagnostic code named in t
 | --- | --- | --- | --- | --- | --- |
 | Write, append and overwrite | yes | yes | yes | yes | yes |
 | Deduplicating write modes | yes | yes | yes | yes | yes |
-| `empty_part` with `layout: flat_parts` | refused, `RNL-DESTINATION-EMPTY-PART-INVALID` | yes | refused, `RNL-DESTINATION-EMPTY-PART-INVALID` | refused, `RNL-DESTINATION-EMPTY-PART-INVALID` | refused, `RNL-DESTINATION-EMPTY-PART-INVALID` |
-| `runnel-ops flat-parts --compact` | not refused by the format check; the merge reads Parquet only, and Avro was not verified | yes | refused, `RNL-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `RNL-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `RNL-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` |
+| `empty_part` with `layout: flat_parts` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | yes | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` |
+| `clyote-ops flat-parts --compact` | not refused by the format check; the merge reads Parquet only, and Avro was not verified | yes | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` |
 | Repartition | yes | yes | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` |
-| Iceberg tables | refused, `RNL-DESTINATION-ICEBERG-FORMAT-INVALID` | yes | refused, `RNL-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `RNL-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `RNL-DESTINATION-ICEBERG-FORMAT-INVALID` |
+| Iceberg tables | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | yes | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` |
 | File landing reference reader | yes | yes | yes | yes | yes |
-| `runnel-ops export` | yes | yes | yes | yes | yes |
-| `runnel-ops attachments` | yes | yes | yes | yes | yes |
-| Readers through `runnel-view` (the origins of Runnel, runnel-transform and runnel-enrich) | yes | yes | yes | yes | yes |
+| `clyote-ops export` | yes | yes | yes | yes | yes |
+| `clyote-ops attachments` | yes | yes | yes | yes | yes |
+| Readers through `clyote-view` (the origins of Clyote, clyote-transform and clyote-enrich) | yes | yes | yes | yes | yes |
 | Events | yes | yes | yes | yes | yes |
 
-`runnel read` reads a source, not a destination, so no format applies to it. The refusal tests are in
+`clyote read` reads a source, not a destination, so no format applies to it. The refusal tests are in
 `adapters/iceberg/tests/unit/contract/iceberg_validation_tests.rs`, `providers/gcp/gcs/tests/unit/flat_parts/tests.rs`,
-`runnel/ops/tests/flat_parts_inputs.rs`, `common/formats/tests/unit/repartition_tests.rs` and
-`runnel/core/tests/unit/destinations/objects/compression_tests.rs`.
+`clyote/ops/tests/flat_parts_inputs.rs`, `common/formats/tests/unit/repartition_tests.rs` and
+`clyote/core/tests/unit/destinations/objects/compression_tests.rs`.
 
 ### Exact decimal columns
 
 An object destination may set `decimal: {precision, scale}` to store every JSON
 Schema `number` property as an exact fixed-point decimal instead of binary64.
 `precision` is from 1 to 38 and `scale` from 0 to `precision`; any other key or
-value is refused with `RNL-DESTINATION-DECIMAL-INVALID` at `/decimal`. Integers
+value is refused with `CLY-DESTINATION-DECIMAL-INVALID` at `/decimal`. Integers
 are unchanged, and a nullable union (`[number, null]`) keeps its `null`.
 
 The value's own decimal text is converted, never rounded or truncated. A value
@@ -273,7 +273,7 @@ have a stable winner for a fixed source response order. A dedup run must be
 atomic with output publication; cursor advancement must be recoverable across
 the destination and state store, and retries must not duplicate or lose records.
 BigQuery can transact DML across multiple tables, but that transaction does not
-include the Runnel cursor in GCS.
+include the Clyote cursor in GCS.
 Full Refresh - Overwrite + Deduped deduplicates the refreshed input before
 replacing the visible table. Full Refresh - Append + Deduped and Incremental -
 Append + Deduped compact keys across existing rows and new input. These semantics
@@ -288,10 +288,10 @@ merges the whole view again, the latest version of each key winning by the rule
 above (later objects are later positions). A view that already holds half of
 the run's record limit (`max_records`) or of its dedup byte bound merges sooner,
 so a merge never outgrows the limits that bound it. A run that appended says so
-in its Run Manifest (`dedup_deltas: true`, also in `runnel run --json`). Between
+in its Run Manifest (`dedup_deltas: true`, also in `clyote run --json`). Between
 merges a key appears once per run since the last merge, so a reader of such a view must take one row
 per key itself, for example `QUALIFY ROW_NUMBER() OVER (PARTITION BY <key> ORDER
-BY <cursor> DESC, _runnel_extracted_at DESC) = 1` over a BigQuery external table
+BY <cursor> DESC, _clyote_extracted_at DESC) = 1` over a BigQuery external table
 (extraction times come
 from each run's clock, so the merge's commit order is the exact tie-break).
 Sources compiled by a registered source family keep `compact_every_runs: 1`.
@@ -299,7 +299,7 @@ Sources compiled by a registered source family keep `compact_every_runs: 1`.
 ### Winner rule
 
 GCS and BigQuery keep the same row for each primary key, chosen by one rule
-owned by `runnel-core` (`runnel_core::dedup`):
+owned by `clyote-core` (`clyote_core::dedup`):
 
 1. **Highest cursor value**, when the source stream declares a cursor
    (`cursor_sync.cursor_field`, in either sync mode). A null or missing
@@ -312,11 +312,11 @@ Streams **without a cursor** start at rule 2: a current-run row replaces the
 committed row, and within one run the last row extracted wins. It keeps the newest version when
 an API returns records newest-first. GCS compaction calls the core rule
 directly. The BigQuery planner emits the same order as SQL:
-`ORDER BY <cursor> DESC NULLS LAST, _runnel_source_priority DESC,
-_runnel_stage_ordinal DESC`, with a canonical row hash as a last deterministic
+`ORDER BY <cursor> DESC NULLS LAST, _clyote_source_priority DESC,
+_clyote_stage_ordinal DESC`, with a canonical row hash as a last deterministic
 tie-break. Only validated, quoted identifiers reach the SQL.
 
-A shared fixture (`runnel/core/tests/fixtures/dedup/winner-parity.json`)
+A shared fixture (`clyote/core/tests/fixtures/dedup/winner-parity.json`)
 covers date-time, integer, and date cursors. These tests must keep its expected
 rows: the core rule, GCS compaction through real Avro and Parquet objects, and
 the planned BigQuery `ORDER BY` applied to the same rows by an offline
@@ -336,10 +336,10 @@ Each failure is a `source` diagnostic whose path is the manifest's
 `/streams/<index>/cursor_sync/cursor_field`:
 
 - `cursor_field` is a static name, not a template
-  (`RNL-DEDUP-CURSOR-TEMPLATED`).
+  (`CLY-DEDUP-CURSOR-TEMPLATED`).
 - The field resolves in the stream's local `schema_source` schema, as primary
-  keys must (`RNL-DEDUP-CURSOR-SCHEMA-MISMATCH`).
-- The destination declares it as a typed column (`RNL-DEDUP-CURSOR-UNTYPED`).
+  keys must (`CLY-DEDUP-CURSOR-SCHEMA-MISMATCH`).
+- The destination declares it as a typed column (`CLY-DEDUP-CURSOR-UNTYPED`).
   Cursor values are never compared as raw strings:
 
   | Declared column | Compared as | Source cursor format |
@@ -350,7 +350,7 @@ Each failure is a `source` diagnostic whose path is the manifest's
 
 - Every source format (`cursor_datetime_formats`, or else `datetime_format`)
   is the one its column type stores, so the values that drive the cursor state
-  can always be ranked (`RNL-DEDUP-CURSOR-FORMAT-INCOMPATIBLE`).
+  can always be ranked (`CLY-DEDUP-CURSOR-FORMAT-INCOMPATIBLE`).
 
 On GCS, typing follows local `$ref`s; `oneOf`/`anyOf`/`allOf` columns are not
 typed. A nullable `{type: [null, string], format: date-time}` column is typed
@@ -396,7 +396,7 @@ view then takes the new identity. Any other change is refused, as before
 
 - The new column is filled from the run that adds it on. In earlier rows (and,
   for `append_deduped`, in earlier rows the merge rewrites) it is null, and a
-  value the source already sent stays in `_runnel_record_json`, where an undeclared
+  value the source already sent stays in `_clyote_record_json`, where an undeclared
   field always goes.
 - The view's objects then carry two schemas. A reader must match columns by
   name and merge schemas (BigQuery external tables over the view, Spark with
@@ -427,7 +427,7 @@ destination's format. The named stream's
 objects are written with that schema, its `required` applies to it alone, and its
 view carries that schema's output identity; a dedup cursor column must be
 typed in it. A name no stream of the source declares is refused
-(`RNL-PIPELINE-STREAM-SCHEMA-UNKNOWN`). Moving a stream between `schema` and
+(`CLY-PIPELINE-STREAM-SCHEMA-UNKNOWN`). Moving a stream between `schema` and
 `stream_schemas` keeps its view only when its schema is the same or an allowed
 additive change; otherwise the run
 fails with `commit_failed`, as any other schema change. A stream's view is written

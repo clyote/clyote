@@ -1,7 +1,7 @@
 //! HTTPS transport, plain HTTP only for the hosts a connection names in `insecure_http_hosts`.
 //! Redirects and implicit decompression are disabled, and no setting turns certificate
 //! verification off.
-use runnel_core::execution::{
+use clyote_core::execution::{
     BidirectionalStream, ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse,
     HttpStreamResponse, TransportCause, note_transport_cause, safe_url,
 };
@@ -167,7 +167,7 @@ impl HttpsClient {
 impl HttpPort for HttpsClient {
     fn supports_transport_options(
         &self,
-        options: &runnel_core::execution::HttpTransportOptions,
+        options: &clyote_core::execution::HttpTransportOptions,
     ) -> bool {
         options.validate()
     }
@@ -231,8 +231,8 @@ impl HttpPort for HttpsClient {
     #[cfg(feature = "grpc")]
     fn open_grpc_stream(
         &mut self,
-        call: &runnel_core::execution::GrpcCall,
-    ) -> Result<Box<dyn runnel_core::execution::GrpcMessages>, runnel_core::execution::GrpcFailure>
+        call: &clyote_core::execution::GrpcCall,
+    ) -> Result<Box<dyn clyote_core::execution::GrpcMessages>, clyote_core::execution::GrpcFailure>
     {
         grpc::open(&self.policies, call)
     }

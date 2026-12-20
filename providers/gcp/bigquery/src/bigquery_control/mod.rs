@@ -7,14 +7,14 @@
 //! `pipelines/<pipeline_id>/bigquery/<run_id>/<attempt_id>/{query-intent,query-succeeded,query-failed}.json`
 //! and `bigquery-commits/<pipeline_id>/<run_id>/<attempt_id>.json`.
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     ActiveRun, CURSOR_STATE_SCHEMA_VERSION, CommitControlPort, CommitError, CommitPointer,
     CursorCheckpoint, EvolutionProof, ExternalCommittedOutput, ExternalStreamView,
     ExternalTableRef, MAX_CURSOR_STATE_BYTES, MAX_POINTER_BYTES, ManifestInputs, SourceSyncMode,
     WriteMode, check_pointer_object, external_evolution_proof, valid_digest, valid_identity,
     valid_segment, valid_stream_key,
 };
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::mapping::OutputIdentity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -137,7 +137,7 @@ pub struct PendingBigQueryRecovery {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BigQueryStreamCommit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_schema_observation: Option<runnel_core::execution::SourceSchemaObservation>,
+    pub source_schema_observation: Option<clyote_core::execution::SourceSchemaObservation>,
     pub identity: OutputIdentity,
     pub target: BigQueryTableRef,
     pub mode: WriteMode,
@@ -157,7 +157,7 @@ pub struct BigQueryStreamCommit {
 pub struct BigQueryCommitRecord {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub source_schema_observations:
-        BTreeMap<String, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<String, clyote_core::execution::SourceSchemaObservation>,
     pub schema_version: u32,
     pub pipeline_id: String,
     pub run_id: String,
@@ -218,7 +218,7 @@ pub fn resolve_bigquery_stream_view<S: CommitControlPort + ?Sized>(
     if !valid_segment(pipeline_id) || !valid_stream_key(stream) {
         return Err(CommitError::InvalidPreparedOutput);
     }
-    let path = runnel_core::commit::pointer_path(pipeline_id);
+    let path = clyote_core::commit::pointer_path(pipeline_id);
     let Some(object) = store.read(&path, timeout)? else {
         return Ok(None);
     };
@@ -382,7 +382,7 @@ pub fn record_bigquery_query_intent_for_job<S: CommitControlPort + ?Sized>(
         return Err(CommitError::InvalidPreparedOutput);
     }
     let pointer_object = store
-        .read(&runnel_core::commit::pointer_path(pipeline_id), timeout)?
+        .read(&clyote_core::commit::pointer_path(pipeline_id), timeout)?
         .ok_or(CommitError::FencedOwner)?;
     if pointer_object.generation != expected_generation
         || pointer_object.bytes.len() > MAX_POINTER_BYTES
@@ -525,7 +525,7 @@ pub fn read_bigquery_query_intent<S: CommitControlPort + ?Sized>(
     attempt_id: &str,
     timeout: std::time::Duration,
 ) -> Result<Option<BigQueryQueryIntent>, CommitError> {
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     read_bigquery_query_intent_with_history(
         store,
         pipeline_id,
@@ -534,7 +534,7 @@ pub fn read_bigquery_query_intent<S: CommitControlPort + ?Sized>(
         timeout,
         &mut history,
     )
-    .map_err(runnel_core::commit::history_compatibility_error)
+    .map_err(clyote_core::commit::history_compatibility_error)
 }
 
 pub fn read_bigquery_query_intent_with_history<S: CommitControlPort + ?Sized>(
@@ -543,7 +543,7 @@ pub fn read_bigquery_query_intent_with_history<S: CommitControlPort + ?Sized>(
     run_id: &str,
     attempt_id: &str,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<Option<BigQueryQueryIntent>, CommitError> {
     history.check()?;
     if !valid_segment(pipeline_id) || !valid_segment(run_id) || !valid_segment(attempt_id) {
@@ -654,7 +654,7 @@ pub fn record_bigquery_query_success<S: CommitControlPort + ?Sized>(
     query_sha256: &str,
     timeout: std::time::Duration,
 ) -> Result<BigQuerySuccessReceipt, CommitError> {
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     record_bigquery_query_success_with_history(
         store,
         pipeline_id,
@@ -665,7 +665,7 @@ pub fn record_bigquery_query_success<S: CommitControlPort + ?Sized>(
         timeout,
         &mut history,
     )
-    .map_err(runnel_core::commit::history_compatibility_error)
+    .map_err(clyote_core::commit::history_compatibility_error)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -677,7 +677,7 @@ pub fn record_bigquery_query_success_with_history<S: CommitControlPort + ?Sized>
     job_id: &str,
     query_sha256: &str,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<BigQuerySuccessReceipt, CommitError> {
     history.check()?;
     let intent = read_bigquery_query_intent_with_history(
@@ -727,7 +727,7 @@ pub fn record_bigquery_query_success_with_history<S: CommitControlPort + ?Sized>
                 .complete(store.read(&path, history.timeout(timeout)?))?
                 .ok_or_else(|| {
                     CommitError::HistoryRead(
-                        history.diagnostic(runnel_core::commit::HistoryReadFailure::StorageFailed),
+                        history.diagnostic(clyote_core::commit::HistoryReadFailure::StorageFailed),
                     )
                 })?;
             let existing_success: BigQueryQuerySuccess =
@@ -751,7 +751,7 @@ pub fn read_bigquery_query_success_with_history<S: CommitControlPort + ?Sized>(
     run_id: &str,
     attempt_id: &str,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<Option<BigQueryQuerySuccess>, CommitError> {
     history.check()?;
     let Some(intent) = read_bigquery_query_intent_with_history(
@@ -809,7 +809,7 @@ pub fn record_bigquery_query_failure_with_history<S: CommitControlPort + ?Sized>
     query_sha256: &str,
     reason: BigQueryQueryFailureReason,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<BigQueryQueryFailure, CommitError> {
     history.check()?;
     let intent = read_bigquery_query_intent_with_history(
@@ -854,7 +854,7 @@ pub fn record_bigquery_query_failure_with_history<S: CommitControlPort + ?Sized>
                 .complete(store.read(&path, history.timeout(timeout)?))?
                 .ok_or_else(|| {
                     CommitError::HistoryRead(
-                        history.diagnostic(runnel_core::commit::HistoryReadFailure::StorageFailed),
+                        history.diagnostic(clyote_core::commit::HistoryReadFailure::StorageFailed),
                     )
                 })?;
             let existing_failure: BigQueryQueryFailure =
@@ -874,7 +874,7 @@ pub fn read_bigquery_query_failure_with_history<S: CommitControlPort + ?Sized>(
     run_id: &str,
     attempt_id: &str,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<Option<BigQueryQueryFailure>, CommitError> {
     history.check()?;
     let Some(intent) = read_bigquery_query_intent_with_history(

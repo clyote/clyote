@@ -2,9 +2,9 @@
 //! 1. Execute pre-batch DDL (`CREATE SCHEMA/TABLE IF NOT EXISTS`, `ALTER TABLE ADD COLUMN`).
 //! 2. Execute `BatchExecuteStatement` with a deterministic `ClientToken` derived from `run_key`.
 //! 3. On unknown-outcome failure, resubmit with the same `ClientToken`, then query
-//!    `_runnel_commits` by `pipeline_id` and apply `decide_recovery`.
+//!    `_clyote_commits` by `pipeline_id` and apply `decide_recovery`.
 
-use runnel_s3_client::credentials::CredentialsProvider;
+use clyote_s3_client::credentials::CredentialsProvider;
 
 use crate::control::{DEFAULT_CONTROL_TABLE, RecoveryDecision, decide_recovery};
 use crate::data_api::{

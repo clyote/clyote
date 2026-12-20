@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # 25-4, 25-5, 25-6, 28-13. See prove-gcp-gcs-bq.sh for common GCP/evidence settings.
-# Required: GCP_REGION, PROOF_IMAGE (digest-pinned release image with Runnel Transform events), PROOF_RUNTIME_SA,
+# Required: GCP_REGION, PROOF_IMAGE (digest-pinned release image with Clyote Transform events), PROOF_RUNTIME_SA,
 # PROOF_PUSH_SA (existing service accounts in GCP_PROJECT). The caller needs actAs on both.
 # Pub/Sub's service agent must already be able to mint tokens for PROOF_PUSH_SA.
 # Required parity inputs: SURVEY_READINGS_PIPELINE (the Pipeline document, inside a local bundle with
-# `manifests/` and `pipelines/`, whose one Runnel Transform stage reads one day of real raw data), SURVEY_READINGS_DBT_PARQUET (local dbt export of that same day), and
+# `manifests/` and `pipelines/`, whose one Clyote Transform stage reads one day of real raw data), SURVEY_READINGS_DBT_PARQUET (local dbt export of that same day), and
 # SURVEY_READINGS_COLUMNS (comma-separated business columns, including keys, in both results).
 # The bundle must name the generated output bucket/prefix, supplied as @PROOF_BUCKET@
 # in its YAML files; its Pipeline holds a single `transform` stage (else name it in SURVEY_READINGS_STAGE). It reads raw through its existing origin configuration.
 # Optional: PROOF_POKE_PROXY (HTTPS URL ending /) and PROOF_POKE_SECRET (pinned Secret
 # Manager version accessible by the runtime SA); these exercise authenticated PokeAPI input.
-# Requires gcloud, curl, jq, duckdb, python3, and RUNNEL_TRANSFORM_BIN (default runnel-transform).
+# Requires gcloud, curl, jq, duckdb, python3, and CLYOTE_TRANSFORM_BIN (default clyote-transform).
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dev/scripts/live-proofs/prove-gcp-gcs-bq.sh
 source "$here/prove-gcp-gcs-bq.sh"
 : "${GCP_REGION:?Set GCP_REGION}"
-: "${PROOF_IMAGE:?Set PROOF_IMAGE to the digest-pinned Runnel release image}"
+: "${PROOF_IMAGE:?Set PROOF_IMAGE to the digest-pinned Clyote release image}"
 : "${PROOF_RUNTIME_SA:?Set PROOF_RUNTIME_SA}"
 : "${PROOF_PUSH_SA:?Set PROOF_PUSH_SA}"
 : "${SURVEY_READINGS_PIPELINE:?Set SURVEY_READINGS_PIPELINE}"
@@ -30,7 +30,7 @@ if [[ -n "${PROOF_POKE_PROXY:-}${PROOF_POKE_SECRET:-}" ]]; then
     [[ "${PROOF_POKE_PROXY:-}" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?/$ ]]
     [[ "${PROOF_POKE_SECRET:-}" =~ ^projects/[A-Za-z0-9-]+/secrets/[A-Za-z0-9_-]+/versions/[1-9][0-9]*$ ]]
 fi
-RUNNEL_TRANSFORM_BIN=${RUNNEL_TRANSFORM_BIN:-runnel-transform}
+CLYOTE_TRANSFORM_BIN=${CLYOTE_TRANSFORM_BIN:-clyote-transform}
 # The bundle of the parity Pipeline: the folder that holds `pipelines/`, which the manifests are read from.
 survey_pipeline=$(cd -- "$(dirname -- "$SURVEY_READINGS_PIPELINE")" && pwd)/$(basename -- "$SURVEY_READINGS_PIPELINE")
 survey_bundle=$(dirname -- "$survey_pipeline")
@@ -39,7 +39,7 @@ while [[ "$survey_bundle" != / && "$(basename -- "$survey_bundle")" != pipelines
 done
 [[ "$(basename -- "$survey_bundle")" == pipelines ]]
 survey_bundle=$(dirname -- "$survey_bundle")
-for command_name in gcloud curl jq duckdb python3 "$RUNNEL_TRANSFORM_BIN"; do command -v "$command_name" >/dev/null; done
+for command_name in gcloud curl jq duckdb python3 "$CLYOTE_TRANSFORM_BIN"; do command -v "$command_name" >/dev/null; done
 proof_init
 scheduler_location=${GCP_SCHEDULER_LOCATION:-$GCP_REGION}
 extract="$tag-extract" derived="$tag-derived"
@@ -87,8 +87,8 @@ for topic in "$dlq" "$event_topic"; do
 done
 
 # The bundle the two services mount: one manifest, and one Pipeline that extracts and holds the
-# Runnel Transform stage that reads what it committed. `runnel run` ignores the stage; the serve
-# project below runs it with `runnel-transform run --stage`.
+# Clyote Transform stage that reads what it committed. `clyote run` ignores the stage; the serve
+# project below runs it with `clyote-transform run --stage`.
 mkdir -p "$out/config/manifests/proof-poke" "$out/config/pipelines/$extract"
 write_poke_manifest >"$out/config/manifests/proof-poke/manifest.yaml"
 if [[ -n "${PROOF_POKE_PROXY:-}" ]]; then
@@ -106,7 +106,7 @@ PY
 fi
 
 cat >"$out/config/pipelines/$extract/pipeline.yaml" <<YAML
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: $extract
 source:
@@ -132,7 +132,7 @@ transform:
       prefix: derived
       events:
         topic: projects/$GCP_PROJECT/topics/$event_topic
-        source: urn:runnel:proof:$derived
+        source: urn:clyote:proof:$derived
         key: "{{ record['name'] }}"
         commit_notifications: true
     outputs:
@@ -143,7 +143,7 @@ transform:
 YAML
 printf 'SELECT name, url FROM pokemon\n' >"$out/config/pipelines/$extract/pokemon.sql"
 cat >"$out/config/serve.yaml" <<YAML
-api_version: runnel/v1
+api_version: clyote/v1
 kind: serve
 limits: {max_concurrent_runs: 1, memory_bytes: 536870912, shutdown_seconds: 9}
 pipelines:
@@ -181,7 +181,7 @@ push_subscription "$tick_topic" "$extract_url" /pubsub
 push_subscription "$raw_topic" "$derived_url" "/pubsub?pipeline=$derived"
 push_subscription "$bad_topic" "$derived_url" /proof-missing
 gcp storage buckets notifications create "gs://$bucket" --topic "$raw_topic" --event-types OBJECT_FINALIZE \
-    --payload-format json --object-prefix "raw/_runnel/control/pipelines/$extract/commit-pointer.json"
+    --payload-format json --object-prefix "raw/_clyote/control/pipelines/$extract/commit-pointer.json"
 for endpoint in "$extract_url/pubsub" "$derived_url/pubsub?pipeline=$derived"; do
     [[ $(curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' \
         --request POST "$endpoint") =~ ^40[13]$ ]]
@@ -218,7 +218,7 @@ for file in Path(sys.argv[1]).rglob("*.yaml"):
 PY
 survey_stage=()
 if [[ -n "${SURVEY_READINGS_STAGE:-}" ]]; then survey_stage=(--stage "$SURVEY_READINGS_STAGE"); fi
-"$RUNNEL_TRANSFORM_BIN" run --pipeline "$out/survey-readings/${survey_pipeline#"$survey_bundle"/}" \
+"$CLYOTE_TRANSFORM_BIN" run --pipeline "$out/survey-readings/${survey_pipeline#"$survey_bundle"/}" \
     ${survey_stage[@]+"${survey_stage[@]}"} --idempotency-key "$tag-parity" --json >"$out/survey-readings.json" 2>"$out/survey-readings.log"
 python3 - "$out/survey-readings.json" "$SURVEY_READINGS_DBT_PARQUET" "$SURVEY_READINGS_COLUMNS" "$bucket" <<'PY'
 import json
@@ -235,7 +235,7 @@ def literal(value):
 run = json.loads(Path(result).read_text())
 outputs = [obj for obj in run["outputs"] if obj["stream"] == "survey_readings"]
 if run["status"] != "succeeded" or not outputs:
-    raise SystemExit("Runnel Transform produced no survey_readings output")
+    raise SystemExit("Clyote Transform produced no survey_readings output")
 with tempfile.TemporaryDirectory() as work:
     paths = []
     for idx, obj in enumerate(outputs):
@@ -278,11 +278,11 @@ print(*(datetime.datetime.fromtimestamp(int(x), datetime.timezone.utc).isoformat
 PY
 )
 cadence_count() {
-    gcp logging read "resource.type=cloud_run_revision AND resource.labels.service_name=\"$extract\" AND timestamp>=\"$start_time\" AND timestamp<\"$end_time\" AND (jsonPayload.message=runnel_run_lifecycle OR jsonPayload.message=runnel_serve_interval_skipped)" \
+    gcp logging read "resource.type=cloud_run_revision AND resource.labels.service_name=\"$extract\" AND timestamp>=\"$start_time\" AND timestamp<\"$end_time\" AND (jsonPayload.message=clyote_run_lifecycle OR jsonPayload.message=clyote_serve_interval_skipped)" \
         --limit 2000 --format=json >"$out/e10-logs.json" &&
         jq -e '([.[].jsonPayload | select(.phase == "invocation" and .state == "started") | .run_id] | unique | length) == 120
             and ([.[].jsonPayload | select(.phase == "run" and .state == "succeeded") | .run_id] | unique | length) == 120
-            and all(.[].jsonPayload; .message != "runnel_serve_interval_skipped")' "$out/e10-logs.json" >/dev/null
+            and all(.[].jsonPayload; .message != "clyote_serve_interval_skipped")' "$out/e10-logs.json" >/dev/null
 }
 wait_until 300 cadence_count
-echo "Cloud Run OIDC push, DLQ, Scheduler, Runnel Transform parity, and E10 passed. Evidence: $out"
+echo "Cloud Run OIDC push, DLQ, Scheduler, Clyote Transform parity, and E10 passed. Evidence: $out"

@@ -2,8 +2,8 @@
 
 mod common;
 
+use clyote_enrich::{TaxonomyStatus, label_set_digest, parse_taxonomy, parse_taxonomy_yaml};
 use common::{found, yaml_file};
-use runnel_enrich::{TaxonomyStatus, label_set_digest, parse_taxonomy, parse_taxonomy_yaml};
 use serde_json::{Value, json};
 
 fn example() -> Value {

@@ -1,8 +1,8 @@
 //! BigQuery SQL for the deduplication winner rule shared with GCS (owned by
-//! `runnel_core::dedup`). For each primary key the kept row has:
+//! `clyote_core::dedup`). For each primary key the kept row has:
 //! 1. the highest typed cursor (`DESC NULLS LAST`), when the stream has one;
-//! 2. then current-run rows over committed rows (`_runnel_source_priority`);
-//! 3. then the later extraction position (`_runnel_stage_ordinal`).
+//! 2. then current-run rows over committed rows (`_clyote_source_priority`);
+//! 3. then the later extraction position (`_clyote_stage_ordinal`).
 //!
 //! A canonical row hash breaks any remaining tie deterministically. Only
 //! validated, quoted identifiers reach the SQL text.
@@ -28,7 +28,7 @@ pub(crate) fn staged_rows_source(
 }
 
 /// Keep one row per primary key of `source` by the winner rule. `incremental`
-/// sources union committed rows (`_runnel_source_priority` 0) with staged rows
+/// sources union committed rows (`_clyote_source_priority` 0) with staged rows
 /// (priority 1); other sources hold current-run rows only.
 pub(crate) fn deduped_select(
     source: &str,
@@ -50,17 +50,17 @@ pub(crate) fn deduped_select(
             path: "/cursor_field".to_owned(),
         });
     }
-    let mut order = runnel_core::dedup::winner_order(cursor.is_some(), incremental)
+    let mut order = clyote_core::dedup::winner_order(cursor.is_some(), incremental)
         .into_iter()
         .map(|criterion| match criterion {
-            runnel_core::dedup::WinnerCriterion::CursorDescendingNullsLast => {
+            clyote_core::dedup::WinnerCriterion::CursorDescendingNullsLast => {
                 quote_identifier(cursor.expect("cursor criterion requires a cursor"))
                     .map(|column| format!("{column} DESC NULLS LAST"))
             }
-            runnel_core::dedup::WinnerCriterion::CurrentRunFirst => {
-                Ok("`_runnel_source_priority` DESC".to_owned())
+            clyote_core::dedup::WinnerCriterion::CurrentRunFirst => {
+                Ok("`_clyote_source_priority` DESC".to_owned())
             }
-            runnel_core::dedup::WinnerCriterion::ExtractionPositionDescending => {
+            clyote_core::dedup::WinnerCriterion::ExtractionPositionDescending => {
                 Ok(format!("`{ROW_ORDINAL_COLUMN}` DESC"))
             }
         })

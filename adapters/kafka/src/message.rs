@@ -6,15 +6,15 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use runnel_core::execution::ExecutionError;
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{Cell, ControlValues, PAYLOAD_COLUMN, RowInput, canonical_json};
+use clyote_core::execution::ExecutionError;
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{Cell, ControlValues, PAYLOAD_COLUMN, RowInput, canonical_json};
 use serde_json::Value;
 
 /// The header that names the stream of a message.
-pub const STREAM_HEADER: &str = "runnel_stream";
+pub const STREAM_HEADER: &str = "clyote_stream";
 /// The header that names the run that produced a message.
-pub const RUN_HEADER: &str = "runnel_run_id";
+pub const RUN_HEADER: &str = "clyote_run_id";
 
 /// One message, as it is handed to the producer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub struct OutgoingMessage {
     pub key: Option<Vec<u8>>,
     /// The JSON text of the output-contract row of the record.
     pub value: Vec<u8>,
-    /// `runnel_stream` and `runnel_run_id`.
+    /// `clyote_stream` and `clyote_run_id`.
     pub headers: Vec<(String, Vec<u8>)>,
     /// The instant the run extracted the record, so a retry of the run stamps the same time.
     pub timestamp: DateTime<Utc>,
@@ -75,7 +75,7 @@ pub fn message_key(record: &Value, primary_key: &[Vec<String>]) -> Option<Vec<u8
 }
 
 /// The JSON text of the row of one record: the control columns of the output contract, each by the
-/// name and the value the contract derives, and the whole record in `_runnel_record_json`. The
+/// name and the value the contract derives, and the whole record in `_clyote_record_json`. The
 /// payload and the metadata are written into the row as the JSON text they already are, so a
 /// number keeps the token the source sent.
 fn row_text(control: &ControlValues) -> Result<String, ExecutionError> {
@@ -108,7 +108,7 @@ fn row_text(control: &ControlValues) -> Result<String, ExecutionError> {
 }
 
 /// Encode one record. The control values come from `context` (see
-/// [`runnel_core::output_contract::RunLoad`]); `record_index` is the position of the record in the
+/// [`clyote_core::output_contract::RunLoad`]); `record_index` is the position of the record in the
 /// extraction of its stream, which the record ID is derived from.
 ///
 /// # Errors

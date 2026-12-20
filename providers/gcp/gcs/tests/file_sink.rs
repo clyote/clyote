@@ -1,8 +1,8 @@
 //! The Cloud Storage file sink against a fake JSON API: the commit semantics of the design's
 //! section 3 (create-only upload, digest patched under the generation, reuse touches the object).
-use runnel_core::execution::FileSinkProvider;
-use runnel_core::file_download::{FileCreate, FileSinkError};
-use runnel_gcs::GcsFileSinks;
+use clyote_core::execution::FileSinkProvider;
+use clyote_core::file_download::{FileCreate, FileSinkError};
+use clyote_gcs::GcsFileSinks;
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 use std::time::Duration;
@@ -79,9 +79,9 @@ fn an_upload_is_sealed_with_its_digest_and_found_again_as_existing() {
     let stored = object(&fake).unwrap();
     assert_eq!(stored["name"], OBJECT);
     assert_eq!(stored["contentType"], "audio/ogg");
-    assert_eq!(stored["metadata"]["runnel-key"], NAME);
-    assert_eq!(stored["metadata"]["runnel-run"], "run-1");
-    assert!(stored["metadata"]["runnel-sha256"].is_null());
+    assert_eq!(stored["metadata"]["clyote-key"], NAME);
+    assert_eq!(stored["metadata"]["clyote-run"], "run-1");
+    assert!(stored["metadata"]["clyote-sha256"].is_null());
     assert_eq!(
         sink.existing(NAME).unwrap().unwrap().sha256,
         None,
@@ -164,9 +164,9 @@ fn reuse_marks_the_object_young_under_the_metageneration() {
     let existing = later.existing(NAME).unwrap().unwrap();
     later.touch(&existing).unwrap();
     let stored = object(&fake).unwrap();
-    assert_eq!(stored["metadata"]["runnel-last-run"], "run-2");
+    assert_eq!(stored["metadata"]["clyote-last-run"], "run-2");
     assert_eq!(
-        stored["metadata"]["runnel-run"], "run-1",
+        stored["metadata"]["clyote-run"], "run-1",
         "the creator is kept"
     );
     assert_eq!(stored["metageneration"], "3");
@@ -199,7 +199,7 @@ fn a_seal_that_disagrees_about_the_size_is_an_integrity_failure() {
         sink.seal(&created, &"a".repeat(64), 99, "audio/ogg"),
         Err(FileSinkError::Integrity)
     );
-    assert!(object(&fake).unwrap()["metadata"]["runnel-sha256"].is_null());
+    assert!(object(&fake).unwrap()["metadata"]["clyote-sha256"].is_null());
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn transient_reads_and_fenced_patches_rebuild_the_client_and_land_the_file() {
     }
     sink.touch(&existing).unwrap();
     assert_eq!(
-        object(&fake).unwrap()["metadata"]["runnel-last-run"],
+        object(&fake).unwrap()["metadata"]["clyote-last-run"],
         "retry-run"
     );
     assert_eq!(builds.load(Ordering::Relaxed), 6);
@@ -331,7 +331,7 @@ fn transient_reads_and_fenced_patches_rebuild_the_client_and_land_the_file() {
     assert_eq!(adopted.generation, existing.generation);
     assert_eq!(adopted.bytes, 5);
     assert_eq!(
-        object(&fake).unwrap()["metadata"]["runnel-sha256"],
+        object(&fake).unwrap()["metadata"]["clyote-sha256"],
         adopted.sha256
     );
     let state = fake.state.lock().unwrap();
@@ -418,7 +418,7 @@ fn a_sink_whose_client_cannot_be_built_is_reported_as_a_client_failure() {
 
 #[test]
 fn each_repeat_of_a_failed_read_is_said_with_its_stage_and_the_class_of_the_answer() {
-    use runnel_core::file_download::{FileStage, SinkRetry, StorageClass};
+    use clyote_core::file_download::{FileStage, SinkRetry, StorageClass};
     let fake = Arc::new(FakeGcs::start());
     let mut sink = sinks(&fake, "run-1").open(QUANTUM).unwrap();
     fake.state.lock().unwrap().fail_metadata_reads = vec![429, 503];
@@ -443,7 +443,7 @@ fn each_repeat_of_a_failed_read_is_said_with_its_stage_and_the_class_of_the_answ
 
 #[test]
 fn a_read_that_keeps_failing_ends_with_the_class_of_its_last_answer() {
-    use runnel_core::file_download::{FileStage, StorageClass};
+    use clyote_core::file_download::{FileStage, StorageClass};
     for (status, class) in [
         (403, StorageClass::Forbidden),
         (429, StorageClass::RateLimited),
@@ -475,7 +475,7 @@ fn a_read_that_keeps_failing_ends_with_the_class_of_its_last_answer() {
 
 #[test]
 fn an_upload_the_store_refuses_is_one_attempt_with_its_class_and_no_retry() {
-    use runnel_core::file_download::StorageClass;
+    use clyote_core::file_download::StorageClass;
     let fake = Arc::new(FakeGcs::start());
     let mut sink = sinks(&fake, "run-1").open(QUANTUM).unwrap();
     fake.state.lock().unwrap().fail_uploads = vec![403];
@@ -523,8 +523,8 @@ fn an_upload_the_store_answers_with_a_server_error_once_still_lands_whole() {
     // A repeat by the sink, if there was one, is the upload's and says its class.
     assert!(
         sink.take_retries().iter().all(|retry| {
-            retry.stage == runnel_core::file_download::FileStage::Upload
-                && retry.class == runnel_core::file_download::StorageClass::Server
+            retry.stage == clyote_core::file_download::FileStage::Upload
+                && retry.class == clyote_core::file_download::StorageClass::Server
         }),
         "only upload repeats of class server are possible here"
     );

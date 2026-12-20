@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use buffered_run::{RunHttp, at};
 use chrono::DateTime;
-use runnel_clickhouse::run::ClickHouseRuntime;
-use runnel_core::output_contract::{CONTROL_COLUMNS, LogicalType, PAYLOAD, conformance};
+use clyote_clickhouse::run::ClickHouseRuntime;
+use clyote_core::output_contract::{CONTROL_COLUMNS, LogicalType, PAYLOAD, conformance};
 use serde_json::{Value, json};
 
 /// A staged value read into the normalized value of its column: instants in microseconds, JSON
@@ -46,11 +46,11 @@ fn normalized_value(column: &str, value: &Value) -> Value {
 /// undeclared field that the payload keeps.
 #[test]
 fn conforms_to_output_contract() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_clickhouse::register();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
     let documents = buffered_run::Documents::new("clickhouse-conformance");
     let loaded = documents.load(&format!(
-        "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: runnel\nuser_secret: env:RUNNEL_TEST_CLICKHOUSE_USER\npassword_secret: env:RUNNEL_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: overwrite\nschema: {}\n",
+        "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: clyote\nuser_secret: env:CLYOTE_TEST_CLICKHOUSE_USER\npassword_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: overwrite\nschema: {}\n",
         conformance::schema()
     ));
     // The staged rows, as the server received them, one object per row.
@@ -67,16 +67,16 @@ fn conforms_to_output_contract() {
                 .query_pairs()
                 .find(|(key, _)| key == "query")
                 .map_or_else(|| body.clone(), |(_, value)| value.into_owned());
-            let answer = if statement.starts_with("INSERT INTO `db`.`runnel_stg_") {
+            let answer = if statement.starts_with("INSERT INTO `db`.`clyote_stg_") {
                 state
                     .lock()
                     .unwrap()
                     .extend(body.lines().map(|line| serde_json::from_str(line).unwrap()));
                 String::new()
-            } else if statement.starts_with("SELECT count() FROM `db`.`runnel_stg_") {
+            } else if statement.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
                 format!("{}\n", state.lock().unwrap().len())
             } else if statement.contains("uniqExact(run_id)")
-                || statement.starts_with("SELECT count() FROM `db`.`runnel_control`")
+                || statement.starts_with("SELECT count() FROM `db`.`clyote_control`")
                 || statement.starts_with("SELECT count() FROM (SELECT run_id")
             {
                 // No run of the stream was published before this one and no rival holds the lease.

@@ -2,7 +2,7 @@
 //!
 //! Writes extracted records and output contract columns to Google Sheets tabs
 //! via the Google Sheets API v4 (one atomic `spreadsheets.batchUpdate` for overwrite,
-//! `values:append` after a header check for append) using Runnel's `HttpPort` and Google ADC or
+//! `values:append` after a header check for append) using Clyote's `HttpPort` and Google ADC or
 //! an explicit bearer token secret.
 
 use std::any::Any;
@@ -10,27 +10,27 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     ExternalCommittedOutput, ExternalTableRef, ManifestCounts, ManifestInputs, RunFailure,
     RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     self, ControlLocation, ControlReceiptReader, DestinationContract, DestinationFlags,
     DestinationOperation, DestinationRegistration, DestinationRuntime, DynSecrets,
     LoadedDestination, ModePair, OperationCapabilities, Prepared, RunInvocation, RunOutputs,
     RunResult, StreamSelection,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, ExecutionError, HttpMethod, HttpPort, HttpRequest,
     Mode, RecordSink,
 };
-use runnel_core::mapping::{OutputIdentity, RecordContext};
-use runnel_core::output_contract::{
+use clyote_core::mapping::{OutputIdentity, RecordContext};
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, ControlValues, PAYLOAD_COLUMN, RowInput, RunLoad, canonical_json,
 };
-use runnel_core::sources::SourceRunContext;
-use runnel_core::{Diagnostic, ValidatedConfiguration};
-use runnel_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_core::sources::SourceRunContext;
+use clyote_core::{Diagnostic, ValidatedConfiguration};
+use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 mod controlled;
@@ -102,7 +102,7 @@ impl SheetsDestinationConfig {
             None => SHEETS_API_ROOT.to_owned(),
             Some(v) => v
                 .as_str()
-                .filter(|s| runnel_core::destinations::valid_api_root(s))
+                .filter(|s| clyote_core::destinations::valid_api_root(s))
                 .ok_or("/api_root")?
                 .trim_end_matches('/')
                 .to_owned(),
@@ -111,7 +111,7 @@ impl SheetsDestinationConfig {
             None => None,
             Some(v) => Some(
                 v.as_str()
-                    .filter(|s| s.len() <= 512 && runnel_core::secrets::reference_is_valid(s))
+                    .filter(|s| s.len() <= 512 && clyote_core::secrets::reference_is_valid(s))
                     .ok_or("/access_token_secret")?
                     .to_owned(),
             ),
@@ -157,12 +157,12 @@ impl LoadedDestination for LoadedSheets {
                 .0
                 .schema
                 .as_ref()
-                .and_then(runnel_core::mapping::schema_document_identity)
-                .unwrap_or_else(|| runnel_core::digest::sha256_hex("sheets-any")),
+                .and_then(clyote_core::mapping::schema_document_identity)
+                .unwrap_or_else(|| clyote_core::digest::sha256_hex("sheets-any")),
             // A digest, as the commit records require of every identity.
-            format: runnel_core::digest::sha256_hex(format!(
+            format: clyote_core::digest::sha256_hex(format!(
                 "sheets-v4:output-contract-v{}",
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             )),
         }
     }
@@ -170,8 +170,8 @@ impl LoadedDestination for LoadedSheets {
         mode_for(&self.0, mode)
     }
     fn contract_mismatch(&self) -> Diagnostic {
-        runnel_core::diagnostic(
-            "RNL-SHEETS-DESTINATION-INVALID",
+        clyote_core::diagnostic(
+            "CLY-SHEETS-DESTINATION-INVALID",
             "destination",
             "/schema",
             "Google Sheets destination output identity does not match.",
@@ -204,16 +204,16 @@ fn mode_for(
     source: SourceSyncMode,
 ) -> Result<WriteMode, Diagnostic> {
     if !capabilities().supports_pair(source, cfg.mode) {
-        return Err(runnel_core::diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+        return Err(clyote_core::diagnostic(
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/write_mode",
             "Google Sheets destination supports full_refresh with append or overwrite, and incremental with append.",
         ));
     }
     if source == SourceSyncMode::Incremental && cfg.control.is_none() {
-        return Err(runnel_core::diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+        return Err(clyote_core::diagnostic(
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/control",
             "An incremental stream needs a control location: a spreadsheet cannot fence a cursor, so set control to the store that keeps it (an object store or a directory).",
@@ -277,8 +277,8 @@ impl DestinationContract for SheetsDestinationContract {
         let cfg = match SheetsDestinationConfig::parse(value) {
             Ok(c) => c,
             Err(path) => {
-                return vec![runnel_core::diagnostic(
-                    "RNL-SHEETS-DESTINATION-INVALID",
+                return vec![clyote_core::diagnostic(
+                    "CLY-SHEETS-DESTINATION-INVALID",
                     "destination",
                     path,
                     "Invalid Google Sheets destination configuration.",
@@ -299,8 +299,8 @@ impl DestinationContract for SheetsDestinationContract {
         if let Some(control) = &cfg.control
             && !control.is_available()
         {
-            errors.push(runnel_core::diagnostic(
-                "RNL-SHEETS-DESTINATION-INVALID",
+            errors.push(clyote_core::diagnostic(
+                "CLY-SHEETS-DESTINATION-INVALID",
                 "destination",
                 "/control/type",
                 "The control location names a destination type that this build does not provide or that keeps no control store.",
@@ -313,8 +313,8 @@ impl DestinationContract for SheetsDestinationContract {
         SheetsDestinationConfig::parse(value)
             .map(|c| Arc::new(LoadedSheets(c)) as Arc<dyn LoadedDestination>)
             .map_err(|path| {
-                runnel_core::diagnostic(
-                    "RNL-SHEETS-DESTINATION-INVALID",
+                clyote_core::diagnostic(
+                    "CLY-SHEETS-DESTINATION-INVALID",
                     "destination",
                     path,
                     "Invalid Google Sheets destination configuration.",
@@ -324,7 +324,7 @@ impl DestinationContract for SheetsDestinationContract {
 }
 
 /// Build the ordered header names for a Google Sheets tab: declared schema properties
-/// followed by the Runnel output contract payload and control columns.
+/// followed by the Clyote output contract payload and control columns.
 pub fn sheet_headers(schema: Option<&Value>) -> Vec<String> {
     let mut headers: Vec<String> = schema
         .and_then(|s| s.get("properties"))
@@ -339,7 +339,7 @@ pub fn sheet_headers(schema: Option<&Value>) -> Vec<String> {
 }
 
 /// Encode one record into a Google Sheets cell row aligned to `headers` + the output contract.
-/// The control values come from `context` (see [`runnel_core::output_contract::RunLoad`]);
+/// The control values come from `context` (see [`clyote_core::output_contract::RunLoad`]);
 /// `record_index` is the row's position in the stream's extraction.
 pub fn encode_sheet_row(
     record: &Value,
@@ -829,14 +829,14 @@ pub fn rename_header_cells(
     tabs: &[(String, String)],
     renames: &[(&str, &str)],
     dry_run: bool,
-) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
     let existing = read_tabs(http, cfg, bearer_token, MIGRATION_RESPONSE_BYTES)
         .map_err(SheetsWriteError::safe_code)?;
     let mut planned = Vec::with_capacity(tabs.len());
     let mut rewrites: Vec<(String, Vec<Value>)> = Vec::new();
     for (stream, tab) in tabs {
         if !existing.contains_key(&tab.to_lowercase()) {
-            planned.push(runnel_core::destinations::TableRename {
+            planned.push(clyote_core::destinations::TableRename {
                 stream: stream.clone(),
                 table: tab.clone(),
                 renamed: Vec::new(),
@@ -875,7 +875,7 @@ pub fn rename_header_cells(
         if !renamed.is_empty() {
             rewrites.push((tab.clone(), row));
         }
-        planned.push(runnel_core::destinations::TableRename {
+        planned.push(clyote_core::destinations::TableRename {
             stream: stream.clone(),
             table: tab.clone(),
             renamed,
@@ -909,11 +909,11 @@ pub fn rename_header_cells(
 /// credentials with the write scope.
 fn migration_token(
     cfg: &SheetsDestinationConfig,
-    secrets: &mut dyn runnel_core::execution::SecretBackend,
+    secrets: &mut dyn clyote_core::execution::SecretBackend,
 ) -> Result<String, &'static str> {
     if let Some(reference) = &cfg.access_token_secret {
         let mut secrets = DynSecrets(secrets);
-        return runnel_core::execution::resolve_destination_secret(
+        return clyote_core::execution::resolve_destination_secret(
             &mut secrets,
             reference,
             None,
@@ -1028,14 +1028,14 @@ pub struct SheetsDestinationRuntime;
 
 impl DestinationRuntime for SheetsDestinationRuntime {
     /// The header cell of each tab is renamed through the Sheets API.
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let cfg = destination_config(request.loaded).ok_or("destination_invalid")?;
         let token = migration_token(cfg, request.secrets)?;
         // The tabs the control records name, else the tabs the pipeline's streams write.
@@ -1059,7 +1059,7 @@ impl DestinationRuntime for SheetsDestinationRuntime {
                 .map(|(stream, target)| (stream.clone(), target.table.clone()))
                 .collect()
         };
-        let mut http = runnel_http::HttpsClient::new().map_err(|_| "http_transport_failed")?;
+        let mut http = clyote_http::HttpsClient::new().map_err(|_| "http_transport_failed")?;
         rename_header_cells(
             &mut http,
             cfg,
@@ -1162,9 +1162,9 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConf
                 RunFailure::Execution(
                     if matches!(
                         error,
-                        runnel_core::execution::ExecutionError::QualityCheckFailed
+                        clyote_core::execution::ExecutionError::QualityCheckFailed
                     ) {
-                        runnel_core::quality::CODE_CHECK_FAILED
+                        clyote_core::quality::CODE_CHECK_FAILED
                     } else {
                         "source_execution_failed"
                     },
@@ -1172,7 +1172,7 @@ fn run_without_control(invocation: RunInvocation<'_>, cfg: SheetsDestinationConf
             })?;
 
         let bearer_token = if let Some(secret_ref) = &cfg.access_token_secret {
-            let resolved = runnel_core::execution::resolve_destination_secret(
+            let resolved = clyote_core::execution::resolve_destination_secret(
                 &mut dyn_secrets,
                 secret_ref,
                 None,

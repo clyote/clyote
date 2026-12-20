@@ -8,8 +8,8 @@ fn bigquery_spec_accepts_its_required_configuration_and_declared_defaults() {
     let schema = &spec["connection_specification"];
     let validator = jsonschema::validator_for(schema).unwrap();
     let valid = serde_json::json!({
-        "type":"bigquery","project_id":"runnel-project1","dataset_id":"analytics_1",
-        "location":"US","table_prefix":"runnel","write_mode":"append",
+        "type":"bigquery","project_id":"clyote-project1","dataset_id":"analytics_1",
+        "location":"US","table_prefix":"clyote","write_mode":"append",
         "schema":{"type":"object"}
     });
     assert!(validator.is_valid(&valid));
@@ -17,18 +17,18 @@ fn bigquery_spec_accepts_its_required_configuration_and_declared_defaults() {
     assert!(schema["properties"].get("record_layout").is_none());
 
     let mut invalid = valid;
-    invalid["project_id"] = serde_json::json!("Runnel-Project");
+    invalid["project_id"] = serde_json::json!("Clyote-Project");
     assert!(!validator.is_valid(&invalid));
 }
 #[test]
 fn generated_spec_and_registered_operations_accept_dedup_and_reject_removed_fields() {
-    use runnel_core::destinations::{DestinationOperation, preflight_operation};
+    use clyote_core::destinations::{DestinationOperation, preflight_operation};
     register().unwrap();
-    let spec = runnel_core::destinations::specification("bigquery").unwrap();
+    let spec = clyote_core::destinations::specification("bigquery").unwrap();
     let validator = jsonschema::validator_for(&spec["connection_specification"]).unwrap();
     let mut config = serde_json::json!({
-        "type":"bigquery", "project_id":"runnel-project1", "dataset_id":"analytics_1",
-        "location":"US", "table_prefix":"runnel", "write_mode":"overwrite_deduped",
+        "type":"bigquery", "project_id":"clyote-project1", "dataset_id":"analytics_1",
+        "location":"US", "table_prefix":"clyote", "write_mode":"overwrite_deduped",
         "schema":{"type":"object"}
     });
     assert!(validator.is_valid(&config));

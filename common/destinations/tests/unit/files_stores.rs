@@ -53,14 +53,14 @@ const KEY: &str = "cnVubmVsLWVtdWxhdG9yLXRlc3Qta2V5LTAwMDA=";
 
 #[cfg(feature = "azure")]
 fn env_syntax() {
-    runnel_core::secrets::register_syntax(std::sync::Arc::new(runnel_core::secrets::EnvSyntax));
+    clyote_core::secrets::register_syntax(std::sync::Arc::new(clyote_core::secrets::EnvSyntax));
 }
 
 #[cfg(feature = "azure")]
 #[test]
 fn an_azure_store_opens_from_the_settings_of_the_azure_destination() {
     env_syntax();
-    let secret = Some(("env:RUNNEL_TEST_FILES_AZ_KEY", KEY));
+    let secret = Some(("env:CLYOTE_TEST_FILES_AZ_KEY", KEY));
     assert!(
         open_azure(
             "raw-container",
@@ -81,7 +81,7 @@ fn an_azure_store_opens_from_the_settings_of_the_azure_destination() {
 #[test]
 fn an_azure_store_refuses_the_settings_the_azure_destination_refuses() {
     env_syntax();
-    let secret = Some(("env:RUNNEL_TEST_FILES_AZ_KEY", KEY));
+    let secret = Some(("env:CLYOTE_TEST_FILES_AZ_KEY", KEY));
     for (config, secret) in [
         // No account: the path names the container only.
         (json!({}), secret),

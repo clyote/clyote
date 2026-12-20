@@ -1,4 +1,4 @@
-//! Runs `runnel-transform validate` over the bundle that `docs/operations/transform.md` shows for Runnel Transform alone:
+//! Runs `clyote-transform validate` over the bundle that `docs/operations/transform.md` shows for Clyote Transform alone:
 //! the `files` manifest, the Pipeline that holds the destination and the `transform` block, and the
 //! SQL file. Each block names its own path in its first line, and the test writes the blocks to
 //! those paths and checks the Pipeline offline, as the page says to.
@@ -44,7 +44,7 @@ fn blocks_with_paths(page: &str, language: &str) -> Vec<(String, String)> {
 }
 
 fn transform(args: &[&str], dir: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_runnel-transform"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
         .args(args)
         .current_dir(dir)
         .output()
@@ -86,7 +86,7 @@ fn the_bundle_of_transform_alone_validates_offline() {
     );
     assert!(
         output.status.success(),
-        "runnel-transform validate refused the bundle of the page:\n{}\n{}",
+        "clyote-transform validate refused the bundle of the page:\n{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );

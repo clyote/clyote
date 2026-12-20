@@ -1,6 +1,6 @@
 //! The hardened blocking client refuses plain HTTP, follows no redirect and decodes no body.
 //! Every fixture is a loopback listener on plain TCP, so no TLS is involved.
-use runnel_http::{HardenedOptions, hardened_blocking_client};
+use clyote_http::{HardenedOptions, hardened_blocking_client};
 use std::{
     io::{ErrorKind, Read, Write},
     net::{TcpListener, TcpStream},

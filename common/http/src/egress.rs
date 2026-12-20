@@ -70,7 +70,7 @@ fn classify_v4(ip: Ipv4Addr) -> Option<RefusalReason> {
     } else if a == 100 && (64..=127).contains(&b) {
         RefusalReason::SharedAddress
     } else if a == 169 && b == 254 {
-        if runnel_core::is_metadata_ip(IpAddr::V4(ip)) {
+        if clyote_core::is_metadata_ip(IpAddr::V4(ip)) {
             RefusalReason::Metadata
         } else {
             RefusalReason::LinkLocal
@@ -127,7 +127,7 @@ fn classify_v6(ip: Ipv6Addr) -> Option<RefusalReason> {
         let client = Ipv4Addr::new((!g >> 8) as u8, !g as u8, (!h >> 8) as u8, !h as u8);
         return classify_v4(server).or_else(|| classify_v4(client));
     }
-    if runnel_core::is_metadata_ip(IpAddr::V6(ip)) {
+    if clyote_core::is_metadata_ip(IpAddr::V6(ip)) {
         return Some(RefusalReason::Metadata);
     }
     if a & 0xfe00 == 0xfc00 {
@@ -203,7 +203,7 @@ impl EgressPolicy {
             return Ok(());
         };
         let key = normalize_host(host);
-        if runnel_core::is_metadata_host(&key) {
+        if clyote_core::is_metadata_host(&key) {
             return Err(EgressRefused(RefusalReason::Metadata));
         }
         if allow.contains(&key) {
@@ -229,7 +229,7 @@ impl EgressPolicy {
         };
         if addrs
             .iter()
-            .any(|addr| runnel_core::is_metadata_ip(addr.ip()))
+            .any(|addr| clyote_core::is_metadata_ip(addr.ip()))
         {
             return Err(EgressRefused(RefusalReason::Metadata));
         }
@@ -312,7 +312,7 @@ fn normalize_host(host: &str) -> String {
 /// The refusal for a name that is not an address: a metadata name, a local name, or a
 /// single-label name (a LAN name, never a public one).
 fn name_reason(name: &str) -> Option<RefusalReason> {
-    if runnel_core::METADATA_NAMES.contains(&name) {
+    if clyote_core::METADATA_NAMES.contains(&name) {
         Some(RefusalReason::Metadata)
     } else if name == "localhost" || name.ends_with(".localhost") || !name.contains('.') {
         Some(RefusalReason::LocalName)

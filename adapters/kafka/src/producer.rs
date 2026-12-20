@@ -132,7 +132,7 @@ impl BrokerProducer {
             .build()
             .map_err(|_| ProduceFailure::Unreachable)?;
         let mut builder = ClientBuilder::new(config.bootstrap_servers.clone())
-            .client_id(runnel_core::product::NAME);
+            .client_id(clyote_core::product::NAME);
         if config.tls {
             builder = builder.tls_config(tls_config()?);
         }

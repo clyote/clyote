@@ -1,11 +1,11 @@
-//! One state, four executables. `runnel` writes an origin, `runnel-enrich` reads it through the
-//! view source and writes its own table, `runnel-transform` reads that table the same way, and
-//! `runnel-ops history` audits every pipeline of the chain. Each tool opens the committed state
+//! One state, four executables. `clyote` writes an origin, `clyote-enrich` reads it through the
+//! view source and writes its own table, `clyote-transform` reads that table the same way, and
+//! `clyote-ops history` audits every pipeline of the chain. Each tool opens the committed state
 //! through the ports and never through another tool's code; the test drives the built executables
 //! and links none of them.
 //!
-//! The executables are the ones beside this test's `runnel-enrich`, built there on first use by
-//! `fixture::sibling_binary`, as the chain and batch tests do for `runnel-transform`. The
+//! The executables are the ones beside this test's `clyote-enrich`, built there on first use by
+//! `fixture::sibling_binary`, as the chain and batch tests do for `clyote-transform`. The
 //! hosted group that runs this package builds none of them first.
 
 #[path = "support/fake_vertex.rs"]
@@ -49,13 +49,13 @@ fn serve_json(body: String) -> u16 {
     port
 }
 
-/// The documents of the origin the `runnel` executable runs: an API manifest on the loopback
+/// The documents of the origin the `clyote` executable runs: an API manifest on the loopback
 /// source, and a pipeline whose destination is the world's origin directory.
 fn write_origin_documents(world: &World, port: u16) -> PathBuf {
     world.write_manifest(
         "origin-source",
         &json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "manifest",
             "id": "origin-source",
             "version": "0.1.0",
@@ -77,7 +77,7 @@ fn write_origin_documents(world: &World, port: u16) -> PathBuf {
     std::fs::write(
         &pipeline,
         json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "pipeline",
             "id": "origin-survey_memos",
             "source": {
@@ -108,7 +108,7 @@ fn memo_rows(world: &World, memos: &[Memo]) -> Vec<Value> {
                 "survey_id": format!("conv-{}", memo.id),
                 "memo_id": memo.id,
                 fixture::PATH: format!("file://{}", file.display()),
-                fixture::SHA256: runnel_core::digest::sha256_hex(&bytes),
+                fixture::SHA256: clyote_core::digest::sha256_hex(&bytes),
                 fixture::CONTENT_TYPE: "audio/wav",
                 fixture::SIZE: bytes.len(),
                 fixture::STATUS: memo.status,
@@ -146,20 +146,20 @@ fn write_transform_pipeline(world: &World, enriched_pipeline: &str) -> PathBuf {
     world.write_manifest(
         "enriched-view",
         &format!(
-            "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: {enriched_pipeline}--memo_enrichment\n  path: {}\n  format: parquet\nstreams:\n  - name: memo_enrichment\n",
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: {enriched_pipeline}--memo_enrichment\n  path: {}\n  format: parquet\nstreams:\n  - name: memo_enrichment\n",
             world.destination().display()
         ),
     );
     std::fs::write(
         world.dir.join("survey_facts.sql"),
-        "SELECT survey_id, memo_id, sentiment FROM memo_enrichment WHERE _runnel_enrich_status <> 'failed'\n",
+        "SELECT survey_id, memo_id, sentiment FROM memo_enrichment WHERE _clyote_enrich_status <> 'failed'\n",
     )
     .expect("write the SQL");
     let pipeline = world.dir.join("survey-facts.yaml");
     std::fs::write(
         &pipeline,
         format!(
-            "api_version: runnel/v1
+            "api_version: clyote/v1
 kind: pipeline
 id: survey-facts
 source:
@@ -195,8 +195,8 @@ transform:
 }
 
 /// A Pipeline document that names the state a stage wrote: the stage's output pipeline id and the
-/// store it writes to, on the origin's API source. `runnel-ops` registers destinations only and
-/// loads no `view` source (`runnel/ops/src/register.rs`), so it cannot read the stage's own
+/// store it writes to, on the origin's API source. `clyote-ops` registers destinations only and
+/// loads no `view` source (`clyote/ops/src/register.rs`), so it cannot read the stage's own
 /// Pipeline file; it needs only an id and a destination to audit the history under them.
 fn write_audit_pipeline(world: &World, origin: &Path, id: &str, store: &Path) -> PathBuf {
     let mut document: Value =
@@ -211,20 +211,20 @@ fn write_audit_pipeline(world: &World, origin: &Path, id: &str, store: &Path) ->
 
 #[test]
 fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
-    let runnel = sibling_binary("runnel", "runnel");
-    let transform = sibling_binary("runnel-transform-cli", "runnel-transform");
-    let ops = sibling_binary("runnel-ops", "runnel-ops");
+    let clyote = sibling_binary("clyote", "clyote");
+    let transform = sibling_binary("clyote-transform-cli", "clyote-transform");
+    let ops = sibling_binary("clyote-ops", "clyote-ops");
     let world = World::new("cross-binary");
     let memos = [Memo::stored("r1"), Memo::stored("r2"), Memo::failed("r3")];
     let port = serve_json(json!({"records": memo_rows(&world, &memos)}).to_string());
 
-    // 1. `runnel` writes the origin; the same key again returns the first outcome.
+    // 1. `clyote` writes the origin; the same key again returns the first outcome.
     let origin = write_origin_documents(&world, port);
     let origin_file = origin.to_str().unwrap();
     for (key, reused) in [("origin-1", false), ("origin-1", true)] {
         let output = run_in(
             &world,
-            &runnel,
+            &clyote,
             &[
                 "run",
                 "--json",
@@ -235,7 +235,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
             ],
         );
         let (code, result, stderr) = parsed(output);
-        assert_eq!(code, Some(0), "runnel run: {result} {stderr}");
+        assert_eq!(code, Some(0), "clyote run: {result} {stderr}");
         assert_eq!(result["status"], "succeeded", "{result}");
         assert_eq!(
             result["reused"].as_bool().unwrap_or(false),
@@ -246,11 +246,11 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     let origin_rows = view_rows(&world.origin(), "origin-survey_memos", "survey_memos");
     assert_eq!(origin_rows.len(), 3, "{origin_rows:?}");
 
-    // 2. `runnel-enrich` reads the origin through its view source and writes its own table.
+    // 2. `clyote-enrich` reads the origin through its view source and writes its own table.
     let (fake, _) = responder::start(Script::default());
     let enrich_pipeline = world.write_pipeline(&Settings::new("surveys-cross", &fake.endpoint));
     let (code, result, stderr) = world.run(&enrich_pipeline, "enrich-1");
-    assert_eq!(code, Some(0), "runnel-enrich run: {result} {stderr}");
+    assert_eq!(code, Some(0), "clyote-enrich run: {result} {stderr}");
     assert_eq!(result["items"], 2, "{result}");
     assert_eq!(result["skipped"], 1, "{result}");
     let enriched = view_rows(
@@ -260,7 +260,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     );
     assert_eq!(enriched.len(), 2, "{enriched:?}");
 
-    // 3. `runnel-transform` reads the enriched table the same way.
+    // 3. `clyote-transform` reads the enriched table the same way.
     let facts = write_transform_pipeline(&world, "surveys-cross");
     let output = run_in(
         &world,
@@ -275,7 +275,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
         ],
     );
     let (code, result, stderr) = parsed(output);
-    assert_eq!(code, Some(0), "runnel-transform run: {result} {stderr}");
+    assert_eq!(code, Some(0), "clyote-transform run: {result} {stderr}");
     assert_eq!(result["status"], "succeeded", "{result}");
     let rows = view_rows(
         &world.dir.join("facts"),
@@ -284,7 +284,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     );
     assert_eq!(rows.len(), 2, "{rows:?}");
 
-    // 4. `runnel-ops` sees the history of the origin and of the state each stage wrote (the
+    // 4. `clyote-ops` sees the history of the origin and of the state each stage wrote (the
     // stage's output pipeline id on its store), and exports the origin's committed rows.
     let enriched_audit = write_audit_pipeline(
         &world,
@@ -318,7 +318,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
         assert_eq!(
             code,
             Some(0),
-            "runnel-ops history audit {pipeline:?}: {result} {stderr}"
+            "clyote-ops history audit {pipeline:?}: {result} {stderr}"
         );
     }
     let output = run_in(
@@ -345,14 +345,14 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
         .count();
     assert_eq!(
         exported, 3,
-        "the export holds the three rows `runnel` committed"
+        "the export holds the three rows `clyote` committed"
     );
 
-    // 5. A second `runnel run` with a new key finds the same rows and adds a commit to the history
+    // 5. A second `clyote run` with a new key finds the same rows and adds a commit to the history
     // the other tools read; the enrich plan still sees the origin through its port.
     let output = run_in(
         &world,
-        &runnel,
+        &clyote,
         &[
             "run",
             "--json",
@@ -363,11 +363,11 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
         ],
     );
     let (code, result, stderr) = parsed(output);
-    assert_eq!(code, Some(0), "second runnel run: {result} {stderr}");
+    assert_eq!(code, Some(0), "second clyote run: {result} {stderr}");
     let output = world
         .enrich(&["plan", "--json"], &enrich_pipeline)
         .output()
-        .expect("run runnel-enrich plan");
+        .expect("run clyote-enrich plan");
     let (code, plan, stderr) = parsed(output);
-    assert_eq!(code, Some(0), "runnel-enrich plan: {plan} {stderr}");
+    assert_eq!(code, Some(0), "clyote-enrich plan: {plan} {stderr}");
 }

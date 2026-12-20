@@ -3,15 +3,15 @@
 //! exact-generation deletion of control objects), so that a clone is another handle on the same
 //! objects. Generic over the storage client; the emulator tests use it with the real SDK client.
 #![allow(dead_code)]
-use runnel_core::{
+use clyote_core::{
     commit::{
         CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, StagedListing,
         VersionedObject,
     },
     execution::{ExecutionError, ObjectPort},
 };
-use runnel_gcs::{GcsObjectStore, flat_parts::PublishedObjectPort};
-use runnel_gcs_client::StorageClient;
+use clyote_gcs::{GcsObjectStore, flat_parts::PublishedObjectPort};
+use clyote_gcs_client::StorageClient;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,

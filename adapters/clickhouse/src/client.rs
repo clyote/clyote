@@ -1,6 +1,6 @@
-//! ClickHouse HTTP interface client built on `runnel_core::execution::HttpPort`.
+//! ClickHouse HTTP interface client built on `clyote_core::execution::HttpPort`.
 
-use runnel_core::execution::{HttpMethod, HttpPort, HttpRequest, HttpTransportOptions, SecretPort};
+use clyote_core::execution::{HttpMethod, HttpPort, HttpRequest, HttpTransportOptions, SecretPort};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use url::Url;

@@ -4,7 +4,7 @@ use serde_json::json;
 /// Registers the Secret Manager reference rules for this test process, as the binary does at
 /// start. The registry is process-wide and idempotent; a pin is fail-closed without it.
 pub(super) fn register_rules() {
-    use runnel_core::secrets::{Segment, SlashPathSyntax, register_syntax};
+    use clyote_core::secrets::{Segment, SlashPathSyntax, register_syntax};
     const SECRET_MANAGER: SlashPathSyntax = SlashPathSyntax::new(
         "secret-manager",
         &[
@@ -21,7 +21,7 @@ pub(super) fn register_rules() {
 }
 
 fn read(value: &serde_json::Value) -> Result<LocalSecrets, ExecutionError> {
-    let path = std::env::temp_dir().join(format!("runnel-local-secrets-{}", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("clyote-local-secrets-{}", uuid::Uuid::new_v4()));
     std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
     let result = LocalSecrets::read(&path);
     std::fs::remove_file(path).unwrap();
@@ -104,7 +104,7 @@ fn local_store_rejects_duplicate_reference_and_entry_fields_from_raw_json() {
         r#"{"projects/local/secrets/token/versions/1":{"version":"projects/local/secrets/token/versions/1","value":"one","value":"two"}}"#.into(),
         r#"{"projects/local/secrets/token/versions/1":{"version":"projects/local/secrets/token/versions/1","version":"projects/local/secrets/token/versions/2","value":"fixture"}}"#.into(),
     ] {
-        let path = std::env::temp_dir().join(format!("runnel-duplicate-secrets-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("clyote-duplicate-secrets-{}", uuid::Uuid::new_v4()));
         std::fs::write(&path, raw).unwrap();
         assert!(matches!(LocalSecrets::read(&path), Err(ExecutionError::Secret)));
         std::fs::remove_file(path).unwrap();
@@ -133,7 +133,7 @@ fn environment_references_route_before_the_local_file() {
     assert_eq!(value.version, "env:PATH@1");
     assert!(matches!(
         secrets.access(
-            "env:RUNNEL_ABSENT_VARIABLE_FOR_TESTS",
+            "env:CLYOTE_ABSENT_VARIABLE_FOR_TESTS",
             Duration::from_secs(1)
         ),
         Err(ExecutionError::Secret)
@@ -157,7 +157,7 @@ fn a_reference_check_answers_for_each_backend_without_a_value() {
     // `aws-secrets`) an AWS reference.
     let mut refused_references = vec![
         "projects/local/secrets/other/versions/1",
-        "env:RUNNEL_ABSENT_VARIABLE_FOR_TESTS",
+        "env:CLYOTE_ABSENT_VARIABLE_FOR_TESTS",
         "env:1-bad",
         "",
     ];

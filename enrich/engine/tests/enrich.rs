@@ -5,18 +5,18 @@ mod common;
 
 use std::collections::BTreeSet;
 
+use clyote_enrich::{EnrichBlock, OperationKind, Source, check_stream_schemas, parse_enrich};
 use common::{edited, enrich_of, found, pipeline};
-use runnel_enrich::{EnrichBlock, OperationKind, Source, check_stream_schemas, parse_enrich};
 use serde_json::{Value, json};
 
-fn parse(pipeline: &Value) -> Result<EnrichBlock, Vec<runnel_enrich::Diagnostic>> {
+fn parse(pipeline: &Value) -> Result<EnrichBlock, Vec<clyote_enrich::Diagnostic>> {
     parse_enrich(enrich_of(pipeline), pipeline, None)
 }
 
 fn parse_with_inputs(
     pipeline: &Value,
     inputs: &[&str],
-) -> Result<EnrichBlock, Vec<runnel_enrich::Diagnostic>> {
+) -> Result<EnrichBlock, Vec<clyote_enrich::Diagnostic>> {
     let columns: BTreeSet<String> = inputs.iter().map(|c| (*c).to_owned()).collect();
     parse_enrich(enrich_of(pipeline), pipeline, Some(&columns))
 }
@@ -32,7 +32,7 @@ fn the_example_validates() {
     let pipeline = pipeline();
     let block = parse(&pipeline).expect("the example is valid");
     assert_eq!(block.stream, "survey_memos");
-    assert_eq!(block.audio.path, "_runnel_file_path");
+    assert_eq!(block.audio.path, "_clyote_file_path");
     assert_eq!(block.audio.status_in, ["stored", "reused"]);
     assert_eq!(block.model.name, "gemini-2.5-flash");
     assert_eq!(block.rate.max_concurrency, 8);
@@ -52,10 +52,10 @@ fn defaults_fill_what_the_example_leaves_out() {
         c["enrich"].as_object_mut().unwrap().remove("budget");
     });
     let block = parse(&pipeline).expect("valid");
-    assert_eq!(block.audio.sha256, "_runnel_file_sha256");
-    assert_eq!(block.audio.content_type, "_runnel_file_content_type");
-    assert_eq!(block.audio.size, "_runnel_file_bytes");
-    assert_eq!(block.audio.status, "_runnel_file_status");
+    assert_eq!(block.audio.sha256, "_clyote_file_sha256");
+    assert_eq!(block.audio.content_type, "_clyote_file_content_type");
+    assert_eq!(block.audio.size, "_clyote_file_bytes");
+    assert_eq!(block.audio.status, "_clyote_file_status");
     assert_eq!(block.audio.max_bytes, 104_857_600);
     assert_eq!(block.audio.max_seconds, 3600);
     assert!(block.budget.is_none());
@@ -176,7 +176,7 @@ fn an_operation_name_that_is_an_input_column_is_refused() {
 }
 
 /// An operation name starts with a lower-case letter, so no operation can take the name of a row
-/// column, which starts with `_runnel_enrich_`: a name like `enrich_score` is an ordinary operation name, and
+/// column, which starts with `_clyote_enrich_`: a name like `enrich_score` is an ordinary operation name, and
 /// a name that starts with the row-column prefix is not an identifier at all.
 #[test]
 fn an_operation_name_cannot_collide_with_a_row_column() {
@@ -194,14 +194,14 @@ fn an_operation_name_cannot_collide_with_a_row_column() {
             .as_object_mut()
             .unwrap();
         let summary = operations.remove("summary").unwrap();
-        operations.insert("_runnel_enrich_x".to_owned(), summary);
-        operations["growth_topic"]["from"] = json!("_runnel_enrich_x");
+        operations.insert("_clyote_enrich_x".to_owned(), summary);
+        operations["growth_topic"]["from"] = json!("_clyote_enrich_x");
     });
     assert_eq!(
         refused(&refused_name),
         [(
             "ENR-OPERATION-NAME-INVALID",
-            format!("{OPS}/_runnel_enrich_x")
+            format!("{OPS}/_clyote_enrich_x")
         )]
     );
 }
@@ -619,11 +619,11 @@ fn on_version_change_takes_the_documented_forms() {
 fn mode_is_online_by_default_and_may_be_batch() {
     assert_eq!(
         parse(&pipeline()).unwrap().mode,
-        runnel_enrich::Mode::Online
+        clyote_enrich::Mode::Online
     );
     let batch = edited(|c| c["enrich"]["mode"] = json!("batch"));
-    assert_eq!(parse(&batch).unwrap().mode, runnel_enrich::Mode::Batch);
-    assert_eq!(runnel_enrich::Mode::Batch.name(), "batch");
+    assert_eq!(parse(&batch).unwrap().mode, clyote_enrich::Mode::Batch);
+    assert_eq!(clyote_enrich::Mode::Batch.name(), "batch");
     let bad = edited(|c| c["enrich"]["mode"] = json!("turbo"));
     assert_eq!(
         refused(&bad),
@@ -639,7 +639,7 @@ fn batch_cadence_defaults_apply_with_batch_mode_only() {
         .unwrap()
         .batch
         .expect("batch mode has a cadence");
-    assert_eq!(config, runnel_enrich::BatchConfig::default());
+    assert_eq!(config, clyote_enrich::BatchConfig::default());
     assert!(config.submit_interval_seconds >= 60 && config.poll_interval_seconds >= 10);
 }
 
@@ -736,7 +736,7 @@ fn the_three_levels_of_limits_parse() {
     assert_eq!(budget.max_input_tokens_per_item, Some(200_000));
     assert_eq!(budget.max_output_tokens_per_item, Some(8192));
     assert_eq!(budget.max_tokens, Some(50_000_000));
-    assert_eq!(budget.period, Some(runnel_enrich::Period::Month));
+    assert_eq!(budget.period, Some(clyote_enrich::Period::Month));
     let limits = block.limits.unwrap();
     assert_eq!(limits.max_calls_per_run, Some(500));
     assert_eq!(limits.max_items_per_run, Some(1000));
@@ -812,7 +812,7 @@ fn schema_diagnostics(pipeline: &Value, inputs: Option<&[&str]>) -> Vec<(&'stati
     found(&check_stream_schemas(&block, pipeline, columns.as_ref()))
 }
 
-const INPUTS: &[&str] = &["survey_id", "memo_id", "_runnel_file_path"];
+const INPUTS: &[&str] = &["survey_id", "memo_id", "_clyote_file_path"];
 
 #[test]
 fn a_classification_must_require_its_taxonomy_version() {
@@ -820,7 +820,7 @@ fn a_classification_must_require_its_taxonomy_version() {
         c["output"]["stream_schemas"]["memo_enrichment"]["required"] = json!([
             "survey_id",
             "memo_id",
-            "_runnel_enrich_status",
+            "_clyote_enrich_status",
             "growth_topic_taxonomy_version"
         ]);
     });
@@ -855,7 +855,7 @@ fn a_required_column_must_be_a_declared_property() {
         c["output"]["stream_schemas"]["memo_enrichment"]["properties"]
             .as_object_mut()
             .unwrap()
-            .remove("_runnel_enrich_status");
+            .remove("_clyote_enrich_status");
     });
     assert_eq!(
         schema_diagnostics(&pipeline, None),
@@ -908,14 +908,14 @@ fn an_unknown_property_is_presumed_an_input_when_the_columns_are_not_known() {
 #[test]
 fn a_reserved_name_is_never_an_input() {
     let pipeline = edited(|c| {
-        c["output"]["stream_schemas"]["memo_enrichment"]["properties"]["_runnel_enrich_bogus"] =
+        c["output"]["stream_schemas"]["memo_enrichment"]["properties"]["_clyote_enrich_bogus"] =
             json!({"type": "string"});
     });
     assert_eq!(
         schema_diagnostics(&pipeline, None),
         [(
             "ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN",
-            format!("{SCHEMA}/properties/_runnel_enrich_bogus")
+            format!("{SCHEMA}/properties/_clyote_enrich_bogus")
         )]
     );
 }
@@ -960,7 +960,7 @@ fn the_primary_key_and_order_by_columns_must_be_declared_properties() {
             .as_object_mut()
             .unwrap();
         properties.remove("memo_id");
-        properties.remove("_runnel_enrich_enriched_at");
+        properties.remove("_clyote_enrich_enriched_at");
     });
     let diagnostics = schema_diagnostics(&pipeline, None);
     assert!(diagnostics.contains(&(
@@ -983,7 +983,7 @@ fn every_diagnostic_is_registered_and_carries_its_document() {
     assert!(diagnostics.len() >= 2);
     for diagnostic in &diagnostics {
         assert!(
-            runnel_enrich::diagnostics::lookup(diagnostic.code).is_some(),
+            clyote_enrich::diagnostics::lookup(diagnostic.code).is_some(),
             "{} is not registered",
             diagnostic.code
         );
@@ -1051,8 +1051,8 @@ fn the_model_endpoint_does_not_change_an_operation_digest() {
     let local = parse(&with_endpoint(json!("http://127.0.0.1:8080"))).unwrap();
     let operation = &plain.outputs[0].operations[0];
     assert_eq!(
-        runnel_enrich::operation_digest(&plain.model, operation, None, None),
-        runnel_enrich::operation_digest(&local.model, operation, None, None)
+        clyote_enrich::operation_digest(&plain.model, operation, None, None),
+        clyote_enrich::operation_digest(&local.model, operation, None, None)
     );
 }
 
@@ -1072,13 +1072,13 @@ fn a_skip_list_given_by_path_is_accepted() {
 fn audio_list_and_pick_read_one_file_of_the_list_column() {
     let pipeline = edited(|c| {
         c["enrich"]["audio"] = json!({
-            "list": "_runnel_files",
+            "list": "_clyote_files",
             "pick": {"content_type_prefix": "audio/"},
             "max_bytes": 1000,
         });
     });
     let block = parse(&pipeline).expect("a list and a pick are valid");
-    assert_eq!(block.audio.list.as_deref(), Some("_runnel_files"));
+    assert_eq!(block.audio.list.as_deref(), Some("_clyote_files"));
     assert_eq!(
         block
             .audio
@@ -1087,7 +1087,7 @@ fn audio_list_and_pick_read_one_file_of_the_list_column() {
             .map(|pick| pick.content_type_prefix.as_str()),
         Some("audio/")
     );
-    assert_eq!(block.audio.columns(), ["_runnel_files"]);
+    assert_eq!(block.audio.columns(), ["_clyote_files"]);
     // A stage without a list keeps the single-file columns and no pick.
     let plain = parse(&pipeline_of_example()).expect("the example is valid");
     assert!(plain.audio.list.is_none() && plain.audio.pick.is_none());
@@ -1102,20 +1102,20 @@ fn pipeline_of_example() -> Value {
 fn a_list_excludes_the_single_file_columns_and_goes_with_a_pick() {
     for (edit, at) in [
         (
-            json!({"list": "_runnel_files", "pick": {"content_type_prefix": "audio/"}, "path": "p"}),
+            json!({"list": "_clyote_files", "pick": {"content_type_prefix": "audio/"}, "path": "p"}),
             "/enrich/audio/path",
         ),
         (
-            json!({"list": "_runnel_files", "pick": {"content_type_prefix": "audio/"}, "status": "s"}),
+            json!({"list": "_clyote_files", "pick": {"content_type_prefix": "audio/"}, "status": "s"}),
             "/enrich/audio/status",
         ),
-        (json!({"list": "_runnel_files"}), "/enrich/audio/pick"),
+        (json!({"list": "_clyote_files"}), "/enrich/audio/pick"),
         (
             json!({"pick": {"content_type_prefix": "audio/"}}),
             "/enrich/audio/list",
         ),
         (
-            json!({"list": "_runnel_files", "pick": {}}),
+            json!({"list": "_clyote_files", "pick": {}}),
             "/enrich/audio/pick/content_type_prefix",
         ),
         (
@@ -1136,7 +1136,7 @@ fn a_list_excludes_the_single_file_columns_and_goes_with_a_pick() {
 
 #[test]
 fn a_message_that_names_a_key_names_the_stage_once_the_stage_is_known() {
-    let found = runnel_enrich::Diagnostic::new(
+    let found = clyote_enrich::Diagnostic::new(
         "ENR-PRICING-MISSING",
         "pipeline",
         "/enrich/tickets-enrich/model/pricing",
@@ -1144,7 +1144,7 @@ fn a_message_that_names_a_key_names_the_stage_once_the_stage_is_known() {
     )
     .with_detail("key `enrich.<stage>.model.pricing`");
     assert_eq!(
-        runnel_enrich::diagnostics::stage_of_path(&found.path),
+        clyote_enrich::diagnostics::stage_of_path(&found.path),
         Some("tickets-enrich")
     );
     let named = found.in_stage("tickets-enrich");
@@ -1163,7 +1163,7 @@ fn a_message_that_names_a_key_names_the_stage_once_the_stage_is_known() {
     // A pointer into the block, or outside the document's stages, is in no stage.
     for path in ["/enrich/model/pricing", "/enrich", "/output/stream_schemas"] {
         assert_eq!(
-            runnel_enrich::diagnostics::stage_of_path(path),
+            clyote_enrich::diagnostics::stage_of_path(path),
             None,
             "{path}"
         );

@@ -2,7 +2,7 @@
 //! status, headers and body.
 use crate::endpoint::{BlobEndpoint, percent_encode};
 use crate::errors::Kind;
-use runnel_core::execution::{HttpMethod, HttpResponse};
+use clyote_core::execution::{HttpMethod, HttpResponse};
 use std::collections::BTreeMap;
 
 /// The version of the Blob service REST API that every request names. It supports the conditional

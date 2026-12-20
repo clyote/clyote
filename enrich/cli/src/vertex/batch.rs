@@ -6,8 +6,8 @@
 //! as the label `enrich_call`, which the output echoes, so an answer is matched by key and not by
 //! its place.
 
-use runnel_enrich::{ModelError, ModelErrorKind, ModelRequest, ModelResponse};
-use runnel_gcp_auth::GoogleTokenPort;
+use clyote_enrich::{ModelError, ModelErrorKind, ModelRequest, ModelResponse};
+use clyote_gcp_auth::GoogleTokenPort;
 use serde_json::{Value, json};
 
 use super::{VertexModel, parse_generation, response_validator, valid_component};

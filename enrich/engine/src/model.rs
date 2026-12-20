@@ -1,6 +1,6 @@
 //! The `Model` port: one synchronous model call, and the types that cross it.
 //!
-//! The executor (slice S3) owns retries, rate limits and concurrency, and an adapter in `runnel-enrich-cli`
+//! The executor (slice S3) owns retries, rate limits and concurrency, and an adapter in `clyote-enrich-cli`
 //! (Vertex today) owns every byte of IO. The port holds no credential and no endpoint: an error
 //! carries a kind, an HTTP status and a retry hint, never a provider message.
 
@@ -123,7 +123,7 @@ pub struct ModelResponse {
     pub cost_usd: f64,
 }
 
-/// Billed usage reported by the provider, including for an answer it generated but Runnel Enrich discarded.
+/// Billed usage reported by the provider, including for an answer it generated but Clyote Enrich discarded.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Charge {
     pub usage: Usage,
@@ -192,7 +192,7 @@ impl ModelError {
         }
     }
 
-    /// The stable code recorded in `_runnel_enrich_errors_json`.
+    /// The stable code recorded in `_clyote_enrich_errors_json`.
     pub fn code(&self) -> &'static str {
         match self.kind {
             ModelErrorKind::InvalidRequest => "invalid_request",

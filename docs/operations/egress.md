@@ -46,7 +46,7 @@ places.
 Name the host in the `network` block of the Pipeline's `source` block:
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: orders-private
 source:
@@ -79,11 +79,11 @@ Pipeline, is not a field of the Pipeline and fails validation.
 - A cloud metadata name or address is refused even for an allowed host, and so is a listed name
   that resolves to a metadata address. No source is served from a metadata endpoint, so no
   field can allow one.
-- An invalid entry fails validation with `RNL-EGRESS-ALLOW-HOSTS-INVALID` and the entry's
+- An invalid entry fails validation with `CLY-EGRESS-ALLOW-HOSTS-INVALID` and the entry's
   path, for example:
 
   ```text
-  RNL-EGRESS-ALLOW-HOSTS-INVALID [source] network.allow_hosts must be a list of at most 16 entries, each a bare DNS name or IP address with no scheme, port, path, wildcard or whitespace. at /network/allow_hosts/0
+  CLY-EGRESS-ALLOW-HOSTS-INVALID [source] network.allow_hosts must be a list of at most 16 entries, each a bare DNS name or IP address with no scheme, port, path, wildcard or whitespace. at /network/allow_hosts/0
   ```
 
   The message never repeats the host.
@@ -98,7 +98,7 @@ sits beside `allow_hosts` in the same `network` block, because both describe how
 reaches its network and both are read before the pipeline loads.
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: assets-private
 source:
@@ -122,7 +122,7 @@ streams:
   `host`, `host:port`, `[ipv6]:port` or a bare IPv6 address. No scheme, path, wildcard or whitespace.
 - Matching is exact. `assets.example.internal` does not allow `api.assets.example.internal`. An entry with a port
   allows that port only; an entry without one allows any port of that host.
-- An invalid entry fails validation with `RNL-EGRESS-INSECURE-HTTP-HOSTS-INVALID` and the
+- An invalid entry fails validation with `CLY-EGRESS-INSECURE-HTTP-HOSTS-INVALID` and the
   entry's path. The message never repeats the host.
 - The list applies to every request of the source: data requests, authenticator and OAuth token
   requests, and asynchronous job requests.
@@ -140,7 +140,7 @@ For a listed host:
 - The identity of the server is not verified: whatever answers at the address is trusted.
 - Anyone on the network path can read or change the requests and the responses.
 
-`runnel validate` prints this block when the `source` block lists any host, and `--json` carries it as
+`clyote validate` prints this block when the `source` block lists any host, and `--json` carries it as
 `insecure_transport` (`insecure_http_hosts` and `warning`). `read`, `check`, `discover` and
 `dry-run` print the same block to stderr, never to stdout, so their output stays what it was:
 
@@ -153,7 +153,7 @@ Warning: plain HTTP is enabled (insecure_http_hosts). It is for a proof of conce
   Every other host still requires HTTPS, and redirects are never followed.
 ```
 
-Every `run` emits one structured event, `runnel_insecure_transport`, at `WARNING` severity before
+Every `run` emits one structured event, `clyote_insecure_transport`, at `WARNING` severity before
 its first lifecycle event. It carries `run_id`, `pipeline_id`, `insecure_http_hosts` (the entries as
 written, no URL, path, query or secret) and `insecure_transport_warning`. `serve` forwards it. The
 `--json` result of the run carries `insecure_transport: true`, and the text result prints one line.
@@ -161,19 +161,19 @@ written, no URL, path, query or secret) and `insecure_transport_warning`. `serve
 ### What is refused
 
 - An entry that is a cloud metadata name or address is refused at validation with
-  `RNL-EGRESS-INSECURE-HTTP-HOSTS-INVALID`.
+  `CLY-EGRESS-INSECURE-HTTP-HOSTS-INVALID`.
 - `http://` for a host the list does not name is refused at validation:
-  `RNL-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED`, with the path of the URL in the manifest. A URL
+  `CLY-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED`, with the path of the URL in the manifest. A URL
   rendered from the source's config is checked the same way.
 - The rendered URL is checked again when each request is sent, because some URLs exist only then:
   an asynchronous download target, an OAuth endpoint. A URL that changes scheme or host to reach an
-  unlisted one fails the run with `RNL-EXECUTION-INSECURE-HTTP-REFUSED`. Nothing is sent. A scheme
+  unlisted one fails the run with `CLY-EXECUTION-INSECURE-HTTP-REFUSED`. Nothing is sent. A scheme
   other than `http` and `https` is refused the same way.
 - A redirect is never followed, so a listed host cannot send a request anywhere else. An
   `https://` URL is never retried over HTTP.
 - The refusal and the warning carry no secret. Redaction is unchanged.
 
-The attachment backup (`runnel-ops attachments`) never takes plain HTTP.
+The attachment backup (`clyote-ops attachments`) never takes plain HTTP.
 
 ## A private certificate authority
 
@@ -181,13 +181,13 @@ The attachment backup (`runnel-ops attachments`) never takes plain HTTP.
 The certificates are added to the platform's trusted roots for `https://` requests of the source:
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: orders-private-ca
 source:
   manifest: orders-api
   network:
-    extra_ca_file: /etc/runnel/private-ca.pem
+    extra_ca_file: /etc/clyote/private-ca.pem
 destination:
   manifest: local
   config:
@@ -202,22 +202,22 @@ streams:
 
 - It adds roots and never turns verification off: the server's host name and the certificate's
   validity are still checked, and a certificate from an authority that is not in the file is still
-  refused (`RNL-EXECUTION-HTTP-CERTIFICATE`). **No setting disables certificate verification.**
-- It works in release builds. The debug-only `RUNNEL_TEST_CA_CERT` hook stays as it was.
+  refused (`CLY-EXECUTION-HTTP-CERTIFICATE`). **No setting disables certificate verification.**
+- It works in release builds. The debug-only `CLYOTE_TEST_CA_CERT` hook stays as it was.
 - It is a field of the `source` block, not an environment variable, because the source client is built after
-  the Pipeline is read. The `RUNNEL_PIPELINE_CONFIG_SHA256` pin covers the path, which is in the
+  the Pipeline is read. The `CLYOTE_PIPELINE_CONFIG_SHA256` pin covers the path, which is in the
   Pipeline, and not the content of the PEM file. Protect the file the way you protect the
   Pipeline document. The path is read when the run starts. A file
   that is missing, is not a regular file, is over 1 MiB or holds no certificate stops the run
-  before any request, with `RNL-EXECUTION-CONFIGURATION`; the message names no path.
-- A relative path is refused at validation (`RNL-EGRESS-EXTRA-CA-FILE-INVALID`).
+  before any request, with `CLY-EXECUTION-CONFIGURATION`; the message names no path.
+- A relative path is refused at validation (`CLY-EGRESS-EXTRA-CA-FILE-INVALID`).
 
 ## The pipeline pin
 
 The `network` block is part of the Pipeline document, inside its `source` block. The
-`RUNNEL_PIPELINE_CONFIG_SHA256` pin is the SHA-256 of the Pipeline document's bytes, so it
+`CLYOTE_PIPELINE_CONFIG_SHA256` pin is the SHA-256 of the Pipeline document's bytes, so it
 covers the block: adding or changing a network field changes the pin. It does not cover the
-manifest file the block's source names, which `RUNNEL_MANIFEST_SHA256` pins, or the content of
+manifest file the block's source names, which `CLYOTE_MANIFEST_SHA256` pins, or the content of
 the file `extra_ca_file` names. `run` checks the pin against the Pipeline bytes before it builds
 the client, and again before any load request. Control who may write the Pipeline document and
 the PEM file.
@@ -227,7 +227,7 @@ the PEM file.
 A release build of the CLI always applies the refusal. A debug build (`cargo build` without
 `--release`) checks no destination, so local fixtures can run against loopback hosts.
 
-The test hook `RUNNEL_TEST_EGRESS_STRICT` makes a debug build refuse as a release build does.
+The test hook `CLYOTE_TEST_EGRESS_STRICT` makes a debug build refuse as a release build does.
 It has no effect in a release build, and a production deployment must not set it. The
 source's `network.allow_hosts` applies in both builds whenever the policy is strict.
 
@@ -238,6 +238,6 @@ refuses every private host even in a debug build.
 
 ## When a run refuses a host
 
-A refused request fails the run with `RNL-EXECUTION-UNSAFE-REQUEST`. The request is not sent,
+A refused request fails the run with `CLY-EXECUTION-UNSAFE-REQUEST`. The request is not sent,
 and it is not retried. To reach the host, add it to `network.allow_hosts` in the `source` block of the Pipeline.
 Do not point the source at a different host to avoid the refusal.

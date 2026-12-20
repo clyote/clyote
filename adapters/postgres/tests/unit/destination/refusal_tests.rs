@@ -1,6 +1,6 @@
 use super::*;
-use runnel_core::sources::failure::take_failure;
-use runnel_core::sources::failure_class::DATABASE_CLASSES;
+use clyote_core::sources::failure::take_failure;
+use clyote_core::sources::failure_class::DATABASE_CLASSES;
 
 /// Text a driver error, a role or a statement could carry, and a log must never hold.
 const CANARIES: [&str; 4] = ["canary_user", "hunter2", "canary_db", "connection refused"];
@@ -30,7 +30,7 @@ fn a_refused_connection_notes_its_step_and_a_closed_class_and_no_driver_text() {
     let noted = take_failure().expect("the failure was noted");
     assert_eq!(noted.component, "postgres");
     assert_eq!(noted.step, "database_connection_failed");
-    assert_eq!(noted.code, "RNL-POSTGRES-DESTINATION-DATABASE-FAILED");
+    assert_eq!(noted.code, "CLY-POSTGRES-DESTINATION-DATABASE-FAILED");
     // The driver sent no SQLSTATE, so the class is the closed `unknown`.
     assert_eq!(noted.reason, Some("unknown"));
     assert_no_canary(&noted.to_string());
@@ -64,11 +64,11 @@ fn only_the_fallback_code_carries_a_class() {
     remember_database_class("statement");
     note("table_not_owned");
     let noted = take_failure().expect("a note");
-    assert_eq!(noted.code, "RNL-POSTGRES-DESTINATION-TABLE-NOT-OWNED");
+    assert_eq!(noted.code, "CLY-POSTGRES-DESTINATION-TABLE-NOT-OWNED");
     assert_eq!(noted.reason, None);
     // The class was taken with the failure; nothing is left for the next one.
     assert_eq!(
-        runnel_core::sources::failure_class::take_database_class(),
+        clyote_core::sources::failure_class::take_database_class(),
         None
     );
 }

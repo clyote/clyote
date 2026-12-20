@@ -8,8 +8,8 @@ use crate::bigquery_rest::{BIGQUERY_API_ROOT, job_failure, staged_insert_entry};
 use crate::bigquery_stage::{StageBatch, StageIds};
 use crate::{BigQueryApiError, BigQueryHttpMethod, BigQueryHttpPort, BigQueryRestClient};
 use chrono::{DateTime, Utc};
-use runnel_core::commit::CommitControlPort;
-use runnel_gcp_auth::GoogleTokenPort;
+use clyote_core::commit::CommitControlPort;
+use clyote_gcp_auth::GoogleTokenPort;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -26,11 +26,11 @@ pub(crate) struct LoadTarget<'a> {
 }
 
 /// The control-bucket object one batch of a stream's rows is staged in for its load job, under
-/// the pipeline's staging namespace in the hidden area: `_runnel/staging/<pipeline>/...`.
+/// the pipeline's staging namespace in the hidden area: `_clyote/staging/<pipeline>/...`.
 pub(crate) fn load_object_path(ids: &StageIds, staging_table: &str, batch: u64) -> String {
     format!(
         "{}/{}/{}/{}/bigquery/{staging_table}.{batch:06}.ndjson",
-        runnel_core::commit::hidden_area::staging_root(""),
+        clyote_core::commit::hidden_area::staging_root(""),
         ids.pipeline_id,
         ids.run_id,
         ids.attempt_id

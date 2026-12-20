@@ -2,7 +2,7 @@
 //! functions that turn a request into a line of a job's input and a line of its output into an
 //! answer. Vertex is the adapter ([`crate::vertex`]); the stage knows no HTTP.
 
-use runnel_enrich::{ModelError, ModelRequest, ModelResponse};
+use clyote_enrich::{ModelError, ModelRequest, ModelResponse};
 use serde_json::Value;
 
 /// What one job is made of: its name, where it reads its requests and where it writes its answers.

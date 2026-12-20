@@ -1,4 +1,4 @@
-//! One string column of a committed part, read by projection: the values of `_runnel_file_path`
+//! One string column of a committed part, read by projection: the values of `_clyote_file_path`
 //! that the files collectors compare against what is stored. Only that column is decoded; the
 //! other columns of a Parquet file are never read, and an Avro file is resolved against a reader
 //! schema that holds the one field, so the others are skipped without being built.
@@ -56,11 +56,11 @@ pub fn string_column_values(
 }
 
 /// The object names one committed part's file columns reference, in row order: each
-/// `_runnel_file_path` value, then the `path` of each element of each `_runnel_files` list. A list
+/// `_clyote_file_path` value, then the `path` of each element of each `_clyote_files` list. A list
 /// that is not a JSON array of objects is an error, never empty, for the same reason as a column of
 /// another type.
 pub fn file_reference_values(name: &str, bytes: &[u8]) -> Result<Vec<String>, ColumnError> {
-    use runnel_core::mapping::file_columns::{FILE_LIST_COLUMN, FILE_PATH_COLUMN};
+    use clyote_core::mapping::file_columns::{FILE_LIST_COLUMN, FILE_PATH_COLUMN};
     let mut paths = string_column_values(name, bytes, FILE_PATH_COLUMN)?;
     for text in string_column_values(name, bytes, FILE_LIST_COLUMN)? {
         let serde_json::Value::Array(elements) =
@@ -296,13 +296,13 @@ mod tests {
     use super::*;
     use crate::{BatchLimits, OrcRecordSink};
     use arrow_array::{Int64Array, RecordBatch};
+    use clyote_core::execution::{ExecutionError, ObjectPort, RecordSink};
     use parquet::arrow::ArrowWriter;
-    use runnel_core::execution::{ExecutionError, ObjectPort, RecordSink};
     use serde_json::Value;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    const COLUMN: &str = "_runnel_file_path";
+    const COLUMN: &str = "_clyote_file_path";
 
     fn parquet_file(paths: Vec<Option<&str>>, with_column: bool) -> Vec<u8> {
         let ids = Int64Array::from_iter_values(0..paths.len() as i64);
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn a_csv_column_is_read_as_text_and_only_an_unquoted_empty_field_is_null() {
-        let file = b"id,_runnel_file_path,_runnel_record_json\r\n\
+        let file = b"id,_clyote_file_path,_clyote_record_json\r\n\
             1,gs://b/a,{}\r\n\
             2,,{}\r\n\
             3,\"\",{}\r\n\
@@ -432,10 +432,10 @@ mod tests {
 
     #[test]
     fn a_jsonl_column_is_read_as_a_string_and_a_null_is_skipped() {
-        let file = b"{\"id\":1,\"_runnel_file_path\":\"gs://b/a\",\"_runnel_record_json\":\"{}\"}\n\
-            {\"id\":2,\"_runnel_file_path\":null,\"_runnel_record_json\":\"{}\"}\n\
-            {\"id\":3,\"_runnel_file_path\":\"\",\"_runnel_record_json\":\"{}\"}\n\
-            {\"id\":4,\"_runnel_file_path\":\"gs://b/q\\\"uote, \\u00e9\",\"_runnel_record_json\":\"{}\"}\n";
+        let file = b"{\"id\":1,\"_clyote_file_path\":\"gs://b/a\",\"_clyote_record_json\":\"{}\"}\n\
+            {\"id\":2,\"_clyote_file_path\":null,\"_clyote_record_json\":\"{}\"}\n\
+            {\"id\":3,\"_clyote_file_path\":\"\",\"_clyote_record_json\":\"{}\"}\n\
+            {\"id\":4,\"_clyote_file_path\":\"gs://b/q\\\"uote, \\u00e9\",\"_clyote_record_json\":\"{}\"}\n";
         assert_eq!(
             string_column_values("part-00000.jsonl", file, COLUMN).unwrap(),
             ["gs://b/a", "", "gs://b/q\"uote, \u{e9}"]
@@ -449,9 +449,9 @@ mod tests {
     #[test]
     fn a_jsonl_column_that_is_not_a_string_is_not_text() {
         for file in [
-            &b"{\"_runnel_file_path\":7}\n"[..],
-            b"{\"_runnel_file_path\":true}\n",
-            b"{\"_runnel_file_path\":[\"a\"]}\n",
+            &b"{\"_clyote_file_path\":7}\n"[..],
+            b"{\"_clyote_file_path\":true}\n",
+            b"{\"_clyote_file_path\":[\"a\"]}\n",
         ] {
             assert_eq!(
                 string_column_values("part-00000.jsonl", file, COLUMN),
@@ -464,12 +464,12 @@ mod tests {
 
     #[test]
     fn a_damaged_jsonl_part_is_an_error_even_when_the_column_is_absent() {
-        let missing_line_feed = b"{\"id\":1,\"_runnel_file_path\":\"gs://b/a\"}";
-        let open_string = b"{\"id\":1,\"_runnel_file_path\":\"gs://b/a}\n";
+        let missing_line_feed = b"{\"id\":1,\"_clyote_file_path\":\"gs://b/a\"}";
+        let open_string = b"{\"id\":1,\"_clyote_file_path\":\"gs://b/a}\n";
         let blank_line = b"{\"id\":1}\n\n{\"id\":2}\n";
         let carriage_return = b"{\"id\":1}\r\n";
         let byte_order_mark = b"\xEF\xBB\xBF{\"id\":1}\n";
-        let repeated_key = b"{\"_runnel_file_path\":\"a\",\"_runnel_file_path\":\"b\"}\n";
+        let repeated_key = b"{\"_clyote_file_path\":\"a\",\"_clyote_file_path\":\"b\"}\n";
         let not_an_object = b"[1]\n";
         let damaged_without_the_column = b"{\"id\":1}\n{\"id\":2\n";
         for (name, file) in [
@@ -495,7 +495,7 @@ mod tests {
     }
 
     /// An ORC part written by the format itself: an integer `id`, the string `COLUMN` when
-    /// `with_column` is set, and the payload column every Runnel part carries.
+    /// `with_column` is set, and the payload column every Clyote part carries.
     fn orc_file(paths: Vec<Option<&str>>, with_column: bool) -> Vec<u8> {
         #[derive(Clone, Default)]
         struct Store(Arc<Mutex<Vec<Vec<u8>>>>);
@@ -517,7 +517,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(id, path)| {
-                let mut row = json!({"id": id, "_runnel_record_json": "{}"});
+                let mut row = json!({"id": id, "_clyote_record_json": "{}"});
                 if with_column {
                     row[COLUMN] = json!(path);
                 }
@@ -567,11 +567,11 @@ mod tests {
 
     #[test]
     fn a_damaged_csv_part_is_an_error_even_when_the_column_is_absent() {
-        let bare_line_feed = b"id,_runnel_file_path\r\n1,gs://b/a\n";
-        let open_quote = b"id,_runnel_file_path\r\n1,\"gs://b/a\r\n";
-        let short_record = b"id,_runnel_file_path\r\n1\r\n";
-        let byte_order_mark = b"\xEF\xBB\xBFid,_runnel_file_path\r\n1,gs://b/a\r\n";
-        let repeated_column = b"_runnel_file_path,_runnel_file_path\r\ngs://b/a,gs://b/c\r\n";
+        let bare_line_feed = b"id,_clyote_file_path\r\n1,gs://b/a\n";
+        let open_quote = b"id,_clyote_file_path\r\n1,\"gs://b/a\r\n";
+        let short_record = b"id,_clyote_file_path\r\n1\r\n";
+        let byte_order_mark = b"\xEF\xBB\xBFid,_clyote_file_path\r\n1,gs://b/a\r\n";
+        let repeated_column = b"_clyote_file_path,_clyote_file_path\r\ngs://b/a,gs://b/c\r\n";
         let damaged_without_the_column = b"id\r\n1\r\n2,\"open\r\n";
         for (name, file) in [
             ("bare line feed", &bare_line_feed[..]),
@@ -600,7 +600,7 @@ mod tests {
             r#"{"status":"stored","path":"gs://b/c"}]"#
         );
         let schema = Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new(
-            "_runnel_files",
+            "_clyote_files",
             DataType::Utf8,
             true,
         )]));
@@ -619,7 +619,7 @@ mod tests {
         );
 
         let schema = Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new(
-            "_runnel_files",
+            "_clyote_files",
             DataType::Utf8,
             true,
         )]));

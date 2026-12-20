@@ -1,7 +1,7 @@
 //! The files collector over REAL committed parts. The parts are written by the production record
 //! sink (`ConfiguredRecordSink`) from the output schema a loaded Pipeline document gives a
 //! `files` stream, in both formats, and the references are read by the production column readers
-//! (`runnel_formats::string_column_values`), as `runnel-ops gc --files` reads them. Cloud Storage is
+//! (`clyote_formats::string_column_values`), as `clyote-ops gc --files` reads them. Cloud Storage is
 //! the in-memory fake; the clock is the `now` argument and the update time the fake stores.
 //!
 //! The story: run 1 lands `a` and `b` and commits rows that name them. Run 2 dies after landing
@@ -9,22 +9,22 @@
 //! run 4 reuses `d` days later and dies too.
 use super::*;
 use crate::flat_parts::tests::{BUCKET, Store, T, commit_as};
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{CommitControlPort, parse_pointer_object, pointer_path};
-use runnel_core::execution::{DestinationConfig, RecordSink};
-use runnel_formats::{BatchLimits, ConfiguredRecordSink, string_column_values};
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{CommitControlPort, parse_pointer_object, pointer_path};
+use clyote_core::execution::{DestinationConfig, RecordSink};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink, string_column_values};
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::path::PathBuf;
 
 const PIPELINE: &str = "survey-memos-example";
-const FIXTURE: &str = "../../../runnel/core/tests/fixtures/raw-files";
+const FIXTURE: &str = "../../../clyote/core/tests/fixtures/raw-files";
 const FIXTURE_FILES: [&str; 2] = [
     "manifests/memos/manifest.yaml",
     "pipelines/survey-memos-example/pipeline.yaml",
 ];
-const FILE_PATH: &str = runnel_core::mapping::file_columns::FILE_PATH_COLUMN;
-const FILE_SHA256: &str = runnel_core::mapping::file_columns::FILE_SHA256_COLUMN;
+const FILE_PATH: &str = clyote_core::mapping::file_columns::FILE_PATH_COLUMN;
+const FILE_SHA256: &str = clyote_core::mapping::file_columns::FILE_SHA256_COLUMN;
 const MAX_PART_BYTES: usize = 1 << 20;
 /// The seven day floor of the collector, in days.
 const FLOOR_DAYS: i64 = 7;
@@ -47,7 +47,7 @@ impl Drop for Documents {
 fn documents(format: &str) -> Documents {
     crate::register_gcs().expect("GCS destination registration");
     let directory = std::env::temp_dir().join(format!(
-        "runnel-gcs-files-real-{}-{}",
+        "clyote-gcs-files-real-{}-{}",
         std::process::id(),
         CASE.fetch_add(1, Ordering::SeqCst)
     ));
@@ -74,7 +74,7 @@ fn documents(format: &str) -> Documents {
             .replace("  prefix: survey_memos/\n", "  prefix: pre/\n"),
     )
     .unwrap();
-    let loaded = runnel_core::load_pipeline(&path, runnel_core::LoadScope::All, None)
+    let loaded = clyote_core::load_pipeline(&path, clyote_core::LoadScope::All, None)
         .unwrap_or_else(|failure| panic!("the fixture must load: {failure:?}"));
     Documents { loaded, directory }
 }
@@ -167,20 +167,20 @@ impl World {
         json!({
             "id": id,
             "surveyId": format!("conv-{id}"),
-            "_runnel_raw_id": format!("raw-{id}-{status}"),
-            "_runnel_extracted_at": self.start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            "_runnel_loaded_at": self.start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            "_runnel_metadata_json": "{}",
-            "_runnel_record_json": "{}",
-            "_runnel_generation_id": null,
+            "_clyote_raw_id": format!("raw-{id}-{status}"),
+            "_clyote_extracted_at": self.start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            "_clyote_loaded_at": self.start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            "_clyote_metadata_json": "{}",
+            "_clyote_record_json": "{}",
+            "_clyote_generation_id": null,
             FILE_PATH: self.uri(file),
-            "_runnel_file_generation": null,
-            "_runnel_file_bytes": body.len(),
+            "_clyote_file_generation": null,
+            "_clyote_file_bytes": body.len(),
             FILE_SHA256: hex::encode(sha2::Sha256::digest(&body)),
-            "_runnel_file_content_type": "audio/ogg",
-            "_runnel_file_status": status,
-            "_runnel_file_reason": null,
-            "_runnel_file_http_status": null,
+            "_clyote_file_content_type": "audio/ogg",
+            "_clyote_file_status": status,
+            "_clyote_file_reason": null,
+            "_clyote_file_http_status": null,
         })
     }
 

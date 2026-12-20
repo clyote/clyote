@@ -4,7 +4,7 @@
 # see whether any name is already taken, and lists the data prefix. Nothing is written. The operator's approval covers this listing and no other read
 # outside the two approved prefixes.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run1 ./check-collisions.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run1 ./check-collisions.sh
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"

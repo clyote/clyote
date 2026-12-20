@@ -11,7 +11,7 @@ fn item(id: &str, label: &str) -> Labelled {
 
 fn row(key: &str, status: &str, column: &str, value: Value) -> EnrichedRow {
     let mut columns = BTreeMap::new();
-    columns.insert("_runnel_enrich_status".to_owned(), json!(status));
+    columns.insert("_clyote_enrich_status".to_owned(), json!(status));
     columns.insert(column.to_owned(), value);
     EnrichedRow {
         key: key.to_owned(),

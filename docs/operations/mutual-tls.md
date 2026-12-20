@@ -11,7 +11,7 @@ value is the name of one key of the same block's `secrets`:
 
 ```yaml
 # pipelines/partner/pipeline.yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: partner
 source:
@@ -39,9 +39,9 @@ dotted path of up to four segments. It is at most 128 bytes.
 
 The validator refuses these values, each with a diagnostic that never echoes the value:
 
-- an empty string or a value that is not a string (`RNL-PIPELINE-CLIENT-CERTIFICATE-INVALID`);
+- an empty string or a value that is not a string (`CLY-PIPELINE-CLIENT-CERTIFICATE-INVALID`);
 - a name that is not a key of `secrets`, including inline PEM text
-  (`RNL-SECRET-REFERENCE-REQUIRED`). A certificate can therefore never sit in a document.
+  (`CLY-SECRET-REFERENCE-REQUIRED`). A certificate can therefore never sit in a document.
 
 ## The PEM bundle
 

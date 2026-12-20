@@ -1,6 +1,6 @@
 //! AWS Signature Version 4 for the Iceberg REST catalog client. A catalog behind it (the AWS Glue
 //! Iceberg endpoint) takes no bearer token: each request carries a signature over its method, path,
-//! query, host, time and body. The signing itself is the one `runnel-s3-client` uses for Amazon S3
+//! query, host, time and body. The signing itself is the one `clyote-s3-client` uses for Amazon S3
 //! (`sign_request`, the published AWS key-derivation vector in its tests), and the credentials come
 //! from the same providers, so the document names the same chain the `s3` destination does.
 //!
@@ -9,8 +9,8 @@
 use crate::catalog::CatalogError;
 use crate::rest::{CatalogMethod, RequestSigner};
 use chrono::Utc;
-use runnel_s3_client::sigv4::{SigV4Input, sha256_hex, sign_request};
-pub use runnel_s3_client::{
+use clyote_s3_client::sigv4::{SigV4Input, sha256_hex, sign_request};
+pub use clyote_s3_client::{
     CredentialsProvider, DefaultCredentialsChain, S3Credentials, StaticCredentials,
 };
 use std::collections::BTreeMap;

@@ -214,16 +214,16 @@ fn locate_terraform_variables(
     }
     assert!(!require, "deployment repository not available");
     eprintln!(
-        "skipped: set RUNNEL_DEPLOY_DIR to the runnel-deploy checkout to check the Terraform module"
+        "skipped: set CLYOTE_DEPLOY_DIR to the clyote-deploy checkout to check the Terraform module"
     );
     None
 }
 
 /// The Terraform module's `variables.tf` for the checks below, or `None` when the
-/// deployment repository is not available and `RUNNEL_REQUIRE_DEPLOY_CONTRACT=1` is unset.
+/// deployment repository is not available and `CLYOTE_REQUIRE_DEPLOY_CONTRACT=1` is unset.
 fn terraform_variables() -> Option<String> {
-    let deploy_dir = std::env::var_os("RUNNEL_DEPLOY_DIR");
-    let require = std::env::var("RUNNEL_REQUIRE_DEPLOY_CONTRACT").is_ok_and(|v| v == "1");
+    let deploy_dir = std::env::var_os("CLYOTE_DEPLOY_DIR");
+    let require = std::env::var("CLYOTE_REQUIRE_DEPLOY_CONTRACT").is_ok_and(|v| v == "1");
     locate_terraform_variables(deploy_dir.as_deref().map(std::path::Path::new), require)
 }
 

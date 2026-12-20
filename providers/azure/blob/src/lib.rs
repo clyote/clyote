@@ -11,14 +11,14 @@
 //! and the storage account this crate records, and the metadata objects go through this crate's own
 //! store. Experimental: no real storage account has run it.
 //!
-//! A build that leaves this crate out refuses the type with `RNL-TYPE-NOT-COMPILED`.
+//! A build that leaves this crate out refuses the type with `CLY-TYPE-NOT-COMPILED`.
 mod config;
 mod destination;
 
+pub use clyote_azure_blob_client::AzureBlobClient;
+pub use clyote_object_store::ObjectStore;
 pub use config::{ACCOUNT_FIELD, AuthKind, AzureBlobConfig, CONTAINER_FIELD, valid_container_name};
 pub use destination::{
     AZURE_BLOB_DESTINATION_TYPE, AzureBlobDestinationContract, azure_blob_run_manifest_uri,
     destination_prefix_of, register_azure_blob, remember_destination_prefix,
 };
-pub use runnel_azure_blob_client::AzureBlobClient;
-pub use runnel_object_store::ObjectStore;

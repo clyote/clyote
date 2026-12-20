@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Transaction. One transaction writes the rows, the cursor state, the run record and the commit pointer. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
-| `runnel repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `postgres` job of the Gate, against a PostgreSQL 17 container. See [repair](../repair.md#evidence-per-destination). |
+| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `postgres` job of the Gate, against a PostgreSQL 17 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
 | Required settings | `host`, `database`, `username`, `password_secret` |
@@ -29,7 +29,7 @@ makes visible for every destination.
 The destination is a separate Cargo feature from the PostgreSQL source. Reading from a database
 does not link a writer, and the reverse holds: build with `postgres-destination` to write and with
 `postgres` to read. A build without `postgres-destination` rejects `type: postgres` with
-`RNL-TYPE-NOT-COMPILED` naming the feature. See [Build features](../../operations/build-features.md).
+`CLY-TYPE-NOT-COMPILED` naming the feature. See [Build features](../../operations/build-features.md).
 
 ## Settings
 
@@ -47,7 +47,7 @@ The `destination` block of the Pipeline holds the server, the target and what is
 | `ssl_mode` | no | `verify-full` (default) or `disable`. |
 | `connect_timeout_seconds` | no | 1 to 60. Default 10. |
 | `statement_timeout_seconds` | no | 1 to 3600. Default 120. The publication transaction also bounds each statement by the time left of the run's publication budget. |
-| `table_prefix` | no | Letters, digits and underscores, at most 32 bytes. Default `runnel`. |
+| `table_prefix` | no | Letters, digits and underscores, at most 32 bytes. Default `clyote`. |
 | `write_mode` | no | `append`, `overwrite`, `append_deduped` or `overwrite_deduped`. Default `overwrite`. |
 | `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records, so an empty answer does not replace the table with nothing. Nothing of the run is written. Append modes are unchanged. Default `true`. Set `false` to allow an empty replacement. |
 | `schema` | yes | The record schema; see [Types](#types). |
@@ -64,20 +64,20 @@ crosses a network in the clear.
 
 All tables live in `target_schema`.
 
-* **`runnel_control_objects`** holds the commit pointer, the terminal record of each run and the
+* **`clyote_control_objects`** holds the commit pointer, the terminal record of each run and the
   other control records. It is created with `CREATE TABLE IF NOT EXISTS`, under a transaction
   advisory lock that serializes only this DDL. The lease never depends on that lock.
 * **`<table_prefix>_<stream>`** holds one stream. For a stream with a namespace the name is
   `<table_prefix>_<namespace>_<stream>`. It has one typed column per top-level property of the
-  schema, a `_runnel_record_json jsonb` column that holds the whole record, and the control columns
-  of the [output contract](../output-contract.md): `_runnel_raw_id`, `_runnel_extracted_at`,
-  `_runnel_loaded_at`, `_runnel_generation_id` and `_runnel_metadata_json`, all nullable. Names that
+  schema, a `_clyote_record_json jsonb` column that holds the whole record, and the control columns
+  of the [output contract](../output-contract.md): `_clyote_raw_id`, `_clyote_extracted_at`,
+  `_clyote_loaded_at`, `_clyote_generation_id` and `_clyote_metadata_json`, all nullable. Names that
   would exceed 63 bytes are refused rather than truncated, because PostgreSQL would silently merge
   two streams whose names share a prefix.
 
-A table the destination creates carries the comment `runnel:v1:<pipeline id>`. A table that
+A table the destination creates carries the comment `clyote:v1:<pipeline id>`. A table that
 exists without that comment, or with another pipeline's, is never written to and never changed:
-the run fails with `RNL-POSTGRES-DESTINATION-TABLE-NOT-OWNED` and the table and its rows are
+the run fails with `CLY-POSTGRES-DESTINATION-TABLE-NOT-OWNED` and the table and its rows are
 untouched. The destination never drops or truncates a table and never alters a table it does not
 own.
 
@@ -85,7 +85,7 @@ Because an identifier comes from a document, a schema or a stream name, every id
 when it enters SQL. A double quote is doubled and every other character, a semicolon or a space
 included, is part of the name. Every value is a bind parameter or `COPY` data. An empty name, a
 name with NUL and a name over 63 bytes are refused when the document is validated. Column names
-that start with `_runnel_` and the name `_runnel_record_json` are reserved, except the `_runnel_enrich_*` row columns of a Runnel Enrich stage.
+that start with `_clyote_` and the name `_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a Clyote Enrich stage.
 
 ## Types
 
@@ -100,18 +100,18 @@ The schema's top-level properties become columns:
 | `string` with `format: time` | `time without time zone` |
 | `integer` | `bigint` |
 | `number` | `numeric`, unconstrained |
-| `number` with `format: decimal`, `x-runnel-precision` and `x-runnel-scale` | `numeric(precision,scale)` |
+| `number` with `format: decimal`, `x-clyote-precision` and `x-clyote-scale` | `numeric(precision,scale)` |
 | `boolean` | `boolean` |
 | `object`, `array`, a property with several types, a property with no type | `jsonb` |
 | `null` as one of the types | the column allows null |
 
 A property is `NOT NULL` when the schema requires it and does not allow null. The whole record,
 the fields the schema does not declare included, is kept as one JSON object in
-`_runnel_record_json`; nothing is dropped. A declared field that is absent or `null` in a record is SQL
+`_clyote_record_json`; nothing is dropped. A declared field that is absent or `null` in a record is SQL
 null.
 
 A value the column cannot hold fails the run before it commits with
-`RNL-POSTGRES-DESTINATION-VALUE-REFUSED`, whose step names the reason and never the column or the
+`CLY-POSTGRES-DESTINATION-VALUE-REFUSED`, whose step names the reason and never the column or the
 value: a date that is not a date, a time zone on a `timestamp without time zone` column, `NaN` in
 a `numeric` column, a NUL character in text or inside `jsonb`.
 
@@ -126,7 +126,7 @@ holds reaches the destination already rounded; a source that sends such values a
 The pairs are the same as for the other SQL destinations: `full_refresh` with `append`,
 `overwrite` or `overwrite_deduped`; `incremental` with `append` or `append_deduped`. A pair
 outside this list is refused when the document is validated with
-`RNL-SYNC-DESTINATION-INCOMPATIBLE`.
+`CLY-SYNC-DESTINATION-INCOMPATIBLE`.
 
 * **`append`** adds every record of the run after the rows already in the table.
 * **`overwrite`** replaces the table's rows with the run's records. It deletes the rows and
@@ -142,7 +142,7 @@ outside this list is refused when the document is validated with
 A deduplicating mode requires a primary key of one top-level column that is not `jsonb`; the table
 gets a unique index on it. A record with a null or missing key value is refused with its position
 and nothing of the run is written. A table that already holds duplicate keys cannot get the index:
-the run fails with `RNL-POSTGRES-DESTINATION-KEY-CONFLICT`. A composite key and a nested key path
+the run fails with `CLY-POSTGRES-DESTINATION-KEY-CONFLICT`. A composite key and a nested key path
 are not supported.
 
 ## One writer
@@ -168,7 +168,7 @@ page at a time. Publication is then one transaction:
 5. advance the pointer through the same transaction: cursor state, history, lease released;
 6. check the lease and the budget once more, then commit.
 
-The pointer is part of the transaction. A reader of the tables and a reader of `runnel status`
+The pointer is part of the transaction. A reader of the tables and a reader of `clyote status`
 see the same state, which is not so for DuckDB and BigQuery, where the pointer is written in a
 separate step. Any error before the commit rolls the transaction back: the rows, the cursor, the
 tables the run created and the control state stay as they were. PostgreSQL DDL is transactional,
@@ -192,17 +192,17 @@ The destination creates tables and adds columns. It retypes a column only for a 
 * A column the schema declares and the table lacks is added, nullable. Old rows read null.
 * A column whose `NOT NULL` the schema no longer asks for is relaxed.
 * A column that exists with another type is refused with
-  `RNL-POSTGRES-DESTINATION-TYPE-CONFLICT`; nothing is converted. The one exception is a lossless
+  `CLY-POSTGRES-DESTINATION-TYPE-CONFLICT`; nothing is converted. The one exception is a lossless
   widening (`integer` to `number`, for example) under `schema_drift: {widening: apply}`: the
   destination runs `ALTER TABLE ... ALTER COLUMN ... TYPE ... USING` for that column.
 * A table column the schema does not declare is left alone, unless it is `NOT NULL`, which the
-  destination could not fill; that is refused with `RNL-POSTGRES-DESTINATION-COLUMN-UNFILLABLE`.
+  destination could not fill; that is refused with `CLY-POSTGRES-DESTINATION-COLUMN-UNFILLABLE`.
   Under an approved removal (`schema_drift: {removal: keep}`, the default) the destination drops the
   `NOT NULL` of that column instead, and the column reads null from then on.
 * An `append` or `append_deduped` stream whose schema changed must be additive, or a removal or
   widening the policy allows. The destination proves that with the recorded schemas, and a change
   it cannot show that way fails the run with
-  `RNL-COMMIT-APPEND-IDENTITY-MISMATCH` before anything is written, so a retyped column never
+  `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` before anything is written, so a retyped column never
   reaches the table.
 
 ## Refusals
@@ -214,18 +214,18 @@ these.
 
 | Diagnostic | Meaning |
 | --- | --- |
-| `RNL-POSTGRES-DESTINATION-TABLE-NOT-OWNED` | A table of that name exists that this pipeline did not create. |
-| `RNL-POSTGRES-DESTINATION-TYPE-CONFLICT` | A column has another type than the schema declares. |
-| `RNL-POSTGRES-DESTINATION-COLUMN-UNFILLABLE` | The table has a `NOT NULL` column the schema does not declare. |
-| `RNL-POSTGRES-DESTINATION-KEY-CONFLICT` | The unique index of a deduplicating mode cannot be created. |
-| `RNL-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would take the control table's name or another stream's. |
-| `RNL-POSTGRES-DESTINATION-TABLE-NAME-INVALID` | A table name is not a safe identifier, or is over 63 bytes. |
-| `RNL-POSTGRES-DESTINATION-CURSOR-INVALID` | A deduplicating stream's cursor is not a declared, typed column. |
-| `RNL-POSTGRES-DESTINATION-VALUE-REFUSED` | A value cannot be written to its column; the step names the reason. |
-| `RNL-POSTGRES-DESTINATION-DATABASE-FAILED` | PostgreSQL refused or lost a statement; the step names which. |
-| `RNL-POSTGRES-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run. |
+| `CLY-POSTGRES-DESTINATION-TABLE-NOT-OWNED` | A table of that name exists that this pipeline did not create. |
+| `CLY-POSTGRES-DESTINATION-TYPE-CONFLICT` | A column has another type than the schema declares. |
+| `CLY-POSTGRES-DESTINATION-COLUMN-UNFILLABLE` | The table has a `NOT NULL` column the schema does not declare. |
+| `CLY-POSTGRES-DESTINATION-KEY-CONFLICT` | The unique index of a deduplicating mode cannot be created. |
+| `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would take the control table's name or another stream's. |
+| `CLY-POSTGRES-DESTINATION-TABLE-NAME-INVALID` | A table name is not a safe identifier, or is over 63 bytes. |
+| `CLY-POSTGRES-DESTINATION-CURSOR-INVALID` | A deduplicating stream's cursor is not a declared, typed column. |
+| `CLY-POSTGRES-DESTINATION-VALUE-REFUSED` | A value cannot be written to its column; the step names the reason. |
+| `CLY-POSTGRES-DESTINATION-DATABASE-FAILED` | PostgreSQL refused or lost a statement; the step names which. |
+| `CLY-POSTGRES-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run. |
 
-For `RNL-POSTGRES-DESTINATION-DATABASE-FAILED` the failure also carries a closed `reason`, the class of the answer: `connection`, `authorization`, `integrity`, `data`, `transaction`, `resource`, `operator`, `statement`, `server_internal`, `timeout`, `other` or `unknown` (no answer was seen). The class is the first two characters of the SQLSTATE. The server's message, statement, table and values are never in it. See [Destination failure steps](../../operations/observability.md#destination-failure-steps).
+For `CLY-POSTGRES-DESTINATION-DATABASE-FAILED` the failure also carries a closed `reason`, the class of the answer: `connection`, `authorization`, `integrity`, `data`, `transaction`, `resource`, `operator`, `statement`, `server_internal`, `timeout`, `other` or `unknown` (no answer was seen). The class is the first two characters of the SQLSTATE. The server's message, statement, table and values are never in it. See [Destination failure steps](../../operations/observability.md#destination-failure-steps).
 
 A missing or null primary key is reported with the core's own diagnostic for it, with the position
 of the record. `empty_overwrite_rejected`, `pipeline_active`, `lease_lost` and
@@ -253,7 +253,7 @@ Run against one disposable `postgres:17` container, by `dev/scripts/test-postgre
   missing key;
 * every column type with nulls and undeclared fields, hostile column names, additive schema
   evolution and each refusal above, and `reject_empty_overwrite`;
-* the `runnel` binary run twice against a loopback source.
+* the `clyote` binary run twice against a loopback source.
 
 Not covered by a test: TLS to a real server (`ssl_mode: disable` on loopback is what runs, and the
 verifying connector is the one the source tests exercise), PostgreSQL versions other than 17, other
@@ -262,11 +262,11 @@ a few thousand rows.
 
 ## Repair
 
-`runnel repair` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
+`clyote repair` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
 `skip_existing` or `when_changed`) or `append_deduped` (without `--dedup`: each window is merged by the stream's key);
-`overwrite` and `overwrite_deduped` are refused with `RNL-REPAIR-WRITE-MODE-UNSUPPORTED`. A window is
+`overwrite` and `overwrite_deduped` are refused with `CLY-REPAIR-WRITE-MODE-UNSUPPORTED`. A window is
 one PostgreSQL transaction that replaces or adds the window's rows and records the repair's progress in the
-`runnel_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
+`clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
 the privileges above. Repair ran end to end against a disposable local PostgreSQL 17 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `postgres` job; [evidence](../repair.md#evidence-per-destination)).
 
@@ -288,14 +288,14 @@ to temporary files.
 * The destination keeps no staging between processes. A run that fails before its commit is
   recorded as failed and the next run extracts again.
 * One table per stream. A stream that flattens to the name of another stream, or to
-  `runnel_control_objects`, is refused with `RNL-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`; a name
-  that is not a safe identifier or is over 63 bytes, with `RNL-POSTGRES-DESTINATION-TABLE-NAME-INVALID`.
+  `clyote_control_objects`, is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`; a name
+  that is not a safe identifier or is over 63 bytes, with `CLY-POSTGRES-DESTINATION-TABLE-NAME-INVALID`.
 * A primary key of several columns or of a nested path, and a `jsonb` key, are refused in the
   deduplicating modes.
 * A failed run keeps the closed outcome of every destination (`execution_failed` or
   `commit_failed`); the cause is the diagnostic printed beside it, see
-  [Refusals](#refusals). A run record read later by `runnel status` carries only the closed outcome.
-* `runnel status` does not read the PostgreSQL control table. The terminal record of each run is
-  a row of `runnel_control_objects` and the run's output lists the tables.
+  [Refusals](#refusals). A run record read later by `clyote status` carries only the closed outcome.
+* `clyote status` does not read the PostgreSQL control table. The terminal record of each run is
+  a row of `clyote_control_objects` and the run's output lists the tables.
 * The role needs `CREATE` on the database when the target schema does not exist, `CREATE` on the
   schema when a table does not exist, and `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the tables.

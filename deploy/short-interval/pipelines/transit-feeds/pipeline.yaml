@@ -4,15 +4,15 @@
 # releases its lease and writes nothing else).
 #
 # `interval_seconds` must divide the period of `schedule`: 20 divides the 60 seconds of
-# `* * * * *`. `runnel serve --serve-project` starts a run on its own timer at that interval, so
+# `* * * * *`. `clyote serve --serve-project` starts a run on its own timer at that interval, so
 # no Cloud Scheduler or cron job is needed (see README.md).
 #
 # Replace the three URLs with the publisher's and the bucket with your own. The manifest
 # `gtfs-realtime` is a version folder of `sources/gtfs-realtime/` of this repository, written to
-# `manifests/gtfs-realtime/` of the bundle with its `gtfs-realtime.pb` by `runnel source pull
+# `manifests/gtfs-realtime/` of the bundle with its `gtfs-realtime.pb` by `clyote source pull
 # gtfs-realtime`, so that this file is
 # `pipelines/transit-feeds/pipeline.yaml` beside `manifests/`.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: transit-feeds
 schedule: "* * * * *"

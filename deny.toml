@@ -3,7 +3,7 @@
 # See docs/operations/supply-chain.md before changing an entry.
 
 [graph]
-# Only the targets Runnel ships or builds for.
+# Only the targets Clyote ships or builds for.
 targets = [
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",

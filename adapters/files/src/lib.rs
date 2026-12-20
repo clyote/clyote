@@ -2,8 +2,8 @@
 //! prefix, reads the ones its cursor has not consumed (new names, and names rewritten with a new
 //! generation), and hands their rows to the sink as Arrow batches.
 //!
-//! The objects can be written by anything: no Runnel commit has to exist, and the rows carry no
-//! Runnel control column. The family names no storage provider: the composition root registers the
+//! The objects can be written by anything: no Clyote commit has to exist, and the rows carry no
+//! Clyote control column. The family names no storage provider: the composition root registers the
 //! URI schemes it can open and an opener that returns a [`SourceObjectStore`] for a bucket, given
 //! the settings of the run (the pipeline's source `config` and the secret it names, see
 //! [`store_settings`]).
@@ -11,7 +11,7 @@
 //! The source document is native:
 //!
 //! ```yaml
-//! api_version: runnel/v1
+//! api_version: clyote/v1
 //! kind: files
 //! format: parquet
 //! streams:
@@ -36,12 +36,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
-use runnel_core::Diagnostic;
-use runnel_core::commit::{
+use clyote_core::Diagnostic;
+use clyote_core::commit::{
     CommitError, CursorStateKind, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, StagedListing,
 };
-use runnel_core::execution::{ExecutionError, ExecutionOutcome, Limits, SyncMode};
-use runnel_core::sources::{
+use clyote_core::execution::{ExecutionError, ExecutionOutcome, Limits, SyncMode};
+use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceObjectStore, SourceRunContext, SourceStreamDefinition,
 };
@@ -73,7 +73,7 @@ pub const SOURCE_TYPE: &str = "files";
 /// The `kind` a files document declares.
 const DOCUMENT_KIND: &str = "files";
 /// The only `api_version` a files document may declare.
-const API_VERSION: &str = runnel_core::product::document::API_VERSION;
+const API_VERSION: &str = clyote_core::product::document::API_VERSION;
 /// The only object format the family reads.
 pub const FORMAT: &str = "parquet";
 /// The cursor field each stream declares. The cursor is the family's own token; no row holds it.
@@ -195,7 +195,7 @@ impl SourceAdapter for FilesSource {
         // The secret a store takes (an account key or a signature) is resolved once, before any
         // store is opened, and its version is recorded with the run as every source's is.
         let (settings, pins) =
-            runnel_core::sources::failure::with_step(SOURCE_TYPE, step::SECRET, |_| {
+            clyote_core::sources::failure::with_step(SOURCE_TYPE, step::SECRET, |_| {
                 store_settings::resolve(&mut context)
             })?;
         if let Some(lease) = context.lease_supervisor.as_deref_mut()
@@ -246,7 +246,7 @@ pub(crate) fn refuse(
     }
     // The line above is for the operator and names objects and columns. The event is for the log:
     // the step and a closed class of the refusal, never an object, a column or a path.
-    runnel_core::object_failure::failed(SOURCE_TYPE, at, refusal_class(code));
+    clyote_core::object_failure::failed(SOURCE_TYPE, at, refusal_class(code));
     REFUSAL.with(|refusal| {
         *refusal.borrow_mut() = Some(Refusal {
             code,
@@ -262,9 +262,9 @@ pub(crate) fn refuse(
 /// match, and `other` for a code this function does not know.
 fn refusal_class(code: &str) -> &'static str {
     match code {
-        "RNL-FILES-PREFIX-TOO-LARGE" | "RNL-FILES-OBJECT-TOO-LARGE" => "limit",
-        "RNL-FILES-OBJECT-UNREADABLE" => "unreadable",
-        "RNL-FILES-SCHEMA-MISMATCH" => "schema",
+        "CLY-FILES-PREFIX-TOO-LARGE" | "CLY-FILES-OBJECT-TOO-LARGE" => "limit",
+        "CLY-FILES-OBJECT-UNREADABLE" => "unreadable",
+        "CLY-FILES-SCHEMA-MISMATCH" => "schema",
         _ => "other",
     }
 }
@@ -285,7 +285,7 @@ struct StreamPlan {
 fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocumentPlan, Diagnostic> {
     let object = document.as_object().ok_or_else(|| {
         diag(
-            "RNL-FILES-SOURCE-INVALID",
+            "CLY-FILES-SOURCE-INVALID",
             "",
             "Source document must be an object.",
         )
@@ -304,14 +304,14 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
     )?;
     if object.get("api_version").and_then(Value::as_str) != Some(API_VERSION) {
         return Err(diag(
-            "RNL-FILES-SOURCE-INVALID",
+            "CLY-FILES-SOURCE-INVALID",
             "/api_version",
-            "Source api_version must be runnel/v1.",
+            "Source api_version must be clyote/v1.",
         ));
     }
     if object.get("kind").and_then(Value::as_str) != Some(DOCUMENT_KIND) {
         return Err(diag(
-            "RNL-FILES-SOURCE-INVALID",
+            "CLY-FILES-SOURCE-INVALID",
             "/kind",
             "Source kind must be files.",
         ));
@@ -322,7 +322,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
         .and_then(Format::parse)
         .ok_or_else(|| {
             diag(
-                "RNL-FILES-FORMAT-UNSUPPORTED",
+                "CLY-FILES-FORMAT-UNSUPPORTED",
                 "/format",
                 "A files source supports parquet, csv, json, jsonl, avro, orc and xlsx.",
             )
@@ -341,7 +341,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
         .filter(|items| (1..=MAX_STREAMS).contains(&items.len()))
         .ok_or_else(|| {
             diag(
-                "RNL-FILES-STREAMS-INVALID",
+                "CLY-FILES-STREAMS-INVALID",
                 "/streams",
                 "Source must declare between 1 and 256 streams.",
             )
@@ -354,7 +354,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
         let path = format!("/streams/{index}");
         let stream_invalid = |at: String| {
             diag(
-                "RNL-FILES-STREAM-INVALID",
+                "CLY-FILES-STREAM-INVALID",
                 at,
                 "Each stream is an object with a name of 1 to 512 characters, a path and an optional primary_key of 1 to 16 column names.",
             )
@@ -383,7 +383,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
             .ok_or_else(|| stream_invalid(format!("{path}/name")))?;
         if !names.insert(name) {
             return Err(diag(
-                "RNL-FILES-STREAM-DUPLICATE",
+                "CLY-FILES-STREAM-DUPLICATE",
                 format!("{path}/name"),
                 "Source declares the same stream name twice.",
             ));
@@ -391,7 +391,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
         let at = format!("{path}/path");
         let text = fields.get("path").and_then(Value::as_str).ok_or_else(|| {
             diag(
-                "RNL-FILES-PATH-INVALID",
+                "CLY-FILES-PATH-INVALID",
                 at.clone(),
                 "Each stream names its objects in path: a URI <scheme>://<bucket>/<prefix>/.",
             )
@@ -399,7 +399,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
         let location = location::parse(text, &at, schemes)?;
         if locations.iter().any(|seen| seen.overlaps(&location)) {
             return Err(diag(
-                "RNL-FILES-PATH-OVERLAP",
+                "CLY-FILES-PATH-OVERLAP",
                 at,
                 "Two streams' paths overlap: one prefix starts the other in the same bucket, so an object would be read by both. Give each stream a prefix of its own.",
             ));
@@ -488,7 +488,7 @@ fn compile_document(document: &Value, schemes: &[&str]) -> Result<SourceDocument
 fn parse_delimiter(value: &Value, path: &str) -> Result<u8, Diagnostic> {
     let text = value.as_str().ok_or_else(|| {
         diag(
-            "RNL-FILES-STREAM-INVALID",
+            "CLY-FILES-STREAM-INVALID",
             path,
             "delimiter must be a single non-control ASCII character (or tab).",
         )
@@ -496,7 +496,7 @@ fn parse_delimiter(value: &Value, path: &str) -> Result<u8, Diagnostic> {
     let bytes = text.as_bytes();
     if bytes.len() != 1 || (bytes[0].is_ascii_control() && bytes[0] != b'\t') {
         return Err(diag(
-            "RNL-FILES-STREAM-INVALID",
+            "CLY-FILES-STREAM-INVALID",
             path,
             "delimiter must be a single non-control ASCII character (or tab).",
         ));
@@ -510,7 +510,7 @@ fn parse_sheet(value: &Value, path: &str) -> Result<String, Diagnostic> {
         .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
         .ok_or_else(|| {
             diag(
-                "RNL-FILES-STREAM-INVALID",
+                "CLY-FILES-STREAM-INVALID",
                 path,
                 "sheet must be a non-empty string of at most 256 characters without control characters.",
             )
@@ -613,7 +613,7 @@ fn processing_order(a: &StagedListing, b: &StagedListing) -> std::cmp::Ordering 
     (a.updated_at, &a.path, a.generation).cmp(&(b.updated_at, &b.path, b.generation))
 }
 
-/// The steps of a run, as a failure names them (see [`runnel_core::sources::failure`]).
+/// The steps of a run, as a failure names them (see [`clyote_core::sources::failure`]).
 mod step {
     pub const PLAN: &str = "plan";
     pub const CURSOR_READ: &str = "cursor_read";
@@ -631,7 +631,7 @@ fn execute(
     open: &StoreOpener,
     context: SourceRunContext<'_>,
 ) -> Result<ExecutionOutcome, ExecutionError> {
-    runnel_core::sources::failure::with_step(SOURCE_TYPE, step::PLAN, |at| {
+    clyote_core::sources::failure::with_step(SOURCE_TYPE, step::PLAN, |at| {
         execute_steps(open, context, at)
     })
 }
@@ -684,7 +684,7 @@ fn execute_steps(
                 // A store that cannot be opened (settings the store refuses, a client that cannot
                 // be built) is a closed event of its own; the step and the error's code are on the
                 // run's terminal event.
-                runnel_core::object_failure::failed(SOURCE_TYPE, step::STORE_OPEN, "other");
+                clyote_core::object_failure::failed(SOURCE_TYPE, step::STORE_OPEN, "other");
                 return Err(error);
             }
         };
@@ -700,7 +700,7 @@ fn execute_steps(
             Ok(listed) => listed,
             Err(CommitError::StagingLimitExceeded) => {
                 refuse(
-                    "RNL-FILES-PREFIX-TOO-LARGE",
+                    "CLY-FILES-PREFIX-TOO-LARGE",
                     step::LIST,
                     &path,
                     "A stream's prefix lists more objects than its cursor holds, so the run stopped before it read any. Split the prefix into several streams, or move consumed objects out of it.",
@@ -779,7 +779,7 @@ fn execute_steps(
                 }
                 Err(DecodeError::Unreadable) => {
                     refuse(
-                        "RNL-FILES-OBJECT-UNREADABLE",
+                        "CLY-FILES-OBJECT-UNREADABLE",
                         step::OBJECT_DECODE,
                         &path,
                         "An object under a stream's prefix could not be decoded in the declared format, so the run stopped before it committed.",
@@ -794,7 +794,7 @@ fn execute_steps(
                         "An object's columns differ from those of the stream's other objects in this run, so the run stopped before it committed."
                     };
                     refuse(
-                        "RNL-FILES-SCHEMA-MISMATCH",
+                        "CLY-FILES-SCHEMA-MISMATCH",
                         step::OBJECT_DECODE,
                         &path,
                         message,
@@ -804,7 +804,7 @@ fn execute_steps(
                 }
             };
             at.set(step::ROWS_EMIT);
-            if matches!(mode, runnel_core::execution::Mode::Discover) {
+            if matches!(mode, clyote_core::execution::Mode::Discover) {
                 schema.get_or_insert(object_schema);
                 break;
             }
@@ -850,7 +850,7 @@ fn execute_steps(
                 }
             }
         }
-        if matches!(mode, runnel_core::execution::Mode::Discover)
+        if matches!(mode, clyote_core::execution::Mode::Discover)
             && let Some(resolved_schema) = &schema
         {
             outcome
@@ -912,10 +912,10 @@ fn arrow_schema_to_json_schema(schema: &arrow::datatypes::SchemaRef) -> Value {
     obj
 }
 
-/// Hands one Arrow batch to the sink via `typed_page` when supported (Runnel Transform/Runnel Enrich), or converts
-/// each row into JSON records for standard Runnel sinks (`runnel run`, `read`, `dry-run`, etc.).
+/// Hands one Arrow batch to the sink via `typed_page` when supported (Clyote Transform/Clyote Enrich), or converts
+/// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `dry-run`, etc.).
 fn emit_batch(
-    sink: &mut dyn runnel_core::execution::RecordSink,
+    sink: &mut dyn clyote_core::execution::RecordSink,
     index: usize,
     batch: &RecordBatch,
     max_records: usize,
@@ -936,7 +936,7 @@ fn emit_batch(
 
 fn too_large(at: &'static str, path: &str, object: String) -> ExecutionError {
     refuse(
-        "RNL-FILES-OBJECT-TOO-LARGE",
+        "CLY-FILES-OBJECT-TOO-LARGE",
         at,
         path,
         "An object is over the bytes, rows or memory one object may take, so the run stopped before it committed. Raise limits.max_total_bytes or limits.max_records, or write smaller objects.",
@@ -952,7 +952,7 @@ pub(crate) fn reject_unknown(
 ) -> Result<(), Diagnostic> {
     match object.keys().find(|key| !allowed.contains(&key.as_str())) {
         Some(key) => Err(diag(
-            "RNL-FILES-FIELD-UNKNOWN",
+            "CLY-FILES-FIELD-UNKNOWN",
             format!("{path}/{key}"),
             "Source document has a field that a files source does not accept.",
         )),
@@ -965,7 +965,7 @@ pub(crate) fn diag(
     path: impl Into<String>,
     message: &'static str,
 ) -> Diagnostic {
-    runnel_core::diagnostic(code, "source", path, message)
+    clyote_core::diagnostic(code, "source", path, message)
 }
 
 #[cfg(test)]

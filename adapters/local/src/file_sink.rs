@@ -8,13 +8,13 @@
 //! hashes it by a bounded read ([`FileSink::adopt`]) and reports it reused, without a source call.
 //! Adopting and touching set the file's modification time to now, which is the age the collector of
 //! orphan files reads ([`crate::files_gc`]): a reused file is young again until its row commits.
-//! A temporary file a crash left behind (`.runnel-file-*`) is removed by that collector.
+//! A temporary file a crash left behind (`.clyote-file-*`) is removed by that collector.
 use crate::durable::{create_dir_all_durable, remove_quietly, step, sync_dir};
-use runnel_core::execution::FileSinkProvider;
-use runnel_core::file_download::{
+use clyote_core::execution::FileSinkProvider;
+use clyote_core::file_download::{
     CreatedFile, ExistingFile, FileCreate, FileObject, FileSink, FileSinkError, StorageClass,
 };
-use runnel_core::object_failure::class_of_io;
+use clyote_core::object_failure::class_of_io;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const READ_BLOCK_BYTES: usize = 64 * 1024;
 /// The name every temporary file starts with; the files collector removes old leftovers.
-pub(crate) const TEMPORARY_PREFIX: &str = ".runnel-file-";
+pub(crate) const TEMPORARY_PREFIX: &str = ".clyote-file-";
 /// How many temporary names one `create` tries before it gives up. A name is taken only by a
 /// leftover of a crashed process that had the same process ID.
 const TEMPORARY_ATTEMPTS: usize = 64;
@@ -150,7 +150,7 @@ impl FileSink for LocalFileSink {
         forget_class();
         let path = self.path_of(&file.path)?;
         let mut reader = File::open(&path).map_err(io_error)?;
-        let mut digest = runnel_core::digest::BodyDigest::new();
+        let mut digest = clyote_core::digest::BodyDigest::new();
         let mut block = vec![0_u8; READ_BLOCK_BYTES];
         let mut bytes = 0_u64;
         loop {

@@ -83,7 +83,7 @@ fn durable_schema(connection: &Connection) -> Result<String, Error> {
 /// existed has no time.
 fn create_control_objects_sql(durable_schema: &str) -> String {
     format!(
-        "CREATE TABLE IF NOT EXISTS {durable_schema}.runnel_control_objects (path VARCHAR PRIMARY KEY, generation BIGINT NOT NULL, bytes BLOB NOT NULL); ALTER TABLE {durable_schema}.runnel_control_objects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;"
+        "CREATE TABLE IF NOT EXISTS {durable_schema}.clyote_control_objects (path VARCHAR PRIMARY KEY, generation BIGINT NOT NULL, bytes BLOB NOT NULL); ALTER TABLE {durable_schema}.clyote_control_objects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;"
     )
 }
 

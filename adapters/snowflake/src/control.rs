@@ -4,27 +4,27 @@ use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
 
-use runnel_core::commit::{CommitError, SourceSyncMode, WriteMode as CoreWriteMode};
-use runnel_core::destinations::{
+use clyote_core::commit::{CommitError, SourceSyncMode, WriteMode as CoreWriteMode};
+use clyote_core::destinations::{
     self, CheckpointBehavior, ControlHandle, ControlOpenError, ControlRequest, ControlStorage,
     DataStorage, DestinationContract, DestinationFlags, DestinationOperation,
     DestinationRegistration, LoadedDestination, ModePair, OperationCapabilities,
     StorageRequirements, StreamSelection,
 };
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::{Diagnostic, ValidatedConfiguration, diagnostic};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::{Diagnostic, ValidatedConfiguration, diagnostic};
 use serde_json::{Value, json};
 
 use crate::columns::valid_identifier;
 
-/// Destination `type` in a Runnel destination document.
+/// Destination `type` in a Clyote destination document.
 pub const SNOWFLAKE_DESTINATION_TYPE: &str = "snowflake";
 
 /// Prefix of the run receipts in the control table.
 pub const SNOWFLAKE_COMMIT_PREFIX: &str = "snowflake-commits";
 
 /// Control table of the stage-based planner in [`crate::planner`], which no run uses.
-pub const DEFAULT_CONTROL_TABLE: &str = "_runnel_commits";
+pub const DEFAULT_CONTROL_TABLE: &str = "_clyote_commits";
 
 /// The one domain a run sends its requests and its credential to.
 const ACCOUNT_DOMAIN: &str = "snowflakecomputing.com";
@@ -131,7 +131,7 @@ impl Connection {
                 None => None,
                 Some(reference)
                     if reference.len() <= 512
-                        && runnel_core::secrets::reference_is_valid(reference) =>
+                        && clyote_core::secrets::reference_is_valid(reference) =>
                 {
                     Some(reference.to_owned())
                 }
@@ -190,7 +190,7 @@ impl Config {
                     valid_identifier(text)
                         && !text
                             .to_ascii_lowercase()
-                            .starts_with(runnel_core::mapping::RUNNEL_COLUMN_PREFIX)
+                            .starts_with(clyote_core::mapping::CLYOTE_COLUMN_PREFIX)
                 })
                 .ok_or("/table_prefix")?,
         };
@@ -222,7 +222,7 @@ impl Config {
         if self.mode == CoreWriteMode::Append {
             Ok(())
         } else {
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED")
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED")
         }
     }
 
@@ -232,7 +232,7 @@ impl Config {
     /// refusal is a registered code.
     pub(crate) fn repair_columns_supported(
         &self,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
@@ -245,7 +245,7 @@ impl Config {
     pub(crate) fn repair_cursor_column(
         &self,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         let columns = crate::columns::columns(&self.schema).ok()?;
         crate::repair::cursor_column(&columns, cursor_field)
     }
@@ -264,11 +264,11 @@ impl Config {
     /// under another identity is refused before any statement changes the table.
     pub(crate) fn identity(&self) -> Result<OutputIdentity, CommitError> {
         Ok(OutputIdentity {
-            schema: runnel_core::mapping::schema_document_identity(&self.schema)
+            schema: clyote_core::mapping::schema_document_identity(&self.schema)
                 .ok_or(CommitError::InvalidPreparedOutput)?,
-            format: runnel_core::digest::sha256_hex(format!(
+            format: clyote_core::digest::sha256_hex(format!(
                 "snowflake-columns-v1:output-contract-v{}",
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             )),
         })
     }
@@ -287,7 +287,7 @@ fn mode_for(mode: CoreWriteMode, source: SourceSyncMode) -> Result<CoreWriteMode
         Ok(mode)
     } else {
         Err(diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/write_mode",
             "Snowflake supports full refresh with overwrite or append, and incremental with append.",
@@ -306,7 +306,7 @@ impl LoadedDestination for SnowflakeLoadedDestination {
 
     fn contract_mismatch(&self) -> Diagnostic {
         diagnostic(
-            "RNL-SNOWFLAKE-DESTINATION-MISMATCH",
+            "CLY-SNOWFLAKE-DESTINATION-MISMATCH",
             "destination",
             "/schema",
             "Snowflake destination output identity does not match the selected connection.",
@@ -335,7 +335,7 @@ const SNOWFLAKE_MODE_PAIRS: &[ModePair] = &[
 
 fn invalid(path: &'static str) -> Diagnostic {
     diagnostic(
-        "RNL-SNOWFLAKE-CONFIG",
+        "CLY-SNOWFLAKE-CONFIG",
         "destination",
         path,
         "The Snowflake destination document is invalid: the account must be an account identifier (not a URL), the database and target schema must be identifiers, exactly one of the key pair (user, private_key_secret, public_key_fingerprint) or oauth_token_secret must be set, and the output schema must be an object schema.",
@@ -427,7 +427,7 @@ impl DestinationContract for SnowflakeContract {
     }
 }
 
-/// Register the `snowflake` destination type and runtime with `runnel-core`.
+/// Register the `snowflake` destination type and runtime with `clyote-core`.
 pub fn register() -> Result<(), String> {
     destinations::register(DestinationRegistration {
         destination_type: SNOWFLAKE_DESTINATION_TYPE,

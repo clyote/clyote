@@ -192,7 +192,7 @@ pub(crate) fn is_identifier(text: &str, max: usize) -> bool {
 }
 
 /// A column name an input may have: letters, digits and underscores, at most 64 bytes. A column
-/// of the Runnel control set starts with an underscore.
+/// of the Clyote control set starts with an underscore.
 pub(crate) fn is_column_name(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 64

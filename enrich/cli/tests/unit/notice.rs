@@ -21,7 +21,7 @@ fn a_stop_is_one_line_whose_closed_fields_are_top_level_keys() {
         Some("model"),
         &scope(),
     ));
-    assert_eq!(printed["event"], "runnel_enrich_stopped");
+    assert_eq!(printed["event"], "clyote_enrich_stopped");
     assert_eq!(printed["severity"], "ERROR");
     assert_eq!(printed["level"], "ERROR");
     assert_eq!(printed["component"], "enrich");
@@ -32,7 +32,7 @@ fn a_stop_is_one_line_whose_closed_fields_are_top_level_keys() {
     assert_eq!(printed["run_id"], "run-1");
     let summary = printed["message"].as_str().unwrap();
     assert!(
-        summary.starts_with("[ERROR] runnel_enrich_stopped conn=orders"),
+        summary.starts_with("[ERROR] clyote_enrich_stopped conn=orders"),
         "{summary}"
     );
 }
@@ -93,8 +93,8 @@ fn only_a_registered_code_reaches_the_line() {
     for text in [
         "canary text",
         "ENR-lower",
-        "RNL-lower",
-        "RNL-ok but with spaces",
+        "CLY-lower",
+        "CLY-ok but with spaces",
         "/tmp/secret/path.json",
         "ENR-ok but with spaces",
         "",
@@ -106,11 +106,11 @@ fn only_a_registered_code_reaches_the_line() {
     assert_eq!(event["code"], "ENR-ITEM-LIMIT");
     let event = stopped_event(
         Stop::REFUSED,
-        Some("RNL-ENRICH-SKIP-INVALID"),
+        Some("CLY-ENRICH-SKIP-INVALID"),
         None,
         &scope(),
     );
-    assert_eq!(event["code"], "RNL-ENRICH-SKIP-INVALID");
+    assert_eq!(event["code"], "CLY-ENRICH-SKIP-INVALID");
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn a_warning_names_its_closed_reason_and_carries_no_text() {
         Some("batch_job"),
         &scope(),
     ));
-    assert_eq!(printed["event"], "runnel_enrich_warning");
+    assert_eq!(printed["event"], "clyote_enrich_warning");
     assert_eq!(printed["severity"], "WARNING");
     assert_eq!(printed["reason"], "hold_not_released");
     assert_eq!(printed["step"], "batch_job");
@@ -187,7 +187,7 @@ fn a_warning_names_its_closed_reason_and_carries_no_text() {
 #[test]
 fn the_ledger_entry_is_an_info_line_with_the_entry_as_a_field() {
     let printed = line(&ledger_entry_event("0123456789abcdef", &scope()));
-    assert_eq!(printed["event"], "runnel_enrich_ledger_entry");
+    assert_eq!(printed["event"], "clyote_enrich_ledger_entry");
     assert_eq!(printed["severity"], "INFO");
     assert_eq!(printed["ledger_entry"], "0123456789abcdef");
 }

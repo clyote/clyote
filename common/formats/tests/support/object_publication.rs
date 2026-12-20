@@ -7,7 +7,7 @@
 //! the pipeline, stage with the configured record sink, then publish every stream with one
 //! conditional write of the pointer.
 use chrono::{DateTime, Utc};
-use runnel_core::{
+use clyote_core::{
     commit::{self, CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject},
     execution::{
         CancellationPort, Clock, DestinationConfig, DestinationFormat, ExecutionError,
@@ -236,7 +236,7 @@ impl Case<'_> {
             stream_dirs: Default::default(),
             compact_every_runs: 1,
             incremental_merge: false,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
             date_partitioning: None,
         };
@@ -299,16 +299,16 @@ impl Case<'_> {
             return Err(fail(store, CommitError::Cancelled));
         }
         let staged = (|| {
-            let mut sink = runnel_formats::ConfiguredRecordSink::new(
+            let mut sink = clyote_formats::ConfiguredRecordSink::new(
                 store.clone(),
                 &destination,
                 self.pipeline.to_owned(),
                 run.to_owned(),
                 "attempt".to_owned(),
-                runnel_formats::BatchLimits::run_default(),
+                clyote_formats::BatchLimits::run_default(),
             )?;
             sink.page(0, &[mapper.map_record(0, 0, &json!({"id":id})).unwrap()])?;
-            Ok::<_, ExecutionError>(runnel_formats::ConfiguredRecordSink::finish(sink)?.objects)
+            Ok::<_, ExecutionError>(clyote_formats::ConfiguredRecordSink::finish(sink)?.objects)
         })();
         let objects = match staged {
             Ok(objects) => objects,
@@ -346,7 +346,7 @@ impl Case<'_> {
             expected_pointer_generation: Some(generation),
             objects: objects
                 .into_iter()
-                .map(runnel_formats::StagedObject::object_ref)
+                .map(clyote_formats::StagedObject::object_ref)
                 .collect(),
             evolves_from: None,
             windows_remaining: false,
@@ -396,9 +396,9 @@ impl Case<'_> {
             store.verify_output(object, TIMEOUT).unwrap();
             let bytes = store.read_output(object, BYTE_LIMIT, TIMEOUT).unwrap();
             let rows = if self.format == DestinationFormat::Avro {
-                runnel_formats::decode_avro_records(&bytes, BYTE_LIMIT, 100)
+                clyote_formats::decode_avro_records(&bytes, BYTE_LIMIT, 100)
             } else {
-                runnel_formats::decode_parquet_records(&bytes, BYTE_LIMIT, 100)
+                clyote_formats::decode_parquet_records(&bytes, BYTE_LIMIT, 100)
             }
             .unwrap();
             ids.extend(rows.iter().map(|row| row["id"].as_i64().unwrap()));

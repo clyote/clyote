@@ -1,9 +1,9 @@
-//! The telemetry table of `runnel-enrich`: every visible command is covered once, by the wrapper,
+//! The telemetry table of `clyote-enrich`: every visible command is covered once, by the wrapper,
 //! by its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 
 use clap::CommandFactory;
-use runnel_runtime::telemetry::{
+use clyote_runtime::telemetry::{
     CommandTelemetry, invoked_path, paths_where, telemetry_of, verify_table,
 };
 
@@ -24,7 +24,7 @@ fn observed_as(operation: &'static str, start_failure_class: &'static str) -> Co
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
     verify_table("enrich", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY)
-        .unwrap_or_else(|errors| panic!("runnel-enrich telemetry drifted:\n{}", errors.join("\n")));
+        .unwrap_or_else(|errors| panic!("clyote-enrich telemetry drifted:\n{}", errors.join("\n")));
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn only_run_plan_and_eval_keep_their_own_span_and_two_commands_only_print() {
 fn the_wrapper_observes_the_command_clap_selects() {
     assert_eq!(
         selected(&[
-            "runnel-enrich",
+            "clyote-enrich",
             "--json",
             "validate",
             "--pipeline",
@@ -70,24 +70,24 @@ fn the_wrapper_observes_the_command_clap_selects() {
         Some(&observed_as("enrich.validate", "validation"))
     );
     assert_eq!(
-        selected(&["runnel-enrich", "status", "--pipeline", "p.yaml"]),
+        selected(&["clyote-enrich", "status", "--pipeline", "p.yaml"]),
         Some(&observed_as("enrich.status", "other"))
     );
     assert_eq!(
-        selected(&["runnel-enrich", "cache", "prune", "--pipeline", "p.yaml"]),
+        selected(&["clyote-enrich", "cache", "prune", "--pipeline", "p.yaml"]),
         Some(&observed_as("enrich.cache.prune", "other"))
     );
     assert_eq!(
-        selected(&["runnel-enrich", "ledger", "release", "--entry", "e1"]),
+        selected(&["clyote-enrich", "ledger", "release", "--entry", "e1"]),
         Some(&observed_as("enrich.ledger.release", "other"))
     );
     assert_eq!(
-        selected(&["runnel-enrich", "taxonomy", "drift"]),
+        selected(&["clyote-enrich", "taxonomy", "drift"]),
         Some(&observed_as("enrich.taxonomy.drift", "other"))
     );
     assert_eq!(
         selected(&[
-            "runnel-enrich",
+            "clyote-enrich",
             "taxonomy",
             "approve",
             "--draft",
@@ -98,15 +98,15 @@ fn the_wrapper_observes_the_command_clap_selects() {
         Some(&observed_as("enrich.taxonomy.approve", "other"))
     );
     assert_eq!(
-        selected(&["runnel-enrich", "eval", "--help"]),
+        selected(&["clyote-enrich", "eval", "--help"]),
         None,
         "help output is not a command"
     );
     assert_eq!(
-        selected(&["runnel-enrich", "plan", "--pipeline", "p.yaml"]),
+        selected(&["clyote-enrich", "plan", "--pipeline", "p.yaml"]),
         Some(&CommandTelemetry::Own)
     );
-    assert_eq!(selected(&["runnel-enrich", "no-such-command"]), None);
+    assert_eq!(selected(&["clyote-enrich", "no-such-command"]), None);
 }
 
 #[test]

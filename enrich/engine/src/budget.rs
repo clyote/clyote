@@ -1,6 +1,6 @@
-//! Runnel Enrich's token limits. The executor checks them in a fixed order before each call, per call (the
+//! Clyote Enrich's token limits. The executor checks them in a fixed order before each call, per call (the
 //! item's input, in the executor), then per Pipeline stage (`budget.max_tokens`), then global
-//! (`RUNNEL_TOKEN_LIMIT`, through [`GlobalTokens`]), and a refusal names the level that stopped it.
+//! (`CLYOTE_TOKEN_LIMIT`, through [`GlobalTokens`]), and a refusal names the level that stopped it.
 //!
 //! The executor reserves what a call may cost before it makes the call, so a limit stops the run
 //! before the call that would pass it, and settles the reservation against what the call really
@@ -30,7 +30,7 @@ pub trait SpendRecorder: Sync {
 }
 
 /// The installation's total of tokens, shared by every Pipeline of one installation. The
-/// implementation lives where the ledger does (`runnel-enrich-cli`); the executor only asks it.
+/// implementation lives where the ledger does (`clyote-enrich-cli`); the executor only asks it.
 pub trait GlobalTokens: Send + Sync + std::fmt::Debug {
     /// Adds `tokens` to what this invocation has reserved in the ledger, then reads the
     /// installation's total. When the total would pass the limit the reservation is taken back and
@@ -85,7 +85,7 @@ pub enum GlobalError {
 pub enum Level {
     /// The stage's `budget.max_tokens`.
     Pipeline,
-    /// The installation's `RUNNEL_TOKEN_LIMIT`.
+    /// The installation's `CLYOTE_TOKEN_LIMIT`.
     Global,
 }
 
@@ -102,7 +102,7 @@ impl Level {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LimitReached {
     pub level: Level,
-    /// The key to change: `enrich.<stage>.budget.max_tokens`, or `RUNNEL_TOKEN_LIMIT`.
+    /// The key to change: `enrich.<stage>.budget.max_tokens`, or `CLYOTE_TOKEN_LIMIT`.
     pub key: String,
     /// The pointer into the Pipeline document of a stage's key; empty for the global limit.
     pub pointer: String,

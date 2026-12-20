@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Opt-in release smoke against a DISPOSABLE GCS bucket and BigQuery dataset.
 #
-#   RUNNEL_CLOUD_SMOKE=disposable-gcp-writes \
-#   RUNNEL_SMOKE_PROJECT=... RUNNEL_SMOKE_LOCATION=US \
-#   RUNNEL_SMOKE_BUCKET=runnel-smoke-... RUNNEL_SMOKE_DATASET=runnel_smoke_... \
-#   RUNNEL_SMOKE_RESTRICTED_CREDENTIALS=/path/key.json \
+#   CLYOTE_CLOUD_SMOKE=disposable-gcp-writes \
+#   CLYOTE_SMOKE_PROJECT=... CLYOTE_SMOKE_LOCATION=US \
+#   CLYOTE_SMOKE_BUCKET=clyote-smoke-... CLYOTE_SMOKE_DATASET=clyote_smoke_... \
+#   CLYOTE_SMOKE_RESTRICTED_CREDENTIALS=/path/key.json \
 #   dev/scripts/cloud-release-smoke.sh [--dry-run] [OUTPUT_DIR]
 #
 # It writes to GCP and is never run by CI. Without the opt-in value and every
@@ -27,44 +27,44 @@ for argument in "$@"; do
   esac
 done
 
-[[ ${RUNNEL_CLOUD_SMOKE:-} == disposable-gcp-writes ]] ||
-  refuse "set RUNNEL_CLOUD_SMOKE=disposable-gcp-writes to allow writes to a disposable project"
-for name in RUNNEL_SMOKE_PROJECT RUNNEL_SMOKE_LOCATION RUNNEL_SMOKE_BUCKET RUNNEL_SMOKE_DATASET; do
+[[ ${CLYOTE_CLOUD_SMOKE:-} == disposable-gcp-writes ]] ||
+  refuse "set CLYOTE_CLOUD_SMOKE=disposable-gcp-writes to allow writes to a disposable project"
+for name in CLYOTE_SMOKE_PROJECT CLYOTE_SMOKE_LOCATION CLYOTE_SMOKE_BUCKET CLYOTE_SMOKE_DATASET; do
   [[ -n ${!name:-} ]] || refuse "$name is required"
 done
-project=$RUNNEL_SMOKE_PROJECT location=$RUNNEL_SMOKE_LOCATION
-bucket=$RUNNEL_SMOKE_BUCKET dataset=$RUNNEL_SMOKE_DATASET
-[[ $bucket == runnel-smoke-* ]] || refuse "bucket name must start with runnel-smoke-"
-[[ $dataset == runnel_smoke_* ]] || refuse "dataset name must start with runnel_smoke_"
+project=$CLYOTE_SMOKE_PROJECT location=$CLYOTE_SMOKE_LOCATION
+bucket=$CLYOTE_SMOKE_BUCKET dataset=$CLYOTE_SMOKE_DATASET
+[[ $bucket == clyote-smoke-* ]] || refuse "bucket name must start with clyote-smoke-"
+[[ $dataset == clyote_smoke_* ]] || refuse "dataset name must start with clyote_smoke_"
 [[ $bucket =~ ^[a-z0-9][a-z0-9._-]{2,62}$ ]] || refuse "bucket name is not a plain GCS bucket name"
 [[ $dataset =~ ^[A-Za-z0-9_]+$ ]] || refuse "dataset name is not a plain BigQuery dataset id"
 [[ $project =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || refuse "project id is not a plain GCP project id"
 [[ $location =~ ^[A-Za-z0-9-]+$ ]] || refuse "location is not a plain BigQuery location"
-skip_iam=${RUNNEL_SMOKE_SKIP_IAM:-0}
-restricted=${RUNNEL_SMOKE_RESTRICTED_CREDENTIALS:-}
+skip_iam=${CLYOTE_SMOKE_SKIP_IAM:-0}
+restricted=${CLYOTE_SMOKE_RESTRICTED_CREDENTIALS:-}
 if [[ $skip_iam != 1 ]]; then
   [[ -n $restricted ]] ||
-    refuse "set RUNNEL_SMOKE_RESTRICTED_CREDENTIALS (an identity without dataset metadata access) or RUNNEL_SMOKE_SKIP_IAM=1"
+    refuse "set CLYOTE_SMOKE_RESTRICTED_CREDENTIALS (an identity without dataset metadata access) or CLYOTE_SMOKE_SKIP_IAM=1"
   [[ $dry_run == 1 || -f $restricted ]] || refuse "restricted credentials file not found"
 fi
-bin=${RUNNEL_SMOKE_BIN:-target/debug/runnel}
+bin=${CLYOTE_SMOKE_BIN:-target/debug/clyote}
 
-run=${RUNNEL_SMOKE_RUN_ID:-$(openssl rand -hex 6)}
-[[ $run =~ ^[0-9a-f]{12}$ ]] || refuse "RUNNEL_SMOKE_RUN_ID must be 12 lowercase hex characters"
+run=${CLYOTE_SMOKE_RUN_ID:-$(openssl rand -hex 6)}
+[[ $run =~ ^[0-9a-f]{12}$ ]] || refuse "CLYOTE_SMOKE_RUN_ID must be 12 lowercase hex characters"
 owner="smoke-$run"
 table_prefix="smoke_$run"
-gcs_prefix="runnel-smoke/$owner/"
+gcs_prefix="clyote-smoke/$owner/"
 
 if ((dry_run)); then
   cat <<PLAN
 cloud-release-smoke dry run (no cloud, no CLI call)
   project=$project location=$location
-  bucket=gs://$bucket (must carry label runnel-smoke=disposable)
-  dataset=$project:$dataset (must carry label runnel-smoke=disposable)
+  bucket=gs://$bucket (must carry label clyote-smoke=disposable)
+  dataset=$project:$dataset (must carry label clyote-smoke=disposable)
   owned objects: names containing $owner; owned tables: ${table_prefix}_* and ownership-labelled attempt stages
   scenarios: gcs-publish-and-reuse, gcs-status-after-publication, gcs-concurrent-conflict,
              bigquery-publish-and-reuse, bigquery-foreign-table-refused,
-             bigquery-metadata-permission-denied$([[ $skip_iam == 1 ]] && echo " (SKIPPED: RUNNEL_SMOKE_SKIP_IAM=1)")
+             bigquery-metadata-permission-denied$([[ $skip_iam == 1 ]] && echo " (SKIPPED: CLYOTE_SMOKE_SKIP_IAM=1)")
 PLAN
   exit 0
 fi
@@ -72,9 +72,9 @@ fi
 command -v gcloud >/dev/null || refuse "gcloud is required"
 command -v bq >/dev/null || refuse "bq is required"
 command -v openssl >/dev/null || refuse "openssl is required"
-[[ -x $bin ]] || refuse "$bin not found; build a DEBUG binary (cargo build -p runnel --features bigquery): the loopback HTTPS source needs RUNNEL_TEST_CA_CERT, honored only in debug builds"
+[[ -x $bin ]] || refuse "$bin not found; build a DEBUG binary (cargo build -p clyote --features bigquery): the loopback HTTPS source needs CLYOTE_TEST_CA_CERT, honored only in debug builds"
 
-ci_bin=$(dev/scripts/runnel-ci.sh --print-path)
+ci_bin=$(dev/scripts/clyote-ci.sh --print-path)
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -162,12 +162,12 @@ label_of() { # kind target -> label value
   case $1 in
     bucket) gcloud storage buckets describe "gs://$2" --project="$project" --format=json ;;
     dataset) bq --project_id="$project" show --format=json "$project:$2" ;;
-  esac | "$ci_bin" json-get - labels.runnel-smoke --optional
+  esac | "$ci_bin" json-get - labels.clyote-smoke --optional
 }
 [[ $(label_of bucket "$bucket") == disposable ]] ||
-  { record preflight failed "bucket lacks label runnel-smoke=disposable"; exit 64; }
+  { record preflight failed "bucket lacks label clyote-smoke=disposable"; exit 64; }
 [[ $(label_of dataset "$dataset") == disposable ]] ||
-  { record preflight failed "dataset lacks label runnel-smoke=disposable"; exit 64; }
+  { record preflight failed "dataset lacks label clyote-smoke=disposable"; exit 64; }
 targets_validated=1
 record preflight passed "bucket and dataset carry the disposable label"
 
@@ -190,7 +190,7 @@ server_pid=$!
 for _ in $(seq 1 50); do [[ -s $work/port ]] && break; sleep 0.1; done
 [[ -s $work/port ]] || { record preflight failed "loopback source did not start"; exit 1; }
 port=$(<"$work/port")
-export RUNNEL_TEST_CA_CERT="$work/ca.pem"
+export CLYOTE_TEST_CA_CERT="$work/ca.pem"
 
 "$ci_bin" smoke-documents "$work" "$port" "$bucket" "$gcs_prefix" "$project" "$dataset" "$location" "$table_prefix"
 sed -i.bak "s/OWNER/$owner/" "$work"/pipeline-*.json && rm -f "$work"/*.bak
@@ -205,7 +205,7 @@ cli_run() { # name suffix key [extra env assignments...] ; sets rc, output file 
   local name=$1 suffix=$2 key=$3
   shift 3
   set +e
-  env "$@" RUNNEL_CONTROL_BUCKET="$bucket" "$bin" run --source "$work/source.json" \
+  env "$@" CLYOTE_CONTROL_BUCKET="$bucket" "$bin" run --source "$work/source.json" \
     --pipeline "$work/pipeline-$suffix.json" --destination "$work/destination-${suffix/iam/bq}.json" \
     --idempotency-key "$key-$run" --json >"$work/$name.json" 2>"$work/$name.err"
   rc=$?
@@ -270,9 +270,9 @@ if [[ $first_rc == 0 && -n $table && $(table_rows "$table") == 2 ]]; then
   else
     record bigquery-publish-and-reuse failed "reuse rc=$rc"
   fi
-  bq --project_id="$project" --location="$location" update --clear_label runnel-pipeline "$project:$dataset.$table" >/dev/null
+  bq --project_id="$project" --location="$location" update --clear_label clyote-pipeline "$project:$dataset.$table" >/dev/null
   cli_run b2 bq b2
-  if [[ $rc != 0 ]] && grep -q RNL-BIGQUERY-TABLE-NOT-OWNED "$work/b2.json" "$work/b2.err" && [[ $(table_rows "$table") == 2 ]]; then
+  if [[ $rc != 0 ]] && grep -q CLY-BIGQUERY-TABLE-NOT-OWNED "$work/b2.json" "$work/b2.err" && [[ $(table_rows "$table") == 2 ]]; then
     record bigquery-foreign-table-refused passed "unlabeled table refused; rows unchanged"
   else
     record bigquery-foreign-table-refused failed "rc=$rc or code missing or rows changed"
@@ -284,12 +284,12 @@ fi
 
 # 4. BigQuery: an identity without dataset metadata access is stopped before provider effects.
 if [[ $skip_iam == 1 ]]; then
-  record bigquery-metadata-permission-denied skipped "RUNNEL_SMOKE_SKIP_IAM=1"
+  record bigquery-metadata-permission-denied skipped "CLYOTE_SMOKE_SKIP_IAM=1"
 else
   if tables_before=$(owned_tables); then
     cli_run i1 iam i1 GOOGLE_APPLICATION_CREDENTIALS="$restricted"
     if tables_after=$(owned_tables) && [[ $rc != 0 && $tables_after == "$tables_before" ]] &&
-      grep -q RNL-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED "$work/i1.json" "$work/i1.err"; then
+      grep -q CLY-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED "$work/i1.json" "$work/i1.err"; then
       record bigquery-metadata-permission-denied passed "denied before any target or attempt staging table was created"
     else
       record bigquery-metadata-permission-denied failed "rc=$rc, code missing, table identities changed, or discovery incomplete"

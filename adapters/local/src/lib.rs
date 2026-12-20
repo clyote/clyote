@@ -1,4 +1,4 @@
-//! A local directory as Runnel's object store: the control store and the output object store of
+//! A local directory as Clyote's object store: the control store and the output object store of
 //! the `local` destination, with the guarantees the commit protocol needs from Cloud Storage.
 //!
 //! # Layout
@@ -6,7 +6,7 @@
 //! ```text
 //! <root>/lock          advisory lock file; never replaced or removed, so its inode is stable
 //! <root>/generation    the last generation handed out, 8 bytes big endian
-//! <root>/.runnel-unsynced  present while a rename may not have reached stable storage
+//! <root>/.clyote-unsynced  present while a rename may not have reached stable storage
 //! <root>/objects/<h>   one file per object; <h> is the hex SHA-256 of the object name
 //! ```
 //!
@@ -15,7 +15,7 @@
 //! The previous sentence's header is followed by the object bytes. The
 //! name is hashed so that any object name is a safe file name on every file system, including the
 //! case-insensitive ones, and is stored in the header so listing can recover it. The directory is a
-//! store, not a tree to browse: read it with `runnel-view`, not with file tools.
+//! store, not a tree to browse: read it with `clyote-view`, not with file tools.
 //!
 //! # Why no update is lost
 //!
@@ -52,7 +52,7 @@
 //! # The marker
 //!
 //! A rename that is not synced can be undone by a power loss after a reader saw it. So a writer
-//! makes `.runnel-unsynced` durable (file and directory entry) under the lock before it renames,
+//! makes `.clyote-unsynced` durable (file and directory entry) under the lock before it renames,
 //! and removes it only after the directory sync of the rename succeeded. Each state a crash can
 //! leave, and what comes next:
 //!
@@ -88,11 +88,11 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, MAX_POINTER_BYTES, ObjectRef,
     StagedListing, VersionedObject,
 };
-use runnel_core::execution::{ExecutionError, ObjectPort};
+use clyote_core::execution::{ExecutionError, ObjectPort};
 use sha2::{Digest, Sha256};
 
 pub use file_sink::{LocalFileSink, LocalFileSinks};
@@ -111,9 +111,9 @@ const OBJECTS_DIR: &str = "objects";
 /// Present while a replacement may have been renamed into place without its directory entry
 /// reaching stable storage. Every handle on the directory, in any process, reads it, so none
 /// confirms an object from a rename that a power loss could still undo.
-const UNSYNCED_MARKER: &str = ".runnel-unsynced";
+const UNSYNCED_MARKER: &str = ".clyote-unsynced";
 /// The one temporary name of each directory; the lock makes it single-writer.
-const TEMPORARY: &str = ".runnel-tmp";
+const TEMPORARY: &str = ".clyote-tmp";
 const HEADER_BYTES: usize = 20;
 const LOCK_POLL: Duration = Duration::from_millis(2);
 
@@ -219,7 +219,7 @@ impl LocalObjectStore {
     }
 
     fn object_file_name(path: &str) -> String {
-        runnel_core::digest::sha256_hex(path)
+        clyote_core::digest::sha256_hex(path)
     }
 
     fn object_path(&self, path: &str) -> PathBuf {
@@ -698,7 +698,7 @@ impl LocalObjectStore {
         }
     }
 
-    /// Collect the staged objects of `pipeline_id` under `_runnel/staging/<pipeline>/` that
+    /// Collect the staged objects of `pipeline_id` under `_clyote/staging/<pipeline>/` that
     /// nothing references: parts of runs that died or were superseded before publishing them.
     /// An object is a candidate only when it was last written before `now - options.min_age`
     /// and does not belong to the attempt the commit pointer names as active; one that a
@@ -715,15 +715,15 @@ impl LocalObjectStore {
         now: DateTime<Utc>,
         options: &LocalStagingGcOptions<'_>,
     ) -> Result<LocalStagingGarbage, CommitError> {
-        if !runnel_core::commit::valid_segment(pipeline_id) {
+        if !clyote_core::commit::valid_segment(pipeline_id) {
             return Err(CommitError::InvalidPipelineId);
         }
         let prefix = format!(
             "{}/{pipeline_id}/",
-            runnel_core::commit::hidden_area::staging_root("")
+            clyote_core::commit::hidden_area::staging_root("")
         );
         let mut history =
-            runnel_core::commit::HistoryReadContext::new(options.timeout, options.cancellation);
+            clyote_core::commit::HistoryReadContext::new(options.timeout, options.cancellation);
         history.check()?;
         let listing = self.list_limited(
             &prefix,
@@ -735,7 +735,7 @@ impl LocalObjectStore {
             listed: listed.len() as u64,
             ..LocalStagingGarbage::default()
         };
-        let garbage = runnel_core::commit::unreferenced_staging_with_history(
+        let garbage = clyote_core::commit::unreferenced_staging_with_history(
             self,
             pipeline_id,
             &listed,
@@ -778,7 +778,7 @@ pub struct LocalStagingGcOptions<'a> {
     pub timeout: Duration,
     /// The most staged objects one run may list; more fails before any deletion.
     pub max_listed_objects: usize,
-    pub cancellation: Option<&'a dyn runnel_core::execution::CancellationPort>,
+    pub cancellation: Option<&'a dyn clyote_core::execution::CancellationPort>,
 }
 
 /// What [`LocalObjectStore::collect_staging_garbage`] found and, when it deleted, what became of
@@ -794,7 +794,7 @@ pub struct LocalStagingGarbage {
     pub failed: Vec<StagedListing>,
     /// Left because the deadline passed or the operation was cancelled.
     pub not_attempted: Vec<StagedListing>,
-    pub stopped: Option<runnel_core::commit::HistoryReadDiagnostic>,
+    pub stopped: Option<clyote_core::commit::HistoryReadDiagnostic>,
 }
 
 impl CommitControlPort for LocalObjectStore {
@@ -886,7 +886,7 @@ impl CommitControlPort for LocalObjectStore {
 
 impl ObjectPort for LocalObjectStore {
     /// Raw files land as plain files below `<root>/raw/`.
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         Some(std::sync::Arc::new(LocalFileSinks::new(
             self.root().to_path_buf(),
         )))
@@ -913,7 +913,7 @@ impl ObjectPort for LocalObjectStore {
     }
 }
 
-impl runnel_core::commit::store_contract::ContractStore for LocalObjectStore {
+impl clyote_core::commit::store_contract::ContractStore for LocalObjectStore {
     fn list(&mut self, prefix: &str) -> Result<Vec<StagedListing>, CommitError> {
         LocalObjectStore::list(self, prefix, Duration::from_secs(10))
     }

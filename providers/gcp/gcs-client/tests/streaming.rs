@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use runnel_gcs_client::{ObjectError, StreamingUpload};
+use clyote_gcs_client::{ObjectError, StreamingUpload};
 use std::{collections::HashMap, time::Duration};
 #[path = "support/fake_gcs.rs"]
 mod fake_gcs;
@@ -12,12 +12,12 @@ fn options(chunk_bytes: usize) -> StreamingUpload {
         chunk_bytes,
         content_type: "audio/ogg".into(),
         metadata: HashMap::from([
-            ("runnel-key".into(), "example-key".into()),
-            ("runnel-run".into(), "example-run".into()),
+            ("clyote-key".into(), "example-key".into()),
+            ("clyote-run".into(), "example-run".into()),
         ]),
     }
 }
-fn upload(fake: &FakeGcs, bytes: usize) -> Result<runnel_gcs_client::ObjectMetadata, ObjectError> {
+fn upload(fake: &FakeGcs, bytes: usize) -> Result<clyote_gcs_client::ObjectMetadata, ObjectError> {
     fake.client().create_object_streaming(
         "example-bucket",
         "files/example.opus",
@@ -207,7 +207,7 @@ fn metadata_patch_and_delete_guard_against_reuse_and_replacement() {
         Ok(Some(stored))
     );
     let sha = "a".repeat(64);
-    let patch = HashMap::from([("runnel-sha256".into(), sha.clone())]);
+    let patch = HashMap::from([("clyote-sha256".into(), sha.clone())]);
     let updated = client
         .patch_metadata(
             "example-bucket",
@@ -219,8 +219,8 @@ fn metadata_patch_and_delete_guard_against_reuse_and_replacement() {
         )
         .unwrap();
     assert_eq!(updated.metageneration, 2);
-    assert_eq!(updated.metadata["runnel-sha256"], sha);
-    assert_eq!(updated.metadata["runnel-key"], "example-key");
+    assert_eq!(updated.metadata["clyote-sha256"], sha);
+    assert_eq!(updated.metadata["clyote-key"], "example-key");
     assert_eq!(
         client.patch_metadata(
             "example-bucket",

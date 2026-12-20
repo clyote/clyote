@@ -1,14 +1,14 @@
 //! The BigQuery destination contract the composition root registers with the core.
 use super::{BIGQUERY_DESTINATION_TYPE, BigQueryTerminalRecords};
 use crate::bigquery_planner::DestinationConfig;
-use runnel_core::Diagnostic;
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::dedup::CursorType;
-use runnel_core::destinations::{
+use clyote_core::Diagnostic;
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::dedup::CursorType;
+use clyote_core::destinations::{
     DestinationContract, DestinationFlags, DestinationRegistration, LoadedDestination,
     RegistrationError, StreamSelection,
 };
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::mapping::OutputIdentity;
 use serde_json::Value;
 use std::any::Any;
 use std::sync::Arc;
@@ -46,7 +46,7 @@ fn diagnostic(
 /// Returns the core's rejection, for example when another destination already
 /// owns the `bigquery-commits` terminal-record prefix.
 pub fn register() -> Result<(), RegistrationError> {
-    runnel_core::destinations::register(DestinationRegistration {
+    clyote_core::destinations::register(DestinationRegistration {
         destination_type: BIGQUERY_DESTINATION_TYPE,
         contract: Arc::new(BigQueryDestinationContract),
         flags: DestinationFlags {
@@ -57,7 +57,7 @@ pub fn register() -> Result<(), RegistrationError> {
         terminal_records: Some(Arc::new(BigQueryTerminalRecords)),
     })
     .map(|_| {
-        runnel_core::destinations::register_runtime(
+        clyote_core::destinations::register_runtime(
             BIGQUERY_DESTINATION_TYPE,
             Arc::new(crate::runtime::BigQueryRuntime),
         );
@@ -67,7 +67,7 @@ pub fn register() -> Result<(), RegistrationError> {
 /// The validated BigQuery configuration of a loaded pipeline, when its
 /// destination is BigQuery.
 pub fn destination_config(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
 ) -> Option<&DestinationConfig> {
     loaded
         .external_destination
@@ -81,7 +81,7 @@ pub fn destination_config(
 /// executing the query. This opt-in destination preflight is separate from
 /// source-only `check` and `dry-run` operations.
 pub fn preflight_destination_permissions(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     timeout: std::time::Duration,
 ) -> Result<(), crate::BigQueryApiError> {
     let config = destination_config(loaded).ok_or(crate::BigQueryApiError::InvalidRequest)?;
@@ -98,7 +98,7 @@ pub fn preflight_bigquery_destination<H, A>(
 ) -> Result<(), crate::BigQueryApiError>
 where
     H: crate::BigQueryHttpPort,
-    A: runnel_gcp_auth::GoogleTokenPort,
+    A: clyote_gcp_auth::GoogleTokenPort,
 {
     let query = format!(
         "SELECT table_name FROM `{}`.`{}`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE option_name = 'labels' LIMIT 1",
@@ -126,33 +126,33 @@ impl DestinationContract for BigQueryDestinationContract {
         true
     }
 
-    /// The control records lie at the root of the control bucket `RUNNEL_CONTROL_BUCKET` names, as
+    /// The control records lie at the root of the control bucket `CLYOTE_CONTROL_BUCKET` names, as
     /// a BigQuery run writes them: the destination itself has nowhere to keep them.
     fn open_control(
         &self,
-        request: runnel_core::destinations::ControlRequest<'_>,
+        request: clyote_core::destinations::ControlRequest<'_>,
     ) -> Result<
-        Option<runnel_core::destinations::ControlHandle>,
-        runnel_core::destinations::ControlOpenError,
+        Option<clyote_core::destinations::ControlHandle>,
+        clyote_core::destinations::ControlOpenError,
     > {
-        use runnel_core::destinations::{ControlHandle, ControlOpenError};
+        use clyote_core::destinations::{ControlHandle, ControlOpenError};
         let bucket = crate::bigquery_control_bucket(
             super::BIGQUERY_DESTINATION_TYPE,
             request.configured_bucket,
         )
         .map_err(|_| ControlOpenError::Invalid("control_bucket_invalid"))?
         .ok_or(ControlOpenError::Invalid("control_bucket_invalid"))?;
-        let client = runnel_gcs_client::GoogleStorageClient::from_environment()
+        let client = clyote_gcs_client::GoogleStorageClient::from_environment()
             .map_err(|_| ControlOpenError::Unavailable)?;
-        runnel_gcs::remember_destination_prefix(&request.loaded.pipeline_id, "");
-        let store = runnel_gcs::GcsObjectStore::new(bucket, client);
+        clyote_gcs::remember_destination_prefix(&request.loaded.pipeline_id, "");
+        let store = clyote_gcs::GcsObjectStore::new(bucket, client);
         let location = store.control_location();
         Ok(Some(ControlHandle::new(store, location)))
     }
     fn capabilities(
         &self,
-        operation: runnel_core::destinations::DestinationOperation,
-    ) -> Option<runnel_core::destinations::OperationCapabilities> {
+        operation: clyote_core::destinations::DestinationOperation,
+    ) -> Option<clyote_core::destinations::OperationCapabilities> {
         Some(DestinationConfig::operation_capabilities(operation))
     }
 
@@ -167,7 +167,7 @@ impl DestinationContract for BigQueryDestinationContract {
                     "project_id": {"type":"string", "pattern":"^[a-z][a-z0-9-]{4,28}[a-z0-9]$", "minLength":6, "maxLength":30},
                     "dataset_id": {"type":"string", "pattern":"^[A-Za-z_][A-Za-z0-9_]*$", "minLength":1, "maxLength":1024},
                     "location": {"type":"string", "minLength":1, "maxLength":128},
-                    "table_prefix": {"type":"string", "pattern":"^[A-Za-z0-9_-]{1,991}$", "minLength":1, "maxLength":991, "default":"runnel", "description":"Prefix of the table names; each name ends in a digest of the pipeline and the stream."},
+                    "table_prefix": {"type":"string", "pattern":"^[A-Za-z0-9_-]{1,991}$", "minLength":1, "maxLength":991, "default":"clyote", "description":"Prefix of the table names; each name ends in a digest of the pipeline and the stream."},
                     "write_mode": {"type":"string"},
                     "staging_method": {"type":"string", "enum":["insert_all", "load_job"], "default":"insert_all", "description":"load_job stages each stream with one BigQuery load job from an NDJSON object in the run's control bucket."},
                     "reject_empty_overwrite": {"type":"boolean", "default":true, "description":"Refuse overwrite or overwrite_deduped when any selected stream has zero output records; append modes are unchanged."},
@@ -176,7 +176,7 @@ impl DestinationContract for BigQueryDestinationContract {
             }
         });
         Some(
-            self.capabilities(runnel_core::destinations::DestinationOperation::NativeRun)
+            self.capabilities(clyote_core::destinations::DestinationOperation::NativeRun)
                 .expect("adapter declares native execution")
                 .constrain_specification(specification),
         )
@@ -192,7 +192,7 @@ impl DestinationContract for BigQueryDestinationContract {
             Ok(config) => config,
             Err(error) => {
                 errors.push(diagnostic(
-                    "RNL-BIGQUERY-DESTINATION-INVALID",
+                    "CLY-BIGQUERY-DESTINATION-INVALID",
                     "destination",
                     error.path,
                     "BigQuery destination configuration or schema is invalid or unsupported.",
@@ -212,7 +212,7 @@ impl DestinationContract for BigQueryDestinationContract {
                 && config.mode_for_source(sync_mode).is_err()
             {
                 errors.push(diagnostic(
-                    "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                    "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                     "destination",
                     format!("/write_mode (pipeline /streams/{index})"),
                     "Supported BigQuery pairs are full_refresh with append, overwrite, or overwrite_deduped, and incremental with append or append_deduped.",
@@ -246,7 +246,7 @@ impl DestinationContract for BigQueryDestinationContract {
                 )),
                 Ok(Some(paths)) if paths.iter().any(|path| path.len() != 1) => {
                     errors.push(diagnostic(
-                        "RNL-BIGQUERY-PRIMARY-KEY-UNSUPPORTED",
+                        "CLY-BIGQUERY-PRIMARY-KEY-UNSUPPORTED",
                         "source",
                         format!("/streams/{index}/primary_key"),
                         "BigQuery primary keys must name top-level output columns.",
@@ -260,7 +260,7 @@ impl DestinationContract for BigQueryDestinationContract {
                         .collect::<Vec<_>>();
                     if config.table_definition(&names).is_err() {
                         errors.push(diagnostic(
-                            "RNL-BIGQUERY-PRIMARY-KEY-INVALID",
+                            "CLY-BIGQUERY-PRIMARY-KEY-INVALID",
                             "destination",
                             format!("/schema (pipeline /streams/{index}/primary_key)"),
                             "BigQuery table schema must contain the selected primary-key columns as non-JSON fields.",
@@ -275,7 +275,7 @@ impl DestinationContract for BigQueryDestinationContract {
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = DestinationConfig::parse(destination).map_err(|error| {
             diagnostic(
-                "RNL-BIGQUERY-DESTINATION-INVALID",
+                "CLY-BIGQUERY-DESTINATION-INVALID",
                 "destination",
                 error.path,
                 "BigQuery destination configuration or schema is invalid or unsupported.",
@@ -283,7 +283,7 @@ impl DestinationContract for BigQueryDestinationContract {
         })?;
         let (schema, format) = config.output_identity().map_err(|error| {
             diagnostic(
-                "RNL-BIGQUERY-DESTINATION-INVALID",
+                "CLY-BIGQUERY-DESTINATION-INVALID",
                 "destination",
                 error.path,
                 "BigQuery output schema cannot be represented canonically.",
@@ -324,7 +324,7 @@ impl LoadedDestination for LoadedBigQuery {
             })
             .map_err(|error| {
                 diagnostic(
-                    "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                    "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                     "destination",
                     error.path,
                     "Selected source mode is incompatible with the BigQuery destination write mode.",
@@ -334,7 +334,7 @@ impl LoadedDestination for LoadedBigQuery {
 
     fn contract_mismatch(&self) -> Diagnostic {
         diagnostic(
-            "RNL-BIGQUERY-DESTINATION-INVALID",
+            "CLY-BIGQUERY-DESTINATION-INVALID",
             "destination",
             "/write_mode",
             "Destination output identity or selected write modes are inconsistent.",

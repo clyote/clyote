@@ -1,7 +1,7 @@
 use crate::control::{Control, IO, OBJECTS};
 use crate::sql::{self, Kind};
+use clyote_core::commit::{CasResult, CommitControlPort};
 use mysql_async::{Opts, OptsBuilder, Value as Parameter, prelude::Queryable};
-use runnel_core::commit::{CasResult, CommitControlPort};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -30,8 +30,8 @@ fn mysql_identifiers_and_statement_shapes() {
     assert!(
         fields[1..]
             .iter()
-            .all(|column| column.name.starts_with("_runnel_")
-                || column.name == "_runnel_record_json")
+            .all(|column| column.name.starts_with("_clyote_")
+                || column.name == "_clyote_record_json")
     );
 }
 
@@ -71,7 +71,7 @@ fn mysql_exact_decimals_and_timestamps() {
 #[test]
 fn mysql_marker_comment_is_ascii_and_fits_a_table_comment() {
     // A table comment holds at most 2048 characters; the owner and the key policy are two digests.
-    let marker = format!("runnel-mysql-v1-{}-{}", "a".repeat(64), "b".repeat(64));
+    let marker = format!("clyote-mysql-v1-{}-{}", "a".repeat(64), "b".repeat(64));
     assert_eq!(marker.len(), 16 + 64 + 1 + 64);
     let columns = sql::columns(&json!({"properties":{"id":{"type":"integer"}}})).unwrap();
     let create = sql::create("t", &columns, true, false, &marker);
@@ -90,11 +90,11 @@ fn mysql_overwrite_deletes_then_inserts_without_an_update_clause() {
 
 /// The disposable server of a local run: its loopback port and the generated password.
 fn server() -> Option<Opts> {
-    if std::env::var("RUNNEL_TEST_MYSQL_DISPOSABLE").as_deref() != Ok("1") {
+    if std::env::var("CLYOTE_TEST_MYSQL_DISPOSABLE").as_deref() != Ok("1") {
         return None;
     }
-    let port: u16 = std::env::var("RUNNEL_TEST_MYSQL_PORT").ok()?.parse().ok()?;
-    let password = std::env::var("RUNNEL_TEST_MYSQL_PASSWORD").ok()?;
+    let port: u16 = std::env::var("CLYOTE_TEST_MYSQL_PORT").ok()?.parse().ok()?;
+    let password = std::env::var("CLYOTE_TEST_MYSQL_PASSWORD").ok()?;
     Some(
         OptsBuilder::default()
             .ip_or_hostname("127.0.0.1")
@@ -162,7 +162,7 @@ impl Drop for Scratch {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn the_control_table_meets_the_store_contract() {
     let scratch = Scratch::new("contract").expect("disposable fixture");
     let mut one = Control::open(scratch.options.clone()).unwrap();
@@ -202,7 +202,7 @@ fn the_control_table_meets_the_store_contract() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn racing_compare_and_swaps_have_exactly_one_winner() {
     let scratch = Scratch::new("racecas").expect("disposable fixture");
     Control::open(scratch.options.clone()).unwrap();
@@ -236,7 +236,7 @@ fn racing_compare_and_swaps_have_exactly_one_winner() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn the_control_table_is_created_once_and_a_foreign_one_is_kept() {
     let scratch = Scratch::new("foreign").expect("disposable fixture");
     let mut observer = crate::control::Session::connect(scratch.options.clone()).unwrap();
@@ -279,7 +279,7 @@ fn the_control_table_is_created_once_and_a_foreign_one_is_kept() {
 /// it, and it is made once. Before the creation was serialized, the server could fail one of the
 /// concurrent `CREATE TABLE IF NOT EXISTS` statements, and that run ended as `storage_failed`.
 #[test]
-#[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn thirty_concurrent_opens_create_the_control_table_once() {
     let scratch = Scratch::new("openrace").expect("disposable fixture");
     let barrier = Arc::new(std::sync::Barrier::new(30));
@@ -346,23 +346,23 @@ fn mysql_repair_statements_replace_a_window_or_compare_keys() {
     let insert = sql::repair_insert_absent("stage", "events", &columns, &keys);
     assert!(
         insert.contains(
-            "ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_runnel_stage_ordinal` DESC)"
+            "ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_clyote_stage_ordinal` DESC)"
         ),
         "{insert}"
     );
     assert!(
-        insert.contains("runnel_existing.`id` <=> runnel_winner.`id`"),
+        insert.contains("clyote_existing.`id` <=> clyote_winner.`id`"),
         "{insert}"
     );
-    assert!(insert.contains("runnel_winner.runnel_rank = 1"), "{insert}");
+    assert!(insert.contains("clyote_winner.clyote_rank = 1"), "{insert}");
     let changed = sql::repair_delete_changed("stage", "events", &keys);
     assert!(
-        changed.starts_with("DELETE runnel_existing FROM `events` AS runnel_existing JOIN"),
+        changed.starts_with("DELETE clyote_existing FROM `events` AS clyote_existing JOIN"),
         "{changed}"
     );
     assert!(
         changed.contains(
-            "NOT (runnel_existing.`_runnel_record_json` <=> runnel_winner.`_runnel_record_json`)"
+            "NOT (clyote_existing.`_clyote_record_json` <=> clyote_winner.`_clyote_record_json`)"
         ),
         "{changed}"
     );
@@ -432,13 +432,13 @@ fn mysql_a_widening_statement_changes_one_column_and_keeps_it_nullable() {
         },
     };
     assert_eq!(
-        sql::modify_column("runnel_items", &column),
-        "ALTER TABLE `runnel_items` MODIFY COLUMN `score` decimal(65,30) NULL"
+        sql::modify_column("clyote_items", &column),
+        "ALTER TABLE `clyote_items` MODIFY COLUMN `score` decimal(65,30) NULL"
     );
     let hostile = sql::Column {
         name: "a`; DROP TABLE x; --".to_owned(),
         kind: Kind::Text,
     };
-    let statement = sql::modify_column("runnel_items", &hostile);
+    let statement = sql::modify_column("clyote_items", &hostile);
     assert!(statement.contains("`a``; DROP TABLE x; --`"), "{statement}");
 }

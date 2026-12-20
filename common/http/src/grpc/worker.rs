@@ -7,8 +7,8 @@
 //! flow-control window closes and the server is slowed down instead of a buffer growing.
 use super::{codec::RawCodec, convert, status::classify_status};
 use bytes::Bytes;
+use clyote_core::execution::{GrpcFailure, GrpcMessages, GrpcPoll};
 use prost_reflect::MessageDescriptor;
-use runnel_core::execution::{GrpcFailure, GrpcMessages, GrpcPoll};
 use std::{
     collections::VecDeque,
     str::FromStr,

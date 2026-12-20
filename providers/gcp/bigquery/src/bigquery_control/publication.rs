@@ -6,7 +6,7 @@ use super::{
     stream_evolution_proof, valid_bigquery_table_ref,
 };
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     ActiveRun, CommitControlPort, CommitError, CommitPointer, ExpiredRun, ExternalRecordFacts,
     ExternalRecordRules, ExternalRecovery, ExternalRunExtras, ObjectRef, POINTER_SCHEMA_VERSION,
     RunManifest, SourceSyncMode, TerminalRecordReader, TerminalRunStatus, check_pointer_object,
@@ -30,7 +30,7 @@ pub fn commit_bigquery_query_success<S: CommitControlPort + ?Sized>(
     now: DateTime<Utc>,
     timeout: std::time::Duration,
 ) -> Result<BigQueryCommitReceipt, CommitError> {
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     commit_bigquery_query_success_inner(
         store,
         pipeline_id,
@@ -44,7 +44,7 @@ pub fn commit_bigquery_query_success<S: CommitControlPort + ?Sized>(
         false,
         &mut history,
     )
-    .map_err(runnel_core::commit::history_compatibility_error)
+    .map_err(clyote_core::commit::history_compatibility_error)
 }
 
 /// Recover an expired BigQuery attempt only when its recorded provider job
@@ -56,9 +56,9 @@ pub fn recover_bigquery_query_success<S: CommitControlPort + ?Sized>(
     now: DateTime<Utc>,
     timeout: std::time::Duration,
 ) -> Result<Option<BigQueryCommitReceipt>, CommitError> {
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     recover_bigquery_query_success_with_history(store, pipeline_id, now, timeout, &mut history)
-        .map_err(runnel_core::commit::history_compatibility_error)
+        .map_err(clyote_core::commit::history_compatibility_error)
 }
 
 pub fn recover_bigquery_query_success_with_history<S: CommitControlPort + ?Sized>(
@@ -66,10 +66,10 @@ pub fn recover_bigquery_query_success_with_history<S: CommitControlPort + ?Sized
     pipeline_id: &str,
     now: DateTime<Utc>,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<Option<BigQueryCommitReceipt>, CommitError> {
     history.check()?;
-    let pointer_path = runnel_core::commit::pointer_path(pipeline_id);
+    let pointer_path = clyote_core::commit::pointer_path(pipeline_id);
     let Some(current) = history.complete(store.read(&pointer_path, history.timeout(timeout)?))?
     else {
         return Ok(None);
@@ -106,7 +106,7 @@ fn promote_expired_success<S: CommitControlPort + ?Sized>(
     active: &ActiveRun,
     now: DateTime<Utc>,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<Option<BigQueryCommitReceipt>, CommitError> {
     let (run_id, attempt_id) = (&active.run_id, &active.attempt_id);
     let Some(intent) = read_bigquery_query_intent_with_history(
@@ -158,9 +158,9 @@ pub fn pending_bigquery_recovery<S: CommitControlPort + ?Sized>(
     now: DateTime<Utc>,
     timeout: std::time::Duration,
 ) -> Result<Option<PendingBigQueryRecovery>, CommitError> {
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     pending_bigquery_recovery_with_history(store, pipeline_id, now, timeout, &mut history)
-        .map_err(runnel_core::commit::history_compatibility_error)
+        .map_err(clyote_core::commit::history_compatibility_error)
 }
 
 pub fn pending_bigquery_recovery_with_history<S: CommitControlPort + ?Sized>(
@@ -168,14 +168,14 @@ pub fn pending_bigquery_recovery_with_history<S: CommitControlPort + ?Sized>(
     pipeline_id: &str,
     now: DateTime<Utc>,
     timeout: std::time::Duration,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<Option<PendingBigQueryRecovery>, CommitError> {
     history.check()?;
     if !valid_segment(pipeline_id) {
         return Err(CommitError::InvalidPipelineId);
     }
     let Some(object) = history.complete(store.read(
-        &runnel_core::commit::pointer_path(pipeline_id),
+        &clyote_core::commit::pointer_path(pipeline_id),
         history.timeout(timeout)?,
     ))?
     else {
@@ -250,7 +250,7 @@ fn commit_bigquery_query_success_inner<S: CommitControlPort + ?Sized>(
     now: DateTime<Utc>,
     timeout: std::time::Duration,
     allow_expired_lease: bool,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
 ) -> Result<BigQueryCommitReceipt, CommitError> {
     if !valid_segment(pipeline_id)
         || !valid_segment(run_id)
@@ -280,7 +280,7 @@ fn commit_bigquery_query_success_inner<S: CommitControlPort + ?Sized>(
     if intent.proposed_streams.is_empty() {
         return Err(CommitError::InvalidPreparedOutput);
     }
-    let pointer_path = runnel_core::commit::pointer_path(pipeline_id);
+    let pointer_path = clyote_core::commit::pointer_path(pipeline_id);
     let record_path = format!("{BIGQUERY_COMMIT_PREFIX}/{pipeline_id}/{run_id}/{attempt_id}.json");
 
     for _ in 0..8 {
@@ -307,7 +307,7 @@ fn commit_bigquery_query_success_inner<S: CommitControlPort + ?Sized>(
             .find(|reference| reference.path == record_path)
         {
             Some(reference) => Some(reference.clone()),
-            None if !owned => runnel_core::commit::find_terminal_outcome_with_history(
+            None if !owned => clyote_core::commit::find_terminal_outcome_with_history(
                 store,
                 pipeline_id,
                 &pointer,
@@ -433,7 +433,7 @@ fn commit_bigquery_query_success_inner<S: CommitControlPort + ?Sized>(
             job_id: success.job_id.clone(),
             query_sha256: success.query_sha256.clone(),
             created_at: active.created_at.ok_or(CommitError::InvalidPointer)?,
-            finished_at: runnel_core::commit::terminal_finished_at(active.created_at, now),
+            finished_at: clyote_core::commit::terminal_finished_at(active.created_at, now),
             manifest_inputs: active.manifest_inputs.clone(),
             cursor_boundaries: active.cursor_boundaries.clone(),
             resolved_secret_versions: active.resolved_secret_versions.clone(),
@@ -493,7 +493,7 @@ fn commit_bigquery_query_success_inner<S: CommitControlPort + ?Sized>(
             .complete(store.read(&record_path, history.timeout(timeout)?))?
             .ok_or_else(|| {
                 CommitError::HistoryRead(
-                    history.diagnostic(runnel_core::commit::HistoryReadFailure::StorageFailed),
+                    history.diagnostic(clyote_core::commit::HistoryReadFailure::StorageFailed),
                 )
             })?;
         let reference = ObjectRef {
@@ -505,7 +505,7 @@ fn commit_bigquery_query_success_inner<S: CommitControlPort + ?Sized>(
         };
         validate_bigquery_commit_record(&record, &reference, pipeline_id, run_id)?;
 
-        match runnel_core::commit::compare_and_swap_external_publication_with_history(
+        match clyote_core::commit::compare_and_swap_external_publication_with_history(
             store,
             &pointer_path,
             pointer,
@@ -653,9 +653,9 @@ impl TerminalRecordReader for BigQueryTerminalRecords {
         now: DateTime<Utc>,
         timeout: std::time::Duration,
     ) -> Result<ExternalRecovery, CommitError> {
-        let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+        let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
         self.recover_expired_with_history(store, pipeline_id, expired, now, timeout, &mut history)
-            .map_err(runnel_core::commit::history_compatibility_error)
+            .map_err(clyote_core::commit::history_compatibility_error)
     }
 
     fn recover_expired_with_history(
@@ -665,11 +665,11 @@ impl TerminalRecordReader for BigQueryTerminalRecords {
         expired: &ExpiredRun<'_>,
         now: DateTime<Utc>,
         timeout: std::time::Duration,
-        history: &mut runnel_core::commit::HistoryReadContext<'_>,
+        history: &mut clyote_core::commit::HistoryReadContext<'_>,
     ) -> Result<ExternalRecovery, CommitError> {
         // Refuse, with no effect, unless the pointer is still the one the core
         // observed: same generation, attempt, owner, and fence.
-        let path = runnel_core::commit::pointer_path(pipeline_id);
+        let path = clyote_core::commit::pointer_path(pipeline_id);
         let current = history
             .complete(store.read(&path, history.timeout(timeout)?))?
             .ok_or(CommitError::ConcurrentModification)?;

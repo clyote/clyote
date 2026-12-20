@@ -17,11 +17,11 @@ cleanup() {
 }
 case "$mode" in
   --external)
-    [[ ${RUNNEL_TEST_MYSQL_DISPOSABLE:-} == 1 ]] || { echo '--external requires RUNNEL_TEST_MYSQL_DISPOSABLE=1 for a disposable loopback fixture' >&2; exit 64; }
-    [[ -n ${RUNNEL_TEST_MYSQL_PASSWORD:-} ]] || { echo '--external requires RUNNEL_TEST_MYSQL_PASSWORD, the root password of the disposable server' >&2; exit 64; }
-    port=${RUNNEL_TEST_MYSQL_PORT:-}
+    [[ ${CLYOTE_TEST_MYSQL_DISPOSABLE:-} == 1 ]] || { echo '--external requires CLYOTE_TEST_MYSQL_DISPOSABLE=1 for a disposable loopback fixture' >&2; exit 64; }
+    [[ -n ${CLYOTE_TEST_MYSQL_PASSWORD:-} ]] || { echo '--external requires CLYOTE_TEST_MYSQL_PASSWORD, the root password of the disposable server' >&2; exit 64; }
+    port=${CLYOTE_TEST_MYSQL_PORT:-}
     if ! [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || ((port > 65535)); then
-      echo '--external requires RUNNEL_TEST_MYSQL_PORT in 1..65535' >&2
+      echo '--external requires CLYOTE_TEST_MYSQL_PORT in 1..65535' >&2
       exit 64
     fi
     ;;
@@ -30,16 +30,16 @@ case "$mode" in
     ;;
   *) echo "$usage" >&2; exit 64 ;;
 esac
-ci_bin=$(dev/scripts/runnel-ci.sh --print-path)
+ci_bin=$(dev/scripts/clyote-ci.sh --print-path)
 test_log=$(mktemp)
 trap cleanup EXIT
 if [[ $mode == --local-podman ]]; then
-  container_name="runnel-mysql-test-${RANDOM}-${RANDOM}"
+  container_name="clyote-mysql-test-${RANDOM}-${RANDOM}"
   # The password lives in this process's environment only; the container reads it by name.
-  RUNNEL_TEST_MYSQL_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
-  export RUNNEL_TEST_MYSQL_PASSWORD MYSQL_ROOT_PASSWORD=$RUNNEL_TEST_MYSQL_PASSWORD
+  CLYOTE_TEST_MYSQL_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
+  export CLYOTE_TEST_MYSQL_PASSWORD MYSQL_ROOT_PASSWORD=$CLYOTE_TEST_MYSQL_PASSWORD
   podman run --detach --rm --name "$container_name" --memory 768m \
-    --env MYSQL_ROOT_PASSWORD --env MYSQL_DATABASE=runnel_test \
+    --env MYSQL_ROOT_PASSWORD --env MYSQL_DATABASE=clyote_test \
     --publish 127.0.0.1::3306 docker.io/library/mysql:8.4 \
     --max-connections=200 --performance-schema=OFF --innodb-buffer-pool-size=128M >/dev/null
   unset MYSQL_ROOT_PASSWORD
@@ -57,7 +57,7 @@ if [[ $ready != true ]]; then
   echo 'Disposable loopback MySQL did not become ready.' >&2
   exit 1
 fi
-export RUNNEL_TEST_MYSQL_DISPOSABLE=1 RUNNEL_TEST_MYSQL_PORT="$port"
+export CLYOTE_TEST_MYSQL_DISPOSABLE=1 CLYOTE_TEST_MYSQL_PORT="$port"
 executed=0
 failed=()
 cargo_status=0
@@ -89,7 +89,7 @@ adapter_unit_tests=(
   cdc::tests::live_mysql_dynamic_discover_and_binlog_cdc
 )
 for test in "${adapter_unit_tests[@]}"; do
-  check adapter "$test" cargo test --locked -p runnel-mysql --lib "$test" -- --ignored --exact --nocapture
+  check adapter "$test" cargo test --locked -p clyote-mysql --lib "$test" -- --ignored --exact --nocapture
 done
 destination_tests=(
   thirty_concurrent_runs_produce_a_single_commit
@@ -133,18 +133,18 @@ destination_tests=(
   the_winner_of_each_key_follows_the_shared_parity_fixture
 )
 for test in "${destination_tests[@]}"; do
-  check destination "$test" cargo test --locked -p runnel-mysql --test destination "$test" -- --ignored --exact --nocapture
+  check destination "$test" cargo test --locked -p clyote-mysql --test destination "$test" -- --ignored --exact --nocapture
 done
 for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
-  check end-to-end "$test" cargo test --locked -p runnel --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
+  check end-to-end "$test" cargo test --locked -p clyote --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
 done
 # The operator commands on a MySQL destination, through the destination contract. They name the
-# database `runnel_test` (RUNNEL_TEST_MYSQL_DATABASE overrides it) and need it to exist: the service
+# database `clyote_test` (CLYOTE_TEST_MYSQL_DATABASE overrides it) and need it to exist: the service
 # container of the hosted jobs creates it (MYSQL_DATABASE), and --local-podman does the same.
 mysql_operator_tests=(
-  'runnel serve_reports_ready_for_live_mysql --no-default-features --features http,localfs,mysql --test serve_every_destination'
-  'runnel status_and_state_work_on_mysql_and_obey_lease --no-default-features --features http,localfs,mysql --test operator_control_stores'
-  'runnel-ops history_every_destination::history_audit_and_index_work_on_mysql --features mysql --test integration'
+  'clyote serve_reports_ready_for_live_mysql --no-default-features --features http,localfs,mysql --test serve_every_destination'
+  'clyote status_and_state_work_on_mysql_and_obey_lease --no-default-features --features http,localfs,mysql --test operator_control_stores'
+  'clyote-ops history_every_destination::history_audit_and_index_work_on_mysql --features mysql --test integration'
 )
 for operator in "${mysql_operator_tests[@]}"; do
   read -r package test arguments <<<"$operator"

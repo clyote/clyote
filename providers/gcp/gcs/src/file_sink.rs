@@ -1,18 +1,18 @@
 //! The Cloud Storage [`FileSink`]: raw files landed beside the data, on the streaming upload of
-//! `runnel-gcs-client`.
+//! `clyote-gcs-client`.
 //!
 //! Layout: `gs://<bucket>/<prefix>/raw/<pipeline>/_files/<stream>/<name>`. The stage passes the
 //! part from `raw/` on; this sink adds the destination prefix.
 //!
 //! Commit semantics (the design's section 3):
-//! 1. An object that exists and carries `runnel-sha256` is reused: no source call, and
-//!    `runnel-last-run` is patched under `if_metageneration_match`, which makes it young again for
+//! 1. An object that exists and carries `clyote-sha256` is reused: no source call, and
+//!    `clyote-last-run` is patched under `if_metageneration_match`, which makes it young again for
 //!    garbage collection.
 //! 2. A zero-byte object is never reused; it may be replaced only under its exact generation.
 //!    Otherwise the body streams into a resumable upload with `if_generation_match=0`. The content
-//!    type, `runnel-key` and `runnel-run` are sent when the session starts. A source error never
+//!    type, `clyote-key` and `clyote-run` are sent when the session starts. A source error never
 //!    completes the session, so no object becomes visible.
-//! 3. After the upload, `runnel-sha256` is patched under the generation and metageneration of the
+//! 3. After the upload, `clyote-sha256` is patched under the generation and metageneration of the
 //!    object that upload created. Only then does the stage let the row join the batch.
 //!
 //! A refused or failed upload is started again from the first byte when the store's answer was
@@ -20,7 +20,7 @@
 //! (see `upload_with_retry`). Creating a resumable session is safe to repeat: a
 //! session that is not used expires, and nothing is visible until one completes.
 //!
-//! A crash between 2 and 3 leaves an object without `runnel-sha256`: the next run hashes it by a
+//! A crash between 2 and 3 leaves an object without `clyote-sha256`: the next run hashes it by a
 //! bounded read and patches it, with no source call. A seal that fails with a deadline or a storage
 //! error leaves the same object, and the stage tries that file again within its attempts: the new
 //! `create` is refused as `Exists`, and the object is adopted the same way.
@@ -29,12 +29,12 @@
 //! no client can be built), so a failed run reports which call failed, never the one label
 //! `Unavailable`.
 use crate::upload_replay::ReplayReader;
-use runnel_core::execution::FileSinkProvider;
-use runnel_core::file_download::{
+use clyote_core::execution::FileSinkProvider;
+use clyote_core::file_download::{
     CreatedFile, ExistingFile, FileCreate, FileObject, FileSink, FileSinkError, FileStage,
     SinkRetry, StorageClass,
 };
-use runnel_gcs_client::{
+use clyote_gcs_client::{
     GoogleStorageClient, ObjectError, ObjectMetadata, StreamingUpload, take_storage_class,
 };
 use std::collections::HashMap;
@@ -43,13 +43,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The custom metadata key that holds the lowercase hex SHA-256 of the object's bytes.
-pub const SHA256_METADATA: &str = "runnel-sha256";
+pub const SHA256_METADATA: &str = "clyote-sha256";
 /// The custom metadata key that holds the layout name the object was written for.
-pub const KEY_METADATA: &str = "runnel-key";
+pub const KEY_METADATA: &str = "clyote-key";
 /// The custom metadata key that holds the run that created the object.
-pub const RUN_METADATA: &str = "runnel-run";
+pub const RUN_METADATA: &str = "clyote-run";
 /// The custom metadata key that holds the last run that found the object and kept it.
-pub const LAST_RUN_METADATA: &str = "runnel-last-run";
+pub const LAST_RUN_METADATA: &str = "clyote-last-run";
 
 /// The longest one metadata call (read or patch) may take.
 const METADATA_TIMEOUT: Duration = Duration::from_secs(30);

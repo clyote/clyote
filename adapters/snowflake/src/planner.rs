@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-/// Snowflake write modes matching Runnel's SQL destination semantics.
+/// Snowflake write modes matching Clyote's SQL destination semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteMode {
     Append,
@@ -132,7 +132,7 @@ pub fn quote_string_literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// Map a Runnel/JSON-schema type description to a Snowflake type.
+/// Map a Clyote/JSON-schema type description to a Snowflake type.
 #[must_use]
 pub fn map_json_type(json_type: &str, format: Option<&str>, scale: Option<u8>) -> SnowflakeType {
     match json_type {

@@ -28,7 +28,7 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 env:
-  # The one place that names the registry. The image is <REGISTRY>/juniorverli/runnel, lower-cased.
+  # The one place that names the registry. The image is <REGISTRY>/clyote/clyote, lower-cased.
   REGISTRY: ghcr.io
   # cosign v2.6.5, released 2026-08-06. Installed from the Go module proxy, which pins the code
   # through the checksum database, so no third-party action is needed.
@@ -207,7 +207,7 @@ jobs:
           VERSION="${RELEASE_TAG#v}"
           IMAGE="$REGISTRY/${GITHUB_REPOSITORY,,}"
           docker run --rm --platform "linux/$ARCH" --entrypoint /usr/bin/stat \
-            "$IMAGE:$VERSION-$ARCH" -c %s /usr/local/bin/runnel > "binary-size-$ARCH.txt"
+            "$IMAGE:$VERSION-$ARCH" -c %s /usr/local/bin/clyote > "binary-size-$ARCH.txt"
           grep -Eq '^[0-9]+$' "binary-size-$ARCH.txt"
           cat "binary-size-$ARCH.txt"
       - name: Package the shipped binaries and notices
@@ -218,13 +218,13 @@ jobs:
           container=$(docker create "$IMAGE")
           trap 'docker rm "$container" >/dev/null' EXIT
           mkdir -p package assets
-          docker cp "$container:/usr/share/doc/runnel/." package/
+          docker cp "$container:/usr/share/doc/clyote/." package/
           for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "package/$file"; done
           cmp LICENSE package/LICENSE
           cmp NOTICE package/NOTICE
           for image in "$IMAGE" "$IMAGE-ops"; do
             docker run --rm --entrypoint /bin/sh "$image" -ec '
-              cd /usr/share/doc/runnel
+              cd /usr/share/doc/clyote
               for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "$file"; done
             '
           done
@@ -360,7 +360,7 @@ jobs:
           # memory-report reads the size of each --binary path with fs::metadata. The build job kept
           # only the size, so an empty file of exactly that size stands in for the binary here.
           for arch in amd64 arm64; do
-            truncate -s "$(cat "sizes/binary-size-$arch.txt")" "sizes/runnel-$arch"
+            truncate -s "$(cat "sizes/binary-size-$arch.txt")" "sizes/clyote-$arch"
           done
           evidence=()
           for limit in 512 1024; do
@@ -368,8 +368,8 @@ jobs:
             test -n "$summary" || { echo "no gate summary for $limit MiB" >&2; exit 1; }
             evidence+=(--evidence "$summary")
           done
-          cargo run --locked --quiet -p runnel-ci --bin runnel-ci -- memory-report "${evidence[@]}" \
-            --binary "amd64=sizes/runnel-amd64" --binary "arm64=sizes/runnel-arm64" \
+          cargo run --locked --quiet -p clyote-ci --bin clyote-ci -- memory-report "${evidence[@]}" \
+            --binary "amd64=sizes/clyote-amd64" --binary "arm64=sizes/clyote-arm64" \
             --release "$RELEASE_TAG" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             > "release-numbers-$RELEASE_TAG.md"

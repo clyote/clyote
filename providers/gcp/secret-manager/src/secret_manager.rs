@@ -1,13 +1,13 @@
 //! Secret Manager access with pinned versions and payload integrity checks.
+use clyote_core::execution::{
+    ExecutionError, SecretClass, SecretPort, SecretValue, SecretWritePort, validate_pin,
+};
+use clyote_gcp_auth::LazyRuntime;
 use google_cloud_gax::options::RequestOptionsBuilder;
 use google_cloud_secretmanager_v1::{
     client::SecretManagerService,
     model::{AccessSecretVersionResponse, SecretPayload},
 };
-use runnel_core::execution::{
-    ExecutionError, SecretClass, SecretPort, SecretValue, SecretWritePort, validate_pin,
-};
-use runnel_gcp_auth::LazyRuntime;
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -63,7 +63,7 @@ fn classify(error: &google_cloud_gax::error::Error) -> SecretClass {
     }
 }
 
-/// The largest payload Secret Manager stores, and the largest Runnel reads back.
+/// The largest payload Secret Manager stores, and the largest Clyote reads back.
 const MAX_PAYLOAD_BYTES: usize = 65_536;
 
 impl SecretPort for SecretManager {
@@ -140,7 +140,7 @@ impl SecretManager {
         if self.coordination.is_none() {
             self.coordination = Some(Box::new(rotation::GcsRotationCoordinator::new(
                 rotation::configured_bucket()?,
-                runnel_gcs_client::GoogleStorageClient::default(),
+                clyote_gcs_client::GoogleStorageClient::default(),
             )));
         }
         self.check_rotation_permission(secret, left(timeout, start)?)?;

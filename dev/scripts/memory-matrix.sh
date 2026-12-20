@@ -4,7 +4,7 @@
 #
 #   dev/scripts/memory-matrix.sh host  CELLS_FILE [OUT_DIR]    # in this process: heap, exact error, store requests
 #   dev/scripts/memory-matrix.sh linux build                   # compile for the gate image (Docker)
-#   dev/scripts/memory-matrix.sh linux run LIMIT_MIB CELLS_FILE [OUT_DIR]   # shipped `runnel`, one container per cell
+#   dev/scripts/memory-matrix.sh linux run LIMIT_MIB CELLS_FILE [OUT_DIR]   # shipped `clyote`, one container per cell
 #
 # CELLS_FILE has one cell per line: `name<TAB>MX_VAR=value MX_VAR=value ...` (`#` starts a comment).
 # OUT_DIR gets one log per cell and `results.tsv` with the result lines (and, for `linux run`,
@@ -16,7 +16,7 @@
 # MATRIX_INSTANCE_MIB (default 512) is the instance size the budgets derive from. A host figure is a
 # heap figure of one process: it shows how a mechanism scales, and is not a container limit.
 #
-# `linux` runs the shipped `runnel run` against a scripted TLS provider and a fake Cloud Storage in a
+# `linux` runs the shipped `clyote run` against a scripted TLS provider and a fake Cloud Storage in a
 # container with a memory limit, one CPU and no swap, as dev/scripts/memory-cgroup-gate.sh does, and
 # reads the child's peak resident set and CPU time, the cgroup's `memory.peak` and Docker's OOM flag.
 # It runs on a local Docker VM (colima) as a maintainer's choice, which that script refuses outside
@@ -68,7 +68,7 @@ linux_build() {
   local common=(docker run --rm -v "$repo:/workspace:ro" -v "$target:/target" "${mounts[@]}" -w /workspace
     -e CARGO_TARGET_DIR=/target/cargo -e CARGO_INCREMENTAL=0 -e RUSTUP_TOOLCHAIN="$toolchain"
     -e CARGO_BUILD_JOBS="${GATE_BUILD_JOBS:-4}" "$toolchain_image")
-  "${common[@]}" cargo test --locked --release -p runnel-memory-benchmark --test memory --no-run \
+  "${common[@]}" cargo test --locked --release -p clyote-memory-benchmark --test memory --no-run \
     --message-format=json >"$target/build.jsonl"
   python3 - "$target/build.jsonl" "$target/out/memory-workloads" <<'PY'
 import json, shutil, sys
@@ -85,10 +85,10 @@ if not exe:
     sys.exit("no memory test executable in the build log")
 shutil.copy(exe.replace("/target/", sys.argv[2].rsplit("/out/", 1)[0] + "/", 1), sys.argv[2])
 PY
-  "${common[@]}" cargo build --locked --release --package runnel --no-default-features \
-    --features "${GATE_RUNNEL_FEATURES:-http,gcs,localfs,secrets,otel-otlp}" >"$target/build-runnel.log" 2>&1 ||
-    { tail -20 "$target/build-runnel.log" >&2; die "the production binary did not build"; }
-  cp "$target/cargo/release/runnel" "$target/out/runnel"
+  "${common[@]}" cargo build --locked --release --package clyote --no-default-features \
+    --features "${GATE_CLYOTE_FEATURES:-http,gcs,localfs,secrets,otel-otlp}" >"$target/build-clyote.log" 2>&1 ||
+    { tail -20 "$target/build-clyote.log" >&2; die "the production binary did not build"; }
+  cp "$target/cargo/release/clyote" "$target/out/clyote"
   echo "built $target/out"
 }
 
@@ -100,7 +100,7 @@ linux_run() {
   local limit=${1:?usage: $0 linux run LIMIT_MIB CELLS_FILE [OUT_DIR]} file=${2:?cells file}
   local out=${3:-$target/evidence-$limit}
   [[ $limit =~ ^[0-9]+$ ]] || die "LIMIT_MIB must be a number"
-  [[ -x $target/out/memory-workloads && -x $target/out/runnel ]] || die "run '$0 linux build' first"
+  [[ -x $target/out/memory-workloads && -x $target/out/clyote ]] || die "run '$0 linux build' first"
   docker image inspect "$runtime_image" >/dev/null 2>&1 || die "missing image $runtime_image"
   mkdir -p "$out"
   rm -f "$out/results.tsv"
@@ -111,7 +111,7 @@ linux_run() {
     container="memory-matrix-$$-$name"
     docker run --name "$container" --memory "${limit}m" --memory-swap "${limit}m" --cpus 1 \
       --pids-limit 512 --tmpfs /tmp -v "$target/out/memory-workloads:/gate/workloads:ro" \
-      -v "$target/out/runnel:/gate/runnel:ro" -e GATE_RUNNEL=/gate/runnel -e GATE_LIMIT_MIB="$limit" \
+      -v "$target/out/clyote:/gate/clyote:ro" -e GATE_CLYOTE=/gate/clyote -e GATE_LIMIT_MIB="$limit" \
       -e MX_SPILL_DIR=/tmp/spill "${envs[@]}" "$runtime_image" bash -c '
         /gate/workloads --ignored --exact matrix::matrix_cell --nocapture --test-threads=1
         status=$?

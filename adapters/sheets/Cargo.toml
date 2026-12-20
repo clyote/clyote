@@ -1,5 +1,5 @@
 [package]
-name = "runnel-sheets"
+name = "clyote-sheets"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -11,13 +11,13 @@ description = "The Google Sheets source adapter: each declared tab is one full-r
 [dependencies]
 chrono.workspace = true
 jsonschema.workspace = true
-runnel-core = { path = "../../runnel/core" }
-runnel-gcp-auth = { path = "../../providers/gcp/gcp-auth" }
-runnel-http = { path = "../../common/http" }
+clyote-core = { path = "../../clyote/core" }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth" }
+clyote-http = { path = "../../common/http" }
 serde_json.workspace = true
 
 [dev-dependencies]
-runnel-local = { path = "../local" }
+clyote-local = { path = "../local" }
 
 [lints]
 workspace = true

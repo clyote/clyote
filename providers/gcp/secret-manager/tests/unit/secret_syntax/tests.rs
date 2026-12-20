@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::secrets::SecretSyntax;
+use clyote_core::secrets::SecretSyntax;
 
 #[test]
 fn secret_manager_syntax_accepts_a_project_number_alias_only_as_a_pin() {

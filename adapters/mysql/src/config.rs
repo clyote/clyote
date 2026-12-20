@@ -1,8 +1,8 @@
 use crate::{DESTINATION_TYPE, sql};
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::destinations::{self, DestinationContract, LoadedDestination, StreamSelection};
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::{Diagnostic, ValidatedConfiguration};
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::destinations::{self, DestinationContract, LoadedDestination, StreamSelection};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::{Diagnostic, ValidatedConfiguration};
 use serde_json::{Value, json};
 use std::{any::Any, net::IpAddr, sync::Arc};
 
@@ -66,20 +66,20 @@ impl Config {
             .filter(|user| !user.contains('\0'))
             .ok_or("/user")?;
         let password_secret = string("password_secret")
-            .filter(|s| s.len() <= 512 && runnel_core::secrets::reference_is_valid(s))
+            .filter(|s| s.len() <= 512 && clyote_core::secrets::reference_is_valid(s))
             .ok_or("/password_secret")?;
         let plain = boolean(value, "allow_plain_loopback").ok_or("/allow_plain_loopback")?;
         if plain && !host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
             return Err("/allow_plain_loopback");
         }
         let prefix = match value.get("table_prefix") {
-            None => "runnel",
+            None => "clyote",
             Some(_) => string("table_prefix")
                 .filter(|s| {
                     sql::valid_identifier(s)
                         && !s
                             .to_ascii_lowercase()
-                            .starts_with(runnel_core::mapping::RUNNEL_COLUMN_PREFIX)
+                            .starts_with(clyote_core::mapping::CLYOTE_COLUMN_PREFIX)
                 })
                 .ok_or("/table_prefix")?,
         };
@@ -122,13 +122,13 @@ impl Config {
             .map(|loaded| &loaded.config)
     }
 
-    pub fn identity(&self) -> Result<OutputIdentity, runnel_core::commit::CommitError> {
+    pub fn identity(&self) -> Result<OutputIdentity, clyote_core::commit::CommitError> {
         Ok(OutputIdentity {
-            schema: runnel_core::mapping::schema_document_identity(&self.schema)
-                .ok_or(runnel_core::commit::CommitError::InvalidPreparedOutput)?,
+            schema: clyote_core::mapping::schema_document_identity(&self.schema)
+                .ok_or(clyote_core::commit::CommitError::InvalidPreparedOutput)?,
             format: crate::digest(format!(
                 "mysql-innodb-columns-v1:output-contract-v{}",
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             )),
         })
     }
@@ -138,7 +138,7 @@ impl Config {
             Ok(self.mode)
         } else {
             Err(diagnostic(
-                "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                 "/write_mode",
                 "MySQL supports full refresh with append, overwrite or overwrite_deduped, and incremental with append or append_deduped.",
             ))
@@ -152,7 +152,7 @@ impl Config {
         if matches!(self.mode, WriteMode::Append | WriteMode::AppendDeduped) {
             Ok(())
         } else {
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED")
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED")
         }
     }
 
@@ -161,8 +161,8 @@ impl Config {
     pub fn repair_cursor_column(
         &self,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
-        use runnel_core::destinations::RepairCursorColumn;
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
+        use clyote_core::destinations::RepairCursorColumn;
         let columns = sql::columns(&self.schema).ok()?;
         match columns
             .iter()
@@ -183,19 +183,19 @@ impl Config {
     /// code.
     pub fn repair_columns_supported(
         &self,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
         // An `append_deduped` stream merges each window by its key and its cursor, so what its
         // repair needs of the table is what `skip_existing` needs: the key as plain columns.
         let dedup = if self.mode == WriteMode::AppendDeduped {
-            runnel_core::commit::RepairDedup::SkipExisting
+            clyote_core::commit::RepairDedup::SkipExisting
         } else {
             dedup
         };
         let columns = sql::columns(&self.schema).map_err(|_| "destination_invalid")?;
-        if dedup == runnel_core::commit::RepairDedup::Replace {
+        if dedup == clyote_core::commit::RepairDedup::Replace {
             return match columns.iter().find(|column| column.name == cursor_field) {
                 Some(column)
                     if matches!(
@@ -205,7 +205,7 @@ impl Config {
                 {
                     Ok(())
                 }
-                _ => Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+                _ => Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
             };
         }
         let scalar = |path: &Vec<String>| {
@@ -216,7 +216,7 @@ impl Config {
         if !primary_key.is_empty() && primary_key.iter().all(scalar) {
             Ok(())
         } else {
-            Err("RNL-REPAIR-KEY-COLUMN")
+            Err("CLY-REPAIR-KEY-COLUMN")
         }
     }
 
@@ -291,7 +291,7 @@ impl DestinationContract for Contract {
                     "user": {"type": "string"},
                     "password_secret": {"type": "string", "secret": true, "maxLength": 512},
                     "allow_plain_loopback": {"type": "boolean", "default": false},
-                    "table_prefix": {"type": "string", "default": "runnel"},
+                    "table_prefix": {"type": "string", "default": "clyote"},
                     "write_mode": {"type": "string"},
                     "schema": {"type": "object"},
                     "reject_empty_overwrite": {"type": "boolean", "default": true}
@@ -333,23 +333,23 @@ impl DestinationContract for Contract {
             if destinations::is_deduplicated(config.mode) {
                 match &stream.primary_key {
                     Ok(Some(paths)) if !paths.is_empty() => {
-                        if !runnel_core::mapping::primary_key_paths_exist(&config.schema, paths) {
+                        if !clyote_core::mapping::primary_key_paths_exist(&config.schema, paths) {
                             errors.push(diagnostic(
-                                "RNL-PRIMARY-KEY-SCHEMA-MISMATCH",
+                                "CLY-PRIMARY-KEY-SCHEMA-MISMATCH",
                                 "/schema",
                                 "Each MySQL primary key path must resolve to the output schema.",
                             ));
                         }
                     }
                     _ => errors.push(diagnostic(
-                        "RNL-PRIMARY-KEY-REQUIRED",
+                        "CLY-PRIMARY-KEY-REQUIRED",
                         "/write_mode",
                         "MySQL deduplicated modes require a primary key.",
                     )),
                 }
                 if let Some(cursor) = &stream.cursor
                     && let Some(error) = cursor.typing_diagnostic(
-                        runnel_core::dedup::declared_cursor(&config.schema, &cursor.field),
+                        clyote_core::dedup::declared_cursor(&config.schema, &cursor.field),
                     )
                 {
                     errors.push(error);
@@ -388,7 +388,7 @@ impl LoadedDestination for Loaded {
 
 fn invalid(path: &'static str) -> Diagnostic {
     diagnostic(
-        "RNL-MYSQL-DESTINATION-INVALID",
+        "CLY-MYSQL-DESTINATION-INVALID",
         path,
         "MySQL destination configuration or schema is invalid.",
     )

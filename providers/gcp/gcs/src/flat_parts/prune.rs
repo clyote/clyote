@@ -4,7 +4,7 @@ use super::{
     FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort, published_name,
     raw_stream_prefix, read_state,
 };
-use runnel_core::commit::{CommitControlPort, CommitError, ListingFailure};
+use clyote_core::commit::{CommitControlPort, CommitError, ListingFailure};
 use std::time::Duration;
 
 /// What one prune listed and removed.

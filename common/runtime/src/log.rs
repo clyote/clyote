@@ -1,7 +1,7 @@
 //! The level of the structured events on stderr, and the one emitter that filters them.
 //!
 //! Every structured event is one JSON line with a GCP `severity`. `emit` prints it only when its
-//! severity passes the process's level. `--log-level` wins over `RUNNEL_LOG_LEVEL`, and the default
+//! severity passes the process's level. `--log-level` wins over `CLYOTE_LOG_LEVEL`, and the default
 //! is `info`.
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -68,8 +68,8 @@ pub const HTTP_ERROR_FIELDS: [&str; 6] = [
     "stop_reason",
 ];
 
-/// The diagnostic code emitted before exit 2 when `--log-level` or `RUNNEL_LOG_LEVEL` is invalid.
-pub const INVALID_LEVEL_CODE: &str = "RNL-LOG-LEVEL-INVALID";
+/// The diagnostic code emitted before exit 2 when `--log-level` or `CLYOTE_LOG_LEVEL` is invalid.
+pub const INVALID_LEVEL_CODE: &str = "CLY-LOG-LEVEL-INVALID";
 
 /// The process's level, as `LogLevel as u8`. `info` until `set_level` names another.
 static LEVEL: AtomicU8 = AtomicU8::new(LogLevel::Info as u8);
@@ -173,7 +173,7 @@ pub fn format_event(event: &serde_json::Value) -> serde_json::Value {
             source
                 .get("message")
                 .and_then(serde_json::Value::as_str)
-                .filter(|msg| msg.starts_with("runnel_"))
+                .filter(|msg| msg.starts_with("clyote_"))
         })
         .map(str::to_owned);
 
@@ -224,18 +224,18 @@ fn summarize_event(
     }
 
     match event_name {
-        "runnel_run_progress" => summarize_progress(fields, &mut parts),
-        "runnel_run_lifecycle" => summarize_lifecycle(fields, &mut parts),
-        "runnel_run_terminal" => summarize_terminal(fields, &mut parts),
-        "runnel_serve_backoff_skipped" => summarize_backoff(fields, &mut parts),
-        "runnel_partition_retries" => summarize_partition_retries(fields, &mut parts),
-        "runnel_run_resources" => summarize_resources(fields, &mut parts),
-        "runnel_events_publication" => {
+        "clyote_run_progress" => summarize_progress(fields, &mut parts),
+        "clyote_run_lifecycle" => summarize_lifecycle(fields, &mut parts),
+        "clyote_run_terminal" => summarize_terminal(fields, &mut parts),
+        "clyote_serve_backoff_skipped" => summarize_backoff(fields, &mut parts),
+        "clyote_partition_retries" => summarize_partition_retries(fields, &mut parts),
+        "clyote_run_resources" => summarize_resources(fields, &mut parts),
+        "clyote_events_publication" => {
             push_u64(fields, "published", "published", &mut parts);
             push_u64(fields, "skipped", "skipped", &mut parts);
             push_str(fields, "skip_reason", "reason", &mut parts);
         }
-        "runnel_run_budget_refused" | "runnel_run_dedup_refused" | "runnel_raw_folder_refused" => {
+        "clyote_run_budget_refused" | "clyote_run_dedup_refused" | "clyote_raw_folder_refused" => {
             push_str(fields, "code", "code", &mut parts);
             push_u64(fields, "records", "records", &mut parts);
             if let Some(secs) = fields

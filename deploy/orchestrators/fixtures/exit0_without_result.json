@@ -1,10 +1,10 @@
 {
   "name": "exit0_without_result",
   "recorded": false,
-  "source": "written by hand from common/runtime/src/result.rs and runnel/cli/src/commands/run.rs; not recorded from a binary",
+  "source": "written by hand from common/runtime/src/result.rs and clyote/cli/src/commands/run.rs; not recorded from a binary",
   "exit_code": 0,
   "stdout": "",
-  "stderr": "{\"severity\":\"INFO\",\"message\":\"runnel_run_lifecycle\",\"run_id\":\"4292e6a0-80d6-58ea-9fab-5429880617b9\",\"pipeline_id\":\"example-pipeline\",\"phase\":\"run\",\"state\":\"succeeded\",\"error_code\":null}\n",
+  "stderr": "{\"severity\":\"INFO\",\"message\":\"clyote_run_lifecycle\",\"run_id\":\"4292e6a0-80d6-58ea-9fab-5429880617b9\",\"pipeline_id\":\"example-pipeline\",\"phase\":\"run\",\"state\":\"succeeded\",\"error_code\":null}\n",
   "expected": {
     "kind": "unknown_outcome",
     "retryable": true,

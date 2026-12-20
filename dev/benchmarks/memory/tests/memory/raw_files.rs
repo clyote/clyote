@@ -5,11 +5,11 @@
 //!
 //! Everything is the production path except the two ends: the provider is a synthetic HTTP fake
 //! that generates the body as it is read, and Cloud Storage is the fake JSON API of the
-//! `runnel-gcs-client` tests, which checks the resumable framing and the CRC32C and keeps no body.
+//! `clyote-gcs-client` tests, which checks the resumable framing and the CRC32C and keeps no body.
 //! The run commits through the shared commit protocol into the in-memory store of this benchmark.
 
 use super::*;
-use runnel_core::execution::FileSinkProvider;
+use clyote_core::execution::FileSinkProvider;
 
 #[path = "../../../../../providers/gcp/gcs-client/tests/support/fake_gcs.rs"]
 mod fake_json_gcs;
@@ -112,7 +112,7 @@ impl ObjectPort for FilesStore {
     }
 }
 
-fn load_raw_files(name: &str) -> runnel_core::ValidatedConfiguration {
+fn load_raw_files(name: &str) -> clyote_core::ValidatedConfiguration {
     object_fixtures::register_objects();
     let dir = scenario_dir(name);
     let source = dir.join("manifest.json");
@@ -121,7 +121,7 @@ fn load_raw_files(name: &str) -> runnel_core::ValidatedConfiguration {
     std::fs::write(
         &source,
         r#"{
-          "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+          "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
           "config_schema":{"type":"object","additionalProperties":false,"properties":{"tenant":{"type":"string","default":"example"}}},
           "check":{"stream_names":["memo_files"]},
           "streams":[{"name":"memo_files","url":"https://api.example.com/survey_memos","primary_key":["id"],
@@ -185,7 +185,7 @@ fn a_256_mib_instance_lands_a_200_mib_file_within_its_run_budget() {
     let fake = Arc::new(fake_json_gcs::FakeGcs::start());
     let files: Arc<dyn FileSinkProvider> = {
         let fake = fake.clone();
-        Arc::new(runnel_gcs::GcsFileSinks::new(
+        Arc::new(clyote_gcs::GcsFileSinks::new(
             "example-bucket",
             "survey_memos",
             "run-0001",
@@ -200,7 +200,7 @@ fn a_256_mib_instance_lands_a_200_mib_file_within_its_run_budget() {
 
     let run = RUNS.fetch_add(1, Ordering::Relaxed);
     let (run_id, attempt_id) = (format!("run-{run:04}"), format!("attempt-{run:04}"));
-    let lease = runnel_core::commit::LeasePolicy::new(
+    let lease = clyote_core::commit::LeasePolicy::new(
         Duration::from_secs(60),
         Duration::from_secs(5),
         Duration::from_secs(1),
@@ -214,20 +214,20 @@ fn a_256_mib_instance_lands_a_200_mib_file_within_its_run_budget() {
     let mut control = store.clone();
     let destination = loaded.plan.destination().expect("validated destination");
     let baseline = reset_peak();
-    let inner = runnel_formats::ConfiguredRecordSink::new(
+    let inner = clyote_formats::ConfiguredRecordSink::new(
         files_store,
         destination,
         loaded.pipeline_id.clone(),
         run_id.clone(),
         attempt_id.clone(),
-        runnel_formats::BatchLimits {
+        clyote_formats::BatchLimits {
             records: CLI_BATCH_RECORDS,
             bytes: CLI_BATCH_BYTES,
             upload_timeout: Duration::from_secs(30),
         },
     )
     .unwrap()
-    .with_buffer_limit(runnel_formats::buffer_limit_for_run_budget(
+    .with_buffer_limit(clyote_formats::buffer_limit_for_run_budget(
         loaded.plan.resources().memory_bytes,
     ))
     .unwrap();
@@ -289,7 +289,7 @@ fn a_256_mib_instance_lands_a_200_mib_file_within_its_run_budget() {
         object["name"],
         "survey_memos/raw/raw-files-memory/_files/memo_files/conv1/rec1.opus"
     );
-    assert_eq!(object["metadata"]["runnel-sha256"], digest);
+    assert_eq!(object["metadata"]["clyote-sha256"], digest);
     assert_eq!(report["files"]["0"]["counts"]["stored"], 1);
     assert_eq!(report["files"]["0"]["stored_bytes"], FILE_BYTES);
     assert_eq!(store.pointer(FILES_PIPELINE).streams.len(), 1);

@@ -3,8 +3,8 @@
 //! conversion of a record value into the text the loading statement casts.
 
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Utc};
-use runnel_core::commit::CommitError;
-use runnel_core::output_contract::{
+use clyote_core::commit::CommitError;
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, ContractColumn, LogicalType, PAYLOAD as PAYLOAD_CONTRACT,
 };
 use serde_json::Value;
@@ -116,7 +116,7 @@ impl Kind {
                 let declared = schema.get("format").and_then(Value::as_str) == Some("decimal");
                 let bound =
                     |key: &str| schema.get(key).and_then(Value::as_u64).filter(|_| declared);
-                match (bound("x-runnel-precision"), bound("x-runnel-scale")) {
+                match (bound("x-clyote-precision"), bound("x-clyote-scale")) {
                     (None, None) => Self::Decimal {
                         precision: 38,
                         scale: 9,
@@ -340,7 +340,7 @@ pub fn columns(schema: &Value) -> Result<Vec<Column>, CommitError> {
     if let Some(properties) = schema.get("properties") {
         for (name, field) in properties.as_object().ok_or(INVALID)? {
             if !valid_identifier(name)
-                || runnel_core::output_contract::is_reserved_column(&name.to_ascii_lowercase())
+                || clyote_core::output_contract::is_reserved_column(&name.to_ascii_lowercase())
                 || !names.insert(name.to_lowercase())
             {
                 return Err(INVALID);

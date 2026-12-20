@@ -7,7 +7,7 @@ pub fn quote_identifier(identifier: &str) -> String {
     format!("`{}`", identifier.replace('`', "``"))
 }
 
-/// Supported ClickHouse column types for Runnel schemas.
+/// Supported ClickHouse column types for Clyote schemas.
 /// `LowCardinality` is never chosen automatically.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClickHouseType {

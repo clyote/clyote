@@ -1,8 +1,8 @@
-use runnel_core::{
+use clyote_core::{
     commit::{CasResult, CommitError, ObjectRef, VersionedObject},
     execution::ExecutionError,
 };
-use runnel_gcs_client::StorageClient;
+use clyote_gcs_client::StorageClient;
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex},
@@ -35,11 +35,11 @@ impl Ledger {
         Self {
             bucket: bucket.into(),
             prefixes: vec![
-                format!("_runnel/control/pipelines/{pipeline}/"),
-                format!("_runnel/control/commits/{pipeline}/"),
-                format!("_runnel/control/outcomes/{pipeline}/"),
-                format!("_runnel/control/runs/{pipeline}/"),
-                format!("{prefix}/_runnel/staging/{pipeline}/"),
+                format!("_clyote/control/pipelines/{pipeline}/"),
+                format!("_clyote/control/commits/{pipeline}/"),
+                format!("_clyote/control/outcomes/{pipeline}/"),
+                format!("_clyote/control/runs/{pipeline}/"),
+                format!("{prefix}/_clyote/staging/{pipeline}/"),
             ],
             confirmed: BTreeSet::new(),
             operations: 0,
@@ -148,7 +148,7 @@ impl<C: StorageClient> StorageClient for BoundedClient<C> {
         let timeout = self.ledger.lock().unwrap().reserve(
             bucket,
             path,
-            runnel_core::commit::MAX_POINTER_BYTES,
+            clyote_core::commit::MAX_POINTER_BYTES,
             false,
             timeout,
         )?;

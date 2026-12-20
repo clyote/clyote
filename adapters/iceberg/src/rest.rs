@@ -1,16 +1,16 @@
 //! The provider-neutral Iceberg REST catalog client. The paths and bodies follow the Iceberg REST
 //! specification: `GET /v1/config` returns the prefix every later path uses, and a table commit is
 //! a single atomic request guarded by requirements. The HTTP transport and the authentication are
-//! injected: production sends through the hardened builder in `runnel-http`, and tests script
+//! injected: production sends through the hardened builder in `clyote-http`, and tests script
 //! both. A provider adapter supplies only its authentication (BigLake passes Google's token).
 //!
 //! Secrets (client id, client secret, bearer tokens) never reach an error, a `Debug` output or a
 //! URL. Errors are the value-free variants of `CatalogError`.
 use crate::catalog::{CatalogError, ClientAuth, CommitOutcome, IcebergCatalog, LoadedTable};
+use clyote_core::file_download::StorageClass;
+use clyote_core::object_failure;
+use clyote_http::{HardenedOptions, hardened_blocking_client};
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
-use runnel_core::file_download::StorageClass;
-use runnel_core::object_failure;
-use runnel_http::{HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -421,7 +421,7 @@ pub trait RequestSigner: Send + fmt::Debug {
     ) -> Result<Vec<(String, String)>, CatalogError>;
 }
 
-/// The blocking reqwest port. Every request goes through the hardened builder in `runnel-http`:
+/// The blocking reqwest port. Every request goes through the hardened builder in `clyote-http`:
 /// HTTPS only, no redirects, no proxy, no implicit decoding.
 #[derive(Default)]
 pub struct ReqwestCatalogHttp {

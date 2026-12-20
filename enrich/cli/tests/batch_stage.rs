@@ -10,20 +10,20 @@ mod fixture;
 #[path = "support/responder.rs"]
 mod responder;
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration as Seconds, Utc};
+use clyote_core::commit::hidden_area::hidden_root;
+use clyote_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_enrich::{CacheKey, Executor, ResultCache, RunOptions};
+use clyote_enrich_cli::batch::blobs::LocalBlobs;
+use clyote_enrich_cli::batch::records::{JobPhase, JobRecord};
+use clyote_enrich_cli::batch::{BatchStage, BatchStore, Step, Waiting};
+use clyote_enrich_cli::store::{ProcessStores, ResultStore};
+use clyote_enrich_cli::validate::{ValidateArgs, check};
 use fixture::{CONTENT_TYPE, Ops, PATH, SHA256, SIZE, STATUS, Settings, World};
 use responder::{BatchOutcome, BatchScript, Script};
-use runnel_core::commit::hidden_area::hidden_root;
-use runnel_core::execution::{DeduplicationProgress, ExecutionError};
-use runnel_enrich::{CacheKey, Executor, ResultCache, RunOptions};
-use runnel_enrich_cli::batch::blobs::LocalBlobs;
-use runnel_enrich_cli::batch::records::{JobPhase, JobRecord};
-use runnel_enrich_cli::batch::{BatchStage, BatchStore, Step, Waiting};
-use runnel_enrich_cli::store::{ProcessStores, ResultStore};
-use runnel_enrich_cli::validate::{ValidateArgs, check};
 use serde_json::json;
 
 const PIPELINE: &str = "surveys-stage";
@@ -50,7 +50,7 @@ struct Rig {
     world: World,
     fake: fake_vertex::FakeVertex,
     batch: Arc<Mutex<BatchScript>>,
-    valid: runnel_enrich_cli::validate::Valid,
+    valid: clyote_enrich_cli::validate::Valid,
     results: Arc<ResultStore<DestinationStore>>,
     store: Arc<BatchStore>,
     stage: BatchStage,
@@ -111,11 +111,11 @@ fn rig(name: &str, ops: Ops, cadence: &str, total: Option<u64>) -> Rig {
     }
 }
 
-fn executor_of(valid: &runnel_enrich_cli::validate::Valid) -> Executor {
+fn executor_of(valid: &clyote_enrich_cli::validate::Valid) -> Executor {
     Executor::new(
         &valid.block,
         TABLE,
-        runnel_enrich_cli::run::tables(valid)[TABLE]
+        clyote_enrich_cli::run::tables(valid)[TABLE]
             .operations
             .clone(),
         RunOptions::new(PIPELINE, "2026-11-21T10:00:00Z"),
@@ -124,21 +124,21 @@ fn executor_of(valid: &runnel_enrich_cli::validate::Valid) -> Executor {
 }
 
 fn stage_of(
-    valid: &runnel_enrich_cli::validate::Valid,
+    valid: &clyote_enrich_cli::validate::Valid,
     results: &Arc<ResultStore<DestinationStore>>,
     store: &Arc<BatchStore>,
 ) -> BatchStage {
     BatchStage::new(
         valid.block.batch.expect("batch mode"),
         Arc::clone(store),
-        runnel_enrich_cli::models::batch_port(&valid.block).expect("a port"),
+        clyote_enrich_cli::models::batch_port(&valid.block).expect("a port"),
         Arc::clone(results) as Arc<dyn ResultCache>,
     )
 }
 
 impl Rig {
     /// The items of the survey_memos `from..to`.
-    fn items(&self, from: usize, to: usize) -> Vec<runnel_enrich::ExecItem> {
+    fn items(&self, from: usize, to: usize) -> Vec<clyote_enrich::ExecItem> {
         let rows: Vec<serde_json::Value> = (from..to)
             .map(|index| {
                 let id = format!("r{index:02}");
@@ -154,7 +154,7 @@ impl Rig {
                 })
             })
             .collect();
-        runnel_enrich_cli::plans::window(
+        clyote_enrich_cli::plans::window(
             &self.valid.block,
             &self.valid.block.outputs[0],
             &rows,
@@ -169,14 +169,14 @@ impl Rig {
 
     fn advance(
         &self,
-        items: &[runnel_enrich::ExecItem],
+        items: &[clyote_enrich::ExecItem],
         seconds: i64,
     ) -> Result<Step, ExecutionError> {
         self.stage
             .advance(TABLE, &self.executor, items, at(seconds), &mut Quiet)
     }
 
-    fn waiting(&self, items: &[runnel_enrich::ExecItem], seconds: i64) -> Waiting {
+    fn waiting(&self, items: &[clyote_enrich::ExecItem], seconds: i64) -> Waiting {
         match self.advance(items, seconds).expect("a step") {
             Step::Waiting(waiting) => waiting,
             Step::Ready(_) => panic!("the window is ready, it should wait"),
@@ -210,9 +210,9 @@ const FAST: &str = "    min_items: 1\n    max_open_jobs: 2\n";
 #[test]
 fn a_collected_job_counts_against_the_daily_total_before_any_output_commit() {
     let mut rig = rig("stage-spend", Ops::TranscriptOnly, FAST, None);
-    rig.valid.block.budget = Some(runnel_enrich::BudgetConfig {
+    rig.valid.block.budget = Some(clyote_enrich::BudgetConfig {
         max_tokens: Some(9_000),
-        period: Some(runnel_enrich::Period::Day),
+        period: Some(clyote_enrich::Period::Day),
         ..Default::default()
     });
     rig.executor = executor_of(&rig.valid);
@@ -223,7 +223,7 @@ fn a_collected_job_counts_against_the_daily_total_before_any_output_commit() {
     assert_eq!(rig.calls("POST"), 1, "the second job would pass the total");
     assert_eq!(rig.jobs()[0].phase, JobPhase::Succeeded);
     let (_, tokens) =
-        runnel_enrich_cli::spend::spent_on(&rig.results, PIPELINE, base().date_naive()).unwrap();
+        clyote_enrich_cli::spend::spent_on(&rig.results, PIPELINE, base().date_naive()).unwrap();
     assert_eq!(tokens, responder::INPUT_TOKENS + responder::OUTPUT_TOKENS);
 }
 
@@ -451,7 +451,7 @@ fn a_succeeded_job_is_collected_by_key_priced_and_leaves_the_window_ready() {
             })
             .unwrap()
             .expect("the answer is cached");
-        let runnel_enrich::ModelPart::Audio { uri, .. } = &call.request.parts[0] else {
+        let clyote_enrich::ModelPart::Audio { uri, .. } = &call.request.parts[0] else {
             panic!("an audio part");
         };
         // The fake names what it answers by the start of the inline audio of the request.

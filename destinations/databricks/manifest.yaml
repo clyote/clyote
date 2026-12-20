@@ -1,8 +1,8 @@
 # Databricks destination: Unity Catalog Delta tables written through a SQL warehouse. Compiled in with the
-# Cargo feature `databricks` (runnel/cli/Cargo.toml), which also enables `gcp`; a build without it refuses
-# the type with RNL-TYPE-NOT-COMPILED. The staged Parquet files go to a Google Cloud Storage bucket
+# Cargo feature `databricks` (clyote/cli/Cargo.toml), which also enables `gcp`; a build without it refuses
+# the type with CLY-TYPE-NOT-COMPILED. The staged Parquet files go to a Google Cloud Storage bucket
 # (staging_bucket). The fields come from adapters/databricks/src/control.rs.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: destination_manifest
 id: databricks
 destination_type: databricks

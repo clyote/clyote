@@ -2,11 +2,11 @@
 
 mod common;
 
-use common::{edited, enrich_of, pipeline, yaml_file};
-use runnel_enrich::{
+use clyote_enrich::{
     EnrichBlock, ModelPart, ModelRequest, call_key, canonical_json, operation_digest,
     output_digest, parse_enrich, parse_taxonomy,
 };
+use common::{edited, enrich_of, pipeline, yaml_file};
 use serde_json::{Value, json};
 
 fn block_of(pipeline: &Value) -> EnrichBlock {

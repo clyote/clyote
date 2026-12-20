@@ -1,5 +1,5 @@
-//! `runnel-transform run` over a `files` source: Parquet that any writer put under an object-storage prefix,
-//! with no Runnel commit and no `_runnel_*` column, transformed into committed output tables.
+//! `clyote-transform run` over a `files` source: Parquet that any writer put under an object-storage prefix,
+//! with no Clyote commit and no `_clyote_*` column, transformed into committed output tables.
 //!
 //! Every test runs the command in process, as the binary does, over in-memory stores: one control and
 //! object store for the transform pipeline and its outputs, and one in-memory bucket per test that
@@ -13,13 +13,13 @@ use std::time::Duration;
 use arrow::array::{Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use chrono::{DateTime, Utc};
-use parquet::arrow::ArrowWriter;
-use runnel_core::commit::{
+use clyote_core::commit::{
     self, CasResult, CommitControlPort, CommitError, ObjectRef, StagedListing, VersionedObject,
 };
-use runnel_core::execution::{ExecutionError, NeverCancelled, ObjectPort};
-use runnel_core::sources::SourceObjectStore;
-use runnel_transform_cli::command::{self, Collect, RunArgs, StoreDestination, Stores};
+use clyote_core::execution::{ExecutionError, NeverCancelled, ObjectPort};
+use clyote_core::sources::SourceObjectStore;
+use clyote_transform_cli::command::{self, Collect, RunArgs, StoreDestination, Stores};
+use parquet::arrow::ArrowWriter;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -120,7 +120,7 @@ impl ObjectPort for Memory {
     }
 }
 
-impl runnel_iceberg::TableObjectRead for Memory {
+impl clyote_iceberg::TableObjectRead for Memory {
     fn read_table_object(
         &mut self,
         path: &str,
@@ -236,10 +236,10 @@ impl SourceObjectStore for Bucket {
 static BUCKETS: Mutex<BTreeMap<String, Bucket>> = Mutex::new(BTreeMap::new());
 static REGISTER: Once = Once::new();
 
-/// The `files` family over the test buckets, registered before `runnel-transform run` registers its own.
+/// The `files` family over the test buckets, registered before `clyote-transform run` registers its own.
 fn register() {
     REGISTER.call_once(|| {
-        runnel_files::register(
+        clyote_files::register(
             &["gs"],
             Arc::new(|scheme: &str, bucket: &str| {
                 assert_eq!(scheme, "gs");
@@ -344,7 +344,7 @@ fn write_project(world: &World, mut outputs: Value, schemas: Value, format: Valu
     write(
         "pipeline.json",
         &json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "pipeline",
             "id": world.pipeline_id(),
             "source": {"manifest": "raw-orders"},
@@ -376,13 +376,13 @@ fn write_files_document(world: &World, format: Value, columns: Option<Value>) {
     }
     std::fs::write(
         world.files_manifest(),
-        serde_json::to_vec(&json!({"api_version": "runnel/v1", "kind": "files", "format": format, "streams": [stream]}))
+        serde_json::to_vec(&json!({"api_version": "clyote/v1", "kind": "files", "format": format, "streams": [stream]}))
             .unwrap(),
     )
     .unwrap();
 }
 
-/// A Parquet object of orders as an outside writer makes it: plain columns, no `_runnel_*` one.
+/// A Parquet object of orders as an outside writer makes it: plain columns, no `_clyote_*` one.
 fn orders(rows: &[(i64, &str, i64)]) -> Vec<u8> {
     let batch = RecordBatch::try_new(
         Arc::new(Schema::new(vec![
@@ -423,7 +423,7 @@ fn args(world: &World, key: &str) -> RunArgs {
     }
 }
 
-/// Runs `runnel-transform run` for `world` under `key`: its exit code, its JSON result, and its error text.
+/// Runs `clyote-transform run` for `world` under `key`: its exit code, its JSON result, and its error text.
 fn transform_run(world: &World, key: &str) -> (u8, Value, String) {
     let mut console = Collect::default();
     let code = command::execute(
@@ -449,7 +449,7 @@ fn table_rows(world: &World, table: &str) -> Vec<Value> {
         .iter()
         .flat_map(|object| {
             let bytes = store.read_output(object, MAX_BYTES, TIMEOUT).unwrap();
-            runnel_formats::decode_parquet_records(&bytes, MAX_BYTES, 1_000).unwrap()
+            clyote_formats::decode_parquet_records(&bytes, MAX_BYTES, 1_000).unwrap()
         })
         .collect()
 }
@@ -485,7 +485,7 @@ fn raw_ids(world: &World) -> BTreeMap<i64, String> {
         .map(|row| {
             (
                 row["order_id"].as_i64().unwrap(),
-                row["_runnel_raw_id"].as_str().unwrap().to_owned(),
+                row["_clyote_raw_id"].as_str().unwrap().to_owned(),
             )
         })
         .collect()
@@ -689,11 +689,11 @@ fn objects_of_one_stream_with_other_columns_stop_the_run_naming_the_object() {
         "2026-11-02T00:00:00Z",
         parquet(&other),
     );
-    let _ = runnel_files::take_refusal();
+    let _ = clyote_files::take_refusal();
     let (code, result, stderr) = transform_run(&world, "run-1");
     assert_eq!(code, 3, "{result} {stderr}");
-    let refusal = runnel_files::take_refusal().expect("the refusal");
-    assert_eq!(refusal.code, "RNL-FILES-SCHEMA-MISMATCH");
+    let refusal = clyote_files::take_refusal().expect("the refusal");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEMA-MISMATCH");
     let detail = refusal.detail.unwrap();
     assert!(detail.contains("exports/orders/b.parquet"), "{detail}");
     assert!(detail.contains("order_id"), "{detail}");
@@ -739,13 +739,13 @@ fn rows_without_control_columns_are_deduplicated_by_the_declared_key_later_objec
         order_rows(&world),
         [(1, "third".into(), 12), (2, "bo-again".into(), 21)]
     );
-    // Output rows carry Runnel's own control columns, as any output does.
+    // Output rows carry Clyote's own control columns, as any output does.
     let row = &table_rows(&world, "orders_clean")[0];
     for column in [
-        "_runnel_raw_id",
-        "_runnel_extracted_at",
-        "_runnel_metadata_json",
-        "_runnel_generation_id",
+        "_clyote_raw_id",
+        "_clyote_extracted_at",
+        "_clyote_metadata_json",
+        "_clyote_generation_id",
     ] {
         assert!(row.get(column).is_some(), "{column} in {row}");
     }
@@ -896,21 +896,21 @@ fn an_unsupported_format_or_a_bad_uri_is_refused_before_any_store_is_opened() {
         orders(&[(1, "ana", 10)]),
     );
     for (format, path, code) in [
-        (json!("xml"), None, "RNL-FILES-FORMAT-UNSUPPORTED"),
+        (json!("xml"), None, "CLY-FILES-FORMAT-UNSUPPORTED"),
         (
             json!("parquet"),
             Some("gs://raw-offline/exports/orders"),
-            "RNL-FILES-PATH-INVALID",
+            "CLY-FILES-PATH-INVALID",
         ),
         (
             json!("parquet"),
             Some("gs://key:secret@raw-offline/exports/orders/"),
-            "RNL-FILES-PATH-CREDENTIALS",
+            "CLY-FILES-PATH-CREDENTIALS",
         ),
         (
             json!("parquet"),
             Some("s3://raw-offline/exports/orders/"),
-            "RNL-FILES-SCHEME-UNSUPPORTED",
+            "CLY-FILES-SCHEME-UNSUPPORTED",
         ),
     ] {
         let mut source: Value =
@@ -941,27 +941,27 @@ fn an_unsupported_format_or_a_bad_uri_is_refused_before_any_store_is_opened() {
 #[cfg(feature = "events")]
 mod events {
     use super::*;
-    use runnel_transform_cli::runner::PublicationDriver;
+    use clyote_transform_cli::runner::PublicationDriver;
 
     #[derive(Clone, Default)]
     struct Publisher(Arc<Mutex<Vec<(String, String)>>>);
 
-    impl runnel_core::events::EventPublisher for Publisher {
-        fn limits(&self) -> runnel_core::events::PublishLimits {
-            runnel_core::events::PublishLimits {
+    impl clyote_core::events::EventPublisher for Publisher {
+        fn limits(&self) -> clyote_core::events::PublishLimits {
+            clyote_core::events::PublishLimits {
                 max_messages: 1000,
                 max_bytes: 10 * 1024 * 1024,
                 request_overhead: 16,
             }
         }
-        fn encoded_bytes(&self, message: &runnel_core::events::EventMessage) -> usize {
+        fn encoded_bytes(&self, message: &clyote_core::events::EventMessage) -> usize {
             message.payload.len() + 32
         }
         fn publish(
             &mut self,
             _topic: &str,
-            messages: &[runnel_core::events::EventMessage],
-        ) -> Result<(), runnel_core::events::PublishFailure> {
+            messages: &[clyote_core::events::EventMessage],
+        ) -> Result<(), clyote_core::events::PublishFailure> {
             let mut recorded = self.0.lock().unwrap();
             for message in messages {
                 let payload: Value = serde_json::from_slice(&message.payload).unwrap();
@@ -985,26 +985,26 @@ mod events {
     }
 
     impl PublicationDriver for Publication {
-        fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+        fn prepare_catalog<S: clyote_core::execution::SecretPort>(
             &mut self,
-            loaded: &runnel_core::ValidatedConfiguration,
+            loaded: &clyote_core::ValidatedConfiguration,
             secrets: &mut S,
-        ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, commit::RunFailure>
+        ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, commit::RunFailure>
         {
-            runnel_runtime::object::prepare_iceberg_catalog(loaded, secrets)
+            clyote_runtime::object::prepare_iceberg_catalog(loaded, secrets)
         }
 
         fn publish_after_run<C: CommitControlPort>(
             &mut self,
             control: &mut C,
-            loaded: &runnel_core::ValidatedConfiguration,
+            loaded: &clyote_core::ValidatedConfiguration,
             manifest: &mut commit::RunManifest,
             run_id: &str,
-            events_before: runnel_runtime::object::EventsBefore,
-            _budget: runnel_runtime::budget::AfterRunBudget,
+            events_before: clyote_runtime::object::EventsBefore,
+            _budget: clyote_runtime::budget::AfterRunBudget,
         ) {
             #[cfg(feature = "iceberg")]
-            runnel_runtime::object::publish_after_run_with(
+            clyote_runtime::object::publish_after_run_with(
                 control,
                 loaded,
                 manifest,
@@ -1014,7 +1014,7 @@ mod events {
                 &mut self.publisher,
             );
             #[cfg(not(feature = "iceberg"))]
-            runnel_runtime::object::publish_after_run_with_publisher(
+            clyote_runtime::object::publish_after_run_with_publisher(
                 control,
                 loaded,
                 manifest,
@@ -1040,7 +1040,7 @@ mod events {
         pipeline["transform"][world.pipeline_id()]["output"]["events"] = json!({
             "topic": "projects/example-project/topics/order-events",
             "key": "{{ record['order_id'] }}",
-            "source": "urn:runnel:example-org:pipelines:example-pipeline",
+            "source": "urn:clyote:example-org:pipelines:example-pipeline",
         });
         std::fs::write(&path, serde_json::to_vec(&pipeline).unwrap()).unwrap();
         world
@@ -1238,11 +1238,11 @@ fn an_object_that_lacks_a_declared_column_stops_the_run_naming_the_object_and_th
         "2026-11-02T00:00:00Z",
         parquet(&batch),
     );
-    let _ = runnel_files::take_refusal();
+    let _ = clyote_files::take_refusal();
     let (code, result, stderr) = transform_run(&world, "run-1");
     assert_eq!(code, 3, "{result} {stderr}");
-    let refusal = runnel_files::take_refusal().expect("the refusal");
-    assert_eq!(refusal.code, "RNL-FILES-SCHEMA-MISMATCH");
+    let refusal = clyote_files::take_refusal().expect("the refusal");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEMA-MISMATCH");
     let detail = refusal.detail.unwrap();
     assert!(detail.contains("exports/orders/b.parquet"), "{detail}");
     assert!(
@@ -1255,7 +1255,7 @@ fn an_object_that_lacks_a_declared_column_stops_the_run_naming_the_object_and_th
     );
 }
 
-/// Resets the cursor of the stream `orders`, as `runnel state reset` does.
+/// Resets the cursor of the stream `orders`, as `clyote state reset` does.
 fn reset_orders_cursor(world: &World, reset_id: &str) {
     commit::reset_stream_state(
         &mut world.store.clone(),
@@ -1270,7 +1270,7 @@ fn reset_orders_cursor(world: &World, reset_id: &str) {
 
 /// Declaring `columns` on a stream that has a cursor, or changing them, edits the source document,
 /// but not what the stored cursor means, so it never stops the stream: the run goes on from the
-/// stored cursor. `runnel state reset` still clears the cursor, and the next run reads the whole
+/// stored cursor. `clyote state reset` still clears the cursor, and the next run reads the whole
 /// prefix again under the declaration.
 #[test]
 fn declaring_or_changing_columns_on_a_stream_with_a_cursor_never_stops_the_stream() {

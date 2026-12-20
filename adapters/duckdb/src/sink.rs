@@ -1,9 +1,9 @@
 //! Page-bounded staging and the atomic publication transaction.
-use duckdb::{Connection, Error};
-use runnel_core::commit::{
+use clyote_core::commit::{
     ActiveRun, ExternalCommittedOutput, ExternalTableRef, POINTER_SCHEMA_VERSION, SourceSyncMode,
     WriteMode, manifest_inputs_complete, valid_segment,
 };
+use duckdb::{Connection, Error};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -16,8 +16,8 @@ mod repair_window;
 #[path = "sink_tables.rs"]
 mod sink_tables;
 use crate::apply::{apply_stage, ensure_output_table, payload_name};
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{ControlValues, RowInput, canonical_json};
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{ControlValues, RowInput, canonical_json};
 use sink_tables::{ensure_state_table, write_cursor_state};
 
 /// Page-bounded staging sink. It writes each source page to a connection-local
@@ -26,13 +26,13 @@ use sink_tables::{ensure_state_table, write_cursor_state};
 pub struct DuckDbRecordSink {
     connection: SharedConnection,
     stream_names: BTreeMap<usize, String>,
-    source_modes: BTreeMap<usize, runnel_core::commit::SourceSyncMode>,
+    source_modes: BTreeMap<usize, clyote_core::commit::SourceSyncMode>,
     primary_keys: BTreeMap<usize, Vec<Vec<String>>>,
     cursor_fields: BTreeMap<usize, Option<String>>,
     next_ordinals: BTreeMap<usize, u64>,
     records: u64,
     require_primary_keys: bool,
-    required_cursors: BTreeMap<usize, (runnel_core::dedup::CursorColumn, bool)>,
+    required_cursors: BTreeMap<usize, (clyote_core::dedup::CursorColumn, bool)>,
     /// Set when the connection commits per checkpoint.
     checkpoint_commit: Option<(DestinationConfig, String)>,
     /// Set for a repair run: each window commits its rows and the repair's progress in one
@@ -43,10 +43,10 @@ pub struct DuckDbRecordSink {
     /// A checkpointed stream left windows for the next run.
     windows_remaining: bool,
     partition_states_evicted: usize,
-    source_schema_observations: BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+    source_schema_observations: BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     /// Proofs that a checkpoint's identity continues the view its stream already has, per
     /// stream key (see `run.rs`).
-    evolutions: BTreeMap<String, runnel_core::commit::EvolutionProof>,
+    evolutions: BTreeMap<String, clyote_core::commit::EvolutionProof>,
     /// The durable context of each stream's current commit unit, by stream key.
     contexts: BTreeMap<String, RecordContext>,
     /// The fault the next repair window commit takes, when a test set one.
@@ -55,20 +55,20 @@ pub struct DuckDbRecordSink {
 
 /// Completed source staging passed to the destination publication step.
 pub struct StagedRun {
-    memory_estimate: Option<runnel_core::execution::MemoryMetrics>,
+    memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     connection: SharedConnection,
     stream_names: BTreeMap<usize, String>,
-    source_modes: BTreeMap<usize, runnel_core::commit::SourceSyncMode>,
+    source_modes: BTreeMap<usize, clyote_core::commit::SourceSyncMode>,
     primary_keys: BTreeMap<usize, Vec<Vec<String>>>,
     cursor_fields: BTreeMap<usize, Option<String>>,
     records: u64,
     checkpointed: BTreeMap<usize, u64>,
     windows_remaining: bool,
     partition_states_evicted: usize,
-    source_schema_observations: BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+    source_schema_observations: BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     contexts: BTreeMap<String, RecordContext>,
     /// The continuation proofs of the views this run's checkpoints move, by stream name.
-    evolutions: BTreeMap<String, runnel_core::commit::EvolutionProof>,
+    evolutions: BTreeMap<String, clyote_core::commit::EvolutionProof>,
 }
 
 /// How a destination fails the commit of one repair window when a test asks it to.
@@ -98,12 +98,12 @@ impl DuckDbRecordSink {
             Item = (
                 usize,
                 String,
-                runnel_core::commit::SourceSyncMode,
+                clyote_core::commit::SourceSyncMode,
                 Vec<Vec<String>>,
                 Option<String>,
             ),
         >,
-    ) -> Result<Self, runnel_core::execution::ExecutionError> {
+    ) -> Result<Self, clyote_core::execution::ExecutionError> {
         Self::new_shared(Arc::new(Mutex::new(connection)), streams)
     }
 
@@ -113,19 +113,19 @@ impl DuckDbRecordSink {
             Item = (
                 usize,
                 String,
-                runnel_core::commit::SourceSyncMode,
+                clyote_core::commit::SourceSyncMode,
                 Vec<Vec<String>>,
                 Option<String>,
             ),
         >,
-    ) -> Result<Self, runnel_core::execution::ExecutionError> {
+    ) -> Result<Self, clyote_core::execution::ExecutionError> {
         connection
             .lock()
-            .map_err(|_| runnel_core::execution::ExecutionError::Sink)?
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?
             .execute_batch(
-                "DROP TABLE IF EXISTS temp.main.runnel_stage; CREATE TEMP TABLE runnel_stage (stream_index INTEGER NOT NULL, row_ordinal BIGINT NOT NULL, data VARCHAR NOT NULL, raw_id VARCHAR NOT NULL);",
+                "DROP TABLE IF EXISTS temp.main.clyote_stage; CREATE TEMP TABLE clyote_stage (stream_index INTEGER NOT NULL, row_ordinal BIGINT NOT NULL, data VARCHAR NOT NULL, raw_id VARCHAR NOT NULL);",
             )
-            .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
         let mut stream_names = BTreeMap::new();
         let mut source_modes = BTreeMap::new();
         let mut primary_keys = BTreeMap::new();
@@ -133,7 +133,7 @@ impl DuckDbRecordSink {
         let mut next_ordinals = BTreeMap::new();
         for (index, name, mode, keys, cursor) in streams {
             if stream_names.insert(index, name).is_some() {
-                return Err(runnel_core::execution::ExecutionError::Configuration);
+                return Err(clyote_core::execution::ExecutionError::Configuration);
             }
             source_modes.insert(index, mode);
             primary_keys.insert(index, keys);
@@ -150,7 +150,7 @@ impl DuckDbRecordSink {
                     name.clone(),
                     RecordContext {
                         stream_key: name.clone(),
-                        ..runnel_core::output_contract::conformance::context()
+                        ..clyote_core::output_contract::conformance::context()
                     },
                 )
             })
@@ -197,7 +197,7 @@ impl DuckDbRecordSink {
             .lock()
             .map_err(|_| "database_lock_failed".to_owned())?;
         let mut statement = connection
-            .prepare("SELECT stream_index, COUNT(*) FROM runnel_stage GROUP BY stream_index")
+            .prepare("SELECT stream_index, COUNT(*) FROM clyote_stage GROUP BY stream_index")
             .map_err(|_| "database_read_failed".to_owned())?;
         let counts = statement
             .query_map([], |row| Ok((row.get::<_, i32>(0)?, row.get::<_, i64>(1)?)))
@@ -230,7 +230,7 @@ impl DuckDbRecordSink {
     /// The continuation proofs of the views this run's checkpoints move, per stream key.
     pub fn with_evolutions(
         mut self,
-        evolutions: BTreeMap<String, runnel_core::commit::EvolutionProof>,
+        evolutions: BTreeMap<String, clyote_core::commit::EvolutionProof>,
     ) -> Self {
         self.evolutions = evolutions;
         self
@@ -281,7 +281,7 @@ impl DuckDbRecordSink {
     fn commit_checkpoint(
         &mut self,
         index: usize,
-        checkpoint: &runnel_core::commit::CursorCheckpoint,
+        checkpoint: &clyote_core::commit::CursorCheckpoint,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<u64>, String> {
@@ -311,7 +311,7 @@ impl DuckDbRecordSink {
             .map_err(|_| "database_lock_failed".to_owned())?;
         let staged: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM runnel_stage WHERE stream_index = ?",
+                "SELECT COUNT(*) FROM clyote_stage WHERE stream_index = ?",
                 duckdb::params![index as i64],
                 |row| row.get(0),
             )
@@ -357,7 +357,7 @@ impl DuckDbRecordSink {
         )?;
         transaction
             .execute(
-                "DELETE FROM runnel_stage WHERE stream_index = ?",
+                "DELETE FROM clyote_stage WHERE stream_index = ?",
                 duckdb::params![index as i64],
             )
             .map_err(|_| "database_write_failed".to_owned())?;
@@ -373,8 +373,8 @@ impl DuckDbRecordSink {
         // The pointer is a row of the same database, so it advances in the same
         // transaction: a crash leaves the rows, the cursor and the pointer all
         // before or all after this checkpoint.
-        let objects = format!("{durable}.runnel_control_objects");
-        let pointer_path = runnel_core::commit::pointer_path(&pipeline_id);
+        let objects = format!("{durable}.clyote_control_objects");
+        let pointer_path = clyote_core::commit::pointer_path(&pipeline_id);
         let (generation, bytes): (i64, Vec<u8>) = transaction
             .query_row(
                 &format!("SELECT generation, bytes FROM {objects} WHERE path = ?"),
@@ -382,7 +382,7 @@ impl DuckDbRecordSink {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(|_| "pointer_read_failed".to_owned())?;
-        if !runnel_core::commit::pointer_bytes_ok(
+        if !clyote_core::commit::pointer_bytes_ok(
             u64::try_from(generation).unwrap_or(0),
             bytes.len(),
         ) {
@@ -393,7 +393,7 @@ impl DuckDbRecordSink {
         if u64::try_from(generation).ok() != Some(expected_generation) {
             return Err("pointer_conflict".to_owned());
         }
-        let mut pointer: runnel_core::commit::CommitPointer =
+        let mut pointer: clyote_core::commit::CommitPointer =
             serde_json::from_slice(&bytes).map_err(|_| "pointer_invalid".to_owned())?;
         if pointer
             .active_run
@@ -412,7 +412,7 @@ impl DuckDbRecordSink {
         {
             return Ok(None);
         }
-        runnel_core::commit::advance_external_checkpoint(
+        clyote_core::commit::advance_external_checkpoint(
             &mut pointer,
             &ExternalCommittedOutput {
                 stream: stream.clone(),
@@ -453,7 +453,7 @@ impl DuckDbRecordSink {
         }
         let lease_deadline = active.lease_deadline;
         // The next unit begins where this one ended: its context is the pointer's, as written.
-        let next_context = runnel_core::commit::record_context_in(
+        let next_context = clyote_core::commit::record_context_in(
             &pointer,
             &pipeline_id,
             &active_run_id,
@@ -462,7 +462,7 @@ impl DuckDbRecordSink {
         )
         .map_err(|_| "pointer_invalid".to_owned())?;
         let next_bytes = serde_json::to_vec(&pointer).map_err(|_| "pointer_invalid".to_owned())?;
-        if next_bytes.len() > runnel_core::commit::MAX_POINTER_BYTES {
+        if next_bytes.len() > clyote_core::commit::MAX_POINTER_BYTES {
             return Err("pointer_invalid".to_owned());
         }
         let next_generation = generation + 1;
@@ -507,16 +507,16 @@ impl DuckDbRecordSink {
         for (index, field) in &self.cursor_fields {
             if let Some(field) = field
                 && required.is_some_and(|required| required.iter().any(|name| name == field))
-                && let Some(kind) = runnel_core::dedup::declared_cursor(schema, field)
+                && let Some(kind) = clyote_core::dedup::declared_cursor(schema, field)
             {
                 self.required_cursors.insert(
                     *index,
                     (
-                        runnel_core::dedup::CursorColumn {
+                        clyote_core::dedup::CursorColumn {
                             field: field.clone(),
                             kind,
                         },
-                        runnel_core::dedup::cursor_allows_null(schema, field),
+                        clyote_core::dedup::cursor_allows_null(schema, field),
                     ),
                 );
             }
@@ -525,7 +525,7 @@ impl DuckDbRecordSink {
     }
 }
 
-impl runnel_core::execution::RecordSink for DuckDbRecordSink {
+impl clyote_core::execution::RecordSink for DuckDbRecordSink {
     /// The contract columns come from the run's durable context, which the core reserves on the
     /// commit pointer before the source is read.
     fn wants_record_contexts(&self) -> bool {
@@ -538,7 +538,7 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
 
     fn source_schema_observations(
         &mut self,
-        observations: &BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        observations: &BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     ) {
         self.source_schema_observations = observations
             .iter()
@@ -558,13 +558,13 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
     fn commit_repair_window(
         &mut self,
         stream_index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<runnel_core::execution::RepairWindowCommitted, runnel_core::execution::ExecutionError>
+    ) -> Result<clyote_core::execution::RepairWindowCommitted, clyote_core::execution::ExecutionError>
     {
         self.commit_repair(stream_index, window, expected_generation, now)
-            .map_err(|_| runnel_core::execution::ExecutionError::CheckpointCommit)
+            .map_err(|_| clyote_core::execution::ExecutionError::CheckpointCommit)
     }
 
     fn windows_remaining(&mut self, _stream_index: usize) {
@@ -578,9 +578,9 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
     fn checkpoint(
         &mut self,
         stream_index: usize,
-        checkpoint: &runnel_core::commit::CursorCheckpoint,
+        checkpoint: &clyote_core::commit::CursorCheckpoint,
         expected_generation: Option<u64>,
-    ) -> Result<Option<u64>, runnel_core::execution::ExecutionError> {
+    ) -> Result<Option<u64>, clyote_core::execution::ExecutionError> {
         self.checkpoint_with_clock(
             stream_index,
             checkpoint,
@@ -592,21 +592,21 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
     fn checkpoint_with_clock(
         &mut self,
         stream_index: usize,
-        checkpoint: &runnel_core::commit::CursorCheckpoint,
+        checkpoint: &clyote_core::commit::CursorCheckpoint,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<Option<u64>, runnel_core::execution::ExecutionError> {
+    ) -> Result<Option<u64>, clyote_core::execution::ExecutionError> {
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
-            .map_err(|_| runnel_core::execution::ExecutionError::Sink)
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)
     }
 
     fn page(
         &mut self,
         stream_index: usize,
         records: &[Value],
-    ) -> Result<(), runnel_core::execution::ExecutionError> {
+    ) -> Result<(), clyote_core::execution::ExecutionError> {
         if !self.stream_names.contains_key(&stream_index) {
-            return Err(runnel_core::execution::ExecutionError::Sink);
+            return Err(clyote_core::execution::ExecutionError::Sink);
         }
         if self.require_primary_keys
             && let Some(paths) = self.primary_keys.get(&stream_index)
@@ -615,11 +615,11 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
                 .next_ordinals
                 .get(&stream_index)
                 .and_then(|ordinal| usize::try_from(*ordinal).ok())
-                .ok_or(runnel_core::execution::ExecutionError::Sink)?;
+                .ok_or(clyote_core::execution::ExecutionError::Sink)?;
             for (offset, record) in records.iter().enumerate() {
-                if let Some(path) = runnel_core::dedup::missing_primary_key_path(record, paths) {
-                    return Err(runnel_core::execution::ExecutionError::Mapping(
-                        runnel_core::dedup::primary_key_missing_error(
+                if let Some(path) = clyote_core::dedup::missing_primary_key_path(record, paths) {
+                    return Err(clyote_core::execution::ExecutionError::Mapping(
+                        clyote_core::dedup::primary_key_missing_error(
                             stream_index,
                             first.saturating_add(offset),
                             path,
@@ -633,18 +633,18 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
                 .next_ordinals
                 .get(&stream_index)
                 .and_then(|ordinal| usize::try_from(*ordinal).ok())
-                .ok_or(runnel_core::execution::ExecutionError::Sink)?;
+                .ok_or(clyote_core::execution::ExecutionError::Sink)?;
             for (offset, record) in records.iter().enumerate() {
                 let value = record.get(&cursor.field);
                 let valid = value.is_some()
-                    && match runnel_core::dedup::cursor_value(cursor.kind, value) {
+                    && match clyote_core::dedup::cursor_value(cursor.kind, value) {
                         Ok(Some(_)) => true,
                         Ok(None) => *allows_null,
                         Err(_) => false,
                     };
                 if !valid {
-                    return Err(runnel_core::execution::ExecutionError::Mapping(
-                        runnel_core::dedup::required_cursor_error(
+                    return Err(clyote_core::execution::ExecutionError::Mapping(
+                        clyote_core::dedup::required_cursor_error(
                             stream_index,
                             first.saturating_add(offset),
                             &cursor.field,
@@ -656,33 +656,33 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
         let connection = self
             .connection
             .lock()
-            .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
         let transaction = connection
             .unchecked_transaction()
-            .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
         let mut next_ordinal = *self
             .next_ordinals
             .get(&stream_index)
-            .ok_or(runnel_core::execution::ExecutionError::Sink)?;
+            .ok_or(clyote_core::execution::ExecutionError::Sink)?;
         let stream = &self.stream_names[&stream_index];
         let context = self
             .contexts
             .get(stream)
-            .ok_or(runnel_core::execution::ExecutionError::Sink)?;
+            .ok_or(clyote_core::execution::ExecutionError::Sink)?;
         {
             let mut insert = transaction
-                .prepare("INSERT INTO runnel_stage VALUES (?, ?, ?, ?)")
-                .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+                .prepare("INSERT INTO clyote_stage VALUES (?, ?, ?, ?)")
+                .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
             for record in records {
                 let canonical = canonical_json(record)
-                    .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+                    .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
                 let row_ordinal = i64::try_from(next_ordinal)
-                    .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+                    .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
                 // The position is absolute: the rows earlier units of the run published count.
                 let record_index = next_ordinal
                     .checked_add(context.record_offset)
                     .and_then(|position| usize::try_from(position).ok())
-                    .ok_or(runnel_core::execution::ExecutionError::Sink)?;
+                    .ok_or(clyote_core::execution::ExecutionError::Sink)?;
                 let control = ControlValues::derive(&RowInput {
                     context: Some(context),
                     stream_index,
@@ -692,7 +692,7 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
                     extracted_at: context.extracted_at,
                     changes: &[],
                 })
-                .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+                .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
                 insert
                     .execute(duckdb::params![
                         stream_index as i64,
@@ -700,28 +700,28 @@ impl runnel_core::execution::RecordSink for DuckDbRecordSink {
                         control.payload,
                         control.raw_id.to_string()
                     ])
-                    .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+                    .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
                 next_ordinal = next_ordinal
                     .checked_add(1)
-                    .ok_or(runnel_core::execution::ExecutionError::Sink)?;
+                    .ok_or(clyote_core::execution::ExecutionError::Sink)?;
             }
         }
         transaction
             .commit()
-            .map_err(|_| runnel_core::execution::ExecutionError::Sink)?;
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
         self.next_ordinals.insert(stream_index, next_ordinal);
         self.records = self.records.saturating_add(records.len() as u64);
         Ok(())
     }
 }
 
-impl runnel_core::execution::DestinationRecordSink for DuckDbRecordSink {
+impl clyote_core::execution::DestinationRecordSink for DuckDbRecordSink {
     type Input = StagedRun;
 
     fn finish_selected(
         self,
-        _cursor_checkpoints: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
-    ) -> Result<Self::Input, runnel_core::execution::ExecutionError> {
+        _cursor_checkpoints: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
+    ) -> Result<Self::Input, clyote_core::execution::ExecutionError> {
         Ok(StagedRun {
             memory_estimate: None,
             connection: self.connection,
@@ -745,7 +745,7 @@ impl StagedRun {
     /// publication retypes the columns of a widening the policy approved.
     pub(crate) fn with_evolutions(
         mut self,
-        evolutions: BTreeMap<String, runnel_core::commit::EvolutionProof>,
+        evolutions: BTreeMap<String, clyote_core::commit::EvolutionProof>,
     ) -> Self {
         self.evolutions = evolutions;
         self
@@ -754,7 +754,7 @@ impl StagedRun {
     /// Carry the source execution's observations into the atomic terminal receipt.
     pub(crate) fn with_memory_estimate(
         mut self,
-        memory: runnel_core::execution::MemoryMetrics,
+        memory: clyote_core::execution::MemoryMetrics,
     ) -> Self {
         self.memory_estimate = Some(memory);
         self
@@ -771,7 +771,7 @@ impl StagedRun {
         run_id: &str,
         destination_identity: &str,
         cursor_boundaries: &BTreeMap<String, String>,
-        cursor_checkpoints: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
+        cursor_checkpoints: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> Result<(), String> {
         crate::staging::persist(
             &self.connection,
@@ -830,10 +830,10 @@ impl StagedRun {
         config: &DestinationConfig,
         pipeline_id: &str,
         active: &ActiveRun,
-        cursor_checkpoints: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
-        limits: &runnel_core::execution::Limits,
-        cancellation: &dyn runnel_core::execution::CancellationPort,
-        clock: &dyn runnel_core::execution::Clock,
+        cursor_checkpoints: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
+        limits: &clyote_core::execution::Limits,
+        cancellation: &dyn clyote_core::execution::CancellationPort,
+        clock: &dyn clyote_core::execution::Clock,
         publication_started_elapsed: std::time::Duration,
         publication_timeout: std::time::Duration,
     ) -> Result<DuckDbPublishReceipt, String> {
@@ -863,8 +863,8 @@ impl StagedRun {
         // stream and the adapter's own control and state tables, can map to
         // the same table. DuckDB identifiers are case-insensitive.
         let mut reserved = vec![
-            "runnel_control_objects".to_owned(),
-            format!("{}__runnel_state", config.table_prefix).to_lowercase(),
+            "clyote_control_objects".to_owned(),
+            format!("{}__clyote_state", config.table_prefix).to_lowercase(),
         ];
         reserved.extend(crate::staging::RESERVED_TABLES.map(str::to_owned));
         let mut tables = std::collections::BTreeSet::new();
@@ -883,7 +883,7 @@ impl StagedRun {
             .map_err(|_| "database_transaction_failed".to_owned())?;
         let durable =
             durable_schema(&transaction).map_err(|_| "database_schema_failed".to_owned())?;
-        let objects = format!("{durable}.runnel_control_objects");
+        let objects = format!("{durable}.clyote_control_objects");
         let destination_identity = config.commit_identity()?;
         let terminal_path = format!(
             "{DUCKDB_COMMIT_PREFIX}/{}/{}/{}.json",
@@ -960,7 +960,7 @@ impl StagedRun {
             )?;
             let source_records: i64 = transaction
                 .query_row(
-                    "SELECT COUNT(*) FROM runnel_stage WHERE stream_index = ?",
+                    "SELECT COUNT(*) FROM clyote_stage WHERE stream_index = ?",
                     duckdb::params![*index as i64],
                     |row| row.get(0),
                 )

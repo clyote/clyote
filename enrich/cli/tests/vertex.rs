@@ -1,10 +1,10 @@
 #[path = "support/fake_vertex.rs"]
 mod fake_vertex;
 
+use clyote_enrich::{Model, ModelErrorKind, ModelPart, ModelRequest, Pricing, TokenCount, Usage};
+use clyote_enrich_cli::vertex::*;
+use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
 use fake_vertex::{FakeVertex, Reply, TOKEN};
-use runnel_enrich::{Model, ModelErrorKind, ModelPart, ModelRequest, Pricing, TokenCount, Usage};
-use runnel_enrich_cli::vertex::*;
-use runnel_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
 use serde_json::{Value, json};
 use std::time::{Duration, SystemTime};
 
@@ -516,7 +516,7 @@ fn transport_failure_is_retryable_and_large_responses_are_bounded() {
 // The batch prediction job API: same token, same hardened client, same bounded answers.
 mod batch {
     use super::*;
-    use runnel_enrich_cli::batch::port::{BatchPort, JobHandle, JobSpec, JobState};
+    use clyote_enrich_cli::batch::port::{BatchPort, JobHandle, JobSpec, JobState};
 
     const JOB: &str = "projects/example-project/locations/us-central1/batchPredictionJobs/42";
 
@@ -524,8 +524,8 @@ mod batch {
         JobSpec {
             display_name: "enrich-surveys-0123456789abcdef",
             model: "example-model",
-            input_uri: "gs://example-bucket/_runnel/control/enrich/surveys/batch/input/a.jsonl",
-            output_prefix: "gs://example-bucket/_runnel/control/enrich/surveys/batch/output/a/",
+            input_uri: "gs://example-bucket/_clyote/control/enrich/surveys/batch/input/a.jsonl",
+            output_prefix: "gs://example-bucket/_clyote/control/enrich/surveys/batch/output/a/",
         }
     }
 

@@ -8,7 +8,7 @@
 #
 # .github/workflows/full-sweep.yml runs the shards as parallel jobs. A package whose tests fail does
 # not stop the run: its name is recorded, the next package still runs, and the script ends with the
-# list and a non-zero status. The log of each package is `$RUNNEL_SWEEP_LOG_DIR/<package>.log`
+# list and a non-zero status. The log of each package is `$CLYOTE_SWEEP_LOG_DIR/<package>.log`
 # (default target/ci/sweep). Ignored tests do not run here: the database and emulator suites have
 # their own scripts (dev/scripts/test-*-local.sh and test-*-emulator.sh). DuckDB needs native
 # libduckdb 1.5.6 (see CONTRIBUTING.md). Needs `jq`.
@@ -25,7 +25,7 @@ shards=${2:-1}
   exit 64
 }
 
-log_dir=${RUNNEL_SWEEP_LOG_DIR:-target/ci/sweep}
+log_dir=${CLYOTE_SWEEP_LOG_DIR:-target/ci/sweep}
 mkdir -p "$log_dir"
 
 mapfile -t packages < <(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[].name' | sort)

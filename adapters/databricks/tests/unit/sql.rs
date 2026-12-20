@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use runnel_core::destinations::signals;
+use clyote_core::destinations::signals;
 use serde_json::json;
 
 use crate::auth::Auth;
@@ -63,7 +63,7 @@ fn a_failed_statement_is_reported_as_failed_without_polling() {
     let error = api
         .execute("SELECT 1", &[], end(), &Never)
         .expect_err("the statement fails");
-    assert_eq!(error.code(), "RNL-DATABRICKS-STATEMENT-FAILED");
+    assert_eq!(error.code(), "CLY-DATABRICKS-STATEMENT-FAILED");
     let seen = server.join().expect("the server thread ends");
     assert_eq!(seen.len(), 1);
 }
@@ -128,7 +128,7 @@ fn a_cancel_the_service_refuses_is_said_by_its_class_and_never_by_its_text() {
         events,
         vec![json!({
             "severity": "WARNING",
-            "message": "runnel_destination_cleanup_failed",
+            "message": "clyote_destination_cleanup_failed",
             "component": "databricks",
             "step": "cancel_statement",
             "reason": "transport",
@@ -145,7 +145,7 @@ fn a_cancel_the_service_refuses_is_said_by_its_class_and_never_by_its_text() {
 
 #[test]
 fn every_error_has_a_closed_class() {
-    use runnel_core::sources::failure::is_safe_token;
+    use clyote_core::sources::failure::is_safe_token;
     for error in [
         SqlError::Authentication,
         SqlError::InvalidResponse,

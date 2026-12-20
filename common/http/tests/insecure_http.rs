@@ -2,9 +2,9 @@
 //! here, so no network is involved. The client reaches a host over HTTP only when its settings
 //! list that host; the egress policy still decides which hosts may be reached; a redirect is never
 //! followed; and an `https://` URL is never retried over HTTP.
-use runnel_core::InsecureHttpHosts;
-use runnel_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
-use runnel_http::{ClientSettings, EgressPolicy, HardenedOptions, HttpsClient};
+use clyote_core::InsecureHttpHosts;
+use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
+use clyote_http::{ClientSettings, EgressPolicy, HardenedOptions, HttpsClient};
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -225,6 +225,6 @@ fn destination_clients_stay_https_only_whatever_a_source_lists() {
     server.join().unwrap();
     // ...and a destination client, built by the one hardened builder with its default options,
     // refuses the same URL. No list reaches it: the list lives in the source client's settings.
-    let destination = runnel_http::hardened_blocking_client(&HardenedOptions::https()).unwrap();
+    let destination = clyote_http::hardened_blocking_client(&HardenedOptions::https()).unwrap();
     assert!(destination.get("http://127.0.0.1:9/a").send().is_err());
 }

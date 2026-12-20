@@ -19,24 +19,24 @@ parser.add_argument("--compare-cli", type=pathlib.Path,
 args = parser.parse_args()
 root = pathlib.Path.cwd()
 print("label,manifest,bytes,wall_median_ms,rss_median_mib,rss_max_mib,load_median_ms", flush=True)
-with tempfile.TemporaryDirectory(prefix="runnel-load-") as directory:
+with tempfile.TemporaryDirectory(prefix="clyote-load-") as directory:
     directory = pathlib.Path(directory)
     manifest = root / "sources" / "pokeapi" / "0.1.0" / "manifest.yaml"
     shutil.copyfile(manifest, directory / "manifest.yaml")
     source = directory / "source.yaml"
     source.write_text(json.dumps({
-        "api_version": "runnel/v1", "kind": "source", "id": "pokeapi",
+        "api_version": "clyote/v1", "kind": "source", "id": "pokeapi",
         "type": "api", "manifest": "manifest.yaml", "config": {"page_size": 200},
     }))
     destination = directory / "destination.yaml"
     destination.write_text(json.dumps({
-        "api_version": "runnel/v1", "kind": "destination", "id": "load-bucket",
+        "api_version": "clyote/v1", "kind": "destination", "id": "load-bucket",
         "type": "gcs", "bucket": "example-bucket",
         "format": "parquet",
     }))
     pipeline = directory / "pipeline.yaml"
     pipeline.write_text(json.dumps({
-        "api_version": "runnel/v1", "kind": "pipeline", "id": "load-example",
+        "api_version": "clyote/v1", "kind": "pipeline", "id": "load-example",
         "source": source.name, "destination": destination.name,
         "output": {
             "write_mode": "append", "prefix": "load/",
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="runnel-load-") as directory:
         print("BSD time unavailable; RSS uses wait4 ru_maxrss.",
               file=sys.stderr)
     rss_per_mib = 1024**2 if platform.system() == "Darwin" else 1024
-    variants = [(args.label, args.bin_dir / "runnel")]
+    variants = [(args.label, args.bin_dir / "clyote")]
     if args.compare_cli:
         variants.append((args.compare_cli.stem, args.compare_cli))
     samples = {label: ([], []) for label, _ in variants}

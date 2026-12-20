@@ -2,13 +2,13 @@ use crate::config::Config;
 use crate::control::{IO, OBJECTS, Result, STORAGE, Shared};
 use crate::refusal;
 use crate::sql::{self, Column, quote};
-use mysql_async::{Params, Value as Parameter};
-use runnel_core::commit::{CommitError, ExternalCommittedOutput, ExternalTableRef, WriteMode};
-use runnel_core::destinations::is_deduplicated;
-use runnel_core::execution::{
+use clyote_core::commit::{CommitError, ExternalCommittedOutput, ExternalTableRef, WriteMode};
+use clyote_core::destinations::is_deduplicated;
+use clyote_core::execution::{
     DestinationRecordSink, ExecutionError, ExecutionPlan, RecordSink, SelectedStreamDescriptor,
 };
-use runnel_core::schema_drift::{Change, DriftClass};
+use clyote_core::schema_drift::{Change, DriftClass};
+use mysql_async::{Params, Value as Parameter};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -17,7 +17,7 @@ pub(crate) struct Sink {
     pub db: Shared,
     pub columns: Vec<Column>,
     /// The durable context of each stream, by stream key: the source of the contract columns.
-    contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+    contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     pub streams: BTreeMap<usize, Stream>,
     keyed: bool,
     batch_bytes: usize,
@@ -25,7 +25,7 @@ pub(crate) struct Sink {
     pub windows_remaining: bool,
     pub partition_states_evicted: usize,
     pub source_schema_observations:
-        BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     /// Set for a repair run: each window commits its rows and the repair's progress in one
     /// transaction.
     repair: Option<RepairCommit>,
@@ -39,7 +39,7 @@ pub(crate) struct Sink {
 /// What a repair run's sink needs to commit a window.
 struct RepairCommit {
     database: String,
-    identity: runnel_core::mapping::OutputIdentity,
+    identity: clyote_core::mapping::OutputIdentity,
     pipeline_id: String,
 }
 
@@ -54,7 +54,7 @@ pub(crate) struct Stream {
     pub marker: String,
     pub rows: u64,
     encoded: BTreeSet<String>,
-    cursor: Option<runnel_core::dedup::CursorColumn>,
+    cursor: Option<clyote_core::dedup::CursorColumn>,
     /// The cursor field the schema requires on every record, and whether it may be null.
     required_cursor: Option<bool>,
 }
@@ -95,14 +95,14 @@ impl Sink {
             }
             if target
                 .to_ascii_lowercase()
-                .starts_with(runnel_core::mapping::RUNNEL_COLUMN_PREFIX)
+                .starts_with(clyote_core::mapping::CLYOTE_COLUMN_PREFIX)
                 || target.eq_ignore_ascii_case(OBJECTS)
                 || !table_names.insert(target.to_lowercase())
             {
                 refusal::note("table_name_conflict");
                 return Err(CommitError::InvalidPreparedOutput);
             }
-            let stage = format!("_runnel_stage_{index}");
+            let stage = format!("_clyote_stage_{index}");
             let key_policy = if keyed {
                 if descriptor.primary_key_paths.is_empty() {
                     refusal::note("key_policy_conflict");
@@ -115,10 +115,10 @@ impl Sink {
             };
             let owner = crate::digest(format!("{pipeline}:{}", descriptor.stream_key));
             let policy = crate::digest(key_policy);
-            let marker = format!("runnel-mysql-v1-{owner}-{policy}");
+            let marker = format!("clyote-mysql-v1-{owner}-{policy}");
             let cursor = descriptor.cursor_field.as_ref().and_then(|field| {
-                runnel_core::dedup::declared_cursor(&config.schema, field).map(|kind| {
-                    runnel_core::dedup::CursorColumn {
+                clyote_core::dedup::declared_cursor(&config.schema, field).map(|kind| {
+                    clyote_core::dedup::CursorColumn {
                         field: field.clone(),
                         kind,
                     }
@@ -140,7 +140,7 @@ impl Sink {
                             .and_then(Value::as_array)
                             .is_some_and(|required| required.iter().any(|name| name == *field))
                 })
-                .map(|field| runnel_core::dedup::cursor_allows_null(&config.schema, field));
+                .map(|field| clyote_core::dedup::cursor_allows_null(&config.schema, field));
             let encoded = columns
                 .iter()
                 .filter(|column| {
@@ -189,7 +189,7 @@ impl Sink {
                 database: config.database.clone(),
                 identity: config
                     .identity()
-                    .unwrap_or(runnel_core::mapping::OutputIdentity {
+                    .unwrap_or(clyote_core::mapping::OutputIdentity {
                         schema: String::new(),
                         format: String::new(),
                     }),
@@ -238,11 +238,11 @@ impl Sink {
     fn commit_repair(
         &mut self,
         index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<runnel_core::execution::RepairWindowCommitted> {
-        use runnel_core::commit::RepairDedup;
+    ) -> Result<clyote_core::execution::RepairWindowCommitted> {
+        use clyote_core::commit::RepairDedup;
         let expected = expected_generation.ok_or(CommitError::InvalidPreparedOutput)?;
         let repair = self
             .repair
@@ -280,12 +280,12 @@ impl Sink {
             return Err(CommitError::InvalidPreparedOutput);
         }
         self.prepare_tables(&BTreeMap::new(), REPAIR_STATEMENT)?;
-        let path = runnel_core::commit::pointer_path(&pipeline_id);
+        let path = clyote_core::commit::pointer_path(&pipeline_id);
         let mut db = self.db.lock().map_err(|_| STORAGE)?;
         db.text("START TRANSACTION", REPAIR_STATEMENT)?;
-        let result = (|| -> Result<(runnel_core::commit::CommitPointer, Vec<u8>, runnel_core::execution::RepairWindowCommitted)> {
+        let result = (|| -> Result<(clyote_core::commit::CommitPointer, Vec<u8>, clyote_core::execution::RepairWindowCommitted)> {
             let rows: Vec<(u64, Vec<u8>)> = db.query(
-                "SELECT generation, bytes FROM runnel_control_objects WHERE path = ? AND generation = ? FOR UPDATE",
+                "SELECT generation, bytes FROM clyote_control_objects WHERE path = ? AND generation = ? FOR UPDATE",
                 (&path, expected),
                 REPAIR_STATEMENT,
             )?;
@@ -354,13 +354,13 @@ impl Sink {
                 records: staged,
                 evolution: None,
             };
-            let progress = runnel_core::commit::RepairProgress {
+            let progress = clyote_core::commit::RepairProgress {
                 repair_id: window.repair_id.to_owned(),
                 done_through: window.done_through,
                 windows: window.windows,
                 counts,
             };
-            let moved = runnel_core::commit::external_repair_window_pointer(
+            let moved = clyote_core::commit::external_repair_window_pointer(
                 *generation,
                 bytes,
                 expected,
@@ -370,9 +370,9 @@ impl Sink {
             )?;
             let Some((pointer, next_bytes)) = moved else {
                 return Ok((
-                    runnel_core::commit::CommitPointer::default(),
+                    clyote_core::commit::CommitPointer::default(),
                     Vec::new(),
-                    runnel_core::execution::RepairWindowCommitted {
+                    clyote_core::execution::RepairWindowCommitted {
                         generation: None,
                         counts,
                     },
@@ -391,7 +391,7 @@ impl Sink {
             Ok((
                 pointer,
                 Vec::new(),
-                runnel_core::execution::RepairWindowCommitted {
+                clyote_core::execution::RepairWindowCommitted {
                     generation: Some(generation + 1),
                     counts,
                 },
@@ -409,7 +409,7 @@ impl Sink {
             return Ok(committed);
         }
         let next_context = match pointer.active_run.as_ref() {
-            Some(active) if staged > 0 => runnel_core::commit::record_context_in(
+            Some(active) if staged > 0 => clyote_core::commit::record_context_in(
                 &pointer,
                 &pipeline_id,
                 &active.run_id,
@@ -563,8 +563,8 @@ impl Sink {
 }
 
 /// A contract cell as the JSON value its column's kind takes.
-fn cell_value(cell: runnel_core::output_contract::Cell) -> Value {
-    use runnel_core::output_contract::Cell;
+fn cell_value(cell: clyote_core::output_contract::Cell) -> Value {
+    use clyote_core::output_contract::Cell;
     match cell {
         Cell::Text(text) => Value::String(text),
         Cell::Timestamp(at) => Value::String(at.to_rfc3339()),
@@ -606,14 +606,14 @@ impl RecordSink for Sink {
 
     fn set_record_contexts(
         &mut self,
-        contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+        contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     ) {
         self.contexts = contexts;
     }
 
     fn source_schema_observations(
         &mut self,
-        observations: &BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        observations: &BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     ) {
         self.source_schema_observations = observations
             .iter()
@@ -637,10 +637,10 @@ impl RecordSink for Sink {
     fn commit_repair_window(
         &mut self,
         stream_index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> std::result::Result<runnel_core::execution::RepairWindowCommitted, ExecutionError> {
+    ) -> std::result::Result<clyote_core::execution::RepairWindowCommitted, ExecutionError> {
         self.commit_repair(stream_index, window, expected_generation, now)
             .map_err(|_| {
                 refusal::note("database_commit_failed");
@@ -657,13 +657,13 @@ impl RecordSink for Sink {
         // A repair that compares keys refuses a record without one, with its position.
         if self.require_keys && !self.keyed {
             for (offset, record) in records.iter().enumerate() {
-                if let Some(path) = runnel_core::dedup::missing_primary_key_path(
+                if let Some(path) = clyote_core::dedup::missing_primary_key_path(
                     record,
                     &stream.descriptor.primary_key_paths,
                 ) {
                     return Err(refusal::note_mapping(
                         "primary_key_missing",
-                        runnel_core::dedup::primary_key_missing_error(
+                        clyote_core::dedup::primary_key_missing_error(
                             index,
                             (stream.rows as usize).saturating_add(offset),
                             path,
@@ -678,7 +678,7 @@ impl RecordSink for Sink {
             for (offset, record) in records.iter().enumerate() {
                 let value = record.get(&cursor.field);
                 let valid = value.is_some()
-                    && match runnel_core::dedup::cursor_value(cursor.kind, value) {
+                    && match clyote_core::dedup::cursor_value(cursor.kind, value) {
                         Ok(Some(_)) => true,
                         Ok(None) => allows_null,
                         Err(_) => false,
@@ -686,7 +686,7 @@ impl RecordSink for Sink {
                 if !valid {
                     return Err(refusal::note_mapping(
                         "cursor_value_missing",
-                        runnel_core::dedup::required_cursor_error(
+                        clyote_core::dedup::required_cursor_error(
                             index,
                             (stream.rows as usize).saturating_add(offset),
                             &cursor.field,
@@ -719,7 +719,7 @@ impl RecordSink for Sink {
                 return Err(ExecutionError::Sink);
             };
             // The payload is the whole record, and the control columns come from the contract.
-            let canonical = runnel_core::output_contract::canonical_json(record).map_err(|_| {
+            let canonical = clyote_core::output_contract::canonical_json(record).map_err(|_| {
                 refusal::note("value_refused");
                 ExecutionError::Sink
             })?;
@@ -727,8 +727,8 @@ impl RecordSink for Sink {
                 .checked_add(offset)
                 .and_then(|position| position.checked_add(offset_in_page))
                 .ok_or(ExecutionError::Sink)?;
-            let control = runnel_core::output_contract::ControlValues::derive(
-                &runnel_core::output_contract::RowInput {
+            let control = clyote_core::output_contract::ControlValues::derive(
+                &clyote_core::output_contract::RowInput {
                     context: Some(&context),
                     stream_index: index,
                     record_index,
@@ -775,7 +775,7 @@ impl RecordSink for Sink {
             if self.keyed {
                 let position = (stream.rows as usize).saturating_add(offset_in_page);
                 let key = key(record, stream).ok_or_else(|| {
-                    let path = runnel_core::dedup::missing_primary_key_path(
+                    let path = clyote_core::dedup::missing_primary_key_path(
                         record,
                         &stream.descriptor.primary_key_paths,
                     );
@@ -787,7 +787,7 @@ impl RecordSink for Sink {
                         |path| {
                             refusal::note_mapping(
                                 "primary_key_missing",
-                                runnel_core::dedup::primary_key_missing_error(
+                                clyote_core::dedup::primary_key_missing_error(
                                     index, position, path,
                                 ),
                             )
@@ -798,7 +798,7 @@ impl RecordSink for Sink {
                     .cursor
                     .as_ref()
                     .map(|cursor| {
-                        runnel_core::dedup::cursor_value(cursor.kind, record.get(&cursor.field))
+                        clyote_core::dedup::cursor_value(cursor.kind, record.get(&cursor.field))
                     })
                     .transpose()?
                     .flatten();
@@ -837,7 +837,7 @@ impl DestinationRecordSink for Sink {
 
     fn finish_selected(
         self,
-        _: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
+        _: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> std::result::Result<Self, ExecutionError> {
         Ok(self)
     }
@@ -846,7 +846,7 @@ impl DestinationRecordSink for Sink {
 /// Whether `name` is the payload or a control column of the output contract.
 fn is_contract_column(name: &str) -> bool {
     name == sql::PAYLOAD
-        || runnel_core::output_contract::CONTROL_COLUMNS
+        || clyote_core::output_contract::CONTROL_COLUMNS
             .iter()
             .any(|column| column.name == name)
 }

@@ -1,6 +1,6 @@
 //! Volume-scaling workloads for the DuckDB destination, run by `dev/scripts/measure-duckdb-memory.sh`.
 //!
-//! The DuckDB destination runs through the same `run_duckdb_with_ports` the shipped `runnel run`
+//! The DuckDB destination runs through the same `run_duckdb_with_ports` the shipped `clyote run`
 //! calls; the source here is an in-process fake that serves pages of wide rows on demand. A
 //! workload loads `DUCKDB_PAGES` pages of `ROWS_PER_PAGE` rows into a database file and asserts
 //! the exact row count in the table and in the manifest. The script runs it at one volume and
@@ -13,8 +13,8 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use runnel_core::commit::TerminalStatus;
-use runnel_core::execution::{
+use clyote_core::commit::TerminalStatus;
+use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort,
     SecretValue,
 };
@@ -79,7 +79,7 @@ impl CancellationPort for NotCancelled {
     }
 }
 
-const SOURCE: &str = r#"api_version: runnel/v1
+const SOURCE: &str = r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -116,10 +116,10 @@ fn pages() -> usize {
 /// Load `pages()` pages through the production run path into a fresh database, optionally with
 /// the destination's engine memory limit, and check the rows exactly.
 fn load(extra_destination: &str) {
-    runnel_duckdb::register().unwrap();
+    clyote_duckdb::register().unwrap();
     let pages = pages();
     let nonce = std::process::id();
-    let dir: PathBuf = std::env::temp_dir().join(format!("runnel-duckdb-memory-{nonce}"));
+    let dir: PathBuf = std::env::temp_dir().join(format!("clyote-duckdb-memory-{nonce}"));
     std::fs::create_dir_all(&dir).unwrap();
     let database = dir.join("memory.duckdb");
     let (source, pipeline, destination) = (
@@ -136,23 +136,23 @@ fn load(extra_destination: &str) {
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: runnel\nwrite_mode: overwrite\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n    notes: {{type: string}}\n  required: [id, name]\n{extra_destination}",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: overwrite\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n    notes: {{type: string}}\n  required: [id, name]\n{extra_destination}",
             database.to_string_lossy()
         ),
     )
     .unwrap();
     let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
         .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open_with_resources(
+    let mut control = clyote_duckdb::DuckDbControlStore::open_with_resources(
         &database,
-        &runnel_duckdb::destination_config(&loaded)
+        &clyote_duckdb::destination_config(&loaded)
             .unwrap()
             .resources,
     )
     .unwrap();
     let mut http = Pages { pages, served: 0 };
     let expected = pages * ROWS_PER_PAGE;
-    let (manifest, reused) = runnel_duckdb::run_duckdb_with_ports(
+    let (manifest, reused) = clyote_duckdb::run_duckdb_with_ports(
         &loaded,
         "run-1",
         "attempt-1",
@@ -171,9 +171,9 @@ fn load(extra_destination: &str) {
         &mut control,
         &mut http,
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(3_600).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(3_600).unwrap(),
     )
     .unwrap_or_else(|failure| panic!("run failed: {}", failure.safe_code()));
     assert!(!reused);
@@ -183,7 +183,7 @@ fn load(extra_destination: &str) {
         .connection()
         .lock()
         .unwrap()
-        .query_row("SELECT COUNT(*) FROM runnel_items", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM clyote_items", [], |row| row.get(0))
         .unwrap();
     assert_eq!(stored, expected as i64, "every row lands in the table");
     println!("duckdb-memory rows={expected} pages={pages}");

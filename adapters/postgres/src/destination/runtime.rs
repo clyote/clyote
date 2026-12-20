@@ -1,8 +1,8 @@
 //! The PostgreSQL destination runtime: one run through the PostgreSQL adapter. The control state
 //! lives in a table of the target schema, so there is no bucket and no local control database.
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::{
     DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
     RepairCountRequest, RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess,
     StoreRefusal, StoreRequest,
@@ -28,7 +28,7 @@ impl DestinationRuntime for PostgresRuntime {
         request: StoreRequest<'_>,
     ) -> Result<Option<DestinationStore>, StoreRefusal> {
         let invalid = StoreRefusal::Failed("destination_invalid");
-        let document = runnel_core::destinations::destination_document(request.destination_bytes)
+        let document = clyote_core::destinations::destination_document(request.destination_bytes)
             .ok_or(invalid)?;
         // Only where the server is and who connects are read here: the tables of a stage are no
         // setting of the store, so the fields of the pipeline's output block take a default.
@@ -43,7 +43,7 @@ impl DestinationRuntime for PostgresRuntime {
         let config =
             super::DestinationConfig::parse(&Value::Object(settings)).map_err(|_| invalid)?;
         let mut backend = (request.secrets)().map_err(StoreRefusal::Failed)?;
-        let secret = runnel_core::execution::resolve_destination_secret(
+        let secret = clyote_core::execution::resolve_destination_secret(
             &mut DynSecrets(&mut *backend),
             &config.password_secret,
             None,
@@ -78,7 +78,7 @@ impl DestinationRuntime for PostgresRuntime {
     fn repair_dedup_support(
         &self,
         loaded: &ValidatedConfiguration,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
@@ -91,7 +91,7 @@ impl DestinationRuntime for PostgresRuntime {
         &self,
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         super::destination_config(loaded)?.repair_cursor_column(cursor_field)
     }
 
@@ -100,7 +100,7 @@ impl DestinationRuntime for PostgresRuntime {
         request: RepairCountRequest<'_>,
     ) -> Result<Option<RepairTableCounts>, &'static str> {
         let config = super::destination_config(request.loaded).ok_or("destination_invalid")?;
-        let secret = runnel_core::execution::resolve_destination_secret(
+        let secret = clyote_core::execution::resolve_destination_secret(
             &mut DynSecrets(&mut *request.secrets),
             &config.password_secret,
             None,
@@ -124,16 +124,16 @@ impl DestinationRuntime for PostgresRuntime {
             .map(Some)
     }
 
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let config = super::destination_config(request.loaded).ok_or("destination_invalid")?;
-        let secret = runnel_core::execution::resolve_destination_secret(
+        let secret = clyote_core::execution::resolve_destination_secret(
             &mut DynSecrets(&mut *request.secrets),
             &config.password_secret,
             None,

@@ -15,20 +15,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use clyote_core::commit::CursorStateKind;
+use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
+use clyote_core::postgres_contract::valid_identifier;
+use clyote_core::sources::{
+    SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
+    SourceStreamDefinition,
+};
 use futures_util::StreamExt;
 use mysql_async::binlog::events::{EventData, RowsEventData};
 use mysql_async::binlog::row::BinlogRow;
 use mysql_async::binlog::value::BinlogValue;
 use mysql_async::prelude::Queryable;
 use mysql_async::{BinlogStreamRequest, Conn, Opts, Row, Value as MysqlValue};
-use runnel_core::commit::CursorStateKind;
-use runnel_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
-use runnel_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
-use runnel_core::postgres_contract::valid_identifier;
-use runnel_core::sources::{
-    SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
-};
 use serde_json::{Map, Value, json};
 
 use crate::source::{mysql_type_to_json_schema, row_to_json};
@@ -41,7 +41,7 @@ pub(crate) fn compile_dynamic_document(
     pipeline: &Value,
     database: &str,
     cdc_enabled: bool,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
         let plan = SourceDocumentPlan {
             streams: Vec::new(),
@@ -69,8 +69,8 @@ pub(crate) fn compile_dynamic_document(
     for (idx, entry) in entries.iter().enumerate() {
         let path = format!("/streams/{idx}");
         let raw_name = entry.get("name").and_then(Value::as_str).ok_or_else(|| {
-            runnel_core::diagnostic(
-                "RNL-MYSQL-SELECTION-INVALID",
+            clyote_core::diagnostic(
+                "CLY-MYSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Each selected stream must have a string name.",
@@ -87,16 +87,16 @@ pub(crate) fn compile_dynamic_document(
             ),
         };
         if !sql::valid_identifier(db) || !valid_identifier(table) {
-            return Err(runnel_core::diagnostic(
-                "RNL-MYSQL-IDENTIFIER-INVALID",
+            return Err(clyote_core::diagnostic(
+                "CLY-MYSQL-IDENTIFIER-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Database and table names must be safe MySQL identifiers.",
             ));
         }
         if !seen.insert((db.to_owned(), table.to_owned())) {
-            return Err(runnel_core::diagnostic(
-                "RNL-MYSQL-SELECTION-INVALID",
+            return Err(clyote_core::diagnostic(
+                "CLY-MYSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Duplicate selected stream in pipeline.",
@@ -106,8 +106,8 @@ pub(crate) fn compile_dynamic_document(
             None | Some("full_refresh") => SyncMode::FullRefresh,
             Some("incremental") => SyncMode::Incremental,
             Some(_) => {
-                return Err(runnel_core::diagnostic(
-                    "RNL-MYSQL-SELECTION-INVALID",
+                return Err(clyote_core::diagnostic(
+                    "CLY-MYSQL-SELECTION-INVALID",
                     "pipeline",
                     format!("{path}/sync_mode"),
                     "sync_mode must be full_refresh or incremental.",
@@ -122,8 +122,8 @@ pub(crate) fn compile_dynamic_document(
             )
         } else if let Some(cf) = entry.get("cursor_field").and_then(Value::as_str) {
             if !valid_identifier(cf) {
-                return Err(runnel_core::diagnostic(
-                    "RNL-MYSQL-CURSOR-INVALID",
+                return Err(clyote_core::diagnostic(
+                    "CLY-MYSQL-CURSOR-INVALID",
                     "pipeline",
                     format!("{path}/cursor_field"),
                     "cursor_field must be a safe SQL identifier.",
@@ -172,7 +172,7 @@ pub(crate) fn compile_dynamic_document(
         }));
     }
 
-    runnel_core::sources::columns::apply_column_selections(
+    clyote_core::sources::columns::apply_column_selections(
         pipeline,
         &selected_streams,
         &mut streams,
@@ -573,7 +573,7 @@ pub(crate) fn execute_cdc(
     server_id: u32,
     outcome: &mut ExecutionOutcome,
 ) -> Result<(), ExecutionError> {
-    let _cdc = runnel_core::sources::CdcRead::start();
+    let _cdc = clyote_core::sources::CdcRead::start();
     require_full_row_images(&mut ConnSession { runtime, conn })?;
 
     let mut records_used = 0usize;
@@ -596,9 +596,9 @@ pub(crate) fn execute_cdc(
 
         // The columns the pipeline lists for the stream. The snapshot selects only them; a binlog
         // row image carries every column, so the others are dropped after decoding.
-        let selected_columns = runnel_core::sources::columns::from_plan(query)?;
+        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list =
-            runnel_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
+            clyote_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
         let committed = context
             .committed_cursor_states
             .get(&selected.source_index)
@@ -681,7 +681,7 @@ pub(crate) fn execute_cdc(
                             }
                             let mut obj = binlog_row_to_map(row_img, &columns)?;
                             if let Some(listed) = &selected_columns {
-                                runnel_core::sources::columns::retain_record(&mut obj, listed);
+                                clyote_core::sources::columns::retain_record(&mut obj, listed);
                             }
                             obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
                             obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
@@ -902,12 +902,12 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runnel_core::commit::SourceSyncMode;
-    use runnel_core::execution::{
+    use clyote_core::commit::SourceSyncMode;
+    use clyote_core::execution::{
         Clock, HttpPort, HttpRequest, HttpResponse, Limits, Mode, RecordSink, SecretPort,
         SecretValue, SelectedStreamDescriptor,
     };
-    use runnel_core::sources::SourceAdapter;
+    use clyote_core::sources::SourceAdapter;
     use std::time::Duration;
 
     /// Records every statement in order and answers from fixed values.
@@ -1225,18 +1225,18 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs disposable MySQL 8.4: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT, RUNNEL_TEST_MYSQL_PASSWORD"]
+    #[ignore = "needs disposable MySQL 8.4: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT, CLYOTE_TEST_MYSQL_PASSWORD"]
     fn live_mysql_dynamic_discover_and_binlog_cdc() {
         assert_eq!(
-            std::env::var("RUNNEL_TEST_MYSQL_DISPOSABLE").as_deref(),
+            std::env::var("CLYOTE_TEST_MYSQL_DISPOSABLE").as_deref(),
             Ok("1")
         );
-        let port: u16 = std::env::var("RUNNEL_TEST_MYSQL_PORT")
+        let port: u16 = std::env::var("CLYOTE_TEST_MYSQL_PORT")
             .unwrap()
             .parse()
             .unwrap();
-        let password = std::env::var("RUNNEL_TEST_MYSQL_PASSWORD").unwrap();
-        let db = format!("runnel_cdc_{}", std::process::id());
+        let password = std::env::var("CLYOTE_TEST_MYSQL_PASSWORD").unwrap();
+        let db = format!("clyote_cdc_{}", std::process::id());
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1330,7 +1330,7 @@ mod tests {
 
         let _ = crate::register_source();
         let adapter = crate::MysqlSource;
-        let source_doc = json!({ "api_version": "runnel/v1", "kind": "mysql" });
+        let source_doc = json!({ "api_version": "clyote/v1", "kind": "mysql" });
         let base_cfg = json!({
             "host": "127.0.0.1",
             "port": port,
@@ -1343,7 +1343,7 @@ mod tests {
         let cfg_map = base_cfg.as_object().unwrap().clone();
         let secret_refs = BTreeMap::from([(
             "password".into(),
-            runnel_core::secrets::SecretRef::from_backend("env:MYSQL_PASSWORD".into()),
+            clyote_core::secrets::SecretRef::from_backend("env:MYSQL_PASSWORD".into()),
         )]);
         let limits = Limits::default();
 
@@ -1418,7 +1418,7 @@ mod tests {
             })
             .expect("cdc snapshot");
         assert_eq!(sink.0[&0].len(), 2);
-        assert_eq!(sink.0[&0][0]["_runnel_cdc_op"], json!("r"));
+        assert_eq!(sink.0[&0][0]["_clyote_cdc_op"], json!("r"));
         let cursor1 = first.next_cursor_states[&0].clone();
 
         // 3. Mutate MySQL table: INSERT, UPDATE, DELETE
@@ -1463,13 +1463,13 @@ mod tests {
             .expect("binlog cdc");
         let events = &sink2.0[&0];
         assert_eq!(events.len(), 3, "expected INSERT+UPDATE+DELETE: {events:?}");
-        assert_eq!(events[0]["_runnel_cdc_op"], json!("c"));
+        assert_eq!(events[0]["_clyote_cdc_op"], json!("c"));
         assert_eq!(events[0]["id"], json!(3));
-        assert_eq!(events[1]["_runnel_cdc_op"], json!("u"));
+        assert_eq!(events[1]["_clyote_cdc_op"], json!("u"));
         assert_eq!(events[1]["name"], json!("Alice Updated"));
-        assert_eq!(events[2]["_runnel_cdc_op"], json!("d"));
+        assert_eq!(events[2]["_clyote_cdc_op"], json!("d"));
         assert_eq!(events[2]["id"], json!(2));
-        assert!(!events[2]["_runnel_cdc_deleted_at"].is_null());
+        assert!(!events[2]["_clyote_cdc_deleted_at"].is_null());
         let cursor2 = second.next_cursor_states[&0].clone();
 
         // 5. Third idle run emits 0 records

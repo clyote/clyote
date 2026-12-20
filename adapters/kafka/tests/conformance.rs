@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex};
 
 use buffered_run::{RunHttp, at};
 use chrono::DateTime;
-use runnel_core::output_contract::{
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, LogicalType, PAYLOAD, PAYLOAD_COLUMN, conformance,
 };
-use runnel_kafka::{
+use clyote_kafka::{
     KafkaDestinationConfig, KafkaDestinationRuntime, OutgoingMessage, ProduceFailure, TopicProducer,
 };
 use serde_json::{Value, json};
@@ -91,8 +91,8 @@ fn produced_rows(sent: &[OutgoingMessage]) -> Vec<conformance::NormalizedRow> {
 /// undeclared field that the payload keeps.
 #[test]
 fn conforms_to_output_contract() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_kafka::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_kafka::register_destination();
     let documents = buffered_run::Documents::new("kafka-conformance");
     let loaded = documents.load(&format!(
         "type: kafka\nbootstrap_servers: [\"broker.example:9092\"]\ntopic: raw-events\nbatch_max_records: 2\nwrite_mode: append\nschema: {}\n",

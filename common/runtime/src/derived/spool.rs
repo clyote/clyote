@@ -108,9 +108,9 @@ impl SpoolSession {
         // The sessions of one process are numbered, so two runs of one identity in one process
         // each take their own subdirectory.
         static SESSIONS: AtomicU64 = AtomicU64::new(0);
-        let digest = runnel_core::digest::sha256_hex(identity.as_bytes());
+        let digest = clyote_core::digest::sha256_hex(identity.as_bytes());
         let dir = config.dir.join(format!(
-            "runnel-spool-{}-{}-{}",
+            "clyote-spool-{}-{}-{}",
             &digest[..24],
             std::process::id(),
             SESSIONS.fetch_add(1, Ordering::Relaxed)

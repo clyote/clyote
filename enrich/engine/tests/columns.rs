@@ -1,20 +1,20 @@
-//! Column naming and the schema `runnel-enrich describe` prints.
+//! Column naming and the schema `clyote-enrich describe` prints.
 
 mod common;
 
 use std::collections::BTreeSet;
 
-use common::{edited, enrich_of, pipeline};
-use runnel_enrich::{
+use clyote_enrich::{
     check_stream_schemas, operation_columns, output_schema, parse_enrich, row_columns,
 };
+use common::{edited, enrich_of, pipeline};
 use serde_json::{Value, json};
 
-fn block_of(pipeline: &Value) -> runnel_enrich::EnrichBlock {
+fn block_of(pipeline: &Value) -> clyote_enrich::EnrichBlock {
     parse_enrich(enrich_of(pipeline), pipeline, None).expect("valid")
 }
 
-fn names(columns: Vec<runnel_enrich::Column>) -> Vec<String> {
+fn names(columns: Vec<clyote_enrich::Column>) -> Vec<String> {
     columns.into_iter().map(|c| c.name).collect()
 }
 
@@ -69,16 +69,16 @@ fn the_row_columns_are_fixed() {
     assert_eq!(
         row_columns(),
         [
-            "_runnel_enrich_status",
-            "_runnel_enrich_errors_json",
-            "_runnel_enrich_model",
-            "_runnel_enrich_model_version",
-            "_runnel_enrich_digest",
-            "_runnel_enrich_mode",
-            "_runnel_enrich_input_tokens",
-            "_runnel_enrich_output_tokens",
-            "_runnel_enrich_cost_usd",
-            "_runnel_enrich_enriched_at"
+            "_clyote_enrich_status",
+            "_clyote_enrich_errors_json",
+            "_clyote_enrich_model",
+            "_clyote_enrich_model_version",
+            "_clyote_enrich_digest",
+            "_clyote_enrich_mode",
+            "_clyote_enrich_input_tokens",
+            "_clyote_enrich_output_tokens",
+            "_clyote_enrich_cost_usd",
+            "_clyote_enrich_enriched_at"
         ]
     );
 }
@@ -99,7 +99,7 @@ fn the_printed_schema_is_a_complete_declaration_that_the_check_accepts() {
     for column in [
         "survey_id",
         "memo_id",
-        "_runnel_enrich_status",
+        "_clyote_enrich_status",
         "visit_reason_taxonomy_version",
         "growth_topic_taxonomy_version",
     ] {
@@ -113,10 +113,10 @@ fn the_printed_schema_is_a_complete_declaration_that_the_check_accepts() {
         json!(["string", "null"])
     );
     assert_eq!(
-        properties["_runnel_enrich_enriched_at"]["format"],
+        properties["_clyote_enrich_enriched_at"]["format"],
         "date-time"
     );
-    let statuses: Vec<&str> = properties["_runnel_enrich_status"]["enum"]
+    let statuses: Vec<&str> = properties["_clyote_enrich_status"]["enum"]
         .as_array()
         .unwrap()
         .iter()
@@ -133,14 +133,14 @@ fn the_printed_schema_is_a_complete_declaration_that_the_check_accepts() {
         ]
     );
     assert_eq!(
-        properties["_runnel_enrich_mode"]["enum"],
+        properties["_clyote_enrich_mode"]["enum"],
         json!(["online", "batch", null])
     );
     for column in [
-        "_runnel_enrich_input_tokens",
-        "_runnel_enrich_output_tokens",
-        "_runnel_enrich_cost_usd",
-        "_runnel_enrich_model_version",
+        "_clyote_enrich_input_tokens",
+        "_clyote_enrich_output_tokens",
+        "_clyote_enrich_cost_usd",
+        "_clyote_enrich_model_version",
     ] {
         assert!(properties.contains_key(column), "{column}");
     }

@@ -1,13 +1,13 @@
 //! What the text of a SQL error may hold. A planning error names columns, functions and fragments of
 //! the SQL, so its message is kept (printable, at most 512 bytes). An error raised while the query runs
-//! over the input can quote a cell, so only its class leaves Runnel Transform. Synthetic data only.
+//! over the input can quote a cell, so only its class leaves Clyote Transform. Synthetic data only.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow::array::{Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
-use runnel_transform::{Limits, TransformError};
+use clyote_transform::{Limits, TransformError};
 
 /// A secret-looking string and a number that no message may repeat.
 const SECRET: &str = "sk_live_9f3a1c77e0b24d58";
@@ -38,7 +38,7 @@ fn secrets() -> BTreeMap<String, Vec<RecordBatch>> {
 }
 
 fn failure_of(sql: &str) -> TransformError {
-    runnel_transform::run(&secrets(), &[("out", sql)], &limits()).expect_err("the query must fail")
+    clyote_transform::run(&secrets(), &[("out", sql)], &limits()).expect_err("the query must fail")
 }
 
 fn message_of(error: &TransformError) -> String {

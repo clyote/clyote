@@ -1,9 +1,9 @@
 # Example of an experimental streaming source: the server keeps one connection open and sends
-# events over time, and Runnel commits them in micro-batches. The service is made up and lives
+# events over time, and Clyote commits them in micro-batches. The service is made up and lives
 # at example.com, a domain reserved for documentation (RFC 2606). The test in
-# runnel/cli/tests/streaming_source_run.rs points this manifest at a local test server and runs it.
+# clyote/cli/tests/streaming_source_run.rs points this manifest at a local test server and runs it.
 # docs/streaming-sources.md explains every field.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: manifest
 id: event-feed
 version: 0.1.0

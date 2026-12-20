@@ -5,15 +5,15 @@
 //! store, in a build with the `iceberg-rest` feature.
 use std::time::Duration;
 
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::{
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::{
     DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
     RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
 };
-use runnel_runtime::object::{
+use clyote_runtime::object::{
     events_prepare_run, publish_after_run, publish_after_run_with_objects, run_with_ports,
 };
-use runnel_s3::{
+use clyote_s3::{
     ObjectStore, S3DestinationConfig, S3StorageClient, destination_prefix_of,
     remember_destination_prefix, s3_run_manifest_uri,
 };
@@ -53,7 +53,7 @@ impl DestinationRuntime for S3Runtime {
         // with the same client settings as the run. The store is opened before the commit, so a
         // client that cannot be built refuses the run and never leaves a committed run unpublished.
         let mut publication_objects =
-            if runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
+            if clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
                 Some(ObjectStore::new(
                     destination.bucket.clone(),
                     client(&config, &destination.bucket, step::CLIENT_PUBLICATION)?,
@@ -84,7 +84,7 @@ impl DestinationRuntime for S3Runtime {
             &mut DynSecrets(secrets),
             &mut DynClock(clock),
             &DynCancellation(cancellation),
-            runnel_core::commit::object_run_lease_policy(deadline_seconds)
+            clyote_core::commit::object_run_lease_policy(deadline_seconds)
                 .map_err(noted_commit(COMPONENT, step::LEASE_POLICY))?,
         )
         .map_err(noted(COMPONENT, step::RUN))?;
@@ -134,15 +134,15 @@ impl DestinationRuntime for S3Runtime {
     /// A repair commits each window through the commit pointer, as a live checkpoint does.
     fn repair_support(
         &self,
-        _loaded: &runnel_core::ValidatedConfiguration,
+        _loaded: &clyote_core::ValidatedConfiguration,
     ) -> Result<(), &'static str> {
         Ok(())
     }
 
     fn validate_document(&self, destination: &Value) -> Result<(), &'static str> {
-        S3DestinationConfig::parse(destination).map_err(|_| "RNL-DESTINATION-CONFIG-INVALID")?;
+        S3DestinationConfig::parse(destination).map_err(|_| "CLY-DESTINATION-CONFIG-INVALID")?;
         jsonschema::validator_for(&destination["schema"])
-            .map_err(|_| "RNL-DESTINATION-CONFIG-INVALID")?;
+            .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID")?;
         Ok(())
     }
 
@@ -155,7 +155,7 @@ impl DestinationRuntime for S3Runtime {
         let config = S3DestinationConfig::parse(destination)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_CONFIG, CONFIG_INVALID))?;
         let client = config
-            .build_client(config.bucket(), runnel_http::current_egress_policy)
+            .build_client(config.bucket(), clyote_http::current_egress_policy)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_CLIENT, CHECK_FAILED))?;
         let mut store = ObjectStore::new(config.bucket().to_owned(), client);
         store
@@ -202,9 +202,9 @@ impl DestinationRuntime for S3Runtime {
 }
 
 /// The registered code of a destination document that is refused.
-const CONFIG_INVALID: &str = "RNL-DESTINATION-CONFIG-INVALID";
+const CONFIG_INVALID: &str = "CLY-DESTINATION-CONFIG-INVALID";
 /// The registered code of a destination check that is refused.
-const CHECK_FAILED: &str = "RNL-DESTINATION-CHECK-FAILED";
+const CHECK_FAILED: &str = "CLY-DESTINATION-CHECK-FAILED";
 
 /// The client of one bucket, built from the document. Each store gets its own client: a client
 /// holds its own connection. `at` is the step a failure is noted at: the store the client is for.
@@ -214,7 +214,7 @@ fn client(
     at: &'static str,
 ) -> Result<S3StorageClient, RunFailure> {
     config
-        .build_client(bucket, runnel_http::current_egress_policy)
+        .build_client(bucket, clyote_http::current_egress_policy)
         .map_err(|error| refused(COMPONENT, at, error.code()))
 }
 

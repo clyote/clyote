@@ -1,4 +1,4 @@
-//! The diagnostic of a Runnel Enrich check, and the registry of the `ENR-*` codes.
+//! The diagnostic of a Clyote Enrich check, and the registry of the `ENR-*` codes.
 //!
 //! The registry is `registry/diagnostics.tsv`: one row per code with `code`, `family`, `crate`,
 //! `summary` and `action`, separated by tabs. `tests/diagnostic_registry.rs` keeps it in step with

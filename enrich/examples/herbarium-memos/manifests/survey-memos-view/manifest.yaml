@@ -1,5 +1,5 @@
-api_version: runnel/v1
-kind: runnel-view
+api_version: clyote/v1
+kind: clyote-view
 origin:
   pipeline_id: herbarium-survey_memos
   bucket: example-raw-bucket

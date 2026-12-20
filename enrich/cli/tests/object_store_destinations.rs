@@ -1,4 +1,4 @@
-//! A Runnel Enrich stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
+//! A Clyote Enrich stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
 //! the enriched rows are objects under the output's own pipeline, and nothing is written under
 //! the stream the stage read.
 #![cfg(any(feature = "s3", feature = "azure"))]
@@ -7,7 +7,7 @@
 mod fake_vertex;
 #[path = "support/fixture.rs"]
 mod fixture;
-#[path = "../../../runnel/cli/tests/support/object_doubles.rs"]
+#[path = "../../../clyote/cli/tests/support/object_doubles.rs"]
 mod object_doubles;
 #[path = "support/responder.rs"]
 mod responder;
@@ -31,7 +31,7 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) {
         )
         .envs(environment.iter().copied())
         .output()
-        .expect("run runnel-enrich");
+        .expect("run clyote-enrich");
     let (code, result, stderr) = fixture::parsed(output);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["items"], 2, "{result}");
@@ -72,7 +72,7 @@ fn a_stage_enriches_into_an_s3_bucket() {
 #[cfg(feature = "azure")]
 #[test]
 fn a_stage_enriches_into_an_azure_blob_container() {
-    const KEY_ENV: &str = "RUNNEL_TEST_AZURE_STAGE_KEY";
+    const KEY_ENV: &str = "CLYOTE_TEST_AZURE_STAGE_KEY";
     let fake = object_doubles::FakeAzureBlob::start();
     run_stage(
         "objects-azure",

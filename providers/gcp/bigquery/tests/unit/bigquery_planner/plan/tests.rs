@@ -28,18 +28,18 @@ fn dedup_plans_rank_by_the_typed_cursor_then_origin_then_position() {
         .unwrap()
         .sql;
     assert!(incremental.contains(
-        "PARTITION BY `id` ORDER BY `updated_at` DESC NULLS LAST, `_runnel_source_priority` DESC, `_runnel_stage_ordinal` DESC, TO_JSON_STRING("
+        "PARTITION BY `id` ORDER BY `updated_at` DESC NULLS LAST, `_clyote_source_priority` DESC, `_clyote_stage_ordinal` DESC, TO_JSON_STRING("
     ));
     let full_refresh = plan("overwrite_deduped", "full_refresh", Some("updated_at"))
         .unwrap()
         .sql;
     assert!(full_refresh.contains(
-        "PARTITION BY `id` ORDER BY `updated_at` DESC NULLS LAST, `_runnel_stage_ordinal` DESC, TO_JSON_STRING("
+        "PARTITION BY `id` ORDER BY `updated_at` DESC NULLS LAST, `_clyote_stage_ordinal` DESC, TO_JSON_STRING("
     ));
     // Without a cursor the rule starts at origin, then position, as before.
     let keyless = plan("append_deduped", "incremental", None).unwrap().sql;
     assert!(keyless.contains(
-        "PARTITION BY `id` ORDER BY `_runnel_source_priority` DESC, `_runnel_stage_ordinal` DESC, TO_JSON_STRING("
+        "PARTITION BY `id` ORDER BY `_clyote_source_priority` DESC, `_clyote_stage_ordinal` DESC, TO_JSON_STRING("
     ));
     assert!(!keyless.contains("NULLS LAST"));
     // Non-dedup modes never rank, so the cursor leaves their SQL unchanged.
@@ -102,7 +102,7 @@ fn every_publication_script_asserts_target_ownership_before_dml() {
         .unwrap();
     let expected = |target: &TableRef| {
         format!(
-            "ASSERT (SELECT COUNT(*) FROM `runnel-test-1`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = '{}' AND option_name = 'labels' AND option_value LIKE '%STRUCT(\"runnel-pipeline\", \"{label}\")%') = 1 AS 'RNL-BIGQUERY-TABLE-NOT-OWNED';",
+            "ASSERT (SELECT COUNT(*) FROM `clyote-test-1`.`analytics`.INFORMATION_SCHEMA.TABLE_OPTIONS WHERE table_name = '{}' AND option_name = 'labels' AND option_value LIKE '%STRUCT(\"clyote-pipeline\", \"{label}\")%') = 1 AS 'CLY-BIGQUERY-TABLE-NOT-OWNED';",
             target.table
         )
     };
@@ -124,7 +124,7 @@ fn every_publication_script_asserts_target_ownership_before_dml() {
     assert!(combined.contains(&second_assertion));
     assert!(
         combined.find(&second_assertion).unwrap()
-            < combined.find("`_runnel_replacement_1`").unwrap()
+            < combined.find("`_clyote_replacement_1`").unwrap()
     );
 
     let table = TableRef {
@@ -205,7 +205,7 @@ fn plans_all_five_modes_and_compacts_old_keys_for_incremental_dedup() {
     );
     assert!(!plans[1].sql.contains("DELETE FROM"));
     assert!(plans[1].sql.contains(
-        "PARTITION BY `_runnel_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC"
+        "PARTITION BY `_clyote_stage_ordinal` ORDER BY TO_JSON_STRING(STRUCT(`id`, `extracted_at`)) DESC"
     ));
     assert!(
         plans[2]
@@ -220,7 +220,7 @@ fn plans_all_five_modes_and_compacts_old_keys_for_incremental_dedup() {
     assert!(
         plans[2]
             .sql
-            .contains("CREATE TEMP TABLE `_runnel_replacement`")
+            .contains("CREATE TEMP TABLE `_clyote_replacement`")
     );
     assert!(
         plans[2]
@@ -230,7 +230,7 @@ fn plans_all_five_modes_and_compacts_old_keys_for_incremental_dedup() {
     assert!(
         plans[4]
             .sql
-            .contains("CREATE TEMP TABLE `_runnel_replacement`")
+            .contains("CREATE TEMP TABLE `_clyote_replacement`")
     );
     // Incremental dedup rewrites only the keys the attempt staged.
     assert!(
@@ -239,22 +239,22 @@ fn plans_all_five_modes_and_compacts_old_keys_for_incremental_dedup() {
             .contains("DELETE FROM `my-project`.`analytics`.`pokemon` WHERE TRUE")
     );
     assert!(plans[4].sql.contains(
-        "CREATE TEMP TABLE `_runnel_delta_keys` AS SELECT DISTINCT TO_JSON_STRING(STRUCT(`id`)) AS `_runnel_key`"
+        "CREATE TEMP TABLE `_clyote_delta_keys` AS SELECT DISTINCT TO_JSON_STRING(STRUCT(`id`)) AS `_clyote_key`"
     ));
     assert!(plans[4].sql.contains(
-        "DELETE FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_runnel_key` FROM `_runnel_delta_keys`)"
+        "DELETE FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_clyote_key` FROM `_clyote_delta_keys`)"
     ));
     assert!(plans[4].sql.contains(
-        "FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_runnel_key` FROM `_runnel_delta_keys`) UNION ALL"
+        "FROM `my-project`.`analytics`.`pokemon` WHERE TO_JSON_STRING(STRUCT(`id`)) IN (SELECT `_clyote_key` FROM `_clyote_delta_keys`) UNION ALL"
     ));
     assert!(!plans[4].sql.contains("CREATE OR REPLACE TABLE"));
     assert!(plans[4].sql.contains("UNION ALL"));
     assert!(
         plans[4]
             .sql
-            .contains("_runnel_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123`")
+            .contains("_clyote_stage_ordinal` FROM `my-project`.`analytics`.`stage_attempt_123`")
     );
-    assert!(plans[4].sql.contains("`_runnel_source_priority` DESC"));
+    assert!(plans[4].sql.contains("`_clyote_source_priority` DESC"));
     assert!(
         plans[4]
             .sql
@@ -277,7 +277,7 @@ fn query_job_ids_are_stable_scoped_and_safe_for_bigquery() {
         first,
         query_job_id("run/one", "attempt:1", "cleanup").unwrap()
     );
-    assert!(first.starts_with("runnel_"));
+    assert!(first.starts_with("clyote_"));
     assert!(
         first
             .bytes()
@@ -328,8 +328,8 @@ fn multi_stream_transaction_combines_targets_and_names_temp_tables_uniquely() {
     let sql = combine_transaction_plans(&[first.clone(), second]).unwrap();
     assert_eq!(sql.matches("BEGIN TRANSACTION;").count(), 1);
     assert_eq!(sql.matches("COMMIT TRANSACTION;").count(), 1);
-    assert!(sql.contains("`_runnel_replacement_0`"));
-    assert!(sql.contains("`_runnel_replacement_1`"));
+    assert!(sql.contains("`_clyote_replacement_0`"));
+    assert!(sql.contains("`_clyote_replacement_1`"));
     assert!(sql.contains("`project`.`dataset`.`first`"));
     assert!(sql.contains("`project`.`dataset`.`second`"));
     assert!(combine_transaction_plans(&[first.clone(), first]).is_err());

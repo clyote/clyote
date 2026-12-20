@@ -36,7 +36,7 @@ def _dag(dagbag: DagBag, dag_id: str):
 
 def test_every_dag_imports_without_errors(dagbag: DagBag) -> None:
     assert dagbag.import_errors == {}
-    assert {"runnel_cloud_run_extract", "runnel_kubernetes_extract", "runnel_serve_http_extract", "runnel_repair"} <= set(
+    assert {"clyote_cloud_run_extract", "clyote_kubernetes_extract", "clyote_serve_http_extract", "clyote_repair"} <= set(
         dagbag.dag_ids
     )
 
@@ -49,10 +49,10 @@ def _key_template(task) -> str:
     return args[args.index("--idempotency-key") + 1]
 
 
-@pytest.mark.parametrize("dag_id", ["runnel_cloud_run_extract", "runnel_kubernetes_extract"])
+@pytest.mark.parametrize("dag_id", ["clyote_cloud_run_extract", "clyote_kubernetes_extract"])
 def test_the_rendered_key_is_valid_and_differs_per_try(dagbag: DagBag, dag_id: str) -> None:
     dag = _dag(dagbag, dag_id)
-    template = _key_template(dag.get_task("runnel_run"))
+    template = _key_template(dag.get_task("clyote_run"))
     env = dag.get_template_env()
     for run_id in RUN_IDS:
         keys = []
@@ -68,8 +68,8 @@ def test_the_rendered_key_is_valid_and_differs_per_try(dagbag: DagBag, dag_id: s
 
 
 def test_a_long_dag_id_still_gives_a_key_within_128_characters(dagbag: DagBag) -> None:
-    dag = _dag(dagbag, "runnel_cloud_run_extract")
-    template = _key_template(dag.get_task("runnel_run"))
+    dag = _dag(dagbag, "clyote_cloud_run_extract")
+    template = _key_template(dag.get_task("clyote_run"))
     context = {
         "dag": SimpleNamespace(dag_id="d" * 250),
         "run_id": RUN_IDS[1],
@@ -79,8 +79,8 @@ def test_a_long_dag_id_still_gives_a_key_within_128_characters(dagbag: DagBag) -
 
 
 def test_the_repair_dag_has_no_schedule_and_runs_repair_run(dagbag: DagBag) -> None:
-    dag = _dag(dagbag, "runnel_repair")
+    dag = _dag(dagbag, "clyote_repair")
     assert dag.schedule_interval is None
-    args = dag.get_task("runnel_repair_run").overrides["container_overrides"][0]["args"]
+    args = dag.get_task("clyote_repair_run").overrides["container_overrides"][0]["args"]
     assert args[:2] == ["repair", "run"]
     assert "--idempotency-key" not in args

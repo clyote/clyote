@@ -59,7 +59,7 @@ pub fn metrics_temporality(value: Option<&str>) -> opentelemetry_sdk::metrics::T
 }
 
 pub fn exporter_failed_warning() -> serde_json::Value {
-    serde_json::json!({"severity": "WARNING", "message": "runnel_telemetry_exporter_failed"})
+    serde_json::json!({"severity": "WARNING", "message": "clyote_telemetry_exporter_failed"})
 }
 
 pub(super) const EXPORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);

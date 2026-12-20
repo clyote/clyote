@@ -26,7 +26,7 @@ pub const EXIT_USAGE: u8 = 64;
 
 /// Parse a binary's arguments and rewrite usage refusals to name `<binary> help <path>`.
 ///
-/// Use this in binaries that expose the `help` subcommand wired through `runnel_runtime::help`.
+/// Use this in binaries that expose the `help` subcommand wired through `clyote_runtime::help`.
 /// The four command line tools parse through [`crate::cli::parse_cli`], which also refuses a removed
 /// flag with its replacement.
 pub fn parse_cli_with_help<C: clap::Parser>() -> Result<C, ExitCode> {
@@ -48,7 +48,7 @@ pub fn parse_cli_from_with_help<C: clap::Parser>(args: &[OsString]) -> Result<C,
     })
 }
 
-/// Format the help invocation string for `binary` and `path`, e.g. `"runnel help destination check"`.
+/// Format the help invocation string for `binary` and `path`, e.g. `"clyote help destination check"`.
 pub fn format_help_command(binary: &str, path: &[String]) -> String {
     if path.is_empty() {
         format!("{binary} help")
@@ -247,7 +247,7 @@ fn cli_diagnostic_code(error: &clap::Error) -> u8 {
 }
 
 /// Diagnostic code for a command compiled out of this build.
-pub const COMMAND_NOT_COMPILED: &str = "RNL-COMMAND-NOT-COMPILED";
+pub const COMMAND_NOT_COMPILED: &str = "CLY-COMMAND-NOT-COMPILED";
 
 /// Refuse a command that exists in the CLI design but was compiled out of this build, naming the
 /// required Cargo feature and returning exit code 2 (`EXIT_NOT_STARTED`).
@@ -330,10 +330,10 @@ impl Exit {
 
 /// Project a commit error for an operator command. A compiled-out destination uses the same
 /// refusal whether it was named by the Pipeline or found in the stored history.
-pub fn operator_commit_error(error: &runnel_core::commit::CommitError) -> &'static str {
+pub fn operator_commit_error(error: &clyote_core::commit::CommitError) -> &'static str {
     match error {
-        runnel_core::commit::CommitError::AdapterNotCompiled(_) => "RNL-TYPE-NOT-COMPILED",
-        _ => runnel_core::commit::safe_commit_error(error),
+        clyote_core::commit::CommitError::AdapterNotCompiled(_) => "CLY-TYPE-NOT-COMPILED",
+        _ => clyote_core::commit::safe_commit_error(error),
     }
 }
 

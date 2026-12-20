@@ -3,10 +3,10 @@
 
 mod common;
 
-use common::{edited, enrich_of, found, pipeline};
-use runnel_enrich::{
+use clyote_enrich::{
     EnrichBlock, Operation, OperationKind, operation_columns, operation_digest, parse_enrich,
 };
+use common::{edited, enrich_of, found, pipeline};
 use serde_json::{Value, json};
 
 const OPS: &str = "/enrich/outputs/memo_enrichment/operations";
@@ -37,7 +37,7 @@ fn with(op: Value) -> Value {
     })
 }
 
-fn parse(pipeline: &Value) -> Result<EnrichBlock, Vec<runnel_enrich::Diagnostic>> {
+fn parse(pipeline: &Value) -> Result<EnrichBlock, Vec<clyote_enrich::Diagnostic>> {
     parse_enrich(enrich_of(pipeline), pipeline, None)
 }
 

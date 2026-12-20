@@ -1,15 +1,15 @@
-//! `runnel-transform validate`: check a transform pipeline offline, before anything is deployed.
+//! `clyote-transform validate`: check a transform pipeline offline, before anything is deployed.
 //!
-//! The command takes the same documents as `runnel-transform run` and does what `runnel-transform run` does at its
+//! The command takes the same documents as `clyote-transform run` and does what `clyote-transform run` does at its
 //! start, then more, and stops before any effect: it opens no store, sends no request and takes no
 //! lease. In order:
 //!
-//! 1. The source, pipeline and destination documents load as `runnel-transform run` loads them
+//! 1. The source, pipeline and destination documents load as `clyote-transform run` loads them
 //!    ([`crate::command::load_documents_offline`]), so the same registrations and the same
 //!    diagnostics apply, Iceberg table rules and `events` declarations included.
 //! 2. The pipeline passes [`crate::command::check_pipeline`]: it has a `transform` block, its
 //!    destination is one the tool runs, and its SQL files, table schemas and `order_by` columns read.
-//! 3. Every output's SQL is checked by the Runnel Transform library over what the pipeline declares of the
+//! 3. Every output's SQL is checked by the Clyote Transform library over what the pipeline declares of the
 //!    input (see [`input_schemas`]): the `columns` of a `files` stream, or a complete schema in the
 //!    destination. With a complete declaration, the SQL is *planned* over empty
 //!    tables of that schema: an unknown column, an unknown function or a type error fails here, with
@@ -17,48 +17,48 @@
 //!    of the planned result, and `order_by` must be an integer or a timestamp. Without one, the SQL
 //!    is checked for syntax and for the relations it reads only, and a warning says so.
 //!
-//! A failure is a list of diagnostics, as for `runnel validate`: registered codes, with a `detail`
+//! A failure is a list of diagnostics, as for `clyote validate`: registered codes, with a `detail`
 //! line that names the output and carries the engine's bounded message. The detail never holds a
 //! value, because no row is read.
 
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use arrow::datatypes::{DataType, Schema, SchemaRef};
-use runnel_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
-use runnel_runtime::result::{Console, Process};
-use runnel_transform::PlanError;
+use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
+use clyote_runtime::result::{Console, Process};
+use clyote_transform::PlanError;
 use serde_json::{Map, Value, json};
 
 use crate::command::{check_pipeline, load_documents_offline, stage_required};
 use crate::transform::run::{OutputSpec, destination_value, plan_of, stream_names};
 
 /// The diagnostic of an output SQL that does not parse as one `SELECT`.
-pub const SQL_SYNTAX: &str = "RNL-TRANSFORM-SQL-SYNTAX";
+pub const SQL_SYNTAX: &str = "CLY-TRANSFORM-SQL-SYNTAX";
 /// The diagnostic of an output SQL that parses but does not plan over the input columns.
-pub const SQL_PLAN: &str = "RNL-TRANSFORM-SQL-PLAN";
+pub const SQL_PLAN: &str = "CLY-TRANSFORM-SQL-PLAN";
 /// The diagnostic of a primary key column that the output's SQL result does not have.
-pub const PRIMARY_KEY_NOT_IN_OUTPUT: &str = "RNL-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT";
+pub const PRIMARY_KEY_NOT_IN_OUTPUT: &str = "CLY-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT";
 /// The diagnostic of an `order_by` column that the output's SQL result does not have.
-pub const ORDER_NOT_IN_OUTPUT: &str = "RNL-TRANSFORM-ORDER-NOT-IN-OUTPUT";
+pub const ORDER_NOT_IN_OUTPUT: &str = "CLY-TRANSFORM-ORDER-NOT-IN-OUTPUT";
 /// The diagnostic of an `order_by` column whose SQL type is not an integer or a timestamp.
-pub const ORDER_TYPE_INVALID: &str = "RNL-TRANSFORM-ORDER-TYPE-INVALID";
+pub const ORDER_TYPE_INVALID: &str = "CLY-TRANSFORM-ORDER-TYPE-INVALID";
 /// The warning that the input columns are not declared, so the SQL was checked for syntax only.
-pub const INPUT_UNDECLARED: &str = "RNL-TRANSFORM-INPUT-SCHEMA-UNDECLARED";
+pub const INPUT_UNDECLARED: &str = "CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED";
 
-/// The diagnostic code of a relation the SQL reads that is not an input stream, as `runnel-transform run`
+/// The diagnostic code of a relation the SQL reads that is not an input stream, as `clyote-transform run`
 /// reports it.
-const INPUT_INVALID: &str = "RNL-TRANSFORM-INPUT-INVALID";
-/// The diagnostic code of a planner failure that is not the SQL, as `runnel-transform run` reports it.
-const ENGINE_FAILED: &str = "RNL-TRANSFORM-ENGINE-FAILED";
+const INPUT_INVALID: &str = "CLY-TRANSFORM-INPUT-INVALID";
+/// The diagnostic code of a planner failure that is not the SQL, as `clyote-transform run` reports it.
+const ENGINE_FAILED: &str = "CLY-TRANSFORM-ENGINE-FAILED";
 /// The longest `detail` text, in bytes.
 const MAX_DETAIL_BYTES: usize = 512;
 /// The most output columns a `detail` text lists.
 const MAX_LISTED_COLUMNS: usize = 24;
 
-/// The flags of `runnel-transform validate`: the document flags of `runnel-transform run`, and `--json`.
+/// The flags of `clyote-transform validate`: the document flags of `clyote-transform run`, and `--json`.
 #[derive(clap::Args, Clone, Default)]
 pub struct ValidateArgs {
     /// Pipeline document that holds the `transform` block. It names its source and
@@ -93,7 +93,7 @@ impl Finding {
             diagnostic: Diagnostic {
                 code,
                 document: "pipeline",
-                path: runnel_core::transform::retarget(&path),
+                path: clyote_core::transform::retarget(&path),
                 message,
                 http_error: None,
             },
@@ -107,7 +107,7 @@ impl Finding {
             .into_iter()
             .map(|diagnostic| Self {
                 diagnostic: Diagnostic {
-                    path: runnel_core::transform::retarget(&diagnostic.path),
+                    path: clyote_core::transform::retarget(&diagnostic.path),
                     ..diagnostic
                 },
                 detail: None,
@@ -133,7 +133,7 @@ impl Failure {
     /// The failure as a text error on standard error: the lines of [`std::fmt::Display`], the
     /// registry action of each code under its first line, and the line that names `explain`.
     pub fn stderr_text(&self) -> String {
-        runnel_core::diagnostic_stderr_text(self.0.iter().map(|finding| {
+        clyote_core::diagnostic_stderr_text(self.0.iter().map(|finding| {
             let mut block = format!("{}\n", finding.diagnostic.line());
             if let Some(detail) = &finding.detail {
                 block.push_str("  ");
@@ -224,19 +224,19 @@ pub fn check(args: &ValidateArgs) -> Result<Valid, Failure> {
 /// Whether the input of the Pipeline is another pipeline's committed output, read through a
 /// view. `validate` and `describe` ask it here, so one place names the source type.
 pub(crate) fn reads_another_pipeline(loaded: &ValidatedConfiguration) -> bool {
-    loaded.source_type == runnel_view::SOURCE_TYPE
+    loaded.source_type == clyote_view::SOURCE_TYPE
 }
 
 /// The input columns the pipeline declares, or why it declares none.
 ///
-/// A `runnel-view` source reads the origin pipeline's committed schema, control columns included,
+/// A `clyote-view` source reads the origin pipeline's committed schema, control columns included,
 /// which a run learns when it reads. A `files` stream reads the Parquet objects' own columns, unless
 /// its source document declares `columns`: then the relation is exactly those columns, and they take
 /// precedence over anything the destination says. Otherwise the only typed declaration offline is the
 /// destination's JSON schema for the input stream (`stream_schemas.<stream>`, or `schema`), which the
 /// docs show as a sample of the columns. It is trusted as the whole input only when it says so: an
 /// object with `properties` and `additionalProperties: false`, whose columns all have a scalar type.
-/// A `runnel-view` input is never planned, because its columns are not these.
+/// A `clyote-view` input is never planned, because its columns are not these.
 ///
 /// The SQL is planned only when every input stream has columns: a stream without any makes the check
 /// syntax-only for all outputs, as the plan needs the columns of each relation the SQL may read.
@@ -250,7 +250,7 @@ fn input_schemas(loaded: &ValidatedConfiguration, outputs: &BTreeSet<&str>) -> I
     };
     if reads_another_pipeline(loaded) {
         return names_only(
-            "the columns of a runnel-view input are the origin pipeline's committed schema, \
+            "the columns of a clyote-view input are the origin pipeline's committed schema, \
              which only a run can read"
                 .to_owned(),
         );
@@ -259,8 +259,8 @@ fn input_schemas(loaded: &ValidatedConfiguration, outputs: &BTreeSet<&str>) -> I
     let declared_by_source = loaded
         .plan
         .source_adapter_plan()
-        .filter(|_| loaded.source_type == runnel_files::SOURCE_TYPE)
-        .map(runnel_files::declared_schemas)
+        .filter(|_| loaded.source_type == clyote_files::SOURCE_TYPE)
+        .map(clyote_files::declared_schemas)
         .unwrap_or_default();
     let mut schemas = BTreeMap::new();
     for name in &names {
@@ -313,7 +313,7 @@ fn declared_columns(schema: &Value) -> Result<SchemaRef, String> {
     const UNTYPED: &str = "its schema declares a column that cannot be typed offline (an object, an \
                            array, or a type the writer does not take)";
     let arrow =
-        runnel_formats::declared_table_schema(schema, false).map_err(|_| UNTYPED.to_owned())?;
+        clyote_formats::declared_table_schema(schema, false).map_err(|_| UNTYPED.to_owned())?;
     if arrow.fields().len() != properties.len() {
         return Err(UNTYPED.to_owned());
     }
@@ -330,7 +330,7 @@ fn check_output(
     match inputs {
         Inputs::Declared(schemas) => {
             let mut planned =
-                runnel_transform::plan(schemas, &sql).map_err(|e| vec![sql_finding(e)])?;
+                clyote_transform::plan(schemas, &sql).map_err(|e| vec![sql_finding(e)])?;
             let schema = planned.remove(&spec.table).expect("the output was planned");
             let findings = column_findings(spec, &schema);
             if !findings.is_empty() {
@@ -348,7 +348,7 @@ fn check_output(
         }
         Inputs::NamesOnly { names, reason } => {
             let relations: BTreeSet<&str> = names.iter().map(String::as_str).collect();
-            runnel_transform::check_sql(&sql, &relations).map_err(|e| vec![sql_finding(e)])?;
+            clyote_transform::check_sql(&sql, &relations).map_err(|e| vec![sql_finding(e)])?;
             let warning = Finding::new(
                 INPUT_UNDECLARED,
                 format!("/transform/outputs/{}/sql", spec.table),
@@ -490,7 +490,7 @@ fn bounded(text: &str) -> String {
     out
 }
 
-/// The `--json` report: what `runnel validate` prints for the documents, then what the transform
+/// The `--json` report: what `clyote validate` prints for the documents, then what the transform
 /// checks found.
 fn report_value(valid: &Valid) -> Value {
     let mut value = serde_json::to_value(&valid.loaded.report).expect("report serializes");
@@ -574,7 +574,7 @@ pub fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
     }
 }
 
-/// The process entry of `runnel-transform validate`.
+/// The process entry of `clyote-transform validate`.
 pub fn validate(args: &ValidateArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

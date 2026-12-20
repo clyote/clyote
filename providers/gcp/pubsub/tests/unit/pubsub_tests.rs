@@ -1,11 +1,11 @@
 use super::*;
-use runnel_core::events::{EVENT_ID_ATTRIBUTE, EventMessage};
-use runnel_gcp_auth::{GoogleAccessToken, GoogleAuthError};
+use clyote_core::events::{EVENT_ID_ATTRIBUTE, EventMessage};
+use clyote_gcp_auth::{GoogleAccessToken, GoogleAuthError};
 use serde_json::json;
 use std::collections::{BTreeMap, VecDeque};
 
 const TOPIC: &str = "projects/example-project/topics/call-events";
-const SOURCE: &str = "urn:runnel:example-org:pipelines:example-pipeline";
+const SOURCE: &str = "urn:clyote:example-org:pipelines:example-pipeline";
 const ROOT: &str = "https://pubsub.example.test/v1";
 
 struct FakeToken {
@@ -71,7 +71,7 @@ fn cloudevents_attributes(id: &str) -> BTreeMap<String, String> {
         ("ce-specversion", "1.0"),
         (EVENT_ID_ATTRIBUTE, id),
         ("ce-source", SOURCE),
-        ("ce-type", "runnel.row_written"),
+        ("ce-type", "clyote.row_written"),
         ("content-type", "application/json"),
     ]
     .into_iter()
@@ -139,7 +139,7 @@ fn a_message_keeps_its_cloudevents_attributes_and_its_payload_as_sent() {
     assert_eq!(attributes["ce-specversion"], "1.0");
     assert_eq!(attributes["ce-id"], "event-7");
     assert_eq!(attributes["ce-source"], SOURCE);
-    assert_eq!(attributes["ce-type"], "runnel.row_written");
+    assert_eq!(attributes["ce-type"], "clyote.row_written");
     assert_eq!(attributes["content-type"], "application/json");
     assert_eq!(
         attributes.len(),
@@ -470,7 +470,7 @@ fn the_events_block_is_checked_against_the_provider_rules() {
     }));
     assert_eq!(
         codes(&validate_events_for_pubsub(&malformed)),
-        vec!["RNL-DESTINATION-EVENTS-TOPIC-INVALID"]
+        vec!["CLY-DESTINATION-EVENTS-TOPIC-INVALID"]
     );
 
     let reserved = events_destination(json!({
@@ -481,19 +481,19 @@ fn the_events_block_is_checked_against_the_provider_rules() {
     }));
     assert_eq!(
         codes(&validate_events_for_pubsub(&reserved)),
-        vec!["RNL-DESTINATION-EVENTS-ATTRIBUTES-INVALID"]
+        vec!["CLY-DESTINATION-EVENTS-ATTRIBUTES-INVALID"]
     );
 
     let no_source = events_destination(json!({"topic": TOPIC, "key": "{{ record['id'] }}"}));
     assert_eq!(
         codes(&validate_events_for_pubsub(&no_source)),
-        vec!["RNL-DESTINATION-EVENTS-SOURCE-REQUIRED"]
+        vec!["CLY-DESTINATION-EVENTS-SOURCE-REQUIRED"]
     );
 
     let no_key = events_destination(json!({"topic": TOPIC, "source": SOURCE}));
     assert_eq!(
         codes(&validate_events_for_pubsub(&no_key)),
-        vec!["RNL-DESTINATION-EVENTS-KEY-REQUIRED"]
+        vec!["CLY-DESTINATION-EVENTS-KEY-REQUIRED"]
     );
 
     let without_block = events_destination(Value::Null);

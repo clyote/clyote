@@ -5,7 +5,7 @@ mod otlp;
 use std::process::Command;
 
 fn command() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"));
     otlp::clean_environment(&mut command);
     command.args(["plan", "--pipeline", "missing-observability-test.yaml"]);
     command
@@ -19,7 +19,7 @@ fn configured_receiver_gets_all_three_signals() {
         b"",
     );
     assert_eq!(result.status.code(), Some(2), "{result:?}");
-    receiver.assert_signals("runnel-enrich", "enrich.plan");
+    receiver.assert_signals("clyote-enrich", "enrich.plan");
 }
 
 #[test]
@@ -30,7 +30,7 @@ fn no_endpoint_starts_no_export() {
 
 /// One command of the binary with the receiver as its endpoint.
 fn run_command(receiver: &otlp::Receiver, args: &[&str]) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"));
     otlp::clean_environment(&mut command);
     command
         .args(args)
@@ -46,17 +46,17 @@ fn a_failing_validate_exports_its_span_count_start_failure_and_event() {
         &["validate", "--pipeline", "missing-observability-test.yaml"],
     );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
-    receiver.assert_signals("runnel-enrich", "enrich.validate");
+    receiver.assert_signals("clyote-enrich", "enrich.validate");
     let counted = |label: (&str, &str)| {
-        receiver.metric_total("runnel-enrich", "runnel-enrich.commands", Some(label))
+        receiver.metric_total("clyote-enrich", "clyote-enrich.commands", Some(label))
     };
     assert_eq!(counted(("operation", "enrich.validate")), 1);
     assert_eq!(counted(("outcome", "failed")), 1);
     assert_eq!(counted(("code", "not_started")), 1);
     assert_eq!(
         receiver.metric_total(
-            "runnel-enrich",
-            "runnel-enrich.start_failures",
+            "clyote-enrich",
+            "clyote-enrich.start_failures",
             Some(("class", "validation"))
         ),
         1
@@ -79,7 +79,7 @@ fn a_command_with_its_own_span_is_counted_once() {
     );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let commands = |label: Option<(&str, &str)>| {
-        receiver.metric_total("runnel-enrich", "runnel-enrich.commands", label)
+        receiver.metric_total("clyote-enrich", "clyote-enrich.commands", label)
     };
     assert_eq!(commands(Some(("operation", "enrich.plan"))), 1);
     assert_eq!(commands(None), 1, "one command, one count");
@@ -90,9 +90,9 @@ fn a_command_that_only_prints_exports_no_span_or_count() {
     let receiver = otlp::Receiver::start();
     let output = run_command(&receiver, &["completions", "bash"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(receiver.span_names("runnel-enrich").is_empty());
+    assert!(receiver.span_names("clyote-enrich").is_empty());
     assert_eq!(
-        receiver.metric_total("runnel-enrich", "runnel-enrich.commands", None),
+        receiver.metric_total("clyote-enrich", "clyote-enrich.commands", None),
         0
     );
 }

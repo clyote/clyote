@@ -1,6 +1,6 @@
-//! The `runnel-transform` binary: the transform tool. `runnel-transform run` applies a pipeline's `transform` block
-//! to what Runnel committed to GCS; `runnel-transform develop` runs one SQL file over a local Parquet file;
-//! `runnel-transform validate` checks a pipeline and its SQL offline.
+//! The `clyote-transform` binary: the transform tool. `clyote-transform run` applies a pipeline's `transform` block
+//! to what Clyote committed to GCS; `clyote-transform develop` runs one SQL file over a local Parquet file;
+//! `clyote-transform validate` checks a pipeline and its SQL offline.
 
 #[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]
@@ -9,32 +9,32 @@ mod command_telemetry_tests;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use runnel_runtime::cli as bootstrap;
-use runnel_runtime::panic_hook;
-use runnel_runtime::telemetry::{CommandTelemetry, observed};
-use runnel_transform_cli::command::{self, RunArgs};
-use runnel_transform_cli::describe::{DescribeArgs, describe};
-use runnel_transform_cli::develop::{DevelopArgs, develop};
-use runnel_transform_cli::serve::{ServeArgs, serve};
-use runnel_transform_cli::validate::{ValidateArgs, validate};
+use clyote_runtime::cli as bootstrap;
+use clyote_runtime::panic_hook;
+use clyote_runtime::telemetry::{CommandTelemetry, observed};
+use clyote_transform_cli::command::{self, RunArgs};
+use clyote_transform_cli::describe::{DescribeArgs, describe};
+use clyote_transform_cli::develop::{DevelopArgs, develop};
+use clyote_transform_cli::serve::{ServeArgs, serve};
+use clyote_transform_cli::validate::{ValidateArgs, validate};
 
 #[derive(Parser)]
 #[command(
-    name = runnel_core::product::binary::TRANSFORM,
+    name = clyote_core::product::binary::TRANSFORM,
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Transform what Runnel committed: run a pipeline's SQL outputs, or develop SQL against a local Parquet file"
+    about = "Transform what Clyote committed: run a pipeline's SQL outputs, or develop SQL against a local Parquet file"
 )]
 struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
-    /// `debug`. Overrides `RUNNEL_TRANSFORM_LOG_LEVEL`.
+    /// `debug`. Overrides `CLYOTE_TRANSFORM_LOG_LEVEL`.
     #[arg(long, alias = "log_level", global = true, value_name = "LEVEL")]
     log_level: Option<String>,
     /// Emit machine-readable JSON on stdout and errors on stderr.
     #[arg(long, global = true)]
     json: bool,
-    /// Suppress non-error progress and info logs on stderr (mirrors `RUNNEL_TRANSFORM_QUIET=1`).
+    /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_TRANSFORM_QUIET=1`).
     #[arg(long, short = 'q', global = true)]
     quiet: bool,
     #[command(subcommand)]
@@ -43,7 +43,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Apply a pipeline's transform stage to what Runnel committed, and write each output table
+    /// Apply a pipeline's transform stage to what Clyote committed, and write each output table
     /// to the GCS destination.
     Run(Box<RunArgs>),
     /// Run a transform when an upstream commit notification matches its rules.
@@ -71,9 +71,9 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for every visible leaf command of `runnel-transform`.
-const COMMAND_ANNOTATIONS: &[runnel_runtime::help::CommandAnnotation] = {
-    use runnel_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
+/// Effect and document annotations for every visible leaf command of `clyote-transform`.
+const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
+    use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
         Ann {
             path: &["run"],
@@ -134,11 +134,11 @@ const COMMAND_ANNOTATIONS: &[runnel_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `runnel-transform`, by its path, beside
+/// The telemetry of every visible leaf command of `clyote-transform`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `transform.` and its path with dots and
 /// `_` for `-`; `run` and `serve` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
-const COMMAND_TELEMETRY: &runnel_runtime::telemetry::CommandTable = &[
+const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["run"], CommandTelemetry::Own),
     (&["serve"], CommandTelemetry::Own),
     (&["develop"], observed("transform.develop")),
@@ -155,7 +155,7 @@ const COMMAND_TELEMETRY: &runnel_runtime::telemetry::CommandTable = &[
 ];
 
 fn main() -> ExitCode {
-    // Before any other effect, so a panic anywhere writes its `runnel_panic` line.
+    // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     panic_hook::install();
     if let Some(code) =
         bootstrap::answer_version_json(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"))
@@ -185,24 +185,24 @@ fn main() -> ExitCode {
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Run(args) => {
-            runnel_runtime::telemetry::command("transform.run", || command::run(&args))
+            clyote_runtime::telemetry::command("transform.run", || command::run(&args))
         }
         Command::Serve(args) => {
-            runnel_runtime::telemetry::command("transform.serve", || serve(&args))
+            clyote_runtime::telemetry::command("transform.serve", || serve(&args))
         }
         Command::Develop(args) => develop(&args),
         Command::Validate(args) => validate(&args),
         Command::Describe(args) => describe(&args),
         Command::Completions { shell } => {
-            let subcommands = runnel_runtime::help::top_level_subcommands(&Cli::command());
+            let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();
-            runnel_runtime::exit::print_shell_completions(
-                runnel_core::product::binary::TRANSFORM,
+            clyote_runtime::exit::print_shell_completions(
+                clyote_core::product::binary::TRANSFORM,
                 &shell,
                 &names,
             )
         }
-        Command::Help { path } => runnel_runtime::help::run_help_command(
+        Command::Help { path } => clyote_runtime::help::run_help_command(
             &Cli::command(),
             COMMAND_ANNOTATIONS,
             &path,
@@ -214,14 +214,14 @@ fn dispatch(cli: Cli) -> ExitCode {
 #[cfg(test)]
 mod help_drift_tests {
     use clap::CommandFactory;
-    use runnel_runtime::help::verify_tree;
+    use clyote_runtime::help::verify_tree;
 
     use super::{COMMAND_ANNOTATIONS, Cli};
 
     #[test]
     fn u14_t24_transform_help_tree_has_no_drift() {
         verify_tree(&Cli::command(), COMMAND_ANNOTATIONS).unwrap_or_else(|errors| {
-            panic!("runnel-transform help drifted:\n{}", errors.join("\n"))
+            panic!("clyote-transform help drifted:\n{}", errors.join("\n"))
         });
     }
 }

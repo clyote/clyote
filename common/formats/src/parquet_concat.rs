@@ -54,7 +54,7 @@ pub fn concatenate_parquet(inputs: &[Vec<u8>]) -> Result<(Vec<u8>, u64), ConcatE
         .and_then(|values| {
             values
                 .iter()
-                .find(|value| value.key == "runnel.pipeline_id")
+                .find(|value| value.key == "clyote.pipeline_id")
                 .and_then(|value| value.value.clone())
         });
     // The merged file keeps the contract version of its inputs, which have one schema; an input
@@ -66,20 +66,20 @@ pub fn concatenate_parquet(inputs: &[Vec<u8>]) -> Result<(Vec<u8>, u64), ConcatE
         .and_then(|values| {
             values
                 .iter()
-                .find(|value| value.key == runnel_core::output_contract::VERSION_METADATA_KEY)
+                .find(|value| value.key == clyote_core::output_contract::VERSION_METADATA_KEY)
                 .and_then(|value| value.value.clone())
         });
     let schema = Arc::new(arrow_schema::Schema::new(fields.clone()));
     let mut metadata = vec![KeyValue::new(
-        "runnel.compacted_files".into(),
+        "clyote.compacted_files".into(),
         inputs.len().to_string(),
     )];
     if let Some(pipeline) = pipeline {
-        metadata.push(KeyValue::new("runnel.pipeline_id".into(), pipeline));
+        metadata.push(KeyValue::new("clyote.pipeline_id".into(), pipeline));
     }
     if let Some(version) = version {
         metadata.push(KeyValue::new(
-            runnel_core::output_contract::VERSION_METADATA_KEY.into(),
+            clyote_core::output_contract::VERSION_METADATA_KEY.into(),
             version,
         ));
     }

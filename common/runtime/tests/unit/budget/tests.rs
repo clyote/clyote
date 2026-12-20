@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject,
 };
 use std::sync::{Arc, Mutex};
@@ -233,12 +233,12 @@ fn an_unbounded_budget_leaves_the_calls_as_they_were() {
 /// they were given.
 struct Remote(Calls);
 
-impl runnel_iceberg::IcebergCatalog for Remote {
+impl clyote_iceberg::IcebergCatalog for Remote {
     fn ensure_namespace(
         &mut self,
         _: &str,
         timeout: Duration,
-    ) -> Result<(), runnel_iceberg::CatalogError> {
+    ) -> Result<(), clyote_iceberg::CatalogError> {
         self.0.record("ensure_namespace", timeout);
         Ok(())
     }
@@ -248,7 +248,7 @@ impl runnel_iceberg::IcebergCatalog for Remote {
         _: &str,
         _: &str,
         timeout: Duration,
-    ) -> Result<Option<runnel_iceberg::LoadedTable>, runnel_iceberg::CatalogError> {
+    ) -> Result<Option<clyote_iceberg::LoadedTable>, clyote_iceberg::CatalogError> {
         self.0.record("load_table", timeout);
         Ok(None)
     }
@@ -261,9 +261,9 @@ impl runnel_iceberg::IcebergCatalog for Remote {
         _: &serde_json::Value,
         _: &serde_json::Value,
         timeout: Duration,
-    ) -> Result<runnel_iceberg::LoadedTable, runnel_iceberg::CatalogError> {
+    ) -> Result<clyote_iceberg::LoadedTable, clyote_iceberg::CatalogError> {
         self.0.record("create_table", timeout);
-        Err(runnel_iceberg::CatalogError::NotFound)
+        Err(clyote_iceberg::CatalogError::NotFound)
     }
 
     fn commit(
@@ -273,31 +273,31 @@ impl runnel_iceberg::IcebergCatalog for Remote {
         _: Vec<serde_json::Value>,
         _: Vec<serde_json::Value>,
         timeout: Duration,
-    ) -> Result<runnel_iceberg::CommitOutcome, runnel_iceberg::CatalogError> {
+    ) -> Result<clyote_iceberg::CommitOutcome, clyote_iceberg::CatalogError> {
         self.0.record("commit", timeout);
-        Err(runnel_iceberg::CatalogError::Conflict)
+        Err(clyote_iceberg::CatalogError::Conflict)
     }
 }
 
-impl runnel_core::execution::ObjectPort for Remote {
+impl clyote_core::execution::ObjectPort for Remote {
     fn put(
         &mut self,
         _: &str,
         _: Vec<u8>,
         timeout: Duration,
-    ) -> Result<u64, runnel_core::execution::ExecutionError> {
+    ) -> Result<u64, clyote_core::execution::ExecutionError> {
         self.0.record("put", timeout);
         Ok(1)
     }
 }
 
-impl runnel_iceberg::TableObjectRead for Remote {
+impl clyote_iceberg::TableObjectRead for Remote {
     fn read_table_object(
         &mut self,
         _: &str,
         _: usize,
         timeout: Duration,
-    ) -> Result<Vec<u8>, runnel_core::execution::ExecutionError> {
+    ) -> Result<Vec<u8>, clyote_core::execution::ExecutionError> {
         self.0.record("read_table_object", timeout);
         Ok(Vec::new())
     }
@@ -305,8 +305,8 @@ impl runnel_iceberg::TableObjectRead for Remote {
 
 #[test]
 fn the_catalog_and_the_object_ports_clamp_each_timeout_and_refuse_when_nothing_is_left() {
-    use runnel_core::execution::ObjectPort;
-    use runnel_iceberg::{IcebergCatalog, TableObjectRead};
+    use clyote_core::execution::ObjectPort;
+    use clyote_iceberg::{IcebergCatalog, TableObjectRead};
     let calls = Calls::default();
     let mut remote = Remote(calls.clone());
     let budget = AfterRunBudget::within(Duration::from_secs(10));
@@ -348,7 +348,7 @@ fn the_catalog_and_the_object_ports_clamp_each_timeout_and_refuse_when_nothing_i
     assert_eq!(
         none.bound(&mut remote)
             .load_table("n", "t", Duration::from_secs(120)),
-        Err(runnel_iceberg::CatalogError::Deadline)
+        Err(clyote_iceberg::CatalogError::Deadline)
     );
     assert!(
         none.bound(&mut remote)
@@ -367,14 +367,14 @@ fn the_catalog_and_the_object_ports_clamp_each_timeout_and_refuse_when_nothing_i
     assert_eq!(
         none.bound(owned)
             .load_table("n", "t", Duration::from_secs(1)),
-        Err(runnel_iceberg::CatalogError::Deadline)
+        Err(clyote_iceberg::CatalogError::Deadline)
     );
 }
 
 #[cfg(feature = "events")]
 mod events {
     use super::*;
-    use runnel_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
+    use clyote_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
 
     /// A publisher that records the deadline it was asked to keep during each call.
     #[derive(Default)]

@@ -29,7 +29,7 @@ fn a_signal_endpoint_wins_over_the_base_and_the_base_gets_the_signal_path() {
 fn the_fixed_warning_carries_no_endpoint_header_or_sdk_text() {
     assert_eq!(
         exporter_failed_warning(),
-        serde_json::json!({"severity": "WARNING", "message": "runnel_telemetry_exporter_failed"})
+        serde_json::json!({"severity": "WARNING", "message": "clyote_telemetry_exporter_failed"})
     );
 }
 

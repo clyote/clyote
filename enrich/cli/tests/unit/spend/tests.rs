@@ -1,6 +1,6 @@
 use chrono::NaiveDate;
-use runnel_core::destinations::DestinationStore;
-use runnel_enrich::Period;
+use clyote_core::destinations::DestinationStore;
+use clyote_enrich::Period;
 
 use super::*;
 use crate::store::ResultStore;
@@ -13,7 +13,7 @@ fn store(name: &str) -> ResultStore<DestinationStore> {
     let dir = std::env::temp_dir().join(format!("enrich-spend-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let local = runnel_local::LocalObjectStore::new(dir).unwrap();
+    let local = clyote_local::LocalObjectStore::new(dir).unwrap();
     ResultStore::new(DestinationStore::new(local), "")
 }
 

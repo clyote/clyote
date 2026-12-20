@@ -33,7 +33,7 @@ fn defaults_are_the_safe_ones() {
         DestinationConfig::parse(&with("reject_empty_overwrite", json!(false))).unwrap();
     assert!(!opted_out.reject_empty_overwrite);
     assert_eq!(config.target_schema, "public");
-    assert_eq!(config.table_prefix, "runnel");
+    assert_eq!(config.table_prefix, "clyote");
     assert_eq!(config.write_mode, "overwrite");
     assert_eq!(config.ssl_mode, PostgresSslMode::VerifyFull);
 }
@@ -100,10 +100,10 @@ fn ranges_and_shapes_are_checked() {
 #[test]
 fn a_schema_that_cannot_become_columns_is_refused() {
     let schema =
-        json!({"type": "object", "properties": {"_runnel_row_ordinal": {"type": "integer"}}});
+        json!({"type": "object", "properties": {"_clyote_row_ordinal": {"type": "integer"}}});
     assert_eq!(
         DestinationConfig::parse(&with("schema", schema)).unwrap_err(),
-        "/schema/properties/_runnel_row_ordinal"
+        "/schema/properties/_clyote_row_ordinal"
     );
 }
 
@@ -112,11 +112,11 @@ fn table_names_flatten_namespace_and_stream_and_stay_in_bounds() {
     let config = DestinationConfig::parse(&document()).unwrap();
     assert_eq!(
         config.table_name("[null,\"orders\"]").unwrap(),
-        "runnel_orders"
+        "clyote_orders"
     );
     assert_eq!(
         config.table_name("[\"sales\",\"orders\"]").unwrap(),
-        "runnel_sales_orders"
+        "clyote_sales_orders"
     );
     let long = format!("[null,\"{}\"]", "n".repeat(60));
     assert!(config.table_name(&long).is_err());
@@ -125,7 +125,7 @@ fn table_names_flatten_namespace_and_stream_and_stay_in_bounds() {
 #[test]
 fn a_stream_cannot_take_the_control_table_name() {
     let mut document = document();
-    document["table_prefix"] = json!("runnel");
+    document["table_prefix"] = json!("clyote");
     let config = DestinationConfig::parse(&document).unwrap();
     // The prefix and an underscore always precede the stream, so the control table's own name is
     // reachable only by a prefix and stream that join to it exactly.
@@ -213,7 +213,7 @@ fn a_repair_needs_an_append_write_mode() {
         let config = DestinationConfig::parse(&repair_document(mode)).unwrap();
         assert_eq!(
             config.repair_write_mode_supported(),
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED"),
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED"),
             "{mode}"
         );
     }
@@ -225,7 +225,7 @@ fn a_repair_needs_an_append_write_mode() {
 
 #[test]
 fn a_repair_without_deduplication_replaces_rows_by_a_date_or_timestamp_cursor() {
-    use runnel_core::commit::RepairDedup;
+    use clyote_core::commit::RepairDedup;
     let config = DestinationConfig::parse(&repair_document("append")).unwrap();
     for cursor in ["day", "seen_at"] {
         assert_eq!(
@@ -237,7 +237,7 @@ fn a_repair_without_deduplication_replaces_rows_by_a_date_or_timestamp_cursor() 
     for cursor in ["id", "note", "detail", "absent"] {
         assert_eq!(
             config.repair_columns_supported(RepairDedup::Replace, cursor, &[]),
-            Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+            Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
             "{cursor}"
         );
     }
@@ -245,7 +245,7 @@ fn a_repair_without_deduplication_replaces_rows_by_a_date_or_timestamp_cursor() 
 
 #[test]
 fn a_repair_that_compares_keys_needs_top_level_scalar_key_columns() {
-    use runnel_core::commit::RepairDedup;
+    use clyote_core::commit::RepairDedup;
     let config = DestinationConfig::parse(&repair_document("append")).unwrap();
     let key = |path: &[&str]| {
         vec![
@@ -267,7 +267,7 @@ fn a_repair_that_compares_keys_needs_top_level_scalar_key_columns() {
         ] {
             assert_eq!(
                 config.repair_columns_supported(dedup, "day", &refused),
-                Err("RNL-REPAIR-KEY-COLUMN"),
+                Err("CLY-REPAIR-KEY-COLUMN"),
                 "{refused:?}"
             );
         }

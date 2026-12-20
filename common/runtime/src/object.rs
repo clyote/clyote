@@ -1,8 +1,8 @@
-//! The object-store run and post-commit publication path of the GCS runtime and `runnel-transform run`:
+//! The object-store run and post-commit publication path of the GCS runtime and `clyote-transform run`:
 //! one run through the core's commit protocol, staging records as objects with the configured
 //! format adapter, plus pre-run field ID loading and post-commit Iceberg snapshot and domain event
 //! publication.
-use runnel_core::commit::{CommitControlPort, RunManifest};
+use clyote_core::commit::{CommitControlPort, RunManifest};
 
 use crate::budget::AfterRunBudget;
 use crate::{log, progress, resources};
@@ -12,26 +12,26 @@ use crate::{log, progress, resources};
 #[cfg_attr(not(any(feature = "gcs", feature = "localfs")), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub fn run_with_ports(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
-    limits: &runnel_core::execution::Limits,
-    objects: impl runnel_core::execution::ObjectPort,
-    control: &mut impl runnel_core::commit::CommitControlPort,
-    http: &mut impl runnel_core::execution::HttpPort,
-    secrets: &mut impl runnel_core::execution::SecretPort,
-    clock: &mut impl runnel_core::execution::Clock,
-    cancellation: &impl runnel_core::execution::CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
+    limits: &clyote_core::execution::Limits,
+    objects: impl clyote_core::execution::ObjectPort,
+    control: &mut impl clyote_core::commit::CommitControlPort,
+    http: &mut impl clyote_core::execution::HttpPort,
+    secrets: &mut impl clyote_core::execution::SecretPort,
+    clock: &mut impl clyote_core::execution::Clock,
+    cancellation: &impl clyote_core::execution::CancellationPort,
+    lease_policy: clyote_core::commit::LeasePolicy,
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
     run_staging_parts(
         loaded,
         run_id,
         attempt_id,
         owner,
         limits,
-        runnel_formats::BatchLimits::run_default(),
+        clyote_formats::BatchLimits::run_default(),
         objects,
         control,
         http,
@@ -45,20 +45,20 @@ pub fn run_with_ports(
 /// [`run_with_ports`] with the size of the staged objects given (`parts`).
 #[allow(clippy::too_many_arguments)]
 pub fn run_staging_parts(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
-    limits: &runnel_core::execution::Limits,
-    parts: runnel_formats::BatchLimits,
-    objects: impl runnel_core::execution::ObjectPort,
-    control: &mut impl runnel_core::commit::CommitControlPort,
-    http: &mut impl runnel_core::execution::HttpPort,
-    secrets: &mut impl runnel_core::execution::SecretPort,
-    clock: &mut impl runnel_core::execution::Clock,
-    cancellation: &impl runnel_core::execution::CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
+    limits: &clyote_core::execution::Limits,
+    parts: clyote_formats::BatchLimits,
+    objects: impl clyote_core::execution::ObjectPort,
+    control: &mut impl clyote_core::commit::CommitControlPort,
+    http: &mut impl clyote_core::execution::HttpPort,
+    secrets: &mut impl clyote_core::execution::SecretPort,
+    clock: &mut impl clyote_core::execution::Clock,
+    cancellation: &impl clyote_core::execution::CancellationPort,
+    lease_policy: clyote_core::commit::LeasePolicy,
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
     run_staging_parts_with_pins(
         loaded,
         run_id,
@@ -78,8 +78,8 @@ pub fn run_staging_parts(
 }
 
 /// The dedup buffer for a run with a known instance limit, capped by its actual run budget.
-/// Otherwise the run budget picks the writer limit (`runnel_formats::buffer_limit_for_run_budget`).
-fn deduplicated_buffer_limit(loaded: &runnel_core::ValidatedConfiguration) -> Option<usize> {
+/// Otherwise the run budget picks the writer limit (`clyote_formats::buffer_limit_for_run_budget`).
+fn deduplicated_buffer_limit(loaded: &clyote_core::ValidatedConfiguration) -> Option<usize> {
     let deduplicates = loaded
         .plan
         .selected_destination_write_modes()
@@ -91,30 +91,30 @@ fn deduplicated_buffer_limit(loaded: &runnel_core::ValidatedConfiguration) -> Op
 }
 
 /// The writer buffer limit configured for `loaded` in `run_staging_parts_prepared`.
-pub fn sink_buffer_limit(loaded: &runnel_core::ValidatedConfiguration) -> usize {
+pub fn sink_buffer_limit(loaded: &clyote_core::ValidatedConfiguration) -> usize {
     deduplicated_buffer_limit(loaded).unwrap_or_else(|| {
-        runnel_formats::buffer_limit_for_run_budget(loaded.plan.resources().memory_bytes)
+        clyote_formats::buffer_limit_for_run_budget(loaded.plan.resources().memory_bytes)
     })
 }
 
 /// [`run_staging_parts`] that also holds the destination credential pins the run must keep.
 #[allow(clippy::too_many_arguments)]
 pub fn run_staging_parts_with_pins(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
-    limits: &runnel_core::execution::Limits,
-    parts: runnel_formats::BatchLimits,
-    objects: impl runnel_core::execution::ObjectPort,
-    control: &mut impl runnel_core::commit::CommitControlPort,
-    http: &mut impl runnel_core::execution::HttpPort,
-    secrets: &mut impl runnel_core::execution::SecretPort,
-    clock: &mut impl runnel_core::execution::Clock,
-    cancellation: &impl runnel_core::execution::CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-    destination_pins: &[runnel_core::execution::DestinationSecretPin],
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
+    limits: &clyote_core::execution::Limits,
+    parts: clyote_formats::BatchLimits,
+    objects: impl clyote_core::execution::ObjectPort,
+    control: &mut impl clyote_core::commit::CommitControlPort,
+    http: &mut impl clyote_core::execution::HttpPort,
+    secrets: &mut impl clyote_core::execution::SecretPort,
+    clock: &mut impl clyote_core::execution::Clock,
+    cancellation: &impl clyote_core::execution::CancellationPort,
+    lease_policy: clyote_core::commit::LeasePolicy,
+    destination_pins: &[clyote_core::execution::DestinationSecretPin],
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
     // Opened before the run, because the sink closure below cannot also borrow `secrets`.
     let prepared = prepare_iceberg_catalog(loaded, secrets)?;
     run_staging_parts_prepared(
@@ -137,18 +137,18 @@ pub fn run_staging_parts_with_pins(
 }
 
 /// Decode one committed object of a stream's view into output rows a batch at a time, for
-/// `runnel repair plan --count data` and `--count source`.
+/// `clyote repair plan --count data` and `--count source`.
 pub fn visit_committed_rows(
-    object: &runnel_core::execution::CommittedObject<'_>,
+    object: &clyote_core::execution::CommittedObject<'_>,
     on_rows: &mut dyn FnMut(
         &[serde_json::Value],
-    ) -> Result<(), runnel_core::execution::ExecutionError>,
-) -> Result<(), runnel_core::execution::ExecutionError> {
+    ) -> Result<(), clyote_core::execution::ExecutionError>,
+) -> Result<(), clyote_core::execution::ExecutionError> {
     const DECODE_MEMORY: usize = 1024 * 1024 * 1024;
     const DECODE_BATCH: usize = 8192;
     let records = usize::try_from(object.records)
-        .map_err(|_| runnel_core::execution::ExecutionError::Budget)?;
-    runnel_formats::decode_committed_records_batched(
+        .map_err(|_| clyote_core::execution::ExecutionError::Budget)?;
+    clyote_formats::decode_committed_records_batched(
         object.format,
         object.bytes,
         object.schema_document,
@@ -164,22 +164,22 @@ pub fn visit_committed_rows(
 /// [`run_staging_parts_with_pins`] with the Iceberg catalog already opened.
 #[allow(clippy::too_many_arguments)]
 pub fn run_staging_parts_prepared(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
-    limits: &runnel_core::execution::Limits,
-    parts: runnel_formats::BatchLimits,
-    objects: impl runnel_core::execution::ObjectPort,
-    control: &mut impl runnel_core::commit::CommitControlPort,
-    http: &mut impl runnel_core::execution::HttpPort,
-    secrets: &mut impl runnel_core::execution::SecretPort,
-    clock: &mut impl runnel_core::execution::Clock,
-    cancellation: &impl runnel_core::execution::CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-    destination_pins: &[runnel_core::execution::DestinationSecretPin],
-    prepared: Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
+    limits: &clyote_core::execution::Limits,
+    parts: clyote_formats::BatchLimits,
+    objects: impl clyote_core::execution::ObjectPort,
+    control: &mut impl clyote_core::commit::CommitControlPort,
+    http: &mut impl clyote_core::execution::HttpPort,
+    secrets: &mut impl clyote_core::execution::SecretPort,
+    clock: &mut impl clyote_core::execution::Clock,
+    cancellation: &impl clyote_core::execution::CancellationPort,
+    lease_policy: clyote_core::commit::LeasePolicy,
+    destination_pins: &[clyote_core::execution::DestinationSecretPin],
+    prepared: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
     #[cfg(feature = "gcs")]
     let checkpoint_publication = crate::flat_parts::gcs_checkpoint_publication(loaded, run_id);
     #[cfg(not(feature = "gcs"))]
@@ -207,28 +207,28 @@ pub fn run_staging_parts_prepared(
 /// Run with a caller-supplied publisher of committed checkpoint views.
 #[allow(clippy::too_many_arguments)]
 pub fn run_staging_parts_prepared_with_checkpoint_publication(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
-    limits: &runnel_core::execution::Limits,
-    parts: runnel_formats::BatchLimits,
-    objects: impl runnel_core::execution::ObjectPort,
-    control: &mut impl runnel_core::commit::CommitControlPort,
-    http: &mut impl runnel_core::execution::HttpPort,
-    secrets: &mut impl runnel_core::execution::SecretPort,
-    clock: &mut impl runnel_core::execution::Clock,
-    cancellation: &impl runnel_core::execution::CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-    destination_pins: &[runnel_core::execution::DestinationSecretPin],
-    prepared: Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>,
+    limits: &clyote_core::execution::Limits,
+    parts: clyote_formats::BatchLimits,
+    objects: impl clyote_core::execution::ObjectPort,
+    control: &mut impl clyote_core::commit::CommitControlPort,
+    http: &mut impl clyote_core::execution::HttpPort,
+    secrets: &mut impl clyote_core::execution::SecretPort,
+    clock: &mut impl clyote_core::execution::Clock,
+    cancellation: &impl clyote_core::execution::CancellationPort,
+    lease_policy: clyote_core::commit::LeasePolicy,
+    destination_pins: &[clyote_core::execution::DestinationSecretPin],
+    prepared: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
     checkpoint_publication: Option<progress::CheckpointPublication>,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
     claim_raw_folders(loaded, run_id, control)?;
-    // Test only: `RUNNEL_TEST_ABORT_AT=after_upload` stops the process after the first staged upload.
+    // Test only: `CLYOTE_TEST_ABORT_AT=after_upload` stops the process after the first staged upload.
     #[cfg(feature = "gcs")]
     let objects = crate::flat_parts::AbortAfterUpload::new(objects);
-    runnel_core::commit::run_object_with_destination_pins(
+    clyote_core::commit::run_object_with_destination_pins(
         loaded,
         run_id,
         attempt_id,
@@ -249,9 +249,9 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
             // A repair of an `append_deduped` stream buffers each window and merges it into the
             // view at its end, in memory, instead of staging the window as it is.
             let merges_windows = loaded.plan.repair().is_some_and(|repair| {
-                repair.write_mode == runnel_core::commit::WriteMode::AppendDeduped
+                repair.write_mode == clyote_core::commit::WriteMode::AppendDeduped
             });
-            let sink = runnel_formats::ConfiguredRecordSink::new_for_selection(
+            let sink = clyote_formats::ConfiguredRecordSink::new_for_selection(
                 objects,
                 destination,
                 loaded.pipeline_id.clone(),
@@ -262,13 +262,13 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
             )?
             .with_primary_keys(primary_keys)
             .with_checkpoints(
-                loaded.commit_granularity == runnel_core::CommitGranularity::Window
+                loaded.commit_granularity == clyote_core::CommitGranularity::Window
                     || (loaded.plan.repair().is_some() && !merges_windows),
             )?
             .with_page_confirmation(loaded.plan.resumes_full_refresh())?;
             let sink = with_pre_run_field_ids(sink, loaded, run_id, prepared)?;
             let sink = sink.with_buffer_limit(sink_buffer_limit(loaded))?;
-            // The deduplicating merge spills to local files: under `RUNNEL_DEDUP_SPILL_DIR`, or under
+            // The deduplicating merge spills to local files: under `CLYOTE_DEDUP_SPILL_DIR`, or under
             // the system's temporary directory when the variable is unset. `incremental_merge`
             // is an in-memory merge, so a destination that asks for it spills only when the
             // variable says so.
@@ -339,10 +339,10 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
 /// with `layout: flat_parts`, or a pipeline that lands files. A folder another pipeline or
 /// stream owns refuses the run.
 fn claim_raw_folders(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
-    control: &mut impl runnel_core::commit::CommitControlPort,
-) -> Result<(), runnel_core::commit::RunFailure> {
+    control: &mut impl clyote_core::commit::CommitControlPort,
+) -> Result<(), clyote_core::commit::RunFailure> {
     #[cfg(feature = "gcs")]
     let flat_parts = crate::flat_parts::declares(loaded);
     #[cfg(not(feature = "gcs"))]
@@ -350,7 +350,7 @@ fn claim_raw_folders(
     if !flat_parts && !loaded.plan.lands_files() {
         return Ok(());
     }
-    runnel_core::raw_names::claim_raw_folders(
+    clyote_core::raw_names::claim_raw_folders(
         control,
         &loaded.pipeline_id,
         &loaded.raw_path(),
@@ -360,20 +360,20 @@ fn claim_raw_folders(
     .map_err(|refusal| {
         log::emit(&serde_json::json!({
             "severity": "ERROR",
-            "message": "runnel_raw_folder_refused",
+            "message": "clyote_raw_folder_refused",
             "pipeline_id": loaded.pipeline_id,
             "run_id": run_id,
             "raw_path": loaded.raw_path(),
             "reason": refusal.to_string(),
         }));
         let code = match refusal {
-            runnel_core::raw_names::RawFolderClaim::Owned { .. } => {
-                runnel_core::raw_names::RAW_FOLDER_OWNED
+            clyote_core::raw_names::RawFolderClaim::Owned { .. } => {
+                clyote_core::raw_names::RAW_FOLDER_OWNED
             }
-            runnel_core::raw_names::RawFolderClaim::Unavailable => "raw_folder_claim_unavailable",
+            clyote_core::raw_names::RawFolderClaim::Unavailable => "raw_folder_claim_unavailable",
         };
-        runnel_core::sources::failure::note_code("commit", "raw_folders", code);
-        runnel_core::commit::RunFailure::Execution(code)
+        clyote_core::sources::failure::note_code("commit", "raw_folders", code);
+        clyote_core::commit::RunFailure::Execution(code)
     })
 }
 
@@ -382,9 +382,9 @@ fn claim_raw_folders(
 /// other destination.
 #[cfg(feature = "iceberg-rest")]
 pub fn prepare_iceberg_catalog(
-    loaded: &runnel_core::ValidatedConfiguration,
-    secrets: &mut impl runnel_core::execution::SecretPort,
-) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, runnel_core::commit::RunFailure>
+    loaded: &clyote_core::ValidatedConfiguration,
+    secrets: &mut impl clyote_core::execution::SecretPort,
+) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, clyote_core::commit::RunFailure>
 {
     crate::iceberg_publication::prepare_catalog(loaded, secrets).map_err(|reason| {
         crate::iceberg_publication::failure::failed(
@@ -392,19 +392,19 @@ pub fn prepare_iceberg_catalog(
             &reason,
             "iceberg_catalog",
         );
-        runnel_core::commit::RunFailure::Execution("iceberg_catalog")
+        clyote_core::commit::RunFailure::Execution("iceberg_catalog")
     })
 }
 
 /// [`prepare_iceberg_catalog`] using a caller-supplied catalog HTTP transport (for tests).
 #[cfg(feature = "iceberg-rest")]
 pub fn prepare_iceberg_catalog_with<H>(
-    loaded: &runnel_core::ValidatedConfiguration,
-    secrets: &mut impl runnel_core::execution::SecretPort,
+    loaded: &clyote_core::ValidatedConfiguration,
+    secrets: &mut impl clyote_core::execution::SecretPort,
     http: H,
-) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, runnel_core::commit::RunFailure>
+) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, clyote_core::commit::RunFailure>
 where
-    H: runnel_iceberg::rest::CatalogHttpPort + Send + 'static,
+    H: clyote_iceberg::rest::CatalogHttpPort + Send + 'static,
 {
     crate::iceberg_publication::prepare_catalog_with(loaded, secrets, http).map_err(|reason| {
         crate::iceberg_publication::failure::failed(
@@ -412,18 +412,18 @@ where
             &reason,
             "iceberg_catalog",
         );
-        runnel_core::commit::RunFailure::Execution("iceberg_catalog")
+        clyote_core::commit::RunFailure::Execution("iceberg_catalog")
     })
 }
 
 /// A build without `iceberg-rest` opens no catalog. A REST catalog there is refused as not compiled.
 #[cfg(not(feature = "iceberg-rest"))]
 pub fn prepare_iceberg_catalog(
-    loaded: &runnel_core::ValidatedConfiguration,
-    _secrets: &mut impl runnel_core::execution::SecretPort,
-) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, runnel_core::commit::RunFailure>
+    loaded: &clyote_core::ValidatedConfiguration,
+    _secrets: &mut impl clyote_core::execution::SecretPort,
+) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, clyote_core::commit::RunFailure>
 {
-    let rest = runnel_core::destinations::destination_document(&loaded.destination_bytes)
+    let rest = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .and_then(|document| {
             document
                 .pointer("/iceberg/catalog/type")
@@ -432,7 +432,7 @@ pub fn prepare_iceberg_catalog(
         })
         .unwrap_or(false);
     if rest {
-        Err(runnel_core::commit::RunFailure::Execution(
+        Err(clyote_core::commit::RunFailure::Execution(
             "adapter_not_compiled",
         ))
     } else {
@@ -440,19 +440,19 @@ pub fn prepare_iceberg_catalog(
     }
 }
 
-fn declares_iceberg(loaded: &runnel_core::ValidatedConfiguration) -> bool {
-    runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes)
+fn declares_iceberg(loaded: &clyote_core::ValidatedConfiguration) -> bool {
+    clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes)
 }
 
 /// Reads an Iceberg destination's pre-run table metadata (including its `main` snapshot run ID
 /// and carried REST catalog) for an idle output retry without opening a record sink. No-op for any
 /// non-Iceberg destination; refuses when built without `iceberg-rest`.
 pub fn iceberg_prepare_idle_run(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
-    prepared: Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>,
+    prepared: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
     budget: AfterRunBudget,
-) -> Result<(), runnel_core::commit::RunFailure> {
+) -> Result<(), clyote_core::commit::RunFailure> {
     #[cfg(feature = "iceberg-rest")]
     {
         crate::iceberg_publication::pre_run_field_ids_within(loaded, run_id, prepared, budget)
@@ -463,14 +463,14 @@ pub fn iceberg_prepare_idle_run(
                     &reason,
                     "iceberg_catalog",
                 );
-                runnel_core::commit::RunFailure::Execution("iceberg_catalog")
+                clyote_core::commit::RunFailure::Execution("iceberg_catalog")
             })
     }
     #[cfg(not(feature = "iceberg-rest"))]
     {
         let _ = (run_id, prepared, budget);
         if declares_iceberg(loaded) {
-            Err(runnel_core::commit::RunFailure::Execution(
+            Err(clyote_core::commit::RunFailure::Execution(
                 "adapter_not_compiled",
             ))
         } else {
@@ -491,12 +491,12 @@ pub fn forget_iceberg_pre_run(run_id: &str) {
 /// Gives the run's sink the Iceberg field IDs of each selected stream's table, loaded before the run.
 /// The sink stays as it is for any other destination. A destination that declares an Iceberg table
 /// fails closed in a build without the `iceberg-rest` feature.
-fn with_pre_run_field_ids<O: runnel_core::execution::ObjectPort>(
-    sink: runnel_formats::ConfiguredRecordSink<O>,
-    loaded: &runnel_core::ValidatedConfiguration,
+fn with_pre_run_field_ids<O: clyote_core::execution::ObjectPort>(
+    sink: clyote_formats::ConfiguredRecordSink<O>,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
-    prepared: Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>,
-) -> Result<runnel_formats::ConfiguredRecordSink<O>, runnel_core::execution::ExecutionError> {
+    prepared: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
+) -> Result<clyote_formats::ConfiguredRecordSink<O>, clyote_core::execution::ExecutionError> {
     #[cfg(feature = "iceberg-rest")]
     {
         crate::iceberg_publication::with_pre_run_field_ids(sink, loaded, run_id, prepared).map_err(
@@ -505,12 +505,12 @@ fn with_pre_run_field_ids<O: runnel_core::execution::ObjectPort>(
                     crate::iceberg_publication::failure::step::FIELD_IDS,
                     &reason,
                 );
-                runnel_core::sources::failure::note_failure(
+                clyote_core::sources::failure::note_failure(
                     crate::iceberg_publication::failure::COMPONENT,
                     crate::iceberg_publication::failure::step::FIELD_IDS,
-                    &runnel_core::execution::ExecutionError::Sink,
+                    &clyote_core::execution::ExecutionError::Sink,
                 );
-                runnel_core::execution::ExecutionError::Sink
+                clyote_core::execution::ExecutionError::Sink
             },
         )
     }
@@ -518,7 +518,7 @@ fn with_pre_run_field_ids<O: runnel_core::execution::ObjectPort>(
     {
         let _ = (run_id, prepared);
         if declares_iceberg(loaded) {
-            Err(runnel_core::execution::ExecutionError::Configuration)
+            Err(clyote_core::execution::ExecutionError::Configuration)
         } else {
             Ok(sink)
         }
@@ -528,7 +528,7 @@ fn with_pre_run_field_ids<O: runnel_core::execution::ObjectPort>(
 /// Where the events cursor stood before the run, as the events baseline read it: `None` without an
 /// `events` block.
 #[cfg(feature = "events")]
-pub type EventsBefore = Option<runnel_core::events::CursorBefore>;
+pub type EventsBefore = Option<clyote_core::events::CursorBefore>;
 /// A build without events has no cursor.
 #[cfg(not(feature = "events"))]
 pub type EventsBefore = ();
@@ -605,7 +605,7 @@ fn publications(
 /// published in its manifest.
 pub fn publish_after_run<C: CommitControlPort>(
     control: &mut C,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -624,7 +624,7 @@ pub fn publish_after_run<C: CommitControlPort>(
 /// call is clamped to what is left, and what is not finished by then is pending for the next run.
 pub fn publish_after_run_within<C: CommitControlPort>(
     control: &mut C,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -679,11 +679,11 @@ pub fn publish_after_run_within<C: CommitControlPort>(
 #[cfg(feature = "gcs")]
 pub fn publish_after_run_with_flat_parts_within<
     C: CommitControlPort,
-    D: runnel_gcs::flat_parts::PublishedObjectPort,
+    D: clyote_gcs::flat_parts::PublishedObjectPort,
 >(
     control: &mut C,
     data: &mut D,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -724,10 +724,10 @@ pub fn publish_after_run_with_flat_parts_within<
 #[cfg(feature = "events")]
 pub fn publish_after_run_with_publisher<
     C: CommitControlPort,
-    P: runnel_core::events::EventPublisher,
+    P: clyote_core::events::EventPublisher,
 >(
     control: &mut C,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -763,12 +763,12 @@ pub fn publish_after_run_with_publisher<
 #[cfg(all(feature = "events", feature = "gcs"))]
 pub fn publish_after_run_with_flat_parts_and_publisher<
     C: CommitControlPort,
-    D: runnel_gcs::flat_parts::PublishedObjectPort,
-    P: runnel_core::events::EventPublisher,
+    D: clyote_gcs::flat_parts::PublishedObjectPort,
+    P: clyote_core::events::EventPublisher,
 >(
     control: &mut C,
     data: &mut D,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -804,10 +804,10 @@ pub fn publish_after_run_with_flat_parts_and_publisher<
 #[cfg(feature = "iceberg-rest")]
 pub fn publish_after_run_with_iceberg_objects<
     C: CommitControlPort,
-    O: runnel_core::execution::ObjectPort + runnel_iceberg::TableObjectRead,
+    O: clyote_core::execution::ObjectPort + clyote_iceberg::TableObjectRead,
 >(
     control: &mut C,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -842,10 +842,10 @@ pub fn publish_after_run_with_iceberg_objects<
 /// build without the `iceberg-rest` feature publishes no snapshot and ignores `objects`.
 pub fn publish_after_run_with_objects<
     C: CommitControlPort,
-    O: runnel_core::execution::ObjectPort + runnel_iceberg::TableObjectRead,
+    O: clyote_core::execution::ObjectPort + clyote_iceberg::TableObjectRead,
 >(
     control: &mut C,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -872,11 +872,11 @@ pub fn publish_after_run_with_objects<
 #[cfg(all(feature = "events", feature = "iceberg-rest"))]
 pub fn publish_after_run_with<
     C: CommitControlPort,
-    O: runnel_core::execution::ObjectPort + runnel_iceberg::TableObjectRead,
-    P: runnel_core::events::EventPublisher,
+    O: clyote_core::execution::ObjectPort + clyote_iceberg::TableObjectRead,
+    P: clyote_core::events::EventPublisher,
 >(
     control: &mut C,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
@@ -918,26 +918,26 @@ pub fn publish_after_run_with<
 #[allow(clippy::too_many_arguments)]
 fn publish_after_run_inner<C: CommitControlPort>(
     control: &mut C,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
     #[cfg(feature = "gcs")] publish_flat_parts: impl FnOnce(
         &mut C,
-        &runnel_core::ValidatedConfiguration,
+        &clyote_core::ValidatedConfiguration,
         &RunManifest,
         &str,
     ) -> crate::flat_parts::AfterCommit,
     #[cfg(feature = "iceberg-rest")]
     publish_iceberg: impl FnOnce(
         &mut C,
-        &runnel_core::ValidatedConfiguration,
+        &clyote_core::ValidatedConfiguration,
         &RunManifest,
         &str,
     ) -> crate::iceberg_publication::AfterCommit,
     #[cfg(feature = "events")] publish_events: impl FnOnce(
         &mut C,
-        &runnel_core::ValidatedConfiguration,
+        &clyote_core::ValidatedConfiguration,
         &RunManifest,
         &str,
         Option<&str>,
@@ -981,7 +981,7 @@ fn publish_after_run_inner<C: CommitControlPort>(
     let publish = publications(manifest, iceberg_pending, events_pending);
     #[cfg(all(feature = "otel", any(feature = "events", feature = "iceberg-rest")))]
     let _publish_span = (publish.iceberg || publish.events)
-        .then(|| runnel_core::telemetry::Phase::start("runnel.publish"));
+        .then(|| clyote_core::telemetry::Phase::start("clyote.publish"));
     #[cfg(feature = "iceberg-rest")]
     let snapshot = if publish.iceberg {
         publish_iceberg(control, loaded, manifest, run_id)

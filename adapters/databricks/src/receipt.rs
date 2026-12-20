@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, CursorCheckpoint, ExpiredRun,
     ExternalCommittedOutput, ExternalRecordFacts, ExternalRecordRules, ExternalRecovery,
     ExternalRunExtras, ExternalTableRef, ManifestInputs, ObjectRef, RunManifest,
@@ -12,8 +12,8 @@ use runnel_core::commit::{
     compare_and_swap_external_publication, external_evolution_proof, external_run_manifest,
     pointer_path, validate_external_record,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{MemoryMetrics, SourceSchemaObservation};
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{MemoryMetrics, SourceSchemaObservation};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::control::{COMMIT_PREFIX, DESTINATION_TYPE};

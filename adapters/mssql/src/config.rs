@@ -1,19 +1,19 @@
 //! Destination settings, validation, and registration with the core.
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::destinations::{
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::destinations::{
     DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
     StreamSelection,
 };
-use runnel_core::digest::sha256_hex;
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::{Diagnostic, destinations};
+use clyote_core::digest::sha256_hex;
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::{Diagnostic, destinations};
 use serde_json::Value;
 use std::{any::Any, sync::Arc};
 
 use crate::receipt::MssqlTerminalRecords;
 use crate::{DESTINATION_TYPE, OUTPUT_FORMAT, SUPPORTED_FIELDS, quote, sql};
 
-/// Runnel-owned SQL Server destination settings, validated without opening the file.
+/// Clyote-owned SQL Server destination settings, validated without opening the file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DestinationConfig {
     pub host: String,
@@ -83,13 +83,13 @@ impl DestinationConfig {
             }
             _ => return Err("/password_secret".to_owned()),
         };
-        if !runnel_core::secrets::reference_is_valid(credential_reference) {
+        if !clyote_core::secrets::reference_is_valid(credential_reference) {
             return Err("/password_secret".to_owned());
         }
         let table_prefix = object
             .get("table_prefix")
             .and_then(Value::as_str)
-            .unwrap_or("runnel");
+            .unwrap_or("clyote");
         if table_prefix.is_empty()
             || table_prefix.len() > 128
             || !table_prefix
@@ -158,7 +158,7 @@ impl DestinationConfig {
         ) {
             Ok(())
         } else {
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED")
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED")
         }
     }
 
@@ -167,8 +167,8 @@ impl DestinationConfig {
     pub(crate) fn repair_cursor_column(
         &self,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
-        use runnel_core::destinations::RepairCursorColumn;
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
+        use clyote_core::destinations::RepairCursorColumn;
         let columns = crate::sql::columns(&self.schema).ok()?;
         match columns
             .iter()
@@ -188,19 +188,19 @@ impl DestinationConfig {
     /// code.
     pub(crate) fn repair_columns_supported(
         &self,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
         // An `append_deduped` stream merges each window by its key and its cursor, so what its
         // repair needs of the table is what `skip_existing` needs: the key as plain columns.
         let dedup = if self.deduplicates() {
-            runnel_core::commit::RepairDedup::SkipExisting
+            clyote_core::commit::RepairDedup::SkipExisting
         } else {
             dedup
         };
         let columns = crate::sql::columns(&self.schema).map_err(|_| "destination_invalid")?;
-        if dedup == runnel_core::commit::RepairDedup::Replace {
+        if dedup == clyote_core::commit::RepairDedup::Replace {
             return match columns.iter().find(|column| column.name == cursor_field) {
                 Some(column)
                     if matches!(
@@ -212,7 +212,7 @@ impl DestinationConfig {
                 {
                     Ok(())
                 }
-                _ => Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+                _ => Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
             };
         }
         if !primary_key.is_empty()
@@ -222,7 +222,7 @@ impl DestinationConfig {
         {
             Ok(())
         } else {
-            Err("RNL-REPAIR-KEY-COLUMN")
+            Err("CLY-REPAIR-KEY-COLUMN")
         }
     }
 
@@ -266,7 +266,7 @@ impl DestinationConfig {
             .expect("SQL Server declares its native operation");
         mode.filter(|mode| capabilities.supports_pair(source_mode, *mode))
             .ok_or_else(|| diagnostic(
-                "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                 "destination",
                 "/write_mode",
                 "SQL Server supports full_refresh with append, overwrite, or overwrite_deduped, and incremental with append or append_deduped.",
@@ -280,7 +280,7 @@ pub fn register() -> Result<(), RegistrationError> {
     destinations::register(DestinationRegistration {
         destination_type: DESTINATION_TYPE,
         contract: Arc::new(MssqlDestinationContract),
-        flags: runnel_core::destinations::DestinationFlags {
+        flags: clyote_core::destinations::DestinationFlags {
             skip_previous_object_reads: true,
             retries_expired_runs: true,
             accepts_files: false,
@@ -349,7 +349,7 @@ impl DestinationContract for MssqlDestinationContract {
                     "password_secret":{"type":"string", "secret":true},
                     "access_token_secret":{"type":"string", "secret":true},
                     "ssl_mode":{"enum":["verify-full","disable"],"default":"verify-full"},
-                    "table_prefix":{"type":"string", "pattern":"^[A-Za-z0-9_]{1,128}$", "default":"runnel"},
+                    "table_prefix":{"type":"string", "pattern":"^[A-Za-z0-9_]{1,128}$", "default":"clyote"},
                     "write_mode":{"type":"string", "default":"overwrite"},
                     "schema":{"type":"object"},
                     "reject_empty_overwrite":{"type":"boolean", "default":true}
@@ -357,7 +357,7 @@ impl DestinationContract for MssqlDestinationContract {
             }
         });
         Some(
-            self.capabilities(runnel_core::destinations::DestinationOperation::NativeRun)
+            self.capabilities(clyote_core::destinations::DestinationOperation::NativeRun)
                 .expect("adapter declares native execution")
                 .constrain_specification(specification),
         )
@@ -372,7 +372,7 @@ impl DestinationContract for MssqlDestinationContract {
             Ok(config) => config,
             Err(path) => {
                 return vec![diagnostic(
-                    "RNL-MSSQL-DESTINATION-INVALID",
+                    "CLY-MSSQL-DESTINATION-INVALID",
                     "destination",
                     path,
                     "SQL Server destination configuration or schema is invalid.",
@@ -387,7 +387,7 @@ impl DestinationContract for MssqlDestinationContract {
                     "incremental" => SourceSyncMode::Incremental,
                     _ => {
                         return Some(diagnostic(
-                            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                             "pipeline",
                             format!("/streams/{}", stream.index),
                             "SQL Server does not support the selected source sync mode.",
@@ -407,11 +407,11 @@ impl DestinationContract for MssqlDestinationContract {
                         Ok(Some(paths)) if !paths.is_empty() => {
                             let declared = crate::sql::columns(&config.schema).unwrap_or_default();
                             if paths.iter().any(|path| {
-                                !runnel_core::mapping::primary_key_paths_exist(&config.schema, std::slice::from_ref(path))
+                                !clyote_core::mapping::primary_key_paths_exist(&config.schema, std::slice::from_ref(path))
                                     || !crate::sql::is_key_path(&declared, path)
                             }) {
                                 errors.push(diagnostic(
-                                    "RNL-PRIMARY-KEY-SCHEMA-MISMATCH",
+                                    "CLY-PRIMARY-KEY-SCHEMA-MISMATCH",
                                     "destination",
                                     format!("/streams/{}/primary_key", stream.index),
                                     "Every primary-key path must be one declared top-level scalar field of the SQL Server output schema.",
@@ -419,14 +419,14 @@ impl DestinationContract for MssqlDestinationContract {
                             }
                         }
                         _ => errors.push(diagnostic(
-                            "RNL-PRIMARY-KEY-REQUIRED",
+                            "CLY-PRIMARY-KEY-REQUIRED",
                             "destination",
                             format!("/streams/{}/primary_key", stream.index),
                             "Deduplicated SQL Server modes require a non-empty source primary_key.",
                         )),
                     }
                     if let Some(cursor) = &stream.cursor {
-                        let declared = runnel_core::dedup::declared_cursor(&config.schema, &cursor.field);
+                        let declared = clyote_core::dedup::declared_cursor(&config.schema, &cursor.field);
                         if let Some(error) = cursor.typing_diagnostic(declared) {
                             errors.push(error);
                         }
@@ -442,7 +442,7 @@ impl DestinationContract for MssqlDestinationContract {
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = DestinationConfig::parse(destination).map_err(|path| {
             diagnostic(
-                "RNL-MSSQL-DESTINATION-INVALID",
+                "CLY-MSSQL-DESTINATION-INVALID",
                 "destination",
                 path,
                 "SQL Server destination configuration or schema is invalid.",
@@ -450,7 +450,7 @@ impl DestinationContract for MssqlDestinationContract {
         })?;
         let identity = config.output_identity().map_err(|path| {
             diagnostic(
-                "RNL-MSSQL-DESTINATION-INVALID",
+                "CLY-MSSQL-DESTINATION-INVALID",
                 "destination",
                 path,
                 "SQL Server output schema cannot be represented canonically.",
@@ -467,7 +467,7 @@ pub struct LoadedMssql {
 
 /// The validated local SQL Server destination settings from a loaded pipeline.
 pub fn destination_config(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
 ) -> Option<&DestinationConfig> {
     loaded
         .external_destination
@@ -488,7 +488,7 @@ impl LoadedDestination for LoadedMssql {
 
     fn contract_mismatch(&self) -> Diagnostic {
         diagnostic(
-            "RNL-MSSQL-DESTINATION-MISMATCH",
+            "CLY-MSSQL-DESTINATION-MISMATCH",
             "destination",
             "/schema",
             "SQL Server destination output identity does not match the selected pipeline.",

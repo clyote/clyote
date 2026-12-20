@@ -1,8 +1,8 @@
-//! The logical names of Runnel Enrich's records inside a destination.
+//! The logical names of Clyote Enrich's records inside a destination.
 //!
 //! Every record lies under `enrich/<pipeline>/` (or `enrich/shared/` for the cross-pipeline
 //! result cache). A control store maps that logical root to `<hidden>/control/enrich/`; see
-//! `runnel_core::commit::hidden_area`. Keeping the prefix here means a change to the logical root
+//! `clyote_core::commit::hidden_area`. Keeping the prefix here means a change to the logical root
 //! is one edit, not one per record kind.
 
 /// The area of one pipeline: `enrich/<pipeline>/`.

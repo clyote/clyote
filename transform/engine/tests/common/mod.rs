@@ -1,4 +1,4 @@
-//! Shared fixtures for the Runnel Transform tests. All data is synthetic.
+//! Shared fixtures for the Clyote Transform tests. All data is synthetic.
 
 #![allow(dead_code)]
 
@@ -10,7 +10,7 @@ use arrow::compute::cast;
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use arrow::util::display::array_value_to_string;
 
-use runnel_transform::{Limits, TransformError};
+use clyote_transform::{Limits, TransformError};
 
 pub const SURVEY_READINGS_SQL: &str = include_str!("../../sql/survey_readings.sql");
 pub const SURVEYS_SQL: &str = include_str!("../../sql/surveys.sql");
@@ -26,11 +26,11 @@ pub fn at(seconds: i64) -> i64 {
 pub fn raw_schema() -> SchemaRef {
     let ts = DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()));
     Arc::new(Schema::new(vec![
-        Field::new("_runnel_record_json", DataType::Utf8, true),
-        Field::new("_runnel_extracted_at", ts.clone(), true),
-        Field::new("_runnel_raw_id", DataType::Utf8, false),
-        Field::new("_runnel_generation_id", DataType::Utf8, false),
-        Field::new("_runnel_metadata_json", DataType::Utf8, true),
+        Field::new("_clyote_record_json", DataType::Utf8, true),
+        Field::new("_clyote_extracted_at", ts.clone(), true),
+        Field::new("_clyote_raw_id", DataType::Utf8, false),
+        Field::new("_clyote_generation_id", DataType::Utf8, false),
+        Field::new("_clyote_metadata_json", DataType::Utf8, true),
         Field::new("surveyId", DataType::Utf8, true),
         Field::new("surveyStart", ts.clone(), true),
         Field::new("surveyEnd", ts, true),
@@ -303,7 +303,7 @@ pub fn run_one(
     sql: &str,
     inputs: &BTreeMap<String, Vec<RecordBatch>>,
 ) -> Result<Vec<RecordBatch>, TransformError> {
-    let mut out = runnel_transform::run(inputs, &[(name, sql)], &default_limits())?;
+    let mut out = clyote_transform::run(inputs, &[(name, sql)], &default_limits())?;
     Ok(out.remove(name).expect("the requested output is returned"))
 }
 

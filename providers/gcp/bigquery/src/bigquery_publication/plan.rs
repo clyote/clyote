@@ -46,7 +46,7 @@ pub(super) fn plan_publication(
     prior_intent: Option<&crate::bigquery_control::BigQueryQueryIntent>,
 ) -> Result<PublicationPlan, BigQueryApiError> {
     use crate::bigquery_control::{BigQueryStreamCommit, BigQueryTableRef};
-    use runnel_core::{
+    use clyote_core::{
         commit::{SourceSyncMode, WriteMode},
         mapping::OutputIdentity,
     };

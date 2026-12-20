@@ -1,8 +1,8 @@
 //! The result of a run that stopped at a token total: the `limit` object, the log event and the
 //! printed result. Nothing was published, and it is not a failure (exit code 0).
 
-use runnel_runtime::log;
-use runnel_runtime::result::Console;
+use clyote_runtime::log;
+use clyote_runtime::result::Console;
 use serde_json::{Value, json};
 
 use crate::enrich::{LimitStop, Totals, limit_message};
@@ -21,7 +21,7 @@ pub fn limit_value(found: &LimitStop) -> Value {
         "limit": reached.limit,
         "remaining": reached.remaining(),
         "needed": reached.needed,
-        "period": reached.period.map(runnel_enrich::Period::name),
+        "period": reached.period.map(clyote_enrich::Period::name),
         "reached": true,
         "items_done": found.done,
         "items_remaining": found.remaining,

@@ -1,6 +1,6 @@
-//! Publishes one Iceberg snapshot of a Runnel stream view through an Iceberg REST catalog.
+//! Publishes one Iceberg snapshot of a Clyote stream view through an Iceberg REST catalog.
 //!
-//! The snapshot lists every live data file of the view, so the table always equals the Runnel
+//! The snapshot lists every live data file of the view, so the table always equals the Clyote
 //! pointer's view. The caller moves the pointer first; this module then makes the catalog's
 //! `main` branch equal that view. The catalog commit is guarded by `assert-ref-snapshot-id`, so
 //! a concurrent writer is refused rather than merged. An ambiguous commit (the reply was lost) is
@@ -20,9 +20,9 @@
 //! cap. `expire_snapshots` removes old snapshot references by a metadata commit that asserts `main`
 //! and keeps every snapshot a ref names. It deletes no object.
 use crate::catalog::{CatalogError, IcebergCatalog, LoadedTable, LocationScheme, TableObjectRead};
-use runnel_core::digest::sha256_hex;
-use runnel_core::execution::{ExecutionError, ObjectPort};
-use runnel_formats::iceberg::{
+use clyote_core::digest::sha256_hex;
+use clyote_core::execution::{ExecutionError, ObjectPort};
+use clyote_formats::iceberg::{
     DataManifestEntry, IcebergDataFile, IcebergFieldIds, ManifestListEntry, PartitionSpec,
     SnapshotSpec, decode_data_manifest, decode_manifest_list, encode_diff_snapshot,
     encode_existing_manifest, encode_snapshot, iceberg_schema, iceberg_schema_with_ids,
@@ -32,16 +32,16 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// The snapshot summary property that holds the origin pointer generation. It equals the snapshot ID.
-pub const ORIGIN_GENERATION_KEY: &str = "runnel.origin-generation";
+pub const ORIGIN_GENERATION_KEY: &str = "clyote.origin-generation";
 /// The snapshot summary property that holds the ID of the run that committed the origin generation.
-pub const RUN_ID_KEY: &str = "runnel.run-id";
+pub const RUN_ID_KEY: &str = "clyote.run-id";
 /// The snapshot summary property that holds the pipeline whose commit pointer the snapshot shows. With
 /// the run ID it locates the run's manifest, so a reader of the table can trace a snapshot to its run.
-pub const PIPELINE_ID_KEY: &str = "runnel.pipeline-id";
+pub const PIPELINE_ID_KEY: &str = "clyote.pipeline-id";
 /// The snapshot summary property that holds the number of data files in the view the snapshot lists.
-pub const VIEW_FILES_KEY: &str = "runnel.view-files";
+pub const VIEW_FILES_KEY: &str = "clyote.view-files";
 /// The snapshot summary property that holds the view digest of those files, in view order.
-pub const VIEW_SHA256_KEY: &str = "runnel.view-sha256";
+pub const VIEW_SHA256_KEY: &str = "clyote.view-sha256";
 /// The largest manifest list an append reads back. A list over this size falls back to the full listing.
 const MAX_MANIFEST_LIST_BYTES: usize = 1_048_576;
 /// The largest data manifest read back when diffing an incremental merge snapshot.
@@ -106,7 +106,7 @@ pub enum PublishError {
     Catalog(CatalogError),
     Storage(ExecutionError),
     /// The catalog holds a different snapshot than this attempt expected, or a newer one. The
-    /// Runnel pointer has one fenced writer, so the publication is refused, never merged.
+    /// Clyote pointer has one fenced writer, so the publication is refused, never merged.
     Stale,
     /// The publication does not fit the destination's contract.
     Invalid,
@@ -124,14 +124,14 @@ impl PublishError {
     /// The registered diagnostic code of this refusal.
     pub fn code(&self) -> &'static str {
         match self {
-            Self::SchemaChange => "RNL-ICEBERG-PUBLICATION-SCHEMA-CHANGE",
-            Self::Catalog(_) => "RNL-ICEBERG-PUBLICATION-CATALOG",
-            Self::Storage(_) => "RNL-ICEBERG-PUBLICATION-STORAGE",
-            Self::Stale => "RNL-ICEBERG-PUBLICATION-STALE",
-            Self::Invalid => "RNL-ICEBERG-PUBLICATION-INVALID",
-            Self::ViewMismatch => "RNL-ICEBERG-PUBLICATION-VIEW-MISMATCH",
-            Self::FormatVersion => "RNL-ICEBERG-PUBLICATION-FORMAT-VERSION",
-            Self::LocationBucket => "RNL-ICEBERG-PUBLICATION-LOCATION-BUCKET",
+            Self::SchemaChange => "CLY-ICEBERG-PUBLICATION-SCHEMA-CHANGE",
+            Self::Catalog(_) => "CLY-ICEBERG-PUBLICATION-CATALOG",
+            Self::Storage(_) => "CLY-ICEBERG-PUBLICATION-STORAGE",
+            Self::Stale => "CLY-ICEBERG-PUBLICATION-STALE",
+            Self::Invalid => "CLY-ICEBERG-PUBLICATION-INVALID",
+            Self::ViewMismatch => "CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH",
+            Self::FormatVersion => "CLY-ICEBERG-PUBLICATION-FORMAT-VERSION",
+            Self::LocationBucket => "CLY-ICEBERG-PUBLICATION-LOCATION-BUCKET",
         }
     }
 }
@@ -914,7 +914,7 @@ fn view_summary_matches(metadata: &Value, snapshot_id: i64, files: &[IcebergData
 }
 
 /// The snapshot of the table's metadata with this ID.
-/// The run ID the table's `main` snapshot records (`runnel.run-id`): the run whose commit the table
+/// The run ID the table's `main` snapshot records (`clyote.run-id`): the run whose commit the table
 /// shows. `None` for a table with no `main`, or a snapshot without the property.
 pub fn main_run_id(metadata: &Value) -> Option<String> {
     let main = current_main(metadata).ok()??;
@@ -983,7 +983,7 @@ fn partition_in<'a>(
 }
 
 /// The table's default partition spec must equal the publication's, field for field. A table that
-/// lists no spec is unpartitioned. A default that is not spec 0 is refused, because Runnel writes
+/// lists no spec is unpartitioned. A default that is not spec 0 is refused, because Clyote writes
 /// spec 0 only. A different spec is a schema change, so nothing is committed.
 fn check_default_spec(metadata: &Value, partition: &PartitionSpec<'_>) -> Result<(), PublishError> {
     let invalid = PublishError::Catalog(CatalogError::InvalidResponse);

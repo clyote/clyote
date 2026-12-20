@@ -1,10 +1,10 @@
-# View source type reference: the document the view family reads (adapters/runnel-view/src/lib.rs,
-# compile_document; the runnel binary registers the family with the `view` feature). A view reads
+# View source type reference: the document the view family reads (adapters/clyote-view/src/lib.rs,
+# compile_document; the clyote binary registers the family with the `view` feature). A view reads
 # the committed output of another pipeline. origin names that pipeline, its format (avro or
 # parquet) and exactly one location: a GCS bucket with an optional prefix, or a local directory
 # with no prefix. This example reads a pipeline named orders from a bucket.
-api_version: runnel/v1
-kind: runnel-view
+api_version: clyote/v1
+kind: clyote-view
 origin:
   pipeline_id: orders
   bucket: example-bucket
