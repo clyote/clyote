@@ -407,7 +407,7 @@ fn every_code_in_source_is_registered() {
     }
     assert!(
         missing.is_empty() && unknown_prefixes.is_empty() && mixed.is_empty(),
-        "RNL codes used in source but not in clyote/core/registry/*.tsv \
+        "CLY codes used in source but not in clyote/core/registry/*.tsv \
          (add a row, or list an inline-test-only code in INLINE_TEST_ONLY):\n{}\n\
          Prefixes not in FAMILY_PREFIXES (a code is a literal, never built at run time):\n{}\n\
          Codes not in upper case with `-` between words:\n{}",
@@ -562,7 +562,7 @@ fn registry_is_well_formed() {
                 let prefix = if name == CLYOTE_ENRICH_REGISTRY {
                     "ENR"
                 } else {
-                    "RNL"
+                    "CLY"
                 };
                 let well_formed_code = groups.len() >= 3
                     && groups[0] == prefix

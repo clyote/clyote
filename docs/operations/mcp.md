@@ -292,7 +292,7 @@ A call the server refuses by itself has only `diagnostics`, with one of these co
 | `CLY-MCP-AUDIT-LOG-FAILED` | The audit log could not be written, so no tool with an effect runs. |
 | `CLY-MCP-CLYOTE-UNAVAILABLE` | The `clyote` executable did not start. |
 | `CLY-MCP-COMPANION-UNAVAILABLE` | A Clyote Transform, Clyote Enrich or clyote-ops executable is missing or could not start. |
-| `CLY-MCP-COMMAND-FAILED` | The command failed without reporting a registered RNL diagnostic, on standard error or in the error object of standard output. Its details remain in the result. |
+| `CLY-MCP-COMMAND-FAILED` | The command failed without reporting a registered CLY diagnostic, on standard error or in the error object of standard output. Its details remain in the result. |
 | `CLY-COMMAND-NOT-COMPILED` | The installed executable omitted the feature that implements this command. |
 | `CLY-MCP-ENDPOINT-REFUSED` | `enrich_run` was given a pipeline whose model endpoint is not Google's Vertex origin, or that allows a custom endpoint. |
 | `CLY-MCP-AUDIO-REFUSED` | `enrich_run` was given a pipeline with an `audio` block. |

@@ -651,7 +651,7 @@ mod tests {
         for (prompt, arguments) in [
             (DIAGNOSE, json!({})),
             (DIAGNOSE, json!({"code": "cly-sync-mode-invalid"})),
-            (DIAGNOSE, json!({"code": "RNL"})),
+            (DIAGNOSE, json!({"code": "CLY"})),
             (
                 DIAGNOSE,
                 json!({"code": "CLY-SYNC-MODE-INVALID", "exit_code": "300"}),

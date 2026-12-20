@@ -196,24 +196,25 @@ fn every_product_variable_in_code_is_documented() {
 }
 
 /// One prefix per product: no product source, and not the contract itself, names a variable
-/// with the former `CLY_` prefix.
+/// with a former prefix: the short one of the earliest builds or the one of the product's first name.
+/// The prefixes are built from pieces so that this file does not spell them.
 #[test]
-fn no_variable_uses_the_former_prefix() {
-    let former = ["RNL", "_"].concat();
-    let mut offenders = Vec::new();
-    for (path, text) in code_files() {
-        if text
-            .match_indices(&former)
-            .any(|(at, _)| text[at + former.len()..].starts_with(|c: char| c.is_ascii_uppercase()))
-        {
-            offenders.push(path);
-        }
-    }
+fn no_variable_uses_a_former_prefix() {
     let document = read(&document_path());
-    assert!(
-        offenders.is_empty() && !document.contains(&former),
-        "the former variable prefix is still in use: {offenders:?}"
-    );
+    for former in [["RNL", "_"].concat(), ["RUN", "NEL_"].concat()] {
+        let mut offenders = Vec::new();
+        for (path, text) in code_files() {
+            if text.match_indices(&former).any(|(at, _)| {
+                text[at + former.len()..].starts_with(|c: char| c.is_ascii_uppercase())
+            }) {
+                offenders.push(path);
+            }
+        }
+        assert!(
+            offenders.is_empty() && !document.contains(&former),
+            "the former variable prefix `{former}` is still in use: {offenders:?}"
+        );
+    }
 }
 
 #[test]
