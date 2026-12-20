@@ -19,7 +19,7 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 | `clyote-enrich taxonomy propose` | Drafts a taxonomy for a smart classification from a sample of the texts it reads. See below. |
 | `clyote-enrich taxonomy approve` | Checks an edited draft, stamps it approved and writes the approved taxonomy file. See below. |
 | `clyote-enrich taxonomy drift` | Sums the stats of the committed runs over a window and drafts the next taxonomy version when the share of `other` passes the threshold. See below. |
-| `clyote enrich <args>` | Does not start `clyote-enrich`: it refuses with `CLY-COMMAND-MOVED` and exit code 2, and the message names the command to run (`clyote-enrich run <args>`, or `clyote-enrich plan` or `clyote-enrich validate` for those). Run `clyote-enrich` itself. |
+| `clyote enrich <args>` | The primary spelling of `clyote-enrich <args>`: `clyote` finds `clyote-enrich` beside itself (or in `CLYOTE_ENRICH_BIN`), checks that it reports the same release, and becomes it, with the same streams, environment and exit code. Write options after the word. A missing executable exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release with `CLY-COMPANION-INCOMPATIBLE`. The lookup rules are those of [`clyote transform`](transform.md#clyote-transform-starts-clyote-transform); `clyote-enrich <args>` stays valid. |
 
 `clyote-enrich run` takes the flags of `clyote-transform run` (`--pipeline`, `--idempotency-key`, `--max-runs`, `--json` and the limit
 flags) and has its exit codes: `0` succeeded, `2` the run could not start, `3` the run failed, `4` it was cancelled by

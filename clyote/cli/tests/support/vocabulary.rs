@@ -118,6 +118,10 @@ pub fn restricted_name(name: &str, text: &str, allowed: impl Fn(&str) -> bool) -
         .collect()
 }
 
+/// The words of `clyote` that hand the process to another executable: `clyote <word> --help` prints
+/// that executable's help, so this walk does not enter them.
+const FORWARDING_WORDS: [&str; 4] = ["transform", "enrich", "ops", "mcp"];
+
 /// The help of `binary` and of every subcommand below it: `(command line, help text)`.
 pub fn help_pages(binary: &Path) -> Vec<(String, String)> {
     let name = binary
@@ -140,6 +144,14 @@ pub fn help_pages(binary: &Path) -> Vec<(String, String)> {
         );
         let text = String::from_utf8(output.stdout).expect("help is UTF-8");
         for subcommand in subcommands(&text) {
+            // `clyote transform --help` is the help of another executable, which its own vocabulary
+            // test reads; the line that lists the word in `clyote --help` is checked here.
+            if name == "clyote"
+                && path.is_empty()
+                && FORWARDING_WORDS.contains(&subcommand.as_str())
+            {
+                continue;
+            }
             let mut child = path.clone();
             child.push(subcommand);
             pending.push(child);

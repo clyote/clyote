@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and Clyote Enrich registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-901 codes in 107 families.
+903 codes in 107 families.
 
 ## adapter
 
@@ -235,6 +235,8 @@ This page is generated from the Clyote and Clyote Enrich registry TSV files. Do 
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-COMPANION-INCOMPATIBLE` | The selected executable failed its identity check or reported a different product or version. | Install the expected companion from the same release as clyote and point the binary override at its absolute path. |
+| `CLY-COMPANION-NOT-FOUND` | clyote transform, enrich, ops or mcp found no executable to start: its override variable is unset or unusable and none is beside clyote; PATH is not searched. | Install it from the same release beside clyote, or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN, CLYOTE_OPS_BIN or CLYOTE_MCP_BIN to an absolute path. |
+| `CLY-COMPANION-START-FAILED` | clyote transform, enrich, ops or mcp verified the executable but the system refused to start it. | Check that the file is a program of this platform and from the same release as clyote, then run it directly to see the reason. |
 
 ## configuration
 

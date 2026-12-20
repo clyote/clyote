@@ -18,15 +18,15 @@ fn u12_t19_clap_tree_and_json_tree_have_no_drift() {
     assert!(completions.contains(&"destination".to_owned()));
     assert!(completions.contains(&"inspect".to_owned()));
     assert!(completions.contains(&"help".to_owned()));
-    for hidden in [
-        "history",
-        "gc",
-        "repartition",
-        "attachments",
-        "transform",
-        "enrich",
-    ] {
+    for hidden in ["history", "gc", "repartition", "attachments"] {
         assert!(!completions.iter().any(|name| name == hidden));
+    }
+    // The four commands that start the executable of the same release beside `clyote` are listed.
+    for forwarded in ["transform", "enrich", "ops", "mcp"] {
+        assert!(
+            completions.iter().any(|name| name == forwarded),
+            "{forwarded}"
+        );
     }
 }
 

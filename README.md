@@ -125,6 +125,8 @@ The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate
 - [`clyote-ops`](docs/reference/cli.md) exports data and maintains the store.
 - [`clyote-mcp`](docs/operations/mcp.md) defaults to read-only mode with 21 tools for `clyote` alone and 35 with all companions.
 
+Start any of them from `clyote`: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the executable of that name beside `clyote` with the arguments that follow ([how](docs/reference/cli.md#commands-that-start-another-executable)). The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` stay valid.
+
 ## Documentation and feedback
 
 [Create a connector](docs/operations/connector-from-documentation.md), [schedule a job](docs/operations/orchestrators.md), [upgrade from an earlier release](docs/operations/upgrading.md) or [browse the documentation](docs/README.md). [Issues](https://github.com/clyote/clyote-cli/issues) are welcome under the [contribution guidelines](CONTRIBUTING.md). [Report vulnerabilities privately](SECURITY.md).

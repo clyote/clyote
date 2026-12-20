@@ -1735,6 +1735,94 @@
     },
     {
       "path": [
+        "transform"
+      ],
+      "about": "Transform what Clyote committed with the `clyote-transform` executable: run a pipeline's SQL outputs, or develop SQL against a local Parquet file",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "writes_destination",
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "args",
+          "value_name": "ARGS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Arguments of `clyote-transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "enrich"
+      ],
+      "about": "Enrich what Clyote committed with the `clyote-enrich` executable: transcribe, summarize, score and classify each row with a model",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "spends",
+      "reaches": [
+        "destination",
+        "model"
+      ],
+      "arguments": [
+        {
+          "positional": "args",
+          "value_name": "ARGS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Arguments of `clyote-enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "ops"
+      ],
+      "about": "Operator commands of the `clyote-ops` executable: staged-object collection, flat parts, archive audit, run index repair and migration",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "deletes",
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "args",
+          "value_name": "ARGS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Arguments of `clyote-ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "mcp"
+      ],
+      "about": "Serve Clyote commands to an AI agent over MCP on stdio, with the `clyote-mcp` executable",
+      "takes_documents": [],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "args",
+          "value_name": "ARGS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Arguments of `clyote-mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
+        }
+      ]
+    },
+    {
+      "path": [
         "validate"
       ],
       "about": "Validate a Pipeline document, with the Source and Destination documents it links, without network or cloud access",

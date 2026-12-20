@@ -126,15 +126,48 @@ enum Command {
     Serve(ServeArgs),
     /// Print the SHA-256 digest of a serve token read from standard input, for the serve token digest variables.
     ServeTokenDigest(commands::serve_token_digest::ServeTokenDigestArgs),
-    // Moved to their own executables. These hidden stubs refuse with exit code 2 and CLY-COMMAND-MOVED.
-    #[command(hide = true, disable_help_flag = true)]
+    // The four commands that hand the process over to the executable of the same release beside
+    // `clyote`. `main` does it before parsing, when the word is the first argument; the variants exist
+    // for the listing in `--help` and `help --json`, and for the refusal of an option written before
+    // the word (`CommandTelemetry::Skipped`: nothing of them is observed here).
+    /// Transform what Clyote committed with the `clyote-transform` executable: run a pipeline's SQL outputs, or develop SQL against a local Parquet file
     Transform {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        /// Arguments of `clyote-transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`
+        #[arg(
+            value_name = "ARGS",
+            trailing_var_arg = true,
+            allow_hyphen_values = true
+        )]
         args: Vec<String>,
     },
-    #[command(hide = true, disable_help_flag = true)]
+    /// Enrich what Clyote committed with the `clyote-enrich` executable: transcribe, summarize, score and classify each row with a model
     Enrich {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        /// Arguments of `clyote-enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`
+        #[arg(
+            value_name = "ARGS",
+            trailing_var_arg = true,
+            allow_hyphen_values = true
+        )]
+        args: Vec<String>,
+    },
+    /// Operator commands of the `clyote-ops` executable: staged-object collection, flat parts, archive audit, run index repair and migration
+    Ops {
+        /// Arguments of `clyote-ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`
+        #[arg(
+            value_name = "ARGS",
+            trailing_var_arg = true,
+            allow_hyphen_values = true
+        )]
+        args: Vec<String>,
+    },
+    /// Serve Clyote commands to an AI agent over MCP on stdio, with the `clyote-mcp` executable
+    Mcp {
+        /// Arguments of `clyote-mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
+        #[arg(
+            value_name = "ARGS",
+            trailing_var_arg = true,
+            allow_hyphen_values = true
+        )]
         args: Vec<String>,
     },
     /// Validate a Pipeline document, with the Source and Destination documents it links,
@@ -439,6 +472,40 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             reaches: &[],
             unavailable_feature: None,
         },
+        // The forwarding commands carry the strongest effect of the executable they start: what
+        // `help --json` says of them must not read as safer than what the sibling can do.
+        Ann {
+            path: &["transform"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::WritesDestination,
+            effect_flags: &[],
+            reaches: &[Reach::Destination],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["enrich"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::Spends,
+            effect_flags: &[],
+            reaches: &[Reach::Destination, Reach::Model],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["ops"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::Deletes,
+            effect_flags: &[],
+            reaches: &[Reach::Destination],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["mcp"],
+            takes_documents: &[],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
         Ann {
             path: &["help"],
             takes_documents: &[],
@@ -517,6 +584,10 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
             start_failure_class: "validation",
         },
     ),
+    (&["transform"], CommandTelemetry::Skipped),
+    (&["enrich"], CommandTelemetry::Skipped),
+    (&["ops"], CommandTelemetry::Skipped),
+    (&["mcp"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
 ];
 
@@ -576,6 +647,18 @@ fn adapter_registration_failure_exits_as_not_started() {
     );
 }
 
+/// The word of a command that hands the process over to a sibling executable, when `command` is
+/// one. Only an option written before the word gets here (`clyote --json transform`).
+fn forwarded_word(command: &Command) -> Option<&'static str> {
+    match command {
+        Command::Transform { .. } => Some("transform"),
+        Command::Enrich { .. } => Some("enrich"),
+        Command::Ops { .. } => Some("ops"),
+        Command::Mcp { .. } => Some("mcp"),
+        _ => None,
+    }
+}
+
 /// Refuses a command that moved to `clyote-ops`. The arguments are not read, so no option
 /// reaches the removed code, and the exit code is 2.
 fn moved_to_ops(name: &str, _args: &[String]) -> ExitCode {
@@ -616,6 +699,16 @@ const REMOVED_FLAGS: &[RemovedFlag] = &[
 fn main() -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     clyote_runtime::panic_hook::install();
+    // `clyote transform|enrich|ops|mcp ...` becomes the executable of the same release beside this
+    // one, before anything is parsed, logged or exported: the sibling does all of that itself.
+    let mut arguments = std::env::args_os().skip(1);
+    if let Some(tool) = arguments
+        .next()
+        .as_deref()
+        .and_then(clyote_runtime::companion::forward::tool_for)
+    {
+        return clyote_runtime::companion::forward::forward(tool, arguments.collect());
+    }
     let cli = match clyote_runtime::cli::parse_cli::<Cli>(REMOVED_FLAGS) {
         Ok(cli) => cli,
         Err(code) => return code,
@@ -656,11 +749,8 @@ fn main() -> ExitCode {
 /// commands that need no adapter; the observed ones are inside the wrapper in [`main`], so their
 /// refusals are counted too.
 fn dispatch(cli: Cli) -> ExitCode {
-    if let Command::Transform { args } = &cli.command {
-        return commands::companion::moved(&commands::companion::TRANSFORM, args);
-    }
-    if let Command::Enrich { args } = &cli.command {
-        return commands::companion::moved(&commands::companion::ENRICH, args);
+    if let Some(word) = forwarded_word(&cli.command) {
+        return commands::companion::options_before(word, cli.json);
     }
     if let Command::Explain { code } = &cli.command {
         return commands::explain::run(code);
@@ -716,8 +806,11 @@ fn dispatch(cli: Cli) -> ExitCode {
             }
         }
         Command::Serve(args) => commands::serve::serve(args),
-        Command::Transform { .. } => {
-            unreachable!("`clyote-transform` returns before the adapters register")
+        Command::Transform { .. }
+        | Command::Enrich { .. }
+        | Command::Ops { .. }
+        | Command::Mcp { .. } => {
+            unreachable!("a forwarding command returns before the adapters register")
         }
         Command::Explain { .. } => unreachable!("`explain` returns before the adapters register"),
         Command::Help(_) => unreachable!("`help` returns before the adapters register"),
@@ -732,9 +825,6 @@ fn dispatch(cli: Cli) -> ExitCode {
                 &shell,
                 &names,
             )
-        }
-        Command::Enrich { .. } => {
-            unreachable!("`clyote-enrich` returns before the adapters register")
         }
         Command::Validate {
             serve_project: Some(serve_project),

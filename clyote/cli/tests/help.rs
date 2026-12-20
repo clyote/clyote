@@ -103,17 +103,21 @@ fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
             "bash completions missing `{top}`: {bash_out}"
         );
     }
-    for hidden in [
-        "history",
-        "gc",
-        "repartition",
-        "attachments",
-        "transform",
-        "enrich",
-    ] {
+    for hidden in ["history", "gc", "repartition", "attachments"] {
         assert!(
             !bash_out.contains(hidden),
             "bash completions must omit hidden stub `{hidden}`: {bash_out}"
+        );
+    }
+    for forwarded in ["transform", "enrich", "ops", "mcp"] {
+        assert!(
+            expected_top.contains(forwarded),
+            "`{forwarded}` is a visible command: {expected_top:?}"
+        );
+        assert!(
+            bash_out.contains(&format!("{forwarded} "))
+                || bash_out.contains(&format!("\"{forwarded}")),
+            "bash completions missing `{forwarded}`: {bash_out}"
         );
     }
     assert!(
@@ -223,10 +227,7 @@ fn u12_t20_golden_help_json() {
     for cmd in commands {
         let first = cmd["path"][0].as_str().unwrap();
         assert!(
-            !matches!(
-                first,
-                "history" | "gc" | "repartition" | "attachments" | "transform" | "enrich"
-            ),
+            !matches!(first, "history" | "gc" | "repartition" | "attachments"),
             "hidden command leaked into help --json: {first}"
         );
         assert!(cmd["about"].is_string());
@@ -287,6 +288,30 @@ fn u12_t20_golden_help_json() {
         run["takes_documents"],
         serde_json::json!(["pipeline:reads"])
     );
+
+    // The four commands that start the executable beside `clyote` take the rest of the line as
+    // one repeatable positional, and carry the strongest effect of the executable they start.
+    for (word, effect) in [
+        ("transform", "writes_destination"),
+        ("enrich", "spends"),
+        ("ops", "deletes"),
+        ("mcp", "none"),
+    ] {
+        let forwarding = find(&[word]);
+        assert_eq!(forwarding["effect"], effect, "{word}");
+        let arguments = forwarding["arguments"].as_array().unwrap();
+        assert_eq!(arguments.len(), 1, "{word}");
+        assert_eq!(arguments[0]["positional"], "args", "{word}");
+        assert_eq!(arguments[0]["repeatable"], true, "{word}");
+        assert_eq!(arguments[0]["required"], false, "{word}");
+        assert!(
+            forwarding["about"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("`clyote-{word}`")),
+            "{word}"
+        );
+    }
 
     let state_reset = find(&["state", "reset"]);
     assert_eq!(state_reset["effect"], "changes_state");

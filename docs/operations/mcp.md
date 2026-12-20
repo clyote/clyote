@@ -4,6 +4,8 @@
 
 Each tool invokes its CLI command and returns the result. The explain tool uses the same diagnostic registry in-process.
 
+A client starts the server with `clyote mcp --workdir DIR`, or with `clyote-mcp --workdir DIR`: both are the same server. `clyote mcp` only finds the `clyote-mcp` executable (the file `CLYOTE_MCP_BIN` names, or the file beside `clyote`; `PATH` is never searched), checks that it reports the same release, and replaces itself with it, handing over the arguments after `mcp`, the standard input and output and the environment unchanged. It changes nothing the server allows: the options, the guard and the closed environment are those of `clyote-mcp`, and the server still runs every tool as a child process of `clyote`.
+
 For the configuration of Claude Code, Codex CLI, Antigravity and OpenCode, read [Connect an AI client](mcp-clients.md).
 
 ## Build and install
@@ -22,7 +24,7 @@ cargo build --release --locked -p clyote
 
 On a laptop or small machine, substitute `--profile release-dev` for `--release` (see [CONTRIBUTING.md](../../CONTRIBUTING.md#building-on-small-machines)).
 
-Install clyote and any optional executables from the same release beside clyote-mcp. The server resolves each executable from the absolute path in CLYOTE_BIN, CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN, or beside itself when the corresponding variable is unset. It never searches PATH. An explicit path is the only candidate. The server verifies each executable's product and version at start-up.
+Install clyote and any optional executables from the same release beside clyote-mcp. The server resolves each executable from the absolute path in CLYOTE_BIN, CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN, or beside itself when the corresponding variable is unset. `clyote mcp` resolves `clyote-mcp` the same way, from CLYOTE_MCP_BIN or beside `clyote`; when it finds none it exits 2 with `CLY-COMPANION-NOT-FOUND`, and when the file is of another release it exits 2 with `CLY-COMPANION-INCOMPATIBLE`, before the server starts. It never searches PATH. An explicit path is the only candidate. The server verifies each executable's product and version at start-up.
 
 The tools that reach a source or destination need the same build features as the `clyote` command they run. A `clyote` built with the defaults reads HTTP APIs and writes `gcs` and `local` destinations. The local database form of `status` requires a `clyote` built with the `duckdb` feature. See [build features](build-features.md).
 
@@ -109,6 +111,10 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote iceberg maintain` | `iceberg_maintain` |
 | `clyote serve` | None. This is a long-lived HTTP service with its own clients. |
 | `clyote serve-token-digest` | None. This is an offline helper that reads a token from standard input, and the token must not pass through the agent. |
+| `clyote transform` | None. It starts the clyote-transform executable, and the transform_ tools below run its commands. |
+| `clyote enrich` | None. It starts the clyote-enrich executable, and the enrich_ tools below run its commands. |
+| `clyote ops` | None. It starts the clyote-ops executable, and the ops_ tools below run its commands. |
+| `clyote mcp` | None. It starts this server, which no tool can start. |
 | `clyote validate` | `validate` |
 | `clyote help` | `help` |
 | `clyote-transform run` | `transform_run` |

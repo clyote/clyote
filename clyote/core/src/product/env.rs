@@ -18,6 +18,8 @@ pub const PREFIX: &str = "CLYOTE_";
 pub const BIN: &str = "CLYOTE_BIN";
 /// The absolute path of the operations executable.
 pub const OPS_BIN: &str = "CLYOTE_OPS_BIN";
+/// The absolute path of the MCP server executable, for `clyote mcp`.
+pub const MCP_BIN: &str = "CLYOTE_MCP_BIN";
 /// The absolute path of the transform executable.
 pub const TRANSFORM_BIN: &str = "CLYOTE_TRANSFORM_BIN";
 /// The absolute path of the enrichment executable.
@@ -132,6 +134,7 @@ pub const TEST_EGRESS_STRICT: &str = "CLYOTE_TEST_EGRESS_STRICT";
 pub const ALL: &[&str] = &[
     BIN,
     OPS_BIN,
+    MCP_BIN,
     TRANSFORM_BIN,
     ENRICH_BIN,
     LOG_LEVEL,

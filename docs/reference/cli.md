@@ -1,10 +1,13 @@
 # Clyote CLI reference
 
-Clyote Transform and Clyote Enrich are their own commands, `clyote-transform` and `clyote-enrich`, shipped in the same release.
+Clyote Transform, Clyote Enrich, the operator commands and the MCP server are their own executables,
+`clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp`, shipped in the same release. `clyote` starts them
+by its own words: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` are the primary spellings, and
+the sibling names stay valid. See [Commands that start another executable](#commands-that-start-another-executable).
 When `clyote` needs one (serve checks Clyote Transform at startup when the project includes a transform
-pipeline), it probes the executable with `--version --json`: its product must be `clyote-transform` or
-`clyote-enrich`, respectively, and its version must exactly match Clyote's. A failed check exits 2 with
-`CLY-COMPANION-INCOMPATIBLE`.
+pipeline), it probes the executable for its product and version (`--version --json` for `clyote-transform` and
+`clyote-enrich`, `--version` for `clyote-ops` and `clyote-mcp`): the product must be the expected one and the
+version must exactly match Clyote's. A failed check exits 2 with `CLY-COMPANION-INCOMPATIBLE`.
 
 ## Exit codes
 
@@ -40,6 +43,27 @@ path. Every command below takes the global `--json`.
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children.
 
+## Commands that start another executable
+
+| Command | Starts | Override variable |
+|---|---|---|
+| `clyote transform <args>` | `clyote-transform <args>` | `CLYOTE_TRANSFORM_BIN` |
+| `clyote enrich <args>` | `clyote-enrich <args>` | `CLYOTE_ENRICH_BIN` |
+| `clyote ops <args>` | `clyote-ops <args>` | `CLYOTE_OPS_BIN` |
+| `clyote mcp <args>` | `clyote-mcp <args>` | `CLYOTE_MCP_BIN` |
+
+When the first argument is one of these four words, `clyote` parses nothing and starts nothing of its own: it finds the executable,
+checks that it reports the same release, and replaces itself with it, giving it the arguments after the word, the same standard
+streams and the same environment. The exit code, the signals and the output are the executable's, so `clyote transform --help` is the
+help of `clyote-transform` and `clyote transform run` exits as `clyote-transform run` does. On Windows `clyote` starts the executable and
+waits for it, and returns its exit code (not exercised by the test suite).
+
+The executable is the one the override variable names (an absolute path to an executable file, and the only candidate when set), or the
+file of that name in the directory of the running `clyote`. `PATH` is never searched. Failures exit 2 before the executable runs:
+`CLY-COMPANION-NOT-FOUND` (nothing found; the message names the places searched and the variable to set),
+`CLY-COMPANION-INCOMPATIBLE` (it reports another product or release) and `CLY-COMPANION-START-FAILED` (it was verified and the system
+refused to start it). An option written before the word (`clyote --json transform ...`) is read by `clyote`, not passed on, and exits 64.
+
 ## clyote explain
 
 `clyote explain <code>` prints what a diagnostic code means and what to do about it: the code, its
@@ -60,13 +84,13 @@ value that the manifest's `config_schema` marks secret shown as `[redacted]`) an
 Pipeline's secret references; with `--json` these are the `config` and `secrets` fields. A secret
 reference itself is never printed.
 
-With an OpenTelemetry endpoint set, every command above except `help`, `completions` and `explain` is one span
+With an OpenTelemetry endpoint set, every command above except `help`, `completions`, `explain` and the four that start another executable (each of those reports for itself) is one span
 `clyote.<command path>` (`clyote.dry_run`, `clyote.state.show`), one `clyote.commands` count with its `operation`,
 `outcome` and, for a failure, `code`, and one `clyote_command_finished` event; `run`, `serve` and `source pull`
 keep their own. `read`, `dry-run`, `check` and `discover` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
 
-A command that earlier versions had under another path leaves a hidden stub: it exits 2 with
-`CLY-COMMAND-MOVED` and names the path above that replaces it.
+A command that earlier versions had under another path (or in `clyote-ops`: `history`, `gc`, `repartition`, `attachments`) leaves a hidden stub: it
+exits 2 with `CLY-COMMAND-MOVED` and names the path above that replaces it.
 
 ## clyote pipeline create
 
