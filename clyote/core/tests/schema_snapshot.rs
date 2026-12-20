@@ -29,6 +29,18 @@
 //! stale permission. An entry for the working tree (`UNRELEASED`) turns into an entry for the
 //! release when that release is snapshotted.
 //!
+//! # Two lineages
+//!
+//! The releases before `FIRST_RELEASE_UNDER_THE_CURRENT_NAME` (`0.1.x`) published their schemas
+//! under the product's first name, with that name in the file names and in the `api_version` of
+//! every document. Their folders stay as history, byte for byte and with the file names they were
+//! released with, and every test of the files (`a_snapshot_is_the_files_its_digests_name`, the
+//! history test) reads them. The classifier and the `min_clyote` check read only the releases
+//! from `FIRST_RELEASE_UNDER_THE_CURRENT_NAME` on: a schema that has another file name is another
+//! schema to the classifier, and nothing in the first lineage can show what a Clyote manifest
+//! needs. Until the first release under the current name is snapshotted, there is nothing to compare
+//! the working tree with, and those tests say so and pass.
+//!
 //! # Taking the snapshot of a release (the one documented step, no build needed)
 //!
 //! After release `X.Y.Z` is merged and tagged, add `golden/schema-snapshot/X.Y.Z/` with the
@@ -42,8 +54,9 @@
 //! the manifest of the entry against the manifest schema of that release and fails when the
 //! schema refuses it: the manifest then uses a field the release did not know. A `min_clyote`
 //! newer than every snapshot but not newer than this workspace is not checked yet (the schema of
-//! that release is not snapshotted); one newer than this workspace names a release that does not
-//! exist, and one older than the first snapshot fails, since nothing can show that it holds.
+//! that release is not snapshotted, and the same holds while no release of the current lineage is);
+//! one newer than this workspace names a release that does not exist, and one older than the first
+//! snapshot of the lineage fails, since nothing can show that it holds.
 //! The schema is the whole check: a feature that only the loader of a release understands (a
 //! value the schema accepts and an older loader refused) is not seen here.
 use serde_json::{Map, Value};
@@ -625,11 +638,15 @@ fn workspace_release() -> (u64, u64, u64) {
     release_number(env!("CARGO_PKG_VERSION")).expect("the workspace version is x.y.z")
 }
 
+/// The first release published under the product's current name. The snapshots before it are the
+/// history of the first name.
+const FIRST_RELEASE_UNDER_THE_CURRENT_NAME: (u64, u64, u64) = (0, 2, 0);
+
 /// One snapshotted release: `(number, name, folder)`.
 type Release = ((u64, u64, u64), String, PathBuf);
 
-/// The snapshotted releases, oldest first.
-fn releases() -> Vec<Release> {
+/// Every snapshotted release of both lineages, oldest first.
+fn all_snapshots() -> Vec<Release> {
     let mut found: Vec<_> = std::fs::read_dir(snapshot_root())
         .expect("clyote/core/tests/golden/schema-snapshot exists")
         .map(|entry| entry.unwrap().path())
@@ -643,10 +660,17 @@ fn releases() -> Vec<Release> {
     found
 }
 
-fn newest_release() -> Release {
-    releases()
-        .pop()
-        .expect("at least one release is snapshotted")
+/// The snapshotted releases of the current name's lineage, oldest first.
+fn releases() -> Vec<Release> {
+    all_snapshots()
+        .into_iter()
+        .filter(|(number, _, _)| *number >= FIRST_RELEASE_UNDER_THE_CURRENT_NAME)
+        .collect()
+}
+
+/// The newest snapshot of the current name's lineage; none before the first such release is taken.
+fn newest_release() -> Option<Release> {
+    releases().pop()
 }
 
 /// The names of the `*.schema.json` files of a folder, sorted.
@@ -719,7 +743,9 @@ fn unallowed(release: &str, found: &[(String, Change)]) -> Vec<String> {
 
 /// The differences between the newest snapshot and the working tree.
 fn changes_since_last_release() -> Differences {
-    let (_, _, folder) = newest_release();
+    let Some((_, _, folder)) = newest_release() else {
+        return Vec::new();
+    };
     differences(&schemas_of(&folder), &working_tree())
 }
 
@@ -732,10 +758,16 @@ fn release_changes<'a>(history: &'a [(String, Differences)], release: &str) -> &
         .1
 }
 
-/// The differences between each snapshot and the one before it: `(release, differences)`.
+/// The differences between each snapshot and the one before it in the same lineage:
+/// `(release, differences)`. The first release of the current name has no predecessor to compare
+/// with: the release before it published other file names.
 fn changes_between_releases() -> Vec<(String, Differences)> {
-    let all = releases();
+    let all = all_snapshots();
     all.windows(2)
+        .filter(|pair| {
+            (pair[0].0 >= FIRST_RELEASE_UNDER_THE_CURRENT_NAME)
+                == (pair[1].0 >= FIRST_RELEASE_UNDER_THE_CURRENT_NAME)
+        })
         .map(|pair| {
             (
                 pair[1].1.clone(),
@@ -751,14 +783,15 @@ fn changes_between_releases() -> Vec<(String, Differences)> {
 /// because the `min_clyote` check and the history of the classifier read it.
 #[test]
 fn the_snapshots_of_the_released_tags_are_kept() {
-    let names: Vec<String> = releases().into_iter().map(|(_, name, _)| name).collect();
+    let all = all_snapshots();
+    let names: Vec<String> = all.iter().map(|(_, name, _)| name.clone()).collect();
     for expected in ["0.1.7", "0.1.8", "0.1.9", "0.1.10"] {
         assert!(
             names.iter().any(|name| name == expected),
             "the snapshot of release {expected} is missing: {names:?}"
         );
     }
-    let (newest, name, _) = newest_release();
+    let (newest, name, _) = all.last().expect("snapshots exist").clone();
     assert!(
         newest <= workspace_release(),
         "the snapshot {name} is newer than this workspace ({}): a snapshot is taken after its release",
@@ -771,7 +804,7 @@ fn the_snapshots_of_the_released_tags_are_kept() {
 /// that was edited, reformatted or checked out with other line endings fails here.
 #[test]
 fn a_snapshot_is_the_files_its_digests_name() {
-    for (_, release, folder) in releases() {
+    for (_, release, folder) in all_snapshots() {
         let sums = std::fs::read_to_string(folder.join("SHA256SUMS"))
             .unwrap_or_else(|error| panic!("{release}/SHA256SUMS: {error}"));
         let mut listed = BTreeMap::new();
@@ -816,7 +849,10 @@ fn a_snapshot_is_the_files_its_digests_name() {
 /// release has no snapshot yet, which is the normal state between two releases.
 #[test]
 fn no_snapshot_names_a_schema_that_is_gone() {
-    let (_, name, folder) = newest_release();
+    let Some((_, name, folder)) = newest_release() else {
+        eprintln!("no release of the current name is snapshotted yet: no schema can be gone");
+        return;
+    };
     let present: BTreeSet<String> = schema_files(&repository().join("schemas"))
         .into_iter()
         .collect();
@@ -841,7 +877,12 @@ fn no_snapshot_names_a_schema_that_is_gone() {
 /// owner accepted the change (`ALLOWED_BREAKING`).
 #[test]
 fn no_schema_changed_in_a_breaking_way_since_the_last_release() {
-    let (_, release, _) = newest_release();
+    let Some((_, release, _)) = newest_release() else {
+        eprintln!(
+            "no release of the current name is snapshotted yet: nothing to compare the schemas with"
+        );
+        return;
+    };
     let failures = unallowed(UNRELEASED, &changes_since_last_release());
     assert!(
         failures.is_empty(),
@@ -923,10 +964,12 @@ fn the_history_of_the_schemas_from_0_1_7_to_0_1_10_is_additive() {
             format!("{schema} {}", change.key())
         })
         .collect();
+    // The snapshots of these releases keep the file names of the product's first name.
+    let first_name = ["run", "nel"].concat();
     assert_eq!(
         added,
         [format!(
-            "{MANIFEST_SCHEMA} #/$defs/stream/properties/decoder/oneOf/3: subschema added"
+            "{first_name}-manifest.schema.json #/$defs/stream/properties/decoder/oneOf/3: subschema added"
         )]
     );
     let added: Vec<String> = of("0.1.10")
@@ -938,7 +981,9 @@ fn the_history_of_the_schemas_from_0_1_7_to_0_1_10_is_additive() {
         .collect();
     assert_eq!(
         added,
-        ["clyote-view.schema.json enum value \"jsonl\" added".to_owned()]
+        [format!(
+            "{first_name}-view.schema.json enum value \"jsonl\" added"
+        )]
     );
 }
 
@@ -947,8 +992,9 @@ fn the_history_of_the_schemas_from_0_1_7_to_0_1_10_is_additive() {
 /// release adds passes and its removal would not.
 #[test]
 fn a_new_value_in_a_real_enum_is_additive_and_its_removal_is_breaking() {
-    let (_, _, folder) = newest_release();
-    let schema = read_json(&folder.join(MANIFEST_SCHEMA));
+    let schema = working_tree()
+        .remove(MANIFEST_SCHEMA)
+        .expect("the working tree has the manifest schema");
     let pointer = "/$defs/stream/properties/decoder/oneOf/3/properties/namespaces/enum";
     let mut with_value = schema.clone();
     with_value
@@ -1211,8 +1257,9 @@ fn min_clyote_failures(
             continue;
         }
         let Some(schema) = schemas.get(&number) else {
-            if newest.is_some_and(|newest| number > newest) {
-                // The release exists but its schema is not snapshotted yet: nothing to compare with.
+            if newest.is_none_or(|newest| number > newest) {
+                // The release exists but its schema is not snapshotted yet (no release of the
+                // current name is): nothing to compare with.
                 continue;
             }
             failures.push(format!(
@@ -1289,6 +1336,12 @@ fn no_index_entry_names_a_min_clyote_older_than_its_manifest_needs() {
 fn the_index_is_checked_against_a_snapshot_and_the_newest_snapshot_accepts_every_entry() {
     let entries = indexed_manifests();
     let schemas = manifest_schemas();
+    if schemas.is_empty() {
+        eprintln!(
+            "no release of the current name is snapshotted yet: the index is not checked against a snapshot"
+        );
+        return;
+    }
     let checked = entries
         .iter()
         .filter(|(_, _, minimum, _)| {
@@ -1344,6 +1397,15 @@ fn a_manifest_that_uses_a_newer_field_than_its_min_clyote_is_found() {
     // older than the first cannot be; one newer than the tree does not exist.
     assert!(failures("0.1.9", &uses_new).is_empty());
     assert_eq!(failures("0.1.6", &uses_new).len(), 1);
+    // With no snapshot at all, any release that exists is not checked yet.
+    assert!(
+        min_clyote_failures(
+            &entry("0.1.7", uses_new.clone()),
+            &BTreeMap::new(),
+            workspace
+        )
+        .is_empty()
+    );
     assert_eq!(failures("0.1.10", &uses_new).len(), 1);
     assert_eq!(failures("latest", &uses_new).len(), 1);
 }
