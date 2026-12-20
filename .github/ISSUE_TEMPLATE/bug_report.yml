@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a defect in clyote, clyote-transform, clyote-enrich, clyote-ops or clyote-mcp
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a suspected security vulnerability here. Use the repository's **Security** tab and choose **Report a vulnerability** (see `SECURITY.md`).
+
+        Remove real credentials, tokens and customer data from everything you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the unexpected behaviour. Include the diagnostic code if a command printed one (`clyote explain <code>` describes it).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: Describe what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The command you ran, and the smallest manifest, pipeline or destination document that shows the problem.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Binary and version or commit
+      description: The output of `clyote --version`, or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Release tarball
+        - Container image
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and architecture
+      placeholder: Linux amd64
+    validations:
+      required: true
+  - type: input
+    id: features
+    attributes:
+      label: Cargo features (if built from source)
+      description: The features you built with, or "default".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The text on standard error, or the `--json` result, trimmed to what matters.
+      render: text

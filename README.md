@@ -1,24 +1,35 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/clyote-banner-dark.png">
-    <img src="docs/assets/clyote-banner-light.png" alt="Clyote" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/clyote-banner-dark.svg">
+    <img src="docs/assets/clyote-banner-light.svg" alt="Clyote" width="640">
   </picture>
 </h1>
 
-Clyote is a Rust CLI for extract and load (EL) jobs. Describe an HTTP API’s authentication and pagination in a YAML manifest, then use your scheduler to load the data into a local directory or Google Cloud Storage (GCS). Clyote is open source under the [Apache-2.0](LICENSE) licence.
+<p align="center">
+  <a href="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml"><img src="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml/badge.svg?branch=main" alt="Gate workflow status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+</p>
 
-I built Clyote to make API integrations simple and inexpensive. I wanted to run them as often as practical on machines with little memory and CPU.
+Clyote is a Rust command-line tool for extract and load (EL) jobs. You describe an HTTP API’s authentication and pagination in a YAML manifest, then your own scheduler runs `clyote` to load the data into a local directory, Google Cloud Storage (GCS) or another [destination](docs/reference/destinations/README.md). It also reads databases and files. Clyote is open source under the [Apache-2.0](LICENSE) licence.
 
-If keeping a dedicated integration service running costs too much, you can run Clyote as a Kubernetes Job, on a VM or on Cloud Run. You maintain the manifest and can review changes to it in Git.
+## Who it is for
+
+Clyote is for people who move data out of APIs and into storage they own, and who want that job to be small, cheap and reviewable:
+
+- **Data and platform engineers** who run integrations as a Kubernetes Job, on a VM or on Cloud Run, on machines with little memory and CPU, and who schedule them with the tool they already use.
+- **Teams that keep integrations in Git.** The manifest is the integration, and a change to it is a pull request.
+- **People who build with AI agents.** `clyote mcp` is a [Model Context Protocol](docs/operations/mcp.md) server that lets an agent write, validate and test a manifest. It starts in read-only mode.
+
+A failed command prints a diagnostic code that `clyote explain` describes offline, each run leaves a run record in the destination, and telemetry goes out over OpenTelemetry, so a job that fails at night says why.
 
 ## Quickstart
 
 Load the public PokeAPI list of Pokémon, then read back one record. You need no credentials or cloud account.
 
-Each [release](https://github.com/clyote/clyote-cli/releases) ([changelog](CHANGELOG.md)) carries Linux binaries for `amd64` and `arm64`: one `.tar.gz` per command with its `.sha256` file, and a signed container image at `ghcr.io/clyote/clyote` (see [how to verify it](docs/operations/release.md#verify-a-published-image)). Releases whose version ends in `-rc.N` are marked as pre-releases. The tarballs and the images are the default build. Install `clyote` and `clyote-ops` from the tarballs of a release:
+**Install.** The first release of this repository is `v0.2.0`. Each [release](https://github.com/clyote/clyote-cli/releases) ([changelog](CHANGELOG.md)) carries Linux binaries for `amd64` and `arm64`: one `.tar.gz` per command with its `.sha256` file. It also carries a signed container image, `ghcr.io/clyote/clyote`, with the tags `X.Y.Z` (starts `clyote`) and `X.Y.Z-ops` (starts `clyote-ops`); both hold every command, and there is no `latest` tag. [Verify the image](docs/operations/release.md#verify-a-published-image) before you pin it. A version with a `-rc.N` suffix is a pre-release. The tarballs and the images are the default build. Install `clyote` and `clyote-ops` from the tarballs of a release:
 
 ```bash
-VERSION=0.1.11  # the version of the release you chose
+VERSION=0.2.0   # the version of the release you chose
 ARCH=amd64      # or arm64
 for tool in clyote clyote-ops; do
   file="$tool-$VERSION-linux-$ARCH.tar.gz"
@@ -29,11 +40,13 @@ done
 export PATH="$PWD:$PATH"
 ```
 
+Versions before 0.2.0 were published under a former product name, from a separate repository that is kept only as history. A release of that line is not an upgrade path: Clyote is a hard cut, and [Upgrading](docs/operations/upgrading.md) says what changed and what happens when Clyote meets data an earlier version wrote.
+
 On another platform, or to add [features](docs/operations/build-features.md), build both commands from source with Rust (`rust-toolchain.toml` pins 1.98.1).
 
 ```sh
 git clone https://github.com/clyote/clyote-cli.git
-cd clyote
+cd clyote-cli
 cargo build --release --locked -p clyote
 cargo build --release --locked -p clyote-ops
 export PATH="$PWD/target/release:$PATH"
@@ -116,6 +129,16 @@ The [output contract](docs/reference/output-contract.md) gives every table and f
 
 Compare [sources](docs/reference/sources/README.md) and [destinations](docs/reference/destinations/README.md) by feature, evidence and stability. The evidence is what the tests ran against. **Tested** means tests ran against the real engine or service. **Emulator-tested** means tests ran only against local emulators, as for S3 and Azure Blob Storage. **Stand-ins only** means the tests ran only against recording transports or loopback fakes, as for ClickHouse, Databricks, Redshift, Snowflake, Google Sheets, Pub/Sub and Kafka. The stability is a separate fact: **Experimental** features may change, and a destination with no run against a real service or an emulator in this repository's tests is experimental. `clyote destination list` shows the stability of each destination, and `clyote validate` prints a notice, not a failure, for a Pipeline that uses an experimental one. No experimental destination is in the default build. Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantees.md) for your destination.
 
+## What Clyote does not do
+
+- **It is not a scheduler.** A run reads, commits and exits. Start it from cron, Kubernetes, Cloud Run, an [orchestrator](docs/operations/orchestrators.md) or any scheduler you have. `clyote serve` answers authenticated on-demand run requests for a Cloud Run Service; it does not keep a schedule.
+- **It is not a streaming platform.** It works in runs, and a run may be short and frequent. Delivery is at-least-once, so with `append` a replay can leave duplicate rows; the `*_deduped` write modes remove them by key.
+- **It does not transform in the core.** `clyote` lands the source’s records and their `_clyote_record_json`. Shaping them is the job of the optional `clyote-transform`.
+- **It ships few destinations in the default build.** The default build writes GCS, a local directory and `devnull`. Every other destination is a Cargo feature you build in, and several are experimental.
+- **It ships Linux binaries only.** Releases carry Linux `amd64` and `arm64` tarballs and images. Build from source for another platform.
+- **It is not a hosted service or a graphical tool.** It is a command and a set of files you version.
+- **It does not read data an earlier product name wrote.** See [Upgrading](docs/operations/upgrading.md).
+
 ## Companion tools
 
 The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate that shapes the flow, and `clyote-enrich` is the blue dipper that picks things out of the stream.
@@ -123,14 +146,21 @@ The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate
 - [`clyote-transform`](docs/operations/transform.md) transforms committed rows with SQL.
 - [`clyote-enrich`](docs/operations/enrich.md) enriches rows with billed Vertex AI calls (experimental).
 - [`clyote-ops`](docs/reference/cli.md) exports data and maintains the store.
-- [`clyote-mcp`](docs/operations/mcp.md) defaults to read-only mode with 21 tools for `clyote` alone and 35 with all companions.
+- [`clyote-mcp`](docs/operations/mcp.md) serves Clyote to an AI agent over MCP, in read-only mode unless you start it with `--allow-effects`. `clyote mcp` starts it.
+
+Each companion is its own executable, released at the same version as `clyote`. `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` start the one beside `clyote`.
 
 Start any of them from `clyote`: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the executable of that name beside `clyote` with the arguments that follow ([how](docs/reference/cli.md#commands-that-start-another-executable)). The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` stay valid.
 
 ## Documentation and feedback
 
-[Create a connector](docs/operations/connector-from-documentation.md), [schedule a job](docs/operations/orchestrators.md), [upgrade from an earlier release](docs/operations/upgrading.md) or [browse the documentation](docs/README.md). [Issues](https://github.com/clyote/clyote-cli/issues) are welcome under the [contribution guidelines](CONTRIBUTING.md). [Report vulnerabilities privately](SECURITY.md).
+[Write a manifest from an API’s documentation](docs/operations/connector-from-documentation.md), [schedule a job](docs/operations/orchestrators.md), [upgrade from an earlier release](docs/operations/upgrading.md) or [browse the documentation](docs/README.md).
 
-Public history starts with a snapshot of the first release candidate, developed in a private repository. I kept earlier history private because it included internal planning notes and imported third-party connector manifests whose licences do not all allow redistribution. I directed and reviewed extensive work by AI coding agents and checked the results with the test suites, emulator runs and database runs listed in the [changelog](CHANGELOG.md).
+- **Questions and bugs:** open an [issue](https://github.com/clyote/clyote-cli/issues). Choose the template that fits.
+- **Contributions:** [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and open a pull request. Commits carry a `Signed-off-by` line under the [Developer Certificate of Origin](https://developercertificate.org/); there is no CLA.
+- **Security:** [report vulnerabilities privately](SECURITY.md); do not open an issue.
+- **How the project is run:** [GOVERNANCE.md](GOVERNANCE.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+The history of this repository begins at the 0.1.3 release. Earlier history was kept private because it included internal planning notes and imported third-party connector manifests whose licences do not all allow redistribution. I directed and reviewed extensive work by AI coding agents and checked the results with the test suites, emulator runs and database runs listed in the [changelog](CHANGELOG.md).
 
 [Apache-2.0](LICENSE) · [Third-party notices](docs/compatibility/THIRD_PARTY_NOTICES.md)

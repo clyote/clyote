@@ -1,5 +1,56 @@
 # Upgrading
 
+## Coming from Runnel 0.1.x
+
+> **This section is new in Clyote 0.2.0.** Everything below the rule that closes this section is the upgrade history of the releases 0.1.0 to 0.1.11, kept as it was written, under the product's former name (Runnel). Read it only if you run one of those releases.
+
+Clyote is the new name of Runnel, and the change is a **hard cut**. There are no aliases, no fallback reads of an old name and no migration of data: a name that changed is changed everywhere, and Clyote does not accept the old spelling. The first release under the new name is 0.2.0, from the repository `clyote/clyote-cli`. The 0.1.x releases stay available where they were published, as history.
+
+What this means for you: install Clyote beside the old binaries, rename what the table lists in your own files, and give Clyote a destination of its own.
+
+### What changed, old to new
+
+| What | Runnel 0.1.x | Clyote 0.2.0 |
+|---|---|---|
+| Executables | `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich`, `runnel-mcp` | `clyote`, `clyote-ops`, `clyote-transform`, `clyote-enrich`, `clyote-mcp` |
+| Environment variables | prefix `RUNNEL_` (for example `RUNNEL_LOG_LEVEL`, `RUNNEL_BIN`) | prefix `CLYOTE_` (`CLYOTE_LOG_LEVEL`, `CLYOTE_BIN`); the rest of each name is unchanged |
+| Diagnostic codes | prefix `RNL-` (for example `RNL-CONTRACT-VERSION-NEWER`) | prefix `CLY-` (`CLY-CONTRACT-VERSION-NEWER`). Codes without a prefix, such as `commit_failed`, keep their name. A monitor that matches the old prefix matches nothing now |
+| Document `api_version` | `runnel/v1` | `clyote/v1`. A manifest, Pipeline or other document that declares the old value is refused |
+| Telemetry names | instruments and spans `runnel.*` (for example `runnel.commands`), events `runnel_*` (for example `runnel_command_finished`) | `clyote.*` and `clyote_*`; `service.name` is the executable's name, so it changes with it. Dashboards and alerts need the new names |
+| Container image | `ghcr.io/juniorverli/runnel` | `ghcr.io/clyote/clyote`, tags `X.Y.Z` and `X.Y.Z-ops` |
+| Request headers | `X-Runnel-Token` and the other `X-Runnel-*` headers | `X-Clyote-Token` and the other `X-Clyote-*` headers |
+| Schema files and index fields | `schemas/runnel-*.schema.json`, `min_runnel` in `sources/index.json` | `schemas/clyote-*.schema.json`, `min_clyote` |
+| Paths of a deployment | `/etc/runnel/...` and the other paths that carry the name | `/etc/clyote/...` and the like |
+| Control columns of a stored table or file | prefix `_runnel_` (for example `_runnel_record_json`) | prefix `_clyote_` (`_clyote_record_json`) |
+| Control area of a destination | the hidden folder `_runnel/` | `_clyote/` |
+
+Any other name that carried the old word changed the same way, one for one.
+
+### Convert your own files
+
+Documents, scripts and deployments you wrote are yours to change; Clyote does not convert them. Advice, not a tested procedure:
+
+- In every manifest and Pipeline, set `api_version: clyote/v1`. A secret reference that reads an environment variable by its old name (`env:RUNNEL_...`) names the new variable now: set the new variable, and change the reference.
+- Rename the environment variables of your jobs and services, the binaries and the image in your scheduler, and the paths in your units and manifests.
+- Change every query, view and downstream job that selects a `_runnel_*` column to select the `_clyote_*` column of the same name.
+- Change the monitors and dashboards of the diagnostic codes and telemetry names above.
+
+### A destination written by Runnel
+
+Clyote does not read, write or migrate a destination that Runnel wrote: not its hidden `_runnel/` area, not its `_runnel_*` columns, not its state. A command that opens such a destination **refuses with a diagnostic** and changes nothing there. The diagnostic is new in 0.2.0; `clyote explain <code>` with the code it prints says what to do, and this page does not repeat its text.
+
+Pick one of these:
+
+1. **Keep using a 0.1.x binary for that destination.** Its last release reads and writes what it wrote. This is the way to finish a pipeline, to export its data, or to roll back.
+2. **Write somewhere else.** Point the Clyote Pipeline at a new directory, bucket prefix, dataset or table prefix. No state carries over, so an incremental stream starts again from its configured start and reads the source from there; plan for that load, and for the quota of the source.
+3. **Move the data yourself, if you need it in the new place.** Export it with a 0.1.x `runnel-ops export` and load it with your own means. Clyote provides no tool for it.
+
+Do not rename the hidden folder or the columns by hand: the state, the commit pointer and the contract version in the folder were written for the old names, and a store edited that way is not one either version supports.
+
+---
+
+*The rest of this page is the upgrade history of 0.1.0 to 0.1.11, under the former name.*
+
 This page is the operator's path from one release to the next, from 0.1.0 to 0.1.11. It lists what a release asks of you. It does not repeat every change: each release has its section in the [changelog](../../CHANGELOG.md), and a version that is not in the table below asks nothing of you beyond the rules that follow.
 
 Every statement here is taken from the changelog, from the [output contract](../reference/output-contract.md#existing-data) or from the code at the commit that wrote this page. Where a statement is advice that follows from those facts and not a fact itself, it says so. The maintainers' own checklist for releases, dependency moves and fork dry runs is the [release and upgrades runbook](release-and-upgrades-runbook.md), not this page.
