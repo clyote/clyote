@@ -474,7 +474,7 @@ fn clyote_state_reset(pipeline: &Path, stream_key: &str, envs: &[(&str, &str)]) 
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    cmd.output().expect("run clyote state reset")
+    cmd.output().expect("run clyote reset state")
 }
 
 #[cfg(feature = "localfs")]
@@ -563,7 +563,7 @@ fn seed_cursor(store: &mut impl CommitControlPort) {
     }
 }
 
-/// While a run holds the lease `clyote state reset` is refused with `pipeline_active`; once the run
+/// While a run holds the lease `clyote reset state` is refused with `pipeline_active`; once the run
 /// is over it succeeds and clears the cursor that `seed_cursor` wrote.
 #[allow(dead_code)]
 fn assert_reset_obeys_lease(
@@ -824,7 +824,7 @@ fn state_reset_works_on_databricks_and_obeys_lease() {
 }
 
 /// `clyote status` shows the run `pending` while it holds the lease and `failed` after it, and
-/// `clyote state reset` follows the lease the same way, against a live SQL destination.
+/// `clyote reset state` follows the lease the same way, against a live SQL destination.
 #[allow(dead_code)]
 fn assert_status_and_reset_follow_the_lease(
     store: &mut impl CommitControlPort,

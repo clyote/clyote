@@ -81,7 +81,7 @@ pub(crate) fn load_pipeline(
     clyote_runtime::load::load_pipeline(Some(&pipeline), || {})
 }
 
-/// [`load_pipeline`] for source-only commands (`validate`, `pipeline create`): a Pipeline
+/// [`load_pipeline`] for source-only commands (`validate`, `create pipeline`): a Pipeline
 /// without a `destination` block loads its source side alone.
 pub(crate) fn load_pipeline_for_source(
     pipeline: Option<&Path>,

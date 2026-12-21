@@ -174,7 +174,7 @@ impl RunArguments {
             format!(" --dedup {}", self.dedup.as_str())
         };
         let mut line = format!(
-            "clyote repair run --pipeline {} --stream {} \\\n    --from {} --to {}{} --step {}",
+            "clyote repair {} --stream {} \\\n    --from {} --to {}{} --step {}",
             quote(&self.pipeline),
             quote(&self.stream),
             rfc(self.from),

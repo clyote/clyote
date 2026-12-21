@@ -1,6 +1,6 @@
 //! The textual insertion of a stage into a Pipeline file.
 //!
-//! `pipeline add` never reformats the file: it inserts the stage's lines, at the end of the file
+//! `create stage` never reformats the file: it inserts the stage's lines, at the end of the file
 //! when the tool's key is absent, or after the last line of the key's block when the key holds
 //! other stages. Comments, order and every other byte stay. A tool key written in flow style cannot
 //! be extended line by line, so it is refused.
@@ -14,7 +14,7 @@ pub(super) struct Refused {
 
 const FLOW_STYLE: Refused = Refused {
     code: "CLY-PIPELINE-ADD-FLOW-STYLE",
-    message: "The file writes this tool's stages in flow style, which `pipeline add` does not extend: add the stage by hand, or write the stages as a block.",
+    message: "The file writes this tool's stages in flow style, which `create stage` does not extend: add the stage by hand, or write the stages as a block.",
 };
 
 const STEP: &str = "  ";

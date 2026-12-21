@@ -101,7 +101,7 @@ fn validate_refuses_the_retired_form_with_what_to_do() {
                 "{diagnostic}"
             );
             let message = diagnostic["message"].as_str().unwrap();
-            assert!(message.contains("clyote pipeline create"), "{message}");
+            assert!(message.contains("clyote create pipeline"), "{message}");
         }
     }
 }

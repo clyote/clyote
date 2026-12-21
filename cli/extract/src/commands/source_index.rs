@@ -1,5 +1,5 @@
 //! The index of the published versions of the official source manifests (`sources/index.json` of the
-//! repository). The binary embeds the index of its own release, so `clyote source list` names the
+//! repository). The binary embeds the index of its own release, so `clyote list manifests` names the
 //! versions without a network; `clyote source pull` fetches the same file and checks every download
 //! against it. Reading the index is pure: nothing here touches the network or the disk.
 #![cfg_attr(not(feature = "http"), allow(dead_code))]

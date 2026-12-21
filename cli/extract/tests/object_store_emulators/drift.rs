@@ -438,7 +438,7 @@ fn drift_battery<S, F>(
         let message = found[0]["message"].as_str().unwrap();
         assert!(message.contains("Nothing was written"), "{message}");
         let action = found[0]["action"].as_str().unwrap();
-        assert!(action.contains("clyote state reset"), "{action}");
+        assert!(action.contains("clyote reset state"), "{action}");
         assert!(action.contains("new stream name"), "{action}");
     }
     let found = s.is_refused(NAME_AS_INTEGER, "", "");

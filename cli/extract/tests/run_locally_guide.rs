@@ -5,7 +5,7 @@
 //! a `local` destination block, and then a `clyote transform` stage added to it. The test runs the `sh` blocks
 //! that need no network in a scratch directory with `sh -e`, and checks that each YAML and SQL block
 //! the guide shows is the file the command wrote. The blocks that send requests (`clyote run`) or
-//! need another executable (`clyote transform run`, `clyote ops export`, which `cli/ops/tests/run_locally_guide.rs`
+//! need another executable (`clyote transform run`, `clyote export`, which `cli/ops/tests/run_locally_guide.rs`
 //! runs) are not run here, and the ignored test runs the one that contacts `pokeapi.co`:
 //!
 //! ```sh
@@ -159,7 +159,7 @@ fn every_command_of_the_local_sections_names_the_one_pipeline() {
     for heading in [DESTINATION, RAW, EXPORT, DERIVED] {
         for block in blocks(section(&guide, heading), "sh") {
             for command in commands(block, "clyote") {
-                if command.starts_with("clyote pipeline create") {
+                if command.starts_with("clyote create pipeline") {
                     continue;
                 }
                 seen += 1;

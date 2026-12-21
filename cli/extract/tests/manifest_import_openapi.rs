@@ -1,6 +1,6 @@
 // Its helper serves the tests that write a Pipeline to the local destination.
 #![cfg_attr(not(all(feature = "http", feature = "localfs")), allow(dead_code))]
-//! `clyote manifest import --from openapi` derives a draft manifest offline, and `clyote pipeline
+//! `clyote create manifest --from-openapi` derives a draft manifest offline, and `clyote pipeline
 //! create` then writes a Pipeline over it that validates.
 use std::path::PathBuf;
 use std::process::Command;

@@ -184,7 +184,7 @@ fn u1_t2_the_retired_kinds_are_refused_with_what_to_do() {
         assert!(
             diagnostic.message.contains(block)
                 && diagnostic.message.contains("manifest by id")
-                && diagnostic.message.contains("clyote pipeline create"),
+                && diagnostic.message.contains("clyote create pipeline"),
             "{}",
             diagnostic.message
         );

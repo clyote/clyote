@@ -45,7 +45,7 @@ fn rows() -> Vec<Row> {
             args: &["manifest", "config-schema", "--source", "missing.yaml"],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: manifest config-schema moved to clyote source describe <id>\n",
+            stderr: "CLY-COMMAND-MOVED: manifest config-schema moved to clyote show manifest <id>\n",
         },
         Row {
             args: &["discover", "--pipeline", "missing.yaml"],
@@ -177,7 +177,7 @@ fn rows() -> Vec<Row> {
             args: &["destination", "spec", "--type", "nope"],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: destination spec moved to clyote destination describe <id>\n",
+            stderr: "CLY-COMMAND-MOVED: destination spec moved to clyote show destination <id>\n",
         },
         Row {
             args: &["destination", "check", "--pipeline", "missing.yaml"],
@@ -189,7 +189,7 @@ fn rows() -> Vec<Row> {
             args: &["destination", "check", "--destination", "missing.yaml"],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: destination check --destination moved to clyote destination check --pipeline <file>\n",
+            stderr: "CLY-COMMAND-MOVED: destination check --destination moved to clyote check <pipeline>\n",
         },
         Row {
             args: &[

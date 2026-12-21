@@ -210,7 +210,7 @@ fn deferred_event(pipeline_id: &str, repair_id: &str, reason: &'static str) -> V
         "pipeline_id": pipeline_id,
         "repair_id": repair_id,
         "reason": reason,
-        "operator_action": "the next `repair run` of the pipeline, or `repair abandon`, deletes the superseded objects",
+        "operator_action": "the next `repair` of the pipeline, or `repair --abandon`, deletes the superseded objects",
     })
 }
 

@@ -171,7 +171,7 @@ impl Request {
         let invalid = || {
             Refusal::new(
                 "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-                "The argument is not <id> or <id>@<version>: write a manifest id from `clyote source list`, optionally followed by @ and a version as x.y.z.",
+                "The argument is not <id> or <id>@<version>: write a manifest id from `clyote list manifests`, optionally followed by @ and a version as x.y.z.",
             )
         };
         let (id, version) = match text.split_once('@') {
@@ -292,7 +292,7 @@ pub(crate) fn choose<'a>(
         return Err(Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}. Run `clyote source list` to see the ids this release publishes.",
+                "The index has no manifest with the id {}. Run `clyote list manifests` to see the ids this release publishes.",
                 request.id
             ),
         ));
@@ -411,7 +411,7 @@ pub(crate) fn pull(
     }
 
     // The manifest must lower in this binary before anything of the version reaches the bundle:
-    // with or without --replace, and when the bundle already holds the same bytes.
+    // with or without --force, and when the bundle already holds the same bytes.
     if let Some((_, bytes, _)) = files.iter().find(|(name, _, _)| *name == MANIFEST_FILE) {
         check_lowers(&request.id, &entry.version, bytes)?;
     }
@@ -460,7 +460,7 @@ pub(crate) fn pull(
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-REPLACE-REQUIRED",
                 format!(
-                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --replace to replace it: stored cursors are kept.",
+                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept.",
                     pulled.manifest_path(),
                     pulled
                         .previous_version
