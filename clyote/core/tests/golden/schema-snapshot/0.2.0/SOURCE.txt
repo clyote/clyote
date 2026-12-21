@@ -1,0 +1,7 @@
+release: 0.2.0
+commit: f3ba6c200b110ba887d4803c13c42a223a26afc0
+Tag v0.2.0 points at this commit. The first snapshot under the current product name: there is no earlier one of these file names to compare it with.
+Taken without compiling, byte for byte:
+  for f in $(git ls-tree --name-only f3ba6c200b110ba887d4803c13c42a223a26afc0 schemas/ | grep '\.schema\.json$'); do git show f3ba6c200b110ba887d4803c13c42a223a26afc0:$f > 0.2.0/$(basename $f); done
+  (cd 0.2.0 && sha256sum *.schema.json > SHA256SUMS)
+Never edit these files: they are what that release published.

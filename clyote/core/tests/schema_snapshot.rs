@@ -38,8 +38,8 @@
 //! history test) reads them. The classifier and the `min_clyote` check read only the releases
 //! from `FIRST_RELEASE_UNDER_THE_CURRENT_NAME` on: a schema that has another file name is another
 //! schema to the classifier, and nothing in the first lineage can show what a Clyote manifest
-//! needs. Until the first release under the current name is snapshotted, there is nothing to compare
-//! the working tree with, and those tests say so and pass.
+//! needs. The first release under the current name, `0.2.0`, has no release of its lineage before it,
+//! so the history of the current lineage starts with the release after it.
 //!
 //! # Taking the snapshot of a release (the one documented step, no build needed)
 //!
@@ -785,7 +785,7 @@ fn changes_between_releases() -> Vec<(String, Differences)> {
 fn the_snapshots_of_the_released_tags_are_kept() {
     let all = all_snapshots();
     let names: Vec<String> = all.iter().map(|(_, name, _)| name.clone()).collect();
-    for expected in ["0.1.7", "0.1.8", "0.1.9", "0.1.10"] {
+    for expected in ["0.1.7", "0.1.8", "0.1.9", "0.1.10", "0.2.0"] {
         assert!(
             names.iter().any(|name| name == expected),
             "the snapshot of release {expected} is missing: {names:?}"
@@ -940,7 +940,7 @@ fn every_allowed_break_is_a_real_difference_with_a_reason() {
     }
 }
 
-/// What the four snapshots say about the schemas, as a check on the data and on the reading of
+/// What the four snapshots of the first name say about the schemas, as a check on the data and on the reading of
 /// it: 0.1.8 changed no schema, 0.1.9 changed three, adding one decoder alternative to the
 /// manifest schema and rewording two descriptions (a description is not a difference), and 0.1.10
 /// added the format value `jsonl` to the view schema.
@@ -985,6 +985,29 @@ fn the_history_of_the_schemas_from_0_1_7_to_0_1_10_is_additive() {
             "{first_name}-view.schema.json enum value \"jsonl\" added"
         )]
     );
+}
+
+/// The current lineage starts at 0.2.0, the first release under the current name: its snapshot has
+/// the current file names, it is compared with no earlier one, and the working tree and the index
+/// are checked against it from now on.
+#[test]
+fn the_current_lineage_starts_at_the_snapshot_of_0_2_0() {
+    let (number, name, folder) = releases()
+        .into_iter()
+        .next()
+        .expect("a release of the current name is snapshotted");
+    assert_eq!(number, FIRST_RELEASE_UNDER_THE_CURRENT_NAME, "{name}");
+    assert!(
+        folder.join(MANIFEST_SCHEMA).is_file(),
+        "{name} has no {MANIFEST_SCHEMA}"
+    );
+    assert!(
+        changes_between_releases()
+            .iter()
+            .all(|(release, _)| release != "0.2.0"),
+        "0.2.0 is compared with a release of the first name"
+    );
+    assert!(manifest_schemas().contains_key(&FIRST_RELEASE_UNDER_THE_CURRENT_NAME));
 }
 
 /// The real manifest schema, with a value added to an enum and with one taken away: a new value
