@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote Enrich stages",
-  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote-enrich validate` is authoritative: this schema checks shape only. `clyote run` runs the Pipeline's extraction and ignores stages; `clyote-enrich run --stage` runs one.",
+  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote-enrich validate` is authoritative: this schema checks shape only. `clyote run` runs these stages only with `--with-enrich`; `clyote-enrich run --stage` runs one alone.",
   "$ref": "#/$defs/stages",
   "$defs": {
     "list": {
@@ -57,6 +57,10 @@
         "outputs"
       ],
       "properties": {
+        "serve": {
+          "description": "`true` lets `clyote serve` run this stage after each commit of its Pipeline. A stage calls a model, which costs money, so serve runs none without it.",
+          "type": "boolean"
+        },
         "mode": {
           "description": "`online` (the default) calls the model once per item and waits. `batch` uses Vertex batch prediction: cheaper, asynchronous, with input and output through GCS. The output rows, columns and events are the same in both modes.",
           "enum": [
@@ -451,8 +455,7 @@
             "additionalProperties": false,
             "required": [
               "primary_key",
-              "operations",
-              "schema"
+              "operations"
             ],
             "properties": {
               "primary_key": {
@@ -990,7 +993,7 @@
                 }
               },
               "schema": {
-                "description": "The JSON schema of the output table, which `clyote-enrich describe --table` prints.",
+                "description": "The JSON schema of the output table. Optional: without it the table has the one `clyote-enrich describe --table` prints, its key columns typed from the input.",
                 "type": "object"
               }
             }
