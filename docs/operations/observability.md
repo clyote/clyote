@@ -439,7 +439,7 @@ trace ID and uses the incoming span ID as its parent. Each chained run has its o
 makes its `clyote.run` span a child of `clyote-mcp.tool.call`. Pass collector settings to the
 child with the server's existing environment options. Use `--secret-env` for header values.
 
-When domain events publish through `common/pubsub`, the binary CloudEvents message carries
+When domain events publish through `providers/gcp/pubsub`, the binary CloudEvents message carries
 `traceparent` built from the **current run root**, plus `tracestate` when present. This also applies
 to pending events retried by a later run: the attribute names the run doing the publication.
 The payload and CloudEvents identity stay unchanged. `traceparent` and `tracestate` are reserved

@@ -1,6 +1,6 @@
 //! The batch blobs of a GCS destination, offline: the input file of a job and its output file go
 //! through `GcsBlobs` and the real `GoogleStorageClient`, bound to a fake Cloud Storage on loopback
-//! (`common/gcs-client/tests/support/fake_gcs.rs`, the fake of the `clyote-gcs-client` tests). The
+//! (`providers/gcp/gcs-client/tests/support/fake_gcs.rs`, the fake of the `clyote-gcs-client` tests). The
 //! provider is the fake Vertex on loopback, which reads the input from, and writes the output to,
 //! the same fake bucket by `gs://` URI. The control records stay in a local destination: the
 //! loopback client reaches the control API over gRPC, which the fake does not speak.

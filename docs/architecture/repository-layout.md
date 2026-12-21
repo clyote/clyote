@@ -1,15 +1,15 @@
 # Repository layout
 
-Clyote extracts and loads, Clyote Transform transforms, and Clyote Enrich is planned for enrichment. Product code belongs in its product directory. Shared code belongs in `common/`. Source and destination adapters belong in `adapters/`, cloud providers in `providers/`, and each source and destination type has one YAML reference in `sources/` or `destinations/`. This page records where each part of the repository lives and where parts moved to in the product layout.
+Clyote extracts and loads, Clyote Transform transforms, and Clyote Enrich is planned for enrichment. Each command has its directory in `cli/`, the transform and enrichment libraries are in `engine/`, and the core and the shared libraries are in `core/`. Source and destination adapters belong in `adapters/`, cloud providers in `providers/`, and each source and destination type has one YAML reference in `sources/` or `destinations/`. This page records where each part of the repository lives and where parts moved from.
 
 ## Dependency rule
 
-A product does not depend on another product. Every product depends on `common/`, `sources/` and `destinations/`. The current crate dependencies predate this layout: for example, common crates and Clyote Transform use `clyote-core`, which lives in the `clyote/` product directory. Moving the directories does not change those dependencies; the architecture test in `cli/extract/tests/architecture.rs` still enforces the crate-level rules listed below.
+A product does not depend on another product: the extract-and-load commands, Clyote Transform and Clyote Enrich meet only in the shared crates of `core/` and in `sources/` and `destinations/`. The architecture test in `cli/extract/tests/architecture.rs` enforces the crate-level rules listed below, and the directory names do not change them.
 
 ## Naming rules
 
 1. Use a plural name for a directory that holds one subdirectory per item of the same kind: `sources`, `destinations`, `examples`, `schemas`, `docs`.
-2. Use a singular name for one thing: `clyote`, `clyote-transform`, `common`, `deploy`, `dev`.
+2. Use a singular name for one thing: `cli`, `core`, `engine`, `deploy`, `dev`.
 
 Name items in kebab-case.
 
@@ -17,10 +17,9 @@ Name items in kebab-case.
 
 | Directory | Contents |
 |---|---|
-| `clyote/` | The Clyote product: `core`, `cli` (the `clyote` binary), and `ops` (the `clyote-ops` operator binary). |
-| `transform/` | The Clyote Transform product: `engine` (the SQL transform library `clyote-transform`) and `cli` (the `clyote-transform` binary, package `clyote-transform-cli`). |
-| `enrich/` | The Clyote Enrich product (enrichment): `engine` (the contract library `clyote-enrich`, package `clyote-enrich-engine`: the `enrich` and taxonomy parsers, column naming, digests), `cli` (the `clyote-enrich` binary, package `clyote-enrich-cli`) and `examples/` (a complete example project). |
-| `common/` | Code used across products: `http` (the hardened HTTP client), `formats` (Avro, Parquet, dedup and Iceberg encoding), `runtime` (the shared CLI run plumbing and post-commit publication, package `clyote-runtime`), and the Google Cloud pieces that more than one product shares: `gcp-auth` (the ADC token provider, package `clyote-gcp-auth`), `gcs-client` (the Cloud Storage client, package `clyote-gcs-client`), `secret-manager` (Secret Manager, package `clyote-secret-manager`) and `pubsub` (the domain-event publisher, package `clyote-pubsub`). A `common/` crate never depends on a `destinations/` or `sources/` crate; `runtime` alone wires adapters. |
+| `cli/` | One directory per command: `extract` (the `clyote` binary, package `clyote`), `ops` (`clyote-ops`), `mcp` (`clyote-mcp`), `transform` (`clyote-transform`, package `clyote-transform-cli`) and `enrich` (`clyote-enrich`, package `clyote-enrich-cli`, with a complete example project in `enrich/examples/`). |
+| `engine/` | The libraries of the two stages: `transform` (the SQL transform library `clyote-transform`) and `enrich` (the contract library `clyote-enrich`, package `clyote-enrich-engine`: the `enrich` and taxonomy parsers, column naming, digests). |
+| `core/` | The core and the code the commands share: `core` (package `clyote-core`), `runtime` (the shared CLI run plumbing and post-commit publication, package `clyote-runtime`), `destinations` (the one registration of every destination, package `clyote-destinations`), `http` (the hardened HTTP client), `formats` (Avro, Parquet, dedup and Iceberg encoding) and `object-store` (the commit protocol's object store over a storage client). A `core/` crate never depends on an `adapters/`, `providers/`, `destinations/` or `sources/` directory; `runtime` and `destinations` alone wire adapters. |
 | `sources/` | One YAML reference per source type: `api`, `view`, `sheets`, `postgres`, `files` and `derived`. The reusable API manifest `pokeapi` sits beside them. The adapters that read them live in `adapters/`. See [Adapters, providers and references](#adapters-providers-and-references). |
 | `destinations/` | One YAML reference per destination type, each a `destination_manifest`. A type whose Cargo feature the build leaves out fails validation with `CLY-TYPE-NOT-COMPILED`. The writers live in `adapters/` and `providers/`. See [Adapters, providers and references](#adapters-providers-and-references). |
 | `adapters/` | One directory per adapter: the source families and destination runtimes that read or write records, such as `postgres`, `mssql`, `clyote-view` and `snowflake`. |
@@ -46,7 +45,7 @@ Cargo manifests keep their package names. The workspace members and the crate de
 
 Every workspace member, including every tool and benchmark under `dev/`, belongs to one category. The architecture test in `cli/extract/tests/architecture.rs` lists the members of each category and fails when a new member is not classified, so a new crate is classified in the same change that adds it.
 
-The core, `clyote-core`, is provider-agnostic. It must not depend on an adapter or on a cloud or file-format SDK. The adapters implement external effects, such as the HTTP, cloud storage, Parquet, DuckDB, local directory, files and PostgreSQL adapters. They depend on the core and not on each other, except for the edges recorded with a reason in the test. Two rules keep the Google Cloud crates apart: `clyote-gcs` never depends on `clyote-bigquery`, `clyote-pubsub` or `clyote-sheets`, so a GCS-only build contains none of them, and a `common/` crate (except `clyote-runtime`) never depends on a `destinations/` or `sources/` crate. The shared runtime crate, `clyote-runtime` (`core/runtime`), holds the common CLI run plumbing (logging, limits, resources, secrets/GCS composition, invocation keys, run IDs, result formatting, exit codes, cancellation) and post-commit publication helpers (`events`, Iceberg snapshots, GCS staging/object execution) used by both `clyote` and `clyote-transform-cli`; core and adapters never depend on `clyote-runtime`, and `clyote-runtime` keeps its own `gcp`, `gcs`, `events`, and `iceberg` feature gates so default `clyote` builds never pull Pub/Sub or Iceberg. The composition roots are the `clyote` binary, the `clyote-transform` binary (`clyote-transform-cli`), the `clyote-ops` operator binary, the maintainer tools, and the benchmarks. They wire the adapters together, and nothing depends on them.
+The core, `clyote-core`, is provider-agnostic. It must not depend on an adapter or on a cloud or file-format SDK. The adapters implement external effects, such as the HTTP, cloud storage, Parquet, DuckDB, local directory, files and PostgreSQL adapters. They depend on the core and not on each other, except for the edges recorded with a reason in the test. Two rules keep the Google Cloud crates apart: `clyote-gcs` never depends on `clyote-bigquery`, `clyote-pubsub` or `clyote-sheets`, so a GCS-only build contains none of them, and a `core/` crate (except `clyote-runtime` and `clyote-destinations`) never depends on an adapter, provider, `destinations/` or `sources/` crate. The shared runtime crate, `clyote-runtime` (`core/runtime`), holds the common CLI run plumbing (logging, limits, resources, secrets/GCS composition, invocation keys, run IDs, result formatting, exit codes, cancellation) and post-commit publication helpers (`events`, Iceberg snapshots, GCS staging/object execution) used by both `clyote` and `clyote-transform-cli`; core and adapters never depend on `clyote-runtime`, and `clyote-runtime` keeps its own `gcp`, `gcs`, `events`, and `iceberg` feature gates so default `clyote` builds never pull Pub/Sub or Iceberg. The composition roots are the `clyote` binary, the `clyote-transform` binary (`clyote-transform-cli`), the `clyote-ops` operator binary, the maintainer tools, and the benchmarks. They wire the adapters together, and nothing depends on them.
 
 The transform crates hold the conversion from raw batches to derived batches. Today the only one is `clyote-transform` (`engine/transform`). A transform crate depends on third-party crates only, never on a workspace crate, so it has no route to the core or to an adapter. Core and adapters never depend on a transform crate. The one composition root that depends on one is `clyote-transform-cli`, the `clyote-transform` binary: `clyote-transform run` reads what Clyote committed, runs the SQL with Clyote Transform, writes the output tables through the core's commit protocol, and publishes any declared Iceberg snapshots (`iceberg` feature) and domain events (`events` feature); `clyote-transform develop` runs one SQL file over a local Parquet file. Neither `clyote-transform-cli` nor `clyote-runtime` ever depends on the `clyote` package (and `clyote-runtime` never depends on `clyote-transform`, `clyote-transform-cli` or DataFusion), and both reach `clyote-http` only behind the opt-in `events` (Pub/Sub) or `iceberg` (Iceberg REST/BigLake) features. The `clyote` package and `clyote-ops` never depend on `clyote-transform`, `clyote-transform-cli` or DataFusion, under any feature set, and `clyote` has no `transform` feature. See [Clyote Transform](../operations/transform.md).
 
@@ -88,6 +87,27 @@ mod tests;
 
 ## Moves
 
+The directories of 0.3.0. Package names did not change. `dev/tools/layout-clyote/` holds the script that made the move.
+
+| Previous path | Current path |
+|---|---|
+| `clyote/core` | `core/core` |
+| `clyote/cli` | `cli/extract` |
+| `clyote/ops` | `cli/ops` |
+| `clyote/mcp` | `cli/mcp` |
+| `transform/cli` | `cli/transform` |
+| `transform/engine` | `engine/transform` |
+| `enrich/cli` | `cli/enrich` |
+| `enrich/engine` | `engine/enrich` |
+| `enrich/examples` | `cli/enrich/examples` |
+| `common/runtime` | `core/runtime` |
+| `common/destinations` | `core/destinations` |
+| `common/http` | `core/http` |
+| `common/formats` | `core/formats` |
+| `common/object-store` | `core/object-store` |
+
+## Product layout moves
+
 | Previous path | Current path |
 |---|---|
 | `crates/clyote-core` | `core/core` |
@@ -101,20 +121,20 @@ mod tests;
 | `crates/clyote-formats` | `core/formats` |
 | `crates/clyote-runtime` | `core/runtime` |
 | `crates/clyote-gcp` | `destinations/gcp`, then split (below) |
-| `destinations/gcp` (package `clyote-gcp`, removed) | `destinations/gcs` (package `clyote-gcs`): the GCS destination, object store, control store, binary transfer and attachment backup |
-| the ADC token provider, lazy runtime and loopback endpoint check of `clyote-gcp` | `common/gcp-auth` (package `clyote-gcp-auth`) |
-| the Cloud Storage client port and its SDK implementation of `clyote-gcp` | `common/gcs-client` (package `clyote-gcs-client`) |
-| Secret Manager and its reference syntax in `clyote-gcp` | `common/secret-manager` (package `clyote-secret-manager`) |
-| the Pub/Sub publisher in `clyote-gcp` | `common/pubsub` (package `clyote-pubsub`) |
-| the BigQuery modules of `clyote-gcp` | `destinations/bigquery` (package `clyote-bigquery`) |
-| the Sheets source in `clyote-gcp` | `sources/sheets` (package `clyote-sheets`) |
-| the BigLake catalog client in `clyote-gcp` | `destinations/iceberg`, module `biglake` behind the `biglake` feature |
-| `crates/clyote-duckdb` | `destinations/duckdb` |
-| `crates/clyote-iceberg` | `destinations/iceberg` |
-| `crates/clyote-local` | `destinations/local` |
-| `crates/clyote-postgres` | `sources/postgres` alongside its manifest |
-| `crates/clyote-view` | `sources/clyote-view` |
-| `crates/clyote-files` | `sources/files` |
+| `destinations/gcp` (package `clyote-gcp`, removed) | `providers/gcp/gcs` (package `clyote-gcs`): the GCS destination, object store, control store, binary transfer and attachment backup |
+| the ADC token provider, lazy runtime and loopback endpoint check of `clyote-gcp` | `providers/gcp/gcp-auth` (package `clyote-gcp-auth`) |
+| the Cloud Storage client port and its SDK implementation of `clyote-gcp` | `providers/gcp/gcs-client` (package `clyote-gcs-client`) |
+| Secret Manager and its reference syntax in `clyote-gcp` | `providers/gcp/secret-manager` (package `clyote-secret-manager`) |
+| the Pub/Sub publisher in `clyote-gcp` | `providers/gcp/pubsub` (package `clyote-pubsub`) |
+| the BigQuery modules of `clyote-gcp` | `providers/gcp/bigquery` (package `clyote-bigquery`) |
+| the Sheets source in `clyote-gcp` | `adapters/sheets` (package `clyote-sheets`) |
+| the BigLake catalog client in `clyote-gcp` | `adapters/iceberg`, module `biglake` behind the `biglake` feature |
+| `crates/clyote-duckdb` | `adapters/duckdb` |
+| `crates/clyote-iceberg` | `adapters/iceberg` |
+| `crates/clyote-local` | `adapters/local` |
+| `crates/clyote-postgres` | `adapters/postgres` |
+| `crates/clyote-view` | `adapters/clyote-view` |
+| `crates/clyote-files` | `adapters/files` |
 | `benchmarks/` | `dev/benchmarks/` |
 | `fuzz/` | `dev/fuzz/` |
 | `tools/` | `dev/tools/` |

@@ -382,16 +382,16 @@ The shared `clyote-runtime` crate composes destination and service adapters for 
 
 | Crate | Path | Holds | Features that compile it |
 |---|---|---|---|
-| `clyote-gcp-auth` | `common/gcp-auth` | The ADC token provider and its port, the lazily built blocking runtime, the loopback endpoint check | Cloud features that use ADC, including `secrets`, `cloud-control`, `gcs`, `bigquery`, `sheets` and `postgres-iam` |
-| `clyote-gcs-client` | `common/gcs-client` | The Cloud Storage client port and its Google SDK implementation | `cloud-control`, `gcs` |
-| `clyote-secret-manager` | `common/secret-manager` | Secret Manager access with version pins, the reference syntax, the credential rotation guard | `secrets` |
+| `clyote-gcp-auth` | `providers/gcp/gcp-auth` | The ADC token provider and its port, the lazily built blocking runtime, the loopback endpoint check | Cloud features that use ADC, including `secrets`, `cloud-control`, `gcs`, `bigquery`, `sheets` and `postgres-iam` |
+| `clyote-gcs-client` | `providers/gcp/gcs-client` | The Cloud Storage client port and its Google SDK implementation | `cloud-control`, `gcs` |
+| `clyote-secret-manager` | `providers/gcp/secret-manager` | Secret Manager access with version pins, the reference syntax, the credential rotation guard | `secrets` |
 | `clyote-aws-secrets` | `providers/aws/secrets` | AWS Secrets Manager reads with version pins and the `awssm:` reference syntax | `aws-secrets` |
-| `clyote-pubsub` | `common/pubsub` | The domain-event publisher | `events` |
-| `clyote-gcs` | `destinations/gcs` | The GCS destination contract, object store, control store, binary transfer and attachment backup | `cloud-control`, `gcs` |
-| `clyote-bigquery` | `destinations/bigquery` | The BigQuery REST client, planner, publication and control records | `bigquery` |
-| `clyote-sheets` | `sources/sheets` | The Google Sheets source | `sheets` |
-| `clyote-iceberg` (`rest`, `publish` and `sigv4` features) | `destinations/iceberg` | The REST catalog client, the snapshot publication and the SigV4 signer, with no Google Cloud crate | `iceberg-rest` |
-| `clyote-iceberg` (`biglake` feature) | `destinations/iceberg` | The BigLake catalog client, with the ADC token and the GCS object store | `biglake` |
+| `clyote-pubsub` | `providers/gcp/pubsub` | The domain-event publisher | `events` |
+| `clyote-gcs` | `providers/gcp/gcs` | The GCS destination contract, object store, control store, binary transfer and attachment backup | `cloud-control`, `gcs` |
+| `clyote-bigquery` | `providers/gcp/bigquery` | The BigQuery REST client, planner, publication and control records | `bigquery` |
+| `clyote-sheets` | `adapters/sheets` | The Google Sheets source | `sheets` |
+| `clyote-iceberg` (`rest`, `publish` and `sigv4` features) | `adapters/iceberg` | The REST catalog client, the snapshot publication and the SigV4 signer, with no Google Cloud crate | `iceberg-rest` |
+| `clyote-iceberg` (`biglake` feature) | `adapters/iceberg` | The BigLake catalog client, with the ADC token and the GCS object store | `biglake` |
 
 The package `clyote-gcp` no longer exists. The events check of a GCS destination's `events` block needs the Pub/Sub topic
 rules, which `clyote-gcs` cannot link, so a build with `events` installs them with
