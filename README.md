@@ -26,29 +26,26 @@ A failed command prints a diagnostic code that `clyote explain` describes offlin
 
 Load the public PokeAPI list of Pokémon, then read back one record. You need no credentials or cloud account.
 
-**Install.** The first release of this repository is `v0.2.0`. Each [release](https://github.com/clyote/clyote-cli/releases) ([changelog](CHANGELOG.md)) carries Linux binaries for `amd64` and `arm64`: one `.tar.gz` per command with its `.sha256` file. It also carries a signed container image, `ghcr.io/clyote/clyote`, with the tags `X.Y.Z` (starts `clyote`) and `X.Y.Z-ops` (starts `clyote-ops`); both hold every command, and there is no `latest` tag. [Verify the image](docs/operations/release.md#verify-a-published-image) before you pin it. A version with a `-rc.N` suffix is a pre-release. The tarballs and the images are the default build. Install `clyote` and `clyote-ops` from the tarballs of a release:
+**Install.** The first release of this repository is `v0.2.0`. Each [release](https://github.com/clyote/clyote-cli/releases) ([changelog](CHANGELOG.md)) carries Linux binaries for `amd64` and `arm64`: one `clyote-<version>-linux-<arch>.tar.gz` with its `.sha256` file, holding the `clyote` executable and the links `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp`. It also carries a signed container image, `ghcr.io/clyote/clyote`, with the tags `X.Y.Z` (starts `clyote`) and `X.Y.Z-ops` (starts `clyote-ops`); both hold every command, and there is no `latest` tag. [Verify the image](docs/operations/release.md#verify-a-published-image) before you pin it. A version with a `-rc.N` suffix is a pre-release. The tarballs and the images are the default build. Install Clyote from the tarball of a release:
 
 ```bash
 VERSION=0.2.0   # the version of the release you chose
 ARCH=amd64      # or arm64
-for tool in clyote clyote-ops; do
-  file="$tool-$VERSION-linux-$ARCH.tar.gz"
-  curl -fsSLO "https://github.com/clyote/clyote-cli/releases/download/v$VERSION/$file"
-  curl -fsSLO "https://github.com/clyote/clyote-cli/releases/download/v$VERSION/$file.sha256"
-  sha256sum -c "$file.sha256" && tar -xzf "$file"
-done
+file="clyote-$VERSION-linux-$ARCH.tar.gz"
+curl -fsSLO "https://github.com/clyote/clyote-cli/releases/download/v$VERSION/$file"
+curl -fsSLO "https://github.com/clyote/clyote-cli/releases/download/v$VERSION/$file.sha256"
+sha256sum -c "$file.sha256" && tar -xzf "$file"
 export PATH="$PWD:$PATH"
 ```
 
 Versions before 0.2.0 were published under a former product name, from a separate repository that is kept only as history. A release of that line is not an upgrade path: Clyote is a hard cut, and [Upgrading](docs/operations/upgrading.md) says what changed and what happens when Clyote meets data an earlier version wrote.
 
-On another platform, or to add [features](docs/operations/build-features.md), build both commands from source with Rust (`rust-toolchain.toml` pins 1.98.1).
+On another platform, or to add [features](docs/operations/build-features.md), build it from source with Rust (`rust-toolchain.toml` pins 1.98.1).
 
 ```sh
 git clone https://github.com/clyote/clyote-cli.git
 cd clyote-cli
 cargo build --release --locked -p clyote
-cargo build --release --locked -p clyote-ops
 export PATH="$PWD/target/release:$PATH"
 ```
 
@@ -148,7 +145,7 @@ The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate
 - [`clyote-ops`](docs/reference/cli.md) exports data and maintains the store.
 - [`clyote-mcp`](docs/operations/mcp.md) serves Clyote to an AI agent over MCP, in read-only mode unless you start it with `--allow-effects`.
 
-Each companion is its own executable, released at the same version as `clyote`. `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the executable of that name beside `clyote` with the arguments that follow ([how](docs/reference/cli.md#commands-that-start-another-executable)). The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` stay valid.
+All four are part of the `clyote` executable: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file, and a build can leave any of the four out ([how](docs/reference/cli.md#commands-of-the-other-surfaces)).
 
 ## Documentation and feedback
 

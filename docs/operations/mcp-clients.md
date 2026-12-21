@@ -10,8 +10,8 @@ All four recipes start the same program with the same arguments. Only the file o
 
 | Part | Value in the recipes | Meaning |
 |---|---|---|
-| Command | `clyote` | The `clyote` executable. A bare name is found by the client through its own `PATH`; for a client that does not search `PATH` the way you expect, write the absolute path, `/opt/clyote/clyote`. Install `clyote-mcp` and any companion from the same release beside `clyote`: `clyote` finds `clyote-mcp` there (or in `CLYOTE_MCP_BIN`) and never searches `PATH`, and the server finds `clyote` and the companions beside itself ([Build and install](mcp.md#build-and-install)). |
-| First argument | `mcp` | The word that selects the server. `clyote` replaces itself with `clyote-mcp`, which gets every argument after the word, the same standard streams and the same environment. Start `clyote-mcp` directly (`/opt/clyote/clyote-mcp --workdir ...`, with no `mcp`) and it is the same server. |
+| Command | `clyote` | The `clyote` executable. A bare name is found by the client through its own `PATH`; for a client that does not search `PATH` the way you expect, write the absolute path, `/opt/clyote/clyote`. The default build holds the server and every command it offers ([Build and install](mcp.md#build-and-install)). |
+| First argument | `mcp` | The word that selects the server. Every argument after it is the server's. Start the link `clyote-mcp` directly (`/opt/clyote/clyote-mcp --workdir ...`, with no `mcp`) and it is the same server. |
 | `--workdir` | `/srv/clyote/work` | Required. Every path a tool receives, and every document a pipeline links, must be inside it. Use a directory made for the session, not your home directory. |
 
 A server started with only these two arguments is read-only: it lists only the read class of tools, and a call by name to any other tool is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch ([Read-only mode](mcp.md#the-guard)).

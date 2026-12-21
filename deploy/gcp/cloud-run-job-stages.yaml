@@ -2,7 +2,7 @@
 # cloud-run-job.yaml. Example only, not run: not deployed, and the two binaries were not started from
 # these definitions.
 #
-# The release image holds all five release binaries. Its entrypoint is `tini -- clyote`, and `command`
+# The release image holds every command, under each of its names. Its entrypoint is `tini -- clyote`, and `command`
 # replaces the entrypoint, so each container names tini and the binary; `args` carries the subcommand.
 # Cloud Run reads Artifact Registry and not ghcr.io: copy the release image there first. The script
 # `deploy/resolve-image.sh --mirror <registry/path> <version>` verifies the signature and prints the

@@ -3,7 +3,7 @@
 # Modelled on gke-cronjob.yaml, which runs `clyote run`; read its comments for the shared choices
 # (backoffLimit 0, the idempotency key from the Job name, UID 65532, a read-only root with a writable /tmp).
 #
-# The release image holds all five release binaries. Its entrypoint is `tini -- clyote`, and a Kubernetes
+# The release image holds every command, under each of its names. Its entrypoint is `tini -- clyote`, and a Kubernetes
 # `command` replaces the entrypoint, so each container names tini, the binary and nothing else in `command`;
 # `args` carries the subcommand. Replace `<version>@sha256:<image-digest>` as in gke-cronjob.yaml, or
 # print the pinned reference with `deploy/resolve-image.sh <version>`.

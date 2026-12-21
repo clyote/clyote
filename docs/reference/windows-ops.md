@@ -63,12 +63,10 @@ cancellation. A run that completes cancellation reports exit code `4`.
 `Stop-Process` forcibly terminates a process, so use Ctrl+C when you need the
 run to record its cancellation.
 
-The companions are their own executables: run `clyote-transform` and
-`clyote-enrich` directly, or through `clyote transform` and `clyote enrich`,
-which start the executable beside `clyote` and wait for it (on Windows the
-process is not replaced, and this path is not exercised by the test suite).
-`clyote serve` and the MCP server find the companions in the directory of the
-running executable; set the override variables if the executables live elsewhere.
+`clyote.exe` holds Clyote Transform and Clyote Enrich: run `clyote transform`
+and `clyote enrich`. No Windows build is published, and nothing on Windows is
+exercised by the test suite. `clyote serve` and the MCP server run the same
+file for them; set the override variables to use other executables.
 
 ```powershell
 $env:CLYOTE_TRANSFORM_BIN = $clyoteTransform

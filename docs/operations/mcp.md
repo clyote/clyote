@@ -4,27 +4,28 @@
 
 Each tool invokes its CLI command and returns the result. The explain tool uses the same diagnostic registry in-process.
 
-A client starts the server with `clyote mcp --workdir DIR`, or with `clyote-mcp --workdir DIR`: both are the same server. `clyote mcp` only finds the `clyote-mcp` executable (the file `CLYOTE_MCP_BIN` names, or the file beside `clyote`; `PATH` is never searched), checks that it reports the same release, and replaces itself with it, handing over the arguments after `mcp`, the standard input and output and the environment unchanged. It changes nothing the server allows: the options, the guard and the closed environment are those of `clyote-mcp`, and the server still runs every tool as a child process of `clyote`.
+A client starts the server with `clyote mcp --workdir DIR`, or with `clyote-mcp --workdir DIR`: both are the same server. The `clyote` executable holds the server, and `clyote-mcp` is a link to it. The server runs every tool as a child process of `clyote`, with a closed environment; it is not run inside the server's own process. A `clyote` built without the `mcp` feature runs the `clyote-mcp` that `CLYOTE_MCP_BIN` names, or the file beside it.
 
 For the configuration of Claude Code, Codex CLI, Antigravity and OpenCode, read [Connect an AI client](mcp-clients.md).
 
 ## Build and install
 
-Starting from `0.1.0-rc.1`, `clyote-mcp` is listed in [`deploy/release-binaries.txt`](../../deploy/release-binaries.txt), so the release workflow (`.github/workflows/release.yml`, not yet exercised) packages it in both:
+`clyote-mcp` is one of the names listed in [`deploy/release-binaries.txt`](../../deploy/release-binaries.txt), so the release workflow (`.github/workflows/release.yml`) ships it in both:
 
-- GitHub Release tarballs for Linux `amd64` and Linux `arm64` (`clyote-mcp-<version>-linux-<arch>.tar.gz`, alongside the matching `clyote-<version>-linux-<arch>.tar.gz`), and
+- the GitHub Release tarballs for Linux `amd64` and Linux `arm64` (`clyote-<version>-linux-<arch>.tar.gz`), and
 - the container images built from `deploy/Dockerfile` (`/usr/local/bin/clyote-mcp` in both the `runtime` and `ops` targets).
 
 On macOS, or to build from source on any platform:
 
 ```sh
-cargo build --release --locked -p clyote-mcp
 cargo build --release --locked -p clyote
 ```
 
+That executable is the server too: `clyote mcp --workdir DIR`. To start it under the name `clyote-mcp`, add the link (`ln -s clyote clyote-mcp`).
+
 On a laptop or small machine, substitute `--profile release-dev` for `--release` (see [CONTRIBUTING.md](../../CONTRIBUTING.md#building-on-small-machines)).
 
-Install clyote and any optional executables from the same release beside clyote-mcp. The server resolves each executable from the absolute path in CLYOTE_BIN, CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN, or beside itself when the corresponding variable is unset. `clyote mcp` resolves `clyote-mcp` the same way, from CLYOTE_MCP_BIN or beside `clyote`; when it finds none it exits 2 with `CLY-COMPANION-NOT-FOUND`, and when the file is of another release it exits 2 with `CLY-COMPANION-INCOMPATIBLE`, before the server starts. It never searches PATH. An explicit path is the only candidate. The server verifies each executable's product and version at start-up.
+The server runs `clyote` and the other commands from the executable that holds it, so a default build needs no other file. It resolves each from the absolute path in `CLYOTE_BIN`, `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN` or `CLYOTE_OPS_BIN` when that variable is set, then itself when it holds the command, then the file beside itself (a separately built `clyote-mcp` needs `clyote` there). `PATH` is never searched. An explicit path is the only candidate. The server verifies each executable's product and version at start-up; one it cannot find leaves its tools out.
 
 The tools that reach a source or destination need the same build features as the `clyote` command they run. A `clyote` built with the defaults reads HTTP APIs and writes `gcs` and `local` destinations. The local database form of `status` requires a `clyote` built with the `duckdb` feature. See [build features](build-features.md).
 
@@ -45,7 +46,7 @@ The tools that reach a source or destination need the same build features as the
 
 The client starts the server; a person does not run it by hand. The server reads JSON-RPC 2.0 messages on standard input and writes them on standard output, one per line. Standard error carries one start-up line (plus warnings for any unset `--secret-env` or `--pass-env` names) and nothing about the messages.
 
-Exit codes are the shared ones of the [CLI reference](../reference/cli.md#exit-codes): `0` when the client closes the input, `2` when start-up is refused, `64` for a command line the parser rejects. Start-up refusals (`cli/mcp/src/main.rs`) print one diagnostic line on standard error:
+Exit codes are the shared ones of the [CLI reference](../reference/cli.md#exit-codes): `0` when the client closes the input, `2` when start-up is refused, `64` for a command line the parser rejects. Start-up refusals (`cli/mcp/src/lib.rs`) print one diagnostic line on standard error:
 
 - `CLY-MCP-WORKDIR-INVALID`: `--workdir` does not exist or is not a directory.
 - `CLY-MCP-SECRET-UNMASKABLE`: a `--secret-env` variable value is shorter than 6 bytes or is not valid UTF-8.

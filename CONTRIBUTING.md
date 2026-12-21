@@ -78,7 +78,7 @@ It runs these steps in order. Name one or more to run only those, for example `d
 | `test` | `cargo test --workspace` | libduckdb |
 | `deny` | `cargo deny check licenses bans sources advisories` | `cargo-deny` 0.20.2 |
 
-To check one feature profile only, pass its name first: `dev/scripts/gate.sh --profile small` runs `fmt`, `clippy` and `test` of the `clyote` package with the features of that profile. The profiles (`small`, `default`, `sql`, `everything`) and their commands are in [build features](docs/operations/build-features.md#tested-profiles). Only `fmt`, `clippy` and `test` take a profile, and CI does not use the flag.
+To check one feature profile only, pass its name first: `dev/scripts/gate.sh --profile small` runs `fmt`, `clippy` and `test` of the `clyote-extract` package (and `clippy` of `clyote`) with the features of that profile. The profiles (`small`, `default`, `sql`, `everything`) and their commands are in [build features](docs/operations/build-features.md#tested-profiles). Only `fmt`, `clippy` and `test` take a profile, and CI does not use the flag.
 
 While you work, run only what you touch: `cargo test --locked -p clyote-core` runs one package, and `cargo test --locked -p clyote-extract --test architecture` runs one test file (most files are merged into the `integration` target: `cargo test --locked -p clyote-extract --test integration toolchain_agreement::` runs one of them). The whole `gate.sh test` step takes a long time on a small machine, and the hosted Gate runs it for your pull request in any case.
 
@@ -141,7 +141,7 @@ When building on a laptop or constrained host:
 
 - **Never put `CARGO_TARGET_DIR` on a RAM-backed filesystem** (such as a `tmpfs` `/tmp`), because intermediate artifacts compete directly with the compiler and linker for memory.
 - **Limit compiler parallelism** with `CARGO_BUILD_JOBS=2` (or `1` on very tight RAM), and scope commands with `-p <crate>` instead of building the entire workspace at once.
-- **Use the `release-dev` profile** for local optimized builds (`cargo build --locked --profile release-dev -p clyote`). It inherits `release` and sets `lto = "thin"` and `codegen-units = 16`. Release images and published artifacts keep `--release`; `deploy/build-binaries.sh` builds `clyote-transform` with the `release-dev` values for LTO and codegen units.
+- **Use the `release-dev` profile** for local optimized builds (`cargo build --locked --profile release-dev -p clyote`). It inherits `release` and sets `lto = "thin"` and `codegen-units = 16`. Release images and published artifacts keep `--release`; `deploy/build-binaries.sh` builds a `clyote` that holds Clyote Transform with the `release-dev` values for LTO and codegen units.
 
 ## Worktrees and live-driver tests
 
@@ -155,9 +155,10 @@ When building on a laptop or constrained host:
   Adapters register with the core through the destination contract.
   `cli/extract/tests/architecture.rs` enforces these rules, and `cargo test --workspace` runs it.
 - Transform crates, such as `engine/transform`, depend on third-party crates only. Core and adapters never
-  depend on one. The `clyote-transform` binary (`cli/transform`) is the one composition root that depends on
-  `clyote-transform`, and it never depends on `clyote-http` or the `clyote` package. The `clyote`
-  package and `clyote-ops` never depend on `clyote-transform`, `clyote-transform-cli` or DataFusion, under any feature set.
+  depend on one. The `clyote-transform-cli` package (`cli/transform`) is the one command surface that depends on
+  `clyote-transform`, and it never depends on `clyote-http` or `clyote-extract`. `clyote-extract` and
+  `clyote-ops` never depend on `clyote-transform`, `clyote-transform-cli` or DataFusion, under any feature set; the
+  `clyote` package (`cli/clyote`) reaches them only through `clyote-transform-cli`, behind its `transform` feature.
   Dev-dependencies count too: `architecture.rs` reads them for these rules, and
   `dev/scripts/check-transform-tree.sh` proves them on the resolved dependency trees.
 - A name that carries the product's name (an executable, an environment variable, the diagnostic prefix,
