@@ -59,7 +59,7 @@ struct HistoryIndexArgs {
     #[arg(long, default_value_t = RUN_INDEX_DEFAULT_COLLECT_AGE.as_secs() / 3600, requires = "collect")]
     min_age_hours: u64,
     /// With --collect, the longest lease any run of the pipeline can hold (1 to 604800
-    /// seconds): a DuckDB or BigQuery run holds its run deadline plus a minute, an object run
+    /// seconds): a run into a table destination holds its run deadline plus a minute, an object run
     /// 90 seconds. Set it to the longest in use.
     #[arg(long, default_value_t = 3600, requires = "collect")]
     lease_ttl_seconds: u64,
