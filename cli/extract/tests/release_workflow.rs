@@ -343,7 +343,7 @@ fn the_run_scripts_carry_the_release_steps() {
         "cargo metadata --locked",
         "memory-report",
         "docker cp \"$container:/usr/share/doc/clyote/.\" package/",
-        "tar -czf \"$archive\" -C package \"$binary\" \"${links[@]}\" LICENSE NOTICE THIRD_PARTY_NOTICES",
+        "tar -czf \"$archive\" -C package \"$binary\" LICENSE NOTICE THIRD_PARTY_NOTICES",
         "published/LICENSE published/NOTICE published/THIRD_PARTY_NOTICES",
         "published/*.tar.gz published/*.tar.gz.sha256",
         "published/install.sh published/clyote.rb",
@@ -624,7 +624,7 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
             needed.push(format!("schemas/{name}"));
         }
     }
-    // clyote-mcp embeds pages of docs/: read the include_str! lines of its resources.
+    // clyote mcp embeds pages of docs/: read the include_str! lines of its resources.
     let resources = fs::read_to_string(root.join("cli/mcp/src/resources.rs")).unwrap();
     let mut pages = 0;
     for line in resources
@@ -640,7 +640,7 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
     }
     assert!(
         pages >= 3,
-        "clyote-mcp resources lost their include_str! lines"
+        "clyote mcp resources lost their include_str! lines"
     );
     // Cargo reads every workspace member while it resolves the workspace: the manifest, the sources and
     // each target path the manifest names, so every tracked file of a member must reach the build.
@@ -693,7 +693,7 @@ fn no_floating_tag_is_pushed() {
         .lines()
         .filter(|l| l.contains("docker buildx build"))
         .collect();
-    assert_eq!(builds.len(), 2);
+    assert_eq!(builds.len(), 1);
     for line in builds {
         assert!(
             line.contains("--tag \"$IMAGE:$VERSION-$ARCH\""),

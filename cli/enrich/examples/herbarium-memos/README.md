@@ -13,7 +13,7 @@
 - `limits.max_calls_per_run`: the most model calls one run may make. The window waits for later runs.
 - `budget.max_tokens` (with `period: day`): the most tokens, input plus output, the stage may use in a day.
 
-`clyote-enrich plan --json` prints the count of each reason under `skipped_reasons`. The bucket names in these files are placeholders, and `started_at` must be the name the origin commits its start time under.
+`clyote enrich plan --json` prints the count of each reason under `skipped_reasons`. The bucket names in these files are placeholders, and `started_at` must be the name the origin commits its start time under.
 
 ## Memo skip list key and source type
 

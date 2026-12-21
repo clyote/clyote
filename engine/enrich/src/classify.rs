@@ -344,7 +344,7 @@ fn resolve(
                     "ENR-TAXONOMY-DRAFT",
                     "taxonomy",
                     "/status",
-                    "The taxonomy file is a draft: Clyote Enrich classifies only with an approved taxonomy.",
+                    "The taxonomy file is a draft: `clyote enrich` classifies only with an approved taxonomy.",
                 )
                 .with_detail(format!("in {path}")),
             ]),

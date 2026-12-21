@@ -1,4 +1,4 @@
-//! `clyote-transform run`: apply one pipeline's `transform` block to Parquet under a storage prefix or to what
+//! `clyote transform run`: apply one pipeline's `transform` block to Parquet under a storage prefix or to what
 //! Clyote committed, and write each output table to the pipeline's GCS or local destination.
 //!
 //! The command does what `clyote run` did for a pipeline with a `transform` block while the
@@ -59,12 +59,12 @@ pub const DEFAULT_MAX_RECORDS: usize = 1_000_000;
 /// API read, and refused the merge of a table of 100 thousand rows.
 pub const DEFAULT_MAX_TOTAL_BYTES: usize = clyote_core::dedup::MAX_DEDUP_BYTES;
 
-/// The help of `--max-records` in `clyote-transform run`, with the default above.
+/// The help of `--max-records` in `clyote transform run`, with the default above.
 pub const MAX_RECORDS_HELP: &str = "Rows of one output table, and of one origin object [pipeline `limits.max_records`, default 1000000, at most 1000000]";
-/// The help of `--max-total-bytes` in `clyote-transform run`, with the default above.
+/// The help of `--max-total-bytes` in `clyote transform run`, with the default above.
 pub const MAX_TOTAL_BYTES_HELP: &str = "Bytes of one origin object, and of the committed table an output merges into [pipeline `limits.max_total_bytes`, default 256 MiB, at most 16 GiB]";
 
-/// The pipeline's `limits` block with Clyote Transform's own defaults for the two limits that size a
+/// The pipeline's `limits` block with `clyote transform`'s own defaults for the two limits that size a
 /// table, so a flag wins, then the pipeline, then these.
 fn table_limits(
     mut pipeline: clyote_core::execution::PipelineLimits,
@@ -76,7 +76,7 @@ fn table_limits(
 
 /// The diagnostic of a pipeline without a `transform` block.
 pub const STAGE_REQUIRED: &str = "CLY-TRANSFORM-STAGE-REQUIRED";
-/// The diagnostic of a pipeline with an `enrich` block, which `clyote-enrich run` runs and Clyote Transform refuses.
+/// The diagnostic of a pipeline with an `enrich` block, which `clyote enrich run` runs and `clyote transform` refuses.
 /// The code is the one `clyote` gives: neither tool runs the block.
 pub const ENRICH_NOT_IN_CLYOTE: &str = "CLY-ENRICH-NOT-IN-CLYOTE";
 
@@ -247,7 +247,7 @@ pub fn register() {
     crate::transform::family::register().expect("transform output source registration rejected");
 }
 
-/// The process entry of `clyote-transform run`.
+/// The process entry of `clyote transform run`.
 pub fn run(args: &RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading cancels it instead of
     // killing it.
@@ -275,8 +275,8 @@ fn load_offline(args: &RunArgs) -> Result<ValidatedConfiguration, ValidationFail
     load_documents_offline(args.pipeline.as_deref(), args.stage.as_deref())
 }
 
-/// Loads the documents the flags select, offline, as `clyote-transform run` does at its start and
-/// `clyote-transform validate` does in full: it opens no store and sends no request.
+/// Loads the documents the flags select, offline, as `clyote transform run` does at its start and
+/// `clyote transform validate` does in full: it opens no store and sends no request.
 pub(crate) fn load_documents_offline(
     pipeline: Option<&std::path::Path>,
     stage: Option<&str>,
@@ -300,7 +300,7 @@ fn load_for_run(args: &RunArgs) -> Result<ValidatedConfiguration, ValidationFail
     )
 }
 
-/// Refuses what `clyote-transform run` does not run: a destination that is neither GCS nor local, or an Iceberg table
+/// Refuses what `clyote transform run` does not run: a destination that is neither GCS nor local, or an Iceberg table
 /// when `clyote-runtime` was built without the `iceberg-rest` feature. Nothing has run when it
 /// refuses.
 pub fn refuse_unsupported(loaded: &ValidatedConfiguration) -> Result<(), ValidationFailure> {
@@ -332,7 +332,7 @@ pub(crate) fn stage_required() -> ValidationFailure {
     refuse(
         STAGE_REQUIRED,
         "/transform",
-        "This pipeline has no transform stage, so there is nothing for Clyote Transform to run. Run it with `clyote run`: `clyote-transform run` runs only a pipeline with a transform stage.",
+        "This pipeline has no transform stage, so there is nothing for `clyote transform` to run. Run it with `clyote run`: `clyote transform run` runs only a pipeline with a transform stage.",
     )
 }
 
@@ -345,7 +345,7 @@ pub fn check_pipeline(loaded: &ValidatedConfiguration) -> Result<(), ValidationF
         return Err(refuse(
             ENRICH_NOT_IN_CLYOTE,
             "/enrich",
-            "Clyote Transform does not enrich. A pipeline with an enrich stage is run by `clyote-enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.",
+            "`clyote transform` does not enrich. A pipeline with an enrich stage is run by `clyote enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.",
         ));
     }
     if !has_block(loaded) {

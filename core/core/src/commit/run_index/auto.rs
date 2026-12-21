@@ -18,7 +18,7 @@
 //!
 //! The step never returns an error and cannot fail the write: it runs on its own history budget, at
 //! most half of what the write has left, and skips itself when that is too little. A failure is
-//! logged as a `WARNING` event, and `clyote-ops history index --collect` removes what it missed.
+//! logged as a `WARNING` event, and `clyote ops history index --collect` removes what it missed.
 use super::collect::{RUN_INDEX_CLAIM_DEADLINE, objects_of, run_index_min_collect_age};
 use super::{RunIndexRef, RunIndexRoot, read_root};
 use crate::commit::{CommitControlPort, CommitError, HistoryReadContext, safe_commit_error};
@@ -159,7 +159,7 @@ pub(super) fn collect_superseded<S: CommitControlPort + ?Sized>(
             "pipeline_id": pipeline_id,
             "deleted": deleted,
             "failed": failed,
-            "operator_action": "Run `clyote-ops history index --collect --apply` for this pipeline to remove the superseded run index objects.",
+            "operator_action": "Run `clyote ops history index --collect --apply` for this pipeline to remove the superseded run index objects.",
         });
         if let Err(error) = result {
             event["error_code"] = safe_commit_error(&error).into();

@@ -1,5 +1,5 @@
 //! The tools: one per command the server offers. A tool checks its arguments, keeps every path
-//! inside the working directory, runs `clyote` with the command's own flags, or Clyote Transform or Clyote Enrich for
+//! inside the working directory, runs `clyote` with the command's own flags, or `clyote transform` or `clyote enrich` for
 //! the two companion tools, and hands back what the command printed. No tool extracts, validates or
 //! writes by itself.
 use std::ffi::{OsStr, OsString};
@@ -60,11 +60,11 @@ pub(crate) struct Server {
     pub(crate) allow_effects: bool,
     /// The `clyote` executable.
     pub(crate) clyote: Located,
-    /// The Clyote Transform, Clyote Enrich and clyote-ops found at start-up. A companion that was not
+    /// The `clyote transform`, `clyote enrich` and clyote ops found at start-up. A companion that was not
     /// found has none.
     pub(crate) companions: Executables,
     pub(crate) feature_commands: std::collections::BTreeSet<&'static str>,
-    /// The whole environment of a child: the same for `clyote`, Clyote Transform and Clyote Enrich.
+    /// The whole environment of a child: the same for `clyote`, `clyote transform` and `clyote enrich`.
     pub(crate) environment: Vec<(OsString, OsString)>,
     pub(crate) mask: Mask,
     pub(crate) running: Arc<Running>,
@@ -580,7 +580,7 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             EFFECTS_DISABLED,
             "",
             format!(
-                "`{name}` has an effect, and this server offers only the tools that read and validate. A person can start clyote-mcp with --allow-effects to offer it."
+                "`{name}` has an effect, and this server offers only the tools that read and validate. A person can start clyote mcp with --allow-effects to offer it."
             ),
         ));
     }
@@ -595,7 +595,7 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             "",
             format!(
                 "`{name}` runs {}, and this server was started without it. {}",
-                companion.name(),
+                companion.command(),
                 companion::install_hint(companion)
             ),
         ));
@@ -747,7 +747,7 @@ fn companion_run(
         command,
         argv,
         companion::UNAVAILABLE,
-        &format!("The {} executable", companion.name()),
+        &format!("The {} executable", companion.command()),
     )
 }
 
@@ -766,7 +766,7 @@ fn validate(
     if project.as_os_str().is_empty() {
         argv.push(path_flag("--pipeline", admitted.pipeline()));
     } else {
-        argv.push(path_flag("--serve-project", project));
+        argv.push(project.into());
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
     // A transform that is a file of its own is named to the child; the one built into this
@@ -832,15 +832,15 @@ fn discover(
     source_command(server, id, admitted, "discover", Vec::new())
 }
 
-fn dry_run(
+fn sample(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
-    arguments.flag("sample_pages", "--sample-pages", &mut extra);
-    source_command(server, id, admitted, "dry-run", extra)
+    arguments.flag("pages", "--pages", &mut extra);
+    source_command(server, id, admitted, "sample", extra)
 }
 
 fn check(
@@ -1066,7 +1066,7 @@ fn state_reset(
     ))
 }
 
-/// `clyote-transform run` of the `transform` block of a Pipeline. Clyote Transform reads a `view` or `files` source and
+/// `clyote transform run` of the `transform` block of a Pipeline. `clyote transform` reads a `view` or `files` source and
 /// writes a `gcs` or `local` destination; the pipeline's documents are confined as for a companion.
 fn transform_run(
     server: &Server,
@@ -1085,9 +1085,9 @@ fn transform_run(
     ))
 }
 
-/// `clyote-enrich run` of the `enrich` block of a Pipeline. The operator must have approved the
-/// Pipeline's digest and the model endpoint must be allowed before Clyote Enrich starts: see
-/// [`check_enrich_pipeline`]. The token limits are Clyote Enrich's own, for every caller.
+/// `clyote enrich run` of the `enrich` block of a Pipeline. The operator must have approved the
+/// Pipeline's digest and the model endpoint must be allowed before `clyote enrich` starts: see
+/// [`check_enrich_pipeline`]. The token limits are `clyote enrich`'s own, for every caller.
 fn enrich_run(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1152,7 +1152,7 @@ fn check_enrich_pipeline(path: &Path, argument: &str, pin: Option<&str>) -> Resu
         Refusal::new(
             ARGUMENT_INVALID,
             argument,
-            "The Clyote Enrich Pipeline document cannot be read or parsed.",
+            "The `clyote enrich` Pipeline document cannot be read or parsed.",
         )
     };
     let mut bytes = Vec::new();
@@ -1166,7 +1166,7 @@ fn check_enrich_pipeline(path: &Path, argument: &str, pin: Option<&str>) -> Resu
         return Err(Refusal::new(
             ARGUMENT_INVALID,
             argument,
-            "The Clyote Enrich Pipeline must match the operator-approved CLYOTE_ENRICH_MCP_PIPELINE_SHA256 digest. The Pipeline sets the model pricing used to estimate spend.",
+            "The `clyote enrich` Pipeline must match the operator-approved CLYOTE_ENRICH_MCP_PIPELINE_SHA256 digest. The Pipeline sets the model pricing used to estimate spend.",
         ).into());
     }
     Ok(digest)
@@ -1196,7 +1196,7 @@ const PIPELINE_ADD_OPTIONS: &[&str] = &[
 ];
 
 /// `clyote pipeline add`: one stage inserted into a Pipeline document of the working
-/// directory. The command writes only that document and, for a Clyote Transform stage, starter SQL files
+/// directory. The command writes only that document and, for a `clyote transform` stage, starter SQL files
 /// named after its tables beside it. The taxonomy file it reads is confined here, because the
 /// command resolves it from the Pipeline's directory.
 fn pipeline_add(
@@ -1397,7 +1397,7 @@ mod tests {
 
     #[test]
     fn arguments_are_checked_for_presence_type_and_range() {
-        let tool = TOOLS.iter().find(|tool| tool.name == "dry_run").unwrap();
+        let tool = TOOLS.iter().find(|tool| tool.name == "sample").unwrap();
         let check = |value: Value| {
             let arguments = value.as_object().unwrap().clone();
             Arguments::checked(tool, &arguments)
@@ -1405,10 +1405,7 @@ mod tests {
                 .map_err(|refusal| refusal.path)
         };
         assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "sample_pages": 10})),
-            Ok(())
-        );
+        assert_eq!(check(json!({"pipeline": "c.yaml", "pages": 10})), Ok(()));
         assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
         assert_eq!(
             check(json!({"pipeline": 7})),
@@ -1416,8 +1413,8 @@ mod tests {
         );
         for pages in [json!(0), json!(11), json!("2"), json!(-1), json!(1.5)] {
             assert_eq!(
-                check(json!({"pipeline": "c.yaml", "sample_pages": pages})),
-                Err("/arguments/sample_pages".to_owned())
+                check(json!({"pipeline": "c.yaml", "pages": pages})),
+                Err("/arguments/pages".to_owned())
             );
         }
     }
@@ -1448,52 +1445,52 @@ mod tests {
             "This is a long-lived HTTP service with its own clients.",
         ),
         (
-            "clyote serve-token-digest",
+            "clyote serve token-digest",
             "This is an offline helper that reads a token from standard input, and the token must not pass through the agent.",
         ),
         (
             "clyote transform",
-            "It starts the clyote-transform executable, and the transform_ tools below run its commands.",
+            "It starts the `clyote transform` executable, and the transform_ tools below run its commands.",
         ),
         (
             "clyote enrich",
-            "It starts the clyote-enrich executable, and the enrich_ tools below run its commands.",
+            "It starts the `clyote enrich` executable, and the enrich_ tools below run its commands.",
         ),
         (
             "clyote ops",
-            "It starts the clyote-ops executable, and the ops_ tools below run its commands.",
+            "It starts the `clyote ops` executable, and the ops_ tools below run its commands.",
         ),
         (
             "clyote mcp",
             "It starts this server, which no tool can start.",
         ),
         (
-            "clyote-transform serve",
+            "clyote transform serve",
             "This is a long-lived service triggered by upstream commits.",
         ),
         (
-            "clyote-transform completions",
+            "clyote transform completions",
             "Shell setup is performed outside MCP.",
         ),
         (
-            "clyote-enrich eval",
+            "clyote enrich eval",
             "It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell.",
         ),
         (
-            "clyote-enrich ledger release",
+            "clyote enrich ledger release",
             "The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell.",
         ),
         (
-            "clyote-enrich completions",
+            "clyote enrich completions",
             "Shell setup is performed outside MCP.",
         ),
         (
-            "clyote-ops completions",
+            "clyote ops completions",
             "Shell setup is performed outside MCP.",
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote-transform`, `clyote-enrich` and `clyote-ops` against
+    /// The leaf commands of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` against
     /// the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
@@ -1501,7 +1498,7 @@ mod tests {
     /// test compares its real `help --json` (the walk of its clap tree, hidden commands left out)
     /// with its golden, so a command added to a tree changes the golden, and the golden then
     /// reaches this test. The chain is a gap in a build that turns off the golden comparison
-    /// (`clyote`: `iceberg-rest`; `clyote-ops`: `gcs` with `http`).
+    /// (`clyote`: `iceberg-rest`; `clyote ops`: `gcs` with `http`).
     #[test]
     fn every_golden_command_has_one_tool_or_an_exclusion() {
         let trees = [
@@ -1545,9 +1542,9 @@ mod tests {
                 let verb = path.join("_").replace('-', "_");
                 let (prefix, companion) = match binary {
                     "clyote" => ("", None),
-                    "clyote-transform" => ("transform_", Some(Companion::Transform)),
-                    "clyote-enrich" => ("enrich_", Some(Companion::Enrich)),
-                    "clyote-ops" => ("ops_", Some(Companion::Ops)),
+                    "clyote transform" => ("transform_", Some(Companion::Transform)),
+                    "clyote enrich" => ("enrich_", Some(Companion::Enrich)),
+                    "clyote ops" => ("ops_", Some(Companion::Ops)),
                     _ => panic!("unexpected binary {binary}"),
                 };
                 let expected = format!("{prefix}{verb}");
@@ -1828,7 +1825,7 @@ mod tests {
         let pin = clyote_core::digest::sha256_hex(std::fs::read(&capped).unwrap());
         assert!(check_enrich_pipeline(&capped, "/a", Some(&pin)).is_ok());
         assert!(check_enrich_pipeline(&capped, "/a", None).is_err());
-        // Clyote Enrich, not this server, refuses a block with no token total.
+        // `clyote enrich`, not this server, refuses a block with no token total.
         let uncapped_pin = clyote_core::digest::sha256_hex(std::fs::read(&uncapped).unwrap());
         assert!(check_enrich_pipeline(&uncapped, "/a", Some(&uncapped_pin)).is_ok());
         assert!(check_enrich_pipeline(&broken, "/a", Some(&pin)).is_err());

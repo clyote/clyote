@@ -1,4 +1,4 @@
-//! T41 (clyote-enrich half): `clyote-enrich describe` over the repository's example, golden text and `--json`.
+//! T41 (clyote enrich half): `clyote enrich describe` over the repository's example, golden text and `--json`.
 //!
 //! Set `UPDATE_GOLDEN=1` to rewrite the golden files after an intended change.
 
@@ -21,7 +21,7 @@ fn describe(args: &[&str]) -> (Option<i32>, String, String) {
         .env_remove("CLYOTE_TOKEN_LEDGER")
         .current_dir(example())
         .output()
-        .expect("run clyote-enrich describe");
+        .expect("run clyote enrich describe");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),
@@ -137,7 +137,7 @@ fn with_usage_where(
         .env("CLYOTE_TOKEN_LEDGER", &ledger)
         .current_dir(&dir)
         .output()
-        .expect("run clyote-enrich describe");
+        .expect("run clyote enrich describe");
     let _ = std::fs::remove_dir_all(&dir);
     let normalize = |bytes: Vec<u8>| {
         String::from_utf8(bytes)

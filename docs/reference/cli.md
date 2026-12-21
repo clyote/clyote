@@ -1,18 +1,17 @@
 # Clyote CLI reference
 
-`clyote` is one executable that holds extract and load, Clyote Transform, Clyote Enrich, the operator commands
+`clyote` is one executable that holds extract and load, `clyote transform`, `clyote enrich`, the operator commands
 and the MCP server. The last four are `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and
-`clyote mcp ...`; the names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the
-same file and stay valid. See [Commands of the other surfaces](#commands-of-the-other-surfaces).
+`clyote mcp ...`: the word after `clyote` is the only spelling, and there is no other executable. See [Commands of the other surfaces](#commands-of-the-other-surfaces).
 
 ## Exit codes
 
-`clyote`, `clyote-transform`, `clyote-enrich`, and `clyote-ops` use the same process exit codes.
+`clyote`, `clyote transform`, `clyote enrich`, and `clyote ops` use the same process exit codes.
 
 | Code | Meaning |
 |---|---|
 | 0 | Command succeeded. |
-| 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote-transform develop` command. |
+| 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote transform develop` command. |
 | 2 | Invalid configuration or a command refused before it could start. |
 | 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
 | 4 | A run was cancelled. |
@@ -39,18 +38,48 @@ path. Every command below takes the global `--json`.
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children.
 
+## Naming a pipeline
+
+`run`, `validate`, `sample`, `check`, `discover`, `read`, `status`, `transform run`, `transform validate`,
+`enrich plan`, `enrich run` and `enrich validate` take the pipeline as an argument:
+
+```sh
+clyote run orders
+```
+
+A value that is an existing file, has a path separator or ends in `.yaml`, `.yml` or `.json` is a file.
+Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` in the current directory and then
+under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else
+`~/.config/clyote`, in its `config/` folder). A name no pipeline has lists the names that exist and exits 64.
+With no argument and exactly one pipeline, the command uses it and says which.
+`--pipeline <file>` keeps working; giving both is a usage error.
+
+`validate` also takes one file of another kind, and the file's `kind` decides what is checked:
+
+| `kind` | What `clyote validate <file>` checks |
+|---|---|
+| `pipeline` | The Pipeline with the source and destination it names. |
+| `manifest` | The manifest alone. What needs a pipeline's values, such as templates that read `config`, and requests to the source are not checked, and the output says so. |
+| `serve` | The serve project and every Pipeline it lists. |
+
+The other commands take only a pipeline; given another kind they say which kind the file is.
+
 ## Commands of the other surfaces
 
-| Command | Also | Feature | Override variable |
-|---|---|---|---|
-| `clyote transform <args>` | `clyote-transform <args>` | `transform` | `CLYOTE_TRANSFORM_BIN` |
-| `clyote enrich <args>` | `clyote-enrich <args>` | `enrich` | `CLYOTE_ENRICH_BIN` |
-| `clyote ops <args>` | `clyote-ops <args>` | `ops` | `CLYOTE_OPS_BIN` |
-| `clyote mcp <args>` | `clyote-mcp <args>` | `mcp` | `CLYOTE_MCP_BIN` |
+| Command | Feature | Override variable |
+|---|---|---|
+| `clyote transform <args>` | `transform` | `CLYOTE_TRANSFORM_BIN` |
+| `clyote enrich <args>` | `enrich` | `CLYOTE_ENRICH_BIN` |
+| `clyote ops <args>` | `ops` | `CLYOTE_OPS_BIN` |
+| `clyote mcp <args>` | `mcp` | `CLYOTE_MCP_BIN` |
 
-The word, or the name the executable is run under, selects the surface; the process then is that command, with its own help, exit
+The word after `clyote` selects the surface; the process then is that command, with its own help, exit
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
 An option written before the word (`clyote --json transform ...`) is read by `clyote`, not passed on, and exits 64.
+
+`clyote --help` lists the commands under Start, Check, Run, Look, Operate and Agents. `clyote help --json`
+lists every command the executable runs, a surface's commands under its word (`transform run`), and marks
+with `experimental` a command that may change or go away. The `enrich` commands are experimental.
 
 A surface is looked for in this order:
 
@@ -72,8 +101,8 @@ and every tool of the MCP server) resolve it in the same order, so in the defaul
 
 `clyote explain <code>` prints what a diagnostic code means and what to do about it: the code, its
 meaning, and `Action:` with the next step. It works offline and takes every code that
-[diagnostics](diagnostics.md) lists, whichever of the four binaries (`clyote`, `clyote-transform`,
-`clyote-enrich` and `clyote-ops`) prints it. It has no `--json`. A code that is not registered exits 2
+[diagnostics](diagnostics.md) lists, whichever of the four binaries (`clyote`, `clyote transform`,
+`clyote enrich` and `clyote ops`) prints it. It has no `--json`. A code that is not registered exits 2
 with `Unknown diagnostic code`.
 
 A text error on standard error names the command. Under each code it shows `Action:` with the same next
@@ -89,11 +118,11 @@ Pipeline's secret references; with `--json` these are the `config` and `secrets`
 reference itself is never printed.
 
 With an OpenTelemetry endpoint set, every command above except `help`, `completions`, `explain` and the four of the other surfaces (each of those reports for itself) is one span
-`clyote.<command path>` (`clyote.dry_run`, `clyote.state.show`), one `clyote.commands` count with its `operation`,
+`clyote.<command path>` (`clyote.sample`, `clyote.state.show`), one `clyote.commands` count with its `operation`,
 `outcome` and, for a failure, `code`, and one `clyote_command_finished` event; `run`, `serve` and `source pull`
-keep their own. `read`, `dry-run`, `check` and `discover` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
+keep their own. `read`, `sample`, `check` and `discover` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
 
-A command that earlier versions had under another path (or in `clyote-ops`: `history`, `gc`, `repartition`, `attachments`) leaves a hidden stub: it
+A command that earlier versions had under another path (or in `clyote ops`: `history`, `gc`, `repartition`, `attachments`) leaves a hidden stub: it
 exits 2 with `CLY-COMMAND-MOVED` and names the path above that replaces it.
 
 ## clyote pipeline create
@@ -350,8 +379,10 @@ prints the error object of the failing run with the same `run_ids`, so the runs 
 `--idempotency-key <key>` names a run: a run started again with the same key returns the outcome of
 the first instead of running twice. The key has 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`.
 
-`clyote validate` prints `Pipeline is valid (<n> selected stream(s)).`, then `Source type: <type>`
-and the digests of the Pipeline, its source and its destination. When the destination type is
+`clyote validate` first says what it checked, as in
+`Pipeline orders is valid. Source orders and destination local are valid too.`, then
+`<n> stream(s) selected.`, `Source type: <type>` and the digests of the Pipeline, its source and its
+destination. When the destination type is
 declared `experimental` in its manifest, it then prints one line that starts with `Notice:` and names
 the destination page, and `--json` adds an `experimental_destination` block with the same sentence.
 The notice does not change the exit status: a Pipeline that is valid stays valid.
@@ -417,9 +448,9 @@ command, and a missing subcommand is an error (exit 64):
 
 ## Record and replay a source's HTTP exchanges
 
-`clyote dry-run` and `clyote check` take two flags that keep a source's HTTP exchanges as files, so a manifest can be tested again with no network and no credential. They are experimental and their tests have not been run (unverified).
+`clyote sample` and `clyote check` take two flags that keep a source's HTTP exchanges as files, so a manifest can be tested again with no network and no credential. They are experimental and their tests have not been run (unverified).
 
-- `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote-mcp` does not pass it.
+- `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote mcp` does not pass it.
 - `--replay <folder>` runs the same command against the recording: nothing leaves the machine, and secrets are answered with a placeholder. The run fails with `CLY-RECORDING-UNMATCHED` when it sends a request the recording does not hold, and with `CLY-RECORDING-UNUSED` when it leaves an exchange unasked for. A request matches on method, URL and body; the order of the query parameters and a fragment decide nothing, and headers are not compared. Each exchange answers once.
 - The two flags cannot be used together.
 
@@ -431,20 +462,20 @@ The [source conformance page](source-conformance.md) lists, for each source ship
 
 ## Transform and Enrich commands
 
-Clyote Transform and Clyote Enrich have their own commands. `clyote transform help` and `clyote enrich help` print their command
+`clyote transform` and `clyote enrich` have their own commands. `clyote transform help` and `clyote enrich help` print their command
 trees, and `clyote transform help --json` or `clyote enrich help --json` the same tree as JSON. For example,
 `clyote enrich taxonomy propose --help` shows the flags of `clyote enrich taxonomy propose`.
 
 ## Operator commands
 
-`clyote ops` (`clyote-ops`) provides `export`, `history`, `gc`, `repartition`, `migrate`, `attachments`,
+`clyote ops` (`clyote ops`) provides `export`, `history`, `gc`, `repartition`, `migrate`, `attachments`,
 and `flat-parts`.
 
-With an OpenTelemetry endpoint set, every command of `clyote-ops`, `clyote-transform` and `clyote-enrich` except `help` and
+With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote transform` and `clyote enrich` except `help` and
 `completions` is one span, one count and one `clyote_command_finished` event, once: a command that failed carries its exit code by
 name as `code`. See [observability](../operations/observability.md#companion-commands) for each span name.
 
-### clyote-ops export
+### clyote ops export
 
 Read-only export of the committed parts or decoded records that a pipeline's commit pointer
 references. It takes no lease, lists no staging prefixes, and writes nothing to the destination store.
@@ -452,10 +483,10 @@ Supported destination types are `local` and `gcs` (when compiled with their feat
 
 ```sh
 # Print at most five committed rows as JSON Lines on standard output
-clyote-ops export --pipeline pipeline.yaml --jsonl --max-records 5
+clyote ops export --pipeline pipeline.yaml --jsonl --max-records 5
 
 # Export committed Parquet, Avro, CSV, ORC or JSON Lines parts as plain files, grouped in one folder per stream
-clyote-ops export --pipeline pipeline.yaml --out ./exported
+clyote ops export --pipeline pipeline.yaml --out ./exported
 ```
 
 | Flag | Contract |
@@ -472,7 +503,7 @@ writing its contents. A failed integrity check exits 1 (`export_object_corrupt`)
 For `--jsonl`, any rows already printed belong to earlier verified parts. Keep the
 output directory outside the local store.
 
-### clyote-ops migrate
+### clyote ops migrate
 
 Moves the data of a destination to the current [output contract](output-contract.md) version, in
 place. Version 3 renamed the control column `_clyote_data_json` to `_clyote_record_json`, and a
@@ -481,15 +512,15 @@ destination recorded as version 2 is refused by runs, repairs and the companions
 
 ```sh
 # Report what would change; writes nothing
-clyote-ops migrate --pipeline pipeline.yaml --dry-run
+clyote ops migrate --pipeline pipeline.yaml --dry-run
 
 # Migrate, and print the report as one JSON object
-clyote-ops migrate --pipeline pipeline.yaml --json
+clyote ops migrate --pipeline pipeline.yaml --json
 ```
 
 | Flag | Contract |
 |---|---|
-| `--pipeline PATH` | Required. Path to the Pipeline document. A stage the document declares (`transform` for Clyote Transform, `enrich` for Clyote Enrich) is migrated with it: the stage's own pipeline `<stage>` and the output pipeline `<stage>--<table>` of each of its output tables. Give the file that declares the stage; there is no flag for a stage. |
+| `--pipeline PATH` | Required. Path to the Pipeline document. A stage the document declares (`transform` for `clyote transform`, `enrich` for `clyote enrich`) is migrated with it: the stage's own pipeline `<stage>` and the output pipeline `<stage>--<table>` of each of its output tables. Give the file that declares the stage; there is no flag for a stage. |
 | `--dry-run` | Open the destination for reading, report what each stream would get, and write nothing: no part, no pointer, no version record, no rename. |
 | `--timeout-seconds N` | Deadline of each storage call, from `1` to `604800` (default: `3600`). |
 | `--json` | Print the report as one JSON object: `status`, `from_version`, `to_version`, `mode`, `steps` (one entry per version step with its streams, and `parts_settled`, the number of superseded parts of an earlier attempt that the step deleted, only when it is more than zero) and `steps_remaining` for the Pipeline's own destination, and `stages`, a list with one object of the same fields for each pipeline of each stage, with `tool` (`transform` or `enrich`), `stage`, `table` (`null` for the stage's own pipeline) and `pipeline_id`. A stage whose destination type no stage writes to has `status` `skipped` and its `code`. The list is empty when the document declares no stage. |
@@ -524,30 +555,30 @@ A migration records the span `clyote-ops.migrate` with the child `clyote.migrate
 
 ## Serve authentication variables
 
-`clyote serve` and `clyote-transform serve` read these variables. They are read at start-up and never from a document.
+`clyote serve` and `clyote transform serve` read these variables. They are read at start-up and never from a document.
 
 | Variable | Meaning |
 | --- | --- |
 | `CLYOTE_SERVE_AUTH_TOKEN`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN` | The current and the previous token of `clyote serve`, each at least 32 bytes. |
-| `CLYOTE_SERVE_AUTH_TOKEN_SHA256`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote serve` as `sha256:` and 64 lowercase hex digits, from `clyote serve-token-digest`, in place of the token of the same slot. |
+| `CLYOTE_SERVE_AUTH_TOKEN_SHA256`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote serve` as `sha256:` and 64 lowercase hex digits, from `clyote serve token-digest`, in place of the token of the same slot. |
 | `CLYOTE_SERVE_AUTH_HEADER` | The header that carries the raw token. Default `X-Clyote-Token`. |
-| `CLYOTE_TRANSFORM_SERVE_TOKEN`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN` | The current and the previous token of `clyote-transform serve`, each at least 32 bytes. |
-| `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote-transform serve` as a digest, in place of the token of the same slot. |
+| `CLYOTE_TRANSFORM_SERVE_TOKEN`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN` | The current and the previous token of `clyote transform serve`, each at least 32 bytes. |
+| `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote transform serve` as a digest, in place of the token of the same slot. |
 | `CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER` | The header that carries the raw token. Default `X-Clyote-Transform-Token`. |
 
 A request passes when `Authorization: Bearer <token>` or the token header holds a current or previous token. A slot takes the token or its digest, not both (`CLY-SERVE-AUTH-TOKEN-AND-DIGEST`), and a digest that is not `sha256:` and 64 lowercase hex digits stops the start with `CLY-SERVE-AUTH-DIGEST-MALFORMED` (exit code 2). With a digest the service never holds the plaintext token: it hashes the presented token and compares digests in constant time, and the digest string itself is not accepted as a token. The digest is SHA-256 of a high-entropy token (32 or more random bytes); it is not a password hash and is not meant for human-chosen passwords. A token under 32 bytes stops the start with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT`, and one with a space, newline or control byte with `CLY-SERVE-AUTH-TOKEN-MALFORMED` (both exit code 2); generate it with `openssl rand -base64 32 | tr -d '\n'`. The header name may not be `Authorization`, `Host`, `Content-Length`, `Transfer-Encoding`, `Pipeline`, `Cookie`, `Proxy-Authorization` or `X-Serverless-Authorization`. A refused request logs at most 5 warnings per second, with a `suppressed` count on the next line. A document cannot read the eight token and digest variables through a secret given as `env:`: a Pipeline's `secrets` map and an Iceberg catalog `credentials_ref` are refused with `CLY-SECRET-ENV-RESERVED`, and any other place that resolves a reference fails as a secret error. `clyote serve` and the companion launchers start their children without the serve token and header variables. See [Cloud Run scheduling](../operations/cloud-run-scheduling.md#who-sends-what).
 
-### `clyote serve-token-digest`
+### `clyote serve token-digest`
 
 ```sh
-clyote serve-token-digest < token-file    # prints sha256:<64 lowercase hex digits>
+clyote serve token-digest < token-file    # prints sha256:<64 lowercase hex digits>
 ```
 
 Prints the digest of a serve token for `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and its three siblings. It works offline, reads the token on standard input only, and drops one trailing newline. It refuses a token under 32 bytes (`CLY-SERVE-AUTH-TOKEN-TOO-SHORT`) or with a space, control byte or non-ASCII character (`CLY-SERVE-AUTH-TOKEN-MALFORMED`) with exit code 2, and a token given as an argument or typed at a terminal with exit code 64. It never prints the token. The digest is the SHA-256 of a high-entropy token, not a password hash.
 
 ## MCP server
 
-The `clyote-mcp` binary serves `validate`, `explain`, `discover`, `dry-run`, `check`, `read`, the
+The `clyote mcp` binary serves `validate`, `explain`, `discover`, `sample`, `check`, `read`, the
 `manifest` helpers and `status` to an AI agent as Model Context Protocol tools over stdio, and
 `run` and `state reset` only when started with `--allow-effects`. It runs `clyote` for each
 command. See [MCP server](../operations/mcp.md).

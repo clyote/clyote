@@ -1,11 +1,10 @@
-//! `clyote source list`, `clyote source describe` and `clyote source pull`: read the source manifests
-//! of a bundle and the ones this binary ships, and download a published version of an official one.
-//! `list` and `describe` read files only and write nothing; `pull` writes one manifest.
+//! The source manifests of a bundle and the ones this binary ships: `list manifests`,
+//! `show manifest` and `create manifest --from-registry`. The first two read files only and write
+//! nothing; the last writes one manifest.
 use super::source_index::Index;
 #[cfg(feature = "http")]
 use super::source_pull;
 use super::values::{Role, text_of, values_of};
-use clap::Subcommand;
 use clyote_core::digest::sha256_hex;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
@@ -13,57 +12,6 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
-
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct SourceArgs {
-    #[command(subcommand)]
-    command: SourceCommand,
-}
-
-impl SourceArgs {
-    /// Whether the command starts its own telemetry (`source pull`), so the process must not
-    /// start the log export a second time.
-    pub(crate) fn starts_telemetry(&self) -> bool {
-        cfg!(feature = "http") && matches!(self.command, SourceCommand::Pull { .. })
-    }
-}
-
-#[derive(Subcommand)]
-enum SourceCommand {
-    /// List the manifests this binary ships and the ones under the bundle's manifests folder.
-    List {
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
-    },
-    /// Describe one manifest: its streams and every value its config_schema asks for.
-    Describe {
-        /// A manifest id `source list` shows.
-        #[arg(value_name = "ID")]
-        id: String,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
-    },
-    /// Download one published version of an official manifest into the bundle's manifests folder.
-    ///
-    /// `ID` alone takes the newest version this binary supports; `ID@VERSION` takes that version.
-    /// The file is checked against the SHA-256 of the index before it is written, and a manifest
-    /// that is already there is replaced only with `--replace`. Stored cursors are kept.
-    /// `CLYOTE_SOURCES_URL` points the command at a mirror of the `sources` folder.
-    Pull {
-        /// A manifest id `source list` shows, optionally followed by `@` and a version: `pokeapi@0.1.0`.
-        #[arg(value_name = "ID[@VERSION]")]
-        id: String,
-        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
-        /// Replace the manifest of the bundle when it differs from the one pulled.
-        #[arg(long)]
-        replace: bool,
-    },
-}
 
 /// A source manifest, shipped with the binary or found in the bundle.
 pub(crate) struct SourceManifest {
@@ -162,22 +110,33 @@ pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
     Ok(found)
 }
 
-pub(crate) fn run(args: SourceArgs, json: bool) -> ExitCode {
-    let result = match args.command {
-        SourceCommand::List { dir } => list(&dir, json),
-        SourceCommand::Describe { id, dir } => describe(&id, &dir, json),
-        #[cfg(feature = "http")]
-        SourceCommand::Pull { id, dir, replace } => pull_traced(&id, &dir, replace, json),
-        #[cfg(not(feature = "http"))]
-        SourceCommand::Pull { .. } => {
-            return clyote_runtime::exit::command_not_compiled(
-                clyote_core::product::binary::CLI,
-                "source pull",
-                "http",
-                json,
-            );
-        }
-    };
+/// `clyote list manifests`.
+pub(crate) fn list_command(dir: &Path, json: bool) -> ExitCode {
+    finish(list(dir, json))
+}
+
+/// `clyote show manifest ID`.
+pub(crate) fn describe_command(id: &str, dir: &Path, json: bool) -> ExitCode {
+    finish(describe(id, dir, json))
+}
+
+/// `clyote create manifest ID[@VERSION] --from-registry`.
+#[cfg(feature = "http")]
+pub(crate) fn pull_command(argument: &str, dir: &Path, replace: bool, json: bool) -> ExitCode {
+    finish(pull_traced(argument, dir, replace, json))
+}
+
+#[cfg(not(feature = "http"))]
+pub(crate) fn pull_command(_argument: &str, _dir: &Path, _replace: bool, json: bool) -> ExitCode {
+    clyote_runtime::exit::command_not_compiled(
+        clyote_core::product::binary::CLI,
+        "create manifest --from-registry",
+        "http",
+        json,
+    )
+}
+
+fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(line) => {

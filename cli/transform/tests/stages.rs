@@ -1,4 +1,4 @@
-//! A Clyote Transform stage written in a Pipeline that extracts: the stage `pokemon-transform` of the
+//! A `clyote transform` stage written in a Pipeline that extracts: the stage `pokemon-transform` of the
 //! Pipeline `pokemon` loads under its own id. Every key a companion derives its state from (the commit
 //! pointer, the output ids, the run keys, the ownership markers, the family digest) is computed from
 //! the loaded configuration, so the stage id alone names the state, wherever the stage is written.

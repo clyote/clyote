@@ -14,7 +14,7 @@ on:
   schedule:
     - cron: '17 5 * * 1'
   pull_request:
-    # The current workloads use HTTP/core/formats, the GCS crates and CLI dry-run, not the PostgreSQL
+    # The current workloads use HTTP/core/formats, the GCS crates and CLI sample, not the PostgreSQL
     # source or DuckDB sink. Add their paths when adapter workloads join the table. The test
     # `every_path_filter_matches_a_file` in cli/extract/tests/workflow_policy.rs fails when a filter
     # here stops matching a file.

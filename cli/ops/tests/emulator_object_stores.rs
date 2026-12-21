@@ -1,4 +1,4 @@
-//! End-to-end `clyote-ops` proofs against the three object-store emulators:
+//! End-to-end `clyote ops` proofs against the three object-store emulators:
 //!
 //! - Cloud Storage (`floci-gcp`): `gc` (dry-run and `--delete`), `repartition plan` + `apply`
 //!   (and idempotent replay), and `history audit`.
@@ -332,7 +332,7 @@ streams:
 
         let envs = [("CLYOTE_GCS_LOOPBACK_ENDPOINT", endpoint.as_str())];
 
-        // 1. clyote-ops gc (dry-run) runs cleanly against floci-gcp through CLYOTE_GCS_LOOPBACK_ENDPOINT.
+        // 1. clyote ops gc (dry-run) runs cleanly against floci-gcp through CLYOTE_GCS_LOOPBACK_ENDPOINT.
         let (gc_out, gc_json) = run_ops(
             workspace.path(),
             &[
@@ -372,7 +372,7 @@ streams:
         assert_eq!(report.deleted.len(), 1, "{report:?}");
         assert_eq!(report.deleted[0].path, orphan_path);
 
-        // 2. clyote-ops repartition plan against floci-gcp.
+        // 2. clyote ops repartition plan against floci-gcp.
         let plan_path = workspace.path().join("repartition-plan.json");
         let (plan_out, plan_json) = run_ops(
             workspace.path(),
@@ -397,7 +397,7 @@ streams:
         assert_eq!(plan_json["input_objects"], 1, "{plan_json}");
         assert_eq!(plan_json["records"], 3, "{plan_json}");
 
-        // 3. clyote-ops repartition apply rewrites into two date-partitioned objects (2026-11-01 and 2026-11-02).
+        // 3. clyote ops repartition apply rewrites into two date-partitioned objects (2026-11-01 and 2026-11-02).
         let (apply_out, apply_json) = run_ops(
             workspace.path(),
             &[
@@ -438,7 +438,7 @@ streams:
         assert_eq!(replay_out.status.code(), Some(0));
         assert_eq!(replay_json["status"], "reused", "{replay_json}");
 
-        // 4. clyote-ops history audit confirms pointer and archive integrity on floci-gcp.
+        // 4. clyote ops history audit confirms pointer and archive integrity on floci-gcp.
         let (hist_out, hist_json) = run_ops(
             workspace.path(),
             &[

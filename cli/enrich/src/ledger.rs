@@ -8,7 +8,7 @@
 //!
 //! One record per invocation, `enrich/shared/tokens/<period key>/<invocation id>.json` under the ledger's
 //! control area (`<ledger>/[<prefix>/]_clyote/control/`), holds `{reserved, used}`. Only the
-//! invocation that owns a record writes it, with compare-and-swap, except `clyote-enrich ledger release`.
+//! invocation that owns a record writes it, with compare-and-swap, except `clyote enrich ledger release`.
 //!
 //! **Reservation.** Before a call the invocation adds the call's estimate to `reserved` and writes
 //! it, then lists the period's records and sums `used + reserved` over all of them. When the sum
@@ -28,11 +28,11 @@
 //! the job (or sees it fail) settles the entry: `reserved` becomes zero and `used` the tokens the job
 //! reported. The entry is keyed by the job, so the invocation that submitted it may be long gone.
 //! A job that failed leaves no readable usage and settles at zero; a charge the provider made for it
-//! is not visible to Clyote Enrich. `clyote-enrich ledger release --entry job-<id>` takes back a hold
+//! is not visible to `clyote enrich`. `clyote enrich ledger release --entry job-<id>` takes back a hold
 //! that nobody settled.
 //!
 //! **A crash** leaves its reservation counted at its estimate: the ledger over-counts a crashed call
-//! rather than losing it. `clyote-enrich ledger release --entry ID` takes a dead invocation's
+//! rather than losing it. `clyote enrich ledger release --entry ID` takes a dead invocation's
 //! reservations back.
 //!
 //! **Unreachable.** When the limit is set and the ledger cannot be read or written, no call is made
@@ -233,7 +233,7 @@ pub fn open(config: &GlobalConfig, invocation: &str, now: DateTime<Utc>) -> Arc<
 }
 
 /// Opens the installation's ledger when `CLYOTE_TOKEN_LIMIT` is set, and prints the entry's id, which
-/// `clyote-enrich ledger release` takes.
+/// `clyote enrich ledger release` takes.
 ///
 /// # Errors
 /// A variable that cannot be read, or a limit with no ledger.
@@ -309,7 +309,7 @@ impl<C: CommitControlPort + Send> Ledger<C> {
                     return Ok(());
                 }
                 None => {
-                    // Another writer got there first: `clyote-enrich ledger release`. Its record is the
+                    // Another writer got there first: `clyote enrich ledger release`. Its record is the
                     // base; this invocation's own figures are the ones it wrote last.
                     own.1 = self.store.read_versioned(&self.path)?.map(|(_, g)| g);
                 }
@@ -547,18 +547,18 @@ pub enum LedgerCommand {
     Release(ReleaseArgs),
 }
 
-/// The process entry of `clyote-enrich ledger`.
+/// The process entry of `clyote enrich ledger`.
 pub fn ledger(command: &LedgerCommand) -> ExitCode {
     match command {
         LedgerCommand::Release(args) => release(args),
     }
 }
 
-/// The flags of `clyote-enrich ledger release`.
+/// The flags of `clyote enrich ledger release`.
 #[derive(clap::Args, Clone)]
 pub struct ReleaseArgs {
     /// The ledger entry whose reservations are taken back: the name of its record, without `.json`,
-    /// as `clyote-enrich run` prints it on standard error when it starts.
+    /// as `clyote enrich run` prints it on standard error when it starts.
     #[arg(long, value_name = "ID")]
     pub entry: String,
     /// Print the result as JSON.

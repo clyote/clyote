@@ -67,6 +67,7 @@ class Clyote < Formula
 
   test do
     assert_match "clyote #{version}", shell_output("#{bin}/clyote --version")
+    assert_match "gcs", shell_output("#{bin}/clyote list destinations")
   end
 end
 FORMULA

@@ -1,4 +1,4 @@
-//! The tools of Clyote Transform: their real results against the output schemas the server
+//! The tools of `clyote transform`: their real results against the output schemas the server
 //! lists, from a transform project over the local directory the bearer Pipeline of the stdio tests
 //! commits.
 //!

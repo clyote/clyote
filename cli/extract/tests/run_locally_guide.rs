@@ -2,10 +2,10 @@
 //! directory sections) as they are written, on the default build, offline.
 //!
 //! The guide teaches one bundle, `target/local-guide`, with one Pipeline, `pokeapi-raw`, that has
-//! a `local` destination block, and then a Clyote Transform stage added to it. The test runs the `sh` blocks
+//! a `local` destination block, and then a `clyote transform` stage added to it. The test runs the `sh` blocks
 //! that need no network in a scratch directory with `sh -e`, and checks that each YAML and SQL block
 //! the guide shows is the file the command wrote. The blocks that send requests (`clyote run`) or
-//! need another executable (`clyote-transform run`, `clyote-ops export`, which `cli/ops/tests/run_locally_guide.rs`
+//! need another executable (`clyote transform run`, `clyote ops export`, which `cli/ops/tests/run_locally_guide.rs`
 //! runs) are not run here, and the ignored test runs the one that contacts `pokeapi.co`:
 //!
 //! ```sh
@@ -26,7 +26,7 @@ const DESTINATION: &str = "\n## The destination block\n";
 const RAW: &str = "\n## Raw: Clyote writes a directory\n";
 const EXPORT: &str = "\n## Export committed data\n";
 const DERIVED: &str =
-    "\n## Derived: Clyote Transform reads that directory and writes more tables\n";
+    "\n## Derived: `clyote transform` reads that directory and writes more tables\n";
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -96,7 +96,7 @@ impl Scratch {
             .arg(&path)
             .current_dir(directory)
             .env("PATH", search)
-            // No `clyote-transform` is installed for this test: the check of a new stage is skipped.
+            // No `clyote transform` is installed for this test: the check of a new stage is skipped.
             .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
             .output()
             .unwrap()
@@ -158,17 +158,15 @@ fn every_command_of_the_local_sections_names_the_one_pipeline() {
     let mut seen = 0;
     for heading in [DESTINATION, RAW, EXPORT, DERIVED] {
         for block in blocks(section(&guide, heading), "sh") {
-            for program in ["clyote", "clyote-ops", "clyote-transform"] {
-                for command in commands(block, program) {
-                    if command.starts_with("clyote pipeline create") {
-                        continue;
-                    }
-                    seen += 1;
-                    assert!(
-                        command.contains(&format!("--pipeline {PIPELINE}")),
-                        "{command}"
-                    );
+            for command in commands(block, "clyote") {
+                if command.starts_with("clyote pipeline create") {
+                    continue;
                 }
+                seen += 1;
+                assert!(
+                    command.contains(&format!("--pipeline {PIPELINE}")),
+                    "{command}"
+                );
             }
         }
     }
@@ -189,10 +187,7 @@ fn the_destination_block_commands_work_as_written_and_write_the_document_shown()
     );
     let scratch = Scratch::new();
     let stdout = succeeded(&scratch.run_in(&scratch.0, script));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
     assert_eq!(scratch.document(PIPELINE), blocks(section, "yaml")[0]);
     assert!(
         scratch
@@ -309,15 +304,12 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
         &scratch.bundle(),
         &format!("clyote validate --pipeline {PIPELINE}\n"),
     ));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
 
     // The companion command is the last block of the section, and it names the stage's Pipeline.
     let companion = blocks(derived, "sh")[1];
     assert_eq!(
-        commands(companion, "clyote-transform").len(),
+        commands(companion, "clyote transform").len(),
         1,
         "{companion}"
     );

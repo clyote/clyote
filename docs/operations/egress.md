@@ -8,7 +8,7 @@ the `network` block inside the `source` block of the Pipeline. This page covers 
 pipeline's pin.
 
 Status: the block is validated offline and read before a pipeline loads. The `run`,
-`dry-run`, `check` and `discover` commands apply the default refusal and honor the field.
+`sample`, `check` and `discover` commands apply the default refusal and honor the field.
 The `read` command reads the allow list
 from the source the same way. The `attachments`
 command refuses every private host in every build.
@@ -142,7 +142,7 @@ For a listed host:
 
 `clyote validate` prints this block when the `source` block lists any host, and `--json` carries it as
 `insecure_transport` (`insecure_http_hosts` and `warning`). `read`, `check`, `discover` and
-`dry-run` print the same block to stderr, never to stdout, so their output stays what it was:
+`sample` print the same block to stderr, never to stdout, so their output stays what it was:
 
 ```text
 Warning: plain HTTP is enabled (insecure_http_hosts). It is for a proof of concept, a test or a private network. Production should use HTTPS.
@@ -173,7 +173,7 @@ written, no URL, path, query or secret) and `insecure_transport_warning`. `serve
   `https://` URL is never retried over HTTP.
 - The refusal and the warning carry no secret. Redaction is unchanged.
 
-The attachment backup (`clyote-ops attachments`) never takes plain HTTP.
+The attachment backup (`clyote ops attachments`) never takes plain HTTP.
 
 ## A private certificate authority
 
@@ -231,7 +231,7 @@ The test hook `CLYOTE_TEST_EGRESS_STRICT` makes a debug build refuse as a releas
 It has no effect in a release build, and a production deployment must not set it. The
 source's `network.allow_hosts` applies in both builds whenever the policy is strict.
 
-The `run`, `dry-run`, `check` and `discover` commands read the allow list from the `source`
+The `run`, `sample`, `check` and `discover` commands read the allow list from the `source`
 block of the Pipeline, before the pipeline loads. The `read`
 command reads it from the loaded source. The `attachments` command builds a strict client in every build, so it
 refuses every private host even in a debug build.

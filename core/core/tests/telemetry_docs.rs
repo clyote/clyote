@@ -114,7 +114,7 @@ const DOCUMENTED_ELSEWHERE: &[(&str, &str, &str)] = &[
     (
         "clyote_serve_transform_exited",
         "docs/operations/transform.md",
-        "described with the Clyote Transform child of a serve project",
+        "described with the `clyote transform` child of a serve project",
     ),
 ];
 

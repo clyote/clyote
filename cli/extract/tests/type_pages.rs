@@ -135,7 +135,7 @@ fn destination_types() -> Vec<String> {
     catalog_ids().into_iter().map(str::to_owned).collect()
 }
 
-/// A directory of `sources/` is a source type, except `derived` (the family a clyote-transform or clyote-enrich
+/// A directory of `sources/` is a source type, except `derived` (the family a clyote transform or clyote enrich
 /// pipeline reads through) and `pokeapi` (a shipped example manifest of the `api` type).
 fn source_types() -> Vec<String> {
     let mut types: Vec<String> = std::fs::read_dir(root().join("sources"))

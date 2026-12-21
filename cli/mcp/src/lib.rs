@@ -1,7 +1,7 @@
-//! The `clyote-mcp` command surface: a Model Context Protocol server over stdio that offers the read
+//! The `clyote mcp` command surface: a Model Context Protocol server over stdio that offers the read
 //! and validation commands of `clyote` as tools, so an AI agent can write, validate and test a
 //! pipeline. It runs `clyote` as a child process for every command and holds no extraction or
-//! validation logic. The `clyote-mcp` executable and `clyote mcp` both call [`run`]. See
+//! validation logic. The `clyote mcp` executable and `clyote mcp` both call [`run`]. See
 //! docs/operations/mcp.md.
 mod audit;
 mod child;
@@ -62,7 +62,7 @@ const BASE_ENVIRONMENT: [&str; 13] = [
 
 #[derive(Parser)]
 #[command(
-    name = product::binary::MCP,
+    name = product::command::MCP,
     version,
     disable_help_subcommand = true,
     subcommand_negates_reqs = true,
@@ -128,7 +128,7 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for `clyote-mcp`.
+/// Effect and document annotations for `clyote mcp`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect};
     &[
@@ -173,7 +173,7 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
         }
     }
     // The installation's token limit is the operator's, set where the server runs, and every
-    // `clyote-enrich` the server starts must keep it.
+    // `clyote enrich` the server starts must keep it.
     for name in TOKEN_ENVIRONMENT {
         if let Some(value) = std::env::var_os(name) {
             variables.push((OsString::from(name), value));
@@ -182,12 +182,12 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     for name in &cli.pass_env {
         match std::env::var_os(name) {
             Some(value) => variables.push((OsString::from(name), value)),
-            None => eprintln!("clyote-mcp: --pass-env {name}: the variable is not set"),
+            None => eprintln!("clyote mcp: --pass-env {name}: the variable is not set"),
         }
     }
     for name in &cli.secret_env {
         let Some(value) = std::env::var_os(name) else {
-            eprintln!("clyote-mcp: --secret-env {name}: the variable is not set");
+            eprintln!("clyote mcp: --secret-env {name}: the variable is not set");
             continue;
         };
         match value.to_str() {
@@ -311,7 +311,7 @@ fn start(cli: &Cli) -> Result<Server, String> {
     let workdir_path = cli
         .workdir
         .as_deref()
-        .expect("--workdir is required when starting clyote-mcp");
+        .expect("--workdir is required when starting clyote mcp");
     let workdir = Workdir::open(workdir_path).ok_or_else(|| {
         refusal(
             WORKDIR_INVALID,
@@ -325,7 +325,7 @@ fn start(cli: &Cli) -> Result<Server, String> {
         refusal(
             CLYOTE_UNAVAILABLE,
             &format!(
-                "{reason} Unset CLYOTE_BIN or set it to clyote {}; a separate clyote-mcp needs clyote beside it.",
+                "{reason} Unset CLYOTE_BIN or set it to clyote {}; a separate clyote mcp needs clyote beside it.",
                 env!("CARGO_PKG_VERSION")
             ),
         )
@@ -409,7 +409,7 @@ fn verify_companion(
     let matches_identity = |bytes: &[u8]| {
         if companion == Companion::Ops {
             String::from_utf8_lossy(bytes).trim()
-                == concat!("clyote-ops ", env!("CARGO_PKG_VERSION"))
+                == concat!("clyote ops ", env!("CARGO_PKG_VERSION"))
         } else {
             companion::reports_this_release(companion, bytes)
         }
@@ -432,19 +432,19 @@ fn verify_companion(
             &format!(
                 "{} did not report `{} {}`.",
                 path.display(),
-                companion.name(),
+                companion.command(),
                 env!("CARGO_PKG_VERSION")
             ),
         )),
     }
 }
 
-/// Run `clyote-mcp` with `args`, the program name first. It is the whole of a process: it installs
+/// Run `clyote mcp` with `args`, the program name first. It is the whole of a process: it installs
 /// the panic hook and starts the telemetry, each of which a process has once, and a termination
 /// signal ends the process from here.
 pub fn run(args: Vec<OsString>) -> ExitCode {
     clyote_runtime::panic_hook::install();
-    let args = clyote_runtime::cli::named(args, product::binary::MCP);
+    let args = clyote_runtime::cli::named(args, product::command::MCP);
     let cli = match clyote_runtime::exit::parse_cli_from_with_help::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
@@ -483,7 +483,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     eprintln!(
         "{}",
         server.mask.text(&format!(
-            "clyote-mcp {}: working directory {}; clyote {}; clyote-transform {}; clyote-enrich {}; clyote-ops {}; tools that write: {}; audit log: {}",
+            "clyote mcp {}: working directory {}; clyote {}; clyote transform {}; clyote enrich {}; clyote ops {}; tools that write: {}; audit log: {}",
             env!("CARGO_PKG_VERSION"),
             server.workdir.root().display(),
             line(&server.clyote),
@@ -517,6 +517,6 @@ mod locate_tests {
     #[test]
     fn u14_t24_clyote_mcp_help_tree_has_no_drift() {
         clyote_runtime::help::verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
-            .unwrap_or_else(|errors| panic!("clyote-mcp help drifted:\n{}", errors.join("\n")));
+            .unwrap_or_else(|errors| panic!("clyote mcp help drifted:\n{}", errors.join("\n")));
     }
 }

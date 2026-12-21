@@ -1,4 +1,4 @@
-//! The results of the `clyote-enrich` tools. Each shape is written from the serializer of its
+//! The results of the `clyote enrich` tools. Each shape is written from the serializer of its
 //! command in `cli/enrich/src/`, and describes what the command prints with `--json` when it
 //! succeeds.
 //!
@@ -65,8 +65,8 @@ pub(super) fn diagnostic() -> Value {
     )
 }
 
-/// The report of the documents that `validate` prints, which `clyote-transform validate` and
-/// `clyote-enrich validate` carry before their own key: what was read, its digests and how many
+/// The report of the documents that `validate` prints, which `clyote transform validate` and
+/// `clyote enrich validate` carry before their own key: what was read, its digests and how many
 /// streams are selected. `extra` is the object of the tool's own properties and `required` its
 /// own required keys. The names the report keeps for older documents are not listed here: the
 /// shape is open.
@@ -174,7 +174,7 @@ fn skipped_reasons() -> Value {
     )
 }
 
-/// What `clyote-enrich run --json` prints when it exits `0`: a run that succeeded, one that ended
+/// What `clyote enrich run --json` prints when it exits `0`: a run that succeeded, one that ended
 /// waiting for a taxonomy or for its batch jobs, and one a token total stopped (`limit_reached`).
 fn run() -> Value {
     let output = object(
@@ -285,7 +285,7 @@ fn run() -> Value {
     shape
 }
 
-/// What `clyote-enrich validate --json` prints: the report of the documents and the `enrich` key.
+/// What `clyote enrich validate --json` prints: the report of the documents and the `enrich` key.
 fn validate() -> Value {
     validation_report(
         json!({
@@ -351,7 +351,7 @@ fn limits() -> Value {
     )
 }
 
-/// What `clyote-enrich describe --json` prints: `describe_value` in `describe.rs`.
+/// What `clyote enrich describe --json` prints: `describe_value` in `describe.rs`.
 fn describe() -> Value {
     let operation = object(
         json!({
@@ -428,11 +428,11 @@ fn describe() -> Value {
         &["schema_version", "tool", "stages"],
     );
     shape["description"] =
-        json!("What each Clyote Enrich stage reads, calls and writes, and its token limits.");
+        json!("What each `clyote enrich` stage reads, calls and writes, and its token limits.");
     shape
 }
 
-/// What `clyote-enrich plan --json` prints: `report` and `table_value` in `plan.rs`. A pipeline
+/// What `clyote enrich plan --json` prints: `report` and `table_value` in `plan.rs`. A pipeline
 /// with no new input rows prints a shorter document with a `note`, so only the keys both forms
 /// carry are required.
 fn plan() -> Value {
@@ -533,7 +533,7 @@ fn plan() -> Value {
     shape
 }
 
-/// What `clyote-enrich status --json` prints: `status.rs`.
+/// What `clyote enrich status --json` prints: `status.rs`.
 fn status() -> Value {
     let job = object(
         json!({
@@ -614,12 +614,12 @@ fn status() -> Value {
         ],
     );
     shape["description"] = json!(
-        "The batch jobs, the token holds and the use of a Clyote Enrich stage, as the control records of the stage show them."
+        "The batch jobs, the token holds and the use of a `clyote enrich` stage, as the control records of the stage show them."
     );
     shape
 }
 
-/// What `clyote-enrich cache prune --json` prints: `summary` in `cache_prune.rs`.
+/// What `clyote enrich cache prune --json` prints: `summary` in `cache_prune.rs`.
 fn cache_prune() -> Value {
     object(
         json!({
@@ -647,7 +647,7 @@ fn cache_prune() -> Value {
     )
 }
 
-/// What `clyote-enrich taxonomy propose --json` prints: `taxonomy/propose.rs`. A draft that
+/// What `clyote enrich taxonomy propose --json` prints: `taxonomy/propose.rs`. A draft that
 /// exists already (`status` `exists`) is answered with the first five keys and `calls` 0.
 fn propose() -> Value {
     object(
@@ -688,7 +688,7 @@ fn propose() -> Value {
     )
 }
 
-/// What `clyote-enrich taxonomy approve --json` prints: `taxonomy/approve.rs`.
+/// What `clyote enrich taxonomy approve --json` prints: `taxonomy/approve.rs`.
 fn approve() -> Value {
     object(
         json!({
@@ -722,7 +722,7 @@ fn approve() -> Value {
     )
 }
 
-/// What `clyote-enrich taxonomy drift --json` prints: `result_value` in `taxonomy/drift.rs`.
+/// What `clyote enrich taxonomy drift --json` prints: `result_value` in `taxonomy/drift.rs`.
 fn drift() -> Value {
     object(
         json!({

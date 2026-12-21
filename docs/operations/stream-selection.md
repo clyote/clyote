@@ -63,6 +63,6 @@ On a terminal, `clyote pipeline create` asks for each required value no flag gav
 command; without a terminal, or with `--yes`, it never asks and names every missing value with
 its flag.
 
-`discover`, `dry-run` and `read` apply the same selection checks as `validate`:
+`discover`, `sample` and `read` apply the same selection checks as `validate`:
 an undeclared or duplicate stream, or an incompatible sync mode, fails with a
 `CLY-STREAM-*` or `CLY-SYNC-MODE-*` code before any request.

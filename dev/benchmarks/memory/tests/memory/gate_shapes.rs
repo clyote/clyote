@@ -1022,7 +1022,7 @@ impl ChildPeak {
     }
 }
 
-/// Run the production `clyote dry-run` (the binary the image ships, named by `GATE_CLYOTE`) on
+/// Run the production `clyote sample` (the binary the image ships, named by `GATE_CLYOTE`) on
 /// `source`, trusting only the provider's certificate, and return its parsed JSON report and
 /// peak resident set. The provider shares this process and its cgroup, as does the child, so the
 /// cgroup's `memory.peak` counts the whole tree; the child's own peak is in the result line.
@@ -1036,9 +1036,9 @@ fn run_dry_run(name: &str, source: &Value, provider: &TlsProvider) -> (Value, u6
     let certificate = scenario_dir(name).join("provider.pem");
     std::fs::write(&certificate, &provider.certificate_pem).unwrap();
     let mut child = std::process::Command::new(binary)
-        .args(["dry-run", "--json", "--pipeline"])
+        .args(["sample", "--json", "--pipeline"])
         .arg(&documents.pipeline)
-        .arg("--sample-pages=10000")
+        .arg("--pages=10000")
         .env("SSL_CERT_FILE", &certificate)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -1054,7 +1054,7 @@ fn run_dry_run(name: &str, source: &Value, provider: &TlsProvider) -> (Value, u6
     let status = child.wait().unwrap();
     let rss_kib = peak.finish();
     let (out, err) = (out.join().unwrap(), err.join().unwrap());
-    assert!(status.success(), "{name}: dry-run exited {status}: {err}");
+    assert!(status.success(), "{name}: sample exited {status}: {err}");
     (
         serde_json::from_str(out.trim()).unwrap_or_else(|_| panic!("{name}: JSON report: {out}")),
         rss_kib,

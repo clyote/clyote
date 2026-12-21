@@ -94,7 +94,7 @@ fn removed_limit_flags_exit_64_and_name_pipeline_key() {
     for subcommand in [
         &["run"][..],
         &["discover"][..],
-        &["dry-run"][..],
+        &["sample"][..],
         &["check"][..],
         &["read"][..],
     ] {

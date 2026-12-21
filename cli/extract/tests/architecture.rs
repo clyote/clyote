@@ -4076,7 +4076,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        279,
+        278,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];

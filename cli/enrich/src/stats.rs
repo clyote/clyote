@@ -1,6 +1,6 @@
 //! The stats of the runs of a pipeline, kept in its store (slice S8).
 //!
-//! `clyote-enrich run` writes them after output commit ([`write_run`]). The drift check reads a window's
+//! `clyote enrich run` writes them after output commit ([`write_run`]). The drift check reads a window's
 //! stats ([`read_days`]). The daily caps use the separate spend records.
 
 use clyote_core::commit::CommitControlPort;

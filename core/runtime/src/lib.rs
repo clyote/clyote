@@ -1,4 +1,4 @@
-//! Shared runtime plumbing and post-commit publication for the `clyote` and `clyote-transform` binaries.
+//! Shared runtime plumbing and post-commit publication for the `clyote` and `clyote transform` binaries.
 //!
 //! Both tools execute runs against Clyote's commit protocol, enforce identical limits and resource
 //! envelopes, emit the same structured stderr events, and publish post-commit outputs (flat parts
@@ -35,7 +35,9 @@ pub mod log;
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub mod object;
 pub mod panic_hook;
+pub mod pipeline_arg;
 pub mod progress;
+pub mod renamed;
 pub mod resources;
 pub mod result;
 pub mod telemetry;

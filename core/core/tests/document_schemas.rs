@@ -46,7 +46,7 @@ fn walk(dir: &Path, extension: &str, found: &mut Vec<PathBuf>) {
     for entry in entries {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            // A `transform/` or `transform-*/` folder is a Clyote Transform project; `clyote-transform-cli` tests validate it.
+            // A `transform/` or `transform-*/` folder is a `clyote transform` project; `clyote-transform-cli` tests validate it.
             if path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -677,7 +677,7 @@ fn invalid_files_blocks_are_rejected_by_the_schema() {
     }
 }
 
-/// A serve project the loader accepts, by the rules of `clyote validate --serve-project`.
+/// A serve project the loader accepts, by the rules of `clyote validate <serve project>`.
 fn serve_document() -> Value {
     json!({
         "api_version": "clyote/v1",

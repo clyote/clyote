@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against the floci-az emulator; not run against Azure Blob Storage. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
-| Operations | `status`: yes. `state reset`: yes. `gc` (`clyote-ops gc`): no. `repartition` (`clyote-ops repartition`): no. |
+| Operations | `status`: yes. `state reset`: yes. `gc` (`clyote ops gc`): no. `repartition` (`clyote ops repartition`): no. |
 | Required settings | `container`, `format`, `account` |
 | Against a live service | Tested against the floci-az emulator. Not run against Microsoft Azure. |
 
@@ -144,7 +144,7 @@ The Cloud Storage destination's other features do not work for `azure_blob` in t
   no files. `layout` and `empty_part` are Cloud Storage fields and are not accepted here.
 - **`clyote status`, `clyote state` and `clyote serve`**: they read run records from a GCS bucket
   only. They do not read Azure Blob Storage records.
-- **Collection** (`clyote-ops gc`): it handles the `gcs` destination only. It does not collect
+- **Collection** (`clyote ops gc`): it handles the `gcs` destination only. It does not collect
   `azure_blob` objects.
 - **The destination check**: it writes one uncommitted block to a probe blob named
   `clyote-write-probe` and passes only on `201 Created`. An uncommitted block creates no blob, and
@@ -153,7 +153,7 @@ The Cloud Storage destination's other features do not work for `azure_blob` in t
 
 ## Leftover staged parts
 
-A run that stops after it uploaded its parts and before the pointer names them (a killed process, a lost lease) leaves those parts under `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/`. No reader sees them, because no commit references them, but they take space and nothing collects them: `clyote-ops gc` does not handle `azure_blob`.
+A run that stops after it uploaded its parts and before the pointer names them (a killed process, a lost lease) leaves those parts under `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/`. No reader sees them, because no commit references them, but they take space and nothing collects them: `clyote ops gc` does not handle `azure_blob`.
 
 Do not put an age-based lifecycle management rule on `_clyote/staging/`. Committed views and history reference the staged blobs in place, so such a rule deletes data that is live. Blocks that were uploaded and never committed into a blob need no rule: the service discards them on its own schedule. Committed staged blobs are removed by hand: list `_clyote/staging/<pipeline>/`, keep every blob that a committed view or the history of the pipeline names, and delete the attempts that nothing names once their run is no longer active (`clyote status`). Until `gc` covers `azure_blob`, that is the whole of the cleanup.
 

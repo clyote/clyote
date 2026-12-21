@@ -548,7 +548,7 @@ A publication that fails:
 - Live evidence: see the end-to-end proof above. A run was killed right after its commit, before its catalog commit,
   and the next run's snapshot added both runs' files.
 
-BigLake table location (found 2026-11-21, with a Clyote Transform derived table):
+BigLake table location (found 2026-11-21, with a `clyote transform` derived table):
 
 - BigLake keeps a table under the catalog's default location, in the namespace path. It refuses a `table_location` outside
   that path: `400 INVALID_ARGUMENT, "Setting table location outside of namespace path is not allowed for BigLake catalogs in
@@ -564,10 +564,10 @@ BigLake table location (found 2026-11-21, with a Clyote Transform derived table)
 
 Herbarium derived as an Iceberg table (2026-11-21):
 
-- A Clyote Transform transform reads the committed view of the Herbarium raw pipeline through a `view` source. Its one output,
+- A `clyote transform` transform reads the committed view of the Herbarium raw pipeline through a `view` source. Its one output,
   `survey_readings`, is an `append_deduped` Iceberg table keyed by survey, reading, segment type and segment start,
   ordered by extraction time. The serve project runs it after each committed raw run (see
-  [Clyote Transform in a serve project](../operations/transform.md#clyote-transform-in-a-serve-project)).
+  [`clyote transform` in a serve project](../operations/transform.md#clyote-transform-in-a-serve-project)).
 - Measured on a development BigLake catalog, in a new folder of the catalog's bucket, with the raw view at 3,075 reads over 281
   surveys: the table held 1,714 rows, 1,714 distinct leg keys and 281 surveys, and BigQuery read them through the
   four-part name. The leg keys equal the raw view's leg keys in both directions. Counts and keys only are recorded here.

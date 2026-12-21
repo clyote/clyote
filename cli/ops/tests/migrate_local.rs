@@ -1,5 +1,5 @@
 #![cfg(feature = "local")]
-//! `clyote-ops migrate` against a local destination, by exit code and output. The destination
+//! `clyote ops migrate` against a local destination, by exit code and output. The destination
 //! holds a commit pointer that names one part and no identity record, as the earlier release
 //! left it: no version is recorded, so it is read as version 2. The command refuses it before it
 //! writes, a dry run writes nothing either, a destination at the current version is reported as
@@ -139,7 +139,7 @@ impl Workspace {
         assert!(matches!(written, CasResult::Written { .. }));
     }
 
-    /// The Pipeline file with a Clyote Transform stage over the stream, whose one output table is
+    /// The Pipeline file with a `clyote transform` stage over the stream, whose one output table is
     /// written by the output pipeline `memo-counts--memo_summary`.
     fn with_stage() -> Self {
         let workspace = Self::new();
@@ -289,7 +289,7 @@ impl Workspace {
             .arg("--json")
             .current_dir(&self.dir);
         configure(&mut command);
-        command.output().expect("run clyote-ops migrate")
+        command.output().expect("run clyote ops migrate")
     }
 }
 
@@ -569,7 +569,7 @@ streams:
       timeouts: {first_byte_seconds: 10, idle_seconds: 10, file_seconds: 60}
 ";
 
-/// The stage of the Pipeline file: Clyote Transform over the stream, with one output table. Its SQL
+/// The stage of the Pipeline file: `clyote transform` over the stream, with one output table. Its SQL
 /// file is not read by the migration: the file names the ids, and the ids name the state.
 const STAGE_BLOCK: &str = "transform:
   memo-counts:

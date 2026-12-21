@@ -1,4 +1,4 @@
-//! The telemetry table of `clyote-transform`: every visible command is covered once, by the
+//! The telemetry table of `clyote transform`: every visible command is covered once, by the
 //! wrapper, by its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 
@@ -17,7 +17,7 @@ fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
     verify_table("transform", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY).unwrap_or_else(|errors| {
-        panic!("clyote-transform telemetry drifted:\n{}", errors.join("\n"))
+        panic!("clyote transform telemetry drifted:\n{}", errors.join("\n"))
     });
 }
 

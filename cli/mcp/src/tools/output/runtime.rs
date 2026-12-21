@@ -1,11 +1,11 @@
 //! The shapes of the commands that validate, read and run a Pipeline, and of the state commands:
-//! `validate`, `explain`, `discover`, `dry_run`, `check`, `read`, `status`, `state_show`,
+//! `validate`, `explain`, `discover`, `sample`, `check`, `read`, `status`, `state_show`,
 //! `state_reset`, `run`, `inspect` and `iceberg_maintain`.
 //!
 //! Each shape is written from the serializer of its command: `clyote validate` prints
 //! `ValidationReport` (`core/core/src/load.rs`) and the notices of
 //! `cli/extract/src/commands/validate.rs`; `discover` prints `DiscoveredStream`
-//! (`core/core/src/execution/plan.rs`); `dry-run` and `check` print `ExecutionReport`
+//! (`core/core/src/execution/plan.rs`); `sample` and `check` print `ExecutionReport`
 //! (`core/core/src/execution/runner/report.rs`); `read` prints one JSON line for each record and
 //! one for the state (`cli/extract/src/commands/read.rs`), which the server gathers; `status` prints
 //! the object of `status_value` or `runs_value` (`cli/extract/src/commands/status.rs`); `state show`
@@ -21,7 +21,7 @@ pub(super) const NAMES: &[&str] = &[
     "validate",
     "explain",
     "discover",
-    "dry_run",
+    "sample",
     "check",
     "read",
     "status",
@@ -37,7 +37,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
         "validate" => document(validate()),
         "explain" => document(explain()).local(),
         "discover" => document(discover()),
-        "dry_run" | "check" => document(execution_report()),
+        "sample" | "check" => document(execution_report()),
         "read" => read(),
         "status" => document(status()),
         "state_show" => document(state_show()),
@@ -251,7 +251,7 @@ fn discover() -> Value {
     )
 }
 
-/// `clyote dry-run --json` and `clyote check --json`: the `ExecutionReport` of the source
+/// `clyote sample --json` and `clyote check --json`: the `ExecutionReport` of the source
 /// exercise. The keys that are left out when empty (`credentials_rested`, `ignored_responses`,
 /// `nulled_values`, `coerced_values`, `files`, `partition_retries`, `not_modified`, `repair`) are
 /// not required.

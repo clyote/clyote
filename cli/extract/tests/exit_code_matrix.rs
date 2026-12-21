@@ -54,7 +54,7 @@ fn rows() -> Vec<Row> {
             stderr: "CLY-FILE-READ [pipeline] Document file could not be read.\n  Action: Check that the file exists, that the path is right and that this process may read it.\nRun `clyote explain CLY-FILE-READ` for what this code means.\n",
         },
         Row {
-            args: &["dry-run", "--pipeline", "missing.yaml", "--json"],
+            args: &["sample", "--pipeline", "missing.yaml", "--json"],
             code: 2,
             stdout: "",
             stderr: "[{\"code\":\"CLY-FILE-READ\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"Document file could not be read.\",\"hint\":\"Check that the file exists, that the path is right and that this process may read it.\"}]\n",
@@ -112,13 +112,13 @@ fn rows() -> Vec<Row> {
             args: &["gc", "--min-age-hours", "0", "--json"],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: gc moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: gc moved to clyote ops\n",
         },
         Row {
             args: &["repartition", "apply", "--plan", "missing.json", "--json"],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: repartition moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: repartition moved to clyote ops\n",
         },
         Row {
             args: &[
@@ -139,7 +139,7 @@ fn rows() -> Vec<Row> {
             ],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: attachments moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: attachments moved to clyote ops\n",
         },
         Row {
             args: &[
@@ -153,7 +153,7 @@ fn rows() -> Vec<Row> {
             ],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: history moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: history moved to clyote ops\n",
         },
         Row {
             args: &["run"],
@@ -458,14 +458,14 @@ fn file_rows() -> Vec<FileRow> {
     vec![
         FileRow {
             args: &[
-                "dry-run",
+                "sample",
                 "--source",
                 "source.yaml",
                 "--pipeline",
                 "pipeline.yaml",
                 "--destination",
                 "destination.yaml",
-                "--sample-pages",
+                "--pages",
                 "0",
             ],
             files: &TRIO,
@@ -475,14 +475,14 @@ fn file_rows() -> Vec<FileRow> {
         },
         FileRow {
             args: &[
-                "dry-run",
+                "sample",
                 "--source",
                 "source.yaml",
                 "--pipeline",
                 "pipeline.yaml",
                 "--destination",
                 "destination.yaml",
-                "--sample-pages",
+                "--pages",
                 "0",
                 "--json",
             ],

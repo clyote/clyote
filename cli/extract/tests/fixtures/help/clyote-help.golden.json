@@ -240,7 +240,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A destination id `destination list` shows as available. Optional for a Pipeline used only with `validate`, `read`, `discover`, `check` and `dry-run`"
+          "help": "A destination id `destination list` shows as available. Optional for a Pipeline used only with `validate`, `read`, `discover`, `check` and `sample`"
         },
         {
           "long": "--source-value",
@@ -363,7 +363,7 @@
         "pipeline",
         "add"
       ],
-      "about": "Add one Clyote Transform or Clyote Enrich stage to a Pipeline file, inserting its lines without reformatting the rest",
+      "about": "Add one `clyote transform` or `clyote enrich` stage to a Pipeline file, inserting its lines without reformatting the rest",
       "takes_documents": [
         "pipeline:writes",
         "source_manifest:reads"
@@ -536,7 +536,7 @@
       "path": [
         "inspect"
       ],
-      "about": "Inspect a manifest, pipeline, or run record file",
+      "about": "Describe a manifest, pipeline or run record file",
       "takes_documents": [
         "manifest:reads",
         "pipeline:reads",
@@ -886,7 +886,7 @@
       "path": [
         "discover"
       ],
-      "about": "List the streams the source of a pipeline offers, with their schemas",
+      "about": "List the streams a pipeline's source offers, with their schemas",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -895,6 +895,14 @@
         "source"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -909,13 +917,19 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
       "path": [
-        "dry-run"
+        "sample"
       ],
-      "about": "Exercise a bounded sample and discard records without destination or state writes",
+      "about": "Check a few pages against the schema, writing nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -928,6 +942,14 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -938,14 +960,6 @@
         {
           "long": "--json",
           "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        },
-        {
-          "long": "--sample-pages",
-          "value_name": "SAMPLE_PAGES",
-          "value_type": "integer",
-          "default": "1",
           "required": false,
           "repeatable": false
         },
@@ -964,9 +978,30 @@
           "required": false,
           "repeatable": false,
           "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
+        },
+        {
+          "long": "--pages",
+          "value_name": "N",
+          "value_type": "integer",
+          "default": "1",
+          "required": false,
+          "repeatable": false,
+          "help": "Pages to read from each stream"
+        },
+        {
+          "long": "--show",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "Print the first N records read. Records can hold personal data"
         }
       ],
       "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ],
         [
           "--record",
           "--replay"
@@ -977,7 +1012,7 @@
       "path": [
         "check"
       ],
-      "about": "Run the check the manifest declares and discard the records it returns",
+      "about": "Run the check the manifest declares, writing nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -990,6 +1025,14 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1000,14 +1043,6 @@
         {
           "long": "--json",
           "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        },
-        {
-          "long": "--sample-pages",
-          "value_name": "SAMPLE_PAGES",
-          "value_type": "integer",
-          "default": "1",
           "required": false,
           "repeatable": false
         },
@@ -1030,6 +1065,10 @@
       ],
       "conflicts": [
         [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
           "--record",
           "--replay"
         ]
@@ -1039,7 +1078,7 @@
       "path": [
         "read"
       ],
-      "about": "Read the selected streams and print their records and the state the read reached",
+      "about": "Print the records read and the state reached, writing nothing",
       "takes_documents": [
         "pipeline:reads",
         "source_manifest:reads"
@@ -1049,6 +1088,14 @@
         "source"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -1065,13 +1112,19 @@
           "repeatable": false,
           "help": "State JSON that an earlier `read` of this pipeline printed"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
       "path": [
         "run"
       ],
-      "about": "Run a pipeline: read its selected streams and commit them to its destination",
+      "about": "Read a pipeline's streams and commit them to its destination",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1081,6 +1134,14 @@
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -1136,6 +1197,12 @@
           "repeatable": false,
           "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -1454,7 +1521,7 @@
       "path": [
         "completions"
       ],
-      "about": "Generate shell completions (`bash`, `zsh`, `fish`)",
+      "about": "Print shell completions (`bash`, `zsh`, `fish`)",
       "takes_documents": [],
       "effect": "none",
       "arguments": [
@@ -1472,7 +1539,7 @@
       "path": [
         "status"
       ],
-      "about": "Inspect one logical run through its pipeline-scoped commit pointer, or list the newest runs",
+      "about": "Show one run of a pipeline, or its newest runs",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1482,10 +1549,18 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
           "help": "Pipeline document whose destination stores the commit pointer"
         },
@@ -1517,6 +1592,10 @@
         [
           "--limit",
           "--run-id"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
         ]
       ]
     },
@@ -1638,7 +1717,7 @@
       "path": [
         "serve"
       ],
-      "about": "Serve authenticated on-demand HTTP run requests for a Cloud Run Service",
+      "about": "Run pipelines on their schedule, or when a request asks",
       "takes_documents": [
         "pipeline:reads",
         "serve_project:reads"
@@ -1671,7 +1750,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Bind address. Defaults to `0.0.0.0` in Cloud Run (`K_SERVICE` set) and `127.0.0.1` locally. Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve-token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`"
+          "help": "Bind address. Defaults to `0.0.0.0` in Cloud Run (`K_SERVICE` set) and `127.0.0.1` locally. Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`"
         },
         {
           "long": "--port",
@@ -1726,9 +1805,10 @@
     },
     {
       "path": [
-        "serve-token-digest"
+        "serve",
+        "token-digest"
       ],
-      "about": "Print the SHA-256 digest of a serve token read from standard input, for the serve token digest variables",
+      "about": "Print the digest form of a serve token read from standard input, for the serve token digest variables",
       "takes_documents": [],
       "effect": "none",
       "arguments": []
@@ -1737,7 +1817,7 @@
       "path": [
         "transform"
       ],
-      "about": "Transform what Clyote committed, as `clyote-transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file",
+      "about": "Run SQL over what a pipeline committed",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1752,7 +1832,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`"
+          "help": "Arguments of `clyote transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`"
         }
       ]
     },
@@ -1760,7 +1840,7 @@
       "path": [
         "enrich"
       ],
-      "about": "Enrich what Clyote committed, as `clyote-enrich`: transcribe, summarize, score and classify each row with a model",
+      "about": "Call a model for each committed row",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1776,15 +1856,16 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`"
+          "help": "Arguments of `clyote enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
         "ops"
       ],
-      "about": "Operator commands of `clyote-ops`: staged-object collection, flat parts, archive audit, run index repair and migration",
+      "about": "Clean up, export, audit and migrate committed data",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1799,7 +1880,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
+          "help": "Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
         }
       ]
     },
@@ -1807,7 +1888,7 @@
       "path": [
         "mcp"
       ],
-      "about": "Serve Clyote commands to an AI agent over MCP on stdio, as `clyote-mcp`",
+      "about": "Serve Clyote to an AI agent over MCP on stdio",
       "takes_documents": [],
       "effect": "none",
       "arguments": [
@@ -1817,7 +1898,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
+          "help": "Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
         }
       ]
     },
@@ -1825,13 +1906,22 @@
       "path": [
         "validate"
       ],
-      "about": "Validate a Pipeline document, with the Source and Destination documents it links, without network or cloud access",
+      "about": "Check a pipeline with source and destination, or one file, offline",
       "takes_documents": [
         "pipeline:reads",
-        "serve_project:reads"
+        "serve_project:reads",
+        "manifest:reads"
       ],
       "effect": "none",
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -1839,14 +1929,6 @@
           "required": false,
           "repeatable": false,
           "help": "Pipeline document; it names its source and destination"
-        },
-        {
-          "long": "--serve-project",
-          "value_name": "SERVE_PROJECT",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "A serve project (`kind: serve`): check it and every Pipeline document it lists"
         },
         {
           "long": "--json",
@@ -1859,7 +1941,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "--serve-project"
+          "pipeline_name"
         ]
       ]
     },
@@ -1867,7 +1949,7 @@
       "path": [
         "help"
       ],
-      "about": "Print help for a command, or emit the command tree as JSON",
+      "about": "Print help for a command, or the command tree as JSON",
       "takes_documents": [],
       "effect": "none",
       "arguments": [

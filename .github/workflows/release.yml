@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # The one place that names the registry and the image. The image is <REGISTRY>/<IMAGE_REPOSITORY>, pinned here and
-  # not derived from the name of the source repository: the tag is `X.Y.Z`.
+  # not derived from the name of the source repository: the tags are `X.Y.Z`.
   REGISTRY: ghcr.io
   IMAGE_REPOSITORY: clyote/clyote
   # cosign v2.6.5, released 2026-08-06. Installed from the Go module proxy, which pins the code
@@ -235,22 +235,14 @@ jobs:
             cd /usr/share/doc/clyote
             for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "$file"; done
           '
-          while read -r package_name binary names; do
+          while read -r package_name binary _; do
             case "$package_name" in ''|'#'*) continue ;; esac
             docker cp "$container:/usr/local/bin/$binary" "package/$binary"
             dev/scripts/check-default-binary-vocabulary.sh "package/$binary"
             # install.sh and the formula say which C library the executables need.
             dev/scripts/check-glibc-floor.sh "package/$binary"
-            # Each further name is a link to the executable: the image must answer to it, and
-            # the archive carries it.
-            read -r -a links <<<"$names"
-            for name in "${links[@]}"; do
-              ln -sfn "$binary" "package/$name"
-              answer=$(docker run --rm --entrypoint "/usr/local/bin/$name" "$IMAGE" --version)
-              [[ $answer == "$name "* ]]
-            done
             archive="assets/$binary-$VERSION-linux-$ARCH.tar.gz"
-            tar -czf "$archive" -C package "$binary" "${links[@]}" LICENSE NOTICE THIRD_PARTY_NOTICES
+            tar -czf "$archive" -C package "$binary" LICENSE NOTICE THIRD_PARTY_NOTICES
             for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do
               tar -xOzf "$archive" "$file" | cmp - "package/$file"
             done
@@ -298,18 +290,13 @@ jobs:
           mkdir -p package assets
           cp LICENSE NOTICE package/
           python3 deploy/third-party-notices.py > package/THIRD_PARTY_NOTICES
-          while read -r package_name binary names; do
+          while read -r package_name binary _; do
             case "$package_name" in ''|'#'*) continue ;; esac
             cp "$RUNNER_TEMP/bin/$binary" "package/$binary"
             dev/scripts/check-default-binary-vocabulary.sh "package/$binary"
             "package/$binary" --version
-            read -r -a links <<<"$names"
-            for name in ${links[@]+"${links[@]}"}; do
-              ln -sfn "$binary" "package/$name"
-              "package/$name" --version
-            done
             archive="assets/$binary-$VERSION-darwin-arm64.tar.gz"
-            tar -czf "$archive" -C package "$binary" ${links[@]+"${links[@]}"} LICENSE NOTICE THIRD_PARTY_NOTICES
+            tar -czf "$archive" -C package "$binary" LICENSE NOTICE THIRD_PARTY_NOTICES
             (cd assets && shasum -a 256 "${archive#assets/}" > "${archive#assets/}.sha256")
           done < deploy/release-binaries.txt
       - name: Install from this archive and record what macOS does with a downloaded file

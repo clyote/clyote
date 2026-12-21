@@ -1,4 +1,4 @@
-//! `clyote-enrich taxonomy approve`: from an edited draft to the approved taxonomy file.
+//! `clyote enrich taxonomy approve`: from an edited draft to the approved taxonomy file.
 //!
 //! In order: the draft is read and checked (an invalid edit is refused, and so is a taxonomy that is
 //! already approved); the pipeline is checked offline and its smart classification selected; the

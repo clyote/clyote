@@ -17,7 +17,7 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against the floci-gcp emulator (the `staging` layout in full, the `flat_parts` layout for the cases the evidence table lists). See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
-| Operations | `status`: yes. `state reset`: yes. `gc` (`clyote-ops gc`): yes. `repartition` (`clyote-ops repartition`): yes, Avro or Parquet, one stream in the same namespace. |
+| Operations | `status`: yes. `state reset`: yes. `gc` (`clyote ops gc`): yes. `repartition` (`clyote ops repartition`): yes, Avro or Parquet, one stream in the same namespace. |
 | Required settings | `bucket`, `format` |
 | Against a live service | A live proof ran through an operator-run smoke script. No scheduled live test runs in this repository. |
 
@@ -37,7 +37,7 @@ No request sets an object ACL, so a bucket with uniform bucket-level access is n
 
 ## Proof
 
-The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit path with racing writers and a lease, the contract migration (`clyote-ops migrate`), a schema change and the [write-mode suite](../delivery-guarantees.md#cross-destination-conformance-suite) against the floci-gcp emulator, through the shipped `clyote` binary. The suite runs the five sync-mode pairs, `first_run` to `empty_run`, for each of `parquet`, `avro`, `csv`, `orc` and `jsonl`, and a run killed after its first staged upload resumes once its lease has expired. The `repair-emulators` job runs the repair cells. The emulator is a third-party server: these jobs show that the protocol works against an implementation Clyote did not write, and nothing about Google's service. No test runs `clyote destination check` against the emulator. The permissions, retries and quotas of Cloud Storage itself are exercised by no test in this repository.
+The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit path with racing writers and a lease, the contract migration (`clyote ops migrate`), a schema change and the [write-mode suite](../delivery-guarantees.md#cross-destination-conformance-suite) against the floci-gcp emulator, through the shipped `clyote` binary. The suite runs the five sync-mode pairs, `first_run` to `empty_run`, for each of `parquet`, `avro`, `csv`, `orc` and `jsonl`, and a run killed after its first staged upload resumes once its lease has expired. The `repair-emulators` job runs the repair cells. The emulator is a third-party server: these jobs show that the protocol works against an implementation Clyote did not write, and nothing about Google's service. No test runs `clyote destination check` against the emulator. The permissions, retries and quotas of Cloud Storage itself are exercised by no test in this repository.
 
 ## See also
 

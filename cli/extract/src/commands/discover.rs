@@ -11,7 +11,7 @@ pub(crate) struct DiscoverArgs {
     #[arg(long)]
     pub(crate) pipeline: Option<PathBuf>,
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
 }
 
 pub(crate) fn discover(args: DiscoverArgs) -> ExitCode {

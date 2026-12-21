@@ -1,4 +1,4 @@
-//! `clyote pipeline add`: one stage of Clyote Transform or Clyote Enrich added to a Pipeline file that exists.
+//! `clyote create stage`: one stage of `clyote transform` or `clyote enrich` added to a Pipeline file that exists.
 //!
 //! The file is never reformatted: the stage's lines are inserted, the result is written to a temporary
 //! file beside the Pipeline, checked as `validate` checks it (the Pipeline itself, then the tool's
@@ -17,15 +17,17 @@ use std::{
 };
 
 #[derive(clap::Args, Debug)]
-pub(super) struct AddArgs {
-    /// The Pipeline file to add the stage to.
+pub(crate) struct AddArgs {
+    /// The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`.
+    #[arg(value_name = "NAME")]
+    name: Option<String>,
+    /// The pipeline to add the stage to, by name or file; not needed when there is only one.
     #[arg(long)]
-    pipeline: PathBuf,
-    /// The tool of the stage: `transform` (SQL over the committed view) or `enrich` (model classification).
+    pipeline: Option<PathBuf>,
+    /// What the stage does: `transform` (SQL over the committed view) or `enrich` (model classification).
     #[arg(long, value_parser = ["transform", "enrich"])]
-    with: String,
-    /// The stage id. Default `<pipeline id>-transform`.
-    #[arg(long = "transform-stage", value_name = "ID")]
+    kind: String,
+    #[arg(skip)]
     transform_stage: Option<String>,
     /// A stream the stage reads: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation. Repeatable. Default every selected stream.
     #[arg(long = "transform-input", value_name = "[PIPELINE:]STREAM[=AS]")]
@@ -36,8 +38,7 @@ pub(super) struct AddArgs {
     /// The deduplication key of a table, TABLE=COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "transform-key", value_name = "TABLE=COLUMNS")]
     transform_key: Vec<String>,
-    /// The stage id. Default `<pipeline id>-enrich`.
-    #[arg(long = "enrich-stage", value_name = "ID")]
+    #[arg(skip)]
     enrich_stage: Option<String>,
     /// The stream the stage reads. Needed when the Pipeline selects several streams.
     #[arg(long = "enrich-stream", value_name = "STREAM")]
@@ -85,8 +86,21 @@ struct Done {
     warning: Option<String>,
 }
 
-pub(super) fn run(args: AddArgs, json: bool) -> ExitCode {
-    match add(&args) {
+pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
+    use clyote_runtime::pipeline_arg::{require, resolve_flag};
+    const COMMAND: &str = "create stage";
+    let pipeline = match resolve_flag(&mut args.pipeline, COMMAND, json)
+        .and_then(|()| require(args.pipeline.clone(), COMMAND))
+    {
+        Ok(path) => path,
+        Err(code) => return code,
+    };
+    if args.kind == "transform" {
+        args.transform_stage = args.name.take();
+    } else {
+        args.enrich_stage = args.name.take();
+    }
+    match add(&args, &pipeline) {
         Ok(done) => {
             if json {
                 println!(
@@ -149,12 +163,12 @@ fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
         || args.enrich_max_input_tokens_per_item.is_some()
         || args.enrich_max_output_tokens_per_item.is_some()
         || args.enrich_pricing.is_some();
-    match (args.with.as_str(), transform_flags, enrich_flags) {
+    match (args.kind.as_str(), transform_flags, enrich_flags) {
         ("transform", _, true) => Err(Problem::refused(
-            "--with transform does not take --enrich-* flags",
+            "--kind transform does not take --enrich-* flags",
         )),
         ("enrich", true, _) => Err(Problem::refused(
-            "--with enrich does not take --transform-* flags",
+            "--kind enrich does not take --transform-* flags",
         )),
         _ => Ok(()),
     }
@@ -181,7 +195,7 @@ fn build(
     schema: Option<&Value>,
 ) -> Result<Built, Problem> {
     let selected: Vec<String> = streams.iter().map(|stream| stream.name.clone()).collect();
-    if args.with == "transform" {
+    if args.kind == "transform" {
         transform_stage::build(
             pipeline_id,
             streams,
@@ -233,7 +247,7 @@ fn child_args(temporary: &Path, stage: &str) -> Vec<OsString> {
     ]
 }
 
-/// The output schema Clyote Enrich computes for the stage's table, or why it could not be read.
+/// The output schema `clyote enrich` computes for the stage's table, or why it could not be read.
 fn computed_schema(temporary: &Path, stage: &str, table: &str) -> Result<Option<Value>, Problem> {
     let Ok(enrich) = companion::installed(&companion::ENRICH) else {
         return Ok(None);
@@ -250,18 +264,17 @@ fn computed_schema(temporary: &Path, stage: &str, table: &str) -> Result<Option<
         let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
         text.push_str(&String::from_utf8_lossy(&output.stderr));
         return Err(Problem::refused(format!(
-            "clyote-enrich refused the stage: {}",
+            "clyote enrich refused the stage: {}",
             text.trim()
         )));
     }
     serde_json::from_slice(&output.stdout)
         .map(Some)
-        .map_err(|_| Problem::refused("clyote-enrich did not print a table schema"))
+        .map_err(|_| Problem::refused("clyote enrich did not print a table schema"))
 }
 
-fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
+fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     refuse_foreign_flags(args).map_err(|problem| vec![problem])?;
-    let path = &args.pipeline;
     let text =
         std::fs::read_to_string(path).map_err(|error| vec![io_problem("read", path, &error)])?;
     let value: Value = serde_saphyr::from_str(&text).map_err(|_| {
@@ -270,7 +283,7 @@ fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
             path.display()
         ))]
     })?;
-    let tool = if args.with == "transform" {
+    let tool = if args.kind == "transform" {
         Tool::Transform
     } else {
         Tool::Enrich
@@ -366,7 +379,7 @@ fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
             }
             None => {
                 warning = Some(
-                    "clyote-enrich is not installed: the output schema of the stage is the placeholder {type: object}; run `clyote-enrich validate --print-schema` and write the schema in".to_owned(),
+                    "clyote enrich is not installed: the output schema of the stage is the placeholder {type: object}; run `clyote enrich validate --print-schema` and write the schema in".to_owned(),
                 );
             }
         }

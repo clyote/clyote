@@ -1,7 +1,7 @@
 #![cfg(all(feature = "http", feature = "gcs"))]
 //! Plain HTTP for a listed host, seen from the CLI. `validate` refuses an `http://` URL whose host
 //! the pipeline does not list and names the setting; for a listed host it prints the warning
-//! block, naming each host. `dry-run` reaches a listed host over plain HTTP and keeps the egress
+//! block, naming each host. `sample` reaches a listed host over plain HTTP and keeps the egress
 //! policy as it was. `network.extra_ca_file` adds a private CA to the trusted roots. Nothing here
 //! disables a certificate check, and no secret reaches any output.
 
@@ -248,13 +248,13 @@ fn plain_server(requests: usize) -> (u16, thread::JoinHandle<Vec<String>>) {
 
 #[test]
 fn dry_run_reaches_a_listed_host_over_plain_http() {
-    let workspace = Workspace::new("dry-run");
+    let workspace = Workspace::new("sample");
     let (port, server) = plain_server(1);
     let url = format!("http://127.0.0.1:{port}/");
     let listed = format!("network:\n  insecure_http_hosts: [\"127.0.0.1:{port}\"]\n");
     let output = clyote(
         &workspace,
-        &["dry-run", "--json"],
+        &["sample", "--json"],
         &source(&url, false),
         &pipeline(&listed, false),
     );
@@ -267,7 +267,7 @@ fn dry_run_reaches_a_listed_host_over_plain_http() {
 #[test]
 fn every_command_that_sends_requests_prints_the_warning_to_stderr_only() {
     let workspace = Workspace::new("warn-all");
-    for command in ["read", "check", "discover", "dry-run"] {
+    for command in ["read", "check", "discover", "sample"] {
         // The server is not joined: `discover` may send nothing, and the warning must not
         // depend on a request.
         let (port, _server) = plain_server(1);
@@ -311,7 +311,7 @@ fn the_request_commands_print_no_warning_when_nothing_is_listed() {
     let workspace = Workspace::new("warn-none");
     let output = clyote(
         &workspace,
-        &["dry-run"],
+        &["sample"],
         &source("https://assets.example.invalid/api/v1/", false),
         &pipeline("", false),
     );
@@ -391,7 +391,7 @@ fn a_listed_private_host_still_needs_allow_hosts() {
         );
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(document_args::expand(&[
-                "dry-run".to_owned(),
+                "sample".to_owned(),
                 "--json".to_owned(),
                 "--source".to_owned(),
                 source.to_string_lossy().into_owned(),
@@ -491,7 +491,7 @@ fn extra_ca_file_trusts_a_private_ca_and_nothing_else_changes() {
     // Without the file the certificate is an unknown issuer, and is not retried.
     let without = clyote(
         &workspace,
-        &["dry-run", "--json"],
+        &["sample", "--json"],
         &source(&url, false),
         &pipeline("", false),
     );
@@ -505,7 +505,7 @@ fn extra_ca_file_trusts_a_private_ca_and_nothing_else_changes() {
     // With it, the same request passes.
     let with = clyote(
         &workspace,
-        &["dry-run", "--json"],
+        &["sample", "--json"],
         &source(&url, false),
         &pipeline(&extra_ca(&ca_path), false),
     );
@@ -530,7 +530,7 @@ fn an_extra_ca_file_that_is_missing_or_holds_no_certificate_stops_the_run_before
     for path in [workspace.0.join("missing.pem"), empty] {
         let output = clyote(
             &workspace,
-            &["dry-run", "--json"],
+            &["sample", "--json"],
             &source(&url, false),
             &pipeline(&extra_ca(&path), false),
         );

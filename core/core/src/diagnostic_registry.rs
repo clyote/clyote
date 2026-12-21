@@ -112,7 +112,7 @@ pub fn render_reference() -> String {
     let mut out = String::new();
     out.push_str("# Clyote diagnostic codes\n\n");
     out.push_str(
-        "This page is generated from the Clyote and Clyote Enrich registry TSV files. Do not edit it by hand. \
+        "This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. \
          Regenerate it with `cargo test -p clyote-core --test diagnostic_registry \
          regenerate_reference -- --ignored`.\n\n",
     );

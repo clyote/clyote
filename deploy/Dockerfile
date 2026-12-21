@@ -41,10 +41,6 @@ LABEL org.opencontainers.image.licenses="Apache-2.0"
 WORKDIR /home/clyote
 USER clyote
 
-FROM base AS ops
-LABEL org.opencontainers.image.title="Clyote operations"
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/clyote-ops"]
-
 FROM base AS runtime
 LABEL org.opencontainers.image.title="Clyote"
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]

@@ -1,5 +1,5 @@
 //! The derived-output runner shared by the tools that write tables derived from a pipeline's
-//! committed rows: Clyote Transform (SQL over the rows) and Clyote Enrich (enrichment of the rows).
+//! committed rows: `clyote transform` (SQL over the rows) and `clyote enrich` (enrichment of the rows).
 //!
 //! The runner owns what is the same for every such tool: the input run that captures the origin
 //! view ([`sink`]), the output pipeline `<pipeline>--<table>` of each table ([`output`]), the
@@ -27,7 +27,7 @@ pub mod spool;
 pub mod table;
 pub mod target;
 
-/// The block of the pipeline document that a derived stage runs for: `clyote-transform` or `clyote-enrich`. A
+/// The block of the pipeline document that a derived stage runs for: `clyote transform` or `clyote enrich`. A
 /// refusal of the stage points at the block's own keys, so each tool's diagnostics name its own
 /// block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

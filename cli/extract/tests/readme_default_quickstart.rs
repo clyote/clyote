@@ -125,12 +125,12 @@ fn the_run_block_has_the_commands_the_tests_run() {
         .filter(|line| line.starts_with("clyote "))
         .map(|line| line.split_whitespace().nth(1).unwrap())
         .collect();
-    assert_eq!(commands, ["pipeline", "validate", "dry-run", "run"]);
+    assert_eq!(commands, ["pipeline", "validate", "sample", "run"]);
     let network = script
         .find(FIRST_NETWORK_STEP)
         .expect("step 3 opens the commands that send requests");
     assert!(script.find("clyote validate").unwrap() < network);
-    assert!(network < script.find("clyote dry-run").unwrap());
+    assert!(network < script.find("clyote sample").unwrap());
 }
 
 #[test]
@@ -139,10 +139,7 @@ fn the_run_block_works_as_written_up_to_the_first_request() {
     let script = run_block();
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
     let stdout = succeeded(&scratch.run(offline));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
     let bundle = scratch.0.join("target/quickstart");
     for document in [
         "manifests/pokeapi/manifest.yaml",
@@ -165,11 +162,14 @@ fn the_whole_run_block_works_as_written_against_pokeapi() {
     }
     let scratch = Scratch::new();
     let stdout = succeeded(&scratch.run(&run_block()));
-    let exercised = stdout
-        .lines()
-        .find(|line| line.starts_with("Source exercised:"))
-        .unwrap_or_else(|| panic!("no `Source exercised:` line:\n{stdout}"));
-    assert!(exercised.contains("No data persisted."), "{exercised}");
+    assert!(
+        stdout.lines().any(|line| line.starts_with("Read ")),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Nothing was written. The destination was not checked."),
+        "{stdout}"
+    );
     assert!(
         stdout
             .lines()

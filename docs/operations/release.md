@@ -82,7 +82,7 @@ The release job's notes are the changelog text. They do not claim anything about
 
 ## Verify a published image
 
-The image is `ghcr.io/clyote/clyote` in lower case. The release assets name the exact reference with its digest: `image-digest.txt`.
+The image is `ghcr.io/clyote/clyote` in lower case. The release asset `image-digest.txt` names the exact reference with its digest.
 
 ```
 cosign verify ghcr.io/clyote/clyote@sha256:<digest> \

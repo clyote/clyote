@@ -2120,7 +2120,7 @@ fn a_warning_on_a_micro_batch_is_recorded_and_the_batch_commits() {
 ///   keeps one row for each key;
 /// * the position never moves past data that is not in the view;
 /// * the part that was staged and never committed stays unreferenced until the destination's
-///   collector (`clyote-ops gc`) removes it, and removing it changes nothing a reader sees.
+///   collector (`clyote ops gc`) removes it, and removing it changes nothing a reader sees.
 #[cfg(all(unix, feature = "localfs"))]
 mod killed_between_staging_and_commit {
     use super::{Bundle, NEXT, Server, reading, rendered, result};
@@ -2411,7 +2411,7 @@ mod killed_between_staging_and_commit {
         rows
     }
 
-    /// What `clyote-ops gc` does to the staged parts of a local destination, a day from now with
+    /// What `clyote ops gc` does to the staged parts of a local destination, a day from now with
     /// the one hour minimum age, so that every part of an ended run is old enough.
     fn collect(bundle: &Bundle, delete: bool) -> LocalStagingGarbage {
         let mut store = LocalObjectStore::open_existing_writable(bundle.store.clone())

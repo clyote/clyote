@@ -1,6 +1,6 @@
-//! `clyote-enrich validate`: check an enrich pipeline offline, before anything is deployed.
+//! `clyote enrich validate`: check an enrich pipeline offline, before anything is deployed.
 //!
-//! The command takes the same documents as `clyote-transform validate` and stops before any effect: it opens
+//! The command takes the same documents as `clyote transform validate` and stops before any effect: it opens
 //! no store, sends no request and takes no lease. In order:
 //!
 //! 1. The source, pipeline and destination documents load as every Clyote tool loads them
@@ -11,9 +11,9 @@
 //! 4. The files the block names are read: a smart classification's taxonomy file (a draft is
 //!    refused, a missing file is a warning) and each `prompt:` template.
 //! 5. `clyote-enrich-engine` checks each output table's schema in `output.stream_schemas`. The complete
-//!    schema to copy into it is printed by `clyote-enrich describe`, not here.
+//!    schema to copy into it is printed by `clyote enrich describe`, not here.
 //!
-//! A failure is a list of diagnostics, as for `clyote-transform validate`: registered codes, a JSON pointer, and
+//! A failure is a list of diagnostics, as for `clyote transform validate`: registered codes, a JSON pointer, and
 //! a `detail` line that names the value. The exit code is `0` when valid and `2` when not.
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -33,7 +33,7 @@ use crate::documents::load_documents_offline;
 /// The largest prompt or taxonomy file `validate` reads, in bytes.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 
-/// The flags of `clyote-enrich validate`: the document flags of `clyote-transform validate` and `--json`.
+/// The flags of `clyote enrich validate`: the document flags of `clyote transform validate` and `--json`.
 #[derive(clap::Args, Clone, Default)]
 pub struct ValidateArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and
@@ -163,7 +163,7 @@ fn check_stage(args: &ValidateArgs) -> Result<Valid, Failure> {
 }
 
 /// Every check of `check` except the output table schemas: the documents, the block of the stage
-/// `stage`, the files it names. `clyote-enrich describe` reads a block through this, so it describes a
+/// `stage`, the files it names. `clyote enrich describe` reads a block through this, so it describes a
 /// block whose schemas are still to be written. Also returns the input columns the pipeline
 /// declares, when it does.
 pub(crate) fn check_block(
@@ -193,7 +193,7 @@ fn stage_required() -> Diagnostic {
         "ENR-STAGE-REQUIRED",
         "pipeline",
         "/enrich",
-        "This pipeline holds no enrich stage, so there is nothing for Clyote Enrich to run. Run it with `clyote run` or `clyote-transform run`.",
+        "This pipeline holds no enrich stage, so there is nothing for `clyote enrich` to run. Run it with `clyote run` or `clyote transform run`.",
     )
 }
 
@@ -469,7 +469,7 @@ fn read_taxonomy(dir: &Path, path: &str, at: &str) -> Result<Option<Taxonomy>, V
                 "ENR-TAXONOMY-DRAFT",
                 "taxonomy",
                 "/status",
-                "The taxonomy file is a draft: Clyote Enrich classifies only with an approved taxonomy.",
+                "The taxonomy file is a draft: `clyote enrich` classifies only with an approved taxonomy.",
             )
             .with_detail(format!("in {path}")),
         ]);
@@ -631,7 +631,7 @@ pub(crate) fn warn_if_unpriced(valid: &Valid, console: &mut dyn Console) {
     }
 }
 
-/// The process entry of `clyote-enrich validate`.
+/// The process entry of `clyote enrich validate`.
 pub fn validate(args: &ValidateArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

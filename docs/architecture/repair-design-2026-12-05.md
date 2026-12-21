@@ -57,7 +57,7 @@ For every intent exactly one command applies. One sentence states each boundary.
 | --- | --- | --- |
 | `runnel run` | Extracts from the live cursor onward and moves it. | `run` extracts what follows the live cursor and moves it; `repair run` extracts a named range behind it and never moves it. |
 | `runnel run --max-runs` | Chains runs of a catch-up while windows remain (`runnel/cli/src/commands/run.rs:61`). | `--max-runs` continues a catch-up of the live cursor; `repair run --max-runs` continues one repair, and neither command continues the other. |
-| `runnel dry-run` | Reads a bounded sample of the configured window and discards it (`runnel/cli/src/main.rs:59`). | `dry-run` checks that a pipeline works; `repair plan` reports what a named range holds and never samples records. |
+| `runnel dry-run` | Reads a bounded sample of the configured window and discards it (`runnel/cli/src/main.rs:59`). | `sample` checks that a pipeline works; `repair plan` reports what a named range holds and never samples records. |
 | `runnel read` | Prints records from a given state and writes nothing (`runnel/cli/src/commands/read.rs:1`). | `read` shows records; `repair plan --count source` shows counts per day and never prints a record. |
 | `runnel state reset` | Clears the live cursor so the stream is extracted again from its start (`runnel/cli/src/commands/state.rs:22`). | `state reset` restarts the live cursor; a repair fills a range without touching it. |
 | `runnel status` | Describes one run by its run ID (`runnel/cli/src/commands/status.rs:9`). | `status` describes one run, a repair run included; `repair list` describes repairs across their runs. |

@@ -1,4 +1,4 @@
-//! End-to-end Clyote Enrich stage tests against the three real object-store emulators (`floci-gcp`,
+//! End-to-end `clyote enrich` stage tests against the three real object-store emulators (`floci-gcp`,
 //! `floci` S3, and `floci-az`): each stage enriches memos from a local origin and writes its
 //! output table as Parquet objects under the stage's own pipeline in the emulator bucket or
 //! container.

@@ -38,7 +38,7 @@ Fields that describe what one pipeline writes and where below a destination live
 
 ## D8. Source network policy stays with source configuration
 
-Transport allow-lists (`network` on a Source document or inline `source` block) stay attached to the source configuration so read-only commands (`read`, `check`, `dry-run`, `discover`) enforce the same egress and TLS policy without requiring a full destination setup.
+Transport allow-lists (`network` on a Source document or inline `source` block) stay attached to the source configuration so read-only commands (`read`, `check`, `sample`, `discover`) enforce the same egress and TLS policy without requiring a full destination setup.
 
 ## D9. Shipped manifests vs. operator bundles
 

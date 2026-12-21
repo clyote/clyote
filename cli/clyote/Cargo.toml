@@ -58,9 +58,9 @@ postgres-iam = ["clyote-extract/postgres-iam"]
 sheets = ["clyote-extract/sheets", "clyote-ops?/sheets"]
 pubsub = ["clyote-extract/pubsub", "clyote-ops?/pubsub"]
 kafka = ["clyote-extract/kafka", "clyote-ops?/kafka"]
-iceberg-rest = ["clyote-extract/iceberg-rest", "clyote-transform-cli?/iceberg-rest"]
-biglake = ["clyote-extract/biglake", "clyote-transform-cli?/biglake"]
-iceberg = ["clyote-extract/iceberg", "clyote-transform-cli?/iceberg"]
+iceberg-rest = ["clyote-extract/iceberg-rest", "clyote-transform-cli?/iceberg-rest", "clyote-ops?/iceberg-rest"]
+biglake = ["clyote-extract/biglake", "clyote-transform-cli?/biglake", "clyote-ops?/biglake"]
+iceberg = ["clyote-extract/iceberg", "clyote-transform-cli?/iceberg", "clyote-ops?/iceberg"]
 view = ["clyote-extract/view"]
 files = ["clyote-extract/files"]
 events = ["clyote-extract/events", "clyote-transform-cli?/events", "clyote-enrich-cli?/events"]
@@ -83,6 +83,9 @@ clyote-mcp = { path = "../mcp", version = "=0.2.0", default-features = false, op
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 # One integration test executable for the crate: see `tests/integration.rs`.
 [[test]]

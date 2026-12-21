@@ -1,4 +1,4 @@
-//! The two streams on failure, for `clyote-ops`. With a missing pipeline each command exits with its
+//! The two streams on failure, for `clyote ops`. With a missing pipeline each command exits with its
 //! code and writes the diagnostic with its code on stderr; stdout stays empty or holds the one `--json`
 //! document. Export in JSON Lines mode keeps its data stream clean: the error is only on stderr.
 
@@ -90,7 +90,7 @@ const ROWS: &[Row] = &[
 ];
 
 /// Commands whose `--json` failure still writes the document on stdout and nothing on stderr, as
-/// `clyote-ops` did before this rule. Each is to move to the rule above and leave this list; a command
+/// `clyote ops` did before this rule. Each is to move to the rule above and leave this list; a command
 /// that is not named here and breaks the rule fails the table. `flat-parts` is the one left: its
 /// refusals are pinned byte for byte in `flat_parts_inputs.rs`.
 #[allow(dead_code)]
@@ -114,7 +114,7 @@ fn a_failing_ops_command_names_its_code_on_stderr_and_keeps_stdout_for_the_json_
                 .current_dir(&dir)
                 .stdin(Stdio::null())
                 .output()
-                .expect("run clyote-ops");
+                .expect("run clyote ops");
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
             if output.status.code() != Some(row.exit) {

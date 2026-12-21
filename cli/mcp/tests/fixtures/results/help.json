@@ -107,7 +107,7 @@
       {
         "binary": "clyote-enrich",
         "available": false,
-        "install": "Use a `clyote` built with `enrich` (the default), or set CLYOTE_ENRICH_BIN to a `clyote-enrich` of the same release."
+        "install": "Use a `clyote` built with `enrich` (the default), or set CLYOTE_ENRICH_BIN to a `clyote enrich` of the same release."
       }
     ]
   }

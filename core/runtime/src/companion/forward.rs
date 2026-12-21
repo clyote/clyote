@@ -27,6 +27,10 @@ pub const FORWARDED: [(&str, &Tool); 4] = [
     ("mcp", &MCP),
 ];
 
+/// The first argument of a `clyote` that runs one of its surfaces for another command of `clyote`:
+/// the child processes start this way, so a child's command is never taken for one a person typed.
+pub const CHILD: &str = "__child";
+
 /// The word of `clyote` that selects the surface of `tool`; `None` for `clyote` itself.
 pub fn word_of(tool: &Tool) -> Option<&'static str> {
     FORWARDED
@@ -91,18 +95,35 @@ pub fn forward(tool: &Tool, args: Vec<OsString>) -> ExitCode {
 /// log level and every other variable reach the sibling as the caller set them.
 #[cfg(unix)]
 fn start(program: &Path, args: Vec<OsString>) -> ExitCode {
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    become_command(command)
+}
+
+/// Replace this process with `command`, with its streams; off Unix, run it and return its exit
+/// code.
+#[cfg(unix)]
+pub fn become_command(mut command: std::process::Command) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
     // `exec` returns only when it failed.
-    let error = std::process::Command::new(program).args(args).exec();
-    eprintln!("{}", start_failed(program, &error));
+    let error = command.exec();
+    eprintln!("{}", start_failed(Path::new(command.get_program()), &error));
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
 /// Start `program`, wait for it and return its exit code.
 #[cfg(not(unix))]
 fn start(program: &Path, args: Vec<OsString>) -> ExitCode {
-    match std::process::Command::new(program).args(args).status() {
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    become_command(command)
+}
+
+/// Run `command` with this process's streams and return its exit code.
+#[cfg(not(unix))]
+pub fn become_command(mut command: std::process::Command) -> ExitCode {
+    match command.status() {
         Ok(status) => ExitCode::from(
             status
                 .code()
@@ -110,7 +131,7 @@ fn start(program: &Path, args: Vec<OsString>) -> ExitCode {
                 .unwrap_or(crate::exit::EXIT_FAILURE),
         ),
         Err(error) => {
-            eprintln!("{}", start_failed(program, &error));
+            eprintln!("{}", start_failed(Path::new(command.get_program()), &error));
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }

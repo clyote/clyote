@@ -25,7 +25,7 @@ creates a Scheduler job or a role for an orchestrator.
 
 Batch jobs without an HTTP endpoint: [`deploy/gcp/cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) runs
 `clyote run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
-runs `clyote-transform run` and `clyote-enrich run` the same way (example only, not run; see
+runs `clyote transform run` and `clyote enrich run` the same way (example only, not run; see
 [scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)). Cloud Run reads
 Artifact Registry, not ghcr.io: [`deploy/resolve-image.sh --mirror`](deployment-contract.md#resolve-a-release-image)
 verifies the release image and copies it to a registry you name.
@@ -63,7 +63,7 @@ repository has not confirmed otherwise. The consequences are:
 Rotate without downtime: set the new token as `CLYOTE_SERVE_AUTH_TOKEN`, move the old one to
 `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, update the callers, then remove the previous variable. When a
 caller can read Secret Manager at call time (Workflows, Composer, a CronJob), prefer that to a stored
-header. To keep the token out of the service, give its digest from `clyote serve-token-digest` in `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
+header. To keep the token out of the service, give its digest from `clyote serve token-digest` in `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
 
 The token is at least 32 bytes of printable ASCII with no space or newline. Generate it with
 `openssl rand -base64 32 | tr -d '\n'`. Strip the newline: a token with a trailing newline, a space or a control byte
@@ -76,7 +76,7 @@ token at start-up with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` (exit code 2). The lengt
 
 A Pub/Sub push subscription and an Eventarc trigger send a Google identity token and cannot add a
 custom header, so they cannot carry the serve token. `POST /pubsub` on `clyote serve` and `POST /commit`
-on `clyote-transform serve` stay behind the token and answer `401` to such a call. They are not usable behind the
+on `clyote transform serve` stay behind the token and answer `401` to such a call. They are not usable behind the
 token until Google identity-token verification is added to the application; that verification does not
 exist yet. Cloud Run IAM does not replace the token check: IAM decides who may reach the Service, and the
 application still requires the token. Until then, use `POST /run` from a caller that can send a header,
@@ -345,12 +345,12 @@ pipelines:
   budget to export the final metrics and traces.
 - A change to the serve project or to a listed document takes effect on restart. Pin a document with
   the `sha256` of its entry; `CLYOTE_PIPELINE_CONFIG_SHA256` is refused with a serve project.
-- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote-transform run --stage` child, holding a slot and one run's
+- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote transform run --stage` child, holding a slot and one run's
   share of the memory like any run; `after: <pipeline_id>` runs an entry once after each run of that
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
-  [Clyote Transform in a serve project](transform.md#clyote-transform-in-a-serve-project).
+  [`clyote transform` in a serve project](transform.md#clyote-transform-in-a-serve-project).
 
-Check a serve project offline with `clyote validate --serve-project serve.yaml`. Without
+Check a serve project offline with `clyote validate serve.yaml`. Without
 `--serve-project`, `clyote serve` is unchanged. The design and a local load test are in
 [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 

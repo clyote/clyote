@@ -1,4 +1,4 @@
-//! `clyote-enrich taxonomy propose` and `clyote-enrich taxonomy approve` through the binary, offline. A first run
+//! `clyote enrich taxonomy propose` and `clyote enrich taxonomy approve` through the binary, offline. A first run
 //! with the standard fake Vertex fills the result cache (transcripts and summaries); the smart
 //! pipeline that reads those summaries has no taxonomy yet;
 //! a second fake answers the proposal calls, counts tokens by the characters of the text it is
@@ -144,7 +144,7 @@ impl Cached {
             self.world
                 .enrich(&all, pipeline)
                 .output()
-                .expect("run clyote-enrich"),
+                .expect("run clyote enrich"),
         )
     }
 
@@ -364,7 +364,7 @@ fn approve_stamps_and_writes_the_file_once_and_validate_then_accepts_it() {
     assert_eq!(approved["labels"], read_yaml(&draft)["labels"]);
     assert!(taxonomy_schema().is_valid(&approved));
 
-    // The pipeline validates with the approved file, and Clyote Enrich takes the labels from it.
+    // The pipeline validates with the approved file, and `clyote enrich` takes the labels from it.
     let (code, report, stderr) = parsed(
         world
             .world
@@ -432,7 +432,7 @@ fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
         .join("manifest.yaml");
     assert!(world.world.dir.join(format!("{id}.yaml")).exists());
     assert!(manifest.exists());
-    // The stub is a pipeline clyote-enrich accepts, over the main table's view, with its own table.
+    // The stub is a pipeline clyote enrich accepts, over the main table's view, with its own table.
     let stub = world.world.dir.join(format!("{id}.yaml"));
     let (code, report, stderr) = parsed(
         world
@@ -561,7 +561,7 @@ fn a_proposal_counts_against_the_installation_total_in_the_ledger() {
         command
             .env("CLYOTE_TOKEN_LIMIT", limit)
             .env("CLYOTE_TOKEN_LEDGER", &ledger_text);
-        parsed(command.output().expect("run clyote-enrich"))
+        parsed(command.output().expect("run clyote enrich"))
     };
 
     let (fake, calls) = proposal_fake();

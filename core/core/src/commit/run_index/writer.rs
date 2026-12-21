@@ -25,7 +25,7 @@ fn fails_the_write(error: &CommitError) -> bool {
 /// The index the pointer stores once `additions` (the segments this batch adds after `old_head`)
 /// land. The first segment of a chain starts a new index. A current index is extended. A pointer
 /// with a chain but no current index gets none: only a full walk could build one, and the writer
-/// never walks (an operator repairs it with `clyote-ops history index`). An index whose own objects
+/// never walks (an operator repairs it with `clyote ops history index`). An index whose own objects
 /// fail their checks is dropped, so readers walk until it is repaired.
 ///
 /// # Errors

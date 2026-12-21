@@ -1,4 +1,4 @@
-//! `clyote-enrich status` over the repository's example, and its refusals.
+//! `clyote enrich status` over the repository's example, and its refusals.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -63,7 +63,7 @@ fn status_in(dir: &Path, pipeline: &str, args: &[&str]) -> (Option<i32>, String,
         .env_remove("CLYOTE_TOKEN_LEDGER")
         .current_dir(dir)
         .output()
-        .expect("run clyote-enrich status");
+        .expect("run clyote enrich status");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),
@@ -80,7 +80,7 @@ fn a_stage_that_has_run_nothing_has_no_jobs_and_no_ledger() {
     let _ = std::fs::remove_dir_all(&dir);
     let value: Value = serde_json::from_str(&stdout).expect("JSON");
     assert_eq!(value["schema_version"], 1);
-    assert_eq!(value["tool"], "clyote-enrich");
+    assert_eq!(value["tool"], "clyote enrich");
     assert_eq!(value["jobs"], serde_json::json!([]));
     // Without `CLYOTE_TOKEN_LIMIT` there is no installation ledger to list.
     assert!(value["reservations"].is_null(), "{value}");
@@ -107,7 +107,7 @@ fn a_limit_without_a_ledger_does_not_start() {
         .env_remove("CLYOTE_TOKEN_LEDGER")
         .current_dir(&dir)
         .output()
-        .expect("run clyote-enrich status");
+        .expect("run clyote enrich status");
     let _ = std::fs::remove_dir_all(&dir);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");

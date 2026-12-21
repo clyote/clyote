@@ -10,7 +10,7 @@
 //! pointer that holds nothing, is new.
 //!
 //! A run, a repair and a companion refuse to write into data of an older version, with
-//! `CLY-CONTRACT-MIGRATION-REQUIRED`, and `clyote-ops migrate` moves the data one version at a time
+//! `CLY-CONTRACT-MIGRATION-REQUIRED`, and `clyote ops migrate` moves the data one version at a time
 //! ([`STEPS`]). Nothing written under an older version is lost: object parts are rewritten under a
 //! new commit and the superseded parts are deleted only after the new pointer is published, and a
 //! table is changed with the destination's own `ALTER TABLE ... RENAME COLUMN`.
@@ -51,7 +51,7 @@ pub const MIGRATION_UNSUPPORTED: &str = "CLY-CONTRACT-MIGRATION-UNSUPPORTED";
 pub const MIGRATION_IDENTITY_UNAVAILABLE: &str = "CLY-CONTRACT-MIGRATION-IDENTITY-UNAVAILABLE";
 
 /// The command that migrates a destination, as the hint of [`MIGRATION_REQUIRED`] spells it.
-pub const MIGRATION_COMMAND: &str = "clyote-ops migrate --pipeline <file>";
+pub const MIGRATION_COMMAND: &str = "clyote ops migrate --pipeline <file>";
 
 /// The most objects one stream's superseded record may name (`repair_replace`); a larger view is
 /// migrated and its old parts stay, listed in the report as not deleted.
@@ -186,7 +186,7 @@ pub fn require_current_contract(
 
 /// The check of [`require_current_contract`] without its write: refuse data of another version
 /// than [`CONTRACT_VERSION`], and record nothing, so a destination that holds nothing is left as
-/// it is. A derived run (Clyote Transform, Clyote Enrich) calls it for its stage and for each
+/// it is. A derived run (`clyote transform`, `clyote enrich`) calls it for its stage and for each
 /// output pipeline `<stage>--<table>` before it reads, queries or calls a model, because the
 /// nested run of an output reaches its own check only after that work is done.
 ///
@@ -841,7 +841,7 @@ pub struct ExternalMigration {
     pub pointer_generation: Option<u64>,
 }
 
-/// Refuse while a run holds the pipeline. `clyote-ops migrate` of a table destination calls it
+/// Refuse while a run holds the pipeline. `clyote ops migrate` of a table destination calls it
 /// before it renames a column: the identities are moved only when no run holds the pipeline, and
 /// a rename made first would leave the tables under a run that is still writing.
 ///

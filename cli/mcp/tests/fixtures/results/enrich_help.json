@@ -144,7 +144,7 @@
             "value_type": "string",
             "required": false,
             "repeatable": true,
-            "help": "Estimate a backfill of these analysis fields (comma-separated), as `clyote-enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
+            "help": "Estimate a backfill of these analysis fields (comma-separated), as `clyote enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
           },
           {
             "long": "--count-tokens",

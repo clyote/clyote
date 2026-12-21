@@ -101,7 +101,7 @@
       }
     },
     "destination": {
-      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and dry-run; running it needs the block.",
+      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and sampled; running it needs the block.",
       "type": "object",
       "required": [
         "manifest"
@@ -815,11 +815,11 @@
       }
     },
     "enrich": {
-      "description": "Optional. The `enrich` stages of this Pipeline, a map from stage id to stage, each naming the stream it reads in input; `clyote run` ignores them and `clyote-enrich run --stage` runs one. The map is described by enrich.schema.json.",
+      "description": "Optional. The `enrich` stages of this Pipeline, a map from stage id to stage, each naming the stream it reads in input; `clyote run` ignores them and `clyote enrich run --stage` runs one. The map is described by enrich.schema.json.",
       "$ref": "enrich.schema.json"
     },
     "transform": {
-      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` ignores the stages and `clyote-transform run --stage` runs one.",
+      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` ignores the stages and `clyote transform run --stage` runs one.",
       "$ref": "transform-stage.schema.json"
     }
   }

@@ -347,7 +347,7 @@ impl Operation {
     }
 
     /// End the span of an operation nested in a command that is counted and reported once
-    /// elsewhere (`clyote-ops migrate` inside `clyote-ops.migrate`): the `outcome` and each closed
+    /// elsewhere (`clyote ops migrate` inside `clyote-ops.migrate`): the `outcome` and each closed
     /// detail are attributes of the span, and an outcome other than `succeeded` is its Error status,
     /// but nothing is counted and no finish event is written, or the one command would be counted
     /// twice.

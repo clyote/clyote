@@ -1,5 +1,5 @@
-//! `clyote validate`: check a Pipeline document, with the Source and Destination documents
-//! it links, without network or cloud access.
+//! `clyote validate`: check a Pipeline document, with the source and destination it names, or a
+//! manifest or serve project alone, without network or cloud access.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::{path::Path, process::ExitCode};
 
@@ -63,6 +63,124 @@ fn interval_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde
     })
 }
 
+/// What `validate` leaves unchecked in a manifest that no Pipeline gives values to.
+const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as templates that read config, and requests to the source";
+
+/// `clyote validate <file or name>`: the kind the document declares decides what is checked. A
+/// name is a pipeline.
+pub(crate) fn validate_named(path: &Path, json: bool) -> ExitCode {
+    match clyote_runtime::pipeline_arg::declared_kind(path).as_deref() {
+        Some("manifest") => validate_manifest(path, json),
+        Some("serve") => validate_serve_project(path, json),
+        kind => {
+            // A retired kind has a diagnostic that says so; any other one gets this sentence
+            // before the diagnostic that refuses it.
+            if !json
+                && let Some(kind) = kind
+                && !["pipeline", "source", "destination"].contains(&kind)
+            {
+                eprintln!(
+                    "{} declares `kind: {kind}`; `{} validate` reads a pipeline, a manifest or a \
+                     serve project.",
+                    path.display(),
+                    clyote_core::product::command::CLI
+                );
+            }
+            validate(Some(path), json)
+        }
+    }
+}
+
+/// A manifest alone: the checks a load makes of the document before any Pipeline gives it values.
+fn validate_manifest(path: &Path, json: bool) -> ExitCode {
+    use clyote_core::ValidationFailure;
+    let checked = clyote_core::read_document_value(path, "source").and_then(|manifest| {
+        clyote_core::adapters::require_clyote_manifest(&manifest)
+            .map_err(|diagnostic| ValidationFailure(vec![diagnostic]))?;
+        clyote_core::native_manifest::lower(&manifest)?;
+        let mut found = manifest
+            .get("config_schema")
+            .map(clyote_core::check_config_schema_closed)
+            .unwrap_or_default();
+        found.extend(clyote_core::check_config_keys_declared(&manifest));
+        if found.is_empty() {
+            Ok(manifest)
+        } else {
+            Err(ValidationFailure(found))
+        }
+    });
+    let manifest = match checked {
+        Ok(manifest) => manifest,
+        Err(failure) => return refuse(&failure, json),
+    };
+    let id = manifest["id"].as_str().unwrap_or_default();
+    let count = |key: &str| manifest[key].as_array().map_or(0, Vec::len);
+    let (streams, groups) = (count("streams"), count("dynamic_streams"));
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "kind": "manifest",
+                "id": id,
+                "valid": true,
+                "streams": streams,
+                "dynamic_stream_groups": groups,
+                "not_checked": MANIFEST_NOT_CHECKED,
+            })
+        );
+    } else {
+        let mut holds = counted(streams, "stream");
+        if groups > 0 {
+            holds = format!("{holds}, {}", counted(groups, "group of dynamic streams"));
+        }
+        println!("Manifest {id} is valid ({holds}).");
+        println!("Not checked: {MANIFEST_NOT_CHECKED}.");
+    }
+    ExitCode::from(EXIT_SUCCESS)
+}
+
+fn counted(count: usize, noun: &str) -> String {
+    match (count, noun.split_once(' ')) {
+        (1, _) => format!("1 {noun}"),
+        (_, Some((first, rest))) => format!("{count} {first}s {rest}"),
+        (_, None) => format!("{count} {noun}s"),
+    }
+}
+
+fn refuse(failure: &clyote_core::ValidationFailure, json: bool) -> ExitCode {
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::to_string(&failure.0).expect("diagnostics serialize")
+        );
+    } else {
+        eprint!("{}", failure.stderr_text());
+    }
+    ExitCode::from(EXIT_NOT_STARTED)
+}
+
+/// The first line of a valid Pipeline: what was checked.
+fn checked_line(loaded: &clyote_core::ValidatedConfiguration) -> String {
+    let document = clyote_core::parse_config_yaml(&loaded.pipeline_bytes).ok();
+    let manifest_of = |block: &str| {
+        document
+            .as_ref()
+            .and_then(|document| document.get(block)?.get("manifest")?.as_str())
+    };
+    let id = &loaded.pipeline_id;
+    match (manifest_of("source"), manifest_of("destination")) {
+        (Some(source), Some(destination)) => format!(
+            "Pipeline {id} is valid. Source {source} and destination {destination} are valid too."
+        ),
+        (Some(source), None) => format!(
+            "Pipeline {id} is valid. Source {source} is valid too. It has no destination block, \
+             which `{} run` needs.",
+            clyote_core::product::command::CLI
+        ),
+        (None, _) => format!("Pipeline {id} is valid."),
+    }
+}
+
 pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
     match load_pipeline_for_source(pipeline)
         .and_then(|loaded| check_transform(&loaded).map(|()| loaded))
@@ -93,11 +211,9 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
             stages_exit(pipeline, json)
         }
         Ok(loaded) => {
+            println!("{}", checked_line(&loaded));
             let report = loaded.report;
-            println!(
-                "Pipeline is valid ({} selected stream(s)).",
-                report.selected_streams
-            );
+            println!("{} selected.", counted(report.selected_streams, "stream"));
             println!("Source type: {}", report.source_type);
             if let Some(overlay) = &report.applied_overlay {
                 println!(
@@ -183,22 +299,12 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
             }
             stages_exit(pipeline, json)
         }
-        Err(failure) => {
-            if json {
-                eprintln!(
-                    "{}",
-                    serde_json::to_string(&failure.0).expect("diagnostics serialize")
-                );
-            } else {
-                eprint!("{}", failure.stderr_text());
-            }
-            ExitCode::from(EXIT_NOT_STARTED)
-        }
+        Err(failure) => refuse(&failure, json),
     }
 }
 
 /// The exit of a valid Pipeline: when it holds stages, the companion tool of each checks its
-/// stage as a child (`clyote-transform validate --stage`, `clyote-enrich validate --stage`). A tool that is not
+/// stage as a child (`clyote transform validate --stage`, `clyote enrich validate --stage`). A tool that is not
 /// installed is a warning, because the Pipeline itself is valid. With `--json` the line of a valid
 /// stage goes to standard error, so that standard output stays the one JSON document of the report.
 fn stages_exit(pipeline: Option<&Path>, json: bool) -> ExitCode {
@@ -240,9 +346,9 @@ fn stages_exit(pipeline: Option<&Path>, json: bool) -> ExitCode {
     ExitCode::from(EXIT_SUCCESS)
 }
 
-/// `clyote validate --serve-project`: the serve project and every Pipeline document it lists,
+/// `clyote validate <serve project>`: the serve project and every Pipeline document it lists,
 /// offline, with the resource options at their defaults. An entry with a transform stage is
-/// checked by `clyote-transform validate` as a child, or skipped with a warning when Clyote Transform is not installed.
+/// checked by `clyote transform validate` as a child, or skipped with a warning when `clyote transform` is not installed.
 pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
     let resources = super::resources::ResourceArgs::default();
     let load = |pipeline: &Path| load_pipeline(Some(pipeline));
@@ -291,7 +397,7 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
             .map(|group| format!(", budget_group {group}"))
             .unwrap_or_default();
         let runner = if entry.is_transform() {
-            ", runs clyote-transform"
+            ", runs clyote transform"
         } else {
             ""
         };

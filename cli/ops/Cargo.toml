@@ -27,6 +27,10 @@ gcs = ["secrets", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-
 local = ["dep:clyote-local", "dep:clyote-formats", "clyote-destinations/localfs"]
 # The local DuckDB control store that `history` reads through `--pipeline`.
 duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
+# `clyote ops iceberg`: snapshot maintenance over a REST catalog, and BigLake's with `iceberg`.
+iceberg-rest = ["clyote-runtime/iceberg-rest"]
+biglake = ["iceberg-rest", "gcs", "clyote-runtime/biglake"]
+iceberg = ["iceberg-rest", "biglake"]
 # The Amazon S3 and S3-compatible destination control store for `history`.
 s3 = ["dep:clyote-s3", "clyote-destinations/s3"]
 # The Azure Blob Storage destination control store for `history`.

@@ -1,4 +1,4 @@
-//! `clyote-ops migrate`: move the data of a pipeline's destination to the current output contract
+//! `clyote ops migrate`: move the data of a pipeline's destination to the current output contract
 //! version, in place, one version at a time.
 //!
 //! Object destinations (local, GCS, S3, Azure Blob) have each committed part rewritten under a new
@@ -6,8 +6,8 @@
 //! `ALTER TABLE`. The version is recorded last, so a run that stopped halfway is finished by
 //! running the command again. With `--dry-run` nothing is written, renamed or deleted.
 //!
-//! The Pipeline file may also declare stages (`transform` for Clyote Transform, `enrich` for
-//! Clyote Enrich). A stage keeps its state in a pipeline of its own, `<stage>`, and writes each
+//! The Pipeline file may also declare stages (`transform` for `clyote transform`, `enrich` for
+//! `clyote enrich`). A stage keeps its state in a pipeline of its own, `<stage>`, and writes each
 //! output table through the pipeline `<stage>--<table>`, so the command migrates those too (see
 //! [`super::migrate_stages`]): each is moved exactly as the Pipeline's own destination is, and a
 //! stage that never ran, or an output it never wrote, is reported as holding nothing.

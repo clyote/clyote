@@ -1,4 +1,4 @@
-//! Integration tests for `clyote-ops help`, `help <path>`, `help --json`, golden snapshot,
+//! Integration tests for `clyote ops help`, `help <path>`, `help --json`, golden snapshot,
 //! and usage refusals naming the help path.
 use std::process::{Command, Output};
 
@@ -8,7 +8,7 @@ fn ops(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
         .args(args)
         .output()
-        .expect("clyote-ops binary runs")
+        .expect("clyote ops binary runs")
 }
 
 fn stdout(output: &Output) -> String {
@@ -68,7 +68,7 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
     assert!(err.contains("audit") && err.contains("index"), "{err}");
     assert!(
         err.trim_end()
-            .ends_with("Run 'clyote-ops help history' for its arguments."),
+            .ends_with("Run 'clyote ops help history' for its arguments."),
         "{err}"
     );
 
@@ -104,7 +104,7 @@ fn u14_t25_clyote_ops_golden_help_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
     assert_eq!(actual["schema_version"], 1);
-    assert_eq!(actual["binary"], "clyote-ops");
+    assert_eq!(actual["binary"], "clyote ops");
     assert_eq!(actual["version"], env!("CARGO_PKG_VERSION"));
 
     #[cfg(not(all(feature = "gcs", feature = "http", unix)))]
@@ -149,4 +149,27 @@ fn u14_t26_attachments_sync_without_feature_refuses_naming_the_feature() {
     let tree: Value = serde_json::from_str(&stdout(&help)).expect("valid JSON");
     assert_eq!(tree["commands"][0]["available"], false);
     assert_eq!(tree["commands"][0]["feature"], "http");
+}
+
+#[cfg(not(feature = "iceberg-rest"))]
+#[test]
+fn u14_t26_iceberg_maintain_without_feature_refuses_naming_the_feature() {
+    let out = ops(&["iceberg"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    let err = stderr(&out);
+    assert!(err.contains("CLY-COMMAND-NOT-COMPILED"), "{err}");
+    assert!(err.contains("iceberg"), "{err}");
+
+    let json_out = ops(&["--json", "iceberg"]);
+    assert_eq!(json_out.status.code(), Some(2), "{}", stderr(&json_out));
+    let parsed: Value = serde_json::from_str(&stderr(&json_out)).expect("JSON refusal");
+    assert_eq!(parsed["code"], "CLY-COMMAND-NOT-COMPILED");
+    assert_eq!(parsed["feature"], "iceberg");
+
+    // `help --json` marks the compiled-out command unavailable and names its feature.
+    let help = ops(&["help", "iceberg", "--json"]);
+    assert_eq!(help.status.code(), Some(0), "{}", stderr(&help));
+    let tree: Value = serde_json::from_str(&stdout(&help)).expect("valid JSON");
+    assert_eq!(tree["commands"][0]["available"], false);
+    assert_eq!(tree["commands"][0]["feature"], "iceberg");
 }

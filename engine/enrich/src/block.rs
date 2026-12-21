@@ -16,7 +16,7 @@ pub struct EnrichBlock {
     pub model: ModelConfig,
     pub rate: RateConfig,
     /// The token limits of the stage (`budget`). Every stage declares `max_tokens`, which
-    /// `clyote-enrich validate` enforces; the parser itself accepts a block without it.
+    /// `clyote enrich validate` enforces; the parser itself accepts a block without it.
     pub budget: Option<BudgetConfig>,
     /// What sizes one run (`limits`): not a spend limit.
     pub limits: Option<LimitsConfig>,
@@ -75,9 +75,9 @@ impl Mode {
 /// its own interval; the state that keeps the cadence across restarts lives in the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatchConfig {
-    /// How often Clyote Enrich gathers the items that are not cached and submits a job. At least 60.
+    /// How often `clyote enrich` gathers the items that are not cached and submits a job. At least 60.
     pub submit_interval_seconds: u32,
-    /// How often Clyote Enrich asks for the state of the open jobs and collects finished results. At least 10.
+    /// How often `clyote enrich` asks for the state of the open jobs and collects finished results. At least 10.
     pub poll_interval_seconds: u32,
     /// A job is submitted only when at least this many items wait, or when `max_wait_seconds` has
     /// passed since the oldest waiting item.
@@ -158,7 +158,7 @@ pub enum Provider {
     Vertex,
 }
 
-/// USD per million tokens. The operator maintains the prices: Clyote Enrich hard-codes none.
+/// USD per million tokens. The operator maintains the prices: `clyote enrich` hard-codes none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pricing {
     pub input_text: f64,
@@ -303,7 +303,7 @@ pub enum OperationKind {
         instructions: Vec<String>,
         /// The JSON schema of the answer: an object whose properties become columns.
         response_schema: serde_json::Value,
-        /// A column `<op>_<version_field>` that Clyote Enrich fills with the operation's version, which is
+        /// A column `<op>_<version_field>` that `clyote enrich` fills with the operation's version, which is
         /// derived from its digest, so that a change of prompt or schema is visible in the data.
         version_field: Option<String>,
     },

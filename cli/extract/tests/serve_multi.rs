@@ -1,6 +1,6 @@
 #![allow(dead_code, unused_imports)]
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
-//! `clyote serve --serve-project` and `clyote validate --serve-project` as a user runs them: two
+//! `clyote serve --serve-project` and `clyote validate <serve project>` as a user runs them: two
 //! pipelines whose sources share one `budget_group`, a fake API on loopback and local
 //! destinations, no cloud. The runs execute inside the serve process, so the group's window holds
 //! across both pipelines.
@@ -211,7 +211,7 @@ fn clyote() -> Command {
 
 fn validate(project: &Path) -> Output {
     clyote()
-        .args(["validate", "--json", "--serve-project"])
+        .args(["validate", "--json"])
         .arg(project)
         .output()
         .unwrap()

@@ -337,7 +337,7 @@ pub(crate) fn check_pipeline_blocks(pipeline: &Value) -> Result<BlockManifests, 
         &mut errors,
     );
     let source = check_block(pipeline, "source", SOURCE_BLOCK_FIELDS, &mut errors);
-    // A Pipeline may have no destination block: `read`, `discover`, `check` and `dry-run` load it.
+    // A Pipeline may have no destination block: `read`, `discover`, `check` and `sample` load it.
     let destination = match pipeline.get("destination") {
         None => Some(None),
         Some(_) => check_block(
