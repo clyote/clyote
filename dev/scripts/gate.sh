@@ -51,7 +51,7 @@ PROFILE_STEPS=(fmt clippy test)
 PROFILE=
 PROFILE_ARGS=()
 
-# Sets PROFILE_ARGS to the cargo arguments of the profile $1, after `-p clyote`.
+# Sets PROFILE_ARGS to the cargo arguments of the profile $1, after `-p clyote-extract` or `-p clyote`.
 profile_arguments() {
   case $1 in
     small) PROFILE_ARGS=(--no-default-features --features http,localfs) ;;
