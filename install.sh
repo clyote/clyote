@@ -35,7 +35,7 @@ have() {
 usage() {
   say 'Usage: sh install.sh [--uninstall]'
   say ''
-  say 'Installs the clyote executable to $HOME/.local/bin, or to CLYOTE_INSTALL_DIR.'
+  say "Installs the clyote executable to \$HOME/.local/bin, or to CLYOTE_INSTALL_DIR."
   say 'CLYOTE_VERSION picks the version. --uninstall removes what this script installed.'
 }
 

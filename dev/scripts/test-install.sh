@@ -7,6 +7,9 @@
 #
 # Needs python3, curl, wget, tar and sha256sum or shasum. The "no write permission" case is skipped
 # for root, who can write anywhere.
+# The conditions of `check` are written in single quotes and expand when they are evaluated (SC2016);
+# `ls -A` lists two or three names this test wrote itself (SC2012).
+# shellcheck disable=SC2016,SC2012
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
