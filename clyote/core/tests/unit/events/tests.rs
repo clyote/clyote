@@ -492,7 +492,7 @@ fn one_message_carries_the_exact_cloudevents_attributes_and_the_unchanged_body()
         ("ce-specversion", "1.0"),
         (
             "ce-id",
-            "58720555b7514c73c63e37419b51508c944a27a86f3c7c58410b32cfe23d7aa6",
+            "88fc57bd0e61fe9b613c941e66eecfb53415746e07b37aa29efca843757d5434",
         ),
         ("ce-source", SOURCE),
         ("ce-type", "clyote.row_written"),
@@ -517,7 +517,7 @@ fn the_event_identity_is_the_pinned_derivation_of_the_row() {
     // identity had as `event_id` before binary mode, computed independently of this code.
     assert_eq!(
         event_id("surveys", "42", "raw-1"),
-        "58720555b7514c73c63e37419b51508c944a27a86f3c7c58410b32cfe23d7aa6"
+        "88fc57bd0e61fe9b613c941e66eecfb53415746e07b37aa29efca843757d5434"
     );
     let message = spec()
         .message("surveys", &row(json!(42), "inbound"))
@@ -525,7 +525,7 @@ fn the_event_identity_is_the_pinned_derivation_of_the_row() {
         .expect("the condition holds");
     assert_eq!(
         message.attributes[EVENT_ID_ATTRIBUTE],
-        "58720555b7514c73c63e37419b51508c944a27a86f3c7c58410b32cfe23d7aa6"
+        "88fc57bd0e61fe9b613c941e66eecfb53415746e07b37aa29efca843757d5434"
     );
 }
 

@@ -130,8 +130,9 @@ fn unpartitioned_encoding_matches_the_pinned_golden() {
     // Pin the computed canonical FNV-1a value reported by the assertion.
     // Deflate changes the manifest length recorded in the manifest list.
     // Re-pinned for output contract version 3: the table schema in the metadata names
-    // `_clyote_record_json` where version 2 named `_clyote_data_json`. Nothing else changed.
-    let golden: u64 = 11_840_762_185_185_864_548;
+    // `_clyote_record_json` where version 2 named `_clyote_data_json`. Re-pinned for the rename to
+    // Clyote: the control column names are spelled with the new name. Nothing else changed.
+    let golden: u64 = 12_674_448_008_956_761_444;
     assert_eq!(fnv1a(&canonical_snapshot(&encoded)), golden);
 }
 

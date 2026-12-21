@@ -19,7 +19,7 @@ fn historical_numeric_ref_and_new_binding_have_literal_exact_bytes() {
     assert_eq!(revision.version, "opaque/Version+Id==");
     assert_eq!(
         object_revision_record_path(&revision.namespace, &revision.path).unwrap(),
-        "object-revisions/v1/5e8920b082225e6ff069557240aec1bed6cdea525ca93f1f4ca5e90ab1d60107.json"
+        "object-revisions/v1/7822a0f34a79475302dc9bae83e1aa96a1a603fbfcfb83062f7fae4b3c9fa3fe.json"
     );
 }
 

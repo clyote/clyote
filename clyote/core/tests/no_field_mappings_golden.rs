@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// Pinned on the base commit 52551629d4a30c98186d51a33baf9afc26435ae3, before any deletion.
-const POKEAPI_SCHEMA: &str = "056e1dad4969d7a2329135ad6ef5467d38b55fede649083ca4e832ee63a74cd5";
+const POKEAPI_SCHEMA: &str = "9093d5f8718b9b608b0ae1bfef101177eb02300e597ae880152daf4539fb475e";
 const POKEAPI_FORMAT_DIGEST: &str =
     "e54a1a226ca751b5f60b214c42af08fbf552aa84fe62f1f1fdf6ce94ed564dbd";
 
@@ -105,8 +105,19 @@ fn pokeapi_project_identity_is_pinned() {
         eprintln!("POKEAPI_FORMAT_DIGEST={}", first.output_identity.format);
         return;
     }
-    assert_eq!(first.output_identity.schema, POKEAPI_SCHEMA);
-    assert_eq!(first.output_identity.format, POKEAPI_FORMAT_DIGEST);
+    let moved: Vec<String> = [
+        ("schema", &first.output_identity.schema, POKEAPI_SCHEMA),
+        (
+            "format",
+            &first.output_identity.format,
+            POKEAPI_FORMAT_DIGEST,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, actual, pinned)| actual != pinned)
+    .map(|(name, actual, pinned)| format!("{name}: actual {actual}, pinned {pinned}"))
+    .collect();
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
 #[test]

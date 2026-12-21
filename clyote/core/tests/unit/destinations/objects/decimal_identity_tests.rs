@@ -38,20 +38,31 @@ fn default_identity_is_unchanged() {
     let avro = identity("avro", json!({}));
     let parquet = identity("parquet", json!({}));
     // Pinned under mapping policy v8 with the control columns: a schema without the `decimal`
-    // setting keeps this identity.
-    assert_eq!(
-        avro.schema,
-        "93b4891cb46559d16c1392d73d9e272e2651122ca317a43935c59b75f789771f"
-    );
-    assert_eq!(
-        avro.format,
-        "87546002d52cbaeb977609fa0f47d859fc24300f1b27f68bfdbd1dde055fd858"
-    );
+    // setting keeps this identity. Every pin is compared before the test fails, so one run shows
+    // all the values that moved.
+    let moved: Vec<String> = [
+        (
+            "avro.schema",
+            avro.schema.as_str(),
+            "d4ba4bd9ca6b2efe327680268bfaf6936372a30e706a27432eb156571a29ac30",
+        ),
+        (
+            "avro.format",
+            avro.format.as_str(),
+            "87546002d52cbaeb977609fa0f47d859fc24300f1b27f68bfdbd1dde055fd858",
+        ),
+        (
+            "parquet.format",
+            parquet.format.as_str(),
+            "e54a1a226ca751b5f60b214c42af08fbf552aa84fe62f1f1fdf6ce94ed564dbd",
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, actual, pinned)| actual != pinned)
+    .map(|(name, actual, pinned)| format!("{name}: actual {actual}, pinned {pinned}"))
+    .collect();
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
     assert_eq!(parquet.schema, avro.schema);
-    assert_eq!(
-        parquet.format,
-        "e54a1a226ca751b5f60b214c42af08fbf552aa84fe62f1f1fdf6ce94ed564dbd"
-    );
 }
 
 #[test]
@@ -65,7 +76,7 @@ fn decimal_changes_identity_and_default_does_not() {
     // the identity.
     assert_eq!(
         decimal.schema,
-        "d910100c278136b1d9aab040359c47c48e1fcda16ac13c1ffda0a385329420c0"
+        "e05addb79fc194d9fbe0c69bfec19cb68eaaf075a393eb0fe737ec56e32d7fff"
     );
     assert_eq!(decimal.format, plain.format, "the format is still avro");
     assert_eq!(

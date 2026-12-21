@@ -89,7 +89,7 @@ def test_next_idempotency_key_refuses_what_clyote_would_refuse() -> None:
 
 
 def test_the_run_id_formula_matches_the_vectors_the_orchestrators_page_quotes() -> None:
-    assert clyote_result.run_id("example-pipeline", "airflow-demo-1") == "4292e6a0-80d6-58ea-9fab-5429880617b9"
-    assert clyote_result.run_id("example-pipeline", "airflow-demo-1", 2) == "158d271f-35f4-5f1b-a72e-d763707216d8"
-    assert clyote_result.run_id("example-pipeline", "airflow-demo-1-r1") == "96f4ee55-b6ef-59da-b711-bc984d108351"
-    assert clyote_result.run_id("derived-pokemon", "key-1") == "b3b62a2b-e7de-5eb8-a249-e061be87f473"
+    assert clyote_result.run_id("example-pipeline", "airflow-demo-1") == "48e89c93-9781-5cf5-bb48-7f88211a5b8e"
+    assert clyote_result.run_id("example-pipeline", "airflow-demo-1", 2) == "f5b18211-17b4-5723-9dcf-28cfb9784dee"
+    assert clyote_result.run_id("example-pipeline", "airflow-demo-1-r1") == "100085a9-a921-55dd-9cf2-5f3783f69fb1"
+    assert clyote_result.run_id("derived-pokemon", "key-1") == "8f9f59d8-0921-58b7-8560-83a9ab8e7ead"

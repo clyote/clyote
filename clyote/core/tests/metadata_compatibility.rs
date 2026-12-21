@@ -6,17 +6,27 @@ fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/record-metadata-v1.json")).unwrap()
 }
 
+/// Records a pin that moved, so that one run shows every value that differs.
+fn note(moved: &mut Vec<String>, what: &str, actual: &Value, pinned: &Value) {
+    if actual != pinned {
+        moved.push(format!("{what}: actual {actual}, pinned {pinned}"));
+    }
+}
+
 #[test]
 fn metadata_policies_preserve_fixed_core_uuids_and_output_identities() {
     let fixture = fixture();
+    let mut moved = Vec::new();
     let context: RecordContext = serde_json::from_value(fixture["context"].clone()).unwrap();
     for case in fixture["core_output_identities"].as_array().unwrap() {
         let mapper =
             Mapper::compile_with_metadata(&fixture["schema"], case["format"].as_str().unwrap())
                 .unwrap();
-        assert_eq!(
-            serde_json::to_value(mapper.identity()).unwrap(),
-            case["identity"]
+        note(
+            &mut moved,
+            &format!("identity of {}", case["format"]),
+            &serde_json::to_value(mapper.identity()).unwrap(),
+            &case["identity"],
         );
         let raw = "_clyote_raw_id";
         let map = |context: &RecordContext, ordinal| {
@@ -25,7 +35,7 @@ fn metadata_policies_preserve_fixed_core_uuids_and_output_identities() {
                 .unwrap()
         };
         let row = map(&context, 9);
-        assert_eq!(row[raw], fixture["core_id"]);
+        note(&mut moved, "core_id", &row[raw], &fixture["core_id"]);
         let retry = RecordContext {
             attempt_id: "attempt-2".into(),
             extracted_at: context.extracted_at + chrono::Duration::hours(1),
@@ -41,13 +51,16 @@ fn metadata_policies_preserve_fixed_core_uuids_and_output_identities() {
         };
         assert_eq!(map(&unsliced, 9)[raw], row[raw]);
         assert_ne!(map(&context, 10)[raw], row[raw]);
-        assert_eq!(
-            mapper
+        note(
+            &mut moved,
+            "core_fallback_id",
+            &mapper
                 .map_record_with_metadata(3, 9, &fixture["record"], context.extracted_at, &[])
                 .unwrap()[raw],
-            fixture["core_fallback_id"]
+            &fixture["core_fallback_id"],
         );
     }
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
 #[test]

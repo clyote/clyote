@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 /// Schema identity and canonical format-schema digest for the `_clyote_*` direct layout.
 const GOLDEN_SCHEMA_DIGEST: &str =
-    "a4ed76a85273695b47235a6719698acd8006577a5d1f26e6cb2b1efeede28d29";
+    "9bc3d1813f6086b971813096f6c121be6961ea8e1495d94ce3fadbc6ddba3f08";
 const GOLDEN_FORMAT_DIGEST: &str =
     "a9194d2371daa028cecd1f4de0cfc9e38371e7974d6f6b74af35063a7838dbd5";
 
@@ -106,8 +106,15 @@ fn write_and_sync_mode_text_round_trips_and_serializes_to_the_same_text() {
 #[test]
 fn schema_and_format_digests_are_unchanged() {
     let mapper = compile();
-    assert_eq!(mapper.identity().schema, GOLDEN_SCHEMA_DIGEST);
-    assert_eq!(format_digest(&mapper), GOLDEN_FORMAT_DIGEST);
+    let moved: Vec<String> = [
+        ("schema", mapper.identity().schema, GOLDEN_SCHEMA_DIGEST),
+        ("format", format_digest(&mapper), GOLDEN_FORMAT_DIGEST),
+    ]
+    .into_iter()
+    .filter(|(_, actual, pinned)| actual != pinned)
+    .map(|(name, actual, pinned)| format!("{name}: actual {actual}, pinned {pinned}"))
+    .collect();
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
 /// The identity document names no control column.

@@ -38,3 +38,18 @@ code that needs a decision (the legacy-store guard, the schema snapshot name map
 Those are separate commits after the mechanical one.
 
 The script and this folder name the old spelling on purpose and are the one place outside `PROTECT.txt` that does.
+
+## What the script does not do
+
+The script is a substitution, so it cannot know three kinds of thing; each was fixed by hand in a
+commit after the script's own (the commit message of the fix says which):
+
+- **Data that stayed as it was written.** The encrypted JWT fixtures were encrypted with a passphrase
+  that spelled the old name; the tests now spell it in two pieces. A dated record that quotes a
+  manifest under the old `api_version` is skipped by the manifest corpus test.
+- **Truncations of the old name.** A test that cut a statement at a fixed width kept the first
+  letters of the old name (`_run`), which no substitution of the whole word reaches.
+- **Digests of the renamed text.** A digest of bytes that contain a renamed token moves with it.
+  Where the preimage is a short seed (run ids, ownership labels, table names, event ids) the new
+  value was computed with the formula the code uses and checked first against the old pin, which it
+  has to reproduce exactly; the rest were taken from the values the hosted gate printed.

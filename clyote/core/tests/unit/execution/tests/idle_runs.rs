@@ -621,17 +621,17 @@ fn golden_digests() -> BTreeMap<String, (String, u64)> {
     [
         (
             "commits/test/first/first-attempt.json",
-            "41d3ff0affa3483be60811f7f1e89dbb552d0387d66777f6414a43cd893b65e4",
+            "c41511282dc22eb043fcb92b232ed925e7a7c02ac9f092a9472e03a54018fa3b",
             5,
         ),
         (
             "commits/test/second/second-attempt.json",
-            "4e6dc243ddb29052c47d59f563057efb177203d168968c3f8672fe92fe473fc2",
+            "a0b8514dc084316768623d2a2ef19aaf88971a23e21e5b787cf5350fc0156c16",
             9,
         ),
         (
             POINTER,
-            "6e467f6741716691b92dd45b1c29117e5519227e51a68943df8bbd1e0044d5e8",
+            "bd32fbfb967b8b1f8ab14ee1a955ae57459b9742af28729a7e84b5620b3351c9",
             10,
         ),
         (
@@ -645,18 +645,18 @@ fn golden_digests() -> BTreeMap<String, (String, u64)> {
             1,
         ),
         (
-            "pipelines/test/schemas/cfb9defc051eeabf3e839a3ea8d12dbb0fbcd1d889fd11dc2e0421ebd07d6662.json",
-            "cfb9defc051eeabf3e839a3ea8d12dbb0fbcd1d889fd11dc2e0421ebd07d6662",
+            "pipelines/test/schemas/bafe4e3fdd55c3cca809e561f54ded664f4a6a9a1a6904ab6833d561a75016af.json",
+            "bafe4e3fdd55c3cca809e561f54ded664f4a6a9a1a6904ab6833d561a75016af",
             3,
         ),
         (
             "runs/test/first.json",
-            "f9dc1481c46a85c675810569f4ffd7ab9d0ff9bb6b8685631f10c07f2d167407",
+            "80e25722af7878bfc11f885ad19ce3f297e9aac97b0ec33afc3a78495ea3755b",
             7,
         ),
         (
             "runs/test/second.json",
-            "71477bc6d26f00423b1a81544ad2c4cebba13d518c79091032dff54b514a58e1",
+            "83fd69835c979142854cab8957843ef2b81e3ddab608835bf66e126cf50b4be5",
             11,
         ),
     ]

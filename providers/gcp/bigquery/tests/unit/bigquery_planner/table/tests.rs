@@ -127,17 +127,17 @@ fn ownership_label_rows_are_pinned_for_the_smoke_script_rule() {
         (
             "control-bucket-one",
             "shared",
-            "3094d9a113f04884c108274cc3937c8b",
+            "0c537b79ba53efc8ad9fd57fde679408",
         ),
         (
             "control-bucket-two",
             "shared",
-            "d55a8124dd043f7a692eef2e138be3a8",
+            "60f7ea839b67114be0ce22baf209ba9e",
         ),
         (
             "control-bucket-one",
             "conn",
-            "6810d56cfab87656af0319b1a8655da2",
+            "2ad3df273b9cb9e07b1d56bc3eefdeb5",
         ),
     ] {
         assert_eq!(

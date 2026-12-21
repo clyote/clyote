@@ -3,7 +3,7 @@ use clyote_bigquery::bigquery_planner::{DestinationConfig, OutputMetadata, map_o
 use clyote_core::mapping::{Mapper, RecordContext};
 use serde_json::{Value, json};
 
-const V3_FORMAT_IDENTITY: &str = "0a4b359eb81861b2335b997db6b6df6555c8289ff49de7245c5c7449dd07585e";
+const V3_FORMAT_IDENTITY: &str = "6f3c998c4ef2ad70e9527f1e4fb30d3d138f265b8172cf179e104a67a815221c";
 
 fn fixture() -> Value {
     serde_json::from_str(&clyote_test_fixtures::read_to_string(
@@ -12,8 +12,21 @@ fn fixture() -> Value {
     .unwrap()
 }
 
+/// Records a pin that moved and goes on, so one run shows every value that differs.
+fn pin<A: std::fmt::Debug + PartialEq<B>, B: std::fmt::Debug>(
+    moved: &mut Vec<String>,
+    what: &str,
+    actual: A,
+    pinned: B,
+) {
+    if actual != pinned {
+        moved.push(format!("{what}: actual {actual:?}, pinned {pinned:?}"));
+    }
+}
+
 #[test]
 fn metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities() {
+    let mut moved = Vec::new();
     let fixture = fixture();
     let context: RecordContext = serde_json::from_value(fixture["context"].clone()).unwrap();
     let config = DestinationConfig::parse(&json!({
@@ -27,11 +40,18 @@ fn metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities() {
     }))
     .unwrap();
     let (schema_identity, format_identity) = config.output_identity().unwrap();
-    assert_eq!(
-        schema_identity,
-        fixture["bigquery_output_identities"][0]["identity"][0]
+    pin(
+        &mut moved,
+        "metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities #1",
+        &schema_identity,
+        &fixture["bigquery_output_identities"][0]["identity"][0],
     );
-    assert_eq!(format_identity, V3_FORMAT_IDENTITY);
+    pin(
+        &mut moved,
+        "metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities #2",
+        &format_identity,
+        &V3_FORMAT_IDENTITY,
+    );
     // BigQuery takes the shared derivation: its row has the id the core derives.
     let raw_id = |context: &RecordContext, ordinal: usize| {
         let metadata = OutputMetadata::from_context(context, "items", ordinal).unwrap();
@@ -40,30 +60,48 @@ fn metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities() {
             .clone()
     };
     let first = raw_id(&context, 2);
-    assert_eq!(first, fixture["core_id"]);
+    pin(
+        &mut moved,
+        "metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities #3",
+        &first,
+        &fixture["core_id"],
+    );
     let retry = RecordContext {
         attempt_id: "attempt-2".into(),
         extracted_at: context.extracted_at + chrono::Duration::hours(1),
         loaded_at: context.extracted_at + chrono::Duration::hours(1),
         ..context.clone()
     };
-    assert_eq!(raw_id(&retry, 2), first);
+    pin(
+        &mut moved,
+        "metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities #4",
+        &raw_id(&retry, 2),
+        &first,
+    );
     let unsliced = RecordContext {
         record_offset: 0,
         ..context.clone()
     };
-    assert_eq!(raw_id(&unsliced, 9), first);
+    pin(
+        &mut moved,
+        "metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities #5",
+        &raw_id(&unsliced, 9),
+        &first,
+    );
     assert_ne!(raw_id(&context, 3), first);
     let overflow = RecordContext {
         record_offset: u64::MAX,
         ..context.clone()
     };
-    assert_eq!(
-        OutputMetadata::from_context(&overflow, "items", 2)
+    pin(
+        &mut moved,
+        "metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities #6",
+        &OutputMetadata::from_context(&overflow, "items", 2)
             .unwrap_err()
             .path,
-        "/metadata/identity"
+        &"/metadata/identity",
     );
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
 #[test]

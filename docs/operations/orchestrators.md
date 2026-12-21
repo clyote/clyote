@@ -42,9 +42,9 @@ run_id = UUIDv5(namespace = URL namespace, name = "clyote:pipeline:{pipeline_id}
 
 | Key | Run id |
 |---|---|
-| `airflow-demo-1` | `4292e6a0-80d6-58ea-9fab-5429880617b9` |
-| `airflow-demo-1:2` (second run of a chain) | `158d271f-35f4-5f1b-a72e-d763707216d8` |
-| `airflow-demo-1-r1` | `96f4ee55-b6ef-59da-b711-bc984d108351` |
+| `airflow-demo-1` | `48e89c93-9781-5cf5-bb48-7f88211a5b8e` |
+| `airflow-demo-1:2` (second run of a chain) | `f5b18211-17b4-5723-9dcf-28cfb9784dee` |
+| `airflow-demo-1-r1` | `100085a9-a921-55dd-9cf2-5f3783f69fb1` |
 
 A unit test in `common/runtime` derives these three values from the code and checks that this page quotes them, so the page cannot drift from the code. To compute one:
 

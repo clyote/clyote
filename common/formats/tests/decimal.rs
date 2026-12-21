@@ -265,8 +265,8 @@ fn default_number_columns_are_unchanged() {
     assert_eq!(
         digests,
         [
-            "e22ae9f6897b0fe651c732e4fae3b38b712b317511488fb221916d729cefab96",
-            "4091ae94a3d99a37f6b8979d66e535d9146d3a37d8a543de5cfcf4dc16dc5edd",
+            "cdd2886d7f0bc5ebe67dd61da1bb0e9c0367eb33c718a46aec995514f8fd9060",
+            "b3ec9f1870ef8a2b3510b9729d5a97f9fc15e53f5d0fefbc6468dee3729d144a",
         ]
     );
     // The float reader is the default: no exact text is promised for these columns.

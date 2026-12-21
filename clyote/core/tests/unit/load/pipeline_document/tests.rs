@@ -371,7 +371,7 @@ fn u4_t7_the_family_identity_leaves_config_schema_out() {
     // Equal to the digest the document had before `config_schema` existed.
     assert_eq!(
         without.lines().next(),
-        Some("2e06811126a0d819ad4bf5c924418c4ceb7547ccef18037def5bdc0eeaca0da2"),
+        Some("5098049b931b46b4ab89bd2f947fb15b565a881ef8a8fabf41ac53b861c3ae70"),
         "the digest of the document without config_schema is the one it had before the key existed"
     );
 }

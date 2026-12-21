@@ -812,7 +812,7 @@ fn date_configuration_is_explicit_and_default_mapping_is_unchanged() {
         // only the format name.
         assert_eq!(
             mapper.identity().schema,
-            "0f1c6d517971f7da2e527d1417af0f65ad52d8e0a326e0d4d2e994828bca462e"
+            "15666cd4becdc1a72b09592a2af6ea6c473db29c85392e8b0fdb6087131ae8e2"
         );
         assert_eq!(
             mapper.identity().format,

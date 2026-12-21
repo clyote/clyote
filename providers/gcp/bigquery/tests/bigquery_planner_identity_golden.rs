@@ -28,87 +28,123 @@ fn names(table: &TableRef) -> (&str, &str, &str) {
     (&table.project, &table.dataset, &table.table)
 }
 
+/// Records a pin that moved and goes on, so one run shows every value that differs.
+fn pin<A: std::fmt::Debug + PartialEq<B>, B: std::fmt::Debug>(
+    moved: &mut Vec<String>,
+    what: &str,
+    actual: A,
+    pinned: B,
+) {
+    if actual != pinned {
+        moved.push(format!("{what}: actual {actual:?}, pinned {pinned:?}"));
+    }
+}
+
 #[test]
 fn output_identity_pins_the_bigquery_contract() {
+    let mut moved = Vec::new();
     let config = DestinationConfig::parse(&document()).unwrap();
-    assert_eq!(
-        config.output_identity().unwrap(),
-        (
-            "f6744e391dcb67a65dd4922d694f518ec72615ab97ea3fd839f5f1c044d8f7d0".to_owned(),
-            "0a4b359eb81861b2335b997db6b6df6555c8289ff49de7245c5c7449dd07585e".to_owned(),
-        )
+    pin(
+        &mut moved,
+        "output_identity_pins_the_bigquery_contract #1",
+        &config.output_identity().unwrap(),
+        &(
+            "111831fab77d09d882249b614655c9cbc521d3b10e000a82f8cf33fbe5436469".to_owned(),
+            "6f3c998c4ef2ad70e9527f1e4fb30d3d138f265b8172cf179e104a67a815221c".to_owned(),
+        ),
     );
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
 #[test]
 fn table_staging_job_and_label_names_pin_plain_and_namespaced_streams() {
+    let mut moved = Vec::new();
     let config = DestinationConfig::parse(&document()).unwrap();
     let plain = "[null,\"items\"]";
     let namespaced = "[\"analytics\",\"items\"]";
-    assert_eq!(
-        names(&config.table_for_stream("conn", plain).unwrap()),
-        (
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #1",
+        &names(&config.table_for_stream("conn", plain).unwrap()),
+        &(
             "clyote-test-1",
             "analytics",
-            "api_48ac414276361201c0803640e96dc36f"
-        )
+            "api_135c3238b1afb92fc1e3c3e54b56af6a",
+        ),
     );
-    assert_eq!(
-        names(&config.table_for_stream("conn", namespaced).unwrap()),
-        (
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #2",
+        &names(&config.table_for_stream("conn", namespaced).unwrap()),
+        &(
             "clyote-test-1",
             "analytics",
-            "api_122499feb3f53dde29b07f97c8ec0ea7"
-        )
+            "api_85c9f351556881fc30a0ffb6056cc302",
+        ),
     );
-    assert_eq!(
-        names(
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #3",
+        &names(
             &config
                 .table_for_scoped_stream("control-bucket-one", "conn", plain)
-                .unwrap()
+                .unwrap(),
         ),
-        (
+        &(
             "clyote-test-1",
             "analytics",
-            "api_3c7252dc46e9527f34f168dee1e0c7bc"
-        )
+            "api_def912562c80b4eb983f7768a905d6a3",
+        ),
     );
-    assert_eq!(
-        names(
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #4",
+        &names(
             &config
                 .table_for_scoped_stream("control-bucket-one", "conn", namespaced)
-                .unwrap()
+                .unwrap(),
         ),
-        (
+        &(
             "clyote-test-1",
             "analytics",
-            "api_43311fea4776dc4cd20563510ef69fde"
-        )
+            "api_6924b3ed2024e4d1a194addb5f9ae920",
+        ),
     );
-    assert_eq!(
-        config
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #5",
+        &config
             .staging_table_for_attempt("run-1", "attempt-1", plain)
             .unwrap(),
-        "stage_853e25368645ef05ab3476a90c608de3"
+        &"stage_cc43805730c9a5027011a48f9908d9be",
     );
-    assert_eq!(
-        config
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #6",
+        &config
             .staging_table_for_attempt("run-1", "attempt-1", namespaced)
             .unwrap(),
-        "stage_f50b524cd05cf2b69de98835ed9d3fbc"
+        &"stage_f5c0d682867c1a30d1747ca37842d9cd",
     );
-    assert_eq!(
-        pipeline_label_value("conn").unwrap(),
-        "74a1bdf04cdf378555549b575b706067"
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #7",
+        &pipeline_label_value("conn").unwrap(),
+        &"f522b8ab04cd8033871d94b6181d4ab9",
     );
-    assert_eq!(
-        scoped_pipeline_label_value("control-bucket-one", "conn").unwrap(),
-        "6810d56cfab87656af0319b1a8655da2"
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #8",
+        &scoped_pipeline_label_value("control-bucket-one", "conn").unwrap(),
+        &"2ad3df273b9cb9e07b1d56bc3eefdeb5",
     );
-    assert_eq!(
-        query_job_id("run-1", "attempt-1", "load:x").unwrap(),
-        "clyote_101484b4e5984549a880cc826ac91ab6ace599a41476b54624a826f1385238af"
+    pin(
+        &mut moved,
+        "table_staging_job_and_label_names_pin_plain_and_namespaced_streams #9",
+        &query_job_id("run-1", "attempt-1", "load:x").unwrap(),
+        &"clyote_d2f69479b743ad0615ed9e5d6155a9be8b5b49a9e8b81c8f97f68e7bf814d205",
     );
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
 #[test]

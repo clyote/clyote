@@ -189,7 +189,7 @@ fn metadata_contract_upgrade_refuses_append_and_keeps_opt_out_identity() {
     // These hashes are the byte-level identities under mapping policy v8.
     assert_eq!(
         plain.identity().schema,
-        "3c1dafce9ee3b6aa05a7e4651ba29adff0c49118f9732203f460842c4ed244f1"
+        "23c8863010f53d9809cd7d10936f03e7abedcf2fba2fc31f8b3c6299fec0316e"
     );
     assert_eq!(
         plain.identity().format,
