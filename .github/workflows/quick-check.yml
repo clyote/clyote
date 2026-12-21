@@ -1,0 +1,60 @@
+name: Quick check
+# Fast feedback on a branch, before its pull request: in one job formatting and Clippy (the two
+# commands of the Gate), in a second job beside it the unit tests of every library and binary and
+# the architecture, schema snapshot and diagnostic registry tests. Both run through
+# dev/scripts/gate.sh. It aims at an answer in 15 to 20 minutes, so it leaves out the other
+# integration tests, the feature matrix, the servers and the emulators: the Gate (gate.yml) is what
+# a change must pass, and this workflow replaces nothing of it. It is not a required check, and
+# neither the branch rule nor the release reads its jobs.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore:
+      - main
+defaults:
+  run:
+    shell: bash
+permissions:
+  contents: read
+concurrency:
+  group: quick-check-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # Twice the Gate's two: only a few integration test executables are linked here.
+  CARGO_BUILD_JOBS: '4'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_STRIP: symbols
+  CARGO_PROFILE_TEST_STRIP: symbols
+jobs:
+  quick-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
+      LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Formatting
+        run: dev/scripts/gate.sh fmt
+      - name: Install checked native DuckDB 1.5.6
+        run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
+      - name: Clippy
+        run: dev/scripts/gate.sh clippy
+  quick-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
+      LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install checked native DuckDB 1.5.6
+        run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
+      - name: Unit tests and architecture guards
+        run: dev/scripts/gate.sh unit
