@@ -1814,8 +1814,15 @@ fn clyote_mcp_starts_the_server_beside_it_on_the_same_pipes() {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let clyote = bin.join("clyote");
-    std::fs::copy(clyote_binary(), &clyote).unwrap();
-    std::fs::copy(mcp_test_binary(), bin.join("clyote-mcp")).unwrap();
+    // `cp` writes the copies: a test thread of this process that forks while it holds one open for
+    // writing would make executing it fail with "text file busy".
+    for (source, copy) in [
+        (clyote_binary(), clyote.clone()),
+        (mcp_test_binary().to_path_buf(), bin.join("clyote-mcp")),
+    ] {
+        let copied = Command::new("cp").arg(source).arg(&copy).status().unwrap();
+        assert!(copied.success(), "{}", copy.display());
+    }
     let mut child = Command::new(&clyote)
         .arg("mcp")
         .arg("--workdir")

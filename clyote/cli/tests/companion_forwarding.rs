@@ -9,7 +9,6 @@
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -34,6 +33,23 @@ echo 'sibling-stderr' >&2
 exit "${FAKE_EXIT:-0}"
 "#;
 
+/// Runs `program`, which writes a file that a test then executes, with `input` as its standard
+/// input. The writing is left to a process of its own so that the test process never holds such a
+/// file open for writing: the tests run on threads that start processes, a child forked while the
+/// descriptor was open would keep it until it execs, and executing the file in that window fails
+/// with "text file busy".
+fn write_apart(mut program: Command, input: &str) {
+    program.stdin(Stdio::piped());
+    let mut child = program.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "{program:?}");
+}
+
 struct Install(PathBuf);
 
 impl Install {
@@ -51,7 +67,9 @@ impl Install {
         let binary = env!("CARGO_BIN_EXE_clyote");
         // A hard link costs nothing and still runs as `bin/clyote`; a folder on another device copies.
         if fs::hard_link(binary, &copy).is_err() {
-            fs::copy(binary, &copy).unwrap();
+            let mut cp = Command::new("cp");
+            cp.arg(binary).arg(&copy);
+            write_apart(cp, "");
         }
         Self(dir)
     }
@@ -64,14 +82,16 @@ impl Install {
     fn script(&self, dir: &Path, name: &str, product: &str, version: &str, body: &str) -> PathBuf {
         fs::create_dir_all(dir).unwrap();
         let path = dir.join(name);
-        fs::write(
-            &path,
-            format!(
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+            .arg(&path);
+        write_apart(
+            shell,
+            &format!(
                 "#!/bin/sh\nif [ \"$1\" = '--version' ] && [ \"$2\" = '--json' ]; then echo '{{\"product\":\"{product}\",\"version\":\"{version}\"}}'; exit 0; fi\nif [ \"$1\" = '--version' ]; then echo '{product} {version}'; exit 0; fi\n{body}"
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         path
     }
 

@@ -1,6 +1,28 @@
 use super::*;
 use crate::companion::{INCOMPATIBLE, Probe};
 
+/// Write `text` to `path` as an executable, through a shell of its own, so that this process never
+/// holds the file open for writing. The tests run on threads that start processes: a child forked
+/// while such a descriptor was open would keep it until it execs, and executing the file in that
+/// window fails with "text file busy".
+#[cfg(unix)]
+fn write_executable(path: &Path, text: &str) {
+    use std::io::Write as _;
+    let mut writer = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    writer
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(writer.wait().unwrap().success(), "{}", path.display());
+}
+
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -23,15 +45,12 @@ impl Scratch {
         let dir = self.0.join(dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
-        std::fs::write(
+        write_executable(
             &path,
-            format!(
+            &format!(
                 "#!/bin/sh\nif [ \"$1\" = '--version' ] && [ \"$2\" = '--json' ]; then echo '{{\"product\":\"{product}\",\"version\":\"{version}\"}}'; exit 0; fi\nif [ \"$1\" = '--version' ]; then echo '{product} {version}'; exit 0; fi\nexit 0\n"
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        );
         path
     }
 }
@@ -232,8 +251,7 @@ fn an_executable_that_answers_the_probe_with_nothing_usable_is_refused() {
     let dir = scratch.0.join("install");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("clyote-mcp");
-    std::fs::write(&path, "#!/bin/sh\necho 'nothing'\n").unwrap();
-    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    write_executable(&path, "#!/bin/sh\necho 'nothing'\n");
     let refused = prepare(&MCP, None, Some(&caller)).unwrap_err();
     assert!(refused.starts_with(INCOMPATIBLE), "{refused}");
     assert!(
@@ -241,7 +259,7 @@ fn an_executable_that_answers_the_probe_with_nothing_usable_is_refused() {
         "{refused}"
     );
 
-    std::fs::write(&path, "#!/bin/sh\nexit 7\n").unwrap();
+    write_executable(&path, "#!/bin/sh\nexit 7\n");
     let failed = prepare(&MCP, None, Some(&caller)).unwrap_err();
     assert!(failed.contains("version probe exited with"), "{failed}");
 }
