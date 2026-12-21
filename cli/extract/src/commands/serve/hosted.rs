@@ -3,6 +3,7 @@
 //! `budget_group` draw from one window) and each run of a Clyote Transform pipeline as a `clyote-transform run` child
 //! (`clyote-transform`), answers the routes with a pipeline selector, and stops within the project's
 //! shutdown deadline. The loops, the admission and the `after` chains are in `multi`.
+use clyote_runtime::companion::Located;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -669,8 +670,8 @@ struct Parts<'a> {
     observer: &'a Arc<ServeObserver>,
     stopping: &'a Arc<AtomicBool>,
     children: &'a Arc<Children>,
-    /// The `clyote-transform` executable, when the project lists a Clyote Transform pipeline.
-    transform: Option<PathBuf>,
+    /// Where Clyote Transform is, when the project lists a Clyote Transform pipeline.
+    transform: Option<Located>,
 }
 
 /// The host and the routes of `project`.
