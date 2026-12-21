@@ -14,7 +14,7 @@ Reference: [gtfs-realtime](../../docs/reference/sources/gtfs-realtime.md).
 
 | Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
-| `0.1.0` | 0.1.7 | 2026-12-18 | First published version: the manifest as it was, with its descriptor. |
+| `0.1.0` | 0.2.0 | 2026-12-18 | First published version: the manifest as it was, with its descriptor. |
 
 A version is a folder, `<x.y.z>/`, that holds every file the manifest needs; it never changes once
 published. [`clyote source pull gtfs-realtime`](../../docs/reference/cli.md#clyote-source-pull) downloads

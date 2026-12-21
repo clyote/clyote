@@ -495,6 +495,32 @@ fn base_index(root: &Path, base: &str) -> Result<Option<Vec<u8>>, String> {
     base_file(root, base, "sources/index.json")
 }
 
+/// Whether the workspace version of `base` is older than 0.2.0, the first release under the
+/// product's current name. A base whose manifest cannot be read counts as not older.
+fn base_predates_the_current_name(root: &Path, base: &str) -> bool {
+    let Ok(Some(manifest)) = base_file(root, base, "Cargo.toml") else {
+        return false;
+    };
+    String::from_utf8_lossy(&manifest)
+        .lines()
+        .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
+        .and_then(semver)
+        .is_some_and(|version| version < (0, 2, 0))
+}
+
+/// `index` with no `min_clyote` in any entry.
+fn without_min_clyote(mut index: serde_json::Value) -> serde_json::Value {
+    let sources = index["sources"].as_object_mut().into_iter().flatten();
+    for (_, source) in sources {
+        for entry in source["versions"].as_array_mut().into_iter().flatten() {
+            if let Some(entry) = entry.as_object_mut() {
+                entry.remove("min_clyote");
+            }
+        }
+    }
+    index
+}
+
 /// Published versions never change. The index of the base branch (`CLYOTE_SOURCES_INDEX_BASE`,
 /// default `origin/main`) is read with git: every entry of it must still be in the index, byte for
 /// byte.
@@ -544,8 +570,16 @@ fn the_published_entries_of_the_base_index_are_unchanged() {
         );
         return;
     }
-    let current = read_index(&fs::read(sources_dir().join("index.json")).unwrap());
-    let changed = changed_published_entries(&read_index(&shown), &current);
+    let mut published = read_index(&shown);
+    let mut current = read_index(&fs::read(sources_dir().join("index.json")).unwrap());
+    // Before the first release under the current name no binary could read an entry, so the
+    // `min_clyote` of a base from then is a placeholder that this release raises. The versions, dates,
+    // files and digests of its entries are compared all the same.
+    if base_predates_the_current_name(&root, &base) {
+        published = without_min_clyote(published);
+        current = without_min_clyote(current);
+    }
+    let changed = changed_published_entries(&published, &current);
     assert!(
         changed.is_empty(),
         "published versions changed or disappeared since {base}: {changed:?}. A published version is immutable: publish a new version instead."
