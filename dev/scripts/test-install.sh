@@ -152,7 +152,7 @@ check 'the executable runs' '[ "$("$dir/clyote" --version)" = "clyote 9.9.9" ]'
 check 'only the executable and the receipt are written' '[ "$(listing "$dir")" = ".clyote-install clyote " ]'
 check 'it ends with the version' 'says "Installed clyote 9.9.9"'
 check 'it prints the PATH line, quoted' 'says "export PATH=\"$dir:\$PATH\""'
-check 'it names the next three commands' 'says "clyote init" && says "clyote sample <name>" && says "clyote run <name>"'
+check 'it names the next three commands' 'says "clyote create pipeline <name>" && says "clyote sample <name>" && says "clyote run <name>"'
 
 # --- the default directory, and no PATH line when it is already there ----------------------------
 run default PATH="$work/home/.local/bin:$PATH" "$shell" "$work/install.sh"

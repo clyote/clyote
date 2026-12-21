@@ -241,9 +241,9 @@ Nothing was installed."
   esac
   say ''
   say 'Next:'
-  say '  clyote init             say where the API is and where the data goes'
-  say '  clyote sample <name>    read one page and write nothing'
-  say '  clyote run <name>       load the data'
+  say '  clyote create pipeline <name>   say where the data comes from and where it goes'
+  say '  clyote sample <name>            read one page and write nothing'
+  say '  clyote run <name>               load the data'
 }
 
 main() {
