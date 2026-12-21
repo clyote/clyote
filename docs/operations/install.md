@@ -45,7 +45,7 @@ For Windows see the [operator commands](../reference/windows-ops.md).
 
 ## macOS and downloaded files
 
-The macOS executable carries no Apple developer signature and is not notarized. macOS checks a file that has the quarantine attribute, which browsers set on what they download; `curl`, `wget` and therefore `install.sh` do not set it. If you downloaded the archive with a browser and macOS refuses to open `clyote`, remove the attribute:
+The macOS executable carries no Apple developer signature and is not notarized. macOS checks a file that has the quarantine attribute, which browsers set on what they download. `curl` does not set it, so what `install.sh` installs runs without a question. An archive downloaded with a browser has it, `tar` in a terminal copies it to the executable, and Gatekeeper rejects such a file. If macOS refuses to open `clyote`, remove the attribute:
 
 ```sh
 xattr -d com.apple.quarantine clyote
