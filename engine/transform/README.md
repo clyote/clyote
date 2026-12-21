@@ -7,7 +7,7 @@ Clyote Transform is a library, not a service. It reads no file, writes no file, 
 and talks to no catalog or message bus. It has no workspace dependency and no `clap` or `parquet`
 dependency: third-party crates only.
 
-`publish = false`. The `clyote-transform` binary, in `cli/transform`, is the one crate that calls the library:
+The `clyote-transform` binary, in `cli/transform`, is the one crate that calls the library:
 `clyote-transform run` applies a pipeline's `transform` block to what Clyote committed to GCS, and
 `clyote-transform develop` runs one SQL file over a local Parquet file. The `clyote` binary does not depend on
 this crate. See [Clyote Transform operations](../../docs/operations/transform.md).
@@ -161,3 +161,5 @@ cargo clippy -p clyote-transform-cli --all-targets -- -D warnings
 The tests use synthetic data only. The golden table `cli/transform/tests/golden/survey_readings.txt` is
 checked by the `clyote-transform develop` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
 Regenerate it only after a reviewed change, with `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1`.
+
+This crate is a part of [Clyote](https://github.com/clyote/clyote-cli) and has no stability promise: its interface changes between releases without notice.

@@ -1,11 +1,12 @@
 [package]
 name = "clyote-iceberg"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
+description = "Apache Iceberg tables for Clyote: the table contract, the catalog port and snapshot publication."
 
 [features]
 default = []
@@ -28,14 +29,14 @@ sigv4 = ["rest", "dep:clyote-s3-client", "dep:chrono"]
 biglake = ["rest", "object-store", "dep:clyote-gcp-auth", "dep:clyote-gcs", "dep:clyote-gcs-client"]
 
 [dependencies]
-clyote-core = { path = "../../core/core" }
-clyote-formats = { path = "../../core/formats", optional = true }
-clyote-http = { path = "../../core/http", optional = true }
-clyote-object-store = { path = "../../core/object-store", optional = true }
-clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
-clyote-gcs = { path = "../../providers/gcp/gcs", optional = true }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client", optional = true }
-clyote-s3-client = { path = "../../providers/aws/s3-client", optional = true }
+clyote-core = { path = "../../core/core", version = "=0.2.0" }
+clyote-formats = { path = "../../core/formats", version = "=0.2.0", optional = true }
+clyote-http = { path = "../../core/http", version = "=0.2.0", optional = true }
+clyote-object-store = { path = "../../core/object-store", version = "=0.2.0", optional = true }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.2.0", optional = true }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.2.0", optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.2.0", optional = true }
+clyote-s3-client = { path = "../../providers/aws/s3-client", version = "=0.2.0", optional = true }
 chrono = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 serde_json = { workspace = true, features = ["arbitrary_precision"] }

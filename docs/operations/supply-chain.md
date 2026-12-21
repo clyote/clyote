@@ -83,6 +83,8 @@ workflow before it checked anything:
 - `cargo deny check bans` treated every path dependency as a wildcard because
   the workspace crates were publishable. The 22 member crates without
   `publish = false` now carry it; `deny.toml` keeps `allow-wildcard-paths`.
+  The crates of the `clyote` command have since become publishable: their
+  dependencies on each other name the exact version, so they are no wildcard.
 
 The run then found 32 advisories. These were fixed by compatible lock-file
 updates and one API migration:

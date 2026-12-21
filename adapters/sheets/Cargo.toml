@@ -1,9 +1,9 @@
 [package]
 name = "clyote-sheets"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
 description = "The Google Sheets source adapter: each declared tab is one full-refresh stream, read with Application Default Credentials."
@@ -11,9 +11,9 @@ description = "The Google Sheets source adapter: each declared tab is one full-r
 [dependencies]
 chrono.workspace = true
 jsonschema.workspace = true
-clyote-core = { path = "../../core/core" }
-clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth" }
-clyote-http = { path = "../../core/http" }
+clyote-core = { path = "../../core/core", version = "=0.2.0" }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.2.0" }
+clyote-http = { path = "../../core/http", version = "=0.2.0" }
 serde_json.workspace = true
 
 [dev-dependencies]

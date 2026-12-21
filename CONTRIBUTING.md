@@ -216,6 +216,7 @@ The pull request template carries the compatibility checklist. These contracts a
 - **The manifest contract.** A manifest that loaded keeps loading, in every published version of every official source. A change to a schema or to the loader that refuses a document that was accepted is a breaking change.
 - **The output contract.** The columns, control names, stored state and commit layout that a release writes stay readable by the next one. A change ships a supported migration, or stays compatible: nothing already extracted may be lost.
 - **The diagnostics registry.** Every failure path has a diagnostic code with a hint of at most 160 characters. A new code is a row in a TSV of `core/core/registry/` (or `engine/enrich/registry/`) and in [docs/reference/diagnostics.md](docs/reference/diagnostics.md), which a test generates and counts.
+- **Files compiled into a crate.** A published crate holds only its own directory, so the destination manifests, the schemas, the shipped source manifests, three documentation pages and the Enrich diagnostics registry are copied to the `packaged/` directory of the crate that compiles them in. Edit the original, then run `dev/scripts/sync-packaged-files.py`; a test fails on a copy that differs.
 - **The documentation.** A change to a command, a flag, a document field, a code or a name updates the page that states it, in the same pull request.
 
 ## Placeholders

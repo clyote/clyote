@@ -7,8 +7,8 @@ The workflow is `.github/workflows/release.yml`. Its header records that it has 
 ## Release procedure
 
 1. Move `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and leave a new empty `## [Unreleased]` above it. The section must not be empty.
-2. Set `version = "X.Y.Z"` (or `"X.Y.Z-rc.N"` for a candidate) in the `[workspace.package]` table of `Cargo.toml`, and let `Cargo.lock` follow. A candidate's section in `CHANGELOG.md` is then `## [X.Y.Z-rc.N]`.
-3. Run the toolchain and pin tests: `cargo test -p clyote-extract --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy::` and `cargo test -p clyote-extract --test release_workflow`.
+2. Set `version = "X.Y.Z"` (or `"X.Y.Z-rc.N"` for a candidate) in the `[workspace.package]` table of `Cargo.toml`, put the same number in every `version = "=X.Y.Z"` of a dependency between the crates (`git ls-files '*Cargo.toml' | xargs sed -i 's/version = "=OLD"/version = "=X.Y.Z"/g'`; `packaging.rs` fails when one differs), and let `Cargo.lock` follow. A candidate's section in `CHANGELOG.md` is then `## [X.Y.Z-rc.N]`.
+3. Run the toolchain and pin tests: `cargo test -p clyote-extract --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy:: packaging::` and `cargo test -p clyote-extract --test release_workflow`.
 4. Optionally run the [release sweep](release-sweep.md) by hand on the commit to tag. The tag workflow does not call it.
 5. Start the workflow by hand first (Actions, Release, Run workflow). A manual run is always a dry run, see [Dry run](#dry-run). Then push `vX.Y.Z-rc.1` when you want a candidate first. That run publishes a GitHub pre-release and a signed image tagged `X.Y.Z-rc.1`, and nothing under a floating tag.
 6. Push `vX.Y.Z` from the commit that passed the dry run (and the Gate). The tag then publishes the files of that dry run and builds nothing, see [Promoting a dry run](#promoting-a-dry-run).
@@ -17,6 +17,17 @@ The workflow is `.github/workflows/release.yml`. Its header records that it has 
 A tag is only accepted for a commit on which the Gate workflow already succeeded: the `require-gate` job reads the checks of the tagged commit and fails with a message that names the missing or failed check. Push the tag after the Gate run of that commit on `main` has finished.
 
 A tag that is not `vX.Y.Z` or `vX.Y.Z-rc.N` does not start the workflow. The two tag filters are glob patterns, not regular expressions: `+` repeats the character class before it and `.` is literal. `v0.1.0-rc.1` matches the second filter only. A release candidate is created as a pre-release and is never marked as the latest release.
+
+## Publish the crates
+
+`cargo install clyote` needs `clyote` and every crate it is made of on crates.io: 39 of them, which the `Packages` workflow packages on every change of a manifest. The release workflow publishes none of them. The first publication of a crate is made by hand with a token of its owner (`cargo login`); trusted publishing from a workflow can be set up only for a crate that exists. From the tagged commit, with a clean tree:
+
+```bash
+dev/scripts/publish-crates.py             # what would be published, and how long it takes
+dev/scripts/publish-crates.py --execute   # publish, each crate after the ones it depends on
+```
+
+The registry accepts 5 new crates at once and then 1 every 10 minutes, so the first publication takes close to six hours; new versions go 30 at once and then 1 a minute. The script waits when the registry refuses, and a run that stops can be started again: it skips what is already there. Do not publish an empty crate to keep a name; the registry's policy forbids it. A published version cannot be replaced, only yanked.
 
 ## Snapshot the schemas of the release
 

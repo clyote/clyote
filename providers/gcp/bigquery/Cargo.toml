@@ -1,18 +1,18 @@
 [package]
 name = "clyote-bigquery"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
 description = "The BigQuery destination: REST client, planner, publication and control records."
 
 [dependencies]
-clyote-core = { path = "../../../core/core" }
-clyote-gcs = { path = "../gcs" }
-clyote-gcp-auth = { path = "../../../providers/gcp/gcp-auth" }
-clyote-http = { path = "../../../core/http" }
+clyote-core = { path = "../../../core/core", version = "=0.2.0" }
+clyote-gcs = { path = "../gcs", version = "=0.2.0" }
+clyote-gcp-auth = { path = "../../../providers/gcp/gcp-auth", version = "=0.2.0" }
+clyote-http = { path = "../../../core/http", version = "=0.2.0" }
 reqwest.workspace = true
 uuid.workspace = true
 serde_json_canonicalizer.workspace = true
@@ -22,7 +22,7 @@ chrono.workspace = true
 sha2.workspace = true
 hex.workspace = true
 url.workspace = true
-clyote-gcs-client = { path = "../../../providers/gcp/gcs-client" }
+clyote-gcs-client = { path = "../../../providers/gcp/gcs-client", version = "=0.2.0" }
 
 [dev-dependencies]
 jsonschema.workspace = true
