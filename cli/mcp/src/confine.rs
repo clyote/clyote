@@ -285,7 +285,10 @@ impl Workdir {
                     None => Ok(None),
                 }
             };
-        if usage == Use::Companion {
+        // `clyote validate` and `clyote run` hand each stage of the document to its tool, so what a
+        // stage reads is judged for them too.
+        let staged = matches!(usage, Use::Validate | Use::Write) && holds_stages(&document);
+        if usage == Use::Companion || staged {
             self.files(&document, directory, argument, false)?;
         }
         if let Some(blocks) = clyote_core::resolve_pipeline_blocks(pipeline, &document) {
@@ -734,6 +737,24 @@ mod tests {
                 "{rest}{manifest}"
             );
         }
+    }
+
+    #[test]
+    fn a_stage_file_outside_is_refused_for_the_commands_that_run_stages() {
+        let (dir, workdir) = sandbox("run-stage-files");
+        let api = "kind: manifest\nstreams:\n  - name: items\n    path: /items\n";
+        let inside = "transform:\n  s:\n    inputs: [{stream: items}]\n    outputs:\n      t:\n        sql: t.sql\n";
+        let path = bundle(&dir, inside, "", api, LOCAL);
+        for usage in [Use::Validate, Use::Write] {
+            assert_eq!(workdir.pipeline(&path, "/c", usage), Ok(()));
+        }
+        let outside = inside.replace("t.sql", "../../outside/t.sql");
+        let path = bundle(&dir, &outside, "", api, LOCAL);
+        for usage in [Use::Validate, Use::Write] {
+            assert_eq!(code(workdir.pipeline(&path, "/c", usage)), PATH_OUTSIDE);
+        }
+        // A read runs no stage.
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
     }
 
     #[cfg(target_os = "linux")]

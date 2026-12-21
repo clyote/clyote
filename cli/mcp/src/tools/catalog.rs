@@ -385,7 +385,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "run",
         title: "Run a pipeline",
-        description: "Read the selected streams and commit them to the destination. This writes: ask the person first. A call stops after 900 seconds.",
+        description: "Read the selected streams, commit them to the destination and run the `transform` stages; `enrich` stages do not run here. This writes: ask the person first. A call stops after 900 seconds.",
         class: Class::Writes("writes_destination"),
         network: true,
         companion: None,
