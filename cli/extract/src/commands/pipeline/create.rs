@@ -923,6 +923,9 @@ fn with_schema_defaults(
     values
 }
 
+/// The `config` and `secrets` of a source block.
+pub(crate) type SourceValues = (Map<String, Value>, Map<String, Value>);
+
 /// The `config` and `secrets` a manifest alone is read with, from `--source-value` and
 /// `--source-secret`: checked against its schema as a Pipeline's would be.
 pub(crate) fn source_values_of_flags(
@@ -930,7 +933,7 @@ pub(crate) fn source_values_of_flags(
     document: &Value,
     values: &[String],
     secrets: &[String],
-) -> Result<(Map<String, Value>, Map<String, Value>), Vec<Problem>> {
+) -> Result<SourceValues, Vec<Problem>> {
     let schema = source::schema_of(document).map_err(refused)?;
     let descriptions = values_of(&schema, Role::Source);
     let mut problems = Vec::new();
