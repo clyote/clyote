@@ -54,7 +54,7 @@ fn rows() -> Vec<Row> {
             stderr: "CLY-FILE-READ [pipeline] Document file could not be read.\n  Action: Check that the file exists, that the path is right and that this process may read it.\nRun `clyote explain CLY-FILE-READ` for what this code means.\n",
         },
         Row {
-            args: &["dry-run", "--pipeline", "missing.yaml", "--json"],
+            args: &["sample", "--pipeline", "missing.yaml", "--json"],
             code: 2,
             stdout: "",
             stderr: "[{\"code\":\"CLY-FILE-READ\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"Document file could not be read.\",\"hint\":\"Check that the file exists, that the path is right and that this process may read it.\"}]\n",
@@ -458,14 +458,14 @@ fn file_rows() -> Vec<FileRow> {
     vec![
         FileRow {
             args: &[
-                "dry-run",
+                "sample",
                 "--source",
                 "source.yaml",
                 "--pipeline",
                 "pipeline.yaml",
                 "--destination",
                 "destination.yaml",
-                "--sample-pages",
+                "--pages",
                 "0",
             ],
             files: &TRIO,
@@ -475,14 +475,14 @@ fn file_rows() -> Vec<FileRow> {
         },
         FileRow {
             args: &[
-                "dry-run",
+                "sample",
                 "--source",
                 "source.yaml",
                 "--pipeline",
                 "pipeline.yaml",
                 "--destination",
                 "destination.yaml",
-                "--sample-pages",
+                "--pages",
                 "0",
                 "--json",
             ],

@@ -141,9 +141,9 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: discover,
     },
     Tool {
-        name: "dry_run",
+        name: "sample",
         title: "Read a bounded sample",
-        description: "Run `clyote dry-run --pipeline <path> --json`: read a bounded sample from the source and discard the records. Nothing is written to the destination and no state is saved. The result counts requests, pages and records, and how many records matched the declared schema.",
+        description: "Run `clyote sample --pipeline <path> --json`: read a few pages from the source and discard the records. Nothing is written to the destination and no state is saved. The result counts requests, pages and records, and how many records matched the declared schema.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -151,12 +151,12 @@ pub(crate) const TOOLS: &[Tool] = &[
         properties: &[
             required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
             optional(
-                "sample_pages",
+                "pages",
                 Kind::Integer { min: 1, max: 10 },
                 "Pages to read per stream. Default 1.",
             ),
         ],
-        call: dry_run,
+        call: sample,
     },
     Tool {
         name: "check",
@@ -172,7 +172,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "read",
         title: "Read records without writing",
-        description: "Run `clyote read --pipeline <path>`: read the selected streams and return their records and the state the read reached. Nothing is written to the destination and no state is saved. The read is whole: a stream larger than the limits of the pipeline is refused with CLY-RUN-BUDGET, and `dry_run` then gives a sample count.",
+        description: "Run `clyote read --pipeline <path>`: read the selected streams and return their records and the state the read reached. Nothing is written to the destination and no state is saved. The read is whole: a stream larger than the limits of the pipeline is refused with CLY-RUN-BUDGET, and `sample` then gives a sample count.",
         class: Class::Read,
         network: true,
         companion: None,

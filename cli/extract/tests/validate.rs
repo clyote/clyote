@@ -657,7 +657,7 @@ fn native_check_and_dry_run_exercise_the_source() {
     let pipeline = dir.write("pipeline.yaml", PIPELINE.as_bytes());
     let certificate_path = dir.write("test-ca.pem", &certificate);
 
-    for operation in ["check", "dry-run"] {
+    for operation in ["check", "sample"] {
         let output = command_with_documents(vec![
             (*operation).to_owned(),
             "--source".to_owned(),
@@ -1176,7 +1176,7 @@ fn dry_run_and_source_check_subprocesses_use_https_and_emit_safe_reports() {
         DESTINATION.as_bytes(),
     );
     let certificate_path = dir.write("test-ca.pem", &certificate);
-    for command in ["dry-run", "check"] {
+    for command in ["sample", "check"] {
         let output = command_with_triple(command, &paths, &["--json"])
             .env("CLYOTE_TEST_CA_CERT", &certificate_path)
             .output()
@@ -1979,7 +1979,7 @@ fn oauth_validates_and_rejected_forms_fail_offline() {
 #[test]
 #[cfg(all(feature = "gcs", feature = "http"))]
 fn unsupported_parameter_expressions_fail_before_execution_commands() {
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let dir = FixtureDir::new();
         let mut source = native_source();
         source["streams"][0]["path"] = serde_json::json!("{{ unsafe_canary() }}");
@@ -2009,7 +2009,7 @@ fn execution_commands_reject_a_selected_unsupported_stream_before_effects() {
         other["path"] = "{{ SECRET_canary_function() }}".into();
         source["streams"].as_array_mut().unwrap().push(other);
     };
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let dir = FixtureDir::new();
         let mut source = native_source();
         unsupported(&mut source);

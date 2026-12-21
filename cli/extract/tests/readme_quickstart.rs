@@ -159,7 +159,7 @@ fn the_quickstart_has_the_commands_the_tests_run() {
         commands,
         [
             "./target/release/clyote validate --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
-            "./target/release/clyote dry-run --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
+            "./target/release/clyote sample --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
             "./target/release/clyote run --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml",
         ]
     );
@@ -167,8 +167,8 @@ fn the_quickstart_has_the_commands_the_tests_run() {
         .find(FIRST_NETWORK_STEP)
         .expect("step 4 opens the commands that send requests");
     let validate = script.find(commands[0]).unwrap();
-    let dry_run = script.find(commands[1]).unwrap();
-    assert!(validate < network && network < dry_run);
+    let sample = script.find(commands[1]).unwrap();
+    assert!(validate < network && network < sample);
 }
 
 #[test]
@@ -242,9 +242,9 @@ fn the_whole_quickstart_runs_as_written_against_pokeapi() {
     // The lines the guide says steps 4 and 5 print.
     let exercised = stdout
         .lines()
-        .find(|line| line.starts_with("Source exercised:"))
-        .unwrap_or_else(|| panic!("no `Source exercised:` line:\n{stdout}"));
-    for part in ["1 request", "1 page", "200 record"] {
+        .find(|line| line.starts_with("Read "))
+        .unwrap_or_else(|| panic!("no `Read ` line:\n{stdout}"));
+    for part in ["200 records", "1 page"] {
         assert!(exercised.contains(part), "{exercised}");
     }
     assert!(

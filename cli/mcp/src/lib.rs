@@ -432,7 +432,7 @@ fn verify_companion(
             &format!(
                 "{} did not report `{} {}`.",
                 path.display(),
-                companion.name(),
+                companion.command(),
                 env!("CARGO_PKG_VERSION")
             ),
         )),

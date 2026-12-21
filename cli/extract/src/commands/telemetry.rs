@@ -309,7 +309,7 @@ impl Timeline {
     }
 }
 
-/// The request observer of a command that only the process telemetry covers (`read`, `dry-run`,
+/// The request observer of a command that only the process telemetry covers (`read`, `sample`,
 /// `check` and `discover`; [`clyote_runtime::telemetry::observed_command`] started it): the same
 /// `clyote.http.*` series as a run reports, on the meter of that telemetry, scoped to `pipeline_id`
 /// (an empty id reports none). `None` without an exporter, so a command that no endpoint observes

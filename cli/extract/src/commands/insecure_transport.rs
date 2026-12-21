@@ -1,6 +1,6 @@
 //! What plain HTTP means, said every time it is in use. A pipeline that lists hosts in
 //! `insecure_http_hosts` gets this warning from `clyote validate` and, on stderr, from `read`,
-//! `check`, `discover`, `dry-run` and the protocol commands. A run emits one
+//! `check`, `discover`, `sample` and the protocol commands. A run emits one
 //! `clyote_insecure_transport` event (forwarded by `serve`) and sets `insecure_transport: true`
 //! in its result.
 //!

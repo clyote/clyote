@@ -240,7 +240,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A destination id `destination list` shows as available. Optional for a Pipeline used only with `validate`, `read`, `discover`, `check` and `dry-run`"
+          "help": "A destination id `destination list` shows as available. Optional for a Pipeline used only with `validate`, `read`, `discover`, `check` and `sample`"
         },
         {
           "long": "--source-value",
@@ -913,9 +913,9 @@
     },
     {
       "path": [
-        "dry-run"
+        "sample"
       ],
-      "about": "Exercise a bounded sample and discard records without destination or state writes",
+      "about": "Read a few pages from the source and check them against the schema, writing nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -942,14 +942,6 @@
           "repeatable": false
         },
         {
-          "long": "--sample-pages",
-          "value_name": "SAMPLE_PAGES",
-          "value_type": "integer",
-          "default": "1",
-          "required": false,
-          "repeatable": false
-        },
-        {
           "long": "--record",
           "value_name": "RECORD",
           "value_type": "path",
@@ -964,6 +956,23 @@
           "required": false,
           "repeatable": false,
           "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
+        },
+        {
+          "long": "--pages",
+          "value_name": "N",
+          "value_type": "integer",
+          "default": "1",
+          "required": false,
+          "repeatable": false,
+          "help": "Pages to read from each stream"
+        },
+        {
+          "long": "--show",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "Print the first N records read. Records can hold personal data"
         }
       ],
       "conflicts": [
@@ -1000,14 +1009,6 @@
         {
           "long": "--json",
           "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        },
-        {
-          "long": "--sample-pages",
-          "value_name": "SAMPLE_PAGES",
-          "value_type": "integer",
-          "default": "1",
           "required": false,
           "repeatable": false
         },

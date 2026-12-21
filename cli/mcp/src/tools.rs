@@ -595,7 +595,7 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             "",
             format!(
                 "`{name}` runs {}, and this server was started without it. {}",
-                companion.name(),
+                companion.command(),
                 companion::install_hint(companion)
             ),
         ));
@@ -747,7 +747,7 @@ fn companion_run(
         command,
         argv,
         companion::UNAVAILABLE,
-        &format!("The {} executable", companion.name()),
+        &format!("The {} executable", companion.command()),
     )
 }
 
@@ -832,15 +832,15 @@ fn discover(
     source_command(server, id, admitted, "discover", Vec::new())
 }
 
-fn dry_run(
+fn sample(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
-    arguments.flag("sample_pages", "--sample-pages", &mut extra);
-    source_command(server, id, admitted, "dry-run", extra)
+    arguments.flag("pages", "--pages", &mut extra);
+    source_command(server, id, admitted, "sample", extra)
 }
 
 fn check(
@@ -1397,7 +1397,7 @@ mod tests {
 
     #[test]
     fn arguments_are_checked_for_presence_type_and_range() {
-        let tool = TOOLS.iter().find(|tool| tool.name == "dry_run").unwrap();
+        let tool = TOOLS.iter().find(|tool| tool.name == "sample").unwrap();
         let check = |value: Value| {
             let arguments = value.as_object().unwrap().clone();
             Arguments::checked(tool, &arguments)
@@ -1405,10 +1405,7 @@ mod tests {
                 .map_err(|refusal| refusal.path)
         };
         assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "sample_pages": 10})),
-            Ok(())
-        );
+        assert_eq!(check(json!({"pipeline": "c.yaml", "pages": 10})), Ok(()));
         assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
         assert_eq!(
             check(json!({"pipeline": 7})),
@@ -1416,8 +1413,8 @@ mod tests {
         );
         for pages in [json!(0), json!(11), json!("2"), json!(-1), json!(1.5)] {
             assert_eq!(
-                check(json!({"pipeline": "c.yaml", "sample_pages": pages})),
-                Err("/arguments/sample_pages".to_owned())
+                check(json!({"pipeline": "c.yaml", "pages": pages})),
+                Err("/arguments/pages".to_owned())
             );
         }
     }

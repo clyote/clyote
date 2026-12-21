@@ -96,7 +96,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote manifest infer-schema` | `manifest_infer_schema` |
 | `clyote manifest detect-pagination` | `manifest_detect_pagination` |
 | `clyote discover` | `discover` |
-| `clyote sample` | `dry_run` |
+| `clyote sample` | `sample` |
 | `clyote check` | `check` |
 | `clyote read` | `read` |
 | `clyote run` | `run` |
@@ -231,8 +231,8 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `validate` | The report of the Pipeline: the digests of its documents, `selected_streams`, `ignored_streams`, and the notices that apply. With `serve_project`: the report of the project. The line `clyote validate --json` prints for each valid stage goes to standard error, so `output` is always the document. | real result and a recorded one |
 | `explain` | `code`, `summary`, `action` of the registered diagnostic. No `exit_code`: the server answers itself. | real result and a recorded one |
 | `discover` | `streams`: each stream with `name`, `namespace`, `json_schema`, `supported_sync_modes`, `source_mode`, `primary_key`, `cursor_field`. | real result and a recorded one |
-| `dry_run` | The execution report: `requests`, `pages`, `records`, `response_bytes`, `partitions`, `retries`, `schemas_validated`, the schema observations and the memory estimate. | real result and a recorded one |
-| `check` | The same execution report as `dry_run`, with `checked_streams`. | real result and a recorded one |
+| `sample` | The execution report: `requests`, `pages`, `records`, `response_bytes`, `partitions`, `retries`, `schemas_validated`, the schema observations and the memory estimate. | real result and a recorded one |
+| `check` | The same execution report as `sample`, with `checked_streams`. | real result and a recorded one |
 | `read` | No `output`: `records_read`, `records` (each `stream`, `namespace`, `data`) and `state`. | real result and a recorded one |
 | `status` | With `run_id`: the status of that run. Without it: `pointer_generation`, `active_run`, `runs` (each `run_id`, `state`, `started_at`, `finished_at`, `rows`, `error_code`, `exit_code`), `more`. | recorded result |
 | `state_show` | `pointer_generation`, `active_run` and `streams`: for each stream its output identity, its cursor (kind, sync mode, manifest version, `redacted` true, no value) and its last commit. | recorded result |
@@ -386,7 +386,7 @@ An agent writes the documents the server then reads, so the server treats every 
 
 **Only `api` sources are read or run.** A tool that reads from or runs a source refuses a Source whose `type` is not `api` (`CLY-MCP-SOURCE-TYPE-REFUSED`), because the other types read a database, a spreadsheet, or files that the working directory does not hold. `transform_run` and `enrich_run` take a `view`, `files`, or `derived` source and refuse the rest with the same code. `validate` accepts every type: it is offline.
 
-**The network rules and the limits of the pipeline apply.** The server passes no limit flag and no network option to any command. `transform_run` and `enrich_run` add only the flags in their table, so the limits of the Pipeline document apply to them as they do to `run`. The hosts a source may reach are the ones its `source.network` allows (see [egress](egress.md)); the requests, pages, records, bytes, and the deadline are the `limits` of the Pipeline document or the defaults of the command. `sample` accepts `sample_pages` from 1 to 10, and the two manifest helpers their own bounds, which the commands cap. The output kept from one command is capped as the table above says.
+**The network rules and the limits of the pipeline apply.** The server passes no limit flag and no network option to any command. `transform_run` and `enrich_run` add only the flags in their table, so the limits of the Pipeline document apply to them as they do to `run`. The hosts a source may reach are the ones its `source.network` allows (see [egress](egress.md)); the requests, pages, records, bytes, and the deadline are the `limits` of the Pipeline document or the defaults of the command. `sample` accepts `pages` from 1 to 10, and the two manifest helpers their own bounds, which the commands cap. The output kept from one command is capped as the table above says.
 
 **`clyote enrich` spends only within its token limits, and enforces them for every caller.** `enrich_run` calls a paid model service. It runs only when the caller gives `max_runs`, the block has no `audio` block, and the model endpoint is Google's Vertex origin; the token limits are `clyote enrich`'s own, so a call from this server meets the same ones as a call from a shell: the stage's `budget.max_tokens` (`clyote enrich validate` refuses a stage without it) and the installation's `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, which the server passes to every `clyote enrich` it starts when they are set in its own environment (see [`clyote enrich` and its budget](#clyote-enrich-and-its-budget)).
 
@@ -400,7 +400,7 @@ The guard narrows what a client can do. It does not close these four paths.
 | --- | --- |
 | Cause a `--secret-env` value to be sent to a host that its source block names. The client writes `base_url` and `network.allow_hosts`, and masking covers responses, not outbound requests. | Restrict egress of the server's process to the hosts you expect. Pass only credentials scoped to the API under test, never production credentials. |
 | Change a document, a link or a local store in the window between the server's path check and the command's open. The server narrows this window (see [The guard](#the-guard)) and cannot close it. | Run the server under a dedicated user with a dedicated working directory that no other process writes, and give that user access to nothing else. |
-| Reach the network with read-only tools. `discover`, `dry_run`, `check`, `read`, `status`, `state_show` and the manifest helpers send requests without `--allow-effects`. | Restrict egress, and on a cloud machine block the metadata server for the dedicated user. |
+| Reach the network with read-only tools. `discover`, `sample`, `check`, `read`, `status`, `state_show` and the manifest helpers send requests without `--allow-effects`. | Restrict egress, and on a cloud machine block the metadata server for the dedicated user. |
 | With `--allow-effects`, write to any destination that its confined documents allow, with the credentials of the environment. A companion also reads and writes the buckets its documents name. | Leave `--allow-effects` off unless the session needs it. When it is on, list the Pipelines and places with `--allow-pipeline` and `--allow-destination-location`, and read the audit log. |
 
 A client that also has file tools reads and writes the working directory itself, outside this server. Review the documents before a run that matters.
@@ -408,7 +408,7 @@ A client that also has file tools reads and writes the working directory itself,
 ## Limits of this version
 
 - `status` and `state_show` read the commit pointer of a `gcs` or `bigquery` destination, or a local DuckDB database. `clyote status` and `clyote state show` themselves read a `local` store; the limit is the MCP server's: these tools take only `gcs`, `bigquery` and `duckdb` destinations. `status` without a `run_id` lists the newest runs (`limit`, default 10, at most 100); `state_show` always hides cursor values. The result of `run` carries the status of that run.
-- `read` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `dry_run` then gives a sample count, and it returns counts, not records.
+- `read` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` then gives a sample count, and it returns counts, not records.
 - The server validates a document only through a pipeline: `clyote` has no command that validates one manifest alone.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.
 - Some tests run the real `clyote transform` and `clyote enrich` executables, without a live Google Cloud service or model call: `transform_run` runs over a local directory, and `enrich_run` is refused by `clyote enrich`'s own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, `clyote transform`, `clyote enrich` and `clyote ops` in the same profile before running the MCP tests.

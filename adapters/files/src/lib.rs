@@ -913,7 +913,7 @@ fn arrow_schema_to_json_schema(schema: &arrow::datatypes::SchemaRef) -> Value {
 }
 
 /// Hands one Arrow batch to the sink via `typed_page` when supported (`clyote transform`/`clyote enrich`), or converts
-/// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `dry-run`, etc.).
+/// each row into JSON records for standard Clyote sinks (`clyote run`, `read`, `sample`, etc.).
 fn emit_batch(
     sink: &mut dyn clyote_core::execution::RecordSink,
     index: usize,

@@ -369,7 +369,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "validate",
     "explain",
     "discover",
-    "dry_run",
+    "sample",
     "check",
     "read",
     "manifest_import",
@@ -860,8 +860,8 @@ fn validate_names_the_code_and_the_field_of_an_invalid_manifest() {
 }
 
 #[test]
-fn dry_run_discover_and_read_return_the_records_of_the_loopback_source() {
-    let dir = scenario_dir("dry-run");
+fn sample_discover_and_read_return_the_records_of_the_loopback_source() {
+    let dir = scenario_dir("sample");
     let source = MockSource::start();
     install(&dir.join("work"), "bearer", &source);
     let mut session = Session::start(
@@ -870,7 +870,7 @@ fn dry_run_discover_and_read_return_the_records_of_the_loopback_source() {
         &[("FASE1_SECRET", BEARER_TOKEN)],
     );
 
-    let sample = session.call("dry_run", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    let sample = session.call("sample", json!({"pipeline": "pipelines/pipeline.yaml"}));
     assert_eq!(sample["isError"], false, "{sample}");
     let report = &sample["structuredContent"]["output"];
     assert_eq!(report["pages"], 1, "{report}");
@@ -879,8 +879,8 @@ fn dry_run_discover_and_read_return_the_records_of_the_loopback_source() {
     assert_eq!(source.request_count(), 1);
 
     let two_pages = session.call(
-        "dry_run",
-        json!({"pipeline": "pipelines/pipeline.yaml", "sample_pages": 2}),
+        "sample",
+        json!({"pipeline": "pipelines/pipeline.yaml", "pages": 2}),
     );
     assert_eq!(
         two_pages["structuredContent"]["output"]["records"], 20,
@@ -1086,7 +1086,7 @@ fn no_credential_is_in_any_response_or_in_the_log() {
                 &[("FASE1_SECRET", secret)],
             );
             let arguments = json!({"pipeline": "pipelines/pipeline.yaml"});
-            for tool in ["validate", "discover", "dry_run", "check", "read", "run"] {
+            for tool in ["validate", "discover", "sample", "check", "read", "run"] {
                 let result = session.call(tool, arguments.clone());
                 // The right credential reads; the wrong one is refused by the source, which for
                 // the URL key echoes the request target, with the key, in its error body.
@@ -1110,7 +1110,7 @@ fn no_credential_is_in_any_response_or_in_the_log() {
                 code: 404,
                 times: 50,
             });
-            let failed = session.call("dry_run", arguments.clone());
+            let failed = session.call("sample", arguments.clone());
             assert_eq!(failed["isError"], true, "{failed}");
             source.fault(Fault::None);
             session.call(
@@ -1188,7 +1188,7 @@ fn a_path_outside_the_working_directory_is_refused() {
         "door/pipelines/pipeline.yaml",
         "/etc/hosts",
     ] {
-        for tool in ["validate", "dry_run", "read"] {
+        for tool in ["validate", "sample", "read"] {
             let result = session.call(tool, json!({"pipeline": path}));
             assert_eq!(result["isError"], true, "{tool} {path}");
             assert_eq!(
@@ -1215,7 +1215,7 @@ fn a_path_outside_the_working_directory_is_refused() {
     std::fs::rename(&inside_manifest, &kept).unwrap();
     std::os::unix::fs::symlink(dir.join("outside/manifests/fase1-bearer"), &inside_manifest)
         .unwrap();
-    for tool in ["validate", "dry_run"] {
+    for tool in ["validate", "sample"] {
         let result = session.call(tool, json!({"pipeline": "pipelines/pipeline.yaml"}));
         assert_eq!(codes(&result), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"], "{tool}");
     }
@@ -1224,7 +1224,7 @@ fn a_path_outside_the_working_directory_is_refused() {
     assert_eq!(source.request_count(), 0, "a refused path reads nothing");
 
     // The same documents, inside, are read.
-    let inside = session.call("dry_run", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    let inside = session.call("sample", json!({"pipeline": "pipelines/pipeline.yaml"}));
     assert_eq!(inside["isError"], false, "{inside}");
 }
 
@@ -1238,7 +1238,7 @@ fn the_network_rules_of_the_source_and_the_environment_of_the_server_apply() {
     // The variable is in the environment of the server but was not named at start-up: `clyote`
     // does not receive it, so a document cannot read it.
     let mut unnamed = Session::start(&dir, &[], &[("FASE1_SECRET", BEARER_TOKEN)]);
-    let refused = unnamed.call("dry_run", arguments.clone());
+    let refused = unnamed.call("sample", arguments.clone());
     assert_eq!(refused["isError"], true, "{refused}");
     assert_eq!(codes(&refused), ["CLY-EXECUTION-SECRET"]);
     assert_eq!(source.request_count(), 0);
@@ -1255,7 +1255,7 @@ fn the_network_rules_of_the_source_and_the_environment_of_the_server_apply() {
         &["--secret-env", "FASE1_SECRET"],
         &[("FASE1_SECRET", BEARER_TOKEN)],
     );
-    for tool in ["dry_run", "read", "discover"] {
+    for tool in ["sample", "read", "discover"] {
         let result = session.call(tool, arguments.clone());
         if tool != "discover" {
             assert_eq!(result["isError"], true, "{tool}: {result}");
@@ -1281,7 +1281,7 @@ fn a_cancelled_request_ends_its_child_and_gets_no_response() {
     source.fault(Fault::Hang { page: 1 });
     let held = session.post(
         "tools/call",
-        json!({"name": "dry_run", "arguments": {"pipeline": "pipelines/pipeline.yaml"}}),
+        json!({"name": "sample", "arguments": {"pipeline": "pipelines/pipeline.yaml"}}),
     );
     assert!(
         source.wait_hung(Duration::from_secs(30)),
@@ -2258,8 +2258,8 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ("explain", json!({"code": "CLY-SYNC-MODE-INVALID"})),
         ("discover", json!({"pipeline": "pipelines/pipeline.yaml"})),
         (
-            "dry_run",
-            json!({"pipeline": "pipelines/pipeline.yaml", "sample_pages": 1}),
+            "sample",
+            json!({"pipeline": "pipelines/pipeline.yaml", "pages": 1}),
         ),
         ("check", json!({"pipeline": "pipelines/pipeline.yaml"})),
         (
@@ -3033,7 +3033,7 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
         );
     }
     for refused in ["pipelines/other-pipeline.yaml", "pipelines/sneaky.yaml"] {
-        for tool in ["validate", "discover", "dry_run", "check", "read"] {
+        for tool in ["validate", "discover", "sample", "check", "read"] {
             let reply = session.call(tool, json!({"pipeline": refused}));
             assert_eq!(
                 refusal_codes(&reply),

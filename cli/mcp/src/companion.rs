@@ -40,7 +40,7 @@ impl Companion {
         }
     }
 
-    pub(crate) fn name(self) -> &'static str {
+    pub(crate) fn command(self) -> &'static str {
         self.identity().command
     }
 }
@@ -79,7 +79,7 @@ pub(crate) fn install_hint(companion: Companion) -> String {
         "Use a {} built with that command, or set {} to a `{}` of the same release.",
         clyote_core::product::binary::CLI,
         companion.identity().bin_env,
-        companion.name()
+        companion.command()
     )
 }
 
@@ -103,7 +103,7 @@ pub(crate) fn reports_this_release(companion: Companion, output: &[u8]) -> bool 
     let Ok(identity) = serde_json::from_slice::<Value>(output) else {
         return false;
     };
-    identity["product"] == companion.name() && identity["version"] == env!("CARGO_PKG_VERSION")
+    identity["product"] == companion.command() && identity["version"] == env!("CARGO_PKG_VERSION")
 }
 
 /// Refuses an `enrich_run` that could send anything outside Google's Vertex origin or read a local

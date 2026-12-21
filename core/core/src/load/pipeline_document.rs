@@ -99,7 +99,7 @@ fn narrow_to_stream(merged: &mut Merged, label: &str) -> Result<(), ValidationFa
 }
 
 /// [`load_pipeline`] for commands that only read or validate the source (`validate`, `read`,
-/// `discover`, `check`, `dry-run`, `pipeline create`): a Pipeline without a `destination`
+/// `discover`, `check`, `sample`, `pipeline create`): a Pipeline without a `destination`
 /// block loads its source side alone, with an empty `destination_type`.
 pub fn load_pipeline_for_source(
     path: &Path,
@@ -285,7 +285,7 @@ fn require_destination(merged: &Merged) -> Result<(), ValidationFailure> {
         "CLY-PIPELINE-DESTINATION-REQUIRED",
         "pipeline",
         "/destination",
-        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote pipeline create --destination; read, discover, check and dry-run need none.",
+        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote pipeline create --destination; read, discover, check and sample need none.",
     )]))
 }
 

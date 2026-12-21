@@ -60,7 +60,7 @@ fn files_of(
     secrets: &[&str],
 ) -> Result<Vec<(String, Vec<u8>)>, RecordingError> {
     let secrets: Vec<String> = secrets.iter().map(|secret| (*secret).to_owned()).collect();
-    recorder.finish(&secrets, "dry-run", 1, &[])
+    recorder.finish(&secrets, "sample", 1, &[])
 }
 
 fn text(files: &[(String, Vec<u8>)]) -> String {
@@ -186,7 +186,7 @@ fn a_secret_in_the_pipeline_document_beside_the_recording_is_refused() {
     send(&mut recorder, &request("https://api.example/a", None, &[]));
     let document = format!("config: {{key: {SECRET}}}");
     let refused = recorder
-        .finish(&[SECRET.to_owned()], "dry-run", 1, &[document.as_bytes()])
+        .finish(&[SECRET.to_owned()], "sample", 1, &[document.as_bytes()])
         .unwrap_err();
     assert!(matches!(refused, RecordingError::Refused(_)), "{refused}");
 }
@@ -271,7 +271,7 @@ fn a_changed_or_foreign_file_is_not_a_recording() {
 
     let mut files = recording_of_two_pages();
     files[0].1 =
-        br#"{"format":"other/v9","command":"dry-run","sample_pages":1,"exchanges":[]}"#.to_vec();
+        br#"{"format":"other/v9","command":"sample","sample_pages":1,"exchanges":[]}"#.to_vec();
     let error = replayer(&files).err().expect("another format is refused");
     assert!(matches!(error, RecordingError::Invalid(_)), "{error}");
 

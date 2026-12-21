@@ -933,12 +933,12 @@ fn matrix_cell() {
         // A dry run of the same documents says more about a failure than the run's outcome code.
         let pipeline = linked(&documents);
         let dry = Command::new(&binary)
-            .args(["dry-run", "--json", "--log-level", "debug", "--pipeline"])
+            .args(["sample", "--json", "--log-level", "debug", "--pipeline"])
             .arg(&pipeline.pipeline)
-            .arg("--sample-pages=3")
+            .arg("--pages=3")
             .env("SSL_CERT_FILE", scenario_dir(name).join("provider.pem"))
             .output()
-            .expect("dry-run starts");
+            .expect("sample starts");
         println!(
             "matrix-dry-run exit={:?} stdout={} stderr={}",
             dry.status.code(),

@@ -18,7 +18,7 @@ use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 use clap::{CommandFactory, Parser, Subcommand};
 use commands::destination::DestinationArgs;
 use commands::discover::DiscoverArgs;
-use commands::execute::ExecutionArgs;
+use commands::execute::{ExecutionArgs, SampleArgs};
 use commands::help::HelpArgs;
 use commands::inspect::InspectArgs;
 use commands::manifest::ManifestArgs;
@@ -75,8 +75,14 @@ enum Command {
     Manifest(ManifestArgs),
     /// List the streams the source of a pipeline offers, with their schemas.
     Discover(DiscoverArgs),
-    /// Exercise a bounded sample and discard records without destination or state writes.
-    DryRun(ExecutionArgs),
+    /// Read a few pages from the source and check them against the schema, writing nothing.
+    Sample(SampleArgs),
+    // Renamed to `sample`. The hidden stub refuses with exit code 64 and names it.
+    #[command(hide = true, disable_help_flag = true)]
+    DryRun {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Run the check the manifest declares and discard the records it returns.
     Check(ExecutionArgs),
     /// Read the selected streams and print their records and the state the read reached.
@@ -335,7 +341,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
-            path: &["dry-run"],
+            path: &["sample"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[("--record", Effect::WritesFiles)],
@@ -525,7 +531,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 /// The telemetry of every visible leaf command, by its path. An operation is `clyote.` and the
-/// path with dots, and `_` for `-`, so the span of `dry-run` is `clyote.dry_run`.
+/// path with dots, and `_` for `-`, so the span of `source pull` is `clyote.source.pull`.
 pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["source", "list"], observed("clyote.source.list")),
     (&["source", "describe"], observed("clyote.source.describe")),
@@ -557,7 +563,7 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
         observed("clyote.manifest.detect_pagination"),
     ),
     (&["discover"], observed("clyote.discover")),
-    (&["dry-run"], observed("clyote.dry_run")),
+    (&["sample"], observed("clyote.sample")),
     (&["check"], observed("clyote.check")),
     (&["read"], observed("clyote.read")),
     (&["run"], CommandTelemetry::Own),
@@ -668,6 +674,28 @@ fn moved_to_ops(name: &str, _args: &[String]) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
+/// Refuses `clyote dry-run`, the former name of `sample`, as a usage error. Its arguments are not
+/// read.
+fn renamed_to_sample(json: bool) -> ExitCode {
+    const MESSAGE: &str = "`dry-run` is now `sample`";
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "error": "usage",
+                "message": MESSAGE,
+                "help": ["sample"],
+            })
+        );
+    } else {
+        eprintln!(
+            "error: {MESSAGE}\n\nRun '{} help sample' for its arguments.",
+            clyote_core::product::command::CLI
+        );
+    }
+    ExitCode::from(clyote_runtime::exit::EXIT_USAGE)
+}
+
 /// The flags that `--pipeline` replaced, each refused with its replacement and the help of its
 /// command (`clyote_runtime::cli::parse_cli`).
 const REMOVED_FLAGS: &[RemovedFlag] = &[
@@ -758,6 +786,9 @@ fn dispatch(cli: Cli) -> ExitCode {
     if let Some(word) = forwarded_word(&cli.command) {
         return commands::companion::options_before(word, cli.json);
     }
+    if let Command::DryRun { args } = &cli.command {
+        return renamed_to_sample(cli.json || args.iter().any(|arg| arg == "--json"));
+    }
     if let Command::Explain { code } = &cli.command {
         return commands::explain::run(code);
     }
@@ -781,8 +812,9 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Inspect(args) => commands::inspect::inspect(args, cli.json),
         Command::Manifest(args) => commands::manifest::run(args),
         Command::Discover(args) => commands::discover::discover(args),
-        Command::DryRun(args) => commands::execute::execute(args, false),
-        Command::Check(args) => commands::execute::execute(args, true),
+        Command::Sample(args) => commands::execute::sample(args),
+        Command::DryRun { .. } => unreachable!("`dry-run` returns before the adapters register"),
+        Command::Check(args) => commands::execute::check(args),
         Command::Read(args) => commands::read::read(args),
         Command::Run(args) => commands::run::run(args),
         Command::Repair(args) => commands::repair::repair(args),

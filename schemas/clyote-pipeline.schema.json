@@ -101,7 +101,7 @@
       }
     },
     "destination": {
-      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and dry-run; running it needs the block.",
+      "description": "The destination this pipeline writes: a destination compiled into the binary, named by id, with its values. A pipeline without this block can be read, discovered, checked and sampled; running it needs the block.",
       "type": "object",
       "required": [
         "manifest"
