@@ -92,19 +92,6 @@ pub(crate) fn load_pipeline_for_source(
     clyote_core::load_pipeline_for_source(&pipeline, clyote_core::LoadScope::All, None)
 }
 
-/// Load the full configuration and check linked adapters for maintenance.
-#[cfg(feature = "iceberg-rest")]
-pub(crate) fn load_executable_pipeline(
-    pipeline: Option<&Path>,
-) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
-    let loaded = load_pipeline(pipeline)?;
-    clyote_runtime::load::require_compiled_adapters_for_source(
-        loaded.plan.source_type(),
-        &loaded.destination_type,
-    )?;
-    Ok(loaded)
-}
-
 /// Load the execution preflight: offline, the selected streams compiled.
 pub(crate) fn load_selected_pipeline(
     pipeline: Option<&Path>,
