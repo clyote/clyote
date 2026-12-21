@@ -326,7 +326,13 @@ pub(crate) fn component_fields(
             "stop_condition",
         ]),
         Some("OffsetPaging") => Some(&["page_size", "inject_on_first_request", "stop_condition"]),
-        Some("CursorPaging") => Some(&["cursor_value", "stop_condition", "page_size", "$params"]),
+        Some("CursorPaging") => Some(&[
+            "cursor_value",
+            "stop_condition",
+            "page_size",
+            "start_cursor",
+            "$params",
+        ]),
         // `RequestPath` has no fields and ignores any it is given: short-io writes the
         // `inject_into` and `field_name` of a `RequestOption` on one. The next link is the whole
         // request path, so nothing reads them here either.

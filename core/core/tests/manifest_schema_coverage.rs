@@ -936,6 +936,10 @@ fn cases() -> BTreeMap<String, Value> {
         ),
         (format!("{PAGE}/param"), cursor(json!({}))),
         (
+            format!("{PAGE}/start_cursor"),
+            cursor(json!({"start_cursor": "*"})),
+        ),
+        (
             format!("{PAGE}/inject_into"),
             cursor(json!({"inject_into": "request_parameter"})),
         ),

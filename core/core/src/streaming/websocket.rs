@@ -159,6 +159,15 @@ pub(crate) fn handshake(
         head.push_str(value);
         head.push_str("\r\n");
     }
+    if !request
+        .headers
+        .keys()
+        .any(|name| name.eq_ignore_ascii_case("user-agent"))
+    {
+        head.push_str("User-Agent: ");
+        head.push_str(crate::product::USER_AGENT);
+        head.push_str("\r\n");
+    }
     head.push_str("\r\n");
     write_all_until(stream, head.as_bytes(), deadline).map_err(|_| FeedError::Disconnected)?;
     flush_until(stream, deadline).map_err(|_| FeedError::Disconnected)?;

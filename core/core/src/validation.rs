@@ -344,6 +344,11 @@ fn scan_inline_secrets(
                     .iter()
                     .any(|suffix| name.ends_with(suffix))
                 };
+                // A number under a plural `tokens` key counts model tokens
+                // (`max_output_tokens`): the reader of the block judges whether the key exists.
+                let token_count = document == "pipeline"
+                    && (child.is_number() || child.is_boolean())
+                    && key.to_ascii_lowercase().ends_with("tokens");
                 // A destination setting that names the secret holding a credential
                 // (`password_secret: projects/p/secrets/db/versions/latest`) carries a reference,
                 // not the credential: only text that a registered reference syntax accepts is let
@@ -355,6 +360,7 @@ fn scan_inline_secrets(
                 let inline_secret = if secret_key(key)
                     && !destination_reference
                     && !token_metadata
+                    && !token_count
                     && !structural
                     && !affixed_token
                     && !names_a_component

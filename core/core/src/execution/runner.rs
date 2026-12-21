@@ -384,6 +384,7 @@ impl ExecutionPlan {
                             write_sink_page(http_sink, &self.streams[index], index, records)
                         }
                         buffer::Event::Complete(output) => {
+                            http_sink.api_pages(output.boundary.0, output.report.pages);
                             boundary.insert(output.boundary.0, output.boundary.1);
                             report.requests += output.report.requests;
                             report.pages += output.report.pages;

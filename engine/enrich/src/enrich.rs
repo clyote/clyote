@@ -601,7 +601,7 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
         return None;
     };
     let map = reader.object(value, at)?;
-    reader.only(
+    reader.only_near(
         map,
         &[
             "provider",
@@ -612,6 +612,18 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
             "pricing",
             "endpoint",
             "allow_custom_endpoint",
+        ],
+        // A token cap written beside the model belongs to the budget.
+        &[
+            (
+                "max_input_tokens_per_item",
+                "enrich.<stage>.budget.max_input_tokens_per_item",
+            ),
+            (
+                "max_output_tokens_per_item",
+                "enrich.<stage>.budget.max_output_tokens_per_item",
+            ),
+            ("max_tokens", "enrich.<stage>.budget.max_tokens"),
         ],
         at,
     );

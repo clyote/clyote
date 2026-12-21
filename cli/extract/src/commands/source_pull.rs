@@ -544,6 +544,7 @@ pub(crate) fn download(
         clyote_http::hardened_blocking_client(&options).map_err(|_| FetchFault::Unreachable)?;
     let response = client
         .get(url)
+        .header("User-Agent", clyote_core::product::USER_AGENT)
         .timeout(Duration::from_secs(30))
         .send()
         .map_err(|_| FetchFault::Unreachable)?;

@@ -1621,6 +1621,11 @@
               "items": { "type": "string" }
             },
             "param": { "$ref": "#/$defs/request_option_name" },
+            "start_cursor": {
+              "description": "The cursor the first request sends, for an API that expects one from the start, such as `*`. Only with type cursor and a param.",
+              "type": ["string", "integer"],
+              "minLength": 1
+            },
             "inject_into": {
               "enum": ["request_parameter", "header", "body_json", "path"]
             },

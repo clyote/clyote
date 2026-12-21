@@ -351,6 +351,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .remove(&output.position);
                         coordinator.report.requests += output.report.requests;
+                        coordinator
+                            .sink
+                            .api_pages(window.index, output.report.pages);
                         coordinator.report.pages += output.report.pages;
                         coordinator.report.records += output.report.records;
                         coordinator.report.response_bytes += output.report.response_bytes;

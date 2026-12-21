@@ -27,6 +27,10 @@ pub const NAME: &str = "clyote";
 /// The product name as it is written in titles.
 pub const DISPLAY_NAME: &str = "Clyote";
 
+/// The `User-Agent` of a request to a source, unless the manifest sets its own header: the
+/// product name and version, nothing about the machine or its user.
+pub const USER_AGENT: &str = concat!("clyote/", env!("CARGO_PKG_VERSION"));
+
 pub mod env;
 
 /// The executables. `service.name` of the telemetry of each is its executable's name, and the

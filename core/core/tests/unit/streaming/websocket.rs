@@ -180,6 +180,7 @@ fn upgrade_handshake_validates_accept_and_preserves_leftover_frame_bytes() {
     let req_text = seen_headers.lock().unwrap();
     assert!(req_text.starts_with("GET /v1/ws?after=7 HTTP/1.1\r\n"));
     assert!(req_text.contains("Authorization: Bearer tok\r\n"));
+    assert!(req_text.contains(&format!("User-Agent: {}\r\n", crate::product::USER_AGENT)));
 }
 
 #[test]

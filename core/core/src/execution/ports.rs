@@ -329,6 +329,11 @@ pub trait RecordSink {
         false
     }
 
+    /// `count` pages of `stream_index` were requested from the source. A call of
+    /// [`RecordSink::page`] is a batch of records, which is not the same: only a sink that reports
+    /// progress listens. A source with no request per page (a database, a file) announces none.
+    fn api_pages(&mut self, _stream_index: usize, _count: usize) {}
+
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()>;
 
     /// Deliver a page whose records may be moved into the destination's buffers.

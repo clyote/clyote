@@ -134,6 +134,18 @@ pub(super) fn lower_incremental(incremental: &Value, path: &str) -> Result<Value
     );
     for (field, target) in [("start", "start_datetime"), ("end", "end_datetime")] {
         if let Some(bound) = incremental.get(field) {
+            // `%ms` is how the cursor is written; a start or end read in it would be taken for
+            // seconds, thousands of years out.
+            let own_format = bound.is_object().then(|| bound["format"].as_str());
+            if incremental["format"] == "%ms"
+                && bound.get("template").is_none()
+                && own_format.is_none_or(|format| format == Some("%ms"))
+            {
+                return Err(invalid(
+                    format!("{path}/{field}"),
+                    "With format %ms, write this date as {datetime: \"2026-01-01T00:00:00Z\"}: an ISO date, with no format of its own.",
+                ));
+            }
             if bound.is_number() {
                 return Err(invalid(
                     format!("{path}/{field}"),
