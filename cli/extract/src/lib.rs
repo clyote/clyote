@@ -98,7 +98,7 @@ enum Command {
     },
     /// Inspect one logical run through its pipeline-scoped commit pointer, or list the newest runs.
     Status(StatusArgs),
-    // Moved to `clyote-ops`. These hidden stubs refuse with exit code 2 and name the new binary.
+    // Moved to `clyote ops`. These hidden stubs refuse with exit code 2 and name the new binary.
     #[command(hide = true, disable_help_flag = true)]
     History {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -132,9 +132,9 @@ enum Command {
     // is the first argument and the surface is not held. The variants exist for the listing in `--help`
     // and `help --json`, and for the refusal of an option written before the word
     // (`CommandTelemetry::Skipped`: nothing of them is observed here).
-    /// Transform what Clyote committed, as `clyote-transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file
+    /// Transform what Clyote committed, as `clyote transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file
     Transform {
-        /// Arguments of `clyote-transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`
+        /// Arguments of `clyote transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -142,9 +142,9 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Enrich what Clyote committed, as `clyote-enrich`: transcribe, summarize, score and classify each row with a model
+    /// Enrich what Clyote committed, as `clyote enrich`: transcribe, summarize, score and classify each row with a model
     Enrich {
-        /// Arguments of `clyote-enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`
+        /// Arguments of `clyote enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -152,9 +152,9 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Operator commands of `clyote-ops`: staged-object collection, flat parts, archive audit, run index repair and migration
+    /// Operator commands of `clyote ops`: staged-object collection, flat parts, archive audit, run index repair and migration
     Ops {
-        /// Arguments of `clyote-ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`
+        /// Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -162,9 +162,9 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Serve Clyote commands to an AI agent over MCP on stdio, as `clyote-mcp`
+    /// Serve Clyote commands to an AI agent over MCP on stdio, as `clyote mcp`
     Mcp {
-        /// Arguments of `clyote-mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
+        /// Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -661,10 +661,10 @@ fn forwarded_word(command: &Command) -> Option<&'static str> {
     }
 }
 
-/// Refuses a command that moved to `clyote-ops`. The arguments are not read, so no option
+/// Refuses a command that moved to `clyote ops`. The arguments are not read, so no option
 /// reaches the removed code, and the exit code is 2.
 fn moved_to_ops(name: &str, _args: &[String]) -> ExitCode {
-    eprintln!("CLY-COMMAND-MOVED: {name} moved to clyote-ops");
+    eprintln!("CLY-COMMAND-MOVED: {name} moved to clyote ops");
     ExitCode::from(EXIT_NOT_STARTED)
 }
 

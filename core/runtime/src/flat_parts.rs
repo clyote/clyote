@@ -5,7 +5,7 @@
 //! The publication follows the commit and never changes the run's outcome. A publication that
 //! fails, or a process that dies between the commit and the publication, leaves the stream pending;
 //! the next run of the pipeline, idle or not, finishes it under the same names, and so does
-//! `clyote-ops flat-parts`.
+//! `clyote ops flat-parts`.
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
 use clyote_gcs::GcsObjectStore;

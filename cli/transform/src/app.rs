@@ -1,5 +1,5 @@
-//! The `clyote-transform` command line: its arguments, its help annotations, its telemetry table and its
-//! dispatch. The `clyote-transform` executable and `clyote transform` both call [`run`].
+//! The `clyote transform` command line: its arguments, its help annotations, its telemetry table and its
+//! dispatch. The `clyote transform` executable and `clyote transform` both call [`run`].
 
 #[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]
@@ -21,7 +21,7 @@ use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 #[derive(Parser)]
 #[command(
-    name = product::binary::TRANSFORM,
+    name = product::command::TRANSFORM,
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
@@ -72,7 +72,7 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for every visible leaf command of `clyote-transform`.
+/// Effect and document annotations for every visible leaf command of `clyote transform`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
@@ -135,7 +135,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `clyote-transform`, by its path, beside
+/// The telemetry of every visible leaf command of `clyote transform`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `transform.` and its path with dots and
 /// `_` for `-`; `run` and `serve` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
@@ -155,15 +155,17 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["help"], CommandTelemetry::Skipped),
 ];
 
-/// Run `clyote-transform` with `args`, the program name first. It is the whole of a process: it installs
+/// Run `clyote transform` with `args`, the program name first. It is the whole of a process: it installs
 /// the panic hook, settles the log level and starts the telemetry, each of which a process has once.
 pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     panic_hook::install();
-    let args = bootstrap::named(args, product::binary::TRANSFORM);
-    if let Some(code) =
-        bootstrap::answer_version_json(product::binary::TRANSFORM, env!("CARGO_PKG_VERSION"), &args)
-    {
+    let args = bootstrap::named(args, product::command::TRANSFORM);
+    if let Some(code) = bootstrap::answer_version_json(
+        product::command::TRANSFORM,
+        env!("CARGO_PKG_VERSION"),
+        &args,
+    ) {
         return code;
     }
     let cli = match bootstrap::parse_cli::<Cli>(&[], &args) {
@@ -202,7 +204,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();
             clyote_runtime::exit::print_shell_completions(
-                product::binary::TRANSFORM,
+                product::command::TRANSFORM,
                 &shell,
                 &names,
             )
@@ -226,7 +228,7 @@ mod help_drift_tests {
     #[test]
     fn u14_t24_transform_help_tree_has_no_drift() {
         verify_tree(&Cli::command(), COMMAND_ANNOTATIONS).unwrap_or_else(|errors| {
-            panic!("clyote-transform help drifted:\n{}", errors.join("\n"))
+            panic!("clyote transform help drifted:\n{}", errors.join("\n"))
         });
     }
 }

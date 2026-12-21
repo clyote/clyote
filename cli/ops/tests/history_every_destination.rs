@@ -1,4 +1,4 @@
-//! End-to-end tests of `clyote-ops history audit` and `clyote-ops history index` across every
+//! End-to-end tests of `clyote ops history audit` and `clyote ops history index` across every
 //! destination type through the destination contract (`open_control`).
 #![cfg(feature = "local")]
 
@@ -104,7 +104,7 @@ fn run_ops(args: &[&str], envs: &[(&str, &str)]) -> (Output, Value) {
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    let output = cmd.output().expect("run clyote-ops");
+    let output = cmd.output().expect("run clyote ops");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let json = serde_json::from_str::<Value>(&stdout).unwrap_or_else(|_| {

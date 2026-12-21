@@ -70,10 +70,10 @@ stopped before proving the requested history; `cancelled`, `storage_failed` and
 ## Read-only integrity audit and recovery
 
 Run a complete archive-chain check without claiming, recovering, materializing a
-manifest or writing any control object. The check is `clyote-ops history audit`, from the separate operator binary that the `ops` image target ships; `clyote` refuses `history` with `CLY-COMMAND-MOVED`:
+manifest or writing any control object. The check is `clyote ops history audit`, an operator command: `clyote history` without `ops` is refused with `CLY-COMMAND-MOVED`:
 
 ```sh
-clyote-ops history audit --pipeline <pipeline-file> --json
+clyote ops history audit --pipeline <pipeline-file> --json
 ```
 
 `--timeout-seconds` sets one total audit bound (60 seconds by default, from 1 to
@@ -117,7 +117,7 @@ If an audit fails:
    stopped and preserve all surviving objects for a separately reviewed recovery.
    Do not remove the head, rewrite hashes/generations, drop history, reset the
    pointer or use garbage collection as a repair. This command deliberately
-   provides no repair. `clyote-ops history index` builds a run index, it does
+   provides no repair. `clyote ops history index` builds a run index, it does
    not repair a broken chain: its walk stops at the same invalid link.
 
 ## Pointer schema version
@@ -191,8 +191,8 @@ fail their checks is dropped from the pointer. Such a pipeline walks until an
 operator builds its index:
 
 ```sh
-clyote-ops history index --pipeline <pipeline-file> --json
-clyote-ops history index --pipeline <pipeline-file> --remove --json
+clyote ops history index --pipeline <pipeline-file> --json
+clyote ops history index --pipeline <pipeline-file> --remove --json
 ```
 
 `history index` reads the pointer, walks the chain once, writes the index objects, and
@@ -238,13 +238,13 @@ event named `clyote_run_index_collection` (with `deleted`, `failed`, an `error_c
 the step itself failed, and the command to run) and the write goes on. In steady state
 the store holds the pointer's generation and the one before it.
 
-**`clyote-ops history index --collect` collects everything else.** It lists
+**`clyote ops history index --collect` collects everything else.** It lists
 `pipelines/<pipeline_id>/run-index/`, keeps what the pointer's `run_index` reaches
 (the root, its pages, its directory chunks) and reports the rest, by count and bytes:
 
 ```sh
-clyote-ops history index --pipeline <pipeline-file> --collect --json
-clyote-ops history index --pipeline <pipeline-file> --collect --apply \
+clyote ops history index --pipeline <pipeline-file> --collect --json
+clyote ops history index --pipeline <pipeline-file> --collect --apply \
   --lease-ttl-seconds <longest lease in use> --json
 ```
 
@@ -328,7 +328,7 @@ like the staging objects they point to.
 
 A binary built before the run index accepts versions up to 8 and refuses a version 9
 pointer for that pipeline. Before rolling back to it, run
-`clyote-ops history index --remove` for each pipeline whose pointer is at 9; the
+`clyote ops history index --remove` for each pipeline whose pointer is at 9; the
 pipeline then runs on the older binary, walking its chain. Note that a removal sets
 version 8 even on a pointer whose content would need less, so binaries older than
 maintenance (version 8) still refuse it.
@@ -349,7 +349,7 @@ Never apply bucket lifecycle rules, retention deletion, or cleanup jobs to
 `pipelines/<pipeline_id>/pointer-archive/`,
 `pipelines/<pipeline_id>/view-segments/` or
 `pipelines/<pipeline_id>/run-index/`. A deleted run-index object makes the lookups
-walk again (the index fails closed), but only `clyote-ops history index` builds it again;
+walk again (the index fails closed), but only `clyote ops history index` builds it again;
 superseded run-index objects are collected by the archive writer and by
 `history index --collect` (see [Run index](#collecting-superseded-index-objects)), which
 keep everything the pointer reaches, so no lifecycle rule is needed or safe. Archive segments are the only copy
@@ -359,7 +359,7 @@ fails closed on any lookup or `append_deduped` run that reaches it.
 
 Staged output under `<prefix>/_clyote/staging/<pipeline_id>/` is also never safe for an
 age-based lifecycle rule: committed views and history reference those objects in
-place. `clyote-ops gc --pipeline <c>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
+place. `clyote ops gc --pipeline <c>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
 documents and lists the staged parts nothing references: a path of exactly
 `<prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/<stream dir>/part-NNNNN.<avro|parquet|csv|orc|jsonl>`
 (`<stream dir>` is `stream=<name>`, or `stream=<namespace>.<name>`, each
@@ -377,7 +377,7 @@ others, and the command exits 1 if any failed. `--json` prints the found,
 deleted, skipped, failed and not-attempted lists.
 
 Landed raw files (`<prefix>/raw/<raw_path>/_files/<raw_name>/`, from a stream's `files` block) are collected
-the same way with `clyote-ops gc --files`, which lists them without deleting; add `--delete` to remove them.
+the same way with `clyote ops gc --files`, which lists them without deleting; add `--delete` to remove them.
 A file is a candidate when no row of a committed part carries its `gs://` path in `_clyote_file_path` and it
 was last updated at least seven days ago (a longer `--min-age-hours` wins; a reuse of the file refreshes the
 update time). The command reads that column of every committed part of the pipeline's stream views, by
@@ -386,7 +386,7 @@ nothing deleted and exit code 1. It deletes each file at the generation listed, 
 kept (`skipped`). With `--json` the result has a `files` object beside the staging lists. A lifecycle rule on
 `raw/*/_files/` is not safe for the same reason as one on staging: committed rows point at those objects.
 The local destination follows the same rule with the file's modification time as its age
-(`clyote_local::files_gc`). The local destination collects staged objects too: `clyote-ops gc` on a local
+(`clyote_local::files_gc`). The local destination collects staged objects too: `clyote ops gc` on a local
 destination lists, and with `--delete` removes, the objects under `_clyote/staging/<pipeline_id>/` that no
 committed view or history references, that do not belong to the attempt the commit pointer names as active, and
 that were last written at least `--min-age-hours` ago, the same rule as the object stores. The staging of a run that

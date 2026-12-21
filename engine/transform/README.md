@@ -1,16 +1,16 @@
-# Clyote Transform
+# `clyote transform`
 
-Clyote Transform turns named Arrow batches and one SQL query per output table into Arrow batches. It is the
+`clyote transform` turns named Arrow batches and one SQL query per output table into Arrow batches. It is the
 conversion step between a raw table of raw JSON and typed derived tables. The name is final.
 
-Clyote Transform is a library, not a service. It reads no file, writes no file, opens no network connection,
+`clyote transform` is a library, not a service. It reads no file, writes no file, opens no network connection,
 and talks to no catalog or message bus. It has no workspace dependency and no `clap` or `parquet`
 dependency: third-party crates only.
 
-`publish = false`. The `clyote-transform` binary, in `cli/transform`, is the one crate that calls the library:
-`clyote-transform run` applies a pipeline's `transform` block to what Clyote committed to GCS, and
-`clyote-transform develop` runs one SQL file over a local Parquet file. The `clyote` binary does not depend on
-this crate. See [Clyote Transform operations](../../docs/operations/transform.md).
+`publish = false`. The `clyote transform` binary, in `cli/transform`, is the one crate that calls the library:
+`clyote transform run` applies a pipeline's `transform` block to what Clyote committed to GCS, and
+`clyote transform develop` runs one SQL file over a local Parquet file. The `clyote` binary does not depend on
+this crate. See [`clyote transform` operations](../../docs/operations/transform.md).
 
 ## Interface
 
@@ -63,7 +63,7 @@ clyote_transform::check_sql(&[("survey_readings", SURVEY_READINGS_SQL)], &relati
 
 `plan` is `run` without rows: `schemas` maps each relation name to an Arrow schema, and each output is parsed,
 analyzed (names and types), optimized and planned physically over an empty table of that schema, with the same
-engine, functions and checks as `run`. The result is each output's schema. `clyote-transform validate` uses it so that an
+engine, functions and checks as `run`. The result is each output's schema. `clyote transform validate` uses it so that an
 unknown column, an unknown function or a type error fails before a deploy. `check_sql` parses the SQL and checks
 the relation names only, for an input whose columns are not known. Both fail with `PlanError`: `Syntax` (no parse,
 or not one `SELECT`), `MissingRelation`, `Plan` (the engine's message, printable, at most 512 bytes, and no value,
@@ -135,7 +135,7 @@ kept with the Clyote planning artifacts.
 
 ## Development CLI
 
-`clyote-transform develop`, in the `clyote-transform-cli` crate, reads one local Parquet file (every common codec, brotli
+`clyote transform develop`, in the `clyote-transform-cli` crate, reads one local Parquet file (every common codec, brotli
 included) and writes one local Parquet file when asked. It reads no pipeline and touches no cloud
 storage.
 
@@ -159,5 +159,5 @@ cargo clippy -p clyote-transform-cli --all-targets -- -D warnings
 ```
 
 The tests use synthetic data only. The golden table `cli/transform/tests/golden/survey_readings.txt` is
-checked by the `clyote-transform develop` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
+checked by the `clyote transform develop` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
 Regenerate it only after a reviewed change, with `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1`.

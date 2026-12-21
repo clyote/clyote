@@ -1,7 +1,7 @@
 //! The vocabulary rule of `docs/reference/glossary.md`, as code. The `vocabulary` test of each
 //! command-line crate includes this file by path: a test can run only the binary of its own
-//! package, so `clyote-extract` (the extract-and-load commands of `clyote`), `clyote-transform`,
-//! `clyote-enrich`, `clyote-ops` and `clyote-mcp` each check their own help with the one list below.
+//! package, so `clyote-extract` (the extract-and-load commands of `clyote`), `clyote transform`,
+//! `clyote enrich`, `clyote ops` and `clyote mcp` each check their own help with the one list below.
 //!
 //! The list holds the terms of the glossary's "Do not use" column that a program can tell apart
 //! from ordinary English. Words that are also everyday words (`project`, `configuration`, `spec`,

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "binary": "clyote-enrich",
+  "binary": "clyote enrich",
   "version": "0.2.0",
   "global_arguments": [
     {
@@ -142,7 +142,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Estimate a backfill of these analysis fields (comma-separated), as `clyote-enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
+          "help": "Estimate a backfill of these analysis fields (comma-separated), as `clyote enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
         },
         {
           "long": "--count-tokens",
@@ -253,7 +253,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The stage to describe: its key under `enrich`. Without it, every Clyote Enrich stage of the Pipeline is described"
+          "help": "The stage to describe: its key under `enrich`. Without it, every `clyote enrich` stage of the Pipeline is described"
         },
         {
           "long": "--table",
@@ -423,7 +423,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote-enrich run` prints it on standard error when it starts"
+          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote enrich run` prints it on standard error when it starts"
         },
         {
           "long": "--json",

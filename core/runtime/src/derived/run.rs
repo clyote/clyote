@@ -152,7 +152,7 @@ pub trait OutputProducer {
     ) -> Result<Vec<RecordBatch>, ExecutionError>;
 
     /// [`Self::produce`] with the run's lease supervision, for a stage that runs longer than the
-    /// lease time to live and must renew the lease while it works (Clyote Enrich's model calls). The
+    /// lease time to live and must renew the lease while it works (`clyote enrich`'s model calls). The
     /// default ignores `progress`: a stage that fits in `budget` needs no renewal.
     fn produce_supervised(
         &mut self,

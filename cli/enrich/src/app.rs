@@ -1,5 +1,5 @@
-//! The `clyote-enrich` command line: its arguments, its help annotations, its telemetry table and its
-//! dispatch. The `clyote-enrich` executable and `clyote enrich` both call [`run`].
+//! The `clyote enrich` command line: its arguments, its help annotations, its telemetry table and its
+//! dispatch. The `clyote enrich` executable and `clyote enrich` both call [`run`].
 
 #[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]
@@ -25,7 +25,7 @@ use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 #[derive(Parser)]
 #[command(
-    name = product::binary::ENRICH,
+    name = product::command::ENRICH,
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
@@ -105,7 +105,7 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for every visible leaf command of `clyote-enrich`.
+/// Effect and document annotations for every visible leaf command of `clyote enrich`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
@@ -216,7 +216,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `clyote-enrich`, by its path, beside
+/// The telemetry of every visible leaf command of `clyote enrich`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `enrich.` and its path with dots and `_`
 /// for `-`; `run`, `plan` and `eval` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
@@ -248,14 +248,14 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["help"], CommandTelemetry::Skipped),
 ];
 
-/// Run `clyote-enrich` with `args`, the program name first. It is the whole of a process: it installs
+/// Run `clyote enrich` with `args`, the program name first. It is the whole of a process: it installs
 /// the panic hook, settles the log level and starts the telemetry, each of which a process has once.
 pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     panic_hook::install();
-    let args = bootstrap::named(args, product::binary::ENRICH);
+    let args = bootstrap::named(args, product::command::ENRICH);
     if let Some(code) =
-        bootstrap::answer_version_json(product::binary::ENRICH, env!("CARGO_PKG_VERSION"), &args)
+        bootstrap::answer_version_json(product::command::ENRICH, env!("CARGO_PKG_VERSION"), &args)
     {
         return code;
     }
@@ -293,7 +293,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Completions { shell } => {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();
-            clyote_runtime::exit::print_shell_completions(product::binary::ENRICH, &shell, &names)
+            clyote_runtime::exit::print_shell_completions(product::command::ENRICH, &shell, &names)
         }
         Command::Help { path } => clyote_runtime::help::run_help_command(
             &Cli::command(),
@@ -314,6 +314,6 @@ mod help_drift_tests {
     #[test]
     fn u14_t24_enrich_help_tree_has_no_drift() {
         verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
-            .unwrap_or_else(|errors| panic!("clyote-enrich help drifted:\n{}", errors.join("\n")));
+            .unwrap_or_else(|errors| panic!("clyote enrich help drifted:\n{}", errors.join("\n")));
     }
 }

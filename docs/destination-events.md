@@ -41,7 +41,7 @@ The fields are:
   the topic also receives a `run.committed` CloudEvent with `pipeline_id`,
   `run_id`, and the committed `streams`. The event has a stable ID and shares
   the row events' publication cursor, so a failed delivery stays pending.
-  [Clyote Transform can use it to start a transform](operations/transform.md#clyote-transform-serve).
+  [`clyote transform` can use it to start a transform](operations/transform.md#clyote-transform-serve).
 - `source`, required. The CloudEvents `source` of every event: a URI-reference that names this pipeline. Choose it
   once and keep it. It must be unique to the pipeline across deployments, because consumers tell events apart by
   `(source, id)`. An absolute URI is recommended, such as `urn:clyote:example-org:pipelines:example-pipeline`. It

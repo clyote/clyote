@@ -1,5 +1,5 @@
-//! Companion command surfaces: where the code that runs `clyote-ops`, `clyote-mcp`,
-//! `clyote-transform`, `clyote-enrich` or `clyote` is, and its verification (design P4).
+//! Companion command surfaces: where the code that runs `clyote ops`, `clyote mcp`,
+//! `clyote transform`, `clyote enrich` or `clyote` is, and its verification (design P4).
 //!
 //! The `clyote` executable holds every surface its Cargo features compile in, and declares them with
 //! [`declare_own_surfaces`]. A caller resolves a surface in this order:
@@ -47,8 +47,10 @@ pub enum Probe {
 pub struct Tool {
     /// Environment variable holding an explicit absolute path to the executable.
     pub bin_env: &'static str,
-    /// Executable base name (without platform suffix) and expected `product` identity.
+    /// Base name, without platform suffix, of an executable file that holds only this surface.
     pub name: &'static str,
+    /// What a user types for the surface, and the `product` its executable must report.
+    pub command: &'static str,
     /// How the executable states its product and version.
     pub probe: Probe,
     /// Known subcommands of the tool, for suggesting direct invocations.
@@ -61,15 +63,17 @@ pub struct Tool {
 pub const CLYOTE: Tool = Tool {
     bin_env: clyote_core::product::env::BIN,
     name: clyote_core::product::binary::CLI,
+    command: clyote_core::product::command::CLI,
     probe: Probe::Plain,
     subcommands: &[],
     install: "Install `clyote` from the same release beside this executable, or set CLYOTE_BIN to its absolute path.",
 };
 
-/// The `clyote-ops` operator binary.
+/// The `clyote ops` operator binary.
 pub const CLYOTE_OPS: Tool = Tool {
     bin_env: clyote_core::product::env::OPS_BIN,
     name: clyote_core::product::binary::OPS,
+    command: clyote_core::product::command::OPS,
     probe: Probe::Plain,
     subcommands: &[
         "attachments",
@@ -81,31 +85,34 @@ pub const CLYOTE_OPS: Tool = Tool {
         "completions",
         "help",
     ],
-    install: "Use a `clyote` built with `ops` (the default), or set CLYOTE_OPS_BIN to a `clyote-ops` of the same release.",
+    install: "Use a `clyote` built with `ops` (the default), or set CLYOTE_OPS_BIN to a `clyote ops` of the same release.",
 };
 
-/// The `clyote-mcp` server executable, started by `clyote mcp`.
+/// The `clyote mcp` server executable, started by `clyote mcp`.
 pub const MCP: Tool = Tool {
     bin_env: clyote_core::product::env::MCP_BIN,
     name: clyote_core::product::binary::MCP,
+    command: clyote_core::product::command::MCP,
     probe: Probe::Plain,
     subcommands: &[],
-    install: "Use a `clyote` built with `mcp` (the default), or set CLYOTE_MCP_BIN to a `clyote-mcp` of the same release.",
+    install: "Use a `clyote` built with `mcp` (the default), or set CLYOTE_MCP_BIN to a `clyote mcp` of the same release.",
 };
 
-/// Clyote Transform, the transform companion.
+/// `clyote transform`, the transform companion.
 pub const TRANSFORM: Tool = Tool {
     bin_env: clyote_core::product::env::TRANSFORM_BIN,
     name: clyote_core::product::binary::TRANSFORM,
+    command: clyote_core::product::command::TRANSFORM,
     probe: Probe::Json,
     subcommands: &["run", "serve", "develop", "validate", "completions", "help"],
-    install: "Use a `clyote` built with `transform` (the default), or set CLYOTE_TRANSFORM_BIN to a `clyote-transform` of the same release.",
+    install: "Use a `clyote` built with `transform` (the default), or set CLYOTE_TRANSFORM_BIN to a `clyote transform` of the same release.",
 };
 
-/// Clyote Enrich, the enrichment companion.
+/// `clyote enrich`, the enrichment companion.
 pub const ENRICH: Tool = Tool {
     bin_env: clyote_core::product::env::ENRICH_BIN,
     name: clyote_core::product::binary::ENRICH,
+    command: clyote_core::product::command::ENRICH,
     probe: Probe::Json,
     subcommands: &[
         "run",
@@ -116,7 +123,7 @@ pub const ENRICH: Tool = Tool {
         "completions",
         "help",
     ],
-    install: "Use a `clyote` built with `enrich` (the default), or set CLYOTE_ENRICH_BIN to a `clyote-enrich` of the same release.",
+    install: "Use a `clyote` built with `enrich` (the default), or set CLYOTE_ENRICH_BIN to a `clyote enrich` of the same release.",
 };
 
 /// The surfaces this executable holds, by their names; unset in a single-surface binary.
@@ -170,9 +177,8 @@ impl Located {
     }
 }
 
-/// A command that runs `current_exe`, this executable, as `clyote`, with serve authentication
-/// tokens stripped. The multicall binary picks its surface from the name it is run under, and the
-/// file may be named after another surface (a copy called `clyote-ops`).
+/// A command that runs `current_exe`, this executable, with serve authentication tokens stripped.
+/// The child is named `clyote` in a process list, whatever the file is called.
 pub fn own_command(current_exe: &Path) -> Command {
     let mut command = companion_command(current_exe);
     #[cfg(unix)]
@@ -207,10 +213,10 @@ pub fn locate(
         let named = PathBuf::from(&value);
         if !named.is_absolute() {
             return Err(format!(
-                "{} is {}, which is not an absolute path. Set it to the absolute path of the `{}` executable, or unset it.\n",
+                "{} is {}, which is not an absolute path. Set it to the absolute path of an executable that runs `{}`, or unset it.\n",
                 tool.bin_env,
                 named.display(),
-                tool.name
+                tool.command
             ));
         }
         if !is_executable(&named) {
@@ -255,8 +261,8 @@ pub fn locate(
         |path| path.display().to_string(),
     );
     Err(format!(
-        "the `{}` executable was not found. Searched, in order:\n  1. {}: not set\n  2. beside caller: {beside_text}\n{}\n",
-        tool.name, tool.bin_env, tool.install
+        "an executable for `{}` was not found. Searched, in order:\n  1. {}: not set\n  2. beside caller: {beside_text}\n{}\n",
+        tool.command, tool.bin_env, tool.install
     ))
 }
 
@@ -301,7 +307,8 @@ fn reported_identity(tool: &Tool, stdout: &[u8]) -> Option<(String, String)> {
             .map(|id| (id.product, id.version)),
         Probe::Plain => {
             let text = std::str::from_utf8(stdout).ok()?;
-            let (product, version) = text.trim().split_once(' ')?;
+            // The product is a command and may hold a space; the version never does.
+            let (product, version) = text.trim().rsplit_once(' ')?;
             Some((product.to_owned(), version.to_owned()))
         }
     }
@@ -317,7 +324,7 @@ pub fn verify(tool: &Tool, located: &Located) -> Result<String, String> {
     };
     let reason = match located.command().args(flags).output() {
         Ok(output) if output.status.success() => match reported_identity(tool, &output.stdout) {
-            Some((product, found)) if product == tool.name && found == version => {
+            Some((product, found)) if product == tool.command && found == version => {
                 return Ok(found);
             }
             Some((product, found)) => format!("reported {product} {found}"),
@@ -327,11 +334,10 @@ pub fn verify(tool: &Tool, located: &Located) -> Result<String, String> {
         Err(error) => format!("version probe failed: {error}"),
     };
     Err(format!(
-        "{INCOMPATIBLE}: {} {reason}. Expected {} {version}. Install {} from the same release as clyote and set {} to its absolute path.",
+        "{INCOMPATIBLE}: {} {reason}. Expected {} {version}. {}",
         located.path.display(),
-        tool.name,
-        tool.name,
-        tool.bin_env
+        tool.command,
+        tool.install
     ))
 }
 

@@ -2719,7 +2719,7 @@ fn an_asynchronous_job_stream_is_repaired_with_one_job_per_window_and_its_cursor
     );
 }
 
-// ---- A repair of a view that `clyote-ops migrate` moved to the current output contract ----
+// ---- A repair of a view that `clyote ops migrate` moved to the current output contract ----
 
 /// What the migration of an object destination writes its new parts with: the staged objects of
 /// these tests, which a repair reads and deletes through the same two maps.

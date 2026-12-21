@@ -1,5 +1,5 @@
 //! Minimal in-memory loopback HTTP doubles for S3 and Azure Blob Storage, used by offline
-//! integration tests of `clyote` and `clyote-ops` operator commands.
+//! integration tests of `clyote` and `clyote ops` operator commands.
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;

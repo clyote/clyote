@@ -9,7 +9,7 @@
 | Sync modes | `incremental` only. |
 | Change capture | No. |
 | What a stream is | One stream of the committed view of another pipeline in the same deployment (Avro or Parquet objects). |
-| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote-transform run` only. |
+| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote transform run` only. |
 | Against a real server | Tested in the tests of this repository; no live cloud store is involved. |
 
 
@@ -171,8 +171,8 @@ written, and the origin cursor advances after every output has committed. A stre
 empty relation, and a join sees only the unconsumed increment of each side, by design.
 
 To transform Parquet that no Clyote pipeline committed, use a [files source](files.md) instead; it
-has no origin commit to rely on, and [Clyote Transform](../../operations/transform.md#which-source-to-use) compares the two.
+has no origin commit to rely on, and [`clyote transform`](../../operations/transform.md#which-source-to-use) compares the two.
 
-`clyote` does not run such a pipeline: it refuses the stage with `CLY-TRANSFORM-NOT-IN-CLYOTE`. The Clyote Transform tool
-runs it, with `clyote-transform run`, after `clyote run` has committed the origin pipeline this source reads. See
-[Clyote Transform](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).
+`clyote` does not run such a pipeline: it refuses the stage with `CLY-TRANSFORM-NOT-IN-CLYOTE`. The `clyote transform` tool
+runs it, with `clyote transform run`, after `clyote run` has committed the origin pipeline this source reads. See
+[`clyote transform`](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).

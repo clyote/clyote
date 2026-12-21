@@ -2,7 +2,7 @@
 #![cfg(all(feature = "http", feature = "localfs"))]
 //! The output contract migration through the binaries, on a local destination. A destination
 //! written under contract version 2 is refused by `clyote run` before anything is written, a dry run
-//! of `clyote-ops migrate` writes nothing, the migration moves it to the current version, a second
+//! of `clyote ops migrate` writes nothing, the migration moves it to the current version, a second
 //! migration finds nothing to do, and `clyote run` then appends rows with the current column next to
 //! the migrated ones.
 //!
@@ -13,9 +13,9 @@
 //! like (`support/contract_version_two.rs`).
 //!
 //! What happens after the migration is proven here too, each through the binaries: the overwrite and
-//! both deduplicating modes write on a migrated view and `clyote-ops gc` keeps everything a view or
+//! both deduplicating modes write on a migrated view and `clyote ops gc` keeps everything a view or
 //! the history names and collects what nothing names; a destination with an archive of older history
-//! releases its superseded parts; a Clyote Transform stage over a migrated origin reads only the
+//! releases its superseded parts; a `clyote transform` stage over a migrated origin reads only the
 //! records written after the migration, and its own pipeline and output are migrated by the same
 //! command; the runs of before the migration are listed and replayed. The scenario that needs a
 //! store this machine cannot run without a service (a repartition, which only Cloud Storage
@@ -54,7 +54,7 @@ use serde_json::{Value, json};
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PIPELINE: &str = "contract-items";
-/// The Clyote Transform stage of the derived pipeline, and the pipeline of its one output table.
+/// The `clyote transform` stage of the derived pipeline, and the pipeline of its one output table.
 const STAGE: &str = "derived-items";
 const OUTPUT: &str = "derived-items--items_clean";
 
@@ -288,7 +288,7 @@ fn clyote_run(workspace: &Workspace, key: &str) -> Output {
         .expect("run clyote")
 }
 
-/// The Pipeline document the bundle composed for the three settings files, which `clyote-ops`
+/// The Pipeline document the bundle composed for the three settings files, which `clyote ops`
 /// takes with `--pipeline`.
 fn bundle_pipeline(workspace: &Workspace) -> String {
     let args = run_args(workspace, &["validate"]);
@@ -299,14 +299,14 @@ fn bundle_pipeline(workspace: &Workspace) -> String {
     args[at + 1].clone()
 }
 
-/// The `clyote-ops` binary of the same build profile, built with its default features into a
-/// directory of its own (`support/companion_binary.rs` says why), so the `clyote-ops` of the test
-/// run that the `clyote-ops` integration tests execute is never replaced.
+/// The `clyote ops` binary of the same build profile, built with its default features into a
+/// directory of its own (`support/companion_binary.rs` says why), so the `clyote ops` of the test
+/// run that the `clyote ops` integration tests execute is never replaced.
 fn ops_binary() -> PathBuf {
     companion_binary::companion_binary("clyote-ops", "clyote-ops")
 }
 
-/// The `clyote-transform` binary, built the same way.
+/// The `clyote transform` binary, built the same way.
 fn transform_binary() -> PathBuf {
     companion_binary::companion_binary("clyote-transform-cli", "clyote-transform")
 }
@@ -320,7 +320,7 @@ fn migrate(workspace: &Workspace, binary: &Path, extra: &[&str]) -> Output {
     )
 }
 
-/// `clyote-ops migrate` of the Pipeline document `pipeline`.
+/// `clyote ops migrate` of the Pipeline document `pipeline`.
 fn migrate_pipeline(
     workspace: &Workspace,
     binary: &Path,
@@ -334,10 +334,10 @@ fn migrate_pipeline(
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .current_dir(&workspace.0)
         .output()
-        .expect("run clyote-ops")
+        .expect("run clyote ops")
 }
 
-/// `clyote-ops migrate`, which succeeded with `status`.
+/// `clyote ops migrate`, which succeeded with `status`.
 fn migrated_with(output: &Output, status: &str) -> Value {
     assert_eq!(output.status.code(), Some(0), "{}", rendered(output));
     let report = json_of(output);
@@ -355,7 +355,7 @@ fn stage_entry<'a>(report: &'a Value, pipeline_id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no entry for {pipeline_id} in {report}"))
 }
 
-/// `clyote-ops gc` of the raw destination: staged objects older than an hour, listed or deleted.
+/// `clyote ops gc` of the raw destination: staged objects older than an hour, listed or deleted.
 fn gc(workspace: &Workspace, binary: &Path, extra: &[&str]) -> Value {
     let output = Command::new(binary)
         .args(["gc", "--json", "--min-age-hours", "1", "--pipeline"])
@@ -364,7 +364,7 @@ fn gc(workspace: &Workspace, binary: &Path, extra: &[&str]) -> Value {
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .current_dir(&workspace.0)
         .output()
-        .expect("run clyote-ops gc");
+        .expect("run clyote ops gc");
     assert_eq!(output.status.code(), Some(0), "{}", rendered(&output));
     json_of(&output)
 }
@@ -623,7 +623,7 @@ fn a_version_2_destination_is_refused_migrated_and_then_written_by_a_run() {
         rendered(&refused)
     );
     assert!(
-        rendered(&refused).contains("clyote-ops migrate"),
+        rendered(&refused).contains("clyote ops migrate"),
         "the refusal names the command: {}",
         rendered(&refused)
     );
@@ -702,7 +702,7 @@ fn a_version_2_destination_is_refused_migrated_and_then_written_by_a_run() {
 
 /// What a migrated view does under one write mode: a run overwrites it or merges into it by key,
 /// the runs of before the migration are listed with when their stream last made progress, and
-/// `clyote-ops gc` collects what nothing names (a staged part under a migrated name too) and none
+/// `clyote ops gc` collects what nothing names (a staged part under a migrated name too) and none
 /// of what a view or the history names.
 fn a_migrated_destination_takes_a_run_in_mode(sync_mode: &str, write_mode: &str) {
     let workspace = Workspace::new();
@@ -962,7 +962,7 @@ fn a_destination_with_an_archive_is_migrated_its_superseded_parts_are_released_a
     );
 }
 
-/// The derived pipeline of a Clyote Transform stage over the raw destination: its own destination
+/// The derived pipeline of a `clyote transform` stage over the raw destination: its own destination
 /// is `workspace.derived()`, its source the `clyote-view` document of the raw pipeline.
 fn write_derived(workspace: &Workspace) {
     workspace.write(
@@ -990,7 +990,7 @@ fn transform_run(workspace: &Workspace, binary: &Path, key: &str) -> Output {
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
         .current_dir(&workspace.0)
         .output()
-        .expect("run clyote-transform")
+        .expect("run clyote transform")
 }
 
 /// The files of `parts` moved out of the store at `root`, with where they went. A part is the file
@@ -1018,9 +1018,9 @@ fn restore_parts(hidden: Vec<(PathBuf, PathBuf)>) {
     }
 }
 
-/// A Clyote Transform stage reads the origin through its view. After the origin is migrated, the
+/// A `clyote transform` stage reads the origin through its view. After the origin is migrated, the
 /// stage reads only the records written after the migration (the cursor it took over the parts of
-/// before follows them as they are named now), and `clyote-ops migrate` moves the stage's own
+/// before follows them as they are named now), and `clyote ops migrate` moves the stage's own
 /// pipeline and its output with it. The stage is refused before the migration, writing nothing.
 #[test]
 fn a_transform_stage_over_a_migrated_origin_reads_only_new_records_and_its_outputs_are_migrated() {
@@ -1184,8 +1184,8 @@ fn a_transform_stage_over_a_migrated_origin_reads_only_new_records_and_its_outpu
 }
 
 /// A destination a newer build wrote (a version record above this build's) is read by a mixed
-/// fleet: a run, a Clyote Transform stage over it and `clyote-ops migrate` refuse it, none of them
-/// writes anything, and none of them sends the operator to `clyote-ops migrate`, which would only
+/// fleet: a run, a `clyote transform` stage over it and `clyote ops migrate` refuse it, none of them
+/// writes anything, and none of them sends the operator to `clyote ops migrate`, which would only
 /// make a newer destination look older. What the refusal says is the product's to word; what it
 /// does is asserted here.
 #[test]

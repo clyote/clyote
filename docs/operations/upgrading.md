@@ -1,5 +1,13 @@
 # Upgrading
 
+## From 0.2.0 to 0.3.0
+
+0.3.0 keeps one spelling for each command, and there are no aliases:
+
+- `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` are words of `clyote`. The release archives and the image hold the file `clyote` and no other: a job that started another file starts `clyote` with the word as its first argument.
+- The image tags that ended in `-ops` are gone. Use the one image and pass `ops` as the first argument.
+- `dry-run` is now `sample`.
+
 ## Coming from Runnel 0.1.x
 
 > **This section is new in Clyote 0.2.0.** Everything below the rule that closes this section is the upgrade history of the releases 0.1.0 to 0.1.11, kept as it was written, under the product's former name (Runnel). Read it only if you run one of those releases.
@@ -12,7 +20,7 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 | What | Runnel 0.1.x | Clyote 0.2.0 |
 |---|---|---|
-| Executables | `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich`, `runnel-mcp` | `clyote`, `clyote-ops`, `clyote-transform`, `clyote-enrich`, `clyote-mcp` |
+| Executables | `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich`, `runnel-mcp` | `clyote`, `clyote ops`, `clyote transform`, `clyote enrich`, `clyote mcp` |
 | Environment variables | prefix `RUNNEL_` (for example `RUNNEL_LOG_LEVEL`, `RUNNEL_BIN`) | prefix `CLYOTE_` (`CLYOTE_LOG_LEVEL`, `CLYOTE_BIN`); the rest of each name is unchanged |
 | Diagnostic codes | prefix `RNL-` (for example `RNL-CONTRACT-VERSION-NEWER`) | prefix `CLY-` (`CLY-CONTRACT-VERSION-NEWER`). Codes without a prefix, such as `commit_failed`, keep their name. A monitor that matches the old prefix matches nothing now |
 | Document `api_version` | `runnel/v1` | `clyote/v1`. A manifest, Pipeline or other document that declares the old value is refused |
@@ -26,7 +34,7 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 Any other name that carried the old word changed the same way, one for one.
 
-One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` work too.
+One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. The names `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` work too.
 
 ### Convert your own files
 
@@ -39,11 +47,11 @@ Documents, scripts and deployments you wrote are yours to change; Clyote does no
 
 ### A destination written by Runnel
 
-Clyote does not read, write or migrate a destination that Runnel wrote: not its hidden `_runnel/` area, not its `_runnel_*` columns, not its state. When a destination holds the control state that Runnel kept for a pipeline, and none that Clyote wrote, a run, a repair, a `clyote-transform` or `clyote-enrich` run, a view read and `clyote-ops migrate` refuse it with `CLY-CONTRACT-FORMER-NAME-STORE` and write nothing there. Its hint, which `clyote explain CLY-CONTRACT-FORMER-NAME-STORE` prints offline, reads:
+Clyote does not read, write or migrate a destination that Runnel wrote: not its hidden `_runnel/` area, not its `_runnel_*` columns, not its state. When a destination holds the control state that Runnel kept for a pipeline, and none that Clyote wrote, a run, a repair, a `clyote transform` or `clyote enrich` run, a view read and `clyote ops migrate` refuse it with `CLY-CONTRACT-FORMER-NAME-STORE` and write nothing there. Its hint, which `clyote explain CLY-CONTRACT-FORMER-NAME-STORE` prints offline, reads:
 
 > Written by a 0.1.x release under the former name. Clyote does not read or migrate it: use a 0.1.x binary to read it, or write to a new location.
 
-The first half says why the destination is refused: its data is as Runnel left it, and no Clyote command converts it, `clyote-ops migrate` included. The second half is the choice you have, spelled out below. What the check looks for in each destination type is in the [output contract](../reference/output-contract.md#existing-data).
+The first half says why the destination is refused: its data is as Runnel left it, and no Clyote command converts it, `clyote ops migrate` included. The second half is the choice you have, spelled out below. What the check looks for in each destination type is in the [output contract](../reference/output-contract.md#existing-data).
 
 **A local directory destination is not checked.** It keeps its records under the same names in both releases, so nothing tells the two apart and Clyote does not refuse it. Point the Clyote Pipeline at a new directory; do not let it write into one that Runnel wrote.
 

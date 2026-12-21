@@ -1,5 +1,5 @@
 code	family	crate	summary	action
-adapter_not_compiled	adapter	clyote-ops	The selected destination type is not compiled into this build.	Use a clyote-ops build with the feature of that type enabled.
+adapter_not_compiled	adapter	clyote-ops	The selected destination type is not compiled into this build.	Use a clyote ops build with the feature of that type enabled.
 attachments_decode_failed	attachments	clyote-ops	A committed object could not be decoded.	Check the object format and integrity before retrying.
 attachments_descriptor_invalid	attachments	clyote-ops	The attachment descriptor is invalid.	Correct the descriptor fields and validate the pipeline.
 attachments_failure_receipt_failed	attachments	clyote-ops	Could not persist an attachment failure receipt.	Check receipt storage access and retry the attachment scan.
@@ -34,7 +34,7 @@ commit_pointer_too_large	commit	clyote-ops	The control pointer would exceed its 
 compaction_busy	flat-parts	clyote-ops	Another operation holds the compaction lease.	Wait for the active compaction to finish before retrying.
 configuration_invalid	configuration	clyote-ops	The selected configuration failed validation.	Run clyote validate against the same pipeline and fix the diagnostics.
 control_state_invalid	control	clyote-ops	The control state could not be validated.	Check the selected control location and investigate pointer or manifest integrity.
-databricks_column_mapping_required	migrate	clyote-ops	A Databricks table has no column mapping, so Delta cannot rename its column and the migration stops before it changes any table.	Enable column mapping on each table as the output says, after checking its readers, then run clyote-ops migrate again.
+databricks_column_mapping_required	migrate	clyote-ops	A Databricks table has no column mapping, so Delta cannot rename its column and the migration stops before it changes any table.	Enable column mapping on each table as the output says, after checking its readers, then run clyote ops migrate again.
 day_too_large	flat-parts	clyote-ops	A day exceeded the compaction byte limit.	Review the day's size and increase the compaction byte limit if appropriate.
 destination_not_gcs	destination	clyote-ops	The operation requires a GCS destination.	Select a pipeline with a GCS destination.
 export_decode_failed	export	clyote-ops	A committed object could not be decoded.	Check the committed format, schema and object integrity before retrying.
@@ -56,9 +56,9 @@ lease_lost	control	clyote-ops	The operation lost its control-store lease.	Check 
 lease_policy_invalid	control	clyote-ops	The configured lease policy is invalid.	Check the lease duration and renewal settings.
 max_day_bytes_invalid	flat-parts	clyote-ops	The compaction byte limit is invalid.	Pass a positive --max-day-bytes value.
 merge_failed	flat-parts	clyote-ops	Compaction could not produce the merged Parquet file.	Check the input parts and available temporary storage before retrying.
-migrate_column_dependency	migrate	clyote-ops	Something the migration cannot make again depends on a column it renames (a view, computed column, index or check), so it stops before any table changes.	Drop what depends on the column, run clyote-ops migrate again, then make it again over the new column name.
-migrate_columns_conflict	migrate	clyote-ops	A table or sheet holds both the old and the new name of a renamed column, so renaming would lose one of them and the migration stops.	Merge the two columns or drop the one you do not need, then run clyote-ops migrate again.
-migrate_failed	migrate	clyote-ops	The migration stopped part-way: a part could not be rewritten, a table could not be renamed, or the version could not be recorded.	Read the cause in the output, fix it, and run clyote-ops migrate again; it resumes and repeats nothing.
+migrate_column_dependency	migrate	clyote-ops	Something the migration cannot make again depends on a column it renames (a view, computed column, index or check), so it stops before any table changes.	Drop what depends on the column, run clyote ops migrate again, then make it again over the new column name.
+migrate_columns_conflict	migrate	clyote-ops	A table or sheet holds both the old and the new name of a renamed column, so renaming would lose one of them and the migration stops.	Merge the two columns or drop the one you do not need, then run clyote ops migrate again.
+migrate_failed	migrate	clyote-ops	The migration stopped part-way: a part could not be rewritten, a table could not be renamed, or the version could not be recorded.	Read the cause in the output, fix it, and run clyote ops migrate again; it resumes and repeats nothing.
 migrate_scope_invalid	migrate	clyote-ops	The pipeline ID or the --timeout-seconds value of the migration is invalid.	Pass a valid pipeline file and a --timeout-seconds value from 1 to 604800.
 migrate_unavailable	migrate	clyote-ops	The migration could not open the control state or the data of the destination.	Check the destination location, credentials and access, then retry.
 name_taken	flat-parts	clyote-ops	An existing object occupies the compaction output name.	Inspect the existing object and resolve the name conflict before retrying.
@@ -73,7 +73,7 @@ repartition_deadline_exceeded	repartition	clyote-ops	Repartition ran out of time
 repartition_input_unsupported	repartition	clyote-ops	The committed input cannot be safely repartitioned.	Check that the selected stream has a supported committed object view.
 repartition_limit_exceeded	repartition	clyote-ops	The committed view exceeds a repartition limit.	Review the input size and adjust the applicable repartition limit.
 repartition_limits_invalid	repartition	clyote-ops	The requested repartition limits are invalid.	Use valid positive values for the operation's limits.
-repartition_plan_invalid	repartition	clyote-ops	The repartition plan is invalid.	Generate a fresh plan with clyote-ops repartition plan.
+repartition_plan_invalid	repartition	clyote-ops	The repartition plan is invalid.	Generate a fresh plan with clyote ops repartition plan.
 repartition_plan_read_failed	repartition	clyote-ops	The repartition plan file could not be read.	Check the plan path and read permissions.
 repartition_plan_stale	repartition	clyote-ops	The committed input no longer matches the plan.	Generate a fresh plan against the current committed view.
 repartition_plan_too_large	repartition	clyote-ops	The repartition plan file exceeds its size limit.	Generate a new plan for a smaller operation.

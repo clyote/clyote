@@ -1,7 +1,7 @@
 //! The taxonomy document: a versioned label set, `kind: taxonomy`.
 //!
-//! A taxonomy is proposed as a `draft` and becomes `approved` when a person approves it. Clyote Enrich
-//! classifies only with an approved one. The label set is the contract: `clyote-enrich validate` and the
+//! A taxonomy is proposed as a `draft` and becomes `approved` when a person approves it. `clyote enrich`
+//! classifies only with an approved one. The label set is the contract: `clyote enrich validate` and the
 //! version lock read it through [`label_set_digest`].
 
 use std::fmt;

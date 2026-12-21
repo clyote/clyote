@@ -18,7 +18,7 @@ const STREAM_SCHEMAS: &str = "/output/stream_schemas";
 /// Checks the declared schema of every output table of `block` in `pipeline`. `input_columns` are
 /// the columns the input rows are known to have, as for [`crate::parse_enrich`]. When they are not
 /// known, a property that is not an operation column or a row column is presumed to be an input
-/// column, except that a name starting with `_clyote_enrich_` is never an input: Clyote Enrich reserves it.
+/// column, except that a name starting with `_clyote_enrich_` is never an input: `clyote enrich` reserves it.
 pub fn check_stream_schemas(
     block: &EnrichBlock,
     pipeline: &Value,
@@ -114,7 +114,7 @@ pub fn check_stream_schemas(
                         "ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN",
                         "pipeline",
                         format!("{base}/properties/{}", segment(name)),
-                        "A property is neither an input column nor a column an operation or the row produces. `clyote-enrich describe --table <table>` prints the columns.",
+                        "A property is neither an input column nor a column an operation or the row produces. `clyote enrich describe --table <table>` prints the columns.",
                     )
                     .with_detail(format!("property `{name}`")),
                 );

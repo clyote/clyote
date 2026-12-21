@@ -514,7 +514,7 @@ number from `destination_buffer_peak_bytes` (an estimate for the output format
 buffers), from `memory_estimate` (the run budget's counters, see below) and from the cgroup
 peak.
 
-**Estimated memory in the output.** `clyote dry-run --json` and `clyote check --json` carry
+**Estimated memory in the output.** `clyote sample --json` and `clyote check --json` carry
 `memory_estimate`, the run budget's counters: `limit_bytes`, `peak_bytes`, `waits`, `wait_micros`,
 `forced_admissions`, `rejections`, `streamed_pages`, `buffered_pages`, `selected_pages`. They are
 estimates of retained heap, not RSS, and they sit beside `process_peak_rss_kib`, never in place of
@@ -667,7 +667,7 @@ A workload passes only if all of these hold, **with no exemption for any workloa
 The workloads go through real TLS to a local provider and the production HTTPS client, with the real
 executor and Avro or Parquet writers. They are not warmed up: the process pays for everything it
 loads. A workload whose process is `production-binary` runs the shipped `clyote` as a child of its
-test binary (`clyote dry-run --json` or `clyote run --json`, trusting only the provider's certificate
+test binary (`clyote sample --json` or `clyote run --json`, trusting only the provider's certificate
 through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds it, the fake GCS the
 `run` workload writes to, and `/tmp`.
 
@@ -677,7 +677,7 @@ through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds i
 | `gate_gzip_jsonl`, `gate_zip_jsonl` | the same rows as one gzip member or one ZIP archive (four files) per page |
 | `gate_parents_extra_fields` | `25 x pages` parents, each handing a field to a child request of five records |
 | `gate_multi_worker`, `gate_multi_worker_pressure`, `gate_multi_worker_pressure_refused` | four streams, four workers; the second on ordinary JSON whose cursor reads an index of the body, so each page is held whole, under the smallest budget (4 MiB) with pages of 1,000 rows of 512 bytes of text; the third with 4 KiB of text per row, a body over the budget, refused |
-| `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `clyote dry-run` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
+| `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `clyote sample` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
 | `gate_cli_run_gcs` | the shipped `clyote run` of the default build on the same gzip JSON lines as `gate_cli_gzip_jsonl` (40 and 160 pages): extraction, Avro staging, publication and commit to a fake Cloud Storage in the same cgroup (`CLYOTE_GCS_LOOPBACK_ENDPOINT`, anonymous credentials) |
 | `gate_dedup_overwrite_avro`, `gate_dedup_overwrite_refused` | the bounded dedup mode at 10,000 rows (a tenth repeating keys) and at 40,000 rows, which the default budget refuses |
 | `gate_dedup_append_avro`, `gate_dedup_append_refused` | `append_deduped` at the 512 MiB instance budgets (128 MiB run, 64 MiB buffer), in memory: a committed view of 5,000 rows merged with 5,000 new rows, a tenth of them replacing committed ids; and a view of 40,000 rows with 10,000 new rows, which the buffer refuses |

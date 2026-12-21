@@ -1,5 +1,4 @@
-//! The `clyote` executable, run: each command surface in the one binary, by its word and by the
-//! name the binary is run under.
+//! The `clyote` executable, run: each command surface in the one binary, by its word.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -76,39 +75,27 @@ fn each_word_runs_its_surface_with_no_other_executable_beside() {
         );
         assert_eq!(
             text(&output.stdout),
-            format!("clyote-{word} {VERSION}\n"),
+            format!("clyote {word} {VERSION}\n"),
             "{word}"
+        );
+        // A usage refusal names the command as it is typed, not the file that was started.
+        let refused = run(&clyote, &[word, "--no-such-flag"], &[]);
+        assert_eq!(refused.status.code(), Some(64), "{word}");
+        assert!(
+            text(&refused.stderr).contains(&format!("Run 'clyote {word} help'")),
+            "{word}: {}",
+            text(&refused.stderr)
         );
     }
 }
 
 #[test]
-fn the_name_of_a_companion_runs_that_surface() {
+fn a_file_named_after_a_surface_is_still_the_whole_command() {
     let directory = scratch("names");
-    for word in held() {
-        let name = format!("clyote-{word}");
-        let alias = alone(&directory, &name);
-        let output = run(&alias, &["--version"], &[]);
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{word}: {}",
-            text(&output.stderr)
-        );
-        assert_eq!(
-            text(&output.stdout),
-            format!("{name} {VERSION}\n"),
-            "{word}"
-        );
-        // A usage line names the surface, not the file the process was started from.
-        let refused = run(&alias, &["--no-such-flag"], &[]);
-        assert_eq!(refused.status.code(), Some(64), "{word}");
-        assert!(
-            text(&refused.stderr).contains(&format!("Run '{name} help'")),
-            "{word}: {}",
-            text(&refused.stderr)
-        );
-    }
+    let renamed = alone(&directory, "clyote-ops");
+    let output = run(&renamed, &["--version"], &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), format!("clyote {VERSION}\n"));
 }
 
 #[test]
@@ -140,7 +127,7 @@ fn help_lists_the_companions_as_built_in() {
     for word in ["transform", "enrich"] {
         assert!(
             printed.lines().any(|line| {
-                line.contains(&format!("clyote-{word}"))
+                line.trim_start().starts_with(word)
                     && line.contains("built into clyote")
                     && line.contains(&format!("run `clyote {word} help`"))
             }),
@@ -173,7 +160,7 @@ fn the_mcp_server_finds_every_command_in_its_own_executable() {
     ] {
         let expected = if held { "built in" } else { "not found" };
         assert!(
-            line.contains(&format!("clyote-{word} {expected};")),
+            line.contains(&format!("clyote {word} {expected};")),
             "{line}"
         );
     }

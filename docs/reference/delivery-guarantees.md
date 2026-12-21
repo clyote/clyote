@@ -592,7 +592,7 @@ commit pointer, or when a fresh generation replaces it. Tests
 `data_integrity_gc_keeps_carried_pages_when_retention_expires_during_resume` and
 `maintenance_carried_objects_remain_live_after_age_expiry_while_the_entry_exists`.
 
-`clyote-ops gc --delete` never selects a part of a listed chain, whatever the
+`clyote ops gc --delete` never selects a part of a listed chain, whatever the
 retention period says. The collector reads the commit pointer when it starts and reads it again before it
 deletes. If the pipeline published or resumed a run in between, the collector
 deletes nothing, prints `the pipeline published or resumed a run while
@@ -816,7 +816,7 @@ length, and it replaced an existing output instead of creating it once.
   S3 location `s3a://`). Delivery stays at-least-once. Experimental, and never run against a catalog
   on S3.
 - **Not offered.** Raw file landing, `layout`, `events` and collection. Each is an unknown field at
-  validation, except collection, which `clyote-ops gc` refuses before any call.
+  validation, except collection, which `clyote ops gc` refuses before any call.
 
 ## Capabilities by store
 
@@ -827,7 +827,7 @@ Cells read yes, no, or condition. A condition names what must hold.
 | Staged commit | yes | yes | yes | yes |
 | Pointer compare-and-set | yes | condition: `If-Match` on the ETag the key holds now; create-only `If-None-Match: *` | condition: `If-Match` on the ETag; create-only `If-None-Match: *` | condition: one machine, not a network mount |
 | Lease | yes | condition: the lease lives in the pointer, so it holds where the pointer compare-and-set holds | condition: as for S3 | condition: as for the local compare-and-set |
-| Collection (`clyote-ops gc`) | yes | no: refused before any call with `CLY-DESTINATION-OPERATION-UNSUPPORTED` | no: as for S3 | yes |
+| Collection (`clyote ops gc`) | yes | no: refused before any call with `CLY-DESTINATION-OPERATION-UNSUPPORTED` | no: as for S3 | yes |
 | Raw file landing (`raw_path`) | yes | no: unknown field at validation | no: unknown field at validation | yes |
 | Layout options (`layout`, `empty_part`) | yes | no: unknown field at validation | no: unknown field at validation | no: unknown field at validation |
 | Events (`events`) | yes | no: unknown field at validation | no: unknown field at validation | no: unknown field at validation |
@@ -846,7 +846,7 @@ Every command that remains Cloud Storage- or local-only (`gc`, `repartition`, `f
 unsupported types before building a client, with `CLY-DESTINATION-OPERATION-UNSUPPORTED` naming the
 `destination_type`.
 
-The `clyote-ops` binary defaults to `gcs` and `local` and provides opt-in Cargo features for
+The `clyote ops` binary defaults to `gcs` and `local` and provides opt-in Cargo features for
 `duckdb`, `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql` and `mssql`.
 When a destination type is compiled out of the binary, loading the pipeline refuses it before any
 call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), naming the feature.
@@ -866,14 +866,14 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   and the cursor stay as they were, and the staged parts stay in storage. What
   to do: run the pipeline again once storage responds normally. If the failed
   run already has a terminal record, give the next run a new idempotency key.
-  `clyote-ops gc --delete` removes the leftover parts once they are older than
+  `clyote ops gc --delete` removes the leftover parts once they are older than
   its `min_age_seconds`.
 - **Interrupted attempts can leave staged parts.** A run that stops after it
   uploaded its parts and before the commit, for example a killed process, leaves
   those parts in storage, and the recovery run that finishes the work does not
   remove them. They are not referenced by any commit, so no reader sees them,
   but they take space until they are collected. For Cloud Storage, remove them
-  with `clyote-ops gc --pipeline <file> --delete` (it removes parts older than
+  with `clyote ops gc --pipeline <file> --delete` (it removes parts older than
   `min_age_seconds`, see [automatic maintenance](../operations/automatic-maintenance.md)); a local directory has the
   same collector. S3 and Azure Blob Storage have none: the command is refused
   with `CLY-DESTINATION-OPERATION-UNSUPPORTED`, so there the operator deletes
@@ -905,7 +905,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   after `lease_deadline`; the next run starts from the state that the commit
   pointer holds.
 - **`clyote status` reads every compiled destination through `--pipeline`.** `clyote status`,
-  `clyote state reset`, `clyote serve`, and `clyote-ops history` open the
+  `clyote state reset`, `clyote serve`, and `clyote ops history` open the
   destination's commit control store through the destination contract for every adapter compiled
   into the binary (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`,
   `postgres`, `mysql`, `mssql`, `snowflake`, and `redshift`).
@@ -939,7 +939,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   - The checkpoints that earlier windows of the run committed stay committed.
     The refused window publishes none.
   - Staged objects and landed files of the failed attempt belong to no commit.
-    On a GCS or local destination, `clyote-ops gc` removes the staged objects. The
+    On a GCS or local destination, `clyote ops gc` removes the staged objects. The
     landed-files collector removes landed files that no committed row names once
     they are seven days old.
   - A retry with the idempotency key of the failed run returns the stored
@@ -962,7 +962,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
 
 ### Publication of a derived output
 
-Each output of a Clyote Transform or Clyote Enrich pipeline publishes after its own run, while the
+Each output of a `clyote transform` or `clyote enrich` pipeline publishes after its own run, while the
 pipeline that holds the outputs still holds its lease and nothing renews that lease
 during the publication. The tests listed below verify the following for the flat parts of
 an output, its events, the calls its Iceberg snapshot makes to a REST catalog and to the
@@ -975,7 +975,7 @@ run result and the log name each pending output and its reason, and the next run
 pipeline finishes the publication, also for an output that publishes flat parts only.
 An output that reaches its publication with no time left makes no call to storage and is
 pending. A run that loses its lease to another holder keeps its exit code and its
-diagnostic. No test drives a Clyote Enrich pipeline through this path end to end, and nothing
+diagnostic. No test drives a `clyote enrich` pipeline through this path end to end, and nothing
 here was run against Google Cloud Storage, a real catalog or Pub/Sub, except the
 emulator test `a_publication_that_runs_out_of_budget_is_pending_and_the_next_run_finishes_it`,
 which is ignored without the emulator. Tests

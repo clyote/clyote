@@ -1,12 +1,12 @@
-//! The Clyote Enrich stage `pipeline add --with enrich` writes: one classification operation over a text
+//! The `clyote enrich` stage `pipeline add --with enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
-//! output schema is the one `clyote-enrich validate --print-schema` prints for the stage, so the schema
+//! output schema is the one `clyote enrich validate --print-schema` prints for the stage, so the schema
 //! `pipeline add` writes is the one the engine computes.
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
-/// The flags of the Clyote Enrich stage.
+/// The flags of the `clyote enrich` stage.
 #[derive(Default)]
 pub(super) struct Flags {
     pub(super) stage: Option<String>,

@@ -1,4 +1,4 @@
-//! The tools of Clyote Enrich that read a Pipeline and its state: their real results against the
+//! The tools of `clyote enrich` that read a Pipeline and its state: their real results against the
 //! output schemas the server lists, from a copy of the repository's example whose destination is a
 //! local directory of the working directory.
 //!

@@ -1,5 +1,5 @@
 //! The world of a run test: an origin pipeline committed to a local directory (its rows carry the
-//! landed audio's columns), an enrich pipeline over it with a local destination, and the `clyote-enrich`
+//! landed audio's columns), an enrich pipeline over it with a local destination, and the `clyote enrich`
 //! binary. Everything is a file in a directory of the test; the model is the fake Vertex.
 #![allow(dead_code)]
 
@@ -87,7 +87,7 @@ pub enum VersionColumn {
     Plain,
     /// `{type: string, nullable: true}`, what the stub writer of `taxonomy approve` writes.
     Nullable,
-    /// `{type: [string, "null"]}`, what `clyote-enrich describe` prints.
+    /// `{type: [string, "null"]}`, what `clyote enrich describe` prints.
     Union,
 }
 
@@ -97,7 +97,7 @@ pub struct Settings {
     pub pipeline_id: String,
     pub endpoint: String,
     pub ops: Ops,
-    /// `budget.max_tokens` with `period: day`. Every stage declares one, as `clyote-enrich validate`
+    /// `budget.max_tokens` with `period: day`. Every stage declares one, as `clyote enrich validate`
     /// requires; the default is far above what a test spends.
     pub max_tokens: Option<u64>,
     /// `budget.period`, as the document spells it.
@@ -462,7 +462,7 @@ enrich:
         file
     }
 
-    /// `clyote-enrich <args> --pipeline <file>` in this world.
+    /// `clyote enrich <args> --pipeline <file>` in this world.
     pub fn enrich(&self, args: &[&str], pipeline: &Path) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"));
         command
@@ -476,12 +476,12 @@ enrich:
         command
     }
 
-    /// Runs `clyote-enrich run --json` and returns its result with the exit code.
+    /// Runs `clyote enrich run --json` and returns its result with the exit code.
     pub fn run(&self, pipeline: &Path, key: &str) -> (Option<i32>, Value, String) {
         let output = self
             .enrich(&["run", "--json", "--idempotency-key", key], pipeline)
             .output()
-            .expect("run clyote-enrich");
+            .expect("run clyote enrich");
         parsed(output)
     }
 }

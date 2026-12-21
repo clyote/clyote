@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "binary": "clyote-transform",
+  "binary": "clyote transform",
   "version": "0.2.0",
   "global_arguments": [
     {
@@ -262,7 +262,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The stage to describe: its key under `transform`. Without it, every Clyote Transform stage of the Pipeline is described"
+          "help": "The stage to describe: its key under `transform`. Without it, every `clyote transform` stage of the Pipeline is described"
         },
         {
           "long": "--json",

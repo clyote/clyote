@@ -1,4 +1,4 @@
-//! `clyote-ops gc`: find, and with `--delete` remove, staged GCS or local objects of one pipeline that no
+//! `clyote ops gc`: find, and with `--delete` remove, staged GCS or local objects of one pipeline that no
 //! committed view or history references (parts of runs that failed or were superseded before
 //! publishing them). With `--files` it also collects the pipeline's landed raw files that no
 //! committed row references and that were last updated at least seven days ago.

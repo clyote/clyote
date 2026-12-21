@@ -7,7 +7,7 @@ use std::process::{Command, Output, Stdio};
 
 /// Whether this build has a writer for the `duckdb` destination. The feature of this package is not the
 /// only way to it: a workspace build can turn on `duckdb` of `clyote-destinations` for another package.
-/// The `clyote-ops` binary of this package is built in the same Cargo invocation as this test
+/// The `clyote ops` binary of this package is built in the same Cargo invocation as this test
 /// executable, so both have the same answer, provided no test replaces the binary (the nested builds of
 /// the tests of other packages go to a target directory of their own).
 fn duckdb_compiled() -> bool {
@@ -15,7 +15,7 @@ fn duckdb_compiled() -> bool {
     clyote_core::destinations::runtime("duckdb").is_some()
 }
 
-/// Runs `clyote-ops` with `args` in a fresh directory named `name` that holds no file.
+/// Runs `clyote ops` with `args` in a fresh directory named `name` that holds no file.
 fn run_in(name: &str, args: &[&str]) -> Output {
     let dir = std::env::temp_dir().join(format!(
         "clyote-ops-history-matrix-{}-{name}",
@@ -28,7 +28,7 @@ fn run_in(name: &str, args: &[&str]) -> Output {
         .current_dir(&dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-ops");
+        .expect("run clyote ops");
     let _ = std::fs::remove_dir_all(&dir);
     output
 }

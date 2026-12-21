@@ -1,16 +1,16 @@
-//! `clyote-enrich taxonomy`: how a smart classification gets its labels.
+//! `clyote enrich taxonomy`: how a smart classification gets its labels.
 //!
-//! - `clyote-enrich taxonomy propose` samples the texts the classification reads and drafts a taxonomy
+//! - `clyote enrich taxonomy propose` samples the texts the classification reads and drafts a taxonomy
 //!   ([`propose`]). The draft is written to the destination's store, create-only, and never
 //!   activates anything.
-//! - `clyote-enrich taxonomy approve` checks a draft a person edited, stamps it approved and writes the
+//! - `clyote enrich taxonomy approve` checks a draft a person edited, stamps it approved and writes the
 //!   approved file into the configuration repository ([`approve`]). When the classification
 //!   reclassifies on a version change it also writes the backfill pipeline stub ([`backfill`]).
 //!
-//! - `clyote-enrich taxonomy drift` sums the stats of the runs over a window and, when the share of `other`
+//! - `clyote enrich taxonomy drift` sums the stats of the runs over a window and, when the share of `other`
 //!   passes the threshold, drafts the next version ([`drift`]).
 //!
-//! All the commands load the pipeline offline like `clyote-enrich validate` and exit with `0` on success,
+//! All the commands load the pipeline offline like `clyote enrich validate` and exit with `0` on success,
 //! `2` when they refuse before changing anything (invalid documents, an invalid draft, nothing to
 //! sample), and `3` when the model or a store fails after the work began.
 
@@ -59,7 +59,7 @@ pub enum TaxonomyCommand {
     Drift(Box<DriftArgs>),
 }
 
-/// The documents of a pipeline, as every Clyote Enrich command names them.
+/// The documents of a pipeline, as every `clyote enrich` command names them.
 #[derive(clap::Args, Clone, Default)]
 pub struct Documents {
     /// Pipeline document that holds the `enrich` stage. It names its source and
@@ -82,7 +82,7 @@ impl Documents {
     }
 }
 
-/// The process entry of `clyote-enrich taxonomy`.
+/// The process entry of `clyote enrich taxonomy`.
 pub fn taxonomy(command: &TaxonomyCommand) -> ExitCode {
     let console = &mut Process;
     ExitCode::from(match command {
@@ -173,7 +173,7 @@ pub fn select<'a>(
     ]))
 }
 
-/// Prints the diagnostics of a refusal, as `clyote-enrich validate` does, and returns exit code `2`.
+/// Prints the diagnostics of a refusal, as `clyote enrich validate` does, and returns exit code `2`.
 pub(crate) fn refuse(console: &mut dyn Console, json: bool, failure: &Failure) -> u8 {
     let failure = &Failure(
         failure

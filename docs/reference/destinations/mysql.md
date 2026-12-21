@@ -88,7 +88,7 @@ and find the control table intact. Names over 64 characters are refused with
 `CLY-MYSQL-DESTINATION-TABLE-NAME-INVALID` rather than truncated, and a stream whose table would
 be named `clyote_control_objects`, or like another stream's table, with
 `CLY-MYSQL-DESTINATION-TABLE-NAME-CONFLICT`. Column names starting with `_clyote_` and the name
-`_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a Clyote Enrich stage.
+`_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a `clyote enrich` stage.
 
 ## Types
 

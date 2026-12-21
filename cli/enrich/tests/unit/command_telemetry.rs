@@ -1,4 +1,4 @@
-//! The telemetry table of `clyote-enrich`: every visible command is covered once, by the wrapper,
+//! The telemetry table of `clyote enrich`: every visible command is covered once, by the wrapper,
 //! by its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 
@@ -24,7 +24,7 @@ fn observed_as(operation: &'static str, start_failure_class: &'static str) -> Co
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
     verify_table("enrich", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY)
-        .unwrap_or_else(|errors| panic!("clyote-enrich telemetry drifted:\n{}", errors.join("\n")));
+        .unwrap_or_else(|errors| panic!("clyote enrich telemetry drifted:\n{}", errors.join("\n")));
 }
 
 #[test]

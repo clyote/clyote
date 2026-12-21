@@ -89,7 +89,7 @@ The configured destination prefix, when present, precedes `_clyote/`:
 | `control/` | Mutable run state: `pipelines/` (commit pointers, cursors), `runs/`, `commits/`, `outcomes/`, `maintenance/`, `owners/` (raw-folder ownership) and `enrich/` |
 | `staging/` | Staged output, `staging/<pipeline>/<run>/<attempt>/...` |
 
-One layout applies to every process that shares a control root: Clyote, Clyote Transform, Clyote Enrich and
-Clyote Ops. Grant those processes object access on `_clyote/control/`, read access on
+One layout applies to every process that shares a control root: Clyote, `clyote transform`, `clyote enrich` and
+`clyote ops`. Grant those processes object access on `_clyote/control/`, read access on
 `_clyote/config/` where they read configuration from the bucket, and the staging grants the run
 needs. Staged and published data keep their paths; only control records moved under `control/`.

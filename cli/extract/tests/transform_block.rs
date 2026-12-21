@@ -2,7 +2,7 @@
 //! checks every stage. A Pipeline that extracts keeps its stages beside the extraction, which
 //! `clyote` runs alone. A stage over a `clyote-view` source reads that source as it is, so the
 //! pipeline extracts nothing, and the binary refuses it with `CLY-TRANSFORM-NOT-IN-CLYOTE`: Clyote
-//! does not transform, and `clyote-transform run --stage` runs the stage. The refusal comes in
+//! does not transform, and `clyote transform run --stage` runs the stage. The refusal comes in
 //! `validate`, `run` and `serve`, before any source or commit effect. The run path is in
 //! `cli/transform/tests/transform_run.rs`.
 #![cfg(all(feature = "gcs", feature = "http"))]
@@ -172,7 +172,7 @@ mod not_in_clyote {
 
     const NOT_IN_CLYOTE: &str = "CLY-TRANSFORM-NOT-IN-CLYOTE";
 
-    const MESSAGE: &str = "Clyote does not transform. A pipeline with a transform stage on a view or files source is run by `clyote-transform run --stage`, and the origin pipeline it reads is run by `clyote run`.";
+    const MESSAGE: &str = "Clyote does not transform. A pipeline with a transform stage on a view or files source is run by `clyote transform run --stage`, and the origin pipeline it reads is run by `clyote run`.";
 
     /// A project whose pipeline holds a valid `transform` stage on a `clyote-view` source.
     fn project(name: &str) -> PathBuf {
@@ -273,7 +273,7 @@ mod enrich_not_in_clyote {
 
     const NOT_IN_CLYOTE: &str = "CLY-ENRICH-NOT-IN-CLYOTE";
 
-    const MESSAGE: &str = "Clyote does not enrich. A pipeline with an enrich stage on a view or files source is run by `clyote-enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.";
+    const MESSAGE: &str = "Clyote does not enrich. A pipeline with an enrich stage on a view or files source is run by `clyote enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.";
 
     fn project(name: &str) -> PathBuf {
         let bundle =
@@ -358,7 +358,7 @@ fn a_stage_that_its_companion_accepts_leaves_standard_output_one_json_document()
         &companion,
         format!(
             "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
-            clyote_core::product::binary::TRANSFORM,
+            clyote_core::product::command::TRANSFORM,
             env!("CARGO_PKG_VERSION")
         ),
     )

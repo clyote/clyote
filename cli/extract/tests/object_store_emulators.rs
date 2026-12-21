@@ -10,8 +10,8 @@
 //! - two concurrent `clyote run` processes on one pipeline (one commits, the other is refused);
 //! - a run killed between staging and the commit pointer write, followed by recovery on the next
 //!   run (committed view intact) and staging garbage collection of the killed attempt's leftover;
-//! - the output contract migration of `clyote-ops migrate` on a destination made version 2
-//!   (`object_store_emulators/migration.rs`), through the `clyote` and `clyote-ops` binaries.
+//! - the output contract migration of `clyote ops migrate` on a destination made version 2
+//!   (`object_store_emulators/migration.rs`), through the `clyote` and `clyote ops` binaries.
 //!
 //! Every test is `#[ignore]`d by default and returns early unless its emulator environment variable
 //! is set.

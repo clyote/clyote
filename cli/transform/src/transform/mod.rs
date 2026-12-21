@@ -1,9 +1,9 @@
 //! The composition root's side of the `transform` block.
 //!
-//! Clyote Transform runs every output's SQL over named Arrow batches, one list of batches per input stream.
+//! `clyote transform` runs every output's SQL over named Arrow batches, one list of batches per input stream.
 //! Each result is then checked against its destination table schema, so the caller receives either
 //! every output, checked, or one diagnostic and nothing. No output reaches a commit on a failure.
-//! Clyote Transform itself reads no file and opens no connection; the reserved `_clyote_*` columns are
+//! `clyote transform` itself reads no file and opens no connection; the reserved `_clyote_*` columns are
 //! checked here, and for an Iceberg destination so are the field IDs, from the destination schema
 //! the caller supplies.
 //!
@@ -254,7 +254,7 @@ fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Dia
 }
 
 /// Prints one line that names why the SQL of an output failed, below the diagnostic. The text is
-/// Clyote Transform's: the engine's planning message (columns, functions and SQL fragments, at most 512
+/// `clyote transform`'s: the engine's planning message (columns, functions and SQL fragments, at most 512
 /// bytes), or only the class of an error raised while the query ran over the input. It never holds a
 /// value of the input. The line goes to standard error and nowhere else: the structured log and the
 /// run outcome carry the registered code only.

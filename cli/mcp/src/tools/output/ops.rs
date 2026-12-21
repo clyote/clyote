@@ -1,4 +1,4 @@
-//! The documents the `clyote-ops` commands print, as the tools return them under `output`.
+//! The documents the `clyote ops` commands print, as the tools return them under `output`.
 //! Sources, all under `cli/ops/src/commands/`: `attachments.rs` (`InventoryReport`,
 //! `SyncReport`), `export.rs` (`export_to_jsonl`), `flat_parts.rs`, `gc.rs` and `gc/local.rs`,
 //! `history.rs` (`HistoryAuditReport`, `RunIndexReport` and `CollectReport` of
@@ -55,7 +55,7 @@ fn provenance() -> Value {
     )
 }
 
-/// `clyote-ops attachments inventory`: `InventoryReport`.
+/// `clyote ops attachments inventory`: `InventoryReport`.
 fn inventory() -> Value {
     let item = object(
         props([
@@ -125,7 +125,7 @@ fn inventory() -> Value {
     )
 }
 
-/// `clyote-ops attachments sync`: `SyncReport`.
+/// `clyote ops attachments sync`: `SyncReport`.
 fn sync() -> Value {
     note(
         object(
@@ -162,7 +162,7 @@ fn sync() -> Value {
     )
 }
 
-/// `clyote-ops export --jsonl`: one record on each line of standard output. The tool returns a
+/// `clyote ops export --jsonl`: one record on each line of standard output. The tool returns a
 /// text of several lines as a string, one line as the record's object, and no line as no `output`.
 fn export() -> Value {
     json!({
@@ -171,7 +171,7 @@ fn export() -> Value {
     })
 }
 
-/// `clyote-ops flat-parts`: the report of each stream.
+/// `clyote ops flat-parts`: the report of each stream.
 fn flat_parts() -> Value {
     let outcome = object(
         props([
@@ -245,7 +245,7 @@ fn stopped() -> Value {
     )
 }
 
-/// `clyote-ops gc`: the report of a Cloud Storage destination, or of a local one.
+/// `clyote ops gc`: the report of a Cloud Storage destination, or of a local one.
 fn gc() -> Value {
     let files = |items: Value| {
         object(
@@ -322,7 +322,7 @@ fn gc() -> Value {
     )
 }
 
-/// `clyote-ops history audit`: `HistoryAuditReport`.
+/// `clyote ops history audit`: `HistoryAuditReport`.
 fn history_audit() -> Value {
     note(
         object(
@@ -351,7 +351,7 @@ fn history_audit() -> Value {
     )
 }
 
-/// `clyote-ops history index`: `RunIndexReport` for a build or a removal, `CollectReport` with
+/// `clyote ops history index`: `RunIndexReport` for a build or a removal, `CollectReport` with
 /// `collect`.
 fn history_index() -> Value {
     note(
@@ -397,7 +397,7 @@ fn history_index() -> Value {
     )
 }
 
-/// `clyote-ops migrate`: `outcome_value`.
+/// `clyote ops migrate`: `outcome_value`.
 fn migrate() -> Value {
     let step = object(
         props([
@@ -501,7 +501,7 @@ fn migrate() -> Value {
     )
 }
 
-/// `clyote-ops repartition plan`.
+/// `clyote ops repartition plan`.
 fn repartition_plan() -> Value {
     note(
         object(
@@ -517,7 +517,7 @@ fn repartition_plan() -> Value {
     )
 }
 
-/// `clyote-ops repartition apply`.
+/// `clyote ops repartition apply`.
 fn repartition_apply() -> Value {
     note(
         object(

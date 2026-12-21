@@ -162,7 +162,7 @@ impl Scenario {
             self.world
                 .enrich(&all, &self.pipeline())
                 .output()
-                .expect("run clyote-enrich"),
+                .expect("run clyote enrich"),
         )
     }
 
@@ -584,7 +584,7 @@ fn drift_drafts_from_the_recorded_stats_and_calls_no_model_so_it_spends_no_token
     command
         .env("CLYOTE_TOKEN_LIMIT", "1")
         .env("CLYOTE_TOKEN_LEDGER", &ledger);
-    let (code, result, stderr) = parsed(command.output().expect("run clyote-enrich"));
+    let (code, result, stderr) = parsed(command.output().expect("run clyote enrich"));
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "proposed", "{result}");
     assert_eq!(s._fake.seen().len(), calls_before, "drift called no model");

@@ -52,6 +52,12 @@ fn write_apart(mut program: Command, input: &str) {
     assert!(child.wait().unwrap().success(), "{program:?}");
 }
 
+/// The command the executable `name` runs, which it reports as its product: `clyote ops` for
+/// `clyote-ops`.
+fn command_of(name: &str) -> String {
+    name.replacen('-', " ", 1)
+}
+
 struct Install(PathBuf);
 
 impl Install {
@@ -99,7 +105,13 @@ impl Install {
 
     /// The sibling `name` beside `clyote`, of this release, running `body`.
     fn sibling(&self, name: &str, body: &str) -> PathBuf {
-        self.script(&self.bin(), name, name, env!("CARGO_PKG_VERSION"), body)
+        self.script(
+            &self.bin(),
+            name,
+            &command_of(name),
+            env!("CARGO_PKG_VERSION"),
+            body,
+        )
     }
 
     /// `clyote` of this install with an empty `PATH` and none of the override variables.
@@ -309,7 +321,10 @@ fn a_missing_sibling_is_refused_with_where_it_looked_and_how_to_override() {
         // The hint is one line of at most 160 characters that says what to install and what to set.
         let hint = stderr.lines().last().unwrap();
         assert!(hint.chars().count() <= 160, "{hint}");
-        assert!(hint.contains(binary) && hint.contains(variable), "{hint}");
+        assert!(
+            hint.contains(&command_of(binary)) && hint.contains(variable),
+            "{hint}"
+        );
     }
 }
 
@@ -320,7 +335,7 @@ fn a_sibling_of_another_release_is_refused_before_it_runs() {
         install.script(
             &install.bin(),
             binary,
-            binary,
+            &command_of(binary),
             "0.0.1-other",
             "echo sibling-ran\n",
         );
@@ -352,7 +367,7 @@ fn an_option_before_the_word_is_a_usage_error_and_starts_nothing() {
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     assert!(
         text(&output.stderr).contains(
-            "error: options written before `transform` are not passed to clyote-transform; write them after the word, as in `clyote transform --json`\n"
+            "error: options written before `transform` are not passed to clyote transform; write them after the word, as in `clyote transform --json`\n"
         ),
         "{}",
         text(&output.stderr)

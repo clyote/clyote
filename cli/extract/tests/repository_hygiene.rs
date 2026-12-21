@@ -372,7 +372,7 @@ const HYGIENE_DIR: &str = "cli/extract/tests/hygiene/";
 const USER_MANIFESTS: &str = "sources/";
 const RULE_SENTENCE: &str = "Source code, tests, fixtures and examples carry no knowledge of a particular API, vendor or \
      business domain, and name data by what Clyote does with it (raw, derived, enriched), never by an \
-     architecture's layer names; tools are named clyote-transform and clyote-enrich.";
+     architecture's layer names; tools are named clyote transform and clyote enrich.";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Rule {

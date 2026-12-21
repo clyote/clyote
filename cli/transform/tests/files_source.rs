@@ -1,4 +1,4 @@
-//! `clyote-transform run` over a `files` source: Parquet that any writer put under an object-storage prefix,
+//! `clyote transform run` over a `files` source: Parquet that any writer put under an object-storage prefix,
 //! with no Clyote commit and no `_clyote_*` column, transformed into committed output tables.
 //!
 //! Every test runs the command in process, as the binary does, over in-memory stores: one control and
@@ -236,7 +236,7 @@ impl SourceObjectStore for Bucket {
 static BUCKETS: Mutex<BTreeMap<String, Bucket>> = Mutex::new(BTreeMap::new());
 static REGISTER: Once = Once::new();
 
-/// The `files` family over the test buckets, registered before `clyote-transform run` registers its own.
+/// The `files` family over the test buckets, registered before `clyote transform run` registers its own.
 fn register() {
     REGISTER.call_once(|| {
         clyote_files::register(
@@ -423,7 +423,7 @@ fn args(world: &World, key: &str) -> RunArgs {
     }
 }
 
-/// Runs `clyote-transform run` for `world` under `key`: its exit code, its JSON result, and its error text.
+/// Runs `clyote transform run` for `world` under `key`: its exit code, its JSON result, and its error text.
 fn transform_run(world: &World, key: &str) -> (u8, Value, String) {
     let mut console = Collect::default();
     let code = command::execute(

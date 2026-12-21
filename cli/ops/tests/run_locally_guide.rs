@@ -1,9 +1,9 @@
 #![cfg(all(unix, feature = "local"))]
-//! The `clyote-ops export` commands of `docs/operations/run-locally.md` against the Pipeline the
+//! The `clyote ops export` commands of `docs/operations/run-locally.md` against the Pipeline the
 //! guide shows, offline.
 //!
 //! The guide writes its Pipeline with `clyote pipeline create`; this test writes the YAML the
-//! guide shows and the PokeAPI manifest, then runs each `clyote-ops export` line of the guide's
+//! guide shows and the PokeAPI manifest, then runs each `clyote ops export` line of the guide's
 //! export section in that bundle. No run has committed anything, so every line must exit 1 with
 //! `pipeline_not_found`, which the guide states: the document loads, the flags exist, and
 //! nothing is written. The commit itself is covered by `export_local.rs`.
@@ -55,7 +55,7 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
     let export = first_block(section(&guide, "\n## Export committed data\n"), "sh");
     let lines: Vec<&str> = export
         .lines()
-        .filter(|line| line.starts_with("clyote-ops export "))
+        .filter(|line| line.starts_with("clyote ops export "))
         .collect();
     assert_eq!(lines.len(), 2, "{export}");
 

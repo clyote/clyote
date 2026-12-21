@@ -123,7 +123,7 @@ pub struct ModelResponse {
     pub cost_usd: f64,
 }
 
-/// Billed usage reported by the provider, including for an answer it generated but Clyote Enrich discarded.
+/// Billed usage reported by the provider, including for an answer it generated but `clyote enrich` discarded.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Charge {
     pub usage: Usage,

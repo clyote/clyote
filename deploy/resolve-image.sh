@@ -3,10 +3,9 @@
 # made, and print one digest-pinned reference. Example only, not run: nothing in this repository
 # has run it against a registry.
 #
-#   deploy/resolve-image.sh [--ops] [--mirror <registry/path>] <version>
+#   deploy/resolve-image.sh [--mirror <registry/path>] <version>
 #
 #   <version>   the release version without the leading `v`, for example 0.1.9.
-#   --ops       resolve the `<version>-ops` image (entrypoint `clyote-ops`) instead of the runtime image.
 #   --mirror    copy the verified image, by digest, to <registry/path> (for example an Artifact Registry
 #               repository, which Cloud Run reads and ghcr.io it does not) and print the mirror reference.
 #               The signature is verified on the source before the copy. The copy keeps the digest, but the
@@ -32,19 +31,14 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: resolve-image.sh [--ops] [--mirror <registry/path>] <version>" >&2
+  echo "usage: resolve-image.sh [--mirror <registry/path>] <version>" >&2
   exit 2
 }
 
-suffix=""
 mirror=""
 version=""
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --ops)
-      suffix="-ops"
-      shift
-      ;;
     --mirror)
       [[ $# -ge 2 && -n $2 ]] || usage
       mirror=$2
@@ -86,7 +80,7 @@ docker=${DOCKER:-docker}
 cosign=${COSIGN:-cosign}
 
 image="ghcr.io/${repository,,}"
-tag="${version}${suffix}"
+tag="${version}"
 
 echo "resolve-image: resolving ${image}:${tag}" >&2
 digest=$("$docker" buildx imagetools inspect "${image}:${tag}" --format '{{json .Manifest.Digest}}')

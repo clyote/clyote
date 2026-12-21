@@ -1,4 +1,4 @@
-//! Operator repair of the run index (`clyote-ops history index`): build the index of a chain the
+//! Operator repair of the run index (`clyote ops history index`): build the index of a chain the
 //! writer cannot extend (written before the index existed, or whose index was dropped), and remove
 //! it again as an explicit, fenced rollback step.
 //!

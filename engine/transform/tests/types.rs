@@ -168,7 +168,7 @@ fn standard_substring_and_extract_are_planned() {
 }
 
 /// A string function may give a string view or a large string inside DataFusion. A declared `string`
-/// column is `Utf8`, so Clyote Transform hands back plain `Utf8` and `Binary` whatever the engine used.
+/// column is `Utf8`, so `clyote transform` hands back plain `Utf8` and `Binary` whatever the engine used.
 #[test]
 fn string_and_binary_results_are_plain_utf8_and_binary() {
     for sql in [

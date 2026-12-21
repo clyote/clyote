@@ -244,7 +244,7 @@ fn the_run_index_collection_event_is_forwarded_with_its_counts_and_advice() {
         "deleted": 3,
         "failed": 1,
         "error_code": "store_failed",
-        "operator_action": "Run `clyote-ops history index --collect --apply` for this pipeline.",
+        "operator_action": "Run `clyote ops history index --collect --apply` for this pipeline.",
         "internal": "canary"
     }))
     .unwrap();
@@ -256,7 +256,7 @@ fn the_run_index_collection_event_is_forwarded_with_its_counts_and_advice() {
         event["operator_action"]
             .as_str()
             .unwrap()
-            .starts_with("Run `clyote-ops")
+            .starts_with("Run `clyote ops")
     );
     assert!(event.get("internal").is_none());
 }

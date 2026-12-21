@@ -1,5 +1,5 @@
 //! Run identity derivation, `--max-runs` continuation policy, idempotency-key validation, and
-//! pinned pipeline digest checking shared by `clyote` and `clyote-transform`.
+//! pinned pipeline digest checking shared by `clyote` and `clyote transform`.
 use clyote_core::commit::{RunManifest, TerminalStatus};
 use uuid::Uuid;
 

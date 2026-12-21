@@ -363,7 +363,7 @@
         "pipeline",
         "add"
       ],
-      "about": "Add one Clyote Transform or Clyote Enrich stage to a Pipeline file, inserting its lines without reformatting the rest",
+      "about": "Add one `clyote transform` or `clyote enrich` stage to a Pipeline file, inserting its lines without reformatting the rest",
       "takes_documents": [
         "pipeline:writes",
         "source_manifest:reads"
@@ -1737,7 +1737,7 @@
       "path": [
         "transform"
       ],
-      "about": "Transform what Clyote committed, as `clyote-transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file",
+      "about": "Transform what Clyote committed, as `clyote transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1752,7 +1752,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`"
+          "help": "Arguments of `clyote transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`"
         }
       ]
     },
@@ -1760,7 +1760,7 @@
       "path": [
         "enrich"
       ],
-      "about": "Enrich what Clyote committed, as `clyote-enrich`: transcribe, summarize, score and classify each row with a model",
+      "about": "Enrich what Clyote committed, as `clyote enrich`: transcribe, summarize, score and classify each row with a model",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1776,7 +1776,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`"
+          "help": "Arguments of `clyote enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`"
         }
       ]
     },
@@ -1784,7 +1784,7 @@
       "path": [
         "ops"
       ],
-      "about": "Operator commands of `clyote-ops`: staged-object collection, flat parts, archive audit, run index repair and migration",
+      "about": "Operator commands of `clyote ops`: staged-object collection, flat parts, archive audit, run index repair and migration",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1799,7 +1799,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
+          "help": "Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
         }
       ]
     },
@@ -1807,7 +1807,7 @@
       "path": [
         "mcp"
       ],
-      "about": "Serve Clyote commands to an AI agent over MCP on stdio, as `clyote-mcp`",
+      "about": "Serve Clyote commands to an AI agent over MCP on stdio, as `clyote mcp`",
       "takes_documents": [],
       "effect": "none",
       "arguments": [
@@ -1817,7 +1817,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote-mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
+          "help": "Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
         }
       ]
     },

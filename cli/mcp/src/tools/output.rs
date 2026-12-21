@@ -21,7 +21,7 @@
 //! Every shape keeps `additionalProperties` open and requires only what the command always prints,
 //! so a field a later release adds does not break a client that validates. The shapes name no
 //! format list of their own: a format is a plain string, because the product's list is the
-//! command's (`clyote-mcp` does not copy it).
+//! command's (`clyote mcp` does not copy it).
 //!
 //! The schema is offered only to a client that negotiated revision `2025-06-18` or a later one, the
 //! first that defines `outputSchema` and structured results; a client on an earlier revision gets the

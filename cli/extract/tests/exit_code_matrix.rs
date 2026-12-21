@@ -112,13 +112,13 @@ fn rows() -> Vec<Row> {
             args: &["gc", "--min-age-hours", "0", "--json"],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: gc moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: gc moved to clyote ops\n",
         },
         Row {
             args: &["repartition", "apply", "--plan", "missing.json", "--json"],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: repartition moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: repartition moved to clyote ops\n",
         },
         Row {
             args: &[
@@ -139,7 +139,7 @@ fn rows() -> Vec<Row> {
             ],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: attachments moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: attachments moved to clyote ops\n",
         },
         Row {
             args: &[
@@ -153,7 +153,7 @@ fn rows() -> Vec<Row> {
             ],
             code: 2,
             stdout: "",
-            stderr: "CLY-COMMAND-MOVED: history moved to clyote-ops\n",
+            stderr: "CLY-COMMAND-MOVED: history moved to clyote ops\n",
         },
         Row {
             args: &["run"],

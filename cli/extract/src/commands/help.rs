@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use clap::CommandFactory;
 use clyote_core::product;
 use clyote_runtime::companion::{
-    ENRICH, Located, LocationSource, TRANSFORM, Tool, installed, verify,
+    ENRICH, Located, LocationSource, TRANSFORM, Tool, forward, installed, verify,
 };
 use clyote_runtime::help::{CompanionInfo, HelpTree, run_help_command_with_companions};
 
@@ -50,27 +50,21 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
             let version = verify(tool, &located)?;
             Ok((located, version))
         });
+        let word = forward::word_of(tool).unwrap_or(tool.command);
         match verified {
             Ok((located, version)) => {
-                let (where_found, call) = match located.source {
-                    LocationSource::Own(word) => (
-                        format!("built into {}", product::binary::CLI),
-                        format!("{} {}", product::binary::CLI, word.unwrap_or_default()),
-                    ),
-                    LocationSource::Beside => {
-                        ("found beside clyote".to_owned(), tool.name.to_owned())
-                    }
-                    LocationSource::Env => {
-                        (format!("found via {}", tool.bin_env), tool.name.to_owned())
-                    }
+                let where_found = match located.source {
+                    LocationSource::Own(_) => format!("built into {}", product::command::CLI),
+                    LocationSource::Beside => "found beside clyote".to_owned(),
+                    LocationSource::Env => format!("found via {}", tool.bin_env),
                 };
                 let commands = companion_commands(tool, &located).join(", ");
                 lines.push(format!(
-                    "  {:<8} {where_found} ({version})   commands: {commands}   run `{call} help`",
-                    tool.name
+                    "  {word:<9} {where_found} ({version})   commands: {commands}   run `{} help`",
+                    tool.command
                 ));
                 infos.push(CompanionInfo {
-                    binary: tool.name.to_owned(),
+                    binary: tool.command.to_owned(),
                     available: true,
                     path: Some(located.path.display().to_string()),
                     version: Some(version),
@@ -79,11 +73,11 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
             }
             Err(_) => {
                 lines.push(format!(
-                    "  {:<8} not found: use a clyote that builds it in, or set {} to a `{}` of the same release",
-                    tool.name, tool.bin_env, tool.name
+                    "  {word:<9} not found: use a clyote that builds it in, or set {} to a `{}` of the same release",
+                    tool.bin_env, tool.command
                 ));
                 infos.push(CompanionInfo {
-                    binary: tool.name.to_owned(),
+                    binary: tool.command.to_owned(),
                     available: false,
                     path: None,
                     version: None,

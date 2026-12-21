@@ -29,8 +29,23 @@ pub const DISPLAY_NAME: &str = "Clyote";
 
 pub mod env;
 
-/// The executables. `service.name` of the telemetry of each is its executable's name, and the
-/// companions verify one another by these names.
+/// What a user types for each surface. A surface states this as its identity with `--version`, which
+/// the companions verify, and shows it in help, errors and hints.
+pub mod command {
+    /// Extract and load, and the word every other surface follows.
+    pub const CLI: &str = "clyote";
+    /// The transform commands.
+    pub const TRANSFORM: &str = "clyote transform";
+    /// The enrichment commands.
+    pub const ENRICH: &str = "clyote enrich";
+    /// The operator commands.
+    pub const OPS: &str = "clyote ops";
+    /// The Model Context Protocol server.
+    pub const MCP: &str = "clyote mcp";
+}
+
+/// The executable files a build can produce, and the `service.name` of each surface's telemetry.
+/// Only the first is shipped; the others are never shown to a user.
 pub mod binary {
     /// The extraction and load executable.
     pub const CLI: &str = "clyote";
@@ -84,7 +99,7 @@ pub mod header {
     pub const SERVE_TOKEN: &str = "X-Clyote-Token";
     /// The same header, in the lower case an HTTP library requires of a static name.
     pub const SERVE_TOKEN_LOWER: &str = "x-clyote-token";
-    /// The header that carries the serve token of `clyote-transform serve`, unless the operator
+    /// The header that carries the serve token of `clyote transform serve`, unless the operator
     /// names another.
     pub const TRANSFORM_SERVE_TOKEN: &str = "X-Clyote-Transform-Token";
     /// The header a caller of `clyote serve` sets to make a request safe to repeat.
@@ -96,7 +111,7 @@ pub mod header {
 /// The Model Context Protocol server's names.
 pub mod mcp {
     /// `serverInfo.name`.
-    pub const SERVER_NAME: &str = super::binary::MCP;
+    pub const SERVER_NAME: &str = super::NAME;
     /// `serverInfo.title`.
     pub const SERVER_TITLE: &str = super::DISPLAY_NAME;
     /// The scheme of the resources the server offers.
@@ -124,6 +139,19 @@ mod tests {
                 companion.starts_with(&format!("{NAME}-")),
                 "{companion} is not named after the product"
             );
+        }
+    }
+
+    #[test]
+    fn each_command_is_the_product_name_and_its_word() {
+        assert_eq!(command::CLI, NAME);
+        for (command, executable) in [
+            (command::TRANSFORM, binary::TRANSFORM),
+            (command::ENRICH, binary::ENRICH),
+            (command::OPS, binary::OPS),
+            (command::MCP, binary::MCP),
+        ] {
+            assert_eq!(command, executable.replacen('-', " ", 1));
         }
     }
 

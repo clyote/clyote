@@ -1,5 +1,5 @@
 #![cfg(feature = "local")]
-//! `clyote-ops gc --files` against a local destination. The committed parts are REAL: the
+//! `clyote ops gc --files` against a local destination. The committed parts are REAL: the
 //! production record sink writes them in Parquet and in Avro from the output schema the loaded
 //! documents give the `files` stream, the local file sink lands the files, and the commit pointer
 //! names the parts as a run's commit does. The binary reads them with the production column
@@ -197,7 +197,7 @@ impl Workspace {
             .args(args)
             .current_dir(&self.dir)
             .output()
-            .expect("run clyote-ops gc")
+            .expect("run clyote ops gc")
     }
 }
 

@@ -1,4 +1,4 @@
-//! End-to-end Clyote Transform stage tests against the three real object-store emulators (`floci-gcp`,
+//! End-to-end `clyote transform` stage tests against the three real object-store emulators (`floci-gcp`,
 //! `floci` S3, and `floci-az`): each stage reads a local origin and writes its output table as
 //! Parquet objects under the stage's own pipeline in the emulator bucket or container.
 
@@ -182,7 +182,7 @@ fn orders_parquet(rows: &[(i64, &str, i64)]) -> Vec<u8> {
     bytes
 }
 
-/// One `clyote-transform run` of the bundle's pipeline: its JSON result. The run must exit 0.
+/// One `clyote transform run` of the bundle's pipeline: its JSON result. The run must exit 0.
 #[cfg(any(feature = "s3", feature = "azure"))]
 fn run_pipeline(
     pipeline: &Path,
@@ -221,7 +221,7 @@ fn output_records(result: &Value) -> u64 {
 /// The proof of a `files` source over an object store, whatever the store: a stream whose `path`
 /// names `prefix` of the store reads the Parquet objects under it. `source_block` is the pipeline's
 /// `source` settings (`config`, `secrets`) that open the store, and `put` writes one object of the
-/// store under a key. The runs go through the shipped `clyote-transform`, into a local directory.
+/// store under a key. The runs go through the shipped `clyote transform`, into a local directory.
 #[cfg(any(feature = "s3", feature = "azure"))]
 fn assert_a_files_source_reads_a_prefix(
     name: &str,

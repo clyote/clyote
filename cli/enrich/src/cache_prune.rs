@@ -1,4 +1,4 @@
-//! `clyote-enrich cache prune`: the field entries of the analysis kind that no pipeline references any more.
+//! `clyote enrich cache prune`: the field entries of the analysis kind that no pipeline references any more.
 //!
 //! A field's entry is the archive of a paid answer, so a removed field keeps its entries: nothing is
 //! deleted by a run. The prune is plan-first. It reads the pipelines given, computes the digest of
@@ -48,7 +48,7 @@ pub struct PruneArgs {
     pub json: bool,
 }
 
-/// The process entry of `clyote-enrich cache`.
+/// The process entry of `clyote enrich cache`.
 pub fn cache(command: &CacheCommand) -> ExitCode {
     match command {
         CacheCommand::Prune(args) => ExitCode::from(prune(args, &mut Process)),

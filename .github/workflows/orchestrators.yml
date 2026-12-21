@@ -247,7 +247,7 @@ jobs:
           import sys
           import yaml
 
-          names = {"clyote-transform", "clyote-enrich"}
+          names = {"clyote-stage-transform", "clyote-stage-enrich"}
           failed = False
           for path in sys.argv[1:]:
               with open(path, encoding="utf-8") as handle:

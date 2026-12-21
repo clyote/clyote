@@ -104,7 +104,7 @@ fn local_cli_persists_output_reuses_run_and_inspects_control_without_cloud() {
             .arg(fixture.dir.join("data.duckdb"))
             .arg("--json"),
     );
-    // `history` left the runtime binary; `clyote-ops` owns the audit.
+    // `history` left the runtime binary; `clyote ops` owns the audit.
     assert_eq!(history.status.code(), Some(2));
     assert!(
         safe_output(&history).contains("CLY-COMMAND-MOVED"),

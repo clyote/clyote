@@ -1,7 +1,7 @@
 //! Test-only: a binary of another package, built the way a user would build it, into a Cargo target
 //! directory of its own.
 //!
-//! `clyote-ops` and `clyote-transform-cli` cannot be dependencies of this package, so a test that
+//! `clyote ops` and `clyote-transform-cli` cannot be dependencies of this package, so a test that
 //! runs one of their binaries builds it with a nested `cargo build`. That build must not write
 //! into the target directory of the test run. A workspace run unifies the features of the shared
 //! crates (`cargo test --workspace --features clyote-extract/duckdb,...` turns `duckdb` on for
@@ -12,7 +12,7 @@
 //! therefore goes to `<target dir>/companions`, with the default features and the profile of this
 //! test, and the shared binaries are never touched.
 //!
-//! A companion with more features than the default (`clyote-ops` with `s3` or `azure`, which the
+//! A companion with more features than the default (`clyote ops` with `s3` or `azure`, which the
 //! object-store emulator proofs run) is built into a directory of its own, `companions-<features>`,
 //! for the same reason: two feature sets must never write the same file.
 

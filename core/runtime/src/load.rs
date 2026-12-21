@@ -1,5 +1,5 @@
 //! Shared pipeline loading (offline and with ports) plus compiled-adapter checks for the
-//! `clyote` and `clyote-transform` binaries.
+//! `clyote` and `clyote transform` binaries.
 use std::path::Path;
 
 use clyote_core::execution::{Clock, HttpPort, Limits, SecretPort};

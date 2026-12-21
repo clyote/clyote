@@ -1,6 +1,6 @@
 //! The `_clyote_*` names that the output tables of a stage use beyond the six columns of the output
-//! contract: the ten row columns of Clyote Enrich, and the names of the date partition and of the
-//! window labels that a transformation adds, which Clyote Transform reads and writes beside the
+//! contract: the ten row columns of `clyote enrich`, and the names of the date partition and of the
+//! window labels that a transformation adds, which `clyote transform` reads and writes beside the
 //! contract. The golden file `golden/stage_column_names.json` holds them. This test fails when one is
 //! added, renamed or dropped, when one becomes a name of the contract, or when the page of the output
 //! contract stops naming it. A change here is a change of what a reader of a stage's output sees:
@@ -43,13 +43,13 @@ fn the_ten_row_columns_of_clyote_enrich_are_the_golden_names_in_their_order() {
     assert_eq!(
         clyote_enrich::row_columns(),
         pinned.iter().map(String::as_str).collect::<Vec<_>>(),
-        "a row column of Clyote Enrich changed: this is a change of the output of every enrich stage"
+        "a row column of `clyote enrich` changed: this is a change of the output of every enrich stage"
     );
     assert_eq!(golden["enrich"]["prefix"], ENRICH_COLUMN_PREFIX);
     for name in &pinned {
         assert!(name.starts_with(ENRICH_COLUMN_PREFIX), "{name}");
         // A row column is a column of the table's own schema, not a column of the contract, and
-        // an output of Clyote Transform or of Clyote Enrich may declare it.
+        // an output of `clyote transform` or of `clyote enrich` may declare it.
         assert!(!is_contract_column(name), "{name} is a contract column");
         assert!(
             !clyote_runtime::derived::target::reserved_name(name),
