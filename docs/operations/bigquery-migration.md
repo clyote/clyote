@@ -8,9 +8,9 @@ not a production-support claim.
 
 ## Configure a project
 
-Start from `clyote pipeline create --pipeline pokeapi-bigquery-example --source pokeapi
+Start from `clyote create pipeline pokeapi-bigquery-example --source pokeapi
 --destination bigquery` with `--destination-value` for `project_id`, `dataset_id` and `location`
-(see [`clyote pipeline create`](../reference/cli.md#clyote-pipeline-create)), then set the write
+(see [`clyote create pipeline`](../reference/cli.md#clyote-create-pipeline)), then set the write
 mode and `output.table_prefix` in the generated `pipeline.yaml` to the intended BigQuery resources.
 The Pipeline below holds the same values. The PokeAPI example
 writes the `name` and `url` fields returned by the list endpoint.

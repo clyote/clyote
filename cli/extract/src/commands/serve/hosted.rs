@@ -1,7 +1,7 @@
 //! `clyote serve --serve-project`: the process side of hosting several pipelines. It reads the
 //! serve project, runs each run of a Clyote pipeline in this process (so runs that name one
-//! `budget_group` draw from one window) and each run of a Clyote Transform pipeline as a `clyote-transform run` child
-//! (`clyote-transform`), answers the routes with a pipeline selector, and stops within the project's
+//! `budget_group` draw from one window) and each run of a `clyote transform` pipeline as a `clyote transform run` child
+//! (`clyote transform`), answers the routes with a pipeline selector, and stops within the project's
 //! shutdown deadline. The loops, the admission and the `after` chains are in `multi`.
 use clyote_runtime::companion::Located;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -202,17 +202,17 @@ impl RequestObserver for ServeObserver {
 struct Entry {
     pipeline: PathBuf,
     pin: Option<String>,
-    /// A Clyote Transform pipeline: its runs are `clyote-transform run` children.
+    /// A `clyote transform` pipeline: its runs are `clyote transform run` children.
     transform: bool,
-    /// The stage a Clyote Transform run executes, passed as `--stage`.
+    /// The stage a `clyote transform` run executes, passed as `--stage`.
     stage: Option<String>,
 }
 
 /// Runs each run of a Clyote pipeline in this process, with the body `clyote run` itself uses,
-/// and each run of a Clyote Transform pipeline as a `clyote-transform run` child.
+/// and each run of a `clyote transform` pipeline as a `clyote transform run` child.
 struct InProcessRunner {
     entries: BTreeMap<String, Entry>,
-    /// Present when the project lists a Clyote Transform pipeline.
+    /// Present when the project lists a `clyote transform` pipeline.
     transform: Option<TransformRunner>,
     resources: super::super::resources::ResourceArgs,
     runs_sharing: u32,
@@ -430,7 +430,7 @@ pub(super) async fn dispatch(
                     _ => return Reply::json(400, br#"{"code":"limit_invalid"}"#.as_slice()),
                 },
             };
-            // A Clyote Transform pipeline has no status route: `clyote-transform` reads its own runs.
+            // A `clyote transform` pipeline has no status route: `clyote transform` reads its own runs.
             let Some(args) = hosted.statuses.get(&pipeline.id).cloned() else {
                 return Reply::json(501, br#"{"code":"status_unavailable"}"#.as_slice());
             };
@@ -629,7 +629,7 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
     let service = super::routes::Service::hosted(Arc::new(args), hosted, Arc::clone(&stopping))
         .with_auth(serve_auth)
         .with_telemetry(Arc::clone(&telemetry));
-    // The registry hands SIGTERM to every Clyote Transform child when the process stops.
+    // The registry hands SIGTERM to every `clyote transform` child when the process stops.
     let drain_grace = super::shutdown_drain_grace(project.limits.shutdown, &telemetry);
     let served = super::server::run_server_with_stop_time(
         listener,
@@ -670,7 +670,7 @@ struct Parts<'a> {
     observer: &'a Arc<ServeObserver>,
     stopping: &'a Arc<AtomicBool>,
     children: &'a Arc<Children>,
-    /// Where Clyote Transform is, when the project lists a Clyote Transform pipeline.
+    /// Where `clyote transform` is, when the project lists a `clyote transform` pipeline.
     transform: Option<Located>,
 }
 

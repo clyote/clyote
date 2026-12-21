@@ -2,7 +2,7 @@
 
 ## Status
 
-- The default builds of `clyote`, `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` include the
+- The default builds of `clyote`, `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` include the
   `otel-otlp` feature, including the release archives and default container images.
 - A non-blank endpoint enables each configured signal unless `OTEL_SDK_DISABLED=true`. With
   no endpoint the binaries start no export workers, open no export sockets and print no telemetry
@@ -128,7 +128,7 @@ requires (see the temporality note above).
   open for at most about 5 seconds. A closed port returns at once; a silent one costs the 5
   seconds. Telemetry that does not arrive within the bound is dropped, and the run's result,
   its manifest and its exit code do not change.
-- `clyote-mcp` flushes within the same bound when it receives SIGTERM, SIGINT or SIGHUP: it ends
+- `clyote mcp` flushes within the same bound when it receives SIGTERM, SIGINT or SIGHUP: it ends
   the child of the request being served, flushes what it has queued and exits with status 0.
 - Resource defaults are `service.name` (the executable name), `service.version` (the binary crate version), and
   `service.instance.id` (one random UUID per process, reused by all providers/runs in that process).
@@ -217,7 +217,7 @@ jq -R -c 'fromjson? | select(.event == "clyote_maintenance_pass") | {pipeline_id
 
 Instrumented `clyote` and companion commands and tool calls also send an INFO completion record named
 `clyote_command_finished` to OTLP when INFO passes the process level. It holds the bounded
-`operation` and `outcome` fields (and `code` for a failed `clyote` command; for `clyote-mcp`, `tool.name` and `refusal.code`), alongside the envelope fields `event`, `message`,
+`operation` and `outcome` fields (and `code` for a failed `clyote` command; for `clyote mcp`, `tool.name` and `refusal.code`), alongside the envelope fields `event`, `message`,
 `level`, `severity`, `trace_id` and `span_id`. Human-readable stderr and command results
 remain on their existing channels.
 
@@ -263,8 +263,8 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_transform_serve_unauthorized`, `clyote_transform_serve_rejected` and
 `clyote_transform_serve_receive_failed`. Any other event, and any line that is not JSON, is dropped.
 The three enrich events and the three transform service events are on the list for a deployment that
-writes them into a service's log; a `clyote run` child does not write them, because `clyote-enrich` and
-`clyote-transform` are separate processes.
+writes them into a service's log; a `clyote run` child does not write them, because `clyote enrich` and
+`clyote transform` are separate processes.
 
 **Relayed fields.** A forwarded event keeps only fields on the closed list, and each value must have
 its closed shape or the field is dropped (the event stays):
@@ -353,7 +353,7 @@ runtime_unavailable`; the panic itself is the `clyote_panic` event.
 
 A command that cannot start ends with exit code `2` before any run exists, so no lifecycle or
 terminal event describes it. It now writes one ERROR event, `clyote_run_start_failed`, and counts one
-`clyote.start_failures` (`clyote-transform` and `clyote-enrich` count `clyote-transform.start_failures` and
+`clyote.start_failures` (`clyote transform` and `clyote enrich` count `clyote-transform.start_failures` and
 `clyote-enrich.start_failures`) by a closed class:
 
 | Event field | Value |
@@ -365,7 +365,7 @@ terminal event describes it. It now writes one ERROR event, `clyote_run_start_fa
 | `run_id` | only when a run ID was already assigned |
 
 No path, URL or document text is in the event or on the label. `pipeline_id` is present when the
-pipeline document had loaded before the start failed (`clyote-transform` and `clyote-enrich` name it as soon as it
+pipeline document had loaded before the start failed (`clyote transform` and `clyote enrich` name it as soon as it
 has), and absent when the failure came before that. A failed run is found by `clyote_run_terminal`, a refused start by
 `clyote_run_start_failed`:
 
@@ -404,7 +404,7 @@ In a `--max-runs` chain later runs reuse the configuration, so their `clyote.loa
 | `clyote.publish` | `clyote.run` | post-commit publication when selected | none |
 | `clyote.streaming.batch` | `clyote.run` | collect one streaming batch | none |
 | `clyote.<command path>` (the [command table](#clyote-commands) lists each name) | none | one `clyote` command that has no span of its own | `outcome` (`succeeded`, `failed`, `cancelled`), and `code` when it failed |
-| `clyote.source.pull` | none | one `clyote source pull` command | `outcome` (`succeeded`, `failed`) |
+| `clyote.source.pull` | none | one `clyote create manifest --from-registry` command | `outcome` (`succeeded`, `failed`) |
 | `clyote.repair.window` | `clyote.repair.run` | read a repair window and commit its progress when due | none |
 | `clyote.repair.partition` | `clyote.repair.run` | read one partition of one window of a repair of a stream with partitions (Status is Error when the read fails) | none |
 | `clyote.repair.merge` | `clyote.repair.run` | merge one window of an `append_deduped` repair into the committed view on an object store (Status is Error when the read or the merge fails) | none |
@@ -519,7 +519,7 @@ Meter `clyote`.
 | `clyote.schema.field_changes` | counter | `{field}` | `pipeline_id`, `change_type` (`nulled`, `coerced`), `reason_type` (`type_mismatch`): the values the mapper wrote as null because their JSON type is not the column's (`nulled`), and the values `schema_normalization: default` converted to the column's type (`coerced`). |
 | `clyote.cdc.records` | counter | `{record}` | `pipeline_id`, `operation` (`read`, `insert`, `update`, `delete`, `truncate`) |
 | `clyote.cdc.lag` | histogram | `s` | `pipeline_id`, `operation` (`insert`, `update`, `delete`, `truncate` when a position timestamp is available) |
-| `clyote.start_failures` | counter | `{failure}` | `class` (`validation`, `configuration`, `arguments`, `secrets`, `webhook`, `resources`, `environment`, `other`); a refused `source pull` counts here too, as `arguments`, `environment` (network, answer, hash or a manifest this binary cannot load), `resources` (write) or `other` |
+| `clyote.start_failures` | counter | `{failure}` | `class` (`validation`, `configuration`, `arguments`, `secrets`, `webhook`, `resources`, `environment`, `other`); a refused `create manifest --from-registry` counts here too, as `arguments`, `environment` (network, answer, hash or a manifest this binary cannot load), `resources` (write) or `other` |
 | `clyote.partition_states.evicted` | counter | `{state}` | `pipeline_id`, `reason` (`unresolved`, `oldest`) |
 | `clyote.cursor.beyond_ceiling.records` | counter | `{record}` | `pipeline_id`, `action` (`clamp`, `drop`, `fail`) |
 | `clyote.run.soft_stop` | counter | `{stream}` | `pipeline_id` (one per stream that stopped opening request windows at the run's soft stop; see [Soft stop](#soft-stop)) |
@@ -1373,9 +1373,9 @@ jq -R -c 'fromjson? | select(.event == "clyote_destination_cleanup_failed") | {c
 
 ### `clyote` commands
 
-One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as `clyote source pull`; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
+One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as `clyote create manifest --from-registry`; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
 
-- the span `clyote.<command path>`, with the path as Clap resolves it, `.` between the words and `_` for `-` (`clyote dry-run` is `clyote.dry_run`); its Status is Error when the command fails, and `outcome` (and `code` for a failure) are attributes;
+- the span `clyote.<command path>`, with the path as Clap resolves it, `.` between the words and `_` for `-` (`clyote sample` is `clyote.sample`); its Status is Error when the command fails, and `outcome` (and `code` for a failure) are attributes;
 - one `clyote.commands` count with `operation`, `outcome` and, for a failure, `code` (see the metrics table below);
 - the `clyote_command_finished` event with the same `operation`, `outcome` and `code`;
 - for a command that ends with exit code 2 (refused before it started), one `clyote.start_failures` count by class: `validation` for `clyote validate`, `other` for the rest. A command that already counts its own refusal by a more exact class (for example `repair run`) is not counted a second time.
@@ -1386,19 +1386,20 @@ The commands that reach a network or a destination run inside the span, so the s
 |---|---|
 | `clyote.destination.list`, `clyote.destination.describe`, `clyote.destination.check` | `clyote destination list`, `describe`, `check` |
 | `clyote.source.list`, `clyote.source.describe` | `clyote source list`, `describe` |
-| `clyote.pipeline.list`, `clyote.pipeline.create`, `clyote.pipeline.add` | `clyote pipeline list`, `create`, `add` |
-| `clyote.manifest.create`, `clyote.manifest.import`, `clyote.manifest.infer_schema`, `clyote.manifest.detect_pagination` | `clyote manifest create`, `import`, `infer-schema`, `detect-pagination` |
-| `clyote.inspect`, `clyote.discover`, `clyote.dry_run`, `clyote.check`, `clyote.read`, `clyote.status`, `clyote.validate` | the command of that name (`dry-run` is `dry_run`) |
+| `clyote.pipeline.list` | `clyote pipeline list` |
+| `clyote.create.pipeline`, `clyote.create.manifest`, `clyote.create.stage` | `clyote create pipeline`, `manifest`, `stage` |
+| `clyote.detect.pagination`, `clyote.infer.schema` | `clyote detect pagination`, `clyote infer schema` |
+| `clyote.inspect`, `clyote.discover`, `clyote.sample`, `clyote.check`, `clyote.read`, `clyote.status`, `clyote.validate` | the command of that name (`sample` is `dry_run`) |
 | `clyote.repair.plan`, `clyote.repair.run`, `clyote.repair.list`, `clyote.repair.abandon` | `clyote repair plan`, `run`, `list`, `abandon` |
 | `clyote.state.show`, `clyote.state.reset` | `clyote state show`, `reset` |
 | `clyote.iceberg.maintain` | `clyote iceberg maintain` |
-| `clyote.serve_token_digest` | `clyote serve-token-digest` |
+| `clyote.serve.token_digest` | `clyote serve token-digest` |
 
-Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), `clyote source pull` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the executable, which reports under its own service name. The hidden stubs of commands that moved (`history`, `gc`, `repartition`, `attachments`) only refuse and are not spans. `read`, `dry-run`, `check` and `discover` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers; no new name. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
+Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), `clyote create manifest --from-registry` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the executable, which reports under its own service name. The hidden stubs of commands that moved (`history`, `gc`, `repartition`, `attachments`) only refuse and are not spans. `read`, `sample`, `check` and `discover` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers; no new name. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
 
 ### Source pull events
 
-`clyote source pull` writes one `clyote_source_pull_failed` event (severity `ERROR`) when it fails, to the log and to the log export when one is set. Its fields are `code` (one of the `CLY-SOURCE-PULL-*` codes of the [diagnostics](../reference/diagnostics.md#source)), `source_id` and `source_version` (what was asked for; `null` when the argument did not parse). It carries no address, path or text of the server. A pull that works writes no event.
+`clyote create manifest --from-registry` writes one `clyote_source_pull_failed` event (severity `ERROR`) when it fails, to the log and to the log export when one is set. Its fields are `code` (one of the `CLY-SOURCE-PULL-*` codes of the [diagnostics](../reference/diagnostics.md#source)), `source_id` and `source_version` (what was asked for; `null` when the argument did not parse). It carries no address, path or text of the server. A pull that works writes no event.
 
 The command starts the OpenTelemetry providers like `run`, `check`, `read` and `serve` (the same `ProcessTelemetry`), so a pull is also one span `clyote.source.pull` with its `outcome`, one `clyote.commands` count and, when it fails, one `clyote.start_failures` count by class. The `code` label of the `clyote.commands` count and the event carry the same code, so a dashboard can join the two.
 
@@ -1406,41 +1407,41 @@ The command starts the OpenTelemetry providers like `run`, `check`, `read` and `
 
 | Binary | Span | Attributes |
 | --- | --- | --- |
-| `clyote-transform` | `transform.run`, `transform.serve`, `transform.develop`, `transform.validate`, `transform.describe` | `outcome`, and `code` for a failure of `develop`, `validate` or `describe` |
-| `clyote-enrich` | `enrich.run`, `enrich.plan`, `enrich.eval`, `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `outcome`, and `code` for a failure of every command but `run`, `plan` and `eval` |
-| `clyote-ops` | `clyote-ops.gc`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
-| `clyote-mcp` | `clyote-mcp.tool.call` | `tool.name` (registered name or `unknown`), `tool.effect` (registered effect or `unknown`), `outcome`, `refusal.code` (see below) |
+| `clyote transform` | `transform.run`, `transform.serve`, `transform.develop`, `transform.validate`, `transform.describe` | `outcome`, and `code` for a failure of `develop`, `validate` or `describe` |
+| `clyote enrich` | `enrich.run`, `enrich.plan`, `enrich.eval`, `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `outcome`, and `code` for a failure of every command but `run`, `plan` and `eval` |
+| `clyote ops` | `clyote-ops.gc`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
+| `clyote mcp` | `clyote-mcp.tool.call` | `tool.name` (registered name or `unknown`), `tool.effect` (registered effect or `unknown`), `outcome`, `refusal.code` (see below) |
 
 | Meter | Name | Type | Unit | Attributes |
 | --- | --- | --- | --- | --- |
-| `clyote-transform` | `clyote-transform.commands` | counter | `{command}` | `operation`, `outcome`, and `code` for a failed command that the [command table](#companion-commands) lists as observed |
-| `clyote-transform` | `clyote-transform.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`) |
-| `clyote-transform` | `transform.run.records` | counter | `{record}` | `pipeline_id`, `outcome` |
-| `clyote-transform` | `transform.run.duration` | histogram | `s` | `pipeline_id`, `outcome` |
-| `clyote-transform` | `transform.serve.rejections` | counter | `{request}` | `reason` |
-| `clyote-transform` | `transform.serve.receive_failures` | counter | `{failure}` | none |
-| `clyote-enrich` | `clyote-enrich.commands` | counter | `{command}` | `operation`, `outcome`, and `code` for a failed command that the [command table](#companion-commands) lists as observed |
-| `clyote-enrich` | `clyote-enrich.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`) |
-| `clyote-enrich` | `enrich.model.calls` | counter | `{call}` | `mode` (`plan`, `run`), `pipeline_id`, `outcome` |
-| `clyote-enrich` | `enrich.model.tokens` | counter | `{token}` | `mode`, `pipeline_id`, `outcome`, `direction` (`input`, `output`) |
-| `clyote-enrich` | `enrich.model.cost` | counter | `{USD}` | `mode`, `pipeline_id`, `outcome` |
-| `clyote-enrich` | `enrich.model.retries` | counter | `{retry}` | `mode`, `pipeline_id`, `reason` |
-| `clyote-enrich` | `enrich.run.stops` | counter | `{stop}` | `mode`, `pipeline_id`, `stop_reason` |
-| `clyote-ops` | `clyote-ops.commands` | counter | `{command}` | `operation`, `outcome`, and `code` for a failed command that the [command table](#companion-commands) lists as observed |
-| `clyote-ops` | `clyote-ops.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`) |
-| `clyote-ops` | `clyote.migrate.parts_rewritten` | counter | `{part}` | `mode` (`objects`) |
-| `clyote-ops` | `clyote.migrate.tables_renamed` | counter | `{table}` | `mode` (`tables`) |
-| `clyote-ops` | `clyote.migrate.failures` | counter | `{failure}` | `stage` (`open`, `recover`, `version`, `identity`, `rewrite`, `objects`, `tables`, `external`, `record`) |
-| `clyote-mcp` | `clyote-mcp.commands` | counter | `{command}` | `operation`, `outcome`, `tool.name`, `refusal.code` |
-| `clyote-mcp` | `clyote-mcp.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`): one count when `clyote-mcp` refuses to start (exit code 2) because of its own options or environment: `arguments` for a working directory that is not a directory, an allow list that names a path outside the working directory or is empty, or `--allow-effects` without `--audit-log`; `configuration` for an audit log inside the working directory; `secrets` for a secret that cannot be masked; `environment` for an audit log that cannot be written or an executable that is not found; `other` for any other refusal. A refused tool call is not counted here: it is `clyote-mcp.commands` with the outcome `failed` |
+| `clyote transform` | `clyote-transform.commands` | counter | `{command}` | `operation`, `outcome`, and `code` for a failed command that the [command table](#companion-commands) lists as observed |
+| `clyote transform` | `clyote-transform.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`) |
+| `clyote transform` | `transform.run.records` | counter | `{record}` | `pipeline_id`, `outcome` |
+| `clyote transform` | `transform.run.duration` | histogram | `s` | `pipeline_id`, `outcome` |
+| `clyote transform` | `transform.serve.rejections` | counter | `{request}` | `reason` |
+| `clyote transform` | `transform.serve.receive_failures` | counter | `{failure}` | none |
+| `clyote enrich` | `clyote-enrich.commands` | counter | `{command}` | `operation`, `outcome`, and `code` for a failed command that the [command table](#companion-commands) lists as observed |
+| `clyote enrich` | `clyote-enrich.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`) |
+| `clyote enrich` | `enrich.model.calls` | counter | `{call}` | `mode` (`plan`, `run`), `pipeline_id`, `outcome` |
+| `clyote enrich` | `enrich.model.tokens` | counter | `{token}` | `mode`, `pipeline_id`, `outcome`, `direction` (`input`, `output`) |
+| `clyote enrich` | `enrich.model.cost` | counter | `{USD}` | `mode`, `pipeline_id`, `outcome` |
+| `clyote enrich` | `enrich.model.retries` | counter | `{retry}` | `mode`, `pipeline_id`, `reason` |
+| `clyote enrich` | `enrich.run.stops` | counter | `{stop}` | `mode`, `pipeline_id`, `stop_reason` |
+| `clyote ops` | `clyote-ops.commands` | counter | `{command}` | `operation`, `outcome`, and `code` for a failed command that the [command table](#companion-commands) lists as observed |
+| `clyote ops` | `clyote-ops.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`) |
+| `clyote ops` | `clyote.migrate.parts_rewritten` | counter | `{part}` | `mode` (`objects`) |
+| `clyote ops` | `clyote.migrate.tables_renamed` | counter | `{table}` | `mode` (`tables`) |
+| `clyote ops` | `clyote.migrate.failures` | counter | `{failure}` | `stage` (`open`, `recover`, `version`, `identity`, `rewrite`, `objects`, `tables`, `external`, `record`) |
+| `clyote mcp` | `clyote-mcp.commands` | counter | `{command}` | `operation`, `outcome`, `tool.name`, `refusal.code` |
+| `clyote mcp` | `clyote-mcp.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`): one count when `clyote mcp` refuses to start (exit code 2) because of its own options or environment: `arguments` for a working directory that is not a directory, an allow list that names a path outside the working directory or is empty, or `--allow-effects` without `--audit-log`; `configuration` for an audit log inside the working directory; `secrets` for a secret that cannot be masked; `environment` for an audit log that cannot be written or an executable that is not found; `other` for any other refusal. A refused tool call is not counted here: it is `clyote-mcp.commands` with the outcome `failed` |
 
 `operation` is the span name in the corresponding row. `outcome` is `succeeded`, `failed` or `cancelled`.
-Each run admitted by `clyote-transform serve` creates a `transform.run` child of the service span.
-Clyote Enrich plans contribute estimates, and runs contribute their
+Each run admitted by `clyote transform serve` creates a `transform.run` child of the service span.
+`clyote enrich` plans contribute estimates, and runs contribute their
 reported usage. Prompt, model output and row content stay out of telemetry. MCP spans and counters use
 the compiled tool catalog and carry neither tool arguments nor tool results.
 
-**Migration.** `clyote-ops migrate` records the span `clyote-ops.migrate` with a child span `clyote.migrate`
+**Migration.** `clyote ops migrate` records the span `clyote-ops.migrate` with a child span `clyote.migrate`
 that ends with `outcome` and `mode` (`objects`, `tables`, `version_only` or `none`). The child span is not a second command: only `clyote-ops.migrate` is counted in `clyote-ops.commands` and written as a `clyote_command_finished` event, once for each migration. Each refusal or failure is an
 event `clyote_migrate_failed` at ERROR level with `stage` and `code`, and a count of `clyote.migrate.failures`
 with the same `stage`. A dry run counts nothing but its failures.
@@ -1481,8 +1482,8 @@ Two events are written outside the sections above. Both are top-level keys of on
 
 | Event | Severity | Fields | When |
 | --- | --- | --- | --- |
-| `clyote_domain_event` | `INFO`; `WARNING` when the publication failed | `pipeline_id`, `event_type` (`taxonomy.proposed`), `published` (flag), `error_code` (the closed code of the failed publication, `null` when `published`) | One announcement of a domain event to the topic of the pipeline's `events` block: `clyote-enrich taxonomy drift` writes it when it proposes a taxonomy version. A pipeline with no `events` block writes nothing. The announcement of a run's rows is `clyote_events_publication`. |
-| `attachments_attempt_started` | none (written straight to stderr: no level filter, not exported) | `attempt` (a random UUID of this attempt) | `clyote-ops attachments sync` started one attempt. The `attempt` is the one its attachment-run records carry, so the lines of one attempt join. |
+| `clyote_domain_event` | `INFO`; `WARNING` when the publication failed | `pipeline_id`, `event_type` (`taxonomy.proposed`), `published` (flag), `error_code` (the closed code of the failed publication, `null` when `published`) | One announcement of a domain event to the topic of the pipeline's `events` block: `clyote enrich taxonomy drift` writes it when it proposes a taxonomy version. A pipeline with no `events` block writes nothing. The announcement of a run's rows is `clyote_events_publication`. |
+| `attachments_attempt_started` | none (written straight to stderr: no level filter, not exported) | `attempt` (a random UUID of this attempt) | `clyote ops attachments sync` started one attempt. The `attempt` is the one its attachment-run records carry, so the lines of one attempt join. |
 
 ### Companion commands
 
@@ -1494,15 +1495,15 @@ Each companion binary starts the shared OpenTelemetry providers once (`ProcessTe
 
 | Binary | Observed span | Command | Own span (unchanged) | Skipped |
 |---|---|---|---|---|
-| `clyote-transform` (prefix `transform`) | `transform.develop`, `transform.validate`, `transform.describe` | `develop`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
-| `clyote-enrich` (prefix `enrich`) | `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `status`, `validate`, `describe`, `cache prune`, `ledger release`, `taxonomy propose`, `taxonomy approve`, `taxonomy drift` | `enrich.run` (`run`), `enrich.plan` (`plan`), `enrich.eval` (`eval`) | `completions`, `help` |
-| `clyote-ops` (prefix `clyote-ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.gc` (`gc`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition plan` and `repartition apply`) | `completions`, `help` |
+| `clyote transform` (prefix `transform`) | `transform.develop`, `transform.validate`, `transform.describe` | `develop`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
+| `clyote enrich` (prefix `enrich`) | `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `status`, `validate`, `describe`, `cache prune`, `ledger release`, `taxonomy propose`, `taxonomy approve`, `taxonomy drift` | `enrich.run` (`run`), `enrich.plan` (`plan`), `enrich.eval` (`eval`) | `completions`, `help` |
+| `clyote ops` (prefix `clyote-ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.gc` (`gc`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition plan` and `repartition apply`) | `completions`, `help` |
 
-`clyote-enrich eval` (`enrich.eval`) is a command with its own span and count, like `run` and `plan`. The span of a command that reaches a store or a model is the parent of the structured events it writes, so they carry its `trace_id` and `span_id`.
+`clyote enrich eval` (`enrich.eval`) is a command with its own span and count, like `run` and `plan`. The span of a command that reaches a store or a model is the parent of the structured events it writes, so they carry its `trace_id` and `span_id`.
 
-### Clyote Enrich log events
+### `clyote enrich` log events
 
-`clyote-enrich` writes what it used to print as `enrich: ...` text as structured events through the same
+`clyote enrich` writes what it used to print as `enrich: ...` text as structured events through the same
 emitter as `clyote`, so the level filter (`--log-level`) and the log export apply, and every field is a
 top-level key of the stderr line with the name it has as an OTLP attribute. No line holds a prompt, a model
 answer, a path, a key, a bucket or the text of an error: a field is a closed token, a registered `ENR-*` code, a
@@ -1513,7 +1514,7 @@ names it in the [diagnostics reference](../reference/diagnostics.md).
 | --- | --- | --- | --- |
 | `clyote_enrich_stopped` | `ERROR`; `WARNING` for `token_limit` and `cancelled` | `component` (`enrich`), `reason`, `code` when the stop has a registered code, `step` when it names where, `pipeline_id` and `run_id` when the command has them, and what the stop concerns when it has it: `pointer`, `column`, `count`, `limit`, `needed` (see below) | A command or a stage stopped, or refused. |
 | `clyote_enrich_warning` | `WARNING` | `component`, `reason`, `step` when it names where, `pipeline_id`, `run_id` | The work went on, with something that needs a look. |
-| `clyote_enrich_ledger_entry` | `INFO` | `component`, `ledger_entry`, `pipeline_id`, `run_id` | The run opened its token ledger entry, the name `clyote-enrich ledger release --entry` takes. |
+| `clyote_enrich_ledger_entry` | `INFO` | `component`, `ledger_entry`, `pipeline_id`, `run_id` | The run opened its token ledger entry, the name `clyote enrich ledger release --entry` takes. |
 | `enrich.limit_reached` | `WARNING` (was unset, read as `INFO`) | `pipeline_id`, `run_id`, `limit` | The run stopped at a token total. It is not a failure: exit code 0. |
 
 `reason` of `clyote_enrich_stopped` is one of: `cancelled`, `calls_exhausted`, `token_limit`,
@@ -1535,7 +1536,7 @@ printable characters without a space is left out. No row value is in any of them
 `reason` of `clyote_enrich_warning` is one of: `stats_not_recorded` (the run committed, but its stats are
 missing from the drift window), `batch_call_retried` (a batch call failed in a way waiting can fix; the next run asks
 again), `batch_job_resubmitted`, `hold_not_released` (the hold stays counted against the token total, the safe
-side), `drift_check_failed`, `taxonomy_drifted` (a draft exists; `clyote-enrich taxonomy drift` shows the share and
+side), `drift_check_failed`, `taxonomy_drifted` (a draft exists; `clyote enrich taxonomy drift` shows the share and
 the version) and `proposed_event_not_sent`.
 
 Instruments, all with the closed labels below. `pipeline_id` is the one pipeline of the process.
@@ -1553,7 +1554,7 @@ stop of a run once: a refusal that follows the cause of a stop is not counted ag
 Reading the log directly:
 
 ```sh
-# Why clyote-enrich stopped, by reason and code
+# Why clyote enrich stopped, by reason and code
 jq -R -r 'fromjson? | select(.event == "clyote_enrich_stopped") | [.reason, .code // "-"] | @tsv' enrich.log | sort | uniq -c
 
 # Work that went on with something to look at
@@ -1568,7 +1569,7 @@ The `jq` examples were written without running `jq`.
 
 ### Transform run and service signals
 
-`clyote-transform run` and the runs `clyote-transform serve` admits count what each run committed and
+`clyote transform run` and the runs `clyote transform serve` admits count what each run committed and
 how long it took, and `serve` says why it refused a request. Nothing here holds a request body, a
 row value, a file path, a token or error text.
 
@@ -1603,7 +1604,7 @@ export and the `component`, `step` and `reason` fields. The `route` is one of tw
 the request's own path or query, and no header or body is logged. Every field is a top-level key of
 the stderr JSON line, with the name it has here. The three events are on the
 [serve relay](#clyote-serve-the-child-the-relay-and-the-events-of-the-service) list. `clyote serve`
-starts `clyote-transform run`, which writes none of them, so the entry is for a child that does; the
+starts `clyote transform run`, which writes none of them, so the entry is for a child that does; the
 relay keeps `pipeline_id`, `component`, `step` and `reason` of them and drops `method`, `route` and
 `suppressed`.
 

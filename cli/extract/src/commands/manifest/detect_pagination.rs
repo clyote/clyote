@@ -1,4 +1,4 @@
-//! `clyote manifest detect-pagination`: GET-only bounded pagination detector.
+//! `clyote detect pagination`: GET-only bounded pagination detector.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -22,15 +22,16 @@ pub(crate) struct DetectPaginationArgs {
     /// Maximum GET requests allowed (default 2, max 3).
     #[arg(long, default_value_t = 2)]
     pub(crate) max_requests: usize,
-    /// Update the Pipeline's manifest in place.
-    #[arg(long, conflicts_with = "output")]
-    pub(crate) write: bool,
-    /// Write the updated manifest to this path instead of stdout.
+    /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
-    pub(crate) output: Option<PathBuf>,
+    pub(crate) plan: bool,
+    /// Write the completed manifest to this file, not over the manifest read.
+    #[arg(long, conflicts_with = "plan")]
+    pub(crate) out: Option<PathBuf>,
 }
 
-pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
+/// Probe and write. `Ok` names the file written; `None` with `--plan`.
+pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String> {
     if args.max_requests == 0 || args.max_requests > MAX_REQUESTS_CAP {
         return Err(format!(
             "CLY-MANIFEST-DETECT-LIMIT: --max-requests must be between 1 and {MAX_REQUESTS_CAP}."
@@ -82,7 +83,7 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
     let body_yaml = super::serialize_yaml_clean(&manifest)?;
     let yaml_text = format!("{gap_header}{body_yaml}");
     super::validate_manifest_offline(&yaml_text, &selected)?;
-    super::write_or_print_manifest(&source, args.output.as_deref(), args.write, &yaml_text)
+    super::write_completed(&source, args.out, args.plan, &yaml_text)
 }
 
 /// Every declared stream, as `--stream` names it.
@@ -269,7 +270,7 @@ fn ensure_get_only_stream(
         .to_ascii_uppercase();
     if method != "GET" {
         return Err(format!(
-            "CLY-MANIFEST-DETECT-GET-ONLY: detect-pagination only probes GET streams; stream '{stream_name}' uses {method}."
+            "CLY-MANIFEST-DETECT-GET-ONLY: detect pagination only probes GET streams; stream '{stream_name}' uses {method}."
         ));
     }
     Ok(())

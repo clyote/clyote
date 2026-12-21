@@ -54,9 +54,9 @@ A dry run proves the build and the packaging. It does not prove the push, the mu
 | `verify` | The tag (the pushed tag, or for a manual run the tag the workspace version would get) equals the workspace `version`, or the tag without its `-rc.N` suffix does. `CHANGELOG.md` has a non-empty section named after the tag (`## [X.Y.Z-rc.N]`) or after the tag without the suffix (`## [X.Y.Z]`); an `-rc` tag may use `## [Unreleased]` instead. `Cargo.lock` resolves with `--locked`. The section becomes the release notes. |
 | `require-gate` | For a tag push, the checks `gate`, `feature-matrix`, `postgres`, `mysql`, `mssql` and `repair-emulators` of the Gate workflow (`gate.yml`) concluded `success` on the tagged commit. The job reads them with the workflow token (`checks: read`) and names each check that is missing, still running or not successful. `gcs-emulator` has no `continue-on-error` and fails the Gate workflow when it fails, but it is not in this list and is not read here. A manual dry run passes without a query. |
 | `memory-gate` | The hosted cgroup gate at 512 MiB and 1 GiB passes, the same workflow as `.github/workflows/memory-gate.yml` (NFR-9). No image is built before it passes. |
-| `build` | The `runtime` and `ops` images build on a native amd64 runner and a native arm64 runner, with no emulation. Each build pushes `<image>:<version>-<arch>` and `<image>:<version>-<arch>-ops` with an SPDX SBOM and provenance (`--sbom=true --provenance=mode=max`). The size of `/usr/local/bin/clyote` is read from the pushed runtime image. |
-| `publish` | In the environment `release`. The two per-architecture runtime images are joined into one image index `<image>:<version>`, and the two operator images into `<image>:<version>-ops`. Both index digests are signed keylessly with cosign, and the job fails unless `cosign verify` accepts each signature for this workflow and the GitHub OIDC issuer. The SBOM is extracted and must be non-empty JSON. |
-| `release` | In the environment `release`. The GitHub release carries the changelog section, both image digests, the release numbers rendered by `clyote-ci memory-report` (cgroup peaks and binary sizes), the SBOM, the size files, binary tarballs and checksums for both architectures, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and the JSON schemas under `schemas/`. An `-rc` tag creates a pre-release. |
+| `build` | The `runtime` image builds on a native amd64 runner and a native arm64 runner, with no emulation. Each build pushes `<image>:<version>-<arch>` with an SPDX SBOM and provenance (`--sbom=true --provenance=mode=max`). The size of `/usr/local/bin/clyote` is read from the pushed image. |
+| `publish` | In the environment `release`. The two per-architecture images are joined into one image index `<image>:<version>`. The index digest is signed keylessly with cosign, and the job fails unless `cosign verify` accepts the signature for this workflow and the GitHub OIDC issuer. The SBOM is extracted and must be non-empty JSON. |
+| `release` | In the environment `release`. The GitHub release carries the changelog section, the image digest, the release numbers rendered by `clyote-ci memory-report` (cgroup peaks and binary sizes), the SBOM, the size files, binary tarballs and checksums for both architectures, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and the JSON schemas under `schemas/`. An `-rc` tag creates a pre-release. |
 
 `clyote-ci memory-report` measures a file with `fs::metadata`. The `build` job keeps only the byte count, so the `release` job creates an empty file of exactly that size to stand in for the binary. The page shows the real size, and no instruction here relies on that file's content.
 
@@ -64,7 +64,7 @@ The release job's notes are the changelog text. They do not claim anything about
 
 ## Verify a published image
 
-The image is `ghcr.io/clyote/clyote` in lower case. The release assets name the exact reference with its digest: `image-digest.txt` for the runtime image and `ops-digest.txt` for the operations image.
+The image is `ghcr.io/clyote/clyote` in lower case. The release asset `image-digest.txt` names the exact reference with its digest.
 
 ```
 cosign verify ghcr.io/clyote/clyote@sha256:<digest> \
@@ -87,7 +87,7 @@ The provenance attestation is read the same way with `--format '{{ json .Provena
 - **Registry.** The workflow pushes to GitHub Container Registry, `ghcr.io/clyote/clyote`, with the job's `GITHUB_TOKEN` (`packages: write`). The maintainers chose this registry and image name. To change it, edit the `REGISTRY` and `IMAGE_REPOSITORY` values in `release.yml` and the login step that uses them; the image name is pinned there and does not follow the name of the repository, which is `clyote/clyote-cli`.
 - **No floating tags.** The workflow never pushes `latest` or any other moving tag. Each image is tagged `<version>` (the index) and `<version>-amd64`, `<version>-arm64`, and is deployed by digest. `release_workflow.rs` fails when the workflow contains the text `:latest`, or a push or an index creation without a version tag.
 - **Cosign.** The workflow installs cosign with `go install github.com/sigstore/cosign/v2/cmd/cosign@v2.6.5` (released 2026-08-06), so no third-party action is trusted. The Go module proxy and the checksum database pin the code. Move to a newer v2 release by editing `COSIGN_VERSION`, after the release is at least 14 days old.
-- **The `runtime` and `ops` images.** These are the two targets of `deploy/Dockerfile` after its `builder` and `base` stages, and both are released.
+- **One image.** It is the `runtime` target of `deploy/Dockerfile`, after its `builder` and `base` stages.
 
 ## Maintainer actions the workflow cannot do
 
@@ -99,7 +99,7 @@ The repository holds no secret for any step below.
 4. Confirm that both base-image digests name image indexes with `linux/amd64` and `linux/arm64` (see the check below). A single-platform digest fails one of the two native builds.
 5. In a fork or a new repository that adopts the workflow, run `vX.Y.Z-rc.1` there first: the registry, the package visibility, the environment `release` and the OIDC permission are settings of each repository, and a dry run cannot prove them (see [Dry run](#dry-run)).
 6. Pin the BuildKit builder image. The `build` job runs `docker buildx create --driver docker-container`, which pulls `moby/buildkit` by tag. Read its digest and pass it with `--driver-opt image=` once the maintainers have chosen the version.
-7. Create the environment `release` (Settings, Environments) and, when a human should approve a release, add a required reviewer to it. The `publish` and `release` jobs name this environment and wait for that approval. The `build` job does not: it pushes the per-architecture images `<version>-amd64`, `<version>-arm64` and their `-ops` tags before the approval, and only the multi-architecture index, the signature and the GitHub release wait for it. Whether `build` should wait too is a maintainer decision.
+7. Create the environment `release` (Settings, Environments) and, when a human should approve a release, add a required reviewer to it. The `publish` and `release` jobs name this environment and wait for that approval. The `build` job does not: it pushes the per-architecture images `<version>-amd64` and `<version>-arm64` before the approval, and only the multi-architecture index, the signature and the GitHub release wait for it. Whether `build` should wait too is a maintainer decision.
 8. Decide the version policy text (semantic versioning); this page does not state one.
 
 ## Base images

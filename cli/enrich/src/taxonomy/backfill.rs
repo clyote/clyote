@@ -1,16 +1,16 @@
-//! The backfill pipeline stub that `clyote-enrich taxonomy approve` writes for a classification whose
+//! The backfill pipeline stub that `clyote enrich taxonomy approve` writes for a classification whose
 //! `on_version_change` is `reclassify`.
 //!
 //! The stub is a one-shot pipeline, `<pipeline>-reclassify-<operation>-v<N>`, that reads the
 //! committed view of the pipeline's own output table (a `clyote-view` source) and runs only that
 //! classification over it, from the same text. It writes its own table, `<operation>_v<N>`, keyed
 //! by the input's primary key and the taxonomy version, so the main table is never rewritten: a
-//! Clyote Transform model picks the newest version per key. Two documents are written, create-only: the
+//! `clyote transform` model picks the newest version per key. Two documents are written, create-only: the
 //! Pipeline, beside the pipeline it backfills, with the same destination block, and the view
 //! manifest its source block names, in the `manifests` directory of the bundle.
 //!
 //! The stub is built as a value and checked with the engine's own parser, so what is written is a
-//! stage `clyote-enrich validate` accepts.
+//! stage `clyote enrich validate` accepts.
 
 use std::path::Path;
 
@@ -203,7 +203,7 @@ pub(crate) fn stub(
         YamlNode::Map(vec![(id.clone(), YamlNode::of(&stage))]),
     ));
     let mut header = format!(
-        "# One-shot backfill written by `clyote-enrich taxonomy approve` for {}@{}.\n# It reclassifies the rows of {} with the approved taxonomy and writes them to the table {table},\n# keyed by the input key and the taxonomy version. The main table is not rewritten.\n# Run it once: clyote-enrich run --pipeline {id}.yaml --idempotency-key reclassify-{}-v{}\n",
+        "# One-shot backfill written by `clyote enrich taxonomy approve` for {}@{}.\n# It reclassifies the rows of {} with the approved taxonomy and writes them to the table {table},\n# keyed by the input key and the taxonomy version. The main table is not rewritten.\n# Run it once: clyote enrich run --pipeline {id}.yaml --idempotency-key reclassify-{}-v{}\n",
         taxonomy.name, taxonomy.version, stream, operation.name, taxonomy.version
     );
     if let VersionChange::ReclassifySince(date) = &target.classification.on_version_change {

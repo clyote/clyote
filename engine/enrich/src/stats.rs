@@ -1,6 +1,6 @@
 //! The stats of one run, kept after its output commit.
 //!
-//! After a run commits, `clyote-enrich run` writes one small object for each operation of each output
+//! After a run commits, `clyote enrich run` writes one small object for each operation of each output
 //! table: what the operation paid (calls, tokens, USD) and, for a classification, how its rows were
 //! labelled. The drift check reads these objects; they are written
 //! create-only under the pipeline's control area, so a repeat of the same run changes nothing.

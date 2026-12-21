@@ -1,4 +1,4 @@
-//! T41 (clyote-transform half): `clyote-transform describe` over a bundle of one stage, golden text and `--json`.
+//! T41 (clyote transform half): `clyote transform describe` over a bundle of one stage, golden text and `--json`.
 //!
 //! The bundle is a transform of the `pokemon` pipeline: a Pipeline whose source block names a
 //! view manifest, beside the SQL file of its one output.
@@ -75,7 +75,7 @@ fn describe(args: &[&str]) -> (Option<i32>, String, String) {
         .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
         .current_dir(example())
         .output()
-        .expect("run clyote-transform describe");
+        .expect("run clyote transform describe");
     (
         output.status.code(),
         String::from_utf8(output.stdout).expect("UTF-8"),

@@ -1,4 +1,4 @@
-//! The telemetry table of `clyote-ops`: every visible command is covered once, by the wrapper, by
+//! The telemetry table of `clyote ops`: every visible command is covered once, by the wrapper, by
 //! its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 
@@ -24,7 +24,7 @@ fn observed_as(operation: &'static str) -> CommandTelemetry {
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
     verify_table("clyote-ops", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY)
-        .unwrap_or_else(|errors| panic!("clyote-ops telemetry drifted:\n{}", errors.join("\n")));
+        .unwrap_or_else(|errors| panic!("clyote ops telemetry drifted:\n{}", errors.join("\n")));
 }
 
 #[test]
@@ -37,6 +37,7 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
             "gc",
             "history audit",
             "history index",
+            "iceberg",
             "migrate",
             "repartition apply",
             "repartition plan"
@@ -116,6 +117,7 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         "clyote-ops.export",
         "clyote-ops.gc",
         "clyote-ops.history",
+        "clyote-ops.iceberg",
         "clyote-ops.migrate",
         "clyote-ops.repartition",
     ] {

@@ -1,4 +1,4 @@
-//! `clyote pipeline create` writes one
+//! `clyote create pipeline` writes one
 //! Pipeline from flags and from what each manifest's `config_schema` says must be filled, offline.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;
@@ -23,10 +23,10 @@ impl Workspace {
         self.0.join("repo")
     }
 
-    /// `pipeline create` in this workspace's `repo` bundle; a closed port is the only proxy.
+    /// `create pipeline` in this workspace's `repo` bundle; a closed port is the only proxy.
     fn create(&self, extra: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["pipeline", "create", "--dir"])
+            .args(["create", "pipeline", "--dir"])
             .arg(self.repo())
             .args(extra)
             .env("HTTP_PROXY", "http://127.0.0.1:1")
@@ -43,7 +43,6 @@ impl Workspace {
         vec![
             "--source".into(),
             "pokeapi".into(),
-            "--pipeline".into(),
             "pokemon".into(),
             "--destination".into(),
             "local".into(),
@@ -171,7 +170,6 @@ streams:
 fn tickets(workspace: &Workspace, extra: &[&str]) -> Output {
     let path = format!("path={}", workspace.0.join("data").display());
     let mut flags = vec![
-        "--pipeline",
         "support",
         "--source",
         "tickets",
@@ -366,7 +364,6 @@ fn every_missing_required_value_is_named_with_its_flag() {
     let workspace = Workspace::new();
     workspace.manifest("tickets", TICKETS);
     let output = workspace.create(&[
-        "--pipeline",
         "support",
         "--source",
         "tickets",
@@ -387,7 +384,6 @@ fn every_missing_required_value_is_named_with_its_flag() {
     assert!(!workspace.repo().join("pipelines").exists());
     // With --json the list has the shape of `source describe --json` values.
     let output = workspace.create(&[
-        "--pipeline",
         "support",
         "--source",
         "tickets",
@@ -410,7 +406,6 @@ fn every_missing_required_value_is_named_with_its_flag() {
 fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
     let workspace = Workspace::new();
     let text = refused(&workspace.create(&[
-        "--pipeline",
         "x",
         "--source",
         "nothing",
@@ -420,7 +415,6 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
     let text = refused(&workspace.create(&[
-        "--pipeline",
         "x",
         "--source",
         "pokeapi",
@@ -464,14 +458,13 @@ fn a_write_mode_the_destination_does_not_take_and_a_bad_pipeline_id_are_refused(
 
 #[test]
 fn a_write_mode_the_manifest_does_not_list_is_refused_at_creation_and_nothing_is_written() {
-    // `devnull` lists `append`, `overwrite` and `overwrite_deduped`: `pipeline create` reads that list
+    // `devnull` lists `append`, `overwrite` and `overwrite_deduped`: `create pipeline` reads that list
     // from the manifest of the destination, so this is the one refusal of an absent write mode that
     // every destination type shares. `clyote validate` refuses it later with the code of the type.
     let workspace = Workspace::new();
     let text = refused(&workspace.create(&[
         "--source",
         "pokeapi",
-        "--pipeline",
         "pokemon",
         "--destination",
         "devnull",
@@ -532,7 +525,7 @@ fn schema_sources(root: &Path) -> BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
-/// The pin `pipeline create` writes: SHA-256 over every schema name and its bytes in name order.
+/// The pin `create pipeline` writes: SHA-256 over every schema name and its bytes in name order.
 fn schema_pin<'a>(schemas: impl IntoIterator<Item = (&'a String, &'a Vec<u8>)>) -> String {
     use clyote_core::digest::BodyDigest;
     let mut digest = BodyDigest::new();
@@ -544,10 +537,9 @@ fn schema_pin<'a>(schemas: impl IntoIterator<Item = (&'a String, &'a Vec<u8>)>) 
     digest.finalize_hex()
 }
 
-const GCS: [&str; 10] = [
+const GCS: [&str; 9] = [
     "--source",
     "pokeapi",
-    "--pipeline",
     "pokemon",
     "--destination",
     "gcs",
@@ -892,8 +884,7 @@ fn unpublished_alternative(destination: &str) -> &'static [&'static str] {
 #[cfg(feature = "azure")]
 #[test]
 fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
-    const VALUES: [&str; 14] = [
-        "--pipeline",
+    const VALUES: [&str; 13] = [
         "blobs",
         "--source",
         "pokeapi",
@@ -972,7 +963,6 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
             success(&described);
             let described: Value = serde_json::from_slice(&described.stdout).unwrap();
             let mut flags = vec![
-                "--pipeline".to_owned(),
                 "pair".to_owned(),
                 "--source".to_owned(),
                 source.to_owned(),
@@ -1030,7 +1020,7 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
             .expect("run clyote")
     };
     let workspace = Workspace::new();
-    let created = workspace.create(&["--pipeline", "sample", "--source", "pokeapi", "--yes"]);
+    let created = workspace.create(&["sample", "--source", "pokeapi", "--yes"]);
     success(&created);
     let path = workspace.repo().join("pipelines/sample/pipeline.yaml");
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1098,8 +1088,8 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
 
 /// A document of a built-in source kind (here `kind: postgres`) under `manifests/` is not an HTTP
 /// manifest and needs no gate for one: its `config_schema` is what `source describe` and
-/// `pipeline create` read, in the build that reads Clyote manifests only as in any other.
-/// `pipeline create` then writes the Pipeline when the build has the source type, and refuses
+/// `create pipeline` read, in the build that reads Clyote manifests only as in any other.
+/// `create pipeline` then writes the Pipeline when the build has the source type, and refuses
 /// without writing anything when it has not.
 #[test]
 fn a_built_in_source_kind_under_manifests_describes_and_creates() {
@@ -1133,7 +1123,6 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
     let created = workspace.create(&[
         "--source",
         "local-postgres",
-        "--pipeline",
         "from-postgres",
         "--destination",
         "local",
@@ -1222,7 +1211,7 @@ fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command
     let (port, certificate) = api(&workspace.0);
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
-            "pipeline", "create", "orders", "--stream", "orders", "--yes",
+            "create", "pipeline", "orders", "--stream", "orders", "--yes",
         ])
         .args(["--url", &format!("https://localhost:{port}/v1/orders")])
         .args(["--destination", "local", "--destination-value"])

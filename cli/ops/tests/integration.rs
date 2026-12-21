@@ -1,4 +1,4 @@
-//! The one integration test executable of `clyote-ops`. Cargo links one executable per test target, so
+//! The one integration test executable of `clyote ops`. Cargo links one executable per test target, so
 //! the test files of this crate are modules of this one (`autotests = false` in `Cargo.toml`).
 //! To add a test file, put it in this folder and add its `#[path]` and `mod` lines below, sorted
 //! by name; a file that needs a Cargo feature gets the same `#[cfg(feature = "...")]` line here.
@@ -31,6 +31,9 @@ mod history_audit;
 mod history_every_destination;
 #[path = "history_exit_codes.rs"]
 mod history_exit_codes;
+#[cfg(feature = "iceberg")]
+#[path = "iceberg_maintain.rs"]
+mod iceberg_maintain;
 #[path = "migrate_local.rs"]
 mod migrate_local;
 // `otlp.rs` declares a module named `otlp`; this one is named differently so that

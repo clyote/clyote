@@ -33,7 +33,7 @@ fn text_list() -> Value {
 }
 
 /// One value a `config_schema` asks for (`values.rs`, `ValueDescription::to_json`), as
-/// `source describe` and `destination describe` list it.
+/// `show manifest` and `show destination` list it.
 fn value_description() -> Value {
     json!({
         "type": "array",
@@ -48,7 +48,7 @@ fn value_description() -> Value {
                 "default": {"description": "The declared default, `null` when there is none or the value is secret."},
                 "rules": {"type": "object", "description": "The bound keywords, as the manifest writes them."},
                 "description": text_or_null(),
-                "flag": {"type": "string", "description": "The `pipeline create` flag that gives the value."}
+                "flag": {"type": "string", "description": "The `create pipeline` flag that gives the value."}
             }),
             &["name", "path", "type", "required", "secret", "default", "rules", "description", "flag"],
         )

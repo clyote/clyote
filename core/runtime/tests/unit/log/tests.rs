@@ -109,7 +109,7 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
     ),
     (
         "clyote_serve_transform_exited",
-        "describes the exit of a Clyote Transform child of a serve project, not a Clyote run",
+        "describes the exit of a `clyote transform` child of a serve project, not a Clyote run",
     ),
     (
         "clyote_serve_unauthorized",
@@ -161,15 +161,15 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
     ),
     (
         "clyote_enrich_stopped",
-        "describes a clyote-enrich command that stopped or refused, which may be a command with no run (plan, cache prune); it names a run when it has one",
+        "describes a clyote enrich command that stopped or refused, which may be a command with no run (plan, cache prune); it names a run when it has one",
     ),
     (
         "clyote_enrich_warning",
-        "describes work of a clyote-enrich command that went on, which may be a command with no run; it names a run when it has one",
+        "describes work of a clyote enrich command that went on, which may be a command with no run; it names a run when it has one",
     ),
     (
         "clyote_enrich_ledger_entry",
-        "describes the token ledger entry a clyote-enrich process opened, before the run it belongs to has an identifier",
+        "describes the token ledger entry a clyote enrich process opened, before the run it belongs to has an identifier",
     ),
     (
         "clyote_transform_serve_unauthorized",

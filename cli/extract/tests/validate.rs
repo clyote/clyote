@@ -657,7 +657,7 @@ fn native_check_and_dry_run_exercise_the_source() {
     let pipeline = dir.write("pipeline.yaml", PIPELINE.as_bytes());
     let certificate_path = dir.write("test-ca.pem", &certificate);
 
-    for operation in ["check", "dry-run"] {
+    for operation in ["check", "sample"] {
         let output = command_with_documents(vec![
             (*operation).to_owned(),
             "--source".to_owned(),
@@ -1176,7 +1176,7 @@ fn dry_run_and_source_check_subprocesses_use_https_and_emit_safe_reports() {
         DESTINATION.as_bytes(),
     );
     let certificate_path = dir.write("test-ca.pem", &certificate);
-    for command in ["dry-run", "check"] {
+    for command in ["sample", "check"] {
         let output = command_with_triple(command, &paths, &["--json"])
             .env("CLYOTE_TEST_CA_CERT", &certificate_path)
             .output()
@@ -1979,7 +1979,7 @@ fn oauth_validates_and_rejected_forms_fail_offline() {
 #[test]
 #[cfg(all(feature = "gcs", feature = "http"))]
 fn unsupported_parameter_expressions_fail_before_execution_commands() {
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let dir = FixtureDir::new();
         let mut source = native_source();
         source["streams"][0]["path"] = serde_json::json!("{{ unsafe_canary() }}");
@@ -2009,7 +2009,7 @@ fn execution_commands_reject_a_selected_unsupported_stream_before_effects() {
         other["path"] = "{{ SECRET_canary_function() }}".into();
         source["streams"].as_array_mut().unwrap().push(other);
     };
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let dir = FixtureDir::new();
         let mut source = native_source();
         unsupported(&mut source);
@@ -2376,5 +2376,75 @@ fn validate_accepts_typed_request_bodies_and_an_incrementing_count_cursor() {
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn a_command_takes_the_pipeline_by_name_or_takes_the_only_one() {
+    let dir = FixtureDir::new();
+    fs::create_dir_all(dir.0.join("pipelines/orders")).unwrap();
+    fs::write(
+        dir.0.join("pipelines/orders/pipeline.yaml"),
+        "kind: other\n",
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(arguments)
+            .current_dir(&dir.0)
+            .env("CLYOTE_CONFIG_DIR", dir.0.join("config-root"))
+            .output()
+            .expect("clyote starts")
+    };
+    let stderr =
+        |output: &std::process::Output| String::from_utf8_lossy(&output.stderr).into_owned();
+
+    let only = run(&["validate"]);
+    assert!(
+        stderr(&only).contains("Using pipeline `orders`"),
+        "{}",
+        stderr(&only)
+    );
+    let named = run(&["validate", "orders"]);
+    assert_eq!(named.status.code(), Some(2), "{}", stderr(&named));
+    assert!(!stderr(&named).contains("CLY-CLI-PIPELINE-REQUIRED"));
+
+    let unknown = run(&["validate", "ordres"]);
+    assert_eq!(unknown.status.code(), Some(64));
+    assert!(
+        stderr(&unknown).contains("no pipeline named `ordres`. Pipelines found: orders."),
+        "{}",
+        stderr(&unknown)
+    );
+    let both = run(&["validate", "orders", "--pipeline", "x.yaml"]);
+    assert_eq!(both.status.code(), Some(64), "{}", stderr(&both));
+}
+
+#[test]
+fn validate_checks_a_manifest_alone_and_says_what_it_did_not_check() {
+    let dir = FixtureDir::new();
+    let manifest = dir.write("items.yaml", source_yaml("").as_bytes());
+    let run = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .arg(command)
+            .arg(&manifest)
+            .output()
+            .expect("clyote starts")
+    };
+
+    let checked = run("validate");
+    let stdout = String::from_utf8_lossy(&checked.stdout);
+    assert_eq!(checked.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.starts_with("Manifest items-source is valid (1 stream).\nNot checked: "),
+        "{stdout}"
+    );
+
+    let refused = run("sample");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("is a manifest (`kind: manifest`)"),
+        "{stderr}"
     );
 }

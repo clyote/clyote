@@ -1,7 +1,7 @@
-//! The pipelines of a Pipeline file's stages, which `clyote-ops migrate` moves besides the
+//! The pipelines of a Pipeline file's stages, which `clyote ops migrate` moves besides the
 //! Pipeline's own destination.
 //!
-//! A stage (a key of `transform`, run by Clyote Transform, or of `enrich`, run by Clyote Enrich)
+//! A stage (a key of `transform`, run by `clyote transform`, or of `enrich`, run by `clyote enrich`)
 //! keeps its state in a pipeline of its own, named by the stage id, and writes each output table
 //! through the pipeline `<stage>--<table>`. Each of them is a pipeline with a commit pointer and a
 //! recorded output contract version, and each output holds the renamed control column, so each
@@ -108,8 +108,8 @@ fn only_unsupported_destination(failure: &ValidationFailure) -> bool {
 }
 
 /// The output pipeline `<stage>--<table>` of each output table of the loaded stage, built as a run
-/// builds it. The rows of an output are not needed: its SQL (Clyote Transform) or digest (Clyote
-/// Enrich) only names a definition, and neither the primary key nor the order column changes the
+/// builds it. The rows of an output are not needed: its SQL (`clyote transform`) or digest (`clyote
+/// enrich`) only names a definition, and neither the primary key nor the order column changes the
 /// pipeline id, where its state is kept or the format identity.
 fn output_pipelines(
     tool: Tool,

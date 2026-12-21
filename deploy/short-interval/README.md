@@ -27,9 +27,9 @@ The files assume the bundle layout `pipelines/` beside `manifests/`:
   manifests/gtfs-realtime/gtfs-realtime.pb
 ```
 
-`clyote source pull gtfs-realtime --dir /etc/clyote` writes `manifests/gtfs-realtime/manifest.yaml` and `gtfs-realtime.pb` together, each checked against the index; or copy both from `sources/gtfs-realtime/<version>/`. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
+`clyote create manifest gtfs-realtime --from-registry --dir /etc/clyote` writes `manifests/gtfs-realtime/manifest.yaml` and `gtfs-realtime.pb` together, each checked against the index; or copy both from `sources/gtfs-realtime/<version>/`. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
 
-`clyote validate --serve-project serve.yaml` checks the serve project offline; `clyote validate --pipeline pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
+`clyote validate serve.yaml` checks the serve project offline; `clyote validate --pipeline pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
 
 ## What a pull that finds nothing new costs
 

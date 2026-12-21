@@ -1,11 +1,11 @@
-//! One state, four executables. `clyote` writes an origin, `clyote-enrich` reads it through the
-//! view source and writes its own table, `clyote-transform` reads that table the same way, and
-//! `clyote-ops history` audits every pipeline of the chain. Each tool opens the committed state
+//! One state, four executables. `clyote` writes an origin, `clyote enrich` reads it through the
+//! view source and writes its own table, `clyote transform` reads that table the same way, and
+//! `clyote ops history` audits every pipeline of the chain. Each tool opens the committed state
 //! through the ports and never through another tool's code; the test drives the built executables
 //! and links none of them.
 //!
-//! The executables are the ones beside this test's `clyote-enrich`, built there on first use by
-//! `fixture::sibling_binary`, as the chain and batch tests do for `clyote-transform`. The
+//! The executables are the ones beside this test's `clyote enrich`, built there on first use by
+//! `fixture::sibling_binary`, as the chain and batch tests do for `clyote transform`. The
 //! hosted group that runs this package builds none of them first.
 
 #[path = "support/fake_vertex.rs"]
@@ -195,7 +195,7 @@ transform:
 }
 
 /// A Pipeline document that names the state a stage wrote: the stage's output pipeline id and the
-/// store it writes to, on the origin's API source. `clyote-ops` registers destinations only and
+/// store it writes to, on the origin's API source. `clyote ops` registers destinations only and
 /// loads no `view` source (`cli/ops/src/register.rs`), so it cannot read the stage's own
 /// Pipeline file; it needs only an id and a destination to audit the history under them.
 fn write_audit_pipeline(world: &World, origin: &Path, id: &str, store: &Path) -> PathBuf {
@@ -246,11 +246,11 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     let origin_rows = view_rows(&world.origin(), "origin-survey_memos", "survey_memos");
     assert_eq!(origin_rows.len(), 3, "{origin_rows:?}");
 
-    // 2. `clyote-enrich` reads the origin through its view source and writes its own table.
+    // 2. `clyote enrich` reads the origin through its view source and writes its own table.
     let (fake, _) = responder::start(Script::default());
     let enrich_pipeline = world.write_pipeline(&Settings::new("surveys-cross", &fake.endpoint));
     let (code, result, stderr) = world.run(&enrich_pipeline, "enrich-1");
-    assert_eq!(code, Some(0), "clyote-enrich run: {result} {stderr}");
+    assert_eq!(code, Some(0), "clyote enrich run: {result} {stderr}");
     assert_eq!(result["items"], 2, "{result}");
     assert_eq!(result["skipped"], 1, "{result}");
     let enriched = view_rows(
@@ -260,7 +260,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     );
     assert_eq!(enriched.len(), 2, "{enriched:?}");
 
-    // 3. `clyote-transform` reads the enriched table the same way.
+    // 3. `clyote transform` reads the enriched table the same way.
     let facts = write_transform_pipeline(&world, "surveys-cross");
     let output = run_in(
         &world,
@@ -275,7 +275,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
         ],
     );
     let (code, result, stderr) = parsed(output);
-    assert_eq!(code, Some(0), "clyote-transform run: {result} {stderr}");
+    assert_eq!(code, Some(0), "clyote transform run: {result} {stderr}");
     assert_eq!(result["status"], "succeeded", "{result}");
     let rows = view_rows(
         &world.dir.join("facts"),
@@ -284,7 +284,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     );
     assert_eq!(rows.len(), 2, "{rows:?}");
 
-    // 4. `clyote-ops` sees the history of the origin and of the state each stage wrote (the
+    // 4. `clyote ops` sees the history of the origin and of the state each stage wrote (the
     // stage's output pipeline id on its store), and exports the origin's committed rows.
     let enriched_audit = write_audit_pipeline(
         &world,
@@ -318,7 +318,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
         assert_eq!(
             code,
             Some(0),
-            "clyote-ops history audit {pipeline:?}: {result} {stderr}"
+            "clyote ops history audit {pipeline:?}: {result} {stderr}"
         );
     }
     let output = run_in(
@@ -367,7 +367,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     let output = world
         .enrich(&["plan", "--json"], &enrich_pipeline)
         .output()
-        .expect("run clyote-enrich plan");
+        .expect("run clyote enrich plan");
     let (code, plan, stderr) = parsed(output);
-    assert_eq!(code, Some(0), "clyote-enrich plan: {plan} {stderr}");
+    assert_eq!(code, Some(0), "clyote enrich plan: {plan} {stderr}");
 }

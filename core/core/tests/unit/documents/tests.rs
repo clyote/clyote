@@ -229,6 +229,6 @@ fn a_linked_document_is_refused_as_the_retired_form() {
             .map(|path| ("CLY-DOCUMENT-KIND-RETIRED", path))
             .collect();
         assert_eq!(found, expected);
-        assert!(errors[0].message.contains("clyote pipeline create"));
+        assert!(errors[0].message.contains("clyote create pipeline"));
     }
 }

@@ -1,9 +1,9 @@
-//! Control port overlay for `clyote-enrich run --backfill`.
+//! Control port overlay for `clyote enrich run --backfill`.
 use std::time::Duration;
 
 use clyote_core::destinations::DestinationStore;
 
-/// Control port for `clyote-enrich run --backfill`: keeps the input pipeline's control records in an
+/// Control port for `clyote enrich run --backfill`: keeps the input pipeline's control records in an
 /// in-memory overlay so its cursor is neither read nor moved, while routing output-table commits,
 /// output verification, view reads and `flat_parts` cleanup to the real destination store.
 pub(super) struct BackfillControl {

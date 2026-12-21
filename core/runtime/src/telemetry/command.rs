@@ -257,7 +257,7 @@ fn outcome_of(status: ExitCode) -> &'static str {
 /// [`record_start_failure`] or `result::start_failed`. Nothing is exported without an endpoint.
 ///
 /// Wrap a command that has no span or counter of its own; a command that does (`run`, `serve`,
-/// `source pull`) is not wrapped, or it would be counted twice.
+/// `create manifest --from-registry`) is not wrapped, or it would be counted twice.
 pub fn observed_command(
     name: &'static str,
     start_failure_class: &'static str,
@@ -347,7 +347,7 @@ impl Operation {
     }
 
     /// End the span of an operation nested in a command that is counted and reported once
-    /// elsewhere (`clyote-ops migrate` inside `clyote-ops.migrate`): the `outcome` and each closed
+    /// elsewhere (`clyote ops migrate` inside `clyote-ops.migrate`): the `outcome` and each closed
     /// detail are attributes of the span, and an outcome other than `succeeded` is its Error status,
     /// but nothing is counted and no finish event is written, or the one command would be counted
     /// twice.

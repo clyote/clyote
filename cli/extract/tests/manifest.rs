@@ -1,17 +1,21 @@
-//! `clyote manifest import`: where the manifest it derives goes, what names it and which names it
+//! `clyote create manifest --from-openapi`: where the manifest it derives goes, what names it and which names it
 //! refuses. The only format it reads is an OpenAPI 3 document.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
 
+/// The import with `options`; without `--out` it is a plan, so the manifest is on standard output.
 fn import(input: &Path, options: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["manifest", "import", "--from", "openapi"])
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+    command
+        .args(["create", "manifest", "--from-openapi"])
         .arg(input)
-        .args(options)
-        .output()
-        .unwrap()
+        .args(options);
+    if !options.contains(&"--out") {
+        command.arg("--plan");
+    }
+    command.output().unwrap()
 }
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -70,7 +74,7 @@ fn spec(dir: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
-fn manifest_import_writes_a_manifest_to_stdout() {
+fn a_planned_import_prints_the_manifest() {
     let dir = temp_dir("stdout");
     let output = import(&spec(&dir, "creatures.json"), &[]);
     assert!(
@@ -121,7 +125,7 @@ fn imported_id(input: &Path, options: &[&str]) -> Value {
 }
 
 #[test]
-fn manifest_import_names_the_manifest_after_its_file_or_id_option() {
+fn manifest_import_names_the_manifest_after_its_file_or_name() {
     let dir = temp_dir("names");
     // The file name says what the manifest is called, lowercased and with spaces made hyphens.
     assert_eq!(imported_id(&spec(&dir, "creatures.json"), &[]), "creatures");
@@ -130,12 +134,12 @@ fn manifest_import_names_the_manifest_after_its_file_or_id_option() {
         "beast-catalog"
     );
     assert_eq!(
-        imported_id(&spec(&dir, "creatures.json"), &["--id", "creatures-api"]),
+        imported_id(&spec(&dir, "creatures.json"), &["creatures-api"]),
         "creatures-api"
     );
 
     // A file name that leaves nothing to name the manifest by: the import refuses and writes
-    // nothing, and `--id` names it.
+    // nothing, and NAME names it.
     let nameless = spec(&dir, "---.json");
     let output = import(&nameless, &[]);
     assert!(!output.status.success());
@@ -145,7 +149,7 @@ fn manifest_import_names_the_manifest_after_its_file_or_id_option() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(imported_id(&nameless, &["--id", "creatures"]), "creatures");
+    assert_eq!(imported_id(&nameless, &["creatures"]), "creatures");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -154,8 +158,8 @@ fn manifest_import_refuses_an_id_the_manifest_schema_does_not_accept() {
     let dir = temp_dir("bad-id");
     let input = spec(&dir, "creatures.json");
     for id in ["Manifest", "9lives", "has space", ""] {
-        let output = import(&input, &["--id", id]);
-        assert_eq!(output.status.code(), Some(64), "{id:?}");
+        let output = import(&input, &[id]);
+        assert_eq!(output.status.code(), Some(2), "{id:?}");
         assert!(output.stdout.is_empty(), "{id:?}");
     }
     std::fs::remove_dir_all(dir).unwrap();

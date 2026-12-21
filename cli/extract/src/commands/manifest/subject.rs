@@ -1,4 +1,4 @@
-//! The manifest `detect-pagination` and `infer-schema` work on, and what they read the API with.
+//! The manifest `detect pagination` and `infer schema` work on, and what they read the API with.
 //!
 //! A manifest is enough: it is named by its id or its file, and its values come from the flags.
 //! When the flags give none and one Pipeline of the bundle reads it, that Pipeline's values and

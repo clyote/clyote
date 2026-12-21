@@ -6,7 +6,7 @@
 //! The block names one SQL file per output table. Its inputs are the pipeline's streams, each read
 //! as a named Arrow batch by the composition root. This module checks the block offline: it reads no
 //! file and runs no query. The parser is always compiled, because both products read the block:
-//! Clyote Transform applies it, and `clyote` refuses it. This module never decides whether a build runs the
+//! `clyote transform` applies it, and `clyote` refuses it. This module never decides whether a build runs the
 //! block. That decision belongs to each binary (`clyote` refuses any block with
 //! `CLY-TRANSFORM-NOT-IN-CLYOTE`), so a Cargo feature unified from another crate cannot change it.
 //!
@@ -14,14 +14,14 @@
 //! transform stage. The document holds stage maps only, and [`check_stages`] checks them; nothing
 //! here checks a document's keys as one block.
 //!
-//! The `enrich` stages of Clyote Enrich are kept by the core as opaque values; `clyote-enrich-engine`
-//! reads them. `clyote` and `clyote-transform` refuse them (`CLY-ENRICH-NOT-IN-CLYOTE`).
+//! The `enrich` stages of `clyote enrich` are kept by the core as opaque values; `clyote-enrich-engine`
+//! reads them. `clyote` and `clyote transform` refuse them (`CLY-ENRICH-NOT-IN-CLYOTE`).
 
 mod block;
 mod stage;
 /// The checked block, for the composition root's run path.
 pub use block::{MAX_OUTPUTS, TransformBlock, TransformOutput, order_column_is_typed, parse};
-/// Stages: the `clyote-transform` and `enrich` keys as maps from a stage id to a stage.
+/// Stages: the `clyote transform` and `enrich` keys as maps from a stage id to a stage.
 pub use stage::{
     Companion, Entry, Tool, check as check_stages, check_bundle, companion, in_place, note_stage,
     remap_all, retarget, select, shown_in, stages, strip_stages,

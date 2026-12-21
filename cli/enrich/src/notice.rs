@@ -333,7 +333,7 @@ pub(crate) fn warning(warning: Warning, step: Option<&'static str>) {
     print(&event);
 }
 
-/// Reports the ledger entry of this run: the name `clyote-enrich ledger release --entry` takes if the
+/// Reports the ledger entry of this run: the name `clyote enrich ledger release --entry` takes if the
 /// run dies with reservations held. The entry is a random identifier of the run, not a secret.
 pub(crate) fn ledger_entry(entry: &str) {
     let event = ledger_entry_event(entry, &scope());

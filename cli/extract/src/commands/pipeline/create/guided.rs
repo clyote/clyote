@@ -1,9 +1,9 @@
-//! The questions of the guided `pipeline create` about the Pipeline's name, source and
+//! The questions of the guided `create pipeline` about the Pipeline's name, source and
 //! destination, and the manifest it writes from an OpenAPI document or an API URL before the
 //! Pipeline that reads it.
 //!
 //! The manifest is drafted in a directory of the system's temporary folder, through the functions
-//! behind `manifest import`, `manifest create`, `detect-pagination` and `infer-schema`, so a failure
+//! behind `create manifest`, `detect pagination` and `infer schema`, so a failure
 //! or an interrupt leaves no file in the bundle.
 use super::super::{
     Problem, install::Stage, interactive::Prompter, interactive::ask_with_attempts,
@@ -72,19 +72,19 @@ fn confirm(prompter: &mut dyn Prompter, question: &str) -> bool {
         .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
 }
 
-/// The Pipeline's name, from `NAME`, `--pipeline` or the terminal.
+/// The Pipeline's name, from `NAME` or the terminal.
 pub(super) fn name(
     args: &CreateArgs,
     prompter: &mut dyn Prompter,
     asking: bool,
 ) -> Result<(String, bool), Vec<Problem>> {
-    if let Some(given) = args.name.as_ref().or(args.pipeline.as_ref()) {
+    if let Some(given) = &args.name {
         return Ok((given.clone(), false));
     }
     if !asking {
         return Err(missing(
             "/id",
-            "Give the Pipeline's name, as `pipeline create NAME`.",
+            "Give the Pipeline's name, as `create pipeline NAME`.",
         ));
     }
     let given = ask(
@@ -167,10 +167,6 @@ pub(super) fn origin(
     Ok((origin, asked))
 }
 
-fn is_address(text: &str) -> bool {
-    text.starts_with("https://") || text.starts_with("http://")
-}
-
 /// Whether an address or a file name looks like an API description and not like a list of the API.
 fn looks_like_description(location: &str) -> bool {
     let path = location
@@ -199,7 +195,7 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
         |answer| {
             if known.iter().any(|id| id == answer) {
                 Ok(Origin::Manifest(answer.to_owned()))
-            } else if is_address(answer) {
+            } else if openapi::is_address(answer) {
                 Ok(Origin::Url(answer.to_owned()))
             } else if !answer.is_empty() && Path::new(answer).is_file() {
                 Ok(Origin::OpenApi(answer.to_owned()))
@@ -343,42 +339,21 @@ pub(super) fn records_field(body: &Value) -> Result<Option<String>, Vec<String>>
     }
 }
 
-/// The bytes of an OpenAPI document at an address, in a file of the scratch directory.
-#[cfg(feature = "http")]
-fn fetch_description(url: &str, scratch: &Path) -> Result<PathBuf, String> {
-    use crate::commands::source_pull::{FetchFault, download};
-    let bytes = download(url, 16 * 1024 * 1024, true).map_err(|fault| match fault {
-        FetchFault::Unreachable => format!("{url} could not be read"),
-        FetchFault::Status(status) => format!("{url} answered with status {status}"),
-        FetchFault::TooLarge => format!("{url} is larger than 16 MiB"),
-    })?;
-    let json = bytes
-        .iter()
-        .find(|byte| !byte.is_ascii_whitespace())
-        .is_some_and(|first| *first == b'{');
-    let file = scratch.join(if json { "openapi.json" } else { "openapi.yaml" });
-    std::fs::write(&file, bytes).map_err(|_| "the OpenAPI document could not be staged")?;
-    Ok(file)
-}
-
-#[cfg(not(feature = "http"))]
-fn fetch_description(_url: &str, _scratch: &Path) -> Result<PathBuf, String> {
-    Err("this build reads no URL: download the document and give the file".to_owned())
-}
-
 /// The draft of an OpenAPI document, under the Pipeline's name.
 fn draft_from_openapi(
     location: &str,
     id: &str,
-    scratch: &Path,
     prompter: &mut dyn Prompter,
 ) -> Result<Vec<u8>, Vec<Problem>> {
-    let file = if is_address(location) {
+    let fetched = if openapi::is_address(location) {
         prompter.tell(&format!("Reading the OpenAPI document at {location}"));
-        fetch_description(location, scratch).map_err(refused)?
+        Some(openapi::fetch(location).map_err(refused)?)
     } else {
-        PathBuf::from(location)
+        None
     };
+    let file = fetched
+        .as_ref()
+        .map_or_else(|| PathBuf::from(location), |found| found.file.clone());
     let (_, bytes, gaps) = openapi::bootstrap_manifest(&file, Some(id)).map_err(|message| {
         vec![Problem::new(
             "CLY-MANIFEST-INVALID",
@@ -393,7 +368,7 @@ fn draft_from_openapi(
     Ok(bytes)
 }
 
-/// The draft of the address of one list, as `manifest create` writes it.
+/// The draft of the address of one list, as `create manifest` writes it.
 fn draft_from_url(
     args: &mut CreateArgs,
     url: &str,
@@ -402,11 +377,24 @@ fn draft_from_url(
     asking: bool,
     asked: &mut bool,
 ) -> Result<Vec<u8>, Vec<Problem>> {
-    let (base_url, path) = split_url(url).ok_or_else(|| {
-        refused(
-            "--url takes the address of one list, for example https://api.example.com/v1/orders",
-        )
-    })?;
+    // With `--stream NAME=PATH` the URL is the base, as `create manifest` reads it.
+    let declared = match args.stream.as_slice() {
+        [one] => one
+            .split_once('=')
+            .map(|(name, path)| (name.to_owned(), path.to_owned())),
+        _ => None,
+    };
+    let (base_url, path) = match declared {
+        Some((name, path)) => {
+            args.stream = vec![name];
+            (url.to_owned(), path)
+        }
+        None => split_url(url).ok_or_else(|| {
+            refused(
+                "--url takes the address of one list, for example https://api.example.com/v1/orders",
+            )
+        })?,
+    };
     if args.stream.is_empty() {
         if !asking {
             return Err(missing("/streams", "Give --stream NAME with --url."));
@@ -463,7 +451,7 @@ fn draft_from_url(
         *asked = true;
     }
     let created = manifest_create::CreateArgs {
-        id: id.to_owned(),
+        id: Some(id.to_owned()),
         base_url,
         stream: vec![format!("{stream}={path}")],
         records_path: args
@@ -779,8 +767,8 @@ fn look_at_the_api(
                 subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
                 stream: Some(stream.clone()),
                 max_requests: 2,
-                write: true,
-                output: None,
+                plan: false,
+                out: None,
             });
             if let Err(message) = found {
                 prompter.tell(&message);
@@ -793,8 +781,8 @@ fn look_at_the_api(
                 stream: Some(stream.clone()),
                 max_pages: 3,
                 max_records: 500,
-                write: true,
-                output: None,
+                plan: false,
+                out: None,
             });
             if let Err(message) = inferred {
                 prompter.tell(&message);
@@ -803,7 +791,7 @@ fn look_at_the_api(
     }
     if streams.len() > MAX_PROBED_STREAMS {
         prompter.tell(&format!(
-            "Looked at the first {MAX_PROBED_STREAMS} streams; use `manifest detect-pagination` and `manifest infer-schema` for the others."
+            "Looked at the first {MAX_PROBED_STREAMS} streams; use `detect pagination` and `infer schema` for the others."
         ));
     }
     // The sample is read with what was written above, so it is what a run reads.
@@ -907,7 +895,7 @@ pub(super) fn draft(
         pipeline,
     };
     let bytes = match origin {
-        Origin::OpenApi(location) => draft_from_openapi(location, id, &scratch.bundle.0, prompter)?,
+        Origin::OpenApi(location) => draft_from_openapi(location, id, prompter)?,
         Origin::Url(url) => draft_from_url(args, url, id, prompter, asking, &mut asked)?,
         Origin::Manifest(_) => return Err(refused("a manifest that exists is not drafted")),
     };

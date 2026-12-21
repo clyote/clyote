@@ -29,7 +29,7 @@ pub fn run_limits(pipeline: &PipelineLimits) -> Limits {
     resolve_limits(pipeline, Limits::run_default())
 }
 
-/// A probe command's limits (`discover`, `dry-run`, `check`, `read`): the Pipeline's `limits`
+/// A probe command's limits (`discover`, `sample`, `check`, `read`): the Pipeline's `limits`
 /// block, with [`Limits::default`] for any field left out.
 pub fn probe_limits(pipeline: &PipelineLimits) -> Limits {
     resolve_limits(pipeline, Limits::default())

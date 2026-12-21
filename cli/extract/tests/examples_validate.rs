@@ -132,7 +132,11 @@ pipelines:
   - pipeline: pipeline.yaml
 "#,
     );
-    let output = validate("--serve-project", &serve, true);
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "--json"])
+        .arg(&serve)
+        .output()
+        .expect("run the Clyote CLI");
     assert_valid(&output);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let entries: Vec<ServeEntry<'_>> = report["pipelines"]
@@ -278,7 +282,7 @@ paths:
 "##,
     );
     let import_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["manifest", "import", "--from", "openapi"])
+        .args(["create", "manifest", "--from-openapi"])
         .arg(&spec_path)
         .arg("-o")
         .arg(out_dir.join("manifests/openapi/manifest.yaml"))
@@ -286,14 +290,13 @@ paths:
         .unwrap();
     assert!(
         import_output.status.success(),
-        "clyote manifest import --from openapi failed: {}",
+        "clyote create manifest --from-openapi failed: {}",
         String::from_utf8_lossy(&import_output.stderr)
     );
     let init_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
-            "pipeline",
             "create",
-            "--pipeline",
+            "pipeline",
             "openapi",
             "--source",
             "openapi",
@@ -311,7 +314,7 @@ paths:
         .unwrap();
     assert!(
         init_output.status.success(),
-        "clyote pipeline create failed: {}",
+        "clyote create pipeline failed: {}",
         String::from_utf8_lossy(&init_output.stderr)
     );
     let pipeline = out_dir.join("pipelines/openapi/pipeline.yaml");

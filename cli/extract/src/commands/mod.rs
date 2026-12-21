@@ -2,22 +2,29 @@
 //! constructors several commands share.
 pub(crate) mod assets;
 pub(crate) mod cancellation;
+pub(crate) mod check;
 pub(crate) mod companion;
 pub(crate) mod composition;
 mod config_dir;
 mod config_snapshot;
+pub(crate) mod create;
 mod credential_log;
 pub(crate) mod destination;
+pub(crate) mod detect;
 pub(crate) mod discover;
 pub(crate) mod execute;
 pub(crate) mod explain;
+pub(crate) mod export;
 pub(crate) mod help;
-pub(crate) mod iceberg_maintenance;
+pub(crate) mod infer;
 mod insecure_transport;
 pub(crate) mod inspect;
+pub(crate) mod list;
 pub(crate) mod manifest;
 pub(crate) mod open;
 pub(crate) mod pipeline;
+pub(crate) mod reset;
+pub(crate) mod show;
 pub(crate) use clyote_runtime::{limits, log, panic_hook, resources};
 #[cfg(all(test, feature = "gcs"))]
 #[path = "../../tests/unit/commands/parent_snapshot.rs"]
@@ -51,13 +58,6 @@ mod tests;
 
 use std::path::Path;
 
-/// Refuses a removed command: the arguments are not read, the exit code is 2, and the line names
-/// the command that replaces it.
-pub(crate) fn moved(name: &str, replacement: &str) -> std::process::ExitCode {
-    eprintln!("CLY-COMMAND-MOVED: {name} moved to {replacement}");
-    std::process::ExitCode::from(clyote_runtime::exit::EXIT_NOT_STARTED)
-}
-
 use clyote_core::execution::ExecutionError;
 pub(crate) use clyote_runtime::invocation::{
     configured_pipeline_digest, pipeline_digest_matches, valid_idempotency_key,
@@ -81,7 +81,7 @@ pub(crate) fn load_pipeline(
     clyote_runtime::load::load_pipeline(Some(&pipeline), || {})
 }
 
-/// [`load_pipeline`] for source-only commands (`validate`, `pipeline create`): a Pipeline
+/// [`load_pipeline`] for source-only commands (`validate`, `create pipeline`): a Pipeline
 /// without a `destination` block loads its source side alone.
 pub(crate) fn load_pipeline_for_source(
     pipeline: Option<&Path>,
@@ -93,14 +93,14 @@ pub(crate) fn load_pipeline_for_source(
 
 /// `validate`, `run` and `serve` refuse a pipeline whose `transform` or `enrich` stage reads its
 /// source as it is (a `view` or `files` source, so the pipeline extracts nothing).
-/// Clyote does not transform or enrich: a `transform` stage belongs to Clyote Transform, and `clyote-transform run --stage` runs
-/// it; an `enrich` stage belongs to Clyote Enrich, and `clyote-enrich run --stage` runs it. A pipeline that
+/// Clyote does not transform or enrich: a `transform` stage belongs to `clyote transform`, and `clyote transform run --stage` runs
+/// it; an `enrich` stage belongs to `clyote enrich`, and `clyote enrich run --stage` runs it. A pipeline that
 /// extracts keeps its stages beside the extraction, which `clyote run` runs alone.
 /// The refusal comes before any source or commit effect, from the one reading of the pipeline the
 /// core's `pipeline_document` gives, so the three commands refuse the same configurations. A
 /// command that never runs a pipeline (`state`, `read`, `discover`, ...) does not call this. A
 /// serve project reads an entry with a transform stage before this check and runs it as a
-/// `clyote-transform run --stage` child instead (`serve::clyote-transform`); it still refuses an `enrich` stage here. A
+/// `clyote transform run --stage` child instead (`serve::clyote transform`); it still refuses an `enrich` stage here. A
 /// stage the core refuses for its own reason (an invalid stage) surfaces from the load first.
 pub(crate) fn check_transform(
     loaded: &clyote_core::ValidatedConfiguration,
@@ -137,23 +137,10 @@ pub(crate) fn check_transform(
 }
 
 /// The message of `CLY-ENRICH-NOT-IN-CLYOTE`.
-const ENRICH_NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not enrich. A pipeline with an enrich stage on a view or files source is run by `clyote-enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.";
+const ENRICH_NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not enrich. A pipeline with an enrich stage on a view or files source is run by `clyote enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.";
 
 /// The message of `CLY-TRANSFORM-NOT-IN-CLYOTE`.
-const NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not transform. A pipeline with a transform stage on a view or files source is run by `clyote-transform run --stage`, and the origin pipeline it reads is run by `clyote run`.";
-
-/// Load the full configuration and check linked adapters for maintenance.
-#[cfg(feature = "iceberg-rest")]
-pub(crate) fn load_executable_pipeline(
-    pipeline: Option<&Path>,
-) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
-    let loaded = load_pipeline(pipeline)?;
-    clyote_runtime::load::require_compiled_adapters_for_source(
-        loaded.plan.source_type(),
-        &loaded.destination_type,
-    )?;
-    Ok(loaded)
-}
+const NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not transform. A pipeline with a transform stage on a view or files source is run by `clyote transform run --stage`, and the origin pipeline it reads is run by `clyote run`.";
 
 /// Load the execution preflight: offline, the selected streams compiled.
 pub(crate) fn load_selected_pipeline(
@@ -216,7 +203,7 @@ pub(crate) fn load_executable_stream_with_ports(
 }
 
 /// [`load_executable_stream_with_ports`] for source-only commands (`read`, `discover`,
-/// `check`, `dry-run`): a Pipeline without a `destination` block loads its source side alone.
+/// `check`, `sample`): a Pipeline without a `destination` block loads its source side alone.
 pub(crate) fn load_executable_source_pipeline_with_ports(
     pipeline: Option<&Path>,
     scope: clyote_core::LoadScope,

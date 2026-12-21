@@ -18,7 +18,7 @@ struct Selected<'a> {
 /// with by default, and refuse a declared schema that contradicts the manifest. Returns whether
 /// `destination` changed.
 ///
-/// A pipeline with a `clyote-transform` or an `enrich` block is left as written: its schemas are those
+/// A pipeline with a `clyote transform` or an `enrich` block is left as written: its schemas are those
 /// of its output tables. While HTTP-resolved dynamic streams are still stand-ins (`resolved` is
 /// false) a selected stream the source does not name yet is written as an open object.
 pub(super) fn apply_manifest_schemas(

@@ -1,12 +1,12 @@
-//! `clyote-enrich describe`: print what an `enrich` stage reads, calls and writes, offline.
+//! `clyote enrich describe`: print what an `enrich` stage reads, calls and writes, offline.
 //!
-//! The command loads the Pipeline as `clyote-enrich validate` does (the same documents, the same
+//! The command loads the Pipeline as `clyote enrich validate` does (the same documents, the same
 //! diagnostics), skips the check of the output table schemas, and prints, per stage: the stage id,
 //! the input stream, what each operation reads (`input.<column>`, `audio`, or another operation of
 //! the same output), the model, the three token limits (with `--with-usage`, what each has spent), and per output table its primary key,
 //! its complete schema (the one to copy into `output.stream_schemas.<table>`) and the id of its
 //! output pipeline. It writes nothing, opens no store and exits `0`; a Pipeline that does not
-//! load exits `2` with the diagnostics of `clyote-enrich validate`.
+//! load exits `2` with the diagnostics of `clyote enrich validate`.
 //!
 
 use std::path::PathBuf;
@@ -28,14 +28,14 @@ const SCHEMA_VERSION: u64 = 1;
 /// The joiner of a stage id and an output table name in an output pipeline id.
 const OUTPUT_ID_JOINER: &str = "--";
 
-/// The flags of `clyote-enrich describe`.
+/// The flags of `clyote enrich describe`.
 #[derive(clap::Args, Clone, Default)]
 pub struct DescribeArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and destination
     /// documents itself.
     #[arg(long)]
     pub pipeline: Option<PathBuf>,
-    /// The stage to describe: its key under `enrich`. Without it, every Clyote Enrich stage of the Pipeline
+    /// The stage to describe: its key under `enrich`. Without it, every `clyote enrich` stage of the Pipeline
     /// is described.
     #[arg(long, value_name = "ID")]
     pub stage: Option<String>,
@@ -271,7 +271,7 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
 fn describe_value(stages: &[Stage<'_>], table: Option<&str>, limits: &[Limits]) -> Value {
     json!({
         "schema_version": SCHEMA_VERSION,
-        "tool": clyote_core::product::binary::ENRICH,
+        "tool": clyote_core::product::command::ENRICH,
         "stages": stages.iter().zip(limits).map(|(s, l)| stage_value(s, table, l)).collect::<Vec<_>>(),
     })
 }
@@ -408,7 +408,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
     EXIT_SUCCESS
 }
 
-/// The process entry of `clyote-enrich describe`.
+/// The process entry of `clyote enrich describe`.
 pub fn describe(args: &DescribeArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

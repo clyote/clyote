@@ -18,7 +18,7 @@ fn pokemon_schema() -> Value {
     })
 }
 
-/// The Pipeline `pokemon` with one Clyote Transform stage: what `init --with transform` wrote as a second
+/// The Pipeline `pokemon` with one `clyote transform` stage: what `init --with transform` wrote as a second
 /// Pipeline, `pokemon-transform`, written as a stage of the first.
 fn pokemon_with_stage() -> Value {
     json!({
@@ -216,7 +216,7 @@ fn a_stage_id_is_a_pipeline_id_and_does_not_collide() {
     // A Pipeline over files or a view keeps the id it had as a companion.
     assert!(codes(&pipeline, Some("files")).is_empty());
 
-    // A Clyote Transform stage and a Clyote Enrich stage may not share an id.
+    // A `clyote transform` stage and a `clyote enrich` stage may not share an id.
     let mut pipeline = pokemon_with_stage();
     pipeline["enrich"] = json!({"pokemon-transform": {
         "input": {"stream": "pokemon"},

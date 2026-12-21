@@ -1,4 +1,4 @@
-//! `clyote-ops gc` refusals, pinned by exit code and exact output. The bounds, input and
+//! `clyote ops gc` refusals, pinned by exit code and exact output. The bounds, input and
 //! destination refusals keep the bytes that the `clyote` matrix pinned before `gc` moved here,
 //! except that a `--json` refusal now also writes the diagnostic with its code on stderr, as the
 //! other commands do. Each refusal stops before it touches storage, so a mistyped flag can neither
@@ -11,7 +11,7 @@ fn gc_json(args: &[&str]) -> Output {
         .args(args)
         .arg("--json")
         .output()
-        .expect("run clyote-ops gc")
+        .expect("run clyote ops gc")
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn gc_refusals_match_the_clyote_matrix_rows() {
             .current_dir(&dir)
             .stdin(std::process::Stdio::null())
             .output()
-            .expect("run clyote-ops");
+            .expect("run clyote ops");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert_eq!(String::from_utf8_lossy(&output.stdout), *stdout, "{args:?}");
@@ -147,7 +147,7 @@ streams:
         if json {
             command.arg("--json");
         }
-        outputs.push(command.output().expect("run clyote-ops gc"));
+        outputs.push(command.output().expect("run clyote ops gc"));
     }
     // Only the two folders of the bundle written above: no database file and no sidecar.
     let mut entries: Vec<String> = std::fs::read_dir(&dir)
@@ -196,7 +196,7 @@ fn valid_gc_bounds_without_cloud_support_are_refused_before_reading_configuratio
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "{\"code\":\"CLY-COMMAND-NOT-COMPILED\",\"hint\":\"Use a clyote-ops build with the feature that provides the command enabled.\"}\n"
+        "{\"code\":\"CLY-COMMAND-NOT-COMPILED\",\"hint\":\"Use a clyote ops build with the feature that provides the command enabled.\"}\n"
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),

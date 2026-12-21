@@ -7,6 +7,6 @@
     "files": [
       "transform/pokemon.sql"
     ],
-    "warning": "clyote-enrich is not installed: the output schema of the stage is the placeholder."
+    "warning": "clyote enrich is not installed: the output schema of the stage is the placeholder."
   }
 }

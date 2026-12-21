@@ -1,4 +1,4 @@
-//! The `clyote-ops` executable: [`clyote_ops::run`] as a process.
+//! The `clyote ops` executable: [`clyote_ops::run`] as a process.
 use std::process::ExitCode;
 
 fn main() -> ExitCode {

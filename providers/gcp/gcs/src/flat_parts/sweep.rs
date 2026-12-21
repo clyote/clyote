@@ -99,7 +99,7 @@ pub(super) fn sweep_at_risk<D: PublishedObjectPort + ?Sized>(
 /// A publisher that lost its final write to another one deletes the objects it created when the
 /// winner moved to another list: those names belong to a replaced view and nothing will retire
 /// them, since the winner already listed. Copies of the winner's own list stay. Best effort: a
-/// failure leaves them for `clyote-ops flat-parts --prune`.
+/// failure leaves them for `clyote ops flat-parts --prune`.
 pub(super) fn remove_if_superseded<C, D>(
     control: &mut C,
     data: &mut D,

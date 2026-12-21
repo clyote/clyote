@@ -1,24 +1,13 @@
-//! `clyote inspect`: inspect a manifest or run record YAML/JSON file.
-use std::path::PathBuf;
+//! `clyote show` of a document: a pipeline, a manifest or a run record.
+use std::path::Path;
 use std::process::ExitCode;
 
-use clap::Args;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 
-#[derive(Args)]
-pub(crate) struct InspectArgs {
-    /// Path to a manifest, pipeline, or run record YAML/JSON file.
-    #[arg(long, value_name = "PATH")]
-    file: PathBuf,
-}
-
-pub(crate) fn inspect(args: InspectArgs, global_json: bool) -> ExitCode {
-    let json = global_json;
-    let Ok(bytes) = std::fs::read(&args.file) else {
-        eprintln!(
-            "CLY-INSPECT-READ-FAILED: cannot read {}",
-            args.file.display()
-        );
+/// `clyote show` of a file: a pipeline, a manifest or a run record.
+pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
+    let Ok(bytes) = std::fs::read(path) else {
+        eprintln!("CLY-INSPECT-READ-FAILED: cannot read {}", path.display());
         return ExitCode::from(EXIT_NOT_STARTED);
     };
     let text = String::from_utf8_lossy(&bytes);
@@ -31,7 +20,7 @@ pub(crate) fn inspect(args: InspectArgs, global_json: bool) -> ExitCode {
         }
     };
     if value.get("kind").and_then(|v| v.as_str()) == Some("pipeline") {
-        return inspect_pipeline(&args.file, json);
+        return inspect_pipeline(path, json);
     }
     if json {
         println!(

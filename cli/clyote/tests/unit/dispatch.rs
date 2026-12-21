@@ -19,34 +19,20 @@ fn routed(words: &[&str], held: &[&str], overridden: &[&str]) -> Route {
 const ALL: [&str; 4] = ["transform", "enrich", "ops", "mcp"];
 
 #[test]
-fn the_name_the_program_runs_under_selects_a_surface() {
-    for (word, tool) in FORWARDED {
-        let program = format!(
-            "/usr/local/bin/{}{}",
+fn the_name_the_program_runs_under_selects_nothing() {
+    for (_, tool) in FORWARDED {
+        for program in [
             tool.name,
-            std::env::consts::EXE_SUFFIX
-        );
-        // Held or not, and whatever the variables say: the name asks for that surface.
-        for held in [&ALL[..], &[]] {
+            "/usr/local/bin/clyote",
+            "/opt/clyote-extract",
+            "",
+        ] {
             assert_eq!(
-                routed(&[&program, "--version"], held, &[tool.bin_env]),
-                Route::Surface(word, args(&[&program, "--version"])),
+                routed(&[program, "run"], &ALL, &[]),
+                Route::Extract(args(&[program, "run"])),
                 "{program}"
             );
         }
-    }
-    for program in [
-        "clyote",
-        "/opt/clyote-extract",
-        "clyote-opsx",
-        "my-clyote-ops",
-        "",
-    ] {
-        assert_eq!(
-            routed(&[program, "run"], &ALL, &[]),
-            Route::Extract(args(&[program, "run"])),
-            "{program}"
-        );
     }
 }
 

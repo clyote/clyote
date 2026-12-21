@@ -1,0 +1,45 @@
+use std::ffi::OsString;
+
+use super::{RENAMED, find};
+
+fn args(words: &[&str]) -> Vec<OsString> {
+    std::iter::once("clyote")
+        .chain(words.iter().copied())
+        .map(OsString::from)
+        .collect()
+}
+
+#[test]
+fn an_old_name_is_found_past_global_options_and_help() {
+    for line in [
+        &["pipeline", "create", "orders"][..],
+        &["--json", "pipeline", "create"],
+        &["--log-level", "debug", "pipeline", "create"],
+        &["help", "pipeline", "create"],
+    ] {
+        assert_eq!(
+            find(&args(line)),
+            Some(("pipeline create", "create pipeline")),
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn the_longest_old_name_wins() {
+    assert_eq!(
+        find(&args(&["source", "pull", "pokeapi"])),
+        Some(("source pull", "create manifest --from-registry"))
+    );
+    assert_eq!(find(&args(&["source"])), Some(("source", "list manifests")));
+}
+
+#[test]
+fn a_command_of_this_release_is_not_an_old_name() {
+    for (_, new) in RENAMED {
+        let words: Vec<&str> = new.split_whitespace().collect();
+        assert_eq!(find(&args(&words)), None, "{new}");
+    }
+    assert_eq!(find(&args(&["check", "read"])), None);
+    assert_eq!(find(&args(&["run", "--pipeline", "state"])), None);
+}

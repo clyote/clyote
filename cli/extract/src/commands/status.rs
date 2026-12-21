@@ -9,15 +9,37 @@ use uuid::Uuid;
 pub(crate) struct StatusArgs {
     /// Pipeline document whose destination stores the commit pointer.
     #[arg(long)]
-    pipeline: PathBuf,
-    /// The run to inspect, a UUID. Without it, the newest runs of the pipeline are listed.
-    #[arg(long)]
+    pub(crate) pipeline: Option<PathBuf>,
+    /// The run `show run` names; `None` lists the newest ones.
+    #[arg(skip)]
     run_id: Option<String>,
-    /// With no --run-id, the most runs to list, newest first (1 to 100).
-    #[arg(long, default_value_t = 10, conflicts_with = "run_id")]
+    /// The most runs to list: one for `status`, `--limit` of `list runs`.
+    #[arg(skip = 1_u64)]
     limit: u64,
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
+}
+
+impl StatusArgs {
+    /// What `show run` asks: one run of a pipeline, by its id.
+    pub(crate) fn one(pipeline: Option<PathBuf>, run_id: String, json: bool) -> Self {
+        Self {
+            pipeline,
+            run_id: Some(run_id),
+            limit: 1,
+            json,
+        }
+    }
+
+    /// What `list runs` asks: the newest `limit` runs.
+    pub(crate) fn newest(pipeline: Option<PathBuf>, limit: u64, json: bool) -> Self {
+        Self {
+            pipeline,
+            run_id: None,
+            limit,
+            json,
+        }
+    }
 }
 
 pub(crate) fn status(args: StatusArgs) -> ExitCode {
@@ -40,7 +62,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_STARTED);
     }
     let cancellation = super::cancellation::HistoryCancellation;
-    let (exit_code, value) = match open_read_only(&args.pipeline) {
+    let (exit_code, value) = match open_read_only(args.pipeline.as_deref()) {
         Err(refusal) => refusal,
         Ok((loaded, mut control)) => {
             let location = control.location().to_owned();
@@ -93,7 +115,7 @@ const MAX_LISTED_RUNS: u64 = clyote_core::commit::MAX_RECENT_RUNS as u64;
 /// pipeline, or the refusal as an exit code and the value that names it. Shared by every
 /// read-only inspection of the commit pointer: `status` and `state show`.
 pub(super) fn open_read_only(
-    path: &std::path::Path,
+    path: Option<&std::path::Path>,
 ) -> Result<
     (
         clyote_core::ValidatedConfiguration,
@@ -101,7 +123,7 @@ pub(super) fn open_read_only(
     ),
     (u8, serde_json::Value),
 > {
-    let loaded = super::load_pipeline(Some(path)).map_err(|failure| {
+    let loaded = super::load_pipeline(path).map_err(|failure| {
         (
             EXIT_NOT_STARTED,
             clyote_runtime::load::operator_configuration_refusal(&failure),
@@ -436,7 +458,7 @@ fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
         value["pipeline_id"].as_str().unwrap_or_default(),
         runs.len(),
         if value["more"] == true {
-            "; older runs exist (raise --limit)"
+            "; older runs exist: see `list runs`"
         } else {
             ""
         }

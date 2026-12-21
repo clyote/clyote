@@ -1,4 +1,4 @@
-//! The estimate behind `clyote-enrich plan`: calls, cache hits and the dollar upper bound over a window,
+//! The estimate behind `clyote enrich plan`: calls, cache hits and the dollar upper bound over a window,
 //! with the executor's own cache keys, so that a run's results are hits here.
 
 mod common;

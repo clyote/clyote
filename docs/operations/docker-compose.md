@@ -11,7 +11,7 @@
 | Service | What it does |
 | --- | --- |
 | `postgres` | PostgreSQL 17 with the database `clyote`, the role `clyote` and a volume for its data. It is ready when `pg_isready` answers. |
-| `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `clyote pipeline create`, then exits. |
+| `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `clyote create pipeline`, then exits. |
 | `run` | Runs `clyote run` on that Pipeline once the `create` service has completed, then exits. |
 
 `create` and `run` use one image, built from `deploy/Dockerfile` with `CLYOTE_FEATURES=http,postgres-destination`, the slim binary with extract and load alone: the [HTTP source](../reference/sources/api.md) and the [PostgreSQL destination](../reference/destinations/postgres.md), which are separate [build features](build-features.md). The image runs as the user `clyote` and holds the bundled manifests under `/usr/share/clyote/manifests/`, so `--source pokeapi` finds the PokeAPI manifest ([release image](release-image.md)).
@@ -32,7 +32,7 @@ cp .env.example .env     # replace the placeholder password
 docker compose up --build --exit-code-from run
 ```
 
-The first run builds the image, which compiles `clyote`, `clyote-ops`, `clyote-transform`, `clyote-enrich` and `clyote-mcp` in the release profile, so the build is long. The command ends with the exit code of `run`.
+The first run builds the image, which compiles `clyote`, `clyote ops`, `clyote transform`, `clyote enrich` and `clyote mcp` in the release profile, so the build is long. The command ends with the exit code of `run`.
 
 Each run replaces the table `clyote_pokemon` with the current list, as the `overwrite` write mode says. The table also holds the `_clyote_*` control columns of the [output contract](../reference/output-contract.md). To read a record, start the database again; its data is in the `postgres-data` volume:
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "binary": "clyote-ops",
+  "binary": "clyote ops",
   "version": "0.2.0",
   "global_arguments": [
     {
@@ -666,6 +666,42 @@
           "--collect",
           "--remove"
         ]
+      ]
+    },
+    {
+      "path": [
+        "iceberg"
+      ],
+      "about": "Expire old snapshot references of the Iceberg tables a destination publishes",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "deletes",
+      "reaches": [
+        "destination"
+      ],
+      "available": false,
+      "feature": "iceberg",
+      "arguments": [
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Pipeline document; it names its source and destination"
+        },
+        {
+          "long": "--retain-snapshots",
+          "value_name": "RETAIN_SNAPSHOTS",
+          "value_type": "integer",
+          "default": "20",
+          "required": false,
+          "repeatable": false,
+          "help": "Newest snapshots kept, by sequence number. Every ref's snapshot (`main`, other branches, tags) is kept as well. `main` counts among the newest when it is one of them. At least 1",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
       ]
     },
     {

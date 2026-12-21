@@ -1,4 +1,4 @@
-//! The manifest `detect-pagination` and `infer-schema` are given: by id or file, with values from
+//! The manifest `detect pagination` and `infer schema` are given: by id or file, with values from
 //! the flags or from the one Pipeline that reads it.
 use super::*;
 

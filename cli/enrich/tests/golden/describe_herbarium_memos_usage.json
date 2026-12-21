@@ -373,5 +373,5 @@
       ]
     }
   ],
-  "tool": "clyote-enrich"
+  "tool": "clyote enrich"
 }

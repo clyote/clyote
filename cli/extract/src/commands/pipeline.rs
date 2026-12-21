@@ -1,49 +1,23 @@
-//! `clyote pipeline list`, `clyote pipeline create` and `clyote pipeline add`: read the
+//! `clyote list pipelines`, `clyote create pipeline` and `clyote create stage`: read the
 //! Pipeline files of a bundle, write one Pipeline from flags and from what each manifest's
-//! `config_schema` says must be filled, and add one stage of a companion tool (Clyote Transform or Clyote Enrich) to a
+//! `config_schema` says must be filled, and add one stage of a companion tool (`clyote transform` or `clyote enrich`) to a
 //! Pipeline file that exists, checked against the schemas before the file is touched.
-mod add;
-mod create;
+pub(crate) mod add;
+pub(crate) mod create;
 pub(crate) use create::source_values_of_flags;
 mod enrich_stage;
 mod insert;
 mod install;
 pub(super) mod interactive;
-mod list;
+pub(crate) mod list;
 pub(super) mod selection;
 mod transform_stage;
 
-use clap::Subcommand;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
+use std::{collections::BTreeMap, path::PathBuf};
 
 /// The files one creation writes, by path relative to the bundle.
 type Files = BTreeMap<PathBuf, Vec<u8>>;
-
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct PipelineArgs {
-    #[command(subcommand)]
-    command: PipelineCommand,
-}
-
-#[derive(Subcommand)]
-enum PipelineCommand {
-    /// List the Pipeline files under the bundle's pipelines folder, without contacting anything.
-    List(list::ListArgs),
-    /// Connect a source to a destination; at a terminal, asks for what is missing.
-    Create(Box<create::CreateArgs>),
-    /// Add one Clyote Transform or Clyote Enrich stage to a Pipeline file, inserting its lines without reformatting the rest.
-    Add(Box<add::AddArgs>),
-}
-
-pub(crate) fn run(args: PipelineArgs, json: bool) -> ExitCode {
-    match args.command {
-        PipelineCommand::List(inner) => list::run(&inner, json),
-        PipelineCommand::Create(inner) => create::run(*inner, json),
-        PipelineCommand::Add(inner) => add::run(*inner, json),
-    }
-}
 
 /// One selected stream of the Pipeline's source, as a stage needs it.
 pub(crate) struct StreamInfo {
@@ -64,9 +38,9 @@ pub(crate) struct Built {
     pub(crate) table: Option<String>,
 }
 
-/// One refusal of `pipeline create` or `pipeline add`, in the shape of every diagnostic: code, document, JSON pointer,
+/// One refusal of `create pipeline` or `create stage`, in the shape of every diagnostic: code, document, JSON pointer,
 /// message. A refusal about a value that is missing also carries the description of that value, so a
-/// caller reads it as it reads `source describe --json`.
+/// caller reads it as it reads `show manifest --json`.
 #[derive(Debug)]
 pub(crate) struct Problem {
     pub(crate) code: &'static str,
@@ -97,7 +71,7 @@ impl Problem {
         Self::new(code, "pipeline", "", message)
     }
 
-    /// A refusal of the flags of `pipeline add` that no more specific code names.
+    /// A refusal of the flags of `create stage` that no more specific code names.
     pub(crate) fn refused(message: impl Into<String>) -> Self {
         Self::coded("CLY-PIPELINE-ADD-REFUSED", message)
     }

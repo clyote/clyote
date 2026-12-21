@@ -3063,7 +3063,7 @@ fn snowflake_live_account_round_trip() {
 
 const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
 
-/// `rename_contract_columns` over the tables `names`, as `clyote-ops migrate` asks for them.
+/// `rename_contract_columns` over the tables `names`, as `clyote ops migrate` asks for them.
 fn migrate(
     world: &World,
     loaded: &clyote_core::ValidatedConfiguration,

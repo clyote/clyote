@@ -371,7 +371,7 @@ fn a_publication_cut_short_after_the_commit_is_finished_by_the_next_one_under_th
         Some("r1"),
         T
     ));
-    // The next run (or `clyote-ops flat-parts`) finishes it: the first name is checked, not copied again.
+    // The next run (or `clyote ops flat-parts`) finishes it: the first name is checked, not copied again.
     assert_eq!(
         publish(&mut store),
         Ok(FlatPartsOutcome::Published {
@@ -594,7 +594,7 @@ fn handle(store: &Store) -> Store {
     GcsObjectStore::new(BUCKET.to_owned(), store.client().clone())
 }
 
-/// Prune with the record and the listing of `store`, as `clyote-ops flat-parts --prune` runs it.
+/// Prune with the record and the listing of `store`, as `clyote ops flat-parts --prune` runs it.
 fn prune_beside(store: &Store) -> Result<u64, CommitError> {
     let streams = streams();
     let mut control = handle(store);

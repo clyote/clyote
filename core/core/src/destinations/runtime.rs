@@ -128,7 +128,7 @@ pub struct RepairTableCounts {
 }
 
 /// How a destination takes part in the migration of its data to a newer output contract version
-/// (`clyote-ops migrate`).
+/// (`clyote ops migrate`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContractMigration {
     /// Data objects: the committed parts are rewritten under a new commit.
@@ -252,7 +252,7 @@ pub trait DestinationRuntime: Send + Sync {
     /// default notes nothing.
     fn remember_prefix(&self, _pipeline_id: &str, _prefix: &str) {}
 
-    /// How this destination takes part in `clyote-ops migrate`. The default follows
+    /// How this destination takes part in `clyote ops migrate`. The default follows
     /// [`opens_store`](Self::opens_store): a destination with an object store is migrated as
     /// objects, any other is refused.
     fn contract_migration(&self) -> ContractMigration {

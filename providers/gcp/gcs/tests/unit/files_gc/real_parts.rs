@@ -1,7 +1,7 @@
 //! The files collector over REAL committed parts. The parts are written by the production record
 //! sink (`ConfiguredRecordSink`) from the output schema a loaded Pipeline document gives a
 //! `files` stream, in both formats, and the references are read by the production column readers
-//! (`clyote_formats::string_column_values`), as `clyote-ops gc --files` reads them. Cloud Storage is
+//! (`clyote_formats::string_column_values`), as `clyote ops gc --files` reads them. Cloud Storage is
 //! the in-memory fake; the clock is the `now` argument and the update time the fake stores.
 //!
 //! The story: run 1 lands `a` and `b` and commits rows that name them. Run 2 dies after landing

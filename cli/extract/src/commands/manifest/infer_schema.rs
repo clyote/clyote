@@ -1,4 +1,4 @@
-//! `clyote manifest infer-schema`: infer Draft-07 JSON Schema from a bounded sample read.
+//! `clyote infer schema`: infer Draft-07 JSON Schema from a bounded sample read.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -24,15 +24,16 @@ pub(crate) struct InferSchemaArgs {
     /// Maximum total records to sample (default 500, max 5000).
     #[arg(long, default_value_t = 500)]
     pub(crate) max_records: usize,
-    /// Update the Pipeline's manifest in place.
-    #[arg(long, conflicts_with = "output")]
-    pub(crate) write: bool,
-    /// Write the updated manifest to this path instead of stdout.
+    /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
-    pub(crate) output: Option<PathBuf>,
+    pub(crate) plan: bool,
+    /// Write the completed manifest to this file, not over the manifest read.
+    #[arg(long, conflicts_with = "plan")]
+    pub(crate) out: Option<PathBuf>,
 }
 
-pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
+/// Sample and write. `Ok` names the file written; `None` with `--plan`.
+pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
     if args.max_pages == 0 || args.max_pages > MAX_PAGES_CAP {
         return Err(format!(
             "CLY-MANIFEST-INFER-LIMIT: --max-pages must be between 1 and {MAX_PAGES_CAP}."
@@ -183,7 +184,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
 
     let yaml_text = super::serialize_yaml_clean(&manifest)?;
     super::validate_manifest_offline(&yaml_text, &pipeline)?;
-    super::write_or_print_manifest(&source, args.output.as_deref(), args.write, &yaml_text)?;
+    let written = super::write_completed(&source, args.out, args.plan, &yaml_text)?;
 
     for (name, record_count, prop_count, at_limit) in summaries {
         let more = if at_limit {
@@ -195,7 +196,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
             "inferred schema for stream '{name}' from {record_count} records ({prop_count} top-level properties){more}"
         );
     }
-    Ok(())
+    Ok(written)
 }
 
 /// The Pipeline once for each stream it selects (those `--stream` names), so that each is read

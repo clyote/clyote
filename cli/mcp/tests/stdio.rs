@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! The `clyote-mcp` binary spoken to over stdio, as a client does: JSON-RPC lines in, JSON-RPC
+//! The `clyote mcp` binary spoken to over stdio, as a client does: JSON-RPC lines in, JSON-RPC
 //! lines out, with the real `clyote` binary behind it and the loopback source of the audit
 //! regression battery (`cli/extract/tests/audit_regression/source.rs`). No network and no cloud:
 //! the server gets a cleared environment, and it clears the environment of `clyote` again.
@@ -369,7 +369,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "validate",
     "explain",
     "discover",
-    "dry_run",
+    "sample",
     "check",
     "read",
     "manifest_import",
@@ -519,7 +519,7 @@ fn edit(path: &Path, from: &str, to: &str) {
     std::fs::write(path, text.replacen(from, to, 1)).unwrap();
 }
 
-/// One client session with a `clyote-mcp` child.
+/// One client session with a `clyote mcp` child.
 struct Session {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -568,7 +568,7 @@ impl Session {
         for (name, value) in envs {
             command.env(name, value);
         }
-        let mut child = command.spawn().expect("start clyote-mcp");
+        let mut child = command.spawn().expect("start clyote mcp");
         let mut session = Self {
             stdin: child.stdin.take(),
             stdout: BufReader::new(child.stdout.take().unwrap()),
@@ -589,7 +589,7 @@ impl Session {
             initialized["result"]["protocolVersion"], "2025-06-18",
             "{initialized}"
         );
-        assert_eq!(initialized["result"]["serverInfo"]["name"], "clyote-mcp");
+        assert_eq!(initialized["result"]["serverInfo"]["name"], "clyote");
         session.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
         session
     }
@@ -818,7 +818,7 @@ fn the_texts_of_the_tools_use_the_glossary() {
         .as_str()
         .expect("instructions");
     violations.extend(vocabulary::banned_terms("instructions", instructions));
-    vocabulary::assert_none("A text of `clyote-mcp`", &violations);
+    vocabulary::assert_none("A text of `clyote mcp`", &violations);
 }
 
 #[test]
@@ -860,8 +860,8 @@ fn validate_names_the_code_and_the_field_of_an_invalid_manifest() {
 }
 
 #[test]
-fn dry_run_discover_and_read_return_the_records_of_the_loopback_source() {
-    let dir = scenario_dir("dry-run");
+fn sample_discover_and_read_return_the_records_of_the_loopback_source() {
+    let dir = scenario_dir("sample");
     let source = MockSource::start();
     install(&dir.join("work"), "bearer", &source);
     let mut session = Session::start(
@@ -870,7 +870,7 @@ fn dry_run_discover_and_read_return_the_records_of_the_loopback_source() {
         &[("FASE1_SECRET", BEARER_TOKEN)],
     );
 
-    let sample = session.call("dry_run", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    let sample = session.call("sample", json!({"pipeline": "pipelines/pipeline.yaml"}));
     assert_eq!(sample["isError"], false, "{sample}");
     let report = &sample["structuredContent"]["output"];
     assert_eq!(report["pages"], 1, "{report}");
@@ -879,8 +879,8 @@ fn dry_run_discover_and_read_return_the_records_of_the_loopback_source() {
     assert_eq!(source.request_count(), 1);
 
     let two_pages = session.call(
-        "dry_run",
-        json!({"pipeline": "pipelines/pipeline.yaml", "sample_pages": 2}),
+        "sample",
+        json!({"pipeline": "pipelines/pipeline.yaml", "pages": 2}),
     );
     assert_eq!(
         two_pages["structuredContent"]["output"]["records"], 20,
@@ -1086,7 +1086,7 @@ fn no_credential_is_in_any_response_or_in_the_log() {
                 &[("FASE1_SECRET", secret)],
             );
             let arguments = json!({"pipeline": "pipelines/pipeline.yaml"});
-            for tool in ["validate", "discover", "dry_run", "check", "read", "run"] {
+            for tool in ["validate", "discover", "sample", "check", "read", "run"] {
                 let result = session.call(tool, arguments.clone());
                 // The right credential reads; the wrong one is refused by the source, which for
                 // the URL key echoes the request target, with the key, in its error body.
@@ -1110,7 +1110,7 @@ fn no_credential_is_in_any_response_or_in_the_log() {
                 code: 404,
                 times: 50,
             });
-            let failed = session.call("dry_run", arguments.clone());
+            let failed = session.call("sample", arguments.clone());
             assert_eq!(failed["isError"], true, "{failed}");
             source.fault(Fault::None);
             session.call(
@@ -1188,7 +1188,7 @@ fn a_path_outside_the_working_directory_is_refused() {
         "door/pipelines/pipeline.yaml",
         "/etc/hosts",
     ] {
-        for tool in ["validate", "dry_run", "read"] {
+        for tool in ["validate", "sample", "read"] {
             let result = session.call(tool, json!({"pipeline": path}));
             assert_eq!(result["isError"], true, "{tool} {path}");
             assert_eq!(
@@ -1215,7 +1215,7 @@ fn a_path_outside_the_working_directory_is_refused() {
     std::fs::rename(&inside_manifest, &kept).unwrap();
     std::os::unix::fs::symlink(dir.join("outside/manifests/fase1-bearer"), &inside_manifest)
         .unwrap();
-    for tool in ["validate", "dry_run"] {
+    for tool in ["validate", "sample"] {
         let result = session.call(tool, json!({"pipeline": "pipelines/pipeline.yaml"}));
         assert_eq!(codes(&result), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"], "{tool}");
     }
@@ -1224,7 +1224,7 @@ fn a_path_outside_the_working_directory_is_refused() {
     assert_eq!(source.request_count(), 0, "a refused path reads nothing");
 
     // The same documents, inside, are read.
-    let inside = session.call("dry_run", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    let inside = session.call("sample", json!({"pipeline": "pipelines/pipeline.yaml"}));
     assert_eq!(inside["isError"], false, "{inside}");
 }
 
@@ -1238,7 +1238,7 @@ fn the_network_rules_of_the_source_and_the_environment_of_the_server_apply() {
     // The variable is in the environment of the server but was not named at start-up: `clyote`
     // does not receive it, so a document cannot read it.
     let mut unnamed = Session::start(&dir, &[], &[("FASE1_SECRET", BEARER_TOKEN)]);
-    let refused = unnamed.call("dry_run", arguments.clone());
+    let refused = unnamed.call("sample", arguments.clone());
     assert_eq!(refused["isError"], true, "{refused}");
     assert_eq!(codes(&refused), ["CLY-EXECUTION-SECRET"]);
     assert_eq!(source.request_count(), 0);
@@ -1255,7 +1255,7 @@ fn the_network_rules_of_the_source_and_the_environment_of_the_server_apply() {
         &["--secret-env", "FASE1_SECRET"],
         &[("FASE1_SECRET", BEARER_TOKEN)],
     );
-    for tool in ["dry_run", "read", "discover"] {
+    for tool in ["sample", "read", "discover"] {
         let result = session.call(tool, arguments.clone());
         if tool != "discover" {
             assert_eq!(result["isError"], true, "{tool}: {result}");
@@ -1281,7 +1281,7 @@ fn a_cancelled_request_ends_its_child_and_gets_no_response() {
     source.fault(Fault::Hang { page: 1 });
     let held = session.post(
         "tools/call",
-        json!({"name": "dry_run", "arguments": {"pipeline": "pipelines/pipeline.yaml"}}),
+        json!({"name": "sample", "arguments": {"pipeline": "pipelines/pipeline.yaml"}}),
     );
     assert!(
         source.wait_hung(Duration::from_secs(30)),
@@ -1320,7 +1320,7 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
         for (name, value) in envs {
             command.env(name, value);
         }
-        let output = command.output().expect("run clyote-mcp");
+        let output = command.output().expect("run clyote mcp");
         (
             output.status.code(),
             String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -1363,7 +1363,7 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
     assert!(stdout.is_empty());
 }
 
-/// The Clyote Transform or Clyote Enrich executable of the build profile of this test, built when it is not current.
+/// The `clyote transform` or `clyote enrich` executable of the build profile of this test, built when it is not current.
 /// The server offers a companion tool only when its executable is beside the server or given with
 /// its option, so a test of a real companion names this file.
 fn companion_binary(product: &str) -> PathBuf {
@@ -1394,7 +1394,7 @@ echo "{\"status\":\"failed\",\"leak\":\"$GOOGLE_APPLICATION_CREDENTIALS\"}"
 echo "$GOOGLE_APPLICATION_CREDENTIALS" >&2
 exit 1
 "#
-    .replace("PRODUCT", product)
+    .replace("PRODUCT", &product.replacen('-', " ", 1))
     .replace("VERSION", env!("CARGO_PKG_VERSION"))
     .replace("INVOKED", invoked.to_str().unwrap());
     std::fs::write(&path, script).unwrap();
@@ -1412,11 +1412,11 @@ fn write(dir: &Path, file: &str, text: &str) {
 /// A manifest `probe` of one stream, which no test reads over the network.
 const PROBE_MANIFEST: &str = "api_version: clyote/v1\nkind: manifest\nid: probe\nversion: 0.1.0\nbase_url: https://example.invalid\nstreams:\n  - name: items\n    path: /items\n    records_path: [items]\n    schema: {type: object}\n";
 
-/// A destination block of the local directory `out`, which the Clyote Transform and Clyote Enrich tests write.
+/// A destination block of the local directory `out`, which the `clyote transform` and `clyote enrich` tests write.
 const LOCAL_DESTINATION: &str =
     "destination:\n  manifest: local\n  config:\n    path: out\n    format: parquet\n";
 
-/// The documents of a Clyote Transform pipeline in `work`: `transform-pipeline.yaml` reads a view Source
+/// The documents of a `clyote transform` pipeline in `work`: `transform-pipeline.yaml` reads a view Source
 /// (the manifest `transform-origin`, of the kind that `source_type` names) over the committed view that `origin` holds (the
 /// `fase1-bearer` pipeline), writes the Destination `destination`, and runs the SQL file `sql`.
 /// A Pipeline on a source of type `api` writes no stage: a Pipeline that holds a stage reads its own
@@ -1459,7 +1459,7 @@ fn write_transform_project(
     );
 }
 
-/// A Pipeline of Clyote Enrich over the view of the Clyote Transform project, with the `enrich` key `block`.
+/// A Pipeline of `clyote enrich` over the view of the `clyote transform` project, with the `enrich` key `block`.
 fn enrich_document(block: &str) -> String {
     format!(
         "api_version: clyote/v1\nkind: pipeline\nid: derived-items\nsource:\n  manifest: transform-origin\n{LOCAL_DESTINATION}streams:\n  - name: items\n    sync_mode: incremental\n{block}"
@@ -1631,7 +1631,7 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
         );
         assert_eq!(codes(&result), [code], "{case}");
     }
-    // The Clyote Transform project itself is valid again for the Clyote Enrich cases, which share its documents.
+    // The `clyote transform` project itself is valid again for the `clyote enrich` cases, which share its documents.
     write_transform_project(
         &work,
         &inside,
@@ -1799,12 +1799,12 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
     let (_, log) = session.finish();
     let log = String::from_utf8_lossy(&log);
     assert!(
-        log.contains("clyote-transform not found; clyote-enrich not found"),
+        log.contains("clyote transform not found; clyote enrich not found"),
         "{log}"
     );
 }
 
-/// `clyote mcp --workdir DIR` is the same server as `clyote-mcp --workdir DIR`: the `clyote`
+/// `clyote mcp --workdir DIR` is the same server as `clyote mcp --workdir DIR`: the `clyote`
 /// executable holds it, so no second file is needed, the client's pipes reach the server and the exit
 /// code at the end of the input is the server's. The server runs its tools as children of the same
 /// executable.
@@ -1850,10 +1850,7 @@ fn clyote_mcp_serves_on_the_same_pipes_with_no_file_beside() {
     let mut line = String::new();
     stdout.read_line(&mut line).expect("the server answers");
     let answer: Value = serde_json::from_str(&line).expect("one JSON-RPC line");
-    assert_eq!(
-        answer["result"]["serverInfo"]["name"], "clyote-mcp",
-        "{answer}"
-    );
+    assert_eq!(answer["result"]["serverInfo"]["name"], "clyote", "{answer}");
     assert_eq!(
         answer["result"]["protocolVersion"], "2025-06-18",
         "{answer}"
@@ -1889,7 +1886,7 @@ fn a_companion_path_that_is_relative_or_missing_refuses_the_start_up() {
             .env("CLYOTE_BIN", clyote_binary())
             .stdin(Stdio::null())
             .output()
-            .expect("run clyote-mcp");
+            .expect("run clyote mcp");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{option}: {stderr}");
         assert!(
@@ -2000,9 +1997,9 @@ fn status_reads_a_pipeline_only_when_its_destination_is_gcs_or_bigquery() {
     session.finish();
 }
 
-/// `clyote-transform run` of a Pipeline whose view source reads the committed output of the bearer
+/// `clyote transform run` of a Pipeline whose view source reads the committed output of the bearer
 /// pipeline in a local directory, which the server ran first; the output lands in the working
-/// directory. The real Clyote Transform executable runs here.
+/// directory. The real `clyote transform` executable runs here.
 #[test]
 fn transform_run_reads_the_committed_view_of_a_local_pipeline_into_the_working_directory() {
     let dir = scenario_dir("transform-run");
@@ -2048,7 +2045,7 @@ fn transform_run_reads_the_committed_view_of_a_local_pipeline_into_the_working_d
                 .as_str()?
                 .strip_prefix("transform output item_count: committed by run ")
         })
-        .expect("Clyote Transform reported the committed table run");
+        .expect("`clyote transform` reported the committed table run");
     let key = clyote_core::commit::run_manifest_path("derived-items--item_count", table_run);
     let digest = clyote_core::digest::sha256_hex(&key);
     let stored = std::fs::read(work.join("pipelines/out/objects").join(digest)).unwrap();
@@ -2060,7 +2057,7 @@ fn transform_run_reads_the_committed_view_of_a_local_pipeline_into_the_working_d
     session.finish();
 }
 
-/// The SQL file of an output is written by the client, so the real Clyote Transform runs it as hostile input:
+/// The SQL file of an output is written by the client, so the real `clyote transform` runs it as hostile input:
 /// a statement that reads a local file, writes one or defines a table over an address is refused
 /// by the engine, and the tool hands back the failure without a byte of the file read or written.
 #[test]
@@ -2108,7 +2105,7 @@ fn transform_run_refuses_an_sql_file_that_reads_or_writes_a_local_file() {
     session.finish();
 }
 
-/// `clyote-enrich run` of a Pipeline over the same local view. Clyote Enrich refuses its own configuration before
+/// `clyote enrich run` of a Pipeline over the same local view. `clyote enrich` refuses its own configuration before
 /// it calls any model, and the tool hands back that refusal with the exit code of the command.
 #[test]
 fn enrich_run_runs_the_real_enrich_and_returns_its_configuration_refusal_before_any_model_call() {
@@ -2143,7 +2140,7 @@ fn enrich_run_runs_the_real_enrich_and_returns_its_configuration_refusal_before_
     );
     assert_eq!(ran["isError"], true, "{ran}");
     assert_eq!(ran["structuredContent"]["exit_code"], 2, "{ran}");
-    // A failed `clyote-enrich run --json` writes its one error object to standard output, which
+    // A failed `clyote enrich run --json` writes its one error object to standard output, which
     // the tool returns as `output`; standard error holds the text diagnostic (CHANGELOG 0.1.0-rc.3,
     // Breaking).
     assert_eq!(
@@ -2261,8 +2258,8 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ("explain", json!({"code": "CLY-SYNC-MODE-INVALID"})),
         ("discover", json!({"pipeline": "pipelines/pipeline.yaml"})),
         (
-            "dry_run",
-            json!({"pipeline": "pipelines/pipeline.yaml", "sample_pages": 1}),
+            "sample",
+            json!({"pipeline": "pipelines/pipeline.yaml", "pages": 1}),
         ),
         ("check", json!({"pipeline": "pipelines/pipeline.yaml"})),
         (
@@ -2603,7 +2600,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
 
 // ---------------------------------------------------------------------------------------------
 // The guard: read-only mode, typed confirmation, allow-lists, the audit log,
-// the token limits of Clyote Enrich, and the binaries the harness runs.
+// the token limits of `clyote enrich`, and the binaries the harness runs.
 // ---------------------------------------------------------------------------------------------
 
 /// A Pipeline `orders` over a local directory in `work`, for the tests of the guard that must
@@ -2842,7 +2839,7 @@ fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_dry_run() {
         .unwrap()
         .iter()
         .find(|tool| tool["name"] == "ops_migrate")
-        .expect("ops_migrate is offered with --allow-effects and clyote-ops beside the server");
+        .expect("ops_migrate is offered with --allow-effects and clyote ops beside the server");
     assert_eq!(tool["annotations"]["destructiveHint"], true);
     assert_eq!(tool["annotations"]["readOnlyHint"], false);
     assert_eq!(tool["inputSchema"]["required"], json!(["pipeline"]));
@@ -2916,7 +2913,7 @@ fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_dry_run() {
     let exit_code = ran["structuredContent"]["exit_code"].as_i64();
     assert!(
         exit_code.is_some(),
-        "the confirmed call reaches clyote-ops: {ran}"
+        "the confirmed call reaches clyote ops: {ran}"
     );
     assert_ne!(exit_code, Some(64), "{ran}");
     let over = session.call("ops_migrate", arguments);
@@ -3036,7 +3033,7 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
         );
     }
     for refused in ["pipelines/other-pipeline.yaml", "pipelines/sneaky.yaml"] {
-        for tool in ["validate", "discover", "dry_run", "check", "read"] {
+        for tool in ["validate", "discover", "sample", "check", "read"] {
             let reply = session.call(tool, json!({"pipeline": refused}));
             assert_eq!(
                 refusal_codes(&reply),
@@ -3330,7 +3327,7 @@ fn the_server_refuses_to_start_with_effects_and_no_usable_audit_log() {
             .env("CLYOTE_BIN", clyote_binary())
             .stdin(Stdio::null())
             .output()
-            .expect("start clyote-mcp");
+            .expect("start clyote mcp");
         (
             output.status.code(),
             String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -3481,8 +3478,10 @@ fn scripted_companion(dir: &Path, product: &str, code: i32, stdout: &str, stderr
     std::fs::create_dir_all(&bin).unwrap();
     let path = bin.join(product);
     let environment = bin.join(format!("{product}-env.txt"));
+    // The file is named for the executable, and reports the command that executable runs.
+    let identity = product.replacen('-', " ", 1);
     let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ] && [ \"$2\" = \"--json\" ]; then\n  echo '{{\"product\":\"{product}\",\"version\":\"{}\"}}'\n  exit 0\nfi\necho \"$CLYOTE_TOKEN_LIMIT $CLYOTE_TOKEN_LIMIT_PERIOD $CLYOTE_TOKEN_LEDGER\" > '{}'\ncat <<'END_OUT'\n{stdout}\nEND_OUT\ncat >&2 <<'END_ERR'\n{stderr}\nEND_ERR\nexit {code}\n",
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ] && [ \"$2\" = \"--json\" ]; then\n  echo '{{\"product\":\"{identity}\",\"version\":\"{}\"}}'\n  exit 0\nfi\necho \"$CLYOTE_TOKEN_LIMIT $CLYOTE_TOKEN_LIMIT_PERIOD $CLYOTE_TOKEN_LEDGER\" > '{}'\ncat <<'END_OUT'\n{stdout}\nEND_OUT\ncat >&2 <<'END_ERR'\n{stderr}\nEND_ERR\nexit {code}\n",
         env!("CARGO_PKG_VERSION"),
         environment.display()
     );
@@ -3491,7 +3490,7 @@ fn scripted_companion(dir: &Path, product: &str, code: i32, stdout: &str, stderr
     path
 }
 
-/// Guardrail (e): the installation's token limit reaches Clyote Enrich through the same seam, and a stop
+/// Guardrail (e): the installation's token limit reaches `clyote enrich` through the same seam, and a stop
 /// or a refusal by a limit comes back as a structured result, never as a crash of the server.
 #[test]
 fn a_refusal_by_a_token_limit_reaches_the_client_as_a_structured_result() {
@@ -3555,7 +3554,7 @@ fn a_refusal_by_a_token_limit_reaches_the_client_as_a_structured_result() {
         assert_eq!(
             seen.trim(),
             "5000000 month gs://ledger-bucket/ledger",
-            "the installation's limit reaches Clyote Enrich"
+            "the installation's limit reaches `clyote enrich`"
         );
     }
     let lines = audit_lines(&log);

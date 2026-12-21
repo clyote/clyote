@@ -1,4 +1,4 @@
-//! `clyote pipeline create`: connect a source to a destination, from flags and from what each
+//! `clyote create pipeline`: connect a source to a destination, from flags and from what each
 //! manifest's `config_schema` says must be filled. At a terminal it asks for what is missing
 //! (`guided`), and it writes the source's manifest first when the source is an OpenAPI document or
 //! the address of an API.
@@ -34,20 +34,18 @@ use std::{
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
 
 #[derive(clap::Args, Debug)]
-pub(super) struct CreateArgs {
+pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
-    #[arg(value_name = "NAME", conflicts_with = "pipeline")]
+    #[arg(value_name = "NAME")]
     name: Option<String>,
-    /// The same as NAME.
-    #[arg(long)]
-    pipeline: Option<String>,
-    /// A manifest id `source list` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
+    /// A manifest id `list manifests` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
     #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
     source: Option<String>,
     /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
     #[arg(long = "from-openapi", value_name = "FILE|URL", conflicts_with = "url")]
     from_openapi: Option<String>,
-    /// The URL of one list of an API, with --stream NAME: its manifest is written first.
+    /// The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH:
+    /// the manifest is written first.
     #[arg(long, value_name = "URL")]
     url: Option<String>,
     /// With --url: how the API authenticates a request. Default none.
@@ -65,8 +63,8 @@ pub(super) struct CreateArgs {
     /// With --url: the field of the response that holds the records, when it is not found.
     #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
     records_path: Option<String>,
-    /// A destination id `destination list` shows as available. Optional for a Pipeline used only
-    /// with `validate`, `read`, `discover`, `check` and `dry-run`.
+    /// A destination id `list destinations` shows as available. Optional for a Pipeline that only
+    /// reads: `validate`, `check`, `sample` and `list streams`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
@@ -81,7 +79,8 @@ pub(super) struct CreateArgs {
     /// A secret of the destination, given as a reference, NAME=REFERENCE. Repeatable.
     #[arg(long = "destination-secret", value_name = "NAME=REFERENCE")]
     destination_secret: Vec<String>,
-    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable.
+    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says
+    /// where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
     stream: Vec<String>,
     /// Select every static stream (also the default).
@@ -105,6 +104,9 @@ pub(super) struct CreateArgs {
     /// Never ask: a missing required value is an error.
     #[arg(long)]
     yes: bool,
+    /// Say what would be written, and write nothing.
+    #[arg(long)]
+    plan: bool,
 }
 
 /// What a successful run reports.
@@ -116,28 +118,37 @@ struct Done {
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
+    /// With `--plan`: the Pipeline document that was not written.
+    planned: Option<String>,
 }
 
-pub(super) fn run(args: CreateArgs, json: bool) -> ExitCode {
+pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     let terminal = std::io::stdin().is_terminal();
     match create(args, &mut Terminal, terminal) {
         Ok(done) => {
             if json {
+                let mut report = serde_json::json!({
+                    "schema_version": 1,
+                    "pipeline": done.pipeline,
+                    "files": done.files,
+                    "equivalent_command": done.equivalent,
+                });
+                if let Some(document) = &done.planned {
+                    report["plan"] = json!(true);
+                    report["content"] = json!(document);
+                }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "schema_version": 1,
-                        "pipeline": done.pipeline,
-                        "files": done.files,
-                        "equivalent_command": done.equivalent,
-                    }))
-                    .expect("a creation result serializes")
+                    serde_json::to_string_pretty(&report).expect("a creation result serializes")
                 );
             } else {
                 if let Some(command) = &done.equivalent {
                     println!("{command}");
                 }
-                print!("{}", summary(&done));
+                match &done.planned {
+                    Some(document) => print!("{}", plan_summary(&done, document)),
+                    None => print!("{}", summary(&done)),
+                }
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -146,6 +157,24 @@ pub(super) fn run(args: CreateArgs, json: bool) -> ExitCode {
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }
+}
+
+/// The files `--plan` would write, and the Pipeline among them.
+fn plan_summary(done: &Done, document: &str) -> String {
+    let place = if done.dir == Path::new(".") {
+        String::new()
+    } else {
+        format!(" in {}", done.dir.display())
+    };
+    let files: String = done
+        .files
+        .iter()
+        .map(|file| format!("  {file}\n"))
+        .collect();
+    format!(
+        "Nothing was written. Without --plan this writes{place}:\n{files}\n{}:\n{document}",
+        done.pipeline
+    )
 }
 
 /// Which file is which, and the commands that come next.
@@ -484,7 +513,7 @@ fn create(
             "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
         )]);
     }
-    args.pipeline = Some(id.clone());
+    args.name = Some(id.clone());
     // Refused before any question, as the installation would refuse it at the end.
     if args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
@@ -524,7 +553,7 @@ fn create(
                 "CLY-MANIFEST-NOT-FOUND",
                 "source",
                 "/source",
-                "No manifest has this id: run `clyote source list` to see the ids.",
+                "No manifest has this id: run `clyote list manifests` to see the ids.",
             )]
         })?;
     if manifest.shadows_shipped {
@@ -551,7 +580,7 @@ fn create(
             "CLY-MANIFEST-INVALID",
             "source",
             "/source",
-            "A manifest with dynamic_streams is not supported by pipeline create: the streams it offers are known only by reading the API.",
+            "A manifest with dynamic_streams is not supported by create pipeline: the streams it offers are known only by reading the API.",
         )]);
     }
     let source_schema = source::schema_of(&document).map_err(refused)?;
@@ -578,7 +607,7 @@ fn create(
                     "CLY-MANIFEST-NOT-FOUND",
                     "destination",
                     "/destination",
-                    "No destination has this id: run `clyote destination list` to see the ids.",
+                    "No destination has this id: run `clyote list destinations` to see the ids.",
                 )]
             })?;
             if !crate::commands::destination::availability(&entry.connector).0 {
@@ -888,7 +917,14 @@ fn create(
         .map(|(relative, _)| relative.to_string_lossy().into_owned())
         .collect();
     written.sort();
-    install::publish(&args.dir, &files).map_err(refused)?;
+    let planned = if args.plan {
+        files
+            .get(Path::new(&pipeline_relative))
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    } else {
+        install::publish(&args.dir, &files).map_err(refused)?;
+        None
+    };
     args.write_mode = Some(write_mode);
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
     Ok(Done {
@@ -899,6 +935,7 @@ fn create(
         pipeline: pipeline_relative,
         files: written,
         equivalent,
+        planned,
     })
 }
 
@@ -1152,11 +1189,8 @@ fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
 /// The flags command that gives the answers a terminal run collected, so the next run needs no terminal.
 fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) -> String {
     let mut parts = vec![
-        "clyote pipeline create".to_owned(),
-        format!(
-            "--pipeline {}",
-            quote(args.pipeline.as_deref().unwrap_or_default())
-        ),
+        "clyote create pipeline".to_owned(),
+        quote(args.name.as_deref().unwrap_or_default()),
         format!(
             "--source {}",
             quote(args.source.as_deref().unwrap_or_default())

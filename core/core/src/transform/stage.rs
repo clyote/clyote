@@ -1,4 +1,4 @@
-//! Stages: the `clyote-transform` and `enrich` keys of a Pipeline as maps from a stage id to a stage (unit
+//! Stages: the `clyote transform` and `enrich` keys of a Pipeline as maps from a stage id to a stage (unit
 //! Pipeline stage definitions).
 //!
 //! A stage names the streams it reads, and holds the tool's own keys. The core checks the part
@@ -66,7 +66,7 @@ impl Tool {
         }
     }
 
-    /// The key of the streams the stage reads: a list for Clyote Transform, one object for Clyote Enrich.
+    /// The key of the streams the stage reads: a list for `clyote transform`, one object for `clyote enrich`.
     const fn input_key(self) -> &'static str {
         match self {
             Self::Transform => "inputs",
@@ -337,7 +337,7 @@ fn is_relation_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// The streams a stage reads: `inputs` for Clyote Transform, `input` for Clyote Enrich.
+/// The streams a stage reads: `inputs` for `clyote transform`, `input` for `clyote enrich`.
 fn inputs(
     tool: Tool,
     id: &str,
@@ -350,7 +350,7 @@ fn inputs(
         errors.push(problem(
             "CLY-STAGE-INPUT-REQUIRED",
             path,
-            "A stage names the streams it reads: Clyote Transform in inputs, Clyote Enrich in input. The loader never fills them from streams.",
+            "A stage names the streams it reads: `clyote transform` in inputs, `clyote enrich` in input. The loader never fills them from streams.",
         ));
         return Vec::new();
     };
@@ -365,7 +365,7 @@ fn inputs(
             errors.push(problem(
                 "CLY-STAGE-INPUT-INVALID",
                 path,
-                "inputs of a Clyote Transform stage is a non-empty list, and input of a Clyote Enrich stage one mapping, each naming a stream.",
+                "inputs of a `clyote transform` stage is a non-empty list, and input of a `clyote enrich` stage one mapping, each naming a stream.",
             ));
             return Vec::new();
         }
@@ -393,7 +393,7 @@ fn inputs(
             errors.push(problem(
                 "CLY-STAGE-INPUT-INVALID",
                 format!("{here}/{}", pointer_segment(field)),
-                "An input holds stream, pipeline for a stream of another Pipeline, and, in a Clyote Transform stage, as for the relation's name.",
+                "An input holds stream, pipeline for a stream of another Pipeline, and, in a `clyote transform` stage, as for the relation's name.",
             ));
         }
         let text = |field: &str| fields.get(field).map(Value::as_str);
@@ -683,7 +683,7 @@ pub fn check_bundle(
         return;
     }
     let own_id = pipeline.get("id").and_then(Value::as_str);
-    // A file with this Pipeline's own id is a copy of it (the temporary file `pipeline add`
+    // A file with this Pipeline's own id is a copy of it (the temporary file `create stage`
     // checks before it replaces the Pipeline), not another Pipeline.
     let siblings: Vec<&(String, Value)> = siblings
         .iter()
@@ -962,7 +962,7 @@ pub fn in_place(pipeline: &Value, tool: Tool, id: &str) -> Result<Value, Vec<Dia
     output.insert("write_mode".to_owned(), json!("append_deduped"));
     map.insert("output".to_owned(), Value::Object(output));
     // The streams the stage reads, as the Pipeline writes them: its inputs, and the streams an
-    // Clyote Enrich stage reads a list of rows from (`skip.stream`, `only.stream`).
+    // `clyote enrich` stage reads a list of rows from (`skip.stream`, `only.stream`).
     if flat.inputs.iter().any(|input| input.pipeline.is_some()) {
         return Err(vec![problem(
             "CLY-STAGE-INPUT-ELSEWHERE",

@@ -1,7 +1,7 @@
-//! `clyote-enrich plan`: what a run of the pipeline would call and cost, with nothing paid and nothing
+//! `clyote enrich plan`: what a run of the pipeline would call and cost, with nothing paid and nothing
 //! written.
 //!
-//! The command reads the pipeline and its input like `clyote-enrich run` does, through the same input
+//! The command reads the pipeline and its input like `clyote enrich run` does, through the same input
 //! run, and stops at the stage: the stage estimates the window instead of calling the model, and
 //! ends the run uncommitted. The run's own records (its lease, its outcome) go to memory, over the
 //! destination's real control state, which is only read: the window is the one the next run would
@@ -60,7 +60,7 @@ pub struct PlanArgs {
     /// Print the estimate as JSON.
     #[arg(long)]
     pub json: bool,
-    /// Estimate a backfill of these analysis fields (comma-separated), as `clyote-enrich run --backfill`
+    /// Estimate a backfill of these analysis fields (comma-separated), as `clyote enrich run --backfill`
     /// would run it: the input from its start, and only the rows that lack one of them.
     #[arg(long, value_delimiter = ',')]
     pub backfill: Vec<String>,
@@ -316,7 +316,7 @@ fn table_value(block: &EnrichBlock, stage: &str, found: &TableEstimate) -> Value
     })
 }
 
-/// The process entry of `clyote-enrich plan`.
+/// The process entry of `clyote enrich plan`.
 pub fn plan(args: &PlanArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

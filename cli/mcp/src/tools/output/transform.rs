@@ -1,4 +1,4 @@
-//! The results of the `clyote-transform` tools. Each shape is written from the serializer of its
+//! The results of the `clyote transform` tools. Each shape is written from the serializer of its
 //! command in `cli/transform/src/`, and describes what the command prints when it succeeds.
 //!
 //! - `transform_run`: the run result of `core/runtime/src/result.rs` (`run_result_value_with`),
@@ -30,7 +30,7 @@ fn nullable_string() -> Value {
     json!({"type": ["string", "null"]})
 }
 
-/// What `clyote-transform run --json` prints when it exits `0`: the run of the stage. A run that
+/// What `clyote transform run --json` prints when it exits `0`: the run of the stage. A run that
 /// found nothing new is `idle`, with no run record.
 fn run() -> Value {
     let output = object(
@@ -71,7 +71,7 @@ fn run() -> Value {
     shape
 }
 
-/// What `clyote-transform validate --json` prints: the report of the documents, the checks of each
+/// What `clyote transform validate --json` prints: the report of the documents, the checks of each
 /// output's SQL under `transform`, and the `warnings` of a check that could only read the syntax.
 fn validate() -> Value {
     validation_report(
@@ -94,7 +94,7 @@ fn validate() -> Value {
     )
 }
 
-/// What `clyote-transform describe --json` prints: `describe_value` in `describe.rs`.
+/// What `clyote transform describe --json` prints: `describe_value` in `describe.rs`.
 fn describe() -> Value {
     let input = object(
         json!({
@@ -138,7 +138,7 @@ fn describe() -> Value {
         }),
         &["schema_version", "tool", "stages"],
     );
-    shape["description"] = json!("What each Clyote Transform stage reads and writes.");
+    shape["description"] = json!("What each `clyote transform` stage reads and writes.");
     shape
 }
 

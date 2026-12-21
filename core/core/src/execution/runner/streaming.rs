@@ -13,7 +13,7 @@
 //! stream's requester, its credentials, retry rules, rate and byte budgets and host rules), so a
 //! reconnect is as safe as a first request.
 //!
-//! Modes other than a committed run read the stream once and keep nothing: `read`, `dry-run`
+//! Modes other than a committed run read the stream once and keep nothing: `read`, `sample`
 //! and `check` open a connection, take one batch and close it. Discovery reads no records.
 mod grpc;
 

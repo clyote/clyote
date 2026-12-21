@@ -1,4 +1,4 @@
-//! A Clyote Enrich stage on a table destination: the enriched rows land in the stage's own table, written
+//! A `clyote enrich` stage on a table destination: the enriched rows land in the stage's own table, written
 //! through the runtime of the destination type, and the origin's stream gets no table there.
 
 #![cfg(any(

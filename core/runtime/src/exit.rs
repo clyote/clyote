@@ -288,6 +288,11 @@ pub fn run_failure_exit_code(terminal_state: &str, error_code: Option<&str>) -> 
 /// Print shell completions for `bin_name` (`bash`, `zsh`, or `fish`) to stdout.
 pub fn print_shell_completions(bin_name: &str, shell: &str, subcommands: &[&str]) -> ExitCode {
     let cmds = subcommands.join(" ");
+    // `clyote ops` and its like are a word of `clyote`: the shell completes `clyote`, after that
+    // word.
+    if let Some((program, word)) = bin_name.split_once(' ') {
+        return print_word_completions(program, word, shell, &cmds, subcommands);
+    }
     match shell {
         "bash" => {
             println!(
@@ -310,6 +315,37 @@ pub fn print_shell_completions(bin_name: &str, shell: &str, subcommands: &[&str]
             ExitCode::from(EXIT_USAGE)
         }
     }
+}
+
+/// The completions of the words that follow `<program> <word>`.
+fn print_word_completions(
+    program: &str,
+    word: &str,
+    shell: &str,
+    cmds: &str,
+    subcommands: &[&str],
+) -> ExitCode {
+    let all = format!("{cmds} --help --version --json --quiet --log-level");
+    match shell {
+        "bash" => println!(
+            "_{program}_{word}() {{ if [ \"${{COMP_WORDS[1]}}\" = {word} ]; then COMPREPLY=($(compgen -W \"{all}\" -- \"${{COMP_WORDS[COMP_CWORD]}}\")); fi; }}; complete -F _{program}_{word} {program}"
+        ),
+        "zsh" => println!(
+            "#compdef {program}\n[[ $words[2] == {word} ]] && _arguments '*:command:({cmds})'"
+        ),
+        "fish" => {
+            for cmd in subcommands {
+                println!(
+                    "complete -c {program} -n '__fish_seen_subcommand_from {word}' -a '{cmd}'"
+                );
+            }
+        }
+        other => {
+            eprintln!("unsupported shell '{other}'; expected bash, zsh, or fish");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    }
+    ExitCode::from(EXIT_SUCCESS)
 }
 
 /// A failed command: the code `main` returns, after the command printed its message.

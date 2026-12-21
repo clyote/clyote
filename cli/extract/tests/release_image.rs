@@ -153,15 +153,11 @@ fn every_declared_binary_is_a_workspace_binary() {
     let shipped = shipped_names();
     let names: BTreeSet<&str> = shipped.iter().map(String::as_str).collect();
     assert_eq!(names.len(), shipped.len(), "{LIST} repeats a name");
-    for required in [
-        "clyote",
-        "clyote-ops",
-        "clyote-transform",
-        "clyote-enrich",
-        "clyote-mcp",
-    ] {
-        assert!(names.contains(required), "{LIST} must name {required}");
-    }
+    assert_eq!(
+        names,
+        BTreeSet::from(["clyote"]),
+        "{LIST} ships one executable and no link to it"
+    );
 }
 
 #[test]
@@ -258,7 +254,7 @@ fn release_runtime_inherits_the_licensed_nonroot_base_and_is_the_default() {
         instructions(&dockerfile, "FROM").last().unwrap(),
         "FROM base AS runtime"
     );
-    let base = dockerfile.split("FROM base AS ops").next().unwrap();
+    let base = dockerfile.split("FROM base AS runtime").next().unwrap();
     assert!(base.contains("USER clyote"));
     assert!(base.contains("org.opencontainers.image.licenses=\"Apache-2.0\""));
 }
@@ -311,11 +307,10 @@ fn the_release_workflow_builds_both_targets_with_the_workspace_release_profile()
     let config = yaml(RELEASE_WORKFLOW);
     assert!(config["jobs"]["build"]["timeout-minutes"].as_u64().unwrap() >= 60);
     let text = read(RELEASE_WORKFLOW);
-    for target in ["runtime", "ops"] {
-        assert!(text.contains(&format!(
-            "docker buildx build --file {MAIN_DOCKERFILE} --target {target}"
-        )));
-    }
+    assert!(text.contains(&format!(
+        "docker buildx build --file {MAIN_DOCKERFILE} --target runtime"
+    )));
+    assert!(!text.contains("--target ops"), "one image is published");
     assert!(!read(MAIN_DOCKERFILE).contains("CARGO_PROFILE_RELEASE_LTO"));
     let cargo = read("Cargo.toml");
     assert!(
@@ -673,9 +668,13 @@ fn fake_gcloud(directory: &Path, log: &Path) -> PathBuf {
 }
 
 fn binary_directory(directory: &Path, extra: Option<&str>) -> PathBuf {
+    directory_of(directory, declared(), extra)
+}
+
+fn directory_of(directory: &Path, list: Vec<Declared>, extra: Option<&str>) -> PathBuf {
     let bin = directory.join("bin");
     fs::create_dir_all(&bin).expect("bin directory");
-    for (_, binary, names) in declared() {
+    for (_, binary, names) in list {
         write_executable(&bin.join(&binary), &format!("#!/bin/sh\necho {binary}\n"));
         for name in names {
             std::os::unix::fs::symlink(&binary, bin.join(name)).expect("link the name");
@@ -753,11 +752,20 @@ fn the_publish_script_refuses_before_any_upload() {
     let directory = scratch("publish-bad");
     let log = directory.join("gcloud.log");
     let gcloud = fake_gcloud(&directory, &log);
-    let bin = binary_directory(&directory, Some("stray"));
+    // The shipped list links no name to an executable, so a list of its own does, for the refusal
+    // of a name that is not a link.
+    let list = directory.join("list.txt");
+    fs::write(&list, "clyote clyote clyote-alias\n").expect("write list");
+    let bin = directory_of(
+        &directory,
+        declared_in(&fs::read_to_string(&list).expect("list")),
+        Some("stray"),
+    );
     let publish = |bin: &Path, prefix: &str, version: &str| {
         run(Command::new("bash")
             .arg(root().join(PUBLISH_SCRIPT))
             .args([bin.to_str().unwrap(), prefix, version])
+            .env("BINARY_LIST", &list)
             .env("GCLOUD", &gcloud))
     };
     let stray = publish(&bin, "gs://example-bucket/releases", "1.2.3");
@@ -776,12 +784,11 @@ fn the_publish_script_refuses_before_any_upload() {
         Some(2),
         "a version is one path segment"
     );
-    fs::remove_file(bin.join("clyote-transform")).expect("remove clyote-transform");
+    fs::remove_file(bin.join("clyote-alias")).expect("remove clyote-alias");
     let unlinked = publish(&bin, "gs://example-bucket/releases", "1.2.3");
     assert_eq!(unlinked.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&unlinked.stderr)
-            .contains("clyote-transform is not a link to clyote")
+        String::from_utf8_lossy(&unlinked.stderr).contains("clyote-alias is not a link to clyote")
     );
     fs::remove_file(bin.join("clyote")).expect("remove clyote");
     let missing = publish(&bin, "gs://example-bucket/releases", "1.2.3");

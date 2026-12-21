@@ -132,7 +132,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "discover",
         title: "List streams and schemas",
-        description: "Run `clyote discover --pipeline <path> --json`: the streams the source of a pipeline offers, each with its JSON Schema and sync modes. It may send requests to the source, under the network rules and the limits of the pipeline.",
+        description: "Run `clyote list streams --pipeline <path> --json`: the streams the source of a pipeline offers, each with its JSON Schema and sync modes. It may send requests to the source, under the network rules and the limits of the pipeline.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -141,9 +141,9 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: discover,
     },
     Tool {
-        name: "dry_run",
+        name: "sample",
         title: "Read a bounded sample",
-        description: "Run `clyote dry-run --pipeline <path> --json`: read a bounded sample from the source and discard the records. Nothing is written to the destination and no state is saved. The result counts requests, pages and records, and how many records matched the declared schema.",
+        description: "Run `clyote sample --pipeline <path> --json`: read a few pages from the source and discard the records. Nothing is written to the destination and no state is saved. The result counts requests, pages and records, and how many records matched the declared schema.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -151,12 +151,12 @@ pub(crate) const TOOLS: &[Tool] = &[
         properties: &[
             required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
             optional(
-                "sample_pages",
+                "pages",
                 Kind::Integer { min: 1, max: 10 },
                 "Pages to read per stream. Default 1.",
             ),
         ],
-        call: dry_run,
+        call: sample,
     },
     Tool {
         name: "check",
@@ -172,7 +172,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "read",
         title: "Read records without writing",
-        description: "Run `clyote read --pipeline <path>`: read the selected streams and return their records and the state the read reached. Nothing is written to the destination and no state is saved. The read is whole: a stream larger than the limits of the pipeline is refused with CLY-RUN-BUDGET, and `dry_run` then gives a sample count.",
+        description: "Run `clyote sample --all --pipeline <path>`: read the selected streams and return their records and the state the read reached. Nothing is written to the destination and no state is saved. The read is whole: a stream larger than the limits of the pipeline is refused with CLY-RUN-BUDGET, and `sample` then gives a sample count.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -190,7 +190,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "manifest_import",
         title: "Import a manifest",
-        description: "Run `clyote manifest import --from openapi <input> --report-json`: derive a draft manifest from an OpenAPI 3 document and return the manifest YAML with the report. No file is written: save the `manifest` text yourself.",
+        description: "Run `clyote create manifest --from-openapi <input> --report-json`: derive a draft manifest from an OpenAPI 3 document and return the manifest YAML with the report. No file is written: save the `manifest` text yourself.",
         class: Class::Read,
         network: false,
         companion: None,
@@ -217,7 +217,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "manifest_create",
         title: "Create a manifest",
-        description: "Run `clyote manifest create --report-json`: write a minimal manifest from the base URL, the streams and the authentication, offline, and return the manifest YAML with the report. No file is written: save the `manifest` text yourself, then call `pipeline_create`. A credential becomes a `config_schema` entry marked secret, which `pipeline_create` takes as a reference; no credential value is accepted here. Nothing named in `documentation` is opened or fetched: it is recorded in the manifest `description`.",
+        description: "Run `clyote create manifest --report-json`: write a minimal manifest from the base URL, the streams and the authentication, offline, and return the manifest YAML with the report. No file is written: save the `manifest` text yourself, then call `pipeline_create`. A credential becomes a `config_schema` entry marked secret, which `pipeline_create` takes as a reference; no credential value is accepted here. Nothing named in `documentation` is opened or fetched: it is recorded in the manifest `description`.",
         class: Class::Read,
         network: false,
         companion: None,
@@ -286,7 +286,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "source_describe",
         title: "Describe a manifest",
-        description: "Run `clyote source describe <id> --json`: the streams of one manifest and every value its `config_schema` asks for, each with the `pipeline create` flag that gives it. The id is one `clyote source list` shows: a manifest this binary ships, or one under `manifests/` of the working directory. It reads files and sends no request.",
+        description: "Run `clyote show manifest <id> --json`: the streams of one manifest and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. The id is one `clyote list manifests` shows: a manifest this binary ships, or one under `manifests/` of the working directory. It reads files and sends no request.",
         class: Class::Read,
         network: false,
         companion: None,
@@ -297,7 +297,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "manifest_infer_schema",
         title: "Infer stream schemas",
-        description: "Run `clyote manifest infer-schema --pipeline <path>`: read a bounded sample of the source the Pipeline names and return its manifest YAML with the inferred JSON Schema of each stream. No file is written.",
+        description: "Run `clyote infer schema --pipeline <path>`: read a bounded sample of the source the Pipeline names and return its manifest YAML with the inferred JSON Schema of each stream. No file is written.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -325,7 +325,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "manifest_detect_pagination",
         title: "Detect pagination",
-        description: "Run `clyote manifest detect-pagination --pipeline <path> --stream <name>`: probe one stream of the source the Pipeline names with at most three GET requests and return its manifest YAML with the pagination found. No file is written.",
+        description: "Run `clyote detect pagination --pipeline <path> --stream <name>`: probe one stream of the source the Pipeline names with at most three GET requests and return its manifest YAML with the pagination found. No file is written.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -344,7 +344,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "status",
         title: "Status of a run",
-        description: "Run `clyote status --pipeline <path> --json`: with `run_id`, the status of one run; without it, the newest runs of the Pipeline (`limit`, default 10, at most 100), each with its id, start, end, outcome, rows and exit code. It reads the commit pointer of the Pipeline's destination (`gcs`, `bigquery`, or `duckdb`) and writes nothing. Cloud credentials come from the environment the server was started with, never from an argument. This tool does not take a `local` directory destination; the result of `run` carries the status of that run.",
+        description: "Run `clyote show run <run_id> --pipeline <path> --json`, or `clyote list runs` without `run_id`: the status of one run, or the newest runs of the Pipeline (`limit`, default 10, at most 100), each with its id, start, end, outcome, rows and exit code. It reads the commit pointer of the Pipeline's destination (`gcs`, `bigquery`, or `duckdb`) and writes nothing. Cloud credentials come from the environment the server was started with, never from an argument. This tool does not take a `local` directory destination; the result of `run` carries the status of that run.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -367,7 +367,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "state_show",
         title: "Committed state of a pipeline",
-        description: "Run `clyote state show --pipeline <path> --redact-cursors --json`: the committed state of every stream of a Pipeline, read from the commit pointer of its destination (`gcs`, `bigquery`, or `duckdb`) and writing nothing: the last committed run, the output schema version and the cursor of each stream. Cursor values are never returned here: each cursor shows its kind, its sync mode and the manifest version only; run the command in a terminal for the values. Cloud credentials come from the environment the server was started with, never from an argument.",
+        description: "Run `clyote show state --pipeline <path> --redact-cursors --json`: the committed state of every stream of a Pipeline, read from the commit pointer of its destination (`gcs`, `bigquery`, or `duckdb`) and writing nothing: the last committed run, the output schema version and the cursor of each stream. Cursor values are never returned here: each cursor shows its kind, its sync mode and the manifest version only; run the command in a terminal for the values. Cloud credentials come from the environment the server was started with, never from an argument.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -401,7 +401,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "state_reset",
         title: "Reset the state of one stream",
-        description: "Run `clyote state reset --pipeline <path> --stream-key <stream> --confirm <stream>`: clear the saved state of exactly one stream of a pipeline whose destination keeps its commit state in a store the command can open, such as `gcs`, `local` or `bigquery`; any other type is refused by the command. This deletes state, and the next incremental run of the stream reads from its start. `confirm` is required: the id of the Pipeline, `state_reset` and the stream, joined by `:`.",
+        description: "Run `clyote reset state --pipeline <path> --stream <stream> --yes`: clear the saved state of exactly one stream of a pipeline whose destination keeps its commit state in a store the command can open, such as `gcs`, `local` or `bigquery`; any other type is refused by the command. This deletes state, and the next incremental run of the stream reads from its start. `confirm` is required: the id of the Pipeline, `state_reset` and the stream, joined by `:`.",
         class: Class::Deletes {
             effect: "state_reset",
             scope: Some("stream"),
@@ -426,8 +426,8 @@ pub(crate) const TOOLS: &[Tool] = &[
     REPAIR_ABANDON,
     Tool {
         name: "transform_run",
-        title: "Run Clyote Transform on a pipeline",
-        description: "Run `clyote-transform run --json --quiet --pipeline <path>`: run the `transform` block of a Pipeline document. It reads the input, a `view` or `files` source, runs one SQL file per output and commits the outputs to a destination of type `gcs` or `local`. This writes. The limits of the Pipeline document apply: the command's limit and resource flags are not offered. `max_runs` defaults to 1. The tool is offered only when the server has Clyote Transform: built into its executable, or `clyote-transform` beside it or named by `CLYOTE_TRANSFORM_BIN`.",
+        title: "Run `clyote transform` on a pipeline",
+        description: "Run `clyote transform run --json --quiet --pipeline <path>`: run the `transform` block of a Pipeline document. It reads the input, a `view` or `files` source, runs one SQL file per output and commits the outputs to a destination of type `gcs` or `local`. This writes. The limits of the Pipeline document apply: the command's limit and resource flags are not offered. `max_runs` defaults to 1. The tool is offered only when the server has `clyote transform`: built into its executable, or `clyote transform` beside it or named by `CLYOTE_TRANSFORM_BIN`.",
         class: Class::Writes("writes_destination"),
         network: true,
         companion: Some(Companion::Transform),
@@ -454,8 +454,8 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "enrich_run",
-        title: "Run Clyote Enrich on a pipeline",
-        description: "Run `clyote-enrich run --json --quiet --pipeline <path> --max-runs <n>`: run the `enrich` block of a Pipeline document. The rows of its input go to a model, and the model's answers are committed to a destination of type `gcs` or `local`. This calls a paid model service and writes. No argument has a default that spends: `max_runs` must be given, and the Pipeline document must set `enrich.budget.max_tokens` (`clyote-enrich` refuses the run without it) and the installation's `CLYOTE_TOKEN_LIMIT`, when set in the server's environment, is passed on. Calls go only to Google's Vertex origin, and a pipeline with an `audio` block is refused. The tool is offered only when the server has Clyote Enrich: built into its executable, or `clyote-enrich` beside it or named by `CLYOTE_ENRICH_BIN`.",
+        title: "Run `clyote enrich` on a pipeline",
+        description: "Run `clyote enrich run --json --quiet --pipeline <path> --max-runs <n>`: run the `enrich` block of a Pipeline document. The rows of its input go to a model, and the model's answers are committed to a destination of type `gcs` or `local`. This calls a paid model service and writes. No argument has a default that spends: `max_runs` must be given, and the Pipeline document must set `enrich.budget.max_tokens` (`clyote enrich` refuses the run without it) and the installation's `CLYOTE_TOKEN_LIMIT`, when set in the server's environment, is passed on. Calls go only to Google's Vertex origin, and a pipeline with an `audio` block is refused. The tool is offered only when the server has `clyote enrich`: built into its executable, or `clyote enrich` beside it or named by `CLYOTE_ENRICH_BIN`.",
         class: Class::Spends,
         network: true,
         companion: Some(Companion::Enrich),
@@ -495,74 +495,74 @@ pub(crate) const TOOLS: &[Tool] = &[
         Class::Read,
         false,
         None,
-        ["source", "list"],
+        ["list", "manifests"],
         [DIR],
         [],
         ["--json"]
     ),
-    command_tool!(
-        "source_pull",
-        "Download one published version of an official manifest into the bundle's manifests folder, checked against the SHA-256 of the published index. A manifest already there is replaced only with `replace`; stored cursors are kept. It sends requests to the public repository of Clyote.",
-        Class::Writes("writes_files"),
-        true,
-        None,
-        ["source", "pull"],
-        [
+    Tool {
+        name: "source_pull",
+        title: "Download one published version of an official manifest into the bundle's manifests folder, checked against the SHA-256 of the published index. A manifest already there is replaced only with `replace`; stored cursors are kept. It sends requests to the public repository of Clyote.",
+        description: "Download one published version of an official manifest into the bundle's manifests folder, checked against the SHA-256 of the published index. A manifest already there is replaced only with `replace`; stored cursors are kept. It sends requests to the public repository of Clyote.",
+        class: Class::Writes("writes_files"),
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
             required(
                 "id",
                 Kind::Text,
-                "Manifest id, optionally followed by @ and a version as x.y.z, for example `pokeapi@0.1.0`. Without a version: the newest one this clyote supports."
+                "Manifest id, optionally followed by @ and a version as x.y.z, for example `pokeapi@0.1.0`. Without a version: the newest one this clyote supports.",
             ),
             DIR,
             optional(
                 "replace",
                 Kind::Boolean,
-                "Replace the manifest of the bundle when it differs from the one pulled."
-            )
+                "Replace the manifest of the bundle when it differs from the one pulled.",
+            ),
         ],
-        ["id"],
-        ["--json"]
-    ),
+        call: source_pull,
+    },
     command_tool!(
         "destination_list",
         "List destinations and their availability.",
         Class::Read,
         false,
         None,
-        ["destination", "list"],
+        ["list", "destinations"],
         [],
         [],
         ["--json"]
     ),
-    command_tool!(
-        "destination_describe",
-        "Describe the destination's formats, write modes and values.",
-        Class::Read,
-        false,
-        None,
-        ["destination", "describe"],
-        [required("id", Kind::Text, "Destination id.")],
-        ["id"],
-        ["--json"]
-    ),
-    command_tool!(
-        "destination_check",
-        "Check write access to the destination of a pipeline.",
-        Class::Writes("writes_destination"),
-        true,
-        None,
-        ["destination", "check"],
-        [DESTINATION_PIPELINE, TIMEOUT],
-        [],
-        ["--json"]
-    ),
+    Tool {
+        name: "destination_describe",
+        title: "Describe the destination's formats, write modes and values.",
+        description: "Describe the destination's formats, write modes and values.",
+        class: Class::Read,
+        network: false,
+        companion: None,
+        one_of: &[],
+        properties: &[required("id", Kind::Text, "Destination id.")],
+        call: destination_describe,
+    },
+    Tool {
+        name: "destination_check",
+        title: "Check write access to the destination of a pipeline.",
+        description: "Check write access to the destination of a pipeline.",
+        class: Class::Writes("writes_destination"),
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[DESTINATION_PIPELINE, TIMEOUT],
+        call: destination_check,
+    },
     command_tool!(
         "pipeline_list",
         "List the Pipelines of a bundle.",
         Class::Read,
         false,
         None,
-        ["pipeline", "list"],
+        ["list", "pipelines"],
         [DIR],
         [],
         ["--json"]
@@ -622,7 +622,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "pipeline_add",
         title: "Add a stage to a Pipeline",
-        description: "Run `clyote pipeline add --pipeline <path> --with <tool>`: add one Clyote Transform or Clyote Enrich stage to a Pipeline document that exists. This writes files in the working directory: the stage's lines are inserted into the Pipeline document, which is otherwise kept byte for byte, and a Clyote Transform stage also writes one starter SQL file for each table beside it. Nothing is written when a check fails. It contacts no source, destination or model. With `with: clyote-transform` give the `transform_*` arguments, with `with: clyote-enrich` the `enrich_*` ones; `enrich_input`, `enrich_model` and `enrich_max_tokens` are required for a Clyote Enrich stage.",
+        description: "Run `clyote create stage --pipeline <path> --kind <tool>`: add one `clyote transform` or `clyote enrich` stage to a Pipeline document that exists. This writes files in the working directory: the stage's lines are inserted into the Pipeline document, which is otherwise kept byte for byte, and a `clyote transform` stage also writes one starter SQL file for each table beside it. Nothing is written when a check fails. It contacts no source, destination or model. With `with: transform` give the `transform_*` arguments, with `with: enrich` the `enrich_*` ones; `enrich_input`, `enrich_model` and `enrich_max_tokens` are required for a `clyote enrich` stage.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -632,7 +632,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             required(
                 "with",
                 Kind::Choice(&["transform", "enrich"]),
-                "The tool of the stage (`--with`).",
+                "The tool of the stage (`--kind`).",
             ),
             optional(
                 "transform_stage",
@@ -731,17 +731,17 @@ pub(crate) const TOOLS: &[Tool] = &[
         ],
         call: pipeline_add,
     },
-    command_tool!(
-        "inspect",
-        "Inspect a local document or run record.",
-        Class::Read,
-        false,
-        None,
-        ["inspect"],
-        [required("file", Kind::Path, "File to inspect.")],
-        [],
-        ["--json"]
-    ),
+    Tool {
+        name: "inspect",
+        title: "Inspect a local document or run record.",
+        description: "Inspect a local document or run record.",
+        class: Class::Read,
+        network: false,
+        companion: None,
+        one_of: &[],
+        properties: &[required("file", Kind::Path, "File to inspect.")],
+        call: inspect,
+    },
     command_tool!(
         "help",
         "Return the Clyote command tree.",
@@ -755,7 +755,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "transform_help",
-        "Return the Clyote Transform command tree.",
+        "Return the `clyote transform` command tree.",
         Class::Read,
         false,
         Some(Companion::Transform),
@@ -766,7 +766,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "enrich_help",
-        "Return the Clyote Enrich command tree.",
+        "Return the `clyote enrich` command tree.",
         Class::Read,
         false,
         Some(Companion::Enrich),
@@ -777,7 +777,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "ops_help",
-        "Return the clyote-ops command tree.",
+        "Return the clyote ops command tree.",
         Class::Read,
         false,
         Some(Companion::Ops),
@@ -788,7 +788,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "transform_validate",
-        "Validate the Clyote Transform stages of a Pipeline offline.",
+        "Validate the `clyote transform` stages of a Pipeline offline.",
         Class::Read,
         false,
         Some(Companion::Transform),
@@ -799,7 +799,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "transform_describe",
-        "Describe the outputs of a Clyote Transform stage.",
+        "Describe the outputs of a `clyote transform` stage.",
         Class::Read,
         false,
         Some(Companion::Transform),
@@ -810,7 +810,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "enrich_validate",
-        "Validate the Clyote Enrich stages of a Pipeline offline.",
+        "Validate the `clyote enrich` stages of a Pipeline offline.",
         Class::Read,
         false,
         Some(Companion::Enrich),
@@ -821,7 +821,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "enrich_describe",
-        "Describe the outputs and token limits of a Clyote Enrich stage.",
+        "Describe the outputs and token limits of a `clyote enrich` stage.",
         Class::Read,
         false,
         Some(Companion::Enrich),
@@ -836,7 +836,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "enrich_plan",
-        "Estimate a Clyote Enrich run without making model calls.",
+        "Estimate a `clyote enrich` run without making model calls.",
         Class::Read,
         true,
         Some(Companion::Enrich),
@@ -847,7 +847,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "enrich_status",
-        "List the open batch jobs, the token reservations and the usage of a Clyote Enrich stage, without making model calls.",
+        "List the open batch jobs, the token reservations and the usage of a `clyote enrich` stage, without making model calls.",
         Class::Read,
         true,
         Some(Companion::Enrich),
@@ -864,8 +864,8 @@ pub(crate) const TOOLS: &[Tool] = &[
             scope: None
         },
         true,
-        None,
-        ["iceberg", "maintain"],
+        Some(Companion::Ops),
+        ["iceberg"],
         [
             DESTINATION_PIPELINE,
             TYPED_CONFIRM,
@@ -1003,7 +1003,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "ops_migrate",
-        "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote-ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
+        "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
         Class::Deletes {
             effect: "migrate",
             scope: None
@@ -1060,7 +1060,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ),
     command_tool!(
         "enrich_cache_prune",
-        "List or delete expired and unreferenced Clyote Enrich cache entries.",
+        "List or delete expired and unreferenced `clyote enrich` cache entries.",
         Class::Writes("writes_destination"),
         true,
         Some(Companion::Enrich),

@@ -105,7 +105,7 @@ fn gzip_run_case(pages: usize) -> (Rows, TlsProvider, Value) {
 }
 
 /// The shipped `clyote run` on `GATE_PAGES` pages of gzip JSON lines (the rows of
-/// `gate_cli_gzip_jsonl`, so the numbers compare with the dry-run row), staged and published to
+/// `gate_cli_gzip_jsonl`, so the numbers compare with the sample row), staged and published to
 /// a fake GCS in this cgroup.
 #[test]
 #[ignore = "cgroup gate workload: dev/scripts/memory-cgroup-gate.sh"]

@@ -1,4 +1,4 @@
-//! The run limits `clyote-transform run` takes: the pipeline's `limits` block, then Clyote Transform's own defaults
+//! The run limits `clyote transform run` takes: the pipeline's `limits` block, then `clyote transform`'s own defaults
 //! for the two limits that size a table.
 
 use clyote_core::execution::{Limits, PipelineLimits};

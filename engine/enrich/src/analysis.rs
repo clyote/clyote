@@ -654,7 +654,7 @@ pub(crate) fn read(reader: &mut Reader, map: &Map<String, Value>, at: &str) -> O
                         reader.push_detail(
                             "ENR-ANALYSIS-AUTOMATIC-UNKNOWN",
                             &item_at,
-                            "The automatic field is not one Clyote Enrich has: use summary or sentiment, or write a manual field.",
+                            "The automatic field is not one `clyote enrich` has: use summary or sentiment, or write a manual field.",
                             format!("field `{name}`"),
                         );
                         continue;

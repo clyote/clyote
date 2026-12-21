@@ -305,7 +305,7 @@ pub(crate) fn retired_document_kind(value: &Value) -> Option<DocumentKind> {
 
 /// What every refusal of the retired three-document form says: what replaced it and the command
 /// that writes the Pipeline.
-const RETIRED_FORM: &str = "Source and Destination documents no longer exist: a Pipeline document holds the source's and the destination's values in its source and destination blocks and names each manifest by id. Create the Pipeline with clyote pipeline create.";
+const RETIRED_FORM: &str = "Source and Destination documents no longer exist: a Pipeline document holds the source's and the destination's values in its source and destination blocks and names each manifest by id. Create the Pipeline with clyote create pipeline.";
 
 /// The diagnostic for the retired three-document form, at `path`: a `kind: source` or
 /// `kind: destination` document, or a Pipeline that links one by file name.
@@ -337,7 +337,7 @@ pub(crate) fn check_pipeline_blocks(pipeline: &Value) -> Result<BlockManifests, 
         &mut errors,
     );
     let source = check_block(pipeline, "source", SOURCE_BLOCK_FIELDS, &mut errors);
-    // A Pipeline may have no destination block: `read`, `discover`, `check` and `dry-run` load it.
+    // A Pipeline may have no destination block: `read`, `discover`, `check` and `sample` load it.
     let destination = match pipeline.get("destination") {
         None => Some(None),
         Some(_) => check_block(

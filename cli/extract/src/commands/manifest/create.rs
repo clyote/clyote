@@ -1,14 +1,14 @@
-//! `clyote manifest create`: write a minimal, valid native manifest from flags, offline.
+//! `clyote create manifest NAME --url URL`: write a minimal, valid native manifest from flags, offline.
 //!
 //! The command contacts nothing and opens no documentation it is given. It writes the keys a
 //! first manifest needs (`id`, `version`, `base_url`, `auth`, `config_schema`, `check`, `streams`)
-//! and nothing that `manifest detect-pagination` or `manifest infer-schema` add afterwards. A
+//! and nothing that `detect pagination` or `infer schema` add afterwards. A
 //! credential is never a value here: it is a `config_schema` entry marked secret, so that
-//! `clyote pipeline create` asks for it as a reference.
+//! `clyote create pipeline` asks for it as a reference.
 use crate::commands::pipeline::Problem;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clyote_core::authoring::{MAX_DOCUMENTATION, MAX_STREAMS};
 
@@ -23,15 +23,20 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 #[derive(clap::Args)]
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
-    /// underscores, at most 64 characters.
-    #[arg(long)]
-    pub(crate) id: String,
+    /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
+    #[arg(value_name = "NAME")]
+    pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
-    #[arg(long)]
+    #[arg(
+        long = "url",
+        value_name = "URL",
+        default_value = "",
+        hide_default_value = true
+    )]
     pub(crate) base_url: String,
     /// One stream, NAME=PATH: its name and its request path relative to the base URL, which may
     /// end in a query (`orders=orders?status=open`). Repeatable; at least one.
-    #[arg(long = "stream", value_name = "NAME=PATH", required = true)]
+    #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
     /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without
     /// it the response is read as the records.
@@ -48,7 +53,7 @@ pub(crate) struct CreateArgs {
     #[arg(long = "primary-key", value_name = "NAME=FIELD[,FIELD...]")]
     pub(crate) primary_key: Vec<String>,
     /// How the API authenticates a request. Every credential becomes a `config_schema` entry marked
-    /// secret; the value is given as a reference to `clyote pipeline create`.
+    /// secret; the value is given as a reference to `clyote create pipeline`.
     #[arg(long, default_value = "none", value_parser = ["none", "bearer", "api_key", "basic"])]
     pub(crate) auth: String,
     /// With `--auth api_key`: the header that carries the key.
@@ -62,14 +67,14 @@ pub(crate) struct CreateArgs {
     /// opened or fetched. Repeatable.
     #[arg(long, value_name = "REFERENCE")]
     pub(crate) documentation: Vec<String>,
-    /// Write the manifest YAML to this path instead of stdout.
-    #[arg(short = 'o', long, visible_alias = "output")]
+    /// Write the manifest to this file, not to `manifests/NAME/manifest.yaml` of the bundle.
+    #[arg(short = 'o', long)]
     pub(crate) out: Option<PathBuf>,
-    /// Replace the file `--out` names when it exists.
-    #[arg(long, requires = "out")]
+    /// Replace the manifest when its file exists.
+    #[arg(long)]
     pub(crate) force: bool,
-    /// Emit a JSON report to stderr, keeping stdout available for YAML. A refusal is one JSON array of
-    /// diagnostics, each with `code`, `document`, `path` and `message`.
+    /// Emit a JSON report to stderr, keeping stdout available for the YAML of `--plan`. A refusal is
+    /// one JSON array of diagnostics, each with `code`, `document`, `path` and `message`.
     #[arg(long)]
     pub(crate) report_json: bool,
 }
@@ -79,7 +84,88 @@ fn refusal(code: &'static str, path: impl Into<String>, message: impl Into<Strin
     Problem::new(code, "manifest", path, message)
 }
 
-pub(super) fn run(args: CreateArgs) -> Result<(), String> {
+/// Where `create manifest` writes: the file `--out` names, or the manifest's place in the bundle.
+pub(crate) fn target(dir: &Path, out: Option<&Path>, id: &str) -> PathBuf {
+    if let Some(out) = out {
+        return out.to_path_buf();
+    }
+    let home = Path::new("manifests").join(id).join("manifest.yaml");
+    if dir == Path::new(".") {
+        home
+    } else {
+        dir.join(home)
+    }
+}
+
+/// Why `create manifest` did not write its file.
+pub(crate) enum Undelivered {
+    /// Something holds the path; a regular file is replaced with `--force`.
+    Occupied { file: bool },
+    /// The write failed, with its diagnostic.
+    Failed(String),
+}
+
+impl Undelivered {
+    /// The refusal of a path that is taken, or the diagnostic of the write.
+    pub(crate) fn problem(self, target: &Path) -> Result<Problem, String> {
+        let shown = target.display();
+        match self {
+            Self::Occupied { file } => Ok(refusal(
+                FILE_EXISTS,
+                "",
+                if file {
+                    format!("{shown} exists; nothing was written. Use --force to replace it.")
+                } else {
+                    format!("{shown} exists and is not a regular file; nothing was written.")
+                },
+            )),
+            Self::Failed(message) => Err(message),
+        }
+    }
+}
+
+/// The end of `create manifest`: the text in the file `target`, or with `plan` on standard output
+/// with nothing written.
+pub(crate) fn deliver(
+    target: &Path,
+    yaml: &str,
+    force: bool,
+    plan: bool,
+) -> Result<(), Undelivered> {
+    if plan {
+        print!("{yaml}");
+        return Ok(());
+    }
+    // The check is early advice; the publication is what decides, atomically.
+    let found = std::fs::symlink_metadata(target).ok();
+    if let Some(found) = &found
+        && (!force || !found.is_file())
+    {
+        return Err(Undelivered::Occupied {
+            file: found.is_file(),
+        });
+    }
+    if force {
+        return super::write_or_print_manifest(target, Some(target), false, yaml)
+            .map_err(Undelivered::Failed);
+    }
+    super::publish_manifest_without_replacing(target, yaml).map_err(|failure| match failure {
+        super::PublishFailure::Exists => Undelivered::Occupied { file: true },
+        super::PublishFailure::Failed(message) => Undelivered::Failed(message),
+    })
+}
+
+/// What a plan says of its file, after the manifest it printed.
+pub(crate) fn planned(target: &Path, force: bool) -> String {
+    let shown = target.display();
+    if target.exists() && !force {
+        format!("Nothing was written. {shown} exists: replacing it needs --force.")
+    } else {
+        format!("Nothing was written. Without --plan this is written to {shown}.")
+    }
+}
+
+pub(crate) fn run(args: CreateArgs, dir: &Path, plan: bool) -> Result<(), String> {
     let report_json = args.report_json;
     let render = |problems: Vec<Problem>| {
         if report_json {
@@ -94,20 +180,6 @@ pub(super) fn run(args: CreateArgs) -> Result<(), String> {
         }
     };
     let manifest = build(&args).map_err(&render)?;
-    let exists = |found_file: bool| {
-        let message = if found_file {
-            "The file exists; nothing was written. Use --force to replace it."
-        } else {
-            "The path exists and is not a regular file; nothing was written."
-        };
-        render(vec![refusal(FILE_EXISTS, "", message)])
-    };
-    if let Some(out) = &args.out
-        && let Ok(found) = std::fs::symlink_metadata(out)
-        && (!args.force || !found.is_file())
-    {
-        return Err(exists(found.is_file()));
-    }
     let yaml = super::serialize_yaml_clean(&manifest)?;
     if clyote_core::parse_config_yaml(yaml.as_bytes())
         .as_ref()
@@ -119,23 +191,14 @@ pub(super) fn run(args: CreateArgs) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    match &args.out {
-        // The check above is early advice; this step is what decides, atomically.
-        Some(out) if !args.force => {
-            super::publish_manifest_without_replacing(out, &yaml).map_err(
-                |failure| match failure {
-                    super::PublishFailure::Exists => exists(true),
-                    super::PublishFailure::Failed(message) => message,
-                },
-            )?;
+    let id = manifest["id"].as_str().unwrap_or_default();
+    let target = target(dir, args.out.as_deref(), id);
+    deliver(&target, &yaml, args.force, plan).map_err(|undelivered| {
+        match undelivered.problem(&target) {
+            Ok(problem) => render(vec![problem]),
+            Err(message) => message,
         }
-        _ => super::write_or_print_manifest(
-            std::path::Path::new(""),
-            args.out.as_deref(),
-            false,
-            &yaml,
-        )?,
-    }
+    })?;
     if report_json {
         eprintln!(
             "{}",
@@ -147,6 +210,10 @@ pub(super) fn run(args: CreateArgs) -> Result<(), String> {
                 "secrets": secret_names(&manifest),
             })
         );
+    } else if plan {
+        eprintln!("{}", planned(&target, args.force));
+    } else {
+        eprintln!("{}", super::import::next_step(&target, id));
     }
     Ok(())
 }
@@ -167,7 +234,8 @@ fn secret_names(manifest: &Value) -> Vec<String> {
 /// The manifest the flags describe, or every refusal of them.
 pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
     let mut problems = Vec::new();
-    if !valid_id(&args.id) {
+    let id = args.id.as_deref().unwrap_or_default();
+    if !valid_id(id) {
         problems.push(refusal(
             ID_INVALID,
             "/id",
@@ -207,7 +275,7 @@ pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
         json!(clyote_core::product::document::API_VERSION),
     );
     manifest.insert("kind".into(), json!("manifest"));
-    manifest.insert("id".into(), json!(args.id));
+    manifest.insert("id".into(), json!(id));
     manifest.insert("version".into(), json!("0.1.0"));
     if let Some(description) = description {
         manifest.insert("description".into(), json!(description));
@@ -378,7 +446,7 @@ fn streams(args: &CreateArgs, base_url: &str, problems: &mut Vec<Problem>) -> Ve
     streams
         .into_iter()
         .map(|mut stream| {
-            // A schema `manifest infer-schema` replaces; `{type: object}` accepts every record.
+            // A schema `infer schema` replaces; `{type: object}` accepts every record.
             stream.insert("schema".into(), json!({"type": "object"}));
             Value::Object(stream)
         })

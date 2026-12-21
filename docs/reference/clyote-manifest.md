@@ -1155,8 +1155,8 @@ pagination:
 - A response header that appears more than once reaches `headers` joined with `, `, in the order it
   arrived. A header whose own values hold a comma (a date, a quoted string) cannot be told from
   two values; `Link` is parsed as a list and keeps each `rel`.
-- `clyote manifest detect-pagination` suggests a pagination from a sample of the API's responses.
-  It is a heuristic: read what it proposes and run a `dry-run` before relying on it.
+- `clyote detect pagination` suggests a pagination from a sample of the API's responses.
+  It is a heuristic: read what it proposes and run a `sample` before relying on it.
 
 ### Rotating refresh tokens
 

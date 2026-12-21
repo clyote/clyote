@@ -1,9 +1,9 @@
-//! Pins the exit code and the exact stdout and stderr of `clyote-ops attachments` refusals that
+//! Pins the exit code and the exact stdout and stderr of `clyote ops attachments` refusals that
 //! stop before any network or cloud call. The rows are the `attachments` rows of the `clyote`
 //! exit code matrix, so both binaries refuse with the same bytes.
 use std::process::{Command, Output, Stdio};
 
-/// Runs `clyote-ops` with `args` in a fresh directory named `name` that holds `files`.
+/// Runs `clyote ops` with `args` in a fresh directory named `name` that holds `files`.
 fn run_in(name: &str, args: &[&str], files: &[(&str, &str)]) -> Output {
     let dir = std::env::temp_dir().join(format!(
         "clyote-ops-attachments-matrix-{}-{name}",
@@ -19,7 +19,7 @@ fn run_in(name: &str, args: &[&str], files: &[(&str, &str)]) -> Output {
         .current_dir(&dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-ops");
+        .expect("run clyote ops");
     let _ = std::fs::remove_dir_all(&dir);
     output
 }
@@ -136,7 +136,7 @@ fn attachments_refuse_as_not_compiled_without_the_gcs_feature() {
         &output,
         2,
         "",
-        "{\"code\":\"CLY-COMMAND-NOT-COMPILED\",\"hint\":\"Use a clyote-ops build with the feature that provides the command enabled.\"}\n",
+        "{\"code\":\"CLY-COMMAND-NOT-COMPILED\",\"hint\":\"Use a clyote ops build with the feature that provides the command enabled.\"}\n",
     );
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }

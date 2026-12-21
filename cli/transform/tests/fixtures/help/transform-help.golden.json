@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "binary": "clyote-transform",
+  "binary": "clyote transform",
   "version": "0.2.0",
   "global_arguments": [
     {
@@ -41,6 +41,14 @@
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -89,6 +97,12 @@
           "repeatable": false,
           "help": "Run again, up to this many runs in all (1 to 1000), while each succeeds leaving windows for the next (`windows_remaining`): a backlog continues in this process, each run committing what it read. Each run has its own deadline and limits"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -135,7 +149,7 @@
           "default": "127.0.0.1:8080",
           "required": false,
           "repeatable": false,
-          "help": "HTTP socket. Non-loopback addresses require CLYOTE_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent as `X-Clyote-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve-token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN or CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation; CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it is not usable behind a token until Google identity-token verification exists"
+          "help": "HTTP socket. Non-loopback addresses require CLYOTE_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent as `X-Clyote-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN or CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation; CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it is not usable behind a token until Google identity-token verification exists"
         }
       ]
     },
@@ -214,6 +228,14 @@
       "effect": "none",
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -236,6 +258,12 @@
           "repeatable": false,
           "help": "Print the report, or the diagnostics, as JSON"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -262,7 +290,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The stage to describe: its key under `transform`. Without it, every Clyote Transform stage of the Pipeline is described"
+          "help": "The stage to describe: its key under `transform`. Without it, every `clyote transform` stage of the Pipeline is described"
         },
         {
           "long": "--json",

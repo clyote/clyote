@@ -1,5 +1,5 @@
 #![cfg(all(feature = "http", any(feature = "gcs", feature = "localfs")))]
-//! The egress policy of the source client, seen from the CLI: a `dry-run` against a private or
+//! The egress policy of the source client, seen from the CLI: a `sample` against a private or
 //! metadata address is refused as `UnsafeRequest` unless the pipeline allows the host, and a
 //! debug build reaches loopback addresses only when the strict hook is not set.
 
@@ -53,9 +53,9 @@ fn pipeline(allow_hosts: Option<&str>) -> String {
     format!("id: egress-refusal\n{allow}streams:\n  - name: items\n    sync_mode: full_refresh\n")
 }
 
-/// Runs `dry-run` against `url_base`. `strict_hook` sets `CLYOTE_TEST_EGRESS_STRICT`; without it
+/// Runs `sample` against `url_base`. `strict_hook` sets `CLYOTE_TEST_EGRESS_STRICT`; without it
 /// the variable is removed, so the run sees the build's own default.
-fn dry_run(
+fn sample(
     name: &str,
     url_base: &str,
     allow_hosts: Option<&str>,
@@ -66,7 +66,7 @@ fn dry_run(
         url_base,
         allow_hosts,
         strict_hook,
-        &["dry-run", "--json"],
+        &["sample", "--json"],
     )
 }
 
@@ -122,7 +122,7 @@ fn rendered(output: &Output) -> String {
 
 #[test]
 fn strict_hook_refuses_loopback_before_any_pipeline() {
-    let (output, elapsed) = dry_run("strict-loopback", "https://127.0.0.1:1/", None, true);
+    let (output, elapsed) = sample("strict-loopback", "https://127.0.0.1:1/", None, true);
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
     assert!(text.contains("CLY-EXECUTION-UNSAFE-REQUEST"), "{text}");
@@ -131,7 +131,7 @@ fn strict_hook_refuses_loopback_before_any_pipeline() {
 
 #[test]
 fn an_allowed_loopback_host_reaches_the_network_and_fails_as_http() {
-    let (output, _) = dry_run(
+    let (output, _) = sample(
         "allowed-loopback",
         "https://127.0.0.1:1/",
         Some("[127.0.0.1]"),
@@ -146,7 +146,7 @@ fn an_allowed_loopback_host_reaches_the_network_and_fails_as_http() {
 #[cfg(debug_assertions)]
 #[test]
 fn a_debug_build_without_the_hook_reaches_loopback_and_fails_as_http() {
-    let (output, _) = dry_run("permissive-loopback", "https://127.0.0.1:1/", None, false);
+    let (output, _) = sample("permissive-loopback", "https://127.0.0.1:1/", None, false);
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
     assert!(text.contains("CLY-SOURCE-HTTP"), "{text}");
@@ -155,7 +155,7 @@ fn a_debug_build_without_the_hook_reaches_loopback_and_fails_as_http() {
 
 #[test]
 fn the_metadata_address_is_refused_even_when_loopback_is_allowed() {
-    let (output, elapsed) = dry_run(
+    let (output, elapsed) = sample(
         "metadata",
         "https://169.254.169.254/",
         Some("[127.0.0.1]"),

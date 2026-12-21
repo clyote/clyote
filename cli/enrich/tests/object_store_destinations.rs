@@ -1,4 +1,4 @@
-//! A Clyote Enrich stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
+//! A `clyote enrich` stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
 //! the enriched rows are objects under the output's own pipeline, and nothing is written under
 //! the stream the stage read.
 #![cfg(any(feature = "s3", feature = "azure"))]
@@ -31,7 +31,7 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) {
         )
         .envs(environment.iter().copied())
         .output()
-        .expect("run clyote-enrich");
+        .expect("run clyote enrich");
     let (code, result, stderr) = fixture::parsed(output);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["items"], 2, "{result}");

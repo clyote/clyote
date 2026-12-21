@@ -1,4 +1,4 @@
-//! The text an operation reads for an item, as far as the result cache knows it. `clyote-enrich taxonomy
+//! The text an operation reads for an item, as far as the result cache knows it. `clyote enrich taxonomy
 //! propose` samples these texts: it pays for no call, so a text that is not cached is not there.
 //! Each cache key is built exactly as a run builds it, from the same rendered prompt, so a text the
 //! cache holds is the text a run used.

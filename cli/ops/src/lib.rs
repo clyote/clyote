@@ -1,5 +1,5 @@
-//! The `clyote-ops` command surface: operator commands that are no part of the extract-and-load
-//! runtime, which carries no staged-object collection and no archive audit. The `clyote-ops`
+//! The `clyote ops` command surface: operator commands that are no part of the extract-and-load
+//! runtime, which carries no staged-object collection and no archive audit. The `clyote ops`
 //! executable and `clyote ops` both call [`run`].
 mod cancellation;
 #[cfg(test)]
@@ -24,12 +24,13 @@ use commands::export::ExportArgs;
 use commands::flat_parts::FlatPartsArgs;
 use commands::gc::GcArgs;
 use commands::history::HistoryArgs;
+use commands::iceberg::IcebergArgs;
 use commands::migrate::MigrateArgs;
 use commands::repartition::RepartitionArgs;
 
 #[derive(Parser)]
 #[command(
-    name = clyote_core::product::binary::OPS,
+    name = clyote_core::product::command::OPS,
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
@@ -62,6 +63,8 @@ enum Command {
     Gc(GcArgs),
     /// Verify a pipeline's pointer and archive chain, or repair its run index.
     History(HistoryArgs),
+    /// Expire old snapshot references of the Iceberg tables a destination publishes.
+    Iceberg(IcebergArgs),
     /// Move a destination's data to the current output contract version, in place; --dry-run writes nothing.
     Migrate(MigrateArgs),
     /// Plan or apply a source-independent rewrite of a committed object stream.
@@ -80,7 +83,7 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for every visible leaf command of `clyote-ops`.
+/// Effect and document annotations for every visible leaf command of `clyote ops`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
@@ -150,6 +153,18 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
+            path: &["iceberg"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::Deletes,
+            effect_flags: &[],
+            reaches: &[Reach::Destination],
+            unavailable_feature: if cfg!(feature = "iceberg-rest") {
+                None
+            } else {
+                Some("iceberg")
+            },
+        },
+        Ann {
             path: &["migrate"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
@@ -192,8 +207,8 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `clyote-ops`, by its path, beside
-/// [`COMMAND_ANNOTATIONS`]. An observed command is the span `clyote-ops.` and its path with dots and
+/// The telemetry of every visible leaf command of `clyote ops`, by its path, beside
+/// [`COMMAND_ANNOTATIONS`]. An observed command is the span `clyote ops.` and its path with dots and
 /// `_` for `-`. The commands that already had a span keep it, at the granularity they had: one span
 /// for `history audit` and `history index`, one for `repartition plan` and `repartition apply`.
 /// `completions` and `help` only print. The table test checks that every visible leaf has exactly
@@ -212,6 +227,7 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["gc"], CommandTelemetry::Own),
     (&["history", "audit"], CommandTelemetry::Own),
     (&["history", "index"], CommandTelemetry::Own),
+    (&["iceberg"], CommandTelemetry::Own),
     (&["migrate"], CommandTelemetry::Own),
     (&["repartition", "plan"], CommandTelemetry::Own),
     (&["repartition", "apply"], CommandTelemetry::Own),
@@ -254,12 +270,12 @@ const REMOVED_FLAGS: &[RemovedFlag] = &[
     },
 ];
 
-/// Run `clyote-ops` with `args`, the program name first. It is the whole of a process: it installs
+/// Run `clyote ops` with `args`, the program name first. It is the whole of a process: it installs
 /// the panic hook, settles the log level and starts the telemetry, each of which a process has once.
 pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     panic_hook::install();
-    let args = bootstrap::named(args, product::binary::OPS);
+    let args = bootstrap::named(args, product::command::OPS);
     register::register_destinations();
     let cli = match bootstrap::parse_cli::<Cli>(REMOVED_FLAGS, &args) {
         Ok(cli) => cli,
@@ -292,6 +308,9 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::History(args) => clyote_runtime::telemetry::command("clyote-ops.history", || {
             commands::history::history(args)
         }),
+        Command::Iceberg(args) => clyote_runtime::telemetry::command("clyote-ops.iceberg", || {
+            commands::iceberg::iceberg(args, cli.json)
+        }),
         Command::Migrate(args) => clyote_runtime::telemetry::command("clyote-ops.migrate", || {
             commands::migrate::migrate(args)
         }),
@@ -304,7 +323,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();
             clyote_runtime::exit::print_shell_completions(
-                clyote_core::product::binary::OPS,
+                clyote_core::product::command::OPS,
                 &shell,
                 &names,
             )
@@ -328,6 +347,6 @@ mod help_drift_tests {
     #[test]
     fn u14_t24_clyote_ops_help_tree_has_no_drift() {
         verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
-            .unwrap_or_else(|errors| panic!("clyote-ops help drifted:\n{}", errors.join("\n")));
+            .unwrap_or_else(|errors| panic!("clyote ops help drifted:\n{}", errors.join("\n")));
     }
 }

@@ -12,8 +12,8 @@
 #   instead of `echo` when writing to a secret store).
 # - When `private_cloud_run=True`, sends the Google OIDC identity token in
 #   `Authorization: Bearer <id_token>` and the serve token in `X-Clyote-Token` (or the custom
-#   `CLYOTE_SERVE_AUTH_HEADER`; `clyote-transform serve` uses `X-Clyote-Transform-Token`).
-# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote-transform serve`
+#   `CLYOTE_SERVE_AUTH_HEADER`; `clyote transform serve` uses `X-Clyote-Transform-Token`).
+# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote transform serve`
 #   `POST /commit`) cannot be invoked by push subscriptions while the token is enabled.
 #
 # Answers of `POST /run` and what this asset does with them (docs/operations/orchestrators.md,

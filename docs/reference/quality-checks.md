@@ -81,7 +81,7 @@ The checks judge the records of one commit unit:
 
 A stream read as a stream (a `streaming` block, see [Streaming HTTP sources](../streaming-sources.md)) is checked per micro-batch. Each micro-batch is committed as one normal run, so it is one commit unit: `min_records.count` is the least records of each batch, and a batch that fails stops before it commits, with the position of the last committed batch left as it was. Batches committed earlier stay committed. A run that finds no new event, such as the one that follows the last batch of a stream that has ended, has zero records and does not pass `min_records` or `freshness`; use `on_fail: warn` where a quiet stream is normal. Each micro-batch writes its own `clyote_quality_checks` event. A [webhook stream](streaming-webhooks.md) commits its micro-batches the same way, so a batch that fails a check is a batch that did not commit, and its senders get the retryable answer and post again. The end-to-end tests cover a failed and a warned micro-batch of a streaming HTTP source on the local destination; the webhook form has no test of its own for this.
 
-Only a committed extraction runs under the checks. The commands that read without committing (`clyote read`, `clyote discover`, `clyote dry-run` and `clyote check`) do not evaluate them.
+Only a committed extraction runs under the checks. The commands that read without committing (`clyote read`, `clyote discover`, `clyote sample` and `clyote check`) do not evaluate them.
 
 ## Memory
 

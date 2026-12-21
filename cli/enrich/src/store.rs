@@ -1,8 +1,8 @@
 //! The store a run keeps its state in: the destination's own bucket or directory.
 //!
 //! One store holds the commit protocol's control records (pointers, manifests, leases), the data
-//! objects of each output table, and what Clyote Enrich keeps beside them: the result cache and the taxonomy
-//! locks. Clyote Enrich's own records lie in the destination's control area,
+//! objects of each output table, and what `clyote enrich` keeps beside them: the result cache and the taxonomy
+//! locks. `clyote enrich`'s own records lie in the destination's control area,
 //! `[<prefix>/]_clyote/control/enrich/`, as the layout rules name control records, so a reader
 //! pointed at `raw/` never meets them.
 //!
@@ -74,7 +74,7 @@ impl ProcessStores {
         .ok_or("storage_failed")
     }
 
-    /// The store of a destination for reading only, as `clyote-enrich plan` reads the state of a pipeline:
+    /// The store of a destination for reading only, as `clyote enrich plan` reads the state of a pipeline:
     /// `None` when the destination holds nothing yet (a local directory that does not exist), so
     /// planning creates nothing.
     pub fn open_existing(
@@ -152,12 +152,12 @@ pub fn remember_prefix(loaded: &ValidatedConfiguration, prefix: &str) {
 pub struct ResultStore<C> {
     store: Mutex<C>,
     pub(crate) local_paid: Option<LocalPaid>,
-    /// `[<prefix>/]_clyote`, where Clyote Enrich's records live.
+    /// `[<prefix>/]_clyote`, where `clyote enrich`'s records live.
     root: String,
 }
 
 impl<C: CommitControlPort> ResultStore<C> {
-    /// Clyote Enrich's records of the destination with `prefix`, in `store`.
+    /// `clyote enrich`'s records of the destination with `prefix`, in `store`.
     pub fn new(store: C, prefix: &str) -> Self {
         Self {
             store: Mutex::new(store),
@@ -257,7 +257,7 @@ impl<C: CommitControlPort> ResultStore<C> {
             found.sort();
             found.dedup();
             if found.len() > MAX_LISTED_OBJECTS {
-                return Err("too many Clyote Enrich objects to list".to_owned());
+                return Err("too many `clyote enrich` objects to list".to_owned());
             }
             return Ok(found);
         }
@@ -281,7 +281,7 @@ impl<C: CommitControlPort> ResultStore<C> {
         found.sort();
         found.dedup();
         if found.len() > MAX_LISTED_OBJECTS {
-            return Err("too many Clyote Enrich objects to list".to_owned());
+            return Err("too many `clyote enrich` objects to list".to_owned());
         }
         Ok(found)
     }

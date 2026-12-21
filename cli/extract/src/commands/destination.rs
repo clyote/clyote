@@ -1,77 +1,16 @@
-//! Native destination-role operations.
-use clap::Subcommand;
+//! The destinations of this build (`list destinations`, `show destination`) and the check of the one
+//! a pipeline names, which `check` runs.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use std::{path::PathBuf, process::ExitCode};
+use std::process::ExitCode;
 
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct DestinationArgs {
-    #[command(subcommand)]
-    command: DestinationCommand,
+/// `clyote list destinations`.
+pub(crate) fn list_command(json: bool) -> ExitCode {
+    finish(list(json))
 }
 
-#[derive(Subcommand)]
-enum DestinationCommand {
-    /// List the destinations compiled into the catalog, and whether this build can run each.
-    List,
-    /// Describe one destination: its write modes, formats and every value its config_schema asks for.
-    Describe {
-        /// A destination id `destination list` shows.
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Check access to the destination a Pipeline names, without publishing records.
-    Check {
-        /// The Pipeline document; the destination block it carries is the one checked.
-        #[arg(long, required_unless_present = "destination")]
-        pipeline: Option<PathBuf>,
-        #[arg(long, default_value_t = 30)]
-        timeout_seconds: u64,
-        // Removed: a Destination document of its own. The hidden flag takes what an old invocation
-        // gave, so it is refused with the new path and not with a usage error.
-        #[arg(long, hide = true)]
-        destination: Option<PathBuf>,
-    },
-    /// Removed: `clyote destination describe <id>` prints what a destination accepts.
-    #[command(hide = true, disable_help_flag = true)]
-    Spec {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-}
-
-pub(crate) fn run(args: DestinationArgs, json: bool) -> ExitCode {
-    match args.command {
-        DestinationCommand::Spec { .. } => {
-            super::moved("destination spec", "clyote destination describe <id>")
-        }
-        DestinationCommand::List => finish(list(json)),
-        DestinationCommand::Describe { id } => finish(describe(&id, json)),
-        DestinationCommand::Check {
-            destination: Some(_),
-            ..
-        } => super::moved(
-            "destination check --destination",
-            "clyote destination check --pipeline <file>",
-        ),
-        DestinationCommand::Check {
-            pipeline,
-            timeout_seconds,
-            ..
-        } => match check_destination(
-            pipeline.as_deref(),
-            std::time::Duration::from_secs(timeout_seconds),
-        ) {
-            Ok(()) => {
-                println!("{{\"status\":\"SUCCEEDED\"}}");
-                ExitCode::from(EXIT_SUCCESS)
-            }
-            Err(refusal) => {
-                eprint!("{}", clyote_core::diagnostic_stderr_text_of_lines(&refusal));
-                ExitCode::from(EXIT_NOT_STARTED)
-            }
-        },
-    }
+/// `clyote show destination ID`.
+pub(crate) fn describe_command(id: &str, json: bool) -> ExitCode {
+    finish(describe(id, json))
 }
 
 fn finish(result: Result<(), String>) -> ExitCode {

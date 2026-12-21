@@ -1,6 +1,6 @@
 //! Where a part a migration superseded went.
 //!
-//! `clyote-ops migrate` writes every part of a view again under a new name and deletes the old
+//! `clyote ops migrate` writes every part of a view again under a new name and deletes the old
 //! part. Records written before it name the old part with its generation, digest and size: the
 //! commit record and the manifest of each run, the archived history, and the cursor another
 //! pipeline keeps over the view. Nothing rewrites those records, and nothing may: they are

@@ -1,4 +1,4 @@
-//! Integration tests for `clyote-enrich help`, `help <path>`, `help --json`, golden snapshot,
+//! Integration tests for `clyote enrich help`, `help <path>`, `help --json`, golden snapshot,
 //! and usage refusals naming the help path.
 use std::process::{Command, Output};
 
@@ -8,7 +8,7 @@ fn enrich(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
         .args(args)
         .output()
-        .expect("clyote-enrich binary runs")
+        .expect("clyote enrich binary runs")
 }
 
 fn stdout(output: &Output) -> String {
@@ -75,7 +75,7 @@ fn u14_t24_enrich_help_text_subtree_and_refusals() {
     );
     assert!(
         err.trim_end()
-            .ends_with("Run 'clyote-enrich help taxonomy' for its arguments."),
+            .ends_with("Run 'clyote enrich help taxonomy' for its arguments."),
         "{err}"
     );
 
@@ -109,7 +109,7 @@ fn u14_t25_enrich_golden_help_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
     assert_eq!(actual["schema_version"], 1);
-    assert_eq!(actual["binary"], "clyote-enrich");
+    assert_eq!(actual["binary"], "clyote enrich");
     assert_eq!(actual["version"], env!("CARGO_PKG_VERSION"));
 
     let expected: Value =

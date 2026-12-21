@@ -1,7 +1,8 @@
-//! `clyote manifest`: derive a draft manifest from an OpenAPI document and bootstrap helpers.
+//! What writes and completes a source manifest: `create manifest`, `detect pagination` and
+//! `infer schema`.
 pub(crate) mod create;
 pub(crate) mod detect_pagination;
-mod import;
+pub(crate) mod import;
 pub(crate) mod infer_schema;
 pub(crate) mod openapi;
 pub(crate) mod subject;
@@ -14,41 +15,8 @@ use std::time::Duration;
 use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits};
 use serde_json::Value;
 
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct ManifestArgs {
-    #[command(subcommand)]
-    pub(crate) command: ManifestCommand,
-}
-
-#[derive(clap::Subcommand)]
-pub(crate) enum ManifestCommand {
-    /// Write a minimal manifest from flags, offline: base URL, streams and authentication.
-    Create(create::CreateArgs),
-    /// Derive a draft Clyote manifest from an OpenAPI 3 document, offline.
-    Import(import::ImportArgs),
-    /// Removed: `clyote source describe <id>` prints the values a manifest asks for.
-    #[command(hide = true, disable_help_flag = true)]
-    ConfigSchema {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-    /// Infer each stream's JSON Schema from a bounded sample read and write it to the manifest.
-    InferSchema(infer_schema::InferSchemaArgs),
-    /// Detect a stream's pagination from bounded GET-only probes and write it to the manifest.
-    DetectPagination(detect_pagination::DetectPaginationArgs),
-}
-
-pub(crate) fn run(args: ManifestArgs) -> ExitCode {
-    let result = match args.command {
-        ManifestCommand::Create(inner) => create::run(inner),
-        ManifestCommand::Import(inner) => import::run(inner),
-        ManifestCommand::ConfigSchema { .. } => {
-            return super::moved("manifest config-schema", "clyote source describe <id>");
-        }
-        ManifestCommand::InferSchema(inner) => infer_schema::run(inner),
-        ManifestCommand::DetectPagination(inner) => detect_pagination::run(inner),
-    };
+/// The exit of a manifest command: what it refused is printed, and nothing was written.
+pub(super) fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(message) => {
@@ -124,6 +92,31 @@ pub(super) fn write_or_print_manifest(
         return Err("CLY-MANIFEST-WRITE-FAILED: unable to replace target manifest.".to_owned());
     }
     Ok(())
+}
+
+/// Where `detect` and `infer` put the completed manifest: over the file it was read from, in the
+/// file `out` names, or with `plan` on standard output. `Ok` names the file written.
+pub(super) fn write_completed(
+    source_path: &Path,
+    out: Option<std::path::PathBuf>,
+    plan: bool,
+    yaml_text: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    write_or_print_manifest(
+        source_path,
+        out.as_deref(),
+        !plan && out.is_none(),
+        yaml_text,
+    )?;
+    Ok((!plan).then(|| out.unwrap_or_else(|| source_path.to_path_buf())))
+}
+
+/// The last line of `detect` and `infer`: the file written, or that nothing was.
+pub(super) fn say_written(written: Option<std::path::PathBuf>) {
+    match written {
+        Some(path) => eprintln!("Wrote {}", path.display()),
+        None => eprintln!("Nothing was written."),
+    }
 }
 
 /// Why a manifest was not published to a path that must not be replaced.

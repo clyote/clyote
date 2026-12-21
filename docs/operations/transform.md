@@ -1,19 +1,19 @@
-# Clyote Transform: transform Parquet in object storage
+# `clyote transform`: transform Parquet in object storage
 
-Clyote and Clyote Transform are two products with two binaries. `clyote` extracts and loads: it reads a source and
-commits what it read to a destination. `clyote-transform` transforms: it reads Parquet from GCS, or what Clyote committed to GCS or a local
+One executable, `clyote`, holds both sets of commands. `clyote run` extracts and loads: it reads a source and
+commits what it read to a destination. `clyote transform` transforms: it reads Parquet from GCS, or what Clyote committed to GCS or a local
 directory, and writes output tables to GCS or a local directory through the commit protocol. Its input is one of two sources: a [`files` source](../reference/sources/files.md),
-any Parquet under a storage prefix, written by anything, so Clyote Transform runs alone; or a
+any Parquet under a storage prefix, written by anything, so `clyote transform` runs alone; or a
 [`view` source](../reference/sources/view.md), the committed view of a Clyote pipeline, with the commit
-guarantees that come with it. The `clyote` binary never embeds the transform. It has no
-dependency on Clyote Transform or DataFusion in any build, and it refuses a Pipeline with a `transform` stage with
+guarantees that come with it. The extract-and-load code never runs the SQL: it has no
+dependency on `clyote-transform` or DataFusion, and `clyote run` refuses a Pipeline with a `transform` stage with
 `CLY-TRANSFORM-NOT-IN-CLYOTE` in `validate`, `run` and `serve`, before any request or store access. A serve project
-(`clyote serve --serve-project`) is the one exception: it runs such a pipeline as a `clyote-transform run` child, see
-[Clyote Transform in a serve project](#clyote-transform-in-a-serve-project).
+(`clyote serve --serve-project`) is the one exception: it runs such a pipeline as a `clyote transform run` child, see
+[`clyote transform` in a serve project](#clyote-transform-in-a-serve-project).
 
-The `clyote-transform` binary comes from the `clyote-transform-cli` package (`cli/transform`). Its commands include `clyote-transform run`,
-`clyote-transform serve`, `clyote-transform validate` and `clyote-transform develop`. It depends on the
-[Clyote Transform library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
+The `clyote transform` commands come from the `clyote-transform-cli` package (`cli/transform`). Its commands include `clyote transform run`,
+`clyote transform serve`, `clyote transform validate` and `clyote transform develop`. It depends on the
+[`clyote-transform` library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
 batches out; DataFusion 52.5.0 on Arrow 57), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
 `clyote-view`, `clyote-files`, `clyote-gcs`, `clyote-gcs-client` and `clyote-secret-manager` (GCS and Secret Manager). It never depends on the `clyote` or `clyote-extract` package,
 so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in `events` (Pub/Sub) and
@@ -21,11 +21,11 @@ so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in 
 `cli/extract/tests/architecture.rs` prove both directions.
 
 ```sh
-cargo build -p clyote-transform-cli --release                          # target/release/clyote-transform (GCS only)
-cargo build -p clyote-transform-cli --release --features events,iceberg # with Pub/Sub events & Iceberg
+cargo build -p clyote --release                          # target/release/clyote, the default features
+cargo build -p clyote --release --features events,iceberg # with Pub/Sub events & Iceberg
 ```
 
-## Clyote Transform alone: a `files` source
+## `clyote transform` alone: a `files` source
 
 A transform pipeline with a `files` source reads the Parquet objects under each stream's prefix that it has
 not consumed yet, runs one SQL file per output table over them, and commits each output table. Nothing else has
@@ -46,7 +46,7 @@ streams:
   - name: orders
     path: gs://raw-bucket/exports/orders/
     primary_key: [order_id]
-    columns:                      # the columns the SQL reads, as a projection; `clyote-transform validate` plans the SQL against them
+    columns:                      # the columns the SQL reads, as a projection; `clyote transform validate` plans the SQL against them
       - {name: order_id, type: integer, nullable: false}
       - {name: customer, type: string}
       - {name: amount, type: number}
@@ -100,7 +100,7 @@ WHERE order_id IS NOT NULL
 ```
 
 ```sh
-clyote-transform run --pipeline pipelines/orders-derived/pipeline.yaml --idempotency-key "orders-derived-${RUN_DATE}" --json
+clyote transform run --pipeline pipelines/orders-derived/pipeline.yaml --idempotency-key "orders-derived-${RUN_DATE}" --json
 ```
 
 The SQL reads each stream as a relation with the columns the stream declares (`columns`), or the Parquet file's own
@@ -121,7 +121,7 @@ rules, the per-object budget, the cursor and its bound, and the refusals.
 | Input control columns | None: the Parquet file's own columns | The origin's `_clyote_*` columns |
 | Output row identity | `_clyote_raw_id` from the row's content: stable across reruns | `_clyote_raw_id` from the output run's window and row position |
 
-Use `files` when Clyote Transform is the only tool, or the data comes from elsewhere. Use `view` after a Clyote
+Use `files` when `clyote transform` is the only tool, or the data comes from elsewhere. Use `view` after a Clyote
 pipeline: it never reads a half-finished load, and an origin object that does not match its commit stops the
 run.
 
@@ -137,11 +137,11 @@ them in order, and the second reads the committed view of the first:
 # 1. Extract and load the origin pipeline.
 clyote run --pipeline pipelines/pokeapi/pipeline.yaml --idempotency-key "pokeapi-${RUN_DATE}"
 # 2. Transform what step 1 committed.
-clyote-transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}"
+clyote transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}"
 ```
 
 In one long-lived process, a serve project runs the second right after each commit of the first, with
-`after`: see [Clyote Transform in a serve project](#clyote-transform-in-a-serve-project).
+`after`: see [`clyote transform` in a serve project](#clyote-transform-in-a-serve-project).
 
 The two commands share nothing but the GCS buckets. Each takes its own idempotency key, and a retry of either step
 under its key returns that step's stored outcome (`reused`). If step 1 runs again, step 2 reads whatever is new in
@@ -149,7 +149,7 @@ the origin view; with nothing new it commits nothing and the run is `idle`. See
 [Orchestrators](orchestrators.md#keys-and-retries) for how an orchestrator keys and retries runs, and
 [the clyote-view source](../reference/sources/view.md) for the origin side.
 
-### Pointing Clyote Transform at a deployed Clyote pipeline
+### Pointing `clyote transform` at a deployed Clyote pipeline
 
 A deployed origin pipeline often writes with an output `prefix`, `layout: flat_parts`, a `raw_path` and
 streams published under a `raw_name`.
@@ -204,13 +204,13 @@ name, not a column (the rows carry `_clyote_partition_date`). The rows keep the 
 plain columns. Only objects already published are read: a commit whose publication has not run yet is read by a
 later run.
 
-`clyote pipeline create` writes the raw Pipeline only. Write the Pipeline with its `transform` stage
+`clyote create pipeline` writes the raw Pipeline only. Write the Pipeline with its `transform` stage
 by hand, next to the raw one, with `source.manifest` naming the view or files manifest above, and check it with
-`clyote-transform validate`.
+`clyote transform validate`.
 
 ## Stages in the Pipeline
 
-A Pipeline that extracts may hold its Clyote Transform work itself, as named stages under `transform`. The key is a map from a
+A Pipeline that extracts may hold its `clyote transform` work itself, as named stages under `transform`. The key is a map from a
 stage id to a stage, so one file says what is extracted and what is made of it:
 
 ```yaml
@@ -244,7 +244,7 @@ transform:
   (`prefix`, `table_prefix`, `raw_path`, `date_partitioning`, `events`) and the `schema_drift` policy of its tables (see
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
 - **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
-  output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote-ops migrate
+  output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate
   --pipeline <file>`, given the document that declares the stage, has moved them (see
   [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
@@ -252,24 +252,24 @@ transform:
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction, and `clyote run` runs the
   extraction and ignores the stages.
 
-`clyote-transform run`, `clyote-transform validate` and `clyote-transform serve` take `--stage ID`. It is needed when the Pipeline holds more than
-one Clyote Transform stage (`CLY-STAGE-REQUIRED`), and refused when it names none (`CLY-STAGE-NOT-FOUND`). `clyote validate`
-checks the shape of every stage and runs `clyote-transform validate --stage` as a child for each when `clyote-transform` is installed.
-`clyote pipeline add --pipeline FILE --with transform` adds a stage to a Pipeline file that exists: it inserts the
+`clyote transform run`, `clyote transform validate` and `clyote transform serve` take `--stage ID`. It is needed when the Pipeline holds more than
+one `clyote transform` stage (`CLY-STAGE-REQUIRED`), and refused when it names none (`CLY-STAGE-NOT-FOUND`). `clyote validate`
+checks the shape of every stage and runs `clyote transform validate --stage` as a child for each when `clyote transform` is installed.
+`clyote create stage --pipeline FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
 fails. In a serve project, an entry with `stage: <stage id>` runs that stage.
 
 A Pipeline whose source is a `view` or a `files` source (the sections above) holds its stage the same way; the stage
 then reads the source as it is, and its id may be the Pipeline's `id`. Its `inputs` name streams of that source, which
 the Pipeline selects in `streams`, and may not name another Pipeline. The schema of an input stream is optional: a stream
-item of `streams` may carry a `schema`, which `clyote-transform validate` plans the SQL against when it is complete.
+item of `streams` may carry a `schema`, which `clyote transform validate` plans the SQL against when it is complete.
 Inside one bundle, a `view` Pipeline with a stage whose origin is another Pipeline of the bundle on the same store is
 refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline it reads.
 
-## `clyote-transform run`
+## `clyote transform run`
 
 ```sh
-clyote-transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
+clyote transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
 ```
 
 It takes the same document as `clyote run`: `--pipeline`, a Pipeline whose `source` and `destination` blocks name
@@ -281,7 +281,7 @@ their manifests in the bundle. The Pipeline must hold a
 | `--pipeline` | The Pipeline document, as for `clyote run`. |
 | `--idempotency-key` | Names the run: a run started again with the same key returns the outcome of the first. Without it a key is generated and printed. The logical run ID is the UUID v5 of the pipeline and the key, the same derivation as `clyote run`. |
 | `--json` | Print the result, or the failure, as one JSON object. |
-| `--memory-limit-bytes` | The memory budget of the process, as for `clyote run`. Run limits (`limits.*`) and batching resources (`resources.batch_records`, `resources.batch_bytes`, `resources.record_bytes`, `resources.parent_cache_bytes`) live in the Pipeline document (Clyote Transform defaults `limits.max_records` to 1000000 and `limits.max_total_bytes` to 256 MiB). |
+| `--memory-limit-bytes` | The memory budget of the process, as for `clyote run`. Run limits (`limits.*`) and batching resources (`resources.batch_records`, `resources.batch_bytes`, `resources.record_bytes`, `resources.parent_cache_bytes`) live in the Pipeline document (`clyote transform` defaults `limits.max_records` to 1000000 and `limits.max_total_bytes` to 256 MiB). |
 | `--max-runs` | Run again, up to this many runs in all (1 to 1000, default 1), while each succeeds leaving windows for the next (`windows_remaining`): a backlog continues in this process. The first run has the ID of the key, the next ones IDs derived from it, so the same key retried later finds every run of the chain; the `--json` result of a chain adds `runs`. |
 | `--log-level` | `error`, `warn`, `info` (default) or `debug`; overrides `CLYOTE_TRANSFORM_LOG_LEVEL`. |
 
@@ -306,43 +306,42 @@ each output, and how many bytes those files may hold; unset, the system's tempor
 and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `clyote`'s names (`clyote_run_lifecycle`,
 `clyote_run_progress`, `clyote_events_publication`, `clyote_panic`), so one log monitor covers both tools.
 
-## `clyote transform` and `clyote-transform`
+## Where `clyote transform` runs from
 
-`clyote transform <args>` is the primary spelling. The `clyote` executable of a default build holds Clyote Transform, and
-`clyote-transform <args>`, a link to the same file, does the same.
+The `clyote` executable of a default build holds `clyote transform`.
 
 ```sh
-clyote transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --json    # also: clyote-transform run --pipeline ...
+clyote transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --json    # also: clyote transform run --pipeline ...
 clyote transform validate --pipeline pipelines/pokeapi-derived/pipeline.yaml --json
-clyote transform --help                                                          # the help of clyote-transform
+clyote transform --help                                                          # the help of clyote transform
 ```
 
 Write every option after the word. `clyote --json transform run ...` is refused with exit code `64`: an option before the word is read by
-`clyote`, and Clyote Transform would never see it. See [`clyote-transform run`](#clyote-transform-run) and
-[`clyote-transform validate`](#clyote-transform-validate). The extract and load code (`clyote-extract`) has no dependency on
+`clyote`, and `clyote transform` would never see it. See [`clyote transform run`](#clyote-transform-run) and
+[`clyote transform validate`](#clyote-transform-validate). The extract and load code (`clyote-extract`) has no dependency on
 `clyote-transform`, `clyote-transform-cli` or DataFusion; a `clyote` built without the `transform` feature has none of them.
 
-Where `clyote` looks for Clyote Transform, for `clyote transform` and for a serve project, in this order:
+Where `clyote` looks for `clyote transform`, for `clyote transform` and for a serve project, in this order:
 
 1. The `CLYOTE_TRANSFORM_BIN` environment variable, when it is set and not empty. It must be an absolute path to an
    executable file. A value that is relative or is not an executable file is an error: it is never skipped for another
    location.
-2. The running executable, when it holds Clyote Transform.
-3. A file named `clyote-transform` in the directory of the running `clyote` executable, in a build without the feature.
+2. The running executable, when it holds `clyote transform`.
+3. A file named `clyote transform` in the directory of the running `clyote` executable, in a build without the feature.
 
 `PATH` is not searched. Before it starts an executable, `clyote` runs `--version --json` on it and requires the same product and
 version as its own: another release exits `2` with `CLY-COMPANION-INCOMPATIBLE`, and the executable does not run. When none is found,
 `clyote transform` exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it searched and what to do:
-"Use a `clyote` built with `transform` (the default), or set CLYOTE_TRANSFORM_BIN to a `clyote-transform` of the same release."
-(`core/runtime/src/companion.rs`). The release image holds Clyote Transform.
+"Use a `clyote` built with `transform` (the default), or set CLYOTE_TRANSFORM_BIN to a `clyote transform` of the same release."
+(`core/runtime/src/companion.rs`). The release image holds `clyote transform`.
 
-## Clyote Transform in a serve project
+## `clyote transform` in a serve project
 
 A serve project (`clyote serve --serve-project`, see
 [several pipelines in one service](cloud-run-scheduling.md#several-pipelines-in-one-service)) may list a
-Pipeline document with a `transform` stage (the Pipeline holds its own source and destination blocks). Each run of it is a `clyote-transform run` child of the serve process:
-Clyote Transform found as above (by default the same executable as `serve`), with the document, the run's invocation
-key and `--json`. Clyote Transform takes the run's lease and commits as it does from the command line, and its exit code is the
+Pipeline document with a `transform` stage (the Pipeline holds its own source and destination blocks). Each run of it is a `clyote transform run` child of the serve process:
+`clyote transform` found as above (by default the same executable as `serve`), with the document, the run's invocation
+key and `--json`. `clyote transform` takes the run's lease and commits as it does from the command line, and its exit code is the
 run's outcome: `0` succeeded, idle or reused, `3` failed, `4` cancelled, `2` refused. Add `after` to run it right
 after the raw pipeline it reads:
 
@@ -352,12 +351,12 @@ kind: serve
 limits: {max_concurrent_runs: 3, memory_bytes: 1073741824, shutdown_seconds: 9}
 pipelines:
   - pipeline: herbarium-memos/pipeline.yaml                # raw, every 60 s
-  - pipeline: herbarium-memos-derived/pipeline.yaml         # derived, a clyote-transform run child
+  - pipeline: herbarium-memos-derived/pipeline.yaml         # derived, a clyote transform run child
     after: herbarium-memos
 ```
 
 - **`after: <pipeline_id>`.** The entry has no timer of its own. It runs once after each run of the named
-  pipeline that committed a new generation: a Clyote run that wrote rows, or a Clyote Transform run that is not idle; never
+  pipeline that committed a new generation: a Clyote run that wrote rows, or a `clyote transform` run that is not idle; never
   a run that read nothing new, an idle run or a reused one. Its idempotency key is `after:<run ID of that run>`, so two
   processes that saw one commit derive one run ID, and the lease refuses the second.
 - **One at a time, coalesced.** A follow-up that finds the pipeline running, or no slot free, is held: one per
@@ -369,17 +368,17 @@ pipelines:
   and `since_commit_ms`, the time from the commit that asked for it to its end.
 - **Bounded chains.** `after` must name another pipeline of the project (`CLY-SERVE-AFTER-UNKNOWN`), the links
   must not loop (`CLY-SERVE-AFTER-CYCLE`), and a chain is at most 3 links long behind the pipeline with its own
-  timer (`CLY-SERVE-AFTER-DEPTH-EXCEEDED`), all refused offline. A Clyote Transform pipeline without `after` runs on its own
+  timer (`CLY-SERVE-AFTER-DEPTH-EXCEEDED`), all refused offline. A `clyote transform` pipeline without `after` runs on its own
   `interval_seconds` or `schedule`, as any served pipeline does.
-- **Memory and slots.** A Clyote Transform run is admitted like any run: it holds one of `max_concurrent_runs` and one slot of
+- **Memory and slots.** A `clyote transform` run is admitted like any run: it holds one of `max_concurrent_runs` and one slot of
   its class, so it counts against the process cap and is never started twice. Its memory is one run's share of the
   process, `memory_bytes / max_concurrent_runs` (else the instance memory split the same way): the share is its
   `--memory-limit-bytes` (the input run's envelope) and its `CLYOTE_INSTANCE_MEMORY_BYTES`, so each of its three stage
   buffers is a quarter of the share (see [how a run applies a stage](#how-a-run-applies-a-stage)). These are
-  estimates of retained heap, as for every run; the child also has its own process overhead (the `clyote-transform` binary, its
+  estimates of retained heap, as for every run; the child also has its own process overhead (the `clyote transform` binary, its
   allocator and DataFusion), outside the estimate, which a `clyote run` child pays too and an in-process run does not.
   Size the instance for it, or lower `max_concurrent_runs`.
-- **No request budget.** A Clyote Transform run sends no source request, so no `budget_group` applies to it, and its runs never
+- **No request budget.** A `clyote transform` run sends no source request, so no `budget_group` applies to it, and its runs never
   appear in the group counts of `clyote_serve_summary`.
 - **Logs.** The child's structured events (`clyote_run_lifecycle`, `clyote_run_progress`, `clyote_events_publication`,
   `clyote_panic`, ...) reach the serve process's log through the path of a `clyote run` child, with the same fields
@@ -388,18 +387,18 @@ pipelines:
 - **Stop.** SIGTERM reaches every child: the child records its run cancelled at its next commit check and exits `4`,
   and the process waits for it within `shutdown_seconds`, as for an in-process run.
 - **Readiness and status.** `GET /readyz` checks that the document still names the pipeline with its `transform`
-  block and that the `clyote-transform` executable is found; Clyote Transform reaches its own secrets and control store when it runs.
-  `GET /status` answers `501 status_unavailable` for a Clyote Transform pipeline. `POST /run?pipeline=<id>` runs it now,
+  block and that the `clyote transform` executable is found; `clyote transform` reaches its own secrets and control store when it runs.
+  `GET /status` answers `501 status_unavailable` for a `clyote transform` pipeline. `POST /run?pipeline=<id>` runs it now,
   under the same admission.
-- **Validation.** `clyote validate --serve-project` checks each Clyote Transform pipeline with `clyote-transform validate --pipeline
+- **Validation.** `clyote validate serve.yaml` checks each `clyote transform` pipeline with `clyote transform validate --pipeline
   <document> --json` as a child, offline. A refusal is `CLY-SERVE-TRANSFORM-INVALID` for the entry, followed by
-  Clyote Transform's own diagnostics with the entry's place in their path. Without a `clyote-transform` executable the check is skipped
+  `clyote transform`'s own diagnostics with the entry's place in their path. Without a `clyote transform` executable the check is skipped
   with the warning `CLY-SERVE-TRANSFORM-MISSING` (exit `0`); `clyote serve` refuses to start instead, and runs the same
-  `clyote-transform validate` before it listens.
+  `clyote transform validate` before it listens.
 
 ### Timing: from a raw commit to the end of the derived run
 
-Measured on 2026-11-21 on macOS arm64 (10 CPUs, 16 GiB) with `clyote` and `clyote-transform` built in release without LTO, by
+Measured on 2026-11-21 on macOS arm64 (10 CPUs, 16 GiB) with `clyote` and `clyote transform` built in release without LTO, by
 an ignored test that is no longer in the repository, so the figures cannot be reproduced from this tree.
 
 The serve project holds the raw stage of a Orbital Herbarium pipeline in its shape (stream
@@ -409,7 +408,7 @@ destinations. Each of 20 iterations adds one
 survey (two observers, one session each, two segments each) and asks for one raw run; the time is
 `since_commit_ms` of `clyote_serve_after_finished`, from the end of the committed raw run to the end of the derived run.
 
-| Run | Median, commit to end of derived | Max | Median of the `clyote-transform run` child alone |
+| Run | Median, commit to end of derived | Max | Median of the `clyote transform run` child alone |
 | --- | --- | --- | --- |
 | 1 | 0.185 s | 0.303 s | 0.185 s |
 | 2 | 0.184 s | 0.265 s | 0.183 s |
@@ -424,12 +423,12 @@ touched by incoming keys, keeps untouched objects by reference, releases idle wh
 snapshots (`append` on new keys only, `overwrite` rewriting only affected manifests on replacements) when targeting
 Iceberg.
 
-## `clyote-transform serve`
+## `clyote transform serve`
 
 Run a transform pipeline in response to upstream commits:
 
 ```sh
-clyote-transform serve --pipeline pipelines/derived/pipeline.yaml --rules downstream.json
+clyote transform serve --pipeline pipelines/derived/pipeline.yaml --rules downstream.json
 ```
 
 The rules file is a JSON array. Each rule names an upstream pipeline, its
@@ -447,7 +446,7 @@ required committed streams, and the configured transform pipeline:
 
 Set `commit_notifications: true` in the upstream GCS destination's
 [`events` block](../destination-events.md). Deliver binary CloudEvents or
-wrapped Pub/Sub push requests to `POST /commit`. Clyote Transform acknowledges unrelated
+wrapped Pub/Sub push requests to `POST /commit`. `clyote transform` acknowledges unrelated
 events and commits that match no rule with HTTP 204. A matching commit runs
 the transform with a deterministic idempotency key, so redelivery uses the
 existing run outcome when one was recorded. A terminal outcome is returned
@@ -455,30 +454,30 @@ as JSON with HTTP 200. A request that could not reach a terminal outcome
 returns HTTP 503 for retry.
 
 The default socket is `127.0.0.1:8080`. Set `CLYOTE_TRANSFORM_SERVE_TOKEN` to require an
-`Authorization: Bearer` token, or `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256` (from `clyote serve-token-digest`) to keep only its SHA-256 digest in the process. The token or its digest is required for non-loopback binds.
+`Authorization: Bearer` token, or `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256` (from `clyote serve token-digest`) to keep only its SHA-256 digest in the process. The token or its digest is required for non-loopback binds.
 Use an authenticated HTTPS ingress for external delivery.
 
-## `clyote-transform validate`
+## `clyote transform validate`
 
 ```sh
-clyote-transform validate --pipeline pipelines/orders-derived/pipeline.yaml
-clyote-transform validate --pipeline pipelines/orders-derived/pipeline.yaml --json
+clyote transform validate --pipeline pipelines/orders-derived/pipeline.yaml
+clyote transform validate --pipeline pipelines/orders-derived/pipeline.yaml --json
 ```
 
-`clyote-transform validate` is the check for a CI job that must reject a bad pipeline or SQL before a deploy. It takes the
-document flag of `clyote-transform run` (`--pipeline`) and `--json`. It works
+`clyote transform validate` is the check for a CI job that must reject a bad pipeline or SQL before a deploy. It takes the
+document flag of `clyote transform run` (`--pipeline`) and `--json`. It works
 offline: it opens no store, sends no request and takes no lease, so it needs no bucket, no credential and no origin. It
 exits with `0` when the documents are valid and `2` when they are not, as `clyote validate` does, and prints nothing
 on standard output for a failure.
 
 It checks, in order:
 
-1. The Pipeline and the manifest of its source load exactly as `clyote-transform run` loads them at its start, with the
+1. The Pipeline and the manifest of its source load exactly as `clyote transform run` loads them at its start, with the
    same diagnostics: the document rules, the Iceberg table rules and the `events` declaration of the destination
    (`CLY-DESTINATION-ICEBERG-NOT-COMPILED` and `CLY-DESTINATION-EVENTS-NOT-COMPILED` in a build without those features).
-2. The pipeline has a `transform` stage (`CLY-TRANSFORM-STAGE-REQUIRED`, which names `clyote run`, as for `clyote-transform run`), its
+2. The pipeline has a `transform` stage (`CLY-TRANSFORM-STAGE-REQUIRED`, which names `clyote run`, as for `clyote transform run`), its
    destination is GCS or local, and the stage reads: its SQL files, its table schemas and its `order_by` columns.
-3. Every output's SQL, by the Clyote Transform library (`CLY-TRANSFORM-SQL-SYNTAX` for SQL that does not parse as one `SELECT`,
+3. Every output's SQL, by the `clyote transform` library (`CLY-TRANSFORM-SQL-SYNTAX` for SQL that does not parse as one `SELECT`,
    `CLY-TRANSFORM-INPUT-INVALID` for a table that is not an input stream, `CLY-TRANSFORM-SQL-PLAN` for an unknown
    column or function or a type error), and then each output's columns: every `primary_key` column is a column of the
    SQL result (`CLY-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT`), and the `order_by` column is one too
@@ -514,7 +513,7 @@ columns included, which a run learns when it reads. A `files` source has them wh
   with its own code (`CLY-FILES-COLUMN-DUPLICATE` and the others in the [files source](../reference/sources/files.md)).
 - **`files` stream without `columns`.** The one typed declaration of the input offline is the JSON schema of the
   stream's own item of `streams` (`schema`). A stage's output table named like the input stream has its own `schema`, which
-  is never the input's. `clyote-transform validate` trusts it as the whole input only when it says so: `properties` with
+  is never the input's. `clyote transform validate` trusts it as the whole input only when it says so: `properties` with
   `additionalProperties: false`, every column a scalar. Then each SQL is planned over empty tables with those columns and
   their types and nullability, and the planned result must hold the key and order columns. A schema that is a sample of the
   columns (no `additionalProperties: false`), or that has an object or array column, is not trusted: `validate` falls back
@@ -531,7 +530,7 @@ string or a `timestamp` column is a UTC microsecond timestamp). A Parquet file w
 declaration, or that lacks a declared column or holds it with an incompatible type, is the files source's own refusal at
 run time (`CLY-FILES-SCHEMA-MISMATCH`), not a validation failure.
 
-`clyote-transform validate` does not compare the planned columns with the destination table's types or nullability (that is
+`clyote transform validate` does not compare the planned columns with the destination table's types or nullability (that is
 `CLY-TRANSFORM-SCHEMA-MISMATCH` at run time), and it does not check secrets, the configuration pin
 (`CLYOTE_PIPELINE_CONFIG_SHA256`) or anything that needs the cloud.
 
@@ -542,16 +541,16 @@ independent derived outputs, each from one input: `survey_memos` from the raw su
 the `_clyote_file_*` columns, whose audio path is kept only for `stored` and `reused` rows) and
 `calls` from the raw surveys stream (queue, agent, times, media type, ANI and DNIS).
 A transform sees only the rows each input consumed in the current run, so the project should not
-join the two inside Clyote Transform: a survey and its survey_memos usually arrive in different runs.
+join the two inside `clyote transform`: a survey and its survey_memos usually arrive in different runs.
 Join the two derived tables on the survey id in a BigQuery view. Select no names or
 attributes in either query.
 
-Run `clyote-transform validate --pipeline <pipeline document>` in the project to plan it offline. Append
+Run `clyote transform validate --pipeline <pipeline document>` in the project to plan it offline. Append
 deduplication keeps the newest row per key and does not retract rows.
 
 ## Post-commit publications and build features
 
-When built with `--features "events,iceberg"`, `clyote-transform run` publishes Iceberg table snapshots (for a transform with one
+When built with `--features "events,iceberg"`, `clyote transform run` publishes Iceberg table snapshots (for a transform with one
 output) and domain events (`events` in the stage's `output`) after each output run commits:
 
 - **Iceberg tables (`iceberg` feature):** Catalogs and credentials are checked before the input run starts. Each output
@@ -563,15 +562,15 @@ output) and domain events (`events` in the stage's `output`) after each output r
   the events pending for the next run (including an idle run), reporting what was published in the idle `--json` result
   and `clyote_run_lifecycle`.
 
-`clyote-transform run` does not yet emit OpenTelemetry signals.
+`clyote transform run` does not yet emit OpenTelemetry signals.
 
-## `clyote-transform develop`
+## `clyote transform develop`
 
-`clyote-transform develop` is the developer tool of the SQL: one local Parquet file in (every common codec, brotli included),
+`clyote transform develop` is the developer tool of the SQL: one local Parquet file in (every common codec, brotli included),
 one SQL file, a printed table or a Parquet file out. It reads no pipeline and touches no cloud storage.
 
 ```sh
-clyote-transform develop --input raw.parquet --sql engine/transform/sql/survey_readings.sql [--output out.parquet]
+clyote transform develop --input raw.parquet --sql engine/transform/sql/survey_readings.sql [--output out.parquet]
 ```
 
 ## A transform stage
@@ -584,12 +583,12 @@ value of a key wins, in the run and against the rows already committed; without 
 a committed one, and within the run the row the SQL gives last (`CLY-TRANSFORM-ORDER-INVALID` for a column of
 another type). Changing an output's `order_by` changes its definition, and so its output run keys. The inputs are the streams the stage names in `inputs`, each
 read as a relation named by the stream (or by `as`). The core checks the stage offline, with transform diagnostic codes listed
-in the diagnostic reference. `clyote-transform run` runs the SQL through the
-[Clyote Transform library](../../engine/transform/README.md), which reads no file and opens no connection, and checks every
+in the diagnostic reference. `clyote transform run` runs the SQL through the
+[`clyote-transform` library](../../engine/transform/README.md), which reads no file and opens no connection, and checks every
 output against the `schema` of its table: names, types and nullability. Outputs may carry the known `_clyote_file_*` reference columns for downstream audio processing and the `_clyote_enrich_*` row columns of an enriched view; other `_clyote_*` output columns remain reserved for the writer.
 Either every output passes or none does, so a failure leaves nothing for a commit.
 
-What `clyote-transform run` accepts:
+What `clyote transform run` accepts:
 
 - **Source.** A `files` source (Parquet under a GCS prefix) or a `view` source (the committed view of
   another pipeline, in GCS or a local directory).
@@ -603,11 +602,11 @@ What `clyote-transform run` accepts:
   `schema` (`CLY-STAGE-OUTPUT-INVALID` when it is missing): the SQL result must match it. The
   `sql` file must be readable and at most 1 MiB (`CLY-TRANSFORM-SQL-UNREADABLE`). The input stream is never
   written, so a stage needs no schema for it.
-- **Run.** `clyote-transform run` applies the stage. A pipeline without a `transform` stage is refused with
+- **Run.** `clyote transform run` applies the stage. A pipeline without a `transform` stage is refused with
   `CLY-TRANSFORM-STAGE-REQUIRED`, which names `clyote run`.
 
 
-`dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote` and `clyote-ops` never list `clyote-transform`,
+`dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote` and `clyote ops` never list `clyote transform`,
 `clyote-transform-cli` or `datafusion`, default `clyote-transform-cli` and `clyote-runtime --features gcs` never list `clyote-http`, and
 with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote-transform`, `clyote-transform-cli` or `datafusion`).
 The engine and the stage were run against real GCS with PokeAPI data, and every output was compared with an
@@ -660,7 +659,7 @@ last, with no object of its own, and its commit advances the source cursor (the 
 source, the consumed objects of a `files` source).
 
 The hashing functions `md5`, `sha224`, `sha256`, `sha384`, `sha512` and `digest` are available; they add the
-crates `blake2`, `blake3`, `arrayvec` and `constant_time_eq` to the `clyote-transform` build, and about 117 KB to the binary.
+crates `blake2`, `blake3`, `arrayvec` and `constant_time_eq` to the `clyote transform` build, and about 117 KB to the binary.
 A bare decimal literal such as `1.5` is binary64 (FLOAT64), as in BigQuery, not an exact decimal as in DuckDB or
 PostgreSQL: for a value that needs its exact digits, cast a string, `CAST('123456789012345.123456' AS DECIMAL(38, 6))`.
 The SQL types are DataFusion's, and a declared column takes them exactly, except that string and binary views and large
@@ -711,7 +710,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   because its output runs could then be neither bounded nor cancelled. The key probe of each output leaves a run that
   another instance holds alone until its lease expires past the tolerated clock skew, as the core does for its own
   runs, so an instance whose clock runs slightly ahead cannot take a live output run over.
-- Rows move in batches from the origin to the destination, so the memory of `clyote-transform run` does not grow with the
+- Rows move in batches from the origin to the destination, so the memory of `clyote transform run` does not grow with the
   rows it reads. The origin's Parquet objects are decoded straight into Arrow batches of 2,048 rows, with no JSON
   row in between. The input run writes those batches to spool files (compressed Arrow IPC), because the digest of
   the rows names the run's window before any output can commit and every output's query reads the rows again. Each
@@ -744,15 +743,15 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   `CLYOTE_DEDUP_SPILL_MAX_BYTES` as the setting to raise. With no directory it can write, the merge is in memory and a
   table that does not fit its buffer stops the output run with `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`.
 - Measured on the audit's workload (rows of 365 bytes, one projection that keeps every row and one aggregation into
-  50 groups, both `append_deduped` to a local directory), with `clyote-transform run --pipeline` and no other flag or
+  50 groups, both `append_deduped` to a local directory), with `clyote transform run --pipeline` and no other flag or
   variable, on macOS: the peak resident memory is 127 MiB at 100 thousand rows and 128 to 138 MiB at 400 thousand,
   and the peak heap stays between 30 and 40 MiB from 20 to 400 thousand rows (`cli/transform/tests/memory.rs`; in the debug build of that test on Linux it moves between 30 and 52 MiB from 35 to 280 thousand rows, with the size of the input and not with its growth, and the test holds the highest peak of the larger runs to 1.25 times the highest of the smaller ones). One
   million rows need about 1.5 GiB of spill, so they stop at the default limit and pass with
   `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. A table is still at most 1,000,000 rows, new and committed
   together, the most `limits.max_records` accepts.
 - A `.sql` file is read from inside the pipeline directory: a link whose real path leaves it is refused with
-  `CLY-TRANSFORM-SQL-UNREADABLE`. Only `clyote-transform run` reads the SQL files.
-- After each output commits, `clyote-transform run` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
+  `CLY-TRANSFORM-SQL-UNREADABLE`. Only `clyote transform run` reads the SQL files.
+- After each output commits, `clyote transform run` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
   any new-key domain events (`events` feature), while the input run commits only the source cursor (or releases idle
   when no new rows arrived, retrying any pending output snapshot or events).
 

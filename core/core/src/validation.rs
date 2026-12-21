@@ -1024,7 +1024,7 @@ fn validate_commit_granularity(
 /// Validate a pipeline's stream selection against the declared streams:
 /// the selection limit, descriptors, duplicates, undeclared streams, and
 /// whether each sync mode fits its stream. Shared by `validate` and the
-/// source-only commands (`discover`, `dry-run`, `read`) so they agree.
+/// source-only commands (`discover`, `sample`, `read`) so they agree.
 pub(crate) fn validate_stream_selections(
     source: &Value,
     selections: Option<&Vec<Value>>,

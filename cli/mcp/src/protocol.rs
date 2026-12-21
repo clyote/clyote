@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(responses.len(), 1, "the notification has no response");
         let result = &responses[0]["result"];
         assert_eq!(result["protocolVersion"], "2025-06-18");
-        assert_eq!(result["serverInfo"]["name"], "clyote-mcp");
+        assert_eq!(result["serverInfo"]["name"], "clyote");
         assert!(result["capabilities"]["tools"].is_object());
         assert!(result["capabilities"]["resources"].is_object());
         assert_eq!(

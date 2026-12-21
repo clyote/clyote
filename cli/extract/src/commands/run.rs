@@ -36,6 +36,7 @@ use super::log;
 use super::resources::{self, ResourceArgs};
 use super::telemetry::{Telemetry, Timeline};
 use super::{configured_pipeline_digest, valid_idempotency_key};
+use clyote_runtime::pipeline_arg::PipelineName;
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
@@ -59,7 +60,7 @@ pub(crate) struct RunArgs {
     webhook: super::webhook::WebhookArgs,
 }
 
-pub(crate) fn run(mut args: RunArgs) -> ExitCode {
+pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading (a stopping `serve` hands
     // its own on at once) cancels it instead of killing it.
     cancellation::reset();
@@ -76,6 +77,10 @@ pub(crate) fn run(mut args: RunArgs) -> ExitCode {
         );
         telemetry.shutdown();
         return ExitCode::from(code);
+    }
+    if let Err(code) = name.apply(&mut args.pipeline, "run", args.json) {
+        telemetry.shutdown();
+        return code;
     }
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));

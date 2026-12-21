@@ -8,7 +8,7 @@ The `s3` destination is **Emulator-tested** and has never run against Amazon S3 
 
 Two things the examples below depend on are not in the release image, and this page does not hide them.
 
-- **A build with the `s3` feature.** The release image is the default build (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp`: see [build features](build-features.md)). It has no `s3` destination, so a pipeline with `type: s3` is refused with `CLY-TYPE-NOT-COMPILED`. Build your own image with `CLYOTE_FEATURES` naming the features of `clyote` you need (it replaces the defaults, so list `full`, `localfs` and `otel-otlp` too if you want them; for example `full,http,s3,localfs`, and `aws-secrets` for `awssm:`), as in [the deployment contract](deployment-contract.md#image). The same list serves the `ops` target. The same feature opens an `s3://` stream of a `files` source.
+- **A build with the `s3` feature.** The release image is the default build (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp`: see [build features](build-features.md)). It has no `s3` destination, so a pipeline with `type: s3` is refused with `CLY-TYPE-NOT-COMPILED`. Build your own image with `CLYOTE_FEATURES` naming the features of `clyote` you need (it replaces the defaults, so list `full`, `localfs` and `otel-otlp` too if you want them; for example `full,http,s3,localfs`, and `aws-secrets` for `awssm:`), as in [the deployment contract](deployment-contract.md#image). The same feature opens an `s3://` stream of a `files` source.
 - **A pipeline document it can read.** `--pipeline` takes a file path, a bare name that resolves under `CLYOTE_CONFIG_DIR`, or a `gs://` object of the bundle that a Cloud Storage control path reads ([external configuration](clyote-config-outside-image.md)). It does **not** take an `s3://` URI: since 0.1.9 an `s3://` or `az://` prefix is a place a `files` *source* reads its input from, which is a different thing from where the pipeline document is read, and nothing in `clyote` fetches a pipeline document from Amazon S3. Put the bundle where the container finds it as a file: bake it into your own image layer on top of the build above (the example below), or mount it from a volume you populate (unverified on ECS: how a volume is mounted and populated).
 
 ## The shape: EventBridge Scheduler to an ECS Fargate task
@@ -62,7 +62,7 @@ One scheduled call starts one Fargate task that runs `clyote run` once and exits
 
 The pipeline reads the secret as `env:SOURCE_API_TOKEN`. The task definition injects it; a default build does not call Secrets Manager.
 
-The bundle is in the image, not in a bucket. A derived image adds it as a layer; the folder layout is the one `clyote pipeline create` writes (`pipelines/<id>/pipeline.yaml` beside `manifests/<id>/manifest.yaml`), under `config/` of the configuration root:
+The bundle is in the image, not in a bucket. A derived image adds it as a layer; the folder layout is the one `clyote create pipeline` writes (`pipelines/<id>/pipeline.yaml` beside `manifests/<id>/manifest.yaml`), under `config/` of the configuration root:
 
 ```dockerfile
 # Example only, not built. <your-clyote-image> is the image you built with the s3 feature.

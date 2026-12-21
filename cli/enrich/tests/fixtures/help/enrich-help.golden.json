@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "binary": "clyote-enrich",
+  "binary": "clyote enrich",
   "version": "0.2.0",
   "global_arguments": [
     {
@@ -42,6 +42,14 @@
         "model"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -98,6 +106,13 @@
           "repeatable": true,
           "help": "Backfill these analysis fields (comma-separated): the input is read from its start, and each row that lacks one of them asks the model once, for the missing fields only. The cursor of the pipeline is not moved, and rows that need nothing make no call"
         }
+      ],
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -113,6 +128,14 @@
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -142,7 +165,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Estimate a backfill of these analysis fields (comma-separated), as `clyote-enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
+          "help": "Estimate a backfill of these analysis fields (comma-separated), as `clyote enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
         },
         {
           "long": "--count-tokens",
@@ -151,6 +174,13 @@
           "repeatable": false,
           "help": "Unsupported: planning never makes provider calls"
         }
+      ],
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -189,7 +219,8 @@
           "repeatable": false,
           "help": "Print the status as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -201,6 +232,14 @@
       ],
       "effect": "none",
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -224,6 +263,13 @@
           "repeatable": false,
           "help": "Print the report, or the diagnostics, as JSON"
         }
+      ],
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -253,7 +299,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The stage to describe: its key under `enrich`. Without it, every Clyote Enrich stage of the Pipeline is described"
+          "help": "The stage to describe: its key under `enrich`. Without it, every `clyote enrich` stage of the Pipeline is described"
         },
         {
           "long": "--table",
@@ -277,7 +323,8 @@
           "repeatable": false,
           "help": "Print the description as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -356,7 +403,8 @@
           "repeatable": false,
           "help": "Print the report as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -406,7 +454,8 @@
           "repeatable": false,
           "help": "Print the plan as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -423,7 +472,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote-enrich run` prints it on standard error when it starts"
+          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote enrich run` prints it on standard error when it starts"
         },
         {
           "long": "--json",
@@ -432,7 +481,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -543,7 +593,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -614,7 +665,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -706,7 +758,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -724,7 +777,8 @@
           "repeatable": false,
           "help": "Target shell (`bash`, `zsh`, `fish`)"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -742,7 +796,8 @@
           "repeatable": true,
           "help": "Command path to describe, e.g. `taxonomy propose`"
         }
-      ]
+      ],
+      "experimental": true
     }
   ]
 }

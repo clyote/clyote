@@ -4,12 +4,11 @@
 # it). The release workflow publishes to ghcr.io and to GitHub release assets; this config is for the
 # one case it does not cover, an image in your own Artifact Registry for Cloud Run (linux/amd64 only;
 # Cloud Run rejects arm64) and the tarballs of the binaries in your own bucket. Fat LTO, one codegen
-# unit (the `[profile.release]` of Cargo.toml; `clyote-transform` is the exception that
+# unit (the `[profile.release]` of Cargo.toml; a `clyote` with transform is the exception that
 # deploy/build-binaries.sh documents). A fat-LTO build took 27 min 46 s on the default machine, so
 # this config asks for a 32-vCPU machine and a 60-minute timeout. For development and test images
 # use dev/scripts/cloud-build-test-image/cloudbuild.yaml (no LTO, cached, about a minute on a rebuild).
-# The `ops` target (clyote-ops as entrypoint) is the same Dockerfile with `--target ops`; this config
-# builds `runtime`, whose /usr/local/bin holds every binary of deploy/release-binaries.txt.
+# `runtime` holds, in /usr/local/bin, every binary of deploy/release-binaries.txt.
 #
 # Run from the repository root (the build context). `_IMAGE` names the Artifact Registry image;
 # `_BINARIES` is the GCS prefix that receives one tarball per binary and its sha256 file; leave it

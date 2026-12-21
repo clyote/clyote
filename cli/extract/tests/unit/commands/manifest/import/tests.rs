@@ -1,26 +1,29 @@
 use super::*;
 
 #[test]
-fn an_import_ends_by_naming_the_next_command_for_where_the_draft_went() {
-    let beside = next_step(Some(Path::new("manifests/orders/manifest.yaml")), "orders");
+fn a_written_manifest_ends_by_naming_the_next_command_for_where_it_went() {
+    let home = next_step(Path::new("manifests/orders/manifest.yaml"), "orders");
     assert!(
-        beside.contains("pipeline create orders --source orders"),
-        "{beside}"
+        home.starts_with("Wrote manifests/orders/manifest.yaml."),
+        "{home}"
     );
-    assert!(!beside.contains("save the draft"), "{beside}");
-
-    let elsewhere = next_step(
-        Some(Path::new("shop/manifests/orders/manifest.yaml")),
-        "orders",
+    assert!(
+        home.contains("create pipeline orders --source orders`"),
+        "{home}"
     );
-    assert!(elsewhere.contains("--dir shop`"), "{elsewhere}");
+    assert!(home.contains("detect pagination orders`"), "{home}");
+    assert!(!home.contains("copy it to"), "{home}");
 
-    for out in [None, Some(Path::new("draft.yaml"))] {
-        let line = next_step(out, "orders");
-        assert!(
-            line.contains("save the draft as manifests/orders/manifest.yaml"),
-            "{line}"
-        );
-        assert!(line.contains("detect-pagination"), "{line}");
-    }
+    let bundle = next_step(Path::new("shop/manifests/orders/manifest.yaml"), "orders");
+    assert!(bundle.contains("--source orders --dir shop`"), "{bundle}");
+    assert!(
+        bundle.contains("detect pagination orders --dir shop`"),
+        "{bundle}"
+    );
+
+    let elsewhere = next_step(Path::new("draft.yaml"), "orders");
+    assert!(
+        elsewhere.contains("copy it to manifests/orders/manifest.yaml of a bundle"),
+        "{elsewhere}"
+    );
 }

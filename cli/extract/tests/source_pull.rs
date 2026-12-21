@@ -1,6 +1,6 @@
-//! `clyote source pull`: the newest and a pinned version, a version this binary does not support,
+//! `clyote create manifest --from-registry`: the newest and a pinned version, a version this binary does not support,
 //! a file that does not match the index, an unknown id or version, a manifest already in the bundle
-//! (`--replace`), and a server that cannot be reached. The binary reads a local HTTP fixture through
+//! (`--force`), and a server that cannot be reached. The binary reads a local HTTP fixture through
 //! `CLYOTE_SOURCES_URL`; nothing leaves the machine.
 #![cfg(feature = "http")]
 use serde_json::{Value, json};
@@ -181,7 +181,7 @@ impl Drop for Bundle {
 
 fn pull(url: &str, bundle: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["source", "pull"])
+        .args(["create", "manifest", "--from-registry"])
         .args(args)
         .arg("--dir")
         .arg(bundle)
@@ -233,10 +233,11 @@ fn a_pinned_version_is_written_and_json_reports_it() {
     let json_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
             "--json",
-            "source",
-            "pull",
+            "create",
+            "manifest",
             "items@0.2.0",
-            "--replace",
+            "--from-registry",
+            "--force",
             "--dir",
         ])
         .arg(&bundle.0)
@@ -304,7 +305,7 @@ fn a_manifest_that_does_not_load_in_this_binary_leaves_the_bundle_as_it_was() {
     mirror.put("/sources/items/0.2.0/manifest.yaml", 200, &unreadable);
     let bundle = Bundle::new();
     bundle.put("manifests/items/manifest.yaml", OLD);
-    let output = pull(&mirror.url(), &bundle.0, &["items", "--replace"]);
+    let output = pull(&mirror.url(), &bundle.0, &["items", "--force"]);
     refused_with(&output, "CLY-SOURCE-PULL-MANIFEST-INVALID");
     assert!(
         err(&output).contains("CLY-MANIFEST-INVALID"),
@@ -359,10 +360,10 @@ fn a_manifest_in_the_bundle_is_replaced_only_with_replace_and_other_files_stay()
     refused_with(&refused, "CLY-SOURCE-PULL-REPLACE-REQUIRED");
     assert!(err(&refused).contains("version 0.1.0"), "{}", err(&refused));
     assert!(err(&refused).contains("pulling 0.2.0"), "{}", err(&refused));
-    assert!(err(&refused).contains("--replace"), "{}", err(&refused));
+    assert!(err(&refused).contains("--force"), "{}", err(&refused));
     assert_eq!(std::fs::read_to_string(bundle.manifest()).unwrap(), OLD);
 
-    let replaced = pull(&mirror.url(), &bundle.0, &["items", "--replace"]);
+    let replaced = pull(&mirror.url(), &bundle.0, &["items", "--force"]);
     assert_eq!(replaced.status.code(), Some(0), "{}", err(&replaced));
     assert_eq!(
         out(&replaced).trim(),

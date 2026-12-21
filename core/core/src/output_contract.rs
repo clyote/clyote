@@ -52,7 +52,7 @@ pub const CDC_DELETED_AT_COLUMN: &str = "_clyote_cdc_deleted_at";
 
 /// The column that holds the record as the source sent it: its lossless JSON text. It is the
 /// Clyote column that keeps the fields a schema does not declare. Contract versions 1 and 2 named
-/// it [`RETIRED_PAYLOAD_COLUMN`]; `clyote-ops migrate` renames it in place.
+/// it [`RETIRED_PAYLOAD_COLUMN`]; `clyote ops migrate` renames it in place.
 pub const PAYLOAD_COLUMN: &str = "_clyote_record_json";
 
 /// The control column that identifies a row. See [`ControlValues::derive`].
@@ -240,7 +240,7 @@ pub const FILES_COLUMN: &str = crate::mapping::file_columns::FILE_LIST_COLUMN;
 pub const RETIRED_ORDINAL_COLUMN: &str = "_clyote_row_ordinal";
 
 /// The name contract version 2 gave [`PAYLOAD_COLUMN`]. Nothing writes it since version 3. A
-/// destination written under version 2 still holds it until `clyote-ops migrate` renames it, and
+/// destination written under version 2 still holds it until `clyote ops migrate` renames it, and
 /// only the migration (`crate::contract_migration`) names it.
 pub const RETIRED_PAYLOAD_COLUMN: &str = "_clyote_data_json";
 
@@ -250,14 +250,14 @@ pub fn canonical_json(record: &Value) -> Result<String, serde_json::Error> {
     crate::mapping::lossless_json(record)
 }
 
-/// The prefix of the row columns Clyote Enrich writes into the output table of a stage
+/// The prefix of the row columns `clyote enrich` writes into the output table of a stage
 /// (`_clyote_enrich_status`, `_clyote_enrich_enriched_at`, ...). They are columns of the table's own
 /// schema, not columns the writer adds, so they are the one exception to the reserved prefix.
 pub const ENRICH_COLUMN_PREFIX: &str = "_clyote_enrich_";
 
 /// Whether `name` may not be a column of a stream's own schema: it takes the prefix of the
 /// columns the writer adds. Every contract column has the prefix, so the prefix is the whole rule,
-/// except for the row columns of Clyote Enrich ([`ENRICH_COLUMN_PREFIX`]), which a stage's output
+/// except for the row columns of `clyote enrich` ([`ENRICH_COLUMN_PREFIX`]), which a stage's output
 /// table declares itself.
 pub fn is_reserved_column(name: &str) -> bool {
     name.starts_with(COLUMN_PREFIX) && !name.starts_with(ENRICH_COLUMN_PREFIX)

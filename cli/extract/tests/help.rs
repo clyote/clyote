@@ -308,7 +308,7 @@ fn u12_t20_golden_help_json() {
             forwarding["about"]
                 .as_str()
                 .unwrap()
-                .contains(&format!("`clyote-{word}`")),
+                .contains(&format!("`clyote {word}`")),
             "{word}"
         );
     }
@@ -322,7 +322,7 @@ fn u12_t20_golden_help_json() {
         validate["conflicts"]
             .as_array()
             .unwrap()
-            .contains(&serde_json::json!(["--pipeline", "--serve-project"]))
+            .contains(&serde_json::json!(["--pipeline", "pipeline_name"]))
     );
 }
 
@@ -454,7 +454,7 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
     std::fs::write(
         &fake_transform,
         format!(
-            "#!/bin/sh\nif [ \"$*\" = '--version --json' ]; then echo '{{\"product\":\"clyote-transform\",\"version\":\"{version}\"}}'; exit 0; fi\nif [ \"$*\" = 'help --json' ]; then echo '{{\"schema_version\":1,\"binary\":\"clyote-transform\",\"version\":\"{version}\",\"commands\":[{{\"path\":[\"run\"],\"about\":\"\",\"takes_documents\":[],\"effect\":\"writes_destination\",\"arguments\":[]}},{{\"path\":[\"validate\"],\"about\":\"\",\"takes_documents\":[],\"effect\":\"none\",\"arguments\":[]}}]}}'; exit 0; fi\nexit 0\n"
+            "#!/bin/sh\nif [ \"$*\" = '--version --json' ]; then echo '{{\"product\":\"clyote transform\",\"version\":\"{version}\"}}'; exit 0; fi\nif [ \"$*\" = 'help --json' ]; then echo '{{\"schema_version\":1,\"binary\":\"clyote transform\",\"version\":\"{version}\",\"commands\":[{{\"path\":[\"run\"],\"about\":\"\",\"takes_documents\":[],\"effect\":\"writes_destination\",\"arguments\":[]}},{{\"path\":[\"validate\"],\"about\":\"\",\"takes_documents\":[],\"effect\":\"none\",\"arguments\":[]}}]}}'; exit 0; fi\nexit 0\n"
         ),
     )
     .unwrap();
@@ -478,7 +478,7 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
     assert!(
         text.contains("transform")
             && text.contains("commands: run, validate")
-            && text.contains("run `clyote-transform help`"),
+            && text.contains("run `clyote transform help`"),
         "{text}"
     );
     assert!(
@@ -498,11 +498,11 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
     let tree: Value = serde_json::from_str(&stdout(&json_out)).expect("valid JSON");
     let companions = tree["companions"].as_array().expect("companions array");
     assert_eq!(companions.len(), 2);
-    assert_eq!(companions[0]["binary"], "clyote-transform");
+    assert_eq!(companions[0]["binary"], "clyote transform");
     assert_eq!(companions[0]["available"], true);
     assert_eq!(companions[0]["version"], version);
     assert_eq!(companions[0]["path"], fake_transform.display().to_string());
-    assert_eq!(companions[1]["binary"], "clyote-enrich");
+    assert_eq!(companions[1]["binary"], "clyote enrich");
     assert_eq!(companions[1]["available"], false);
     assert!(
         companions[1]["install"]
@@ -512,29 +512,6 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[cfg(not(feature = "iceberg-rest"))]
-#[test]
-fn u14_t26_iceberg_maintain_without_feature_refuses_naming_the_feature() {
-    let out = clyote(&["iceberg", "maintain"]);
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
-    let err = stderr(&out);
-    assert!(err.contains("CLY-COMMAND-NOT-COMPILED"), "{err}");
-    assert!(err.contains("iceberg"), "{err}");
-
-    let json_out = clyote(&["--json", "iceberg", "maintain"]);
-    assert_eq!(json_out.status.code(), Some(2), "{}", stderr(&json_out));
-    let parsed: Value = serde_json::from_str(&stderr(&json_out)).expect("JSON refusal");
-    assert_eq!(parsed["code"], "CLY-COMMAND-NOT-COMPILED");
-    assert_eq!(parsed["feature"], "iceberg");
-
-    // `help --json` marks the compiled-out command unavailable and names its feature.
-    let help = clyote(&["help", "iceberg", "maintain", "--json"]);
-    assert_eq!(help.status.code(), Some(0), "{}", stderr(&help));
-    let tree: Value = serde_json::from_str(&stdout(&help)).expect("valid JSON");
-    assert_eq!(tree["commands"][0]["available"], false);
-    assert_eq!(tree["commands"][0]["feature"], "iceberg");
 }
 
 #[test]

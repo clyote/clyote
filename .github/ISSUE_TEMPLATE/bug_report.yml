@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a defect in clyote, clyote-transform, clyote-enrich, clyote-ops or clyote-mcp
+description: Report a defect in clyote
 labels: [bug]
 body:
   - type: markdown

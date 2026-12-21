@@ -99,7 +99,7 @@ fn narrow_to_stream(merged: &mut Merged, label: &str) -> Result<(), ValidationFa
 }
 
 /// [`load_pipeline`] for commands that only read or validate the source (`validate`, `read`,
-/// `discover`, `check`, `dry-run`, `pipeline create`): a Pipeline without a `destination`
+/// `discover`, `check`, `sample`, `create pipeline`): a Pipeline without a `destination`
 /// block loads its source side alone, with an empty `destination_type`.
 pub fn load_pipeline_for_source(
     path: &Path,
@@ -285,7 +285,7 @@ fn require_destination(merged: &Merged) -> Result<(), ValidationFailure> {
         "CLY-PIPELINE-DESTINATION-REQUIRED",
         "pipeline",
         "/destination",
-        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote pipeline create --destination; read, discover, check and dry-run need none.",
+        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote create pipeline --destination; check, sample and list streams need none.",
     )]))
 }
 
@@ -351,7 +351,7 @@ fn reads_in_place(source_type: &str) -> bool {
     matches!(source_type, "view" | "files")
 }
 
-/// The first stage a Pipeline writes in a map of stages: a Clyote Transform one, else a Clyote Enrich one.
+/// The first stage a Pipeline writes in a map of stages: a `clyote transform` one, else a `clyote enrich` one.
 fn first_stage(pipeline: &Value) -> Option<(crate::transform::Tool, String)> {
     crate::transform::Tool::ALL.into_iter().find_map(|tool| {
         crate::transform::stages(pipeline, tool)
@@ -565,7 +565,7 @@ fn merged_from_blocks(
 /// attached: no file is read and no manifest is resolved by id. The destination block names the
 /// adapter that writes it, by type, as the destination manifest of a bundle does.
 ///
-/// This is the entry of a tool that derives tables from another Pipeline's rows (Clyote Transform, Clyote Enrich):
+/// This is the entry of a tool that derives tables from another Pipeline's rows (`clyote transform`, `clyote enrich`):
 /// each output table is one Pipeline built as a value, and the family document is the one the
 /// source adapter compiles. The values are those of the Pipeline; no `config_schema` is read,
 /// because the Pipeline that holds them was checked when it was loaded.

@@ -265,15 +265,15 @@ fn infer_schema_merges_types_nullability_dates_nested_and_omits_values() {
     let out_manifest = dir.join("inferred.yaml");
 
     let out = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -379,13 +379,13 @@ fn infer_schema_keeps_two_streams_of_one_name_in_different_namespaces_apart() {
     let (source, conn) = write_two_namespaces(&dir, &server.addr, &["north"]);
     let output = dir.join("inferred.yaml");
     let out = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
-        "--output",
+        "--out",
         output.to_str().unwrap(),
     ])
     .output()
@@ -428,15 +428,15 @@ fn detect_pagination_needs_the_namespace_when_two_streams_share_a_name() {
     let (source, conn) = write_two_namespaces(&dir, &server.addr, &["north", "south"]);
     let detect = |stream: &str, output: &Path| {
         clyote(&[
-            "manifest",
-            "detect-pagination",
+            "detect",
+            "pagination",
             "--source",
             source.to_str().unwrap(),
             "--pipeline",
             conn.to_str().unwrap(),
             "--stream",
             stream,
-            "--output",
+            "--out",
             output.to_str().unwrap(),
         ])
         .output()
@@ -492,8 +492,8 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
         write_source_and_pipeline(&dir, &server.addr, "GET", "items", Some(paginator));
 
     let bounded = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
@@ -502,6 +502,7 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
         "1",
         "--max-records",
         "2",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -515,14 +516,15 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
     assert!(!stdout.contains("page2_only"));
 
     let bad_pages = clyote(&[
-        "manifest",
-        "infer-schema",
+        "infer",
+        "schema",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--max-pages",
         "11",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -537,14 +539,15 @@ fn detect_pagination_refuses_post_stream_before_any_request() {
     let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "POST", "items", None);
 
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
+        "--plan",
     ])
     .output()
     .unwrap();
@@ -575,15 +578,15 @@ fn detect_pagination_link_header_next() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -617,15 +620,15 @@ fn detect_pagination_body_next_url() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -663,15 +666,15 @@ fn detect_pagination_cursor_token() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -709,15 +712,15 @@ fn detect_pagination_offset_limit() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -756,15 +759,15 @@ fn detect_pagination_page_increment() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()
@@ -797,15 +800,15 @@ fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
     let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
     let out_manifest = dir.join("out.yaml");
     let out = clyote(&[
-        "manifest",
-        "detect-pagination",
+        "detect",
+        "pagination",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
         "--stream",
         "items",
-        "--output",
+        "--out",
         out_manifest.to_str().unwrap(),
     ])
     .output()

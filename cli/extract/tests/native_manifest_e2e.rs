@@ -64,7 +64,7 @@ streams:
     for (args, expected) in [
         (
             ["validate", "--pipeline", "pipeline.yaml"],
-            "Pipeline is valid (1 selected stream(s)).",
+            "1 stream selected.",
         ),
         (
             [

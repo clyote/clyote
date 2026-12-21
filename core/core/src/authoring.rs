@@ -1,6 +1,6 @@
 //! The rules of authoring a native manifest from flags, offline.
 //!
-//! `clyote manifest create` and the MCP server's `manifest_create` tool and `create_connector`
+//! `clyote create manifest` and the MCP server's `manifest_create` tool and `create_connector`
 //! prompt apply the same rules to the same values; they live here so that one reading decides
 //! every surface. Nothing here opens a file or contacts a host.
 

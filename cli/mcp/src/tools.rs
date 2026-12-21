@@ -1,5 +1,5 @@
 //! The tools: one per command the server offers. A tool checks its arguments, keeps every path
-//! inside the working directory, runs `clyote` with the command's own flags, or Clyote Transform or Clyote Enrich for
+//! inside the working directory, runs `clyote` with the command's own flags, or `clyote transform` or `clyote enrich` for
 //! the two companion tools, and hands back what the command printed. No tool extracts, validates or
 //! writes by itself.
 use std::ffi::{OsStr, OsString};
@@ -39,8 +39,8 @@ type FeatureCommand = (
 pub(crate) const FEATURE_COMMANDS: &[FeatureCommand] = &[
     (
         "iceberg_maintain",
-        &["iceberg", "maintain"],
-        None,
+        &["iceberg"],
+        Some(Companion::Ops),
         "iceberg",
     ),
     (
@@ -60,11 +60,11 @@ pub(crate) struct Server {
     pub(crate) allow_effects: bool,
     /// The `clyote` executable.
     pub(crate) clyote: Located,
-    /// The Clyote Transform, Clyote Enrich and clyote-ops found at start-up. A companion that was not
+    /// The `clyote transform`, `clyote enrich` and clyote ops found at start-up. A companion that was not
     /// found has none.
     pub(crate) companions: Executables,
     pub(crate) feature_commands: std::collections::BTreeSet<&'static str>,
-    /// The whole environment of a child: the same for `clyote`, Clyote Transform and Clyote Enrich.
+    /// The whole environment of a child: the same for `clyote`, `clyote transform` and `clyote enrich`.
     pub(crate) environment: Vec<(OsString, OsString)>,
     pub(crate) mask: Mask,
     pub(crate) running: Arc<Running>,
@@ -580,7 +580,7 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             EFFECTS_DISABLED,
             "",
             format!(
-                "`{name}` has an effect, and this server offers only the tools that read and validate. A person can start clyote-mcp with --allow-effects to offer it."
+                "`{name}` has an effect, and this server offers only the tools that read and validate. A person can start clyote mcp with --allow-effects to offer it."
             ),
         ));
     }
@@ -595,7 +595,7 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             "",
             format!(
                 "`{name}` runs {}, and this server was started without it. {}",
-                companion.name(),
+                companion.command(),
                 companion::install_hint(companion)
             ),
         ));
@@ -747,7 +747,7 @@ fn companion_run(
         command,
         argv,
         companion::UNAVAILABLE,
-        &format!("The {} executable", companion.name()),
+        &format!("The {} executable", companion.command()),
     )
 }
 
@@ -766,7 +766,7 @@ fn validate(
     if project.as_os_str().is_empty() {
         argv.push(path_flag("--pipeline", admitted.pipeline()));
     } else {
-        argv.push(path_flag("--serve-project", project));
+        argv.push(project.into());
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
     // A transform that is a file of its own is named to the child; the one built into this
@@ -814,10 +814,11 @@ fn source_command(
     server: &Server,
     id: &Value,
     admitted: &Admitted,
-    command: &str,
+    command: &[&str],
     extra: Vec<OsString>,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&[command, "--json", "--pipeline"]);
+    let mut argv = words(command);
+    argv.extend(words(&["--json", "--pipeline"]));
     argv.push(admitted.pipeline().into());
     argv.extend(extra);
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
@@ -829,18 +830,18 @@ fn discover(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    source_command(server, id, admitted, "discover", Vec::new())
+    source_command(server, id, admitted, &["list", "streams"], Vec::new())
 }
 
-fn dry_run(
+fn sample(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
-    arguments.flag("sample_pages", "--sample-pages", &mut extra);
-    source_command(server, id, admitted, "dry-run", extra)
+    arguments.flag("pages", "--pages", &mut extra);
+    source_command(server, id, admitted, &["sample"], extra)
 }
 
 fn check(
@@ -849,7 +850,8 @@ fn check(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    source_command(server, id, admitted, "check", Vec::new())
+    let only = words(&["--only=source"]);
+    source_command(server, id, admitted, &["check"], only)
 }
 
 fn read(
@@ -858,7 +860,7 @@ fn read(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["read", "--pipeline"]);
+    let mut argv = words(&["sample", "--all", "--pipeline"]);
     argv.push(admitted.pipeline().into());
     let returned = arguments.number("max_returned_records").unwrap_or(50) as usize;
     Ok(report(
@@ -873,10 +875,9 @@ fn pipeline_create(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["pipeline", "create", "--json", "--yes"]);
+    let mut argv = words(&["create", "pipeline", "--json", "--yes"]);
     argv.push(path_flag("--dir", admitted.path("dir")));
     for name in [
-        "pipeline",
         "source",
         "destination",
         "source_value",
@@ -889,6 +890,11 @@ fn pipeline_create(
         "force",
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    // The name is the command's NAME: after `--`, a text that starts with a dash is never a flag.
+    if let Some(name) = arguments.text("pipeline") {
+        argv.push("--".into());
+        argv.push(name.into());
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
     for variable in ["TMPDIR", "TMP", "TEMP"] {
@@ -912,26 +918,87 @@ fn source_describe(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["source", "describe"]);
+    let mut argv = words(&["show", "manifest", "--json"]);
     // The id is a positional value: after `--`, a text that starts with a dash is never a flag.
-    argv.push("--json".into());
     argv.push(path_flag("--dir", admitted.path("dir")));
     argv.push("--".into());
-    argv.push(arguments.required_text("id").into());
+    argv.push(plain_id(arguments.required_text("id")).into());
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
 
-/// `clyote manifest <helper> --pipeline <pipeline>`, without `--write`
-/// and without `--output`: the manifest comes back on standard output.
+/// `id` as `show` takes it. `show` reads a value written as a file (with a separator or a document
+/// extension) as a file, which would pass by the guard on paths: such a value is no id, and the
+/// command is given one that nothing has.
+fn plain_id(id: &str) -> &str {
+    if id.contains(['/', '\\', '.']) {
+        "?"
+    } else {
+        id
+    }
+}
+
+fn destination_describe(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["show", "destination", "--json", "--"]);
+    argv.push(plain_id(arguments.required_text("id")).into());
+    Ok(command_report(clyote(server, id, admitted, argv)?))
+}
+
+fn destination_check(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["check", "--only=destination", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.pipeline()));
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    Ok(command_report(clyote(server, id, admitted, argv)?))
+}
+
+fn inspect(
+    server: &Server,
+    _: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    // The guard gives the file by its full path, which `show` reads as a file.
+    let mut argv = words(&["show", "manifest", "--json", "--"]);
+    argv.push(admitted.path("file").into());
+    Ok(command_report(clyote(server, id, admitted, argv)?))
+}
+
+fn source_pull(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["create", "manifest", "--from-registry", "--json"]);
+    argv.push(path_flag("--dir", admitted.path("dir")));
+    arguments.flag("replace", "--force", &mut argv);
+    argv.push("--".into());
+    argv.push(arguments.required_text("id").into());
+    Ok(command_report(clyote(server, id, admitted, argv)?))
+}
+
+/// `clyote detect|infer <thing> --plan --pipeline <pipeline>`: the manifest comes back on standard
+/// output and nothing is written.
 fn manifest_helper(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
-    helper: &str,
+    helper: &[&str],
     flags: &[(&str, &str)],
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["manifest", helper, "--pipeline"]);
+    let mut argv = words(helper);
+    argv.push("--plan".into());
+    argv.push("--pipeline".into());
     argv.push(admitted.pipeline().into());
     for (name, flag) in flags {
         arguments.flag(name, flag, &mut argv);
@@ -953,7 +1020,7 @@ fn manifest_infer_schema(
         arguments,
         id,
         admitted,
-        "infer-schema",
+        &["infer", "schema"],
         &[
             ("stream", "--stream"),
             ("max_pages", "--max-pages"),
@@ -973,22 +1040,31 @@ fn manifest_detect_pagination(
         arguments,
         id,
         admitted,
-        "detect-pagination",
+        &["detect", "pagination"],
         &[("stream", "--stream"), ("max_requests", "--max-requests")],
     )
 }
 
-/// `clyote status` of one run, through a Pipeline document (`gcs`, `bigquery`, or `duckdb`).
+/// `clyote show run` of one run, or `clyote list runs`, through a Pipeline document (`gcs`, `bigquery`, or `duckdb`).
 fn status(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["status", "--json", "--pipeline"]);
+    let run = arguments.text("run_id");
+    let mut argv = words(match run {
+        Some(_) => &["show", "run", "--json", "--pipeline"],
+        None => &["list", "runs", "--json", "--pipeline"],
+    });
     argv.push(admitted.pipeline().into());
-    arguments.flag("run_id", "--run-id", &mut argv);
-    arguments.flag("limit", "--limit", &mut argv);
+    match run {
+        Some(run) => {
+            argv.push("--".into());
+            argv.push(plain_id(run).into());
+        }
+        None => arguments.flag("limit", "--limit", &mut argv),
+    }
     let command = command_for(
         server,
         &server.clyote,
@@ -1006,7 +1082,7 @@ fn status(
     Ok(report(captured, Shape::Json))
 }
 
-/// `clyote state show` of one Pipeline: the committed state of its streams, with every cursor
+/// `clyote show state` of one Pipeline: the committed state of its streams, with every cursor
 /// value left out (`--redact-cursors` is always given), through the same read-only environment
 /// as `status`.
 fn state_show(
@@ -1015,7 +1091,7 @@ fn state_show(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["state", "show", "--json", "--redact-cursors", "--pipeline"]);
+    let mut argv = words(&["show", "state", "--json", "--redact-cursors", "--pipeline"]);
     argv.push(admitted.pipeline().into());
     let command = command_for(
         server,
@@ -1048,25 +1124,24 @@ fn run(
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
 
-/// `clyote state reset` of one stream. The command asks for the stream twice; the guard has
-/// already checked `confirm`, so the stream is repeated here for the command's own check.
+/// `clyote reset state` of one stream. The guard has already checked `confirm`, so the command is
+/// told not to ask (`--yes`).
 fn state_reset(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["state", "reset", "--pipeline"]);
+    let mut argv = words(&["reset", "state", "--yes", "--pipeline"]);
     argv.push(admitted.pipeline().into());
-    arguments.flag("stream", "--stream-key", &mut argv);
-    arguments.flag("stream", "--confirm", &mut argv);
+    arguments.flag("stream", "--stream", &mut argv);
     Ok(report(
         clyote(server, id, admitted, argv)?,
         Shape::Text("output"),
     ))
 }
 
-/// `clyote-transform run` of the `transform` block of a Pipeline. Clyote Transform reads a `view` or `files` source and
+/// `clyote transform run` of the `transform` block of a Pipeline. `clyote transform` reads a `view` or `files` source and
 /// writes a `gcs` or `local` destination; the pipeline's documents are confined as for a companion.
 fn transform_run(
     server: &Server,
@@ -1085,9 +1160,9 @@ fn transform_run(
     ))
 }
 
-/// `clyote-enrich run` of the `enrich` block of a Pipeline. The operator must have approved the
-/// Pipeline's digest and the model endpoint must be allowed before Clyote Enrich starts: see
-/// [`check_enrich_pipeline`]. The token limits are Clyote Enrich's own, for every caller.
+/// `clyote enrich run` of the `enrich` block of a Pipeline. The operator must have approved the
+/// Pipeline's digest and the model endpoint must be allowed before `clyote enrich` starts: see
+/// [`check_enrich_pipeline`]. The token limits are `clyote enrich`'s own, for every caller.
 fn enrich_run(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1152,7 +1227,7 @@ fn check_enrich_pipeline(path: &Path, argument: &str, pin: Option<&str>) -> Resu
         Refusal::new(
             ARGUMENT_INVALID,
             argument,
-            "The Clyote Enrich Pipeline document cannot be read or parsed.",
+            "The `clyote enrich` Pipeline document cannot be read or parsed.",
         )
     };
     let mut bytes = Vec::new();
@@ -1166,21 +1241,18 @@ fn check_enrich_pipeline(path: &Path, argument: &str, pin: Option<&str>) -> Resu
         return Err(Refusal::new(
             ARGUMENT_INVALID,
             argument,
-            "The Clyote Enrich Pipeline must match the operator-approved CLYOTE_ENRICH_MCP_PIPELINE_SHA256 digest. The Pipeline sets the model pricing used to estimate spend.",
+            "The `clyote enrich` Pipeline must match the operator-approved CLYOTE_ENRICH_MCP_PIPELINE_SHA256 digest. The Pipeline sets the model pricing used to estimate spend.",
         ).into());
     }
     Ok(digest)
 }
 
-/// The options of `pipeline add`, as the arguments of the tool name them: the name without `--`
+/// The options of `create stage`, as the arguments of the tool name them: the name without `--`
 /// and with `_` for `-`.
 const PIPELINE_ADD_OPTIONS: &[&str] = &[
-    "with",
-    "transform_stage",
     "transform_input",
     "transform_table",
     "transform_key",
-    "enrich_stage",
     "enrich_stream",
     "enrich_input",
     "enrich_taxonomy",
@@ -1195,8 +1267,8 @@ const PIPELINE_ADD_OPTIONS: &[&str] = &[
     "enrich_pricing",
 ];
 
-/// `clyote pipeline add`: one stage inserted into a Pipeline document of the working
-/// directory. The command writes only that document and, for a Clyote Transform stage, starter SQL files
+/// `clyote create stage`: one stage inserted into a Pipeline document of the working
+/// directory. The command writes only that document and, for a `clyote transform` stage, starter SQL files
 /// named after its tables beside it. The taxonomy file it reads is confined here, because the
 /// command resolves it from the Pipeline's directory.
 fn pipeline_add(
@@ -1212,10 +1284,23 @@ fn pipeline_add(
             .workdir
             .inside(directory, taxonomy, &pointer("enrich_taxonomy"))?;
     }
-    let mut argv = words(&["--json", "pipeline", "add", "--pipeline"]);
+    let mut argv = words(&["--json", "create", "stage", "--pipeline"]);
     argv.push(path.into());
+    arguments.flag("with", "--kind", &mut argv);
     for name in PIPELINE_ADD_OPTIONS {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+        let flag = match *name {
+            "enrich_stream" => "--stream".to_owned(),
+            other => format!("--{}", other.replace('_', "-")),
+        };
+        arguments.flag(name, &flag, &mut argv);
+    }
+    let stage = match arguments.text("with") {
+        Some("transform") => arguments.text("transform_stage"),
+        _ => arguments.text("enrich_stage"),
+    };
+    if let Some(stage) = stage {
+        argv.push("--".into());
+        argv.push(stage.into());
     }
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
@@ -1397,7 +1482,7 @@ mod tests {
 
     #[test]
     fn arguments_are_checked_for_presence_type_and_range() {
-        let tool = TOOLS.iter().find(|tool| tool.name == "dry_run").unwrap();
+        let tool = TOOLS.iter().find(|tool| tool.name == "sample").unwrap();
         let check = |value: Value| {
             let arguments = value.as_object().unwrap().clone();
             Arguments::checked(tool, &arguments)
@@ -1405,10 +1490,7 @@ mod tests {
                 .map_err(|refusal| refusal.path)
         };
         assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "sample_pages": 10})),
-            Ok(())
-        );
+        assert_eq!(check(json!({"pipeline": "c.yaml", "pages": 10})), Ok(()));
         assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
         assert_eq!(
             check(json!({"pipeline": 7})),
@@ -1416,8 +1498,8 @@ mod tests {
         );
         for pages in [json!(0), json!(11), json!("2"), json!(-1), json!(1.5)] {
             assert_eq!(
-                check(json!({"pipeline": "c.yaml", "sample_pages": pages})),
-                Err("/arguments/sample_pages".to_owned())
+                check(json!({"pipeline": "c.yaml", "pages": pages})),
+                Err("/arguments/pages".to_owned())
             );
         }
     }
@@ -1448,52 +1530,82 @@ mod tests {
             "This is a long-lived HTTP service with its own clients.",
         ),
         (
-            "clyote serve-token-digest",
+            "clyote serve token-digest",
             "This is an offline helper that reads a token from standard input, and the token must not pass through the agent.",
         ),
         (
-            "clyote transform",
-            "It starts the clyote-transform executable, and the transform_ tools below run its commands.",
-        ),
-        (
             "clyote enrich",
-            "It starts the clyote-enrich executable, and the enrich_ tools below run its commands.",
+            "It starts the `clyote enrich` executable, and the enrich_ tools below run its commands.",
         ),
         (
             "clyote ops",
-            "It starts the clyote-ops executable, and the ops_ tools below run its commands.",
+            "It starts the `clyote ops` executable, and the ops_ tools below run its commands.",
         ),
         (
             "clyote mcp",
             "It starts this server, which no tool can start.",
         ),
         (
-            "clyote-transform serve",
+            "clyote transform serve",
             "This is a long-lived service triggered by upstream commits.",
         ),
         (
-            "clyote-transform completions",
+            "clyote transform completions",
             "Shell setup is performed outside MCP.",
         ),
         (
-            "clyote-enrich eval",
+            "clyote enrich eval",
             "It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell.",
         ),
         (
-            "clyote-enrich ledger release",
+            "clyote enrich ledger release",
             "The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell.",
         ),
         (
-            "clyote-enrich completions",
+            "clyote enrich completions",
             "Shell setup is performed outside MCP.",
         ),
         (
-            "clyote-ops completions",
+            "clyote ops completions",
             "Shell setup is performed outside MCP.",
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote-transform`, `clyote-enrich` and `clyote-ops` against
+    /// The commands whose tool does not carry their words yet, or that several tools run. The
+    /// tools take the command's words next, and this table goes away then.
+    const TODAY: &[(&str, &[&str])] = &[
+        ("clyote create pipeline", &["pipeline_create"]),
+        (
+            "clyote create manifest",
+            &["manifest_create", "manifest_import", "source_pull"],
+        ),
+        ("clyote create stage", &["pipeline_add"]),
+        ("clyote list pipelines", &["pipeline_list"]),
+        ("clyote list manifests", &["source_list"]),
+        ("clyote list destinations", &["destination_list"]),
+        ("clyote list streams", &["discover"]),
+        ("clyote list runs", &["status"]),
+        ("clyote list repairs", &["repair_list"]),
+        ("clyote show pipeline", &["inspect"]),
+        ("clyote show manifest", &["source_describe"]),
+        ("clyote show destination", &["destination_describe"]),
+        ("clyote show state", &["state_show"]),
+        ("clyote show run", &["status"]),
+        ("clyote detect pagination", &["manifest_detect_pagination"]),
+        ("clyote infer schema", &["manifest_infer_schema"]),
+        ("clyote check", &["check", "destination_check"]),
+        ("clyote sample", &["sample", "read"]),
+        ("clyote export", &["ops_export"]),
+        (
+            "clyote repair",
+            &["repair_plan", "repair_run", "repair_abandon"],
+        ),
+        ("clyote reset state", &["state_reset"]),
+        ("clyote ops export", &["ops_export"]),
+        ("clyote ops iceberg", &["iceberg_maintain"]),
+    ];
+
+    /// The leaf commands of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` against
     /// the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
@@ -1501,7 +1613,7 @@ mod tests {
     /// test compares its real `help --json` (the walk of its clap tree, hidden commands left out)
     /// with its golden, so a command added to a tree changes the golden, and the golden then
     /// reaches this test. The chain is a gap in a build that turns off the golden comparison
-    /// (`clyote`: `iceberg-rest`; `clyote-ops`: `gcs` with `http`).
+    /// (`clyote`: `iceberg-rest`; `clyote ops`: `gcs` with `http`).
     #[test]
     fn every_golden_command_has_one_tool_or_an_exclusion() {
         let trees = [
@@ -1545,17 +1657,23 @@ mod tests {
                 let verb = path.join("_").replace('-', "_");
                 let (prefix, companion) = match binary {
                     "clyote" => ("", None),
-                    "clyote-transform" => ("transform_", Some(Companion::Transform)),
-                    "clyote-enrich" => ("enrich_", Some(Companion::Enrich)),
-                    "clyote-ops" => ("ops_", Some(Companion::Ops)),
+                    "clyote transform" => ("transform_", Some(Companion::Transform)),
+                    "clyote enrich" => ("enrich_", Some(Companion::Enrich)),
+                    "clyote ops" => ("ops_", Some(Companion::Ops)),
                     _ => panic!("unexpected binary {binary}"),
                 };
-                let expected = format!("{prefix}{verb}");
-                let matching: Vec<_> = TOOLS.iter().filter(|tool| tool.name == expected).collect();
+                let own = format!("{prefix}{verb}");
+                let today = TODAY.iter().find(|entry| entry.0 == command);
+                let expected: Vec<&str> =
+                    today.map_or_else(|| vec![own.as_str()], |entry| entry.1.to_vec());
+                let matching: Vec<_> = TOOLS
+                    .iter()
+                    .filter(|tool| expected.contains(&tool.name))
+                    .collect();
                 if let Some(&(_, reason)) = EXCLUDED.iter().find(|entry| entry.0 == command) {
                     assert!(
                         matching.is_empty(),
-                        "{command} has the tool {expected} and an entry in EXCLUDED: drop one"
+                        "{command} has a tool of {expected:?} and an entry in EXCLUDED: drop one"
                     );
                     assert!(
                         reason.ends_with('.') && reason.len() > 10,
@@ -1571,15 +1689,22 @@ mod tests {
                 }
                 assert_eq!(
                     matching.len(),
-                    1,
-                    "{command} has no tool named {expected} and no entry in EXCLUDED"
+                    expected.len(),
+                    "{command} has no tool of {expected:?} and no entry in EXCLUDED"
                 );
-                assert_eq!(row.trim_matches('`'), expected, "{command}");
-                assert_eq!(matching[0].companion, companion, "{command}");
-                assert!(tools.insert(matching[0].name), "{command}");
+                let named: Vec<String> = expected.iter().map(|name| format!("`{name}`")).collect();
+                assert_eq!(row, named.join(", "), "{command}");
+                for tool in &matching {
+                    // A command of `clyote` may be run by the surface that holds its code.
+                    if today.is_none() {
+                        assert_eq!(tool.companion, companion, "{command}");
+                    }
+                    tools.insert(tool.name);
+                }
                 if let Some(feature) = entry["feature"].as_str() {
+                    let tool = matching[0];
                     assert!(
-                        FEATURE_COMMANDS.contains(&(matching[0].name, &path, companion, feature)),
+                        FEATURE_COMMANDS.contains(&(tool.name, &path, tool.companion, feature)),
                         "{command}"
                     );
                 }
@@ -1828,7 +1953,7 @@ mod tests {
         let pin = clyote_core::digest::sha256_hex(std::fs::read(&capped).unwrap());
         assert!(check_enrich_pipeline(&capped, "/a", Some(&pin)).is_ok());
         assert!(check_enrich_pipeline(&capped, "/a", None).is_err());
-        // Clyote Enrich, not this server, refuses a block with no token total.
+        // `clyote enrich`, not this server, refuses a block with no token total.
         let uncapped_pin = clyote_core::digest::sha256_hex(std::fs::read(&uncapped).unwrap());
         assert!(check_enrich_pipeline(&uncapped, "/a", Some(&uncapped_pin)).is_ok());
         assert!(check_enrich_pipeline(&broken, "/a", Some(&pin)).is_err());

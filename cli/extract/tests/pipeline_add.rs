@@ -1,5 +1,5 @@
-//! Stage insertion: `clyote pipeline
-//! add` inserts one stage into a Pipeline file that exists, keeps every byte outside the inserted
+//! Stage insertion: `clyote create
+//! stage` inserts one stage into a Pipeline file that exists, keeps every byte outside the inserted
 //! lines, and refuses before it writes anything.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;
@@ -60,7 +60,7 @@ impl Bundle {
 
     fn add(&self, extra: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["--json", "pipeline", "add", "--pipeline"])
+            .args(["--json", "create", "stage", "--pipeline"])
             .arg(self.pipeline())
             .args(extra)
             // No companion tool is installed for these tests: the stage's own check is skipped.
@@ -130,7 +130,7 @@ fn succeeded(output: &Output) {
 }
 
 const CLYOTE_ENRICH_FLAGS: [&str; 10] = [
-    "--with",
+    "--kind",
     "enrich",
     "--enrich-input",
     "text:name",
@@ -145,7 +145,7 @@ const CLYOTE_ENRICH_FLAGS: [&str; 10] = [
 #[test]
 fn t49_a_transform_stage_is_added_and_is_the_stage_the_pipeline_loads() {
     let bundle = Bundle::new();
-    succeeded(&bundle.add(&["--with", "transform"]));
+    succeeded(&bundle.add(&["--kind", "transform"]));
     let text = bundle.text();
     assert!(
         text.contains("\ntransform:\n  pokemon-transform:\n"),
@@ -174,7 +174,7 @@ fn t50_every_byte_outside_the_inserted_lines_is_kept() {
     let original = bundle.text();
     let commented = format!("# a note the owner wrote\n{original}# a closing note\n");
     std::fs::write(bundle.pipeline(), &commented).unwrap();
-    succeeded(&bundle.add(&["--with", "transform"]));
+    succeeded(&bundle.add(&["--kind", "transform"]));
     let after = bundle.text();
     assert!(
         after.starts_with(&commented),
@@ -187,9 +187,8 @@ fn t50_every_byte_outside_the_inserted_lines_is_kept() {
     );
     // A second stage lands inside the key that exists, and the bytes after it stay.
     succeeded(&bundle.add(&[
-        "--with",
+        "--kind",
         "transform",
-        "--transform-stage",
         "second",
         "--transform-table",
         "pokemon_two=pokemon",
@@ -211,7 +210,7 @@ fn t50_flow_style_is_refused_and_the_file_is_unchanged() {
     );
     std::fs::write(bundle.pipeline(), &flow).unwrap();
     let before = bundle.files();
-    let output = bundle.add(&["--with", "transform", "--transform-stage", "other"]);
+    let output = bundle.add(&["--kind", "transform", "other"]);
     assert_eq!(refusals(&output), ["CLY-PIPELINE-ADD-FLOW-STYLE"]);
     assert_eq!(bundle.files(), before);
 }
@@ -219,9 +218,9 @@ fn t50_flow_style_is_refused_and_the_file_is_unchanged() {
 #[test]
 fn t50_a_stage_id_that_is_taken_changes_nothing() {
     let bundle = Bundle::new();
-    succeeded(&bundle.add(&["--with", "transform"]));
+    succeeded(&bundle.add(&["--kind", "transform"]));
     let before = bundle.files();
-    let output = bundle.add(&["--with", "transform"]);
+    let output = bundle.add(&["--kind", "transform"]);
     assert_eq!(refusals(&output), ["CLY-STAGE-ID-TAKEN"]);
     assert_eq!(bundle.files(), before);
 }
@@ -231,7 +230,7 @@ fn t51_each_refusal_comes_before_any_write() {
     let cases: Vec<(Vec<&str>, &str)> = vec![
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-model",
                 "p/l/n",
@@ -242,7 +241,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -255,7 +254,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:nothing",
@@ -270,7 +269,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -287,7 +286,7 @@ fn t51_each_refusal_comes_before_any_write() {
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -297,14 +296,14 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "nope",
             ],
             "CLY-STAGE-INPUT-INVALID",
         ),
         (
             vec![
-                "--with",
+                "--kind",
                 "enrich",
                 "--enrich-input",
                 "text:name",
@@ -314,23 +313,23 @@ fn t51_each_refusal_comes_before_any_write() {
                 "10",
                 "--enrich-key",
                 "name",
-                "--enrich-stream",
+                "--stream",
                 "other:pokemon",
             ],
             "CLY-STAGE-INPUT-ELSEWHERE",
         ),
         (
-            vec!["--with", "transform", "--transform-input", "nope"],
+            vec!["--kind", "transform", "--transform-input", "nope"],
             "CLY-STAGE-INPUT-INVALID",
         ),
         (
-            vec!["--with", "transform", "--enrich-input", "file"],
+            vec!["--kind", "transform", "--enrich-input", "file"],
             "CLY-PIPELINE-ADD-REFUSED",
         ),
         (
             // A stream of a Pipeline that is not in the bundle.
             vec![
-                "--with",
+                "--kind",
                 "transform",
                 "--transform-input",
                 "pokemon",
@@ -340,13 +339,10 @@ fn t51_each_refusal_comes_before_any_write() {
             "CLY-STAGE-INPUT-ELSEWHERE",
         ),
         (
-            vec!["--with", "transform", "--transform-stage", "Not Valid"],
+            vec!["--kind", "transform", "Not Valid"],
             "CLY-STAGE-ID-INVALID",
         ),
-        (
-            vec!["--with", "transform", "--transform-stage", "pokemon"],
-            "CLY-STAGE-ID-TAKEN",
-        ),
+        (vec!["--kind", "transform", "pokemon"], "CLY-STAGE-ID-TAKEN"),
     ];
     for (flags, code) in cases {
         let bundle = Bundle::new();
@@ -360,4 +356,23 @@ fn t51_each_refusal_comes_before_any_write() {
         );
         assert_eq!(bundle.files(), before, "{flags:?} wrote");
     }
+}
+
+#[test]
+fn a_planned_stage_shows_its_lines_and_writes_nothing() {
+    let bundle = Bundle::new();
+    let before = bundle.files();
+    let output = bundle.add(&["--kind", "transform", "--plan"]);
+    succeeded(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["plan"], true);
+    assert!(
+        report["content"]
+            .as_str()
+            .unwrap()
+            .contains("pokemon-transform:"),
+        "{report}"
+    );
+    assert_eq!(bundle.files(), before, "--plan wrote");
+    assert!(!bundle.0.join("pipelines/pokemon/sql").exists());
 }

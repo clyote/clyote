@@ -1,4 +1,4 @@
-//! The questions `pipeline create` asks on a terminal, and the cases where it asks none.
+//! The questions `create pipeline` asks on a terminal, and the cases where it asks none.
 //!
 //! The bundle of these tests writes to the `local` destination, which the `localfs` feature
 //! compiles; a build without it has no destination of that type to ask about.
@@ -97,7 +97,6 @@ impl Bundle {
         let path = format!("path={}/data", self.0.display());
         let mut argv = vec![
             "create",
-            "--pipeline",
             "support",
             "--source",
             "tickets",
@@ -290,7 +289,7 @@ fn the_pipeline_file_is_block_yaml_that_reads_back_as_the_values_given() {
     assert_eq!(read, fields, "{text}");
 }
 
-/// `pipeline create` with these arguments in the bundle, and nothing else.
+/// `create pipeline` with these arguments in the bundle, and nothing else.
 fn bare(bundle: &Bundle, arguments: &[&str]) -> CreateArgs {
     let dir = bundle.0.to_string_lossy().into_owned();
     let mut argv = vec!["create", "--dir", &dir];
@@ -307,7 +306,7 @@ fn without_a_terminal_a_missing_name_or_source_names_its_option() {
     let bundle = Bundle::new();
     let mut script = Script::new(&[]);
     let text = refusal(create(bare(&bundle, &[]), &mut script, false));
-    assert!(text.contains("pipeline create NAME"), "{text}");
+    assert!(text.contains("create pipeline NAME"), "{text}");
     let text = refusal(create(bare(&bundle, &["support"]), &mut script, false));
     assert!(text.contains("--from-openapi FILE|URL"), "{text}");
     let text = refusal(create(
@@ -372,7 +371,37 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
     assert!(text.contains(" sample support\n"), "{text}");
     assert!(text.ends_with(" run support\n"), "{text}");
     let command = done.equivalent.expect("the equivalent command is printed");
+    assert!(
+        command.starts_with("clyote create pipeline support --source tickets"),
+        "{command}"
+    );
     assert!(command.contains("--destination local"), "{command}");
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_plan_says_what_would_be_written_and_writes_nothing() {
+    let bundle = Bundle::new();
+    let args = bundle.args(&[
+        "--source-secret",
+        "api_key=env:TICKETS_API_KEY",
+        "--source-value",
+        "start_date=2026-01-01",
+        "--plan",
+    ]);
+    let done = create(args, &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let document = done.planned.as_deref().expect("a plan holds the Pipeline");
+    let text = plan_summary(&done, document);
+    assert!(text.starts_with("Nothing was written."), "{text}");
+    assert!(
+        text.contains("\n  pipelines/support/pipeline.yaml\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nid: support\n"), "{text}");
+    assert!(!bundle.0.join("pipelines").exists());
+    assert!(!bundle.0.join("product.lock").exists());
 }
 
 #[cfg(all(feature = "http", feature = "localfs"))]
@@ -407,6 +436,26 @@ fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
     let text = summary(&done);
     assert!(text.contains("it has no destination yet"), "{text}");
     assert!(!text.contains(" run shop"), "{text}");
+
+    // With `--stream NAME=PATH` the URL is the base, as `create manifest` reads it.
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[
+        ("Write the files without a sample?", &["y"]),
+        ("Destination, or none", &["none"]),
+    ]);
+    let declared = [
+        "shop",
+        "--url",
+        "https://127.0.0.1:1/v1",
+        "--stream",
+        "orders=open/orders",
+    ];
+    create(bare(&bundle, &declared), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let manifest = std::fs::read_to_string(bundle.0.join("manifests/shop/manifest.yaml")).unwrap();
+    assert!(manifest.contains("https://127.0.0.1:1/v1/"), "{manifest}");
+    assert!(manifest.contains("path: open/orders"), "{manifest}");
 }
 
 #[test]

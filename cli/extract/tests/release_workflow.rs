@@ -250,7 +250,6 @@ fn the_run_scripts_carry_the_release_steps() {
         "--sbom=true",
         "--provenance=mode=max",
         "--target runtime",
-        "--target ops",
         "imagetools create",
         "cosign sign --yes",
         "cosign verify",
@@ -260,7 +259,7 @@ fn the_run_scripts_carry_the_release_steps() {
         "cargo metadata --locked",
         "memory-report",
         "docker cp \"$container:/usr/share/doc/clyote/.\" package/",
-        "tar -czf \"$archive\" -C package \"$binary\" \"${links[@]}\" LICENSE NOTICE THIRD_PARTY_NOTICES",
+        "tar -czf \"$archive\" -C package \"$binary\" LICENSE NOTICE THIRD_PARTY_NOTICES",
         "published/LICENSE published/NOTICE published/THIRD_PARTY_NOTICES",
         "published/*.tar.gz published/*.tar.gz.sha256",
     ] {
@@ -520,7 +519,7 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
             needed.push(format!("schemas/{name}"));
         }
     }
-    // clyote-mcp embeds pages of docs/: read the include_str! lines of its resources.
+    // clyote mcp embeds pages of docs/: read the include_str! lines of its resources.
     let resources = fs::read_to_string(root.join("cli/mcp/src/resources.rs")).unwrap();
     let mut pages = 0;
     for line in resources
@@ -538,7 +537,7 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
     }
     assert!(
         pages >= 3,
-        "clyote-mcp resources lost their include_str! lines"
+        "clyote mcp resources lost their include_str! lines"
     );
     // Cargo reads every workspace member while it resolves the workspace: the manifest, the sources and
     // each target path the manifest names, so every tracked file of a member must reach the build.
@@ -587,7 +586,7 @@ fn no_floating_tag_is_pushed() {
     let joined = text.replace("\\\n", " ");
     // `--push` appears only in the publishing branch of the build, which a tag push selects.
     let pushes: Vec<&str> = joined.lines().filter(|l| l.contains("--push")).collect();
-    assert_eq!(pushes.len(), 2, "one push per image: {pushes:?}");
+    assert_eq!(pushes.len(), 1, "one image, one push: {pushes:?}");
     for line in pushes {
         assert!(
             line.trim_start().starts_with("output=(--sbom=true"),
@@ -598,18 +597,16 @@ fn no_floating_tag_is_pushed() {
         .lines()
         .filter(|l| l.contains("docker buildx build"))
         .collect();
-    assert_eq!(builds.len(), 2);
+    assert_eq!(builds.len(), 1);
     for line in builds {
         assert!(
-            line.contains("--tag \"$IMAGE:$VERSION-$ARCH\"")
-                || line.contains("--tag \"$IMAGE:$VERSION-$ARCH-ops\""),
+            line.contains("--tag \"$IMAGE:$VERSION-$ARCH\""),
             "a build without a version tag: {line}"
         );
     }
     for line in joined.lines().filter(|l| l.contains("imagetools create")) {
         assert!(
-            line.contains("--tag \"$IMAGE:$VERSION\"")
-                || line.contains("--tag \"$IMAGE:$VERSION-ops\""),
+            line.contains("--tag \"$IMAGE:$VERSION\""),
             "imagetools create without a version tag: {line}"
         );
     }
@@ -1124,9 +1121,8 @@ fn a_release_candidate_tag_gives_valid_image_tags_and_archive_names() {
     // A registry tag is at most 128 characters of letters, digits, `_`, `.` and `-`, not starting with `.` or `-`.
     for image_tag in [
         version.to_string(),
-        format!("{version}-ops"),
         format!("{version}-amd64"),
-        format!("{version}-arm64-ops"),
+        format!("{version}-arm64"),
     ] {
         assert!(image_tag.len() <= 128);
         assert!(!image_tag.starts_with(['.', '-']));
