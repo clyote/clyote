@@ -1168,3 +1168,84 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
         assert!(!written.exists());
     }
 }
+
+/// A TLS server on loopback that answers every request with one page of two orders, and the file of
+/// its certificate.
+fn api(directory: &Path) -> (u16, PathBuf) {
+    use std::io::{Read, Write};
+    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let pem = directory.join("ca.pem");
+    std::fs::write(&pem, certificate.cert.pem()).unwrap();
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
+    let config = std::sync::Arc::new(
+        rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.cert.der().clone()], key.into())
+        .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // The thread ends with the test process.
+    std::thread::spawn(move || {
+        for socket in listener.incoming().flatten() {
+            let mut tls = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(config.clone()).unwrap(),
+                socket,
+            );
+            let mut request = Vec::new();
+            let mut byte = [0; 1];
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 16_384 {
+                if tls.read_exact(&mut byte).is_err() {
+                    break;
+                }
+                request.push(byte[0]);
+            }
+            let body = r#"{"data":[{"id":1,"status":"open"},{"id":2,"status":"paid"}]}"#;
+            let _ = write!(
+                tls,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = tls.flush();
+        }
+    });
+    (port, pem)
+}
+
+#[test]
+fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command() {
+    let workspace = Workspace::new();
+    let (port, certificate) = api(&workspace.0);
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args([
+            "pipeline", "create", "orders", "--stream", "orders", "--yes",
+        ])
+        .args(["--url", &format!("https://localhost:{port}/v1/orders")])
+        .args(["--destination", "local", "--destination-value"])
+        .arg(format!("path={}", workspace.0.join("data").display()))
+        .args(["--destination-value", "format=jsonl", "--dir"])
+        .arg(workspace.repo())
+        .env("CLYOTE_TEST_CA_CERT", &certificate)
+        .env_remove("CLYOTE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    success(&output);
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(told.contains("The records are under `data`"), "{told}");
+    assert!(told.contains("2 record(s) from one page"), "{told}");
+    assert!(told.contains("Fields: id, status"), "{told}");
+    assert!(!told.contains("paid"), "a value was shown unasked: {told}");
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(printed.contains("connects orders to local"), "{printed}");
+    let manifest =
+        std::fs::read_to_string(workspace.repo().join("manifests/orders/manifest.yaml")).unwrap();
+    assert!(manifest.contains("records_path"), "{manifest}");
+    assert!(manifest.contains("status"), "{manifest}");
+    success(&validate(
+        &workspace.repo().join("pipelines/orders/pipeline.yaml"),
+    ));
+}

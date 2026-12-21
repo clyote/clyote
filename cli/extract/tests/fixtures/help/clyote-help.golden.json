@@ -210,29 +210,102 @@
         "pipeline",
         "create"
       ],
-      "about": "Write one Pipeline from flags and from what each manifest asks for; secrets only as references",
+      "about": "Connect a source to a destination; at a terminal, asks for what is missing",
       "takes_documents": [
         "pipeline:writes",
         "source_manifest:writes",
         "destination_manifest:reads"
       ],
       "effect": "writes_files",
+      "reaches": [
+        "source"
+      ],
       "arguments": [
+        {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The Pipeline's id and folder name. It names the state, so it is chosen, never derived"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline's id and folder name. It names the state, so it is chosen, never derived"
+          "help": "The same as NAME"
         },
         {
           "long": "--source",
           "value_name": "SOURCE",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
           "help": "A manifest id `source list` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`"
+        },
+        {
+          "long": "--from-openapi",
+          "value_name": "FILE|URL",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first"
+        },
+        {
+          "long": "--url",
+          "value_name": "URL",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The URL of one list of an API, with --stream NAME: its manifest is written first"
+        },
+        {
+          "long": "--auth",
+          "value_name": "AUTH",
+          "value_type": "string",
+          "possible_values": [
+            "none",
+            "bearer",
+            "api_key",
+            "basic"
+          ],
+          "required": false,
+          "repeatable": false,
+          "help": "With --url: how the API authenticates a request. Default none"
+        },
+        {
+          "long": "--auth-header",
+          "value_name": "HEADER",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "With `--auth api_key`: the header that carries the key"
+        },
+        {
+          "long": "--auth-param",
+          "value_name": "PARAMETER",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "With `--auth api_key`: the query parameter that carries the key"
+        },
+        {
+          "long": "--header",
+          "value_name": "NAME=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "With --url: a header every request sends, NAME=VALUE. Repeatable"
+        },
+        {
+          "long": "--records-path",
+          "value_name": "FIELD[.FIELD]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "With --url: the field of the response that holds the records, when it is not found"
         },
         {
           "long": "--destination",
@@ -353,8 +426,24 @@
           "--stream"
         ],
         [
+          "--from-openapi",
+          "--source"
+        ],
+        [
+          "--from-openapi",
+          "--url"
+        ],
+        [
           "--interactive",
           "--yes"
+        ],
+        [
+          "--pipeline",
+          "name"
+        ],
+        [
+          "--source",
+          "--url"
         ]
       ]
     },

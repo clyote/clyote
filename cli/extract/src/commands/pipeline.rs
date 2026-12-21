@@ -30,7 +30,7 @@ pub(crate) struct PipelineArgs {
 enum PipelineCommand {
     /// List the Pipeline files under the bundle's pipelines folder, without contacting anything.
     List(list::ListArgs),
-    /// Write one Pipeline from flags and from what each manifest asks for; secrets only as references.
+    /// Connect a source to a destination; at a terminal, asks for what is missing.
     Create(Box<create::CreateArgs>),
     /// Add one Clyote Transform or Clyote Enrich stage to a Pipeline file, inserting its lines without reformatting the rest.
     Add(Box<add::AddArgs>),

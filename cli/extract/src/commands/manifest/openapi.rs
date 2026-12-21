@@ -13,7 +13,7 @@ const MAX_REF_DEPTH: usize = 32;
 
 /// A draft manifest from an OpenAPI 3 document, and what the draft could not carry over. `id` names
 /// the manifest; without it the id comes from the file name.
-pub(super) fn bootstrap_manifest(
+pub(crate) fn bootstrap_manifest(
     path: &Path,
     id: Option<&str>,
 ) -> Result<(String, Vec<u8>, Vec<String>), String> {

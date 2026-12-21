@@ -34,7 +34,7 @@ path. Every command below takes the global `--json`.
 | `clyote destination describe <id>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote destination check --pipeline <file> [--timeout-seconds N]` | Loads the Pipeline as `validate` does, then checks access to the destination it names without publishing records. | nothing |
 | `clyote pipeline list [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
-| `clyote pipeline create` | Writes one Pipeline (below). | `pipelines/<id>/pipeline.yaml`, the source manifest copy, `product.lock` |
+| `clyote pipeline create [NAME]` | Connects a source to a destination (below). Offline for a manifest that exists; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml`, `product.lock` |
 
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children.
@@ -98,7 +98,22 @@ exits 2 with `CLY-COMMAND-MOVED` and names the path above that replaces it.
 
 ## clyote pipeline create
 
-Write one Pipeline from a source manifest and a destination manifest, entirely offline:
+A Pipeline connects a source to a destination. At a terminal, this is the whole path:
+
+```sh
+clyote pipeline create orders
+```
+
+It asks for what the flags do not give: the source (a manifest the bundle or the binary has, an OpenAPI
+document, or the URL of one list of an API), the values its manifest requires, and the destination.
+For a document or a URL it writes the manifest first: it reads one page, finds where the records are,
+looks for the pagination and the schema of up to three streams, says what it tried and found, and
+shows the count and the field names of a sample (the values only if you ask, as they can hold personal
+data). It writes the files only at the end, so a failure or an interrupt leaves none behind, and it says
+which file is the source and which one connects it.
+
+Every question has a flag, so the same runs without a terminal. Over a manifest that exists it is
+entirely offline:
 
 ```sh
 clyote source describe pokeapi
@@ -111,11 +126,31 @@ clyote pipeline create --pipeline pokemon --source pokeapi \
   --destination-value format=parquet --dir ./pipelines-repo --yes
 ```
 
+From the URL of one list, or from an OpenAPI document:
+
+```sh
+clyote pipeline create orders --url https://api.example.com/v1/orders --stream orders \
+  --auth bearer --source-secret api_token=env:ORDERS_API_TOKEN \
+  --destination local --destination-value path=/var/lib/clyote/orders \
+  --destination-value format=parquet --yes
+clyote pipeline create billing --from-openapi ./openapi.yaml --stream invoices --yes
+```
+
 | Flag | Contract |
 |---|---|
-| `--pipeline <id>` | Required. The Pipeline's `id` and folder name. It names the state, so it is chosen, never derived. |
-| `--source <id>` | Required. An id `source list` shows. A shipped manifest is copied into `manifests/<id>/` and pinned in `product.lock`. |
-| `--destination <id>` | Required. An id `destination list` shows as available. |
+| `NAME` or `--pipeline <id>` | The Pipeline's `id` and folder name. It names the state, so it is chosen, never derived. |
+| `--source <id>` | An id `source list` shows. A shipped manifest is copied into `manifests/<id>/` and pinned in `product.lock`. |
+| `--from-openapi FILE\|URL` | An OpenAPI 3 document. Its manifest is written under the Pipeline's name. |
+| `--url URL` | The URL of one list of an API, with `--stream NAME`. Its manifest is written under the Pipeline's name. |
+| `--auth`, `--auth-header`, `--auth-param`, `--header NAME=VALUE` | With `--url`: as for `manifest create`. |
+| `--records-path FIELD[.FIELD]` | With `--url`: where the records are in a response, when it is not found. |
+| `--destination <id>` | An id `destination list` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
+
+`--source`, `--from-openapi` and `--url` exclude each other. Without a terminal, or with `--yes`, one of
+them and the name are required. A manifest that already has the Pipeline's name is not written over
+without `--force`: at a terminal the command asks to use it. When the sample cannot be read, the command
+asks before it writes without one; without a terminal it exits 2 with `CLY-PIPELINE-SAMPLE-FAILED` and
+writes nothing.
 | `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
@@ -161,7 +196,7 @@ stream the manifest gives none is written as an open object, which its item of `
 `product.lock` is JSON. It records the binary version, API version, schema digest and a map from each
 vendored manifest path to its SHA-256. The schema digest hashes the sorted schema file names, each
 followed by a NUL byte and that file's bytes. The same flags with the same binary produce the same file
-bytes.
+bytes, for a manifest that exists.
 
 An existing Pipeline requires `--force`, even when its files would be identical; without it the
 command exits 2 with `CLY-PIPELINE-WRITE-REFUSED` and changes nothing. A new Pipeline reuses

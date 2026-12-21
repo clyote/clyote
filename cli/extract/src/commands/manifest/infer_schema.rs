@@ -15,25 +15,25 @@ const MAX_SCHEMA_DEPTH: usize = 32;
 pub(crate) struct InferSchemaArgs {
     /// The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated.
     #[arg(long)]
-    pipeline: PathBuf,
+    pub(crate) pipeline: PathBuf,
     /// Infer schema only for this stream: its name, or NAMESPACE/NAME (defaults to all selected streams).
     #[arg(long)]
-    stream: Option<String>,
+    pub(crate) stream: Option<String>,
     /// Maximum pages to read per stream (default 3, max 10).
     #[arg(long, default_value_t = 3)]
-    max_pages: usize,
+    pub(crate) max_pages: usize,
     /// Maximum total records to sample (default 500, max 5000).
     #[arg(long, default_value_t = 500)]
-    max_records: usize,
+    pub(crate) max_records: usize,
     /// Update the Pipeline's manifest in place.
     #[arg(long, conflicts_with = "output")]
-    write: bool,
+    pub(crate) write: bool,
     /// Write the updated manifest to this path instead of stdout.
     #[arg(long)]
-    output: Option<PathBuf>,
+    pub(crate) output: Option<PathBuf>,
 }
 
-pub(super) fn run(args: InferSchemaArgs) -> Result<(), String> {
+pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
     if args.max_pages == 0 || args.max_pages > MAX_PAGES_CAP {
         return Err(format!(
             "CLY-MANIFEST-INFER-LIMIT: --max-pages must be between 1 and {MAX_PAGES_CAP}."
@@ -223,7 +223,7 @@ fn selections(pipeline: &Value, targets: Option<&[(Option<String>, String, usize
         .collect()
 }
 
-fn sample_records(
+pub(crate) fn sample_records(
     plan: &clyote_core::execution::ExecutionPlan,
     resolver_secret_pins: &BTreeMap<String, String>,
     remaining_limits: Limits,

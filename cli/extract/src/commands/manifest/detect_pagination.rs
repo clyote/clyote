@@ -15,23 +15,23 @@ const MAX_REQUESTS_CAP: usize = 3;
 pub(crate) struct DetectPaginationArgs {
     /// The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated.
     #[arg(long)]
-    pipeline: PathBuf,
+    pub(crate) pipeline: PathBuf,
     /// Target stream to probe and annotate: its name, or `NAMESPACE/NAME` when streams of several
     /// namespaces share the name.
     #[arg(long)]
-    stream: String,
+    pub(crate) stream: String,
     /// Maximum GET requests allowed (default 2, max 3).
     #[arg(long, default_value_t = 2)]
-    max_requests: usize,
+    pub(crate) max_requests: usize,
     /// Update the Pipeline's manifest in place.
     #[arg(long, conflicts_with = "output")]
-    write: bool,
+    pub(crate) write: bool,
     /// Write the updated manifest to this path instead of stdout.
     #[arg(long)]
-    output: Option<PathBuf>,
+    pub(crate) output: Option<PathBuf>,
 }
 
-pub(super) fn run(args: DetectPaginationArgs) -> Result<(), String> {
+pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
     if args.max_requests == 0 || args.max_requests > MAX_REQUESTS_CAP {
         return Err(format!(
             "CLY-MANIFEST-DETECT-LIMIT: --max-requests must be between 1 and {MAX_REQUESTS_CAP}."
@@ -229,7 +229,7 @@ struct CapturedExchange {
     response_body: Vec<u8>,
 }
 
-struct GetProbeHttpPort<H> {
+pub(crate) struct GetProbeHttpPort<H> {
     inner: H,
     max_requests: usize,
     requests_sent: usize,
@@ -237,13 +237,20 @@ struct GetProbeHttpPort<H> {
 }
 
 impl<H> GetProbeHttpPort<H> {
-    fn new(inner: H, max_requests: usize) -> Self {
+    pub(crate) fn new(inner: H, max_requests: usize) -> Self {
         Self {
             inner,
             max_requests,
             requests_sent: 0,
             first_exchange: None,
         }
+    }
+
+    /// The body of the first response.
+    pub(crate) fn first_body(&self) -> Option<&[u8]> {
+        self.first_exchange
+            .as_ref()
+            .map(|exchange| exchange.response_body.as_slice())
     }
 }
 

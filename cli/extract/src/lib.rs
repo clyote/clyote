@@ -269,7 +269,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Source],
             unavailable_feature: None,
         },
         Ann {

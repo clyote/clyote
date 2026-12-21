@@ -4,7 +4,7 @@ use super::*;
 fn an_import_ends_by_naming_the_next_command_for_where_the_draft_went() {
     let beside = next_step(Some(Path::new("manifests/orders/manifest.yaml")), "orders");
     assert!(
-        beside.contains("pipeline create --pipeline orders --source orders --interactive"),
+        beside.contains("pipeline create orders --source orders"),
         "{beside}"
     );
     assert!(!beside.contains("save the draft"), "{beside}");

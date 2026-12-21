@@ -1,9 +1,9 @@
 //! `clyote manifest`: derive a draft manifest from an OpenAPI document and bootstrap helpers.
-mod create;
+pub(crate) mod create;
 pub(crate) mod detect_pagination;
 mod import;
 pub(crate) mod infer_schema;
-mod openapi;
+pub(crate) mod openapi;
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::path::Path;

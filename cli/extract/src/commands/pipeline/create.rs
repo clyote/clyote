@@ -1,5 +1,7 @@
-//! `clyote pipeline create`: write one Pipeline from flags and from what each manifest's
-//! `config_schema` says must be filled.
+//! `clyote pipeline create`: connect a source to a destination, from flags and from what each
+//! manifest's `config_schema` says must be filled. At a terminal it asks for what is missing
+//! (`guided`), and it writes the source's manifest first when the source is an OpenAPI document or
+//! the address of an API.
 //!
 //! Every refusal happens before a file is written: the files are staged in a scratch directory, the
 //! Pipeline is loaded from there as `validate` loads it, and only then are they installed.
@@ -7,6 +9,8 @@ use super::install::{self, Stage};
 use super::interactive::{Prompter, Terminal, ask_with_attempts};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems};
+mod guided;
+
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
@@ -16,6 +20,7 @@ use clyote_core::{
     ValueRole,
     digest::{BodyDigest, sha256_hex},
     execution::valid_secret_reference,
+    product::binary::CLI,
     valid_document_id,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -31,11 +36,35 @@ const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwr
 #[derive(clap::Args, Debug)]
 pub(super) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
+    #[arg(value_name = "NAME", conflicts_with = "pipeline")]
+    name: Option<String>,
+    /// The same as NAME.
     #[arg(long)]
-    pipeline: String,
+    pipeline: Option<String>,
     /// A manifest id `source list` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`.
-    #[arg(long)]
-    source: String,
+    #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
+    source: Option<String>,
+    /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
+    #[arg(long = "from-openapi", value_name = "FILE|URL", conflicts_with = "url")]
+    from_openapi: Option<String>,
+    /// The URL of one list of an API, with --stream NAME: its manifest is written first.
+    #[arg(long, value_name = "URL")]
+    url: Option<String>,
+    /// With --url: how the API authenticates a request. Default none.
+    #[arg(long, value_parser = ["none", "bearer", "api_key", "basic"])]
+    auth: Option<String>,
+    /// With `--auth api_key`: the header that carries the key.
+    #[arg(long = "auth-header", value_name = "HEADER")]
+    auth_header: Option<String>,
+    /// With `--auth api_key`: the query parameter that carries the key.
+    #[arg(long = "auth-param", value_name = "PARAMETER")]
+    auth_param: Option<String>,
+    /// With --url: a header every request sends, NAME=VALUE. Repeatable.
+    #[arg(long = "header", value_name = "NAME=VALUE")]
+    header: Vec<String>,
+    /// With --url: the field of the response that holds the records, when it is not found.
+    #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
+    records_path: Option<String>,
     /// A destination id `destination list` shows as available. Optional for a Pipeline used only
     /// with `validate`, `read`, `discover`, `check` and `dry-run`.
     #[arg(long)]
@@ -80,6 +109,10 @@ pub(super) struct CreateArgs {
 
 /// What a successful run reports.
 struct Done {
+    name: String,
+    source: String,
+    destination: Option<String>,
+    dir: PathBuf,
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
@@ -104,10 +137,7 @@ pub(super) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 if let Some(command) = &done.equivalent {
                     println!("{command}");
                 }
-                println!(
-                    "Created {0}. Next: review the values and secret references, run `clyote validate --pipeline {0}`, then commit.",
-                    done.pipeline
-                );
+                print!("{}", summary(&done));
             }
             ExitCode::from(EXIT_SUCCESS)
         }
@@ -116,6 +146,34 @@ pub(super) fn run(args: CreateArgs, json: bool) -> ExitCode {
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }
+}
+
+/// Which file is which, and the commands that come next.
+fn summary(done: &Done) -> String {
+    let Done {
+        name,
+        source,
+        pipeline,
+        ..
+    } = done;
+    let manifest = format!("manifests/{source}/manifest.yaml");
+    let width = manifest.len().max(pipeline.len());
+    let joins = match &done.destination {
+        Some(destination) => format!("connects {source} to {destination}"),
+        None => format!("reads {source}; it has no destination yet"),
+    };
+    let place = if done.dir == Path::new(".") {
+        String::new()
+    } else {
+        format!(" in {}", done.dir.display())
+    };
+    let mut text = format!(
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\nNext{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
+    );
+    if done.destination.is_some() {
+        text.push_str(&format!("  {CLI} run {name}\n"));
+    }
+    text
 }
 
 const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate --pipeline pipelines/<id>/pipeline.yaml`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
@@ -408,14 +466,6 @@ fn create(
     prompter: &mut dyn Prompter,
     terminal: bool,
 ) -> Result<Done, Vec<Problem>> {
-    if !valid_document_id(&args.pipeline) {
-        return Err(vec![Problem::new(
-            "CLY-PIPELINE-ID-INVALID",
-            "pipeline",
-            "/id",
-            "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
-        )]);
-    }
     if args.interactive && !terminal {
         return Err(vec![Problem::new(
             "CLY-PIPELINE-INTERACTIVE-REFUSED",
@@ -423,6 +473,23 @@ fn create(
             "",
             "--interactive needs a terminal on stdin.",
         )]);
+    }
+    let asking = !args.yes && terminal;
+    let (id, mut asked) = guided::name(&args, prompter, asking)?;
+    if !valid_document_id(&id) {
+        return Err(vec![Problem::new(
+            "CLY-PIPELINE-ID-INVALID",
+            "pipeline",
+            "/id",
+            "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
+        )]);
+    }
+    args.pipeline = Some(id.clone());
+    // Refused before any question, as the installation would refuse it at the end.
+    if args.dir.join("pipelines").join(&id).exists() && !args.force {
+        return Err(refused(format!(
+            "pipeline {id} already exists; use --force to replace it"
+        )));
     }
     for (_, expected, bytes) in assets::CATALOG {
         if sha256_hex(bytes) != *expected {
@@ -432,12 +499,26 @@ fn create(
         }
     }
 
-    // The source: a manifest of the bundle, or a shipped one. A local manifest under a shipped id
-    // with other bytes would make the id mean two things, so it is refused until one is renamed.
-    let manifests = source::collect(&args.dir).map_err(refused)?;
+    // The source: a manifest of the bundle, a shipped one, or one drafted now. A local manifest
+    // under a shipped id with other bytes would make the id mean two things, so it is refused until
+    // one is renamed.
+    let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
+    asked |= chosen_at_terminal;
+    let (source_id, manifests) = match &origin {
+        guided::Origin::Manifest(source_id) => (
+            source_id.clone(),
+            source::collect(&args.dir).map_err(refused)?,
+        ),
+        drafted => {
+            let drafted = guided::draft(&mut args, &id, drafted, prompter, asking)?;
+            asked |= drafted.asked;
+            (id.clone(), vec![drafted.manifest])
+        }
+    };
+    args.source = Some(source_id.clone());
     let manifest: &SourceManifest = manifests
         .iter()
-        .find(|manifest| manifest.id == args.source)
+        .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
             vec![Problem::new(
                 "CLY-MANIFEST-NOT-FOUND",
@@ -481,6 +562,10 @@ fn create(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
+    if args.destination.is_none() && asking {
+        args.destination = guided::destination(prompter)?;
+        asked |= args.destination.is_some();
+    }
     let write_mode = args
         .write_mode
         .clone()
@@ -553,7 +638,6 @@ fn create(
 
     // The values: parsed as each schema types them, refused as each schema allows, asked for on a
     // terminal when required ones are missing.
-    let asking = !args.yes && terminal;
     let mut problems = Vec::new();
     let mut source_block = read_flags(
         Role::Source,
@@ -579,7 +663,6 @@ fn create(
     if !problems.is_empty() {
         return Err(problems);
     }
-    let mut asked = false;
     let mut pending: Vec<(Role, &Resolved)> = vec![(Role::Source, &source_side)];
     pending.extend(
         destination_side
@@ -662,7 +745,7 @@ fn create(
         let loaded = clyote_core::load_source_execution(
             &staged_manifest,
             json!({
-                "id": args.pipeline,
+                "id": id,
                 "streams": [],
                 "config": discovery,
                 "secrets": source_block.secrets,
@@ -727,7 +810,7 @@ fn create(
         value
     };
     let mut pipeline = json!({
-        "id": args.pipeline,
+        "id": id,
         "source": block_of(&source_side.id, &source_block),
         "streams": streams,
     });
@@ -740,7 +823,7 @@ fn create(
     if built_in && pipeline.get("output").is_some() {
         pipeline["output"]["schema"] = json!({"type": "object"});
     }
-    let pipeline_relative = format!("pipelines/{}/pipeline.yaml", args.pipeline);
+    let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
     let mut files = Files::new();
     files.insert(manifest_relative.clone(), manifest.bytes.clone());
@@ -801,8 +884,7 @@ fn create(
         .into_bytes(),
     );
     files.insert(PathBuf::from("README.md"), README.as_bytes().to_vec());
-    install::preflight(&args.dir, &files, &[args.pipeline.as_str()], args.force)
-        .map_err(refused)?;
+    install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;
     stage.write(&files).map_err(refused)?;
     crate::commands::load_pipeline_for_source(Some(&stage.0.join(&pipeline_relative)))
         .and_then(|loaded| crate::commands::check_transform(&loaded))
@@ -819,6 +901,10 @@ fn create(
     args.write_mode = Some(write_mode);
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
     Ok(Done {
+        name: id,
+        source: source_id,
+        destination: args.destination,
+        dir: args.dir,
         pipeline: pipeline_relative,
         files: written,
         equivalent,
@@ -1016,8 +1102,14 @@ fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
 fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) -> String {
     let mut parts = vec![
         "clyote pipeline create".to_owned(),
-        format!("--pipeline {}", quote(&args.pipeline)),
-        format!("--source {}", quote(&args.source)),
+        format!(
+            "--pipeline {}",
+            quote(args.pipeline.as_deref().unwrap_or_default())
+        ),
+        format!(
+            "--source {}",
+            quote(args.source.as_deref().unwrap_or_default())
+        ),
     ];
     if let Some(id) = &args.destination {
         parts.push(format!("--destination {}", quote(id)));

@@ -5822,6 +5822,9 @@ fn neutral_scan_errors_on_a_member_without_sources_and_tolerates_a_planned_crate
     );
 }
 
+/// A Pipeline over a manifest that exists is written offline. `pipeline/create/guided.rs` is the one
+/// part that reads an API: it runs only when the manifest is written first, from `--from-openapi` or
+/// `--url`, and is left out of this list for that reason.
 #[test]
 fn pipeline_create_has_no_socket_client_or_secret_resolution_path() {
     let root = workspace_root();
