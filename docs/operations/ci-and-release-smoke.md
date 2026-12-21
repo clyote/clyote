@@ -86,7 +86,7 @@ with `not-run` scenarios when the run stops early.
 authorized. The scenario bodies, the exact `bq`/`gcloud` output parsing, the
 `bq update --clear_label` step, concurrency timing (8 s source delay) and the
 error-code strings are unvalidated against a provider. The ownership check in
-`destinations/bigquery/src/bigquery_planner/table.rs` is not a confirmed bug; it still needs this
+`providers/gcp/bigquery/src/bigquery_planner/table.rs` is not a confirmed bug; it still needs this
 live run. Record the first live result in `evidence.json` before treating the
 release as provider-validated.
 

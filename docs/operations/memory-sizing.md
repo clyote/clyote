@@ -616,11 +616,11 @@ disk does.
 
 **DuckDB past the instance.** The derived limit does not bound a run's total memory, so a run
 larger than the instance can still be killed by the kernel. What the code does on the engine's
-out-of-memory or full temp directory (read from `destinations/duckdb/src/sink.rs` and `run.rs`,
+out-of-memory or full temp directory (read from `adapters/duckdb/src/sink.rs` and `run.rs`,
 not run in a test): every engine error while extraction stages records becomes
 `ExecutionError::Sink`, which ends the run `execution_failed`. A full temp directory gives the same
 code, because the engine's own message is discarded. `storage_failed` is the code only when the
-database cannot be opened (`cli/extract/src/runtimes/duckdb.rs`), not for a run that outgrows
+database cannot be opened (`adapters/duckdb/src/runtime.rs`), not for a run that outgrows
 the instance. A publication failure on the database after the extraction is durable is released
 for retry, not ended, because its message starts with `database_`. No cgroup measurement of
 DuckDB exists: the host figures above show the resident set can pass the memory limit.

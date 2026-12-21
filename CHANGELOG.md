@@ -16,6 +16,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Optimisation.** The executable holds the DataFusion SQL engine, so the release build uses thin LTO and 16 codegen units for all of it, where extract and load were built with fat LTO and one codegen unit. The effect on speed and memory use has not been measured.
 - **Packages.** The extract-and-load package is `clyote-extract` (`cli/extract`). `clyote-ops`, `clyote-mcp`, `clyote-transform-cli` and `clyote-enrich-cli` are libraries with a thin executable each, for development.
 
+### Documentation
+
+- **The README has the Clyote logo and new images** in place of the banner and the drawings of the former name, states what the default build holds in one table, and is shorter. Four pages named source files by paths that had moved, and the source index said the default build leaves `files` out.
+
 ## [0.2.0] - 2026-12-21
 
 Runnel is now Clyote. This is the first release under the new name, from the repository `clyote/clyote-cli`. The change is a hard cut: there are no aliases, no fallback reads of an old name and no migration of data. [Upgrading](docs/operations/upgrading.md#coming-from-runnel-01x) has the old and new names side by side. It was written without a build or a test run on the machine that wrote it; the hosted gate compiles and runs everything below for the first time.
