@@ -1,4 +1,5 @@
-//! The `clyote-enrich` binary's library: `clyote-enrich validate`, `clyote-enrich plan` and `clyote-enrich run`.
+//! The `clyote-enrich` command surface: `clyote-enrich validate`, `clyote-enrich plan` and `clyote-enrich run`. The
+//! `clyote-enrich` executable and `clyote enrich` both call [`run`](fn@run).
 //!
 //! `clyote-enrich validate` is the offline check of a pipeline with an `enrich` stage. `clyote-enrich plan` reads the
 //! pipeline's input and prints what a run would call and cost, with nothing paid and nothing
@@ -15,6 +16,7 @@
 //! threshold ([`taxonomy`]). The library reads the documents and the files they
 //! name, hands them to `clyote-enrich-engine`, and reports what the engine found.
 
+mod app;
 pub mod batch;
 pub mod cache_prune;
 pub mod cost;
@@ -43,3 +45,5 @@ pub mod validate;
 pub mod vertex;
 
 pub use documents::register;
+
+pub use app::run;

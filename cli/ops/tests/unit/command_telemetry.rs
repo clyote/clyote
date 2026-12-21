@@ -111,7 +111,7 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         );
     }
     // The commands that had a span keep it, in the dispatch.
-    let main = include_str!("../../src/main.rs");
+    let main = include_str!("../../src/lib.rs");
     for operation in [
         "clyote-ops.export",
         "clyote-ops.gc",
