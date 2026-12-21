@@ -67,7 +67,8 @@ fn each_word_runs_its_surface_with_no_other_executable_beside() {
         text(&run(&clyote, &["--version"], &[]).stdout),
         format!("clyote {VERSION}\n")
     );
-    for word in held() {
+    // `transform` is not a word a person types: it answers with the new command.
+    for word in held().into_iter().filter(|word| *word != "transform") {
         let output = run(&clyote, &[word, "--version"], &[]);
         assert_eq!(
             output.status.code(),

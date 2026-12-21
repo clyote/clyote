@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 
 /// How a command is covered by telemetry.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandTelemetry {
     /// The dispatch of the binary starts the process telemetry once and observes the command with
     /// [`super::observed_command`]: the span `operation`, one `{service}.commands` count, the finish

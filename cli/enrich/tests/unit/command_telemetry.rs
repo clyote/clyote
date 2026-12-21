@@ -7,7 +7,7 @@ use clyote_runtime::telemetry::{
     CommandTelemetry, invoked_path, paths_where, telemetry_of, verify_table,
 };
 
-use super::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli};
+use super::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli, INTERNAL};
 
 fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
     let args: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -23,7 +23,12 @@ fn observed_as(operation: &'static str, start_failure_class: &'static str) -> Co
 
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
-    verify_table("enrich", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY)
+    let visible: Vec<_> = COMMAND_TELEMETRY
+        .iter()
+        .filter(|(path, _)| !INTERNAL.contains(&path[0]))
+        .copied()
+        .collect();
+    verify_table("enrich", COMMAND_ANNOTATIONS, &visible)
         .unwrap_or_else(|errors| panic!("clyote enrich telemetry drifted:\n{}", errors.join("\n")));
 }
 

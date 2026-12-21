@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote files document",
-  "description": "The document of a files source (kind: files). It declares streams of Parquet, CSV, JSON, JSONL, Avro, ORC or Excel (.xlsx) objects under local file:/// or object-storage prefixes, written by anything. This schema checks shape only; clyote validate and clyote transform run stay authoritative: they also refuse overlapping prefixes (CLY-FILES-PATH-OVERLAP) and duplicate column names (CLY-FILES-COLUMN-DUPLICATE). See docs/reference/sources/files.md.",
+  "description": "The document of a files source (kind: files). It declares streams of Parquet, CSV, JSON, JSONL, Avro, ORC or Excel (.xlsx) objects under local file:/// or object-storage prefixes, written by anything. This schema checks shape only; clyote validate and clyote run stay authoritative: they also refuse overlapping prefixes (CLY-FILES-PATH-OVERLAP) and duplicate column names (CLY-FILES-COLUMN-DUPLICATE). See docs/reference/sources/files.md.",
   "type": "object",
   "required": ["api_version", "kind", "format", "streams"],
   "additionalProperties": false,
@@ -74,7 +74,7 @@
             "items": {"type": "string", "minLength": 1, "maxLength": 256}
           },
           "columns": {
-            "description": "Optional: the columns the stream reads, as a projection. The relation the SQL reads is exactly these columns, in this order; other columns of the objects are ignored. Every object must hold each declared column with a compatible Parquet type, or the run stops with CLY-FILES-SCHEMA-MISMATCH. Without columns the stream reads the objects' own columns. clyote transform validate plans the SQL over them. Adding or changing columns on a stream that has a cursor is refused as a changed source document until the stream is reset with clyote state reset.",
+            "description": "Optional: the columns the stream reads, as a projection. The relation the SQL reads is exactly these columns, in this order; other columns of the objects are ignored. Every object must hold each declared column with a compatible Parquet type, or the run stops with CLY-FILES-SCHEMA-MISMATCH. Without columns the stream reads the objects' own columns. clyote validate plans the SQL over them. Adding or changing columns on a stream that has a cursor is refused as a changed source document until the stream is reset with clyote state reset.",
             "type": "array",
             "minItems": 1,
             "maxItems": 1024,

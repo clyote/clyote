@@ -275,7 +275,7 @@ fn stage_required() -> Diagnostic {
         "ENR-STAGE-REQUIRED",
         "pipeline",
         "/enrich",
-        "This pipeline holds no enrich stage, so there is nothing for `clyote enrich` to run. Run it with `clyote run` or `clyote transform run`.",
+        "This pipeline holds no enrich stage, so there is nothing for `clyote enrich` to run. Run it with `clyote run`.",
     )
 }
 
@@ -711,6 +711,42 @@ pub(crate) fn warn_if_unpriced(valid: &Valid, console: &mut dyn Console) {
         .filter(|warning| warning.code == "ENR-PRICING-MISSING")
     {
         console.err(&format!("Warning: {warning}"));
+    }
+}
+
+/// The process entry of `clyote enrich validate --print-schema`: the schema the stage computes
+/// for `table`, its key columns typed from the input, as one JSON object. The declared schema is
+/// not checked, since this is what is written there.
+pub(crate) fn print_schema(args: &ValidateArgs, table: &str) -> ExitCode {
+    let mut console = Process;
+    ExitCode::from(write_schema(args, table, &mut console))
+}
+
+fn write_schema(args: &ValidateArgs, table: &str, console: &mut dyn Console) -> u8 {
+    let valid = match check_block(args.pipeline.as_deref(), args.stage.as_deref()) {
+        Ok((valid, _)) => valid,
+        Err(failure) => {
+            console.err_raw(&failure.stderr_text());
+            return EXIT_NOT_STARTED;
+        }
+    };
+    let schema = valid
+        .block
+        .outputs
+        .iter()
+        .find(|output| output.table == table)
+        .and_then(|output| {
+            crate::types::described_schema(&valid.block, output, valid.inputs.as_ref())
+        });
+    match schema {
+        Some((schema, _)) => {
+            console.out(&schema.to_string());
+            EXIT_SUCCESS
+        }
+        None => {
+            console.err(&format!("The stage writes no table {table}."));
+            EXIT_NOT_STARTED
+        }
     }
 }
 

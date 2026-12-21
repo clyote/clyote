@@ -500,7 +500,7 @@ fn load_entry(
 
 /// The code of a `clyote transform` pipeline Clyote cannot name, or `clyote transform validate` refused.
 pub(crate) const TRANSFORM_INVALID: &str = "CLY-SERVE-TRANSFORM-INVALID";
-pub(crate) const TRANSFORM_INVALID_MESSAGE: &str = "A serve entry with a stage names a Pipeline document that can be read and holds that stage in its transform key, and clyote transform validate must accept it.";
+pub(crate) const TRANSFORM_INVALID_MESSAGE: &str = "A serve entry with a stage names a Pipeline document that can be read and holds that stage in its transform key, and clyote validate must accept it.";
 
 /// The Pipeline document at `path` and its bytes. An unreadable or oversize document is left
 /// to the loader, whose diagnostics name it.

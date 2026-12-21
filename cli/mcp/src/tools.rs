@@ -1494,6 +1494,26 @@ mod tests {
         ),
     ];
 
+    /// The commands of a stage's surface that its help hides, since the verbs of `clyote` run them
+    /// in a child. Their tools and rows stay until the tools carry the words of the grammar.
+    const HIDDEN: &[(&str, &[&str])] = &[
+        (
+            "clyote transform",
+            &["run", "serve", "sample", "develop", "validate", "describe"],
+        ),
+        (
+            "clyote enrich",
+            &[
+                "run",
+                "plan",
+                "status",
+                "validate",
+                "describe",
+                "cache prune",
+            ],
+        ),
+    ];
+
     /// The leaf commands of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` against
     /// the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
@@ -1532,7 +1552,13 @@ mod tests {
         for golden in trees {
             let tree: Value = serde_json::from_str(golden).unwrap();
             let binary = tree["binary"].as_str().unwrap();
-            for entry in tree["commands"].as_array().unwrap() {
+            let hidden = HIDDEN
+                .iter()
+                .filter(|(name, _)| *name == binary)
+                .flat_map(|(_, commands)| commands.iter())
+                .map(|words| serde_json::json!({"path": words.split(' ').collect::<Vec<_>>()}));
+            let listed = tree["commands"].as_array().unwrap().iter().cloned();
+            for entry in listed.chain(hidden) {
                 let path: Vec<&str> = entry["path"]
                     .as_array()
                     .unwrap()

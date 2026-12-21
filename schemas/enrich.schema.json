@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "`clyote enrich` stages",
-  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote enrich validate` is authoritative: this schema checks shape only. `clyote run` runs these stages only with `--with-enrich`; `clyote enrich run --stage` runs one alone.",
+  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote validate` is authoritative: this schema checks shape only. `clyote run` runs these stages only with `--with-enrich`; `clyote run --stage` runs one alone.",
   "$ref": "#/$defs/stages",
   "$defs": {
     "list": {
@@ -387,7 +387,7 @@
           }
         },
         "budget": {
-          "description": "The token limits of the stage. `clyote enrich validate` requires max_tokens. Tokens are input plus output. A run that would pass max_tokens, or the installation's CLYOTE_TOKEN_LIMIT, makes no further call, publishes nothing of its window and ends with exit code 0 and a `limit` object; the paid results stay in the result cache, so the next run pays only for what is missing. An item over max_input_tokens_per_item is skipped with _clyote_enrich_status skipped_too_large.",
+          "description": "The token limits of the stage. `clyote validate` requires max_tokens. Tokens are input plus output. A run that would pass max_tokens, or the installation's CLYOTE_TOKEN_LIMIT, makes no further call, publishes nothing of its window and ends with exit code 0 and a `limit` object; the paid results stay in the result cache, so the next run pays only for what is missing. An item over max_input_tokens_per_item is skipped with _clyote_enrich_status skipped_too_large.",
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
@@ -403,7 +403,7 @@
               "minimum": 1
             },
             "max_tokens": {
-              "description": "Most input and output tokens the stage may use across all its runs and every caller, in one period, or in all when there is no period. Required by `clyote enrich validate`.",
+              "description": "Most input and output tokens the stage may use across all its runs and every caller, in one period, or in all when there is no period. Required by `clyote validate`.",
               "type": "integer",
               "minimum": 1,
               "maximum": 1125899906842624
@@ -993,7 +993,7 @@
                 }
               },
               "schema": {
-                "description": "The JSON schema of the output table. Optional: without it the table has the one `clyote enrich describe --table` prints, its key columns typed from the input.",
+                "description": "The JSON schema of the output table. Optional: without it the table has the one `clyote show pipeline --stage` prints, its key columns typed from the input.",
                 "type": "object"
               }
             }

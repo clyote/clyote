@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 #[path = "serve/auth.rs"]
 mod auth;
+#[path = "serve/events.rs"]
+pub(crate) mod events;
 #[path = "serve/hosted.rs"]
 mod hosted;
 #[path = "serve/interval.rs"]

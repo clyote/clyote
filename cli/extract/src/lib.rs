@@ -149,6 +149,8 @@ enum Command {
         command: Option<ServeCommand>,
         #[command(flatten)]
         args: Box<ServeArgs>,
+        #[command(flatten)]
+        events: commands::serve::events::CommitEvents,
     },
     /// Show the last run of a pipeline.
     Status {
@@ -818,6 +820,9 @@ fn dispatch(cli: Cli) -> ExitCode {
                 ),
                 Err(code) => code,
             }
+        }
+        Command::Serve { args, events, .. } if events.asked() => {
+            commands::serve::events::listen(&args, &events)
         }
         Command::Serve { args, .. } => commands::serve::serve(*args),
         Command::Transform { .. }

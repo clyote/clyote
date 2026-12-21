@@ -32,6 +32,7 @@ impl StatusArgs {
             run_id: Some(run_id),
             limit: 1,
             json,
+            stage: None,
         }
     }
 
@@ -42,6 +43,7 @@ impl StatusArgs {
             run_id: None,
             limit,
             json,
+            stage: None,
         }
     }
 }

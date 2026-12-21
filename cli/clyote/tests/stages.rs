@@ -153,10 +153,16 @@ enrich:
     /// Runs `clyote` with `args` over the Pipeline and returns the exit code, standard output and
     /// standard error.
     fn clyote(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let mut all = args.to_vec();
+        all.extend(["--pipeline", "pipelines/items/pipeline.yaml"]);
+        self.typed(&all)
+    }
+
+    /// Runs `clyote` with `args` as they are, in the bundle.
+    fn typed(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let mut command = Command::new(BINARY);
         command
             .args(args)
-            .args(["--pipeline", "pipelines/items/pipeline.yaml"])
             .current_dir(&self.dir)
             .stdin(Stdio::null());
         for (name, _) in std::env::vars_os() {
@@ -264,7 +270,7 @@ fn a_run_without_the_flag_names_the_enrich_stage_it_left() {
         stdout.contains("Not run: enrich stage species-notes"),
         "{stdout}"
     );
-    assert!(stdout.contains("enrich plan --pipeline"), "{stdout}");
+    assert!(stdout.contains("--plan --stage species-notes"), "{stdout}");
 
     let (code, alone, stderr) = bundle.run("key-2", &["--no-stages"]);
     assert_eq!(code, Some(0), "{alone} {stderr}");
@@ -291,7 +297,7 @@ fn a_failed_stage_leaves_the_extraction_committed_and_says_how_to_run_it_again()
     );
     assert!(
         stderr.contains("The extraction committed and is not undone.")
-            && stderr.contains("transform run --pipeline")
+            && stderr.contains("clyote run ")
             && stderr.contains("--stage species-stage"),
         "{stderr}"
     );
@@ -314,6 +320,86 @@ fn a_wrong_type_in_an_enrich_stage_is_refused_before_any_request() {
     assert_eq!(code, Some(2), "{result} {stderr}");
     assert!(bundle.source.seen().is_empty(), "{stderr}");
     assert!(bundle.model.seen().is_empty(), "{stderr}");
+}
+
+#[test]
+fn a_plan_of_a_run_sends_nothing_and_writes_nothing() {
+    let bundle = Bundle::new("plan", "SELECT id, name FROM items", "string", "");
+    let (code, stdout, stderr) = bundle.clyote(&["run", "--plan", "--json"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let plan: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(plan["plan"], true, "{plan}");
+    assert_eq!(plan["stages"][0]["stage"], "species-stage", "{plan}");
+    assert_eq!(plan["stages"][1]["stage"], "species-notes", "{plan}");
+    assert_eq!(
+        plan["stages"][1]["ceiling"]["max_tokens"], 5_000_000,
+        "{plan}"
+    );
+    assert!(bundle.source.seen().is_empty(), "{stderr}");
+    assert!(bundle.model.seen().is_empty(), "{stderr}");
+    assert!(!bundle.dir.join("data").exists(), "{stderr}");
+}
+
+#[test]
+fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
+    let bundle = Bundle::new("one", "SELECT id, name FROM items", "string", "");
+    let (code, first, stderr) = bundle.run("key-1", &["--no-stages"]);
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    let requests = bundle.source.seen().len();
+
+    let (code, stdout, stderr) = bundle.clyote(&["sample", "--stage", "species-stage"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(stdout.contains("bulbasaur"), "{stdout}");
+    assert!(stdout.contains("Nothing was written."), "{stdout}");
+
+    let (code, alone, stderr) = bundle.run("key-2", &["--stage", "species-stage"]);
+    assert_eq!(code, Some(0), "{alone} {stderr}");
+    assert_eq!(
+        statuses(&alone),
+        [("species-stage", "succeeded")],
+        "{alone}"
+    );
+    assert_eq!(bundle.source.seen().len(), requests, "{stderr}");
+
+    let (code, status, stderr) = bundle.clyote(&["status", "--stage", "species-stage", "--json"]);
+    assert_eq!(code, Some(0), "{status} {stderr}");
+    let status: Value = serde_json::from_str(status.trim()).expect("one object");
+    assert_eq!(status["stages"][0]["stage"], "species-stage", "{status}");
+    assert!(status["stages"][0]["last_run"].is_object(), "{status}");
+
+    let (code, shown, stderr) = bundle.typed(&[
+        "show",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "--stage",
+        "species-stage",
+    ]);
+    assert_eq!(code, Some(0), "{shown} {stderr}");
+    assert!(shown.contains("species"), "{shown}");
+
+    let (code, _, stderr) = bundle.clyote(&["run", "--stage", "species-notes"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("add --with-enrich, or --plan"), "{stderr}");
+    let (code, _, stderr) = bundle.clyote(&["sample", "--stage", "species-notes"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    let (code, _, stderr) = bundle.clyote(&["run", "--stage", "nothing"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("has no stage nothing"), "{stderr}");
+    assert!(bundle.model.seen().is_empty(), "{stderr}");
+}
+
+#[test]
+fn the_old_words_of_a_stage_answer_with_the_new_command() {
+    let bundle = Bundle::new("old", "SELECT id, name FROM items", "string", "");
+    for (old, new) in [
+        (["transform", "run"], "`transform run` is now `run --stage`"),
+        (["enrich", "plan"], "`enrich plan` is now `run --plan`"),
+    ] {
+        let (code, _, stderr) = bundle.clyote(&old);
+        assert_eq!(code, Some(64), "{stderr}");
+        assert!(stderr.contains(new), "{stderr}");
+    }
+    assert!(bundle.source.seen().is_empty());
 }
 
 #[test]

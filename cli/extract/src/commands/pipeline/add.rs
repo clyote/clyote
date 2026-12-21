@@ -379,7 +379,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             }
             None => {
                 warning = Some(
-                    "clyote enrich is not installed: the output schema of the stage is the placeholder {type: object}; run `clyote enrich validate --print-schema` and write the schema in".to_owned(),
+                    "clyote enrich is not installed: the output schema of the stage is the placeholder {type: object}; remove the `schema` key, or write the one `clyote show pipeline FILE --stage ID` prints in its place".to_owned(),
                 );
             }
         }
