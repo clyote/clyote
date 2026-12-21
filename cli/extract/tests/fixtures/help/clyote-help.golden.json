@@ -863,12 +863,45 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "MANIFEST",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated"
+          "help": "A Pipeline that reads the manifest: its values, secrets and network settings are used"
+        },
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
+        },
+        {
+          "long": "--source-value",
+          "value_name": "NAME=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A non-secret value of the source, NAME=VALUE. Repeatable"
+        },
+        {
+          "long": "--source-secret",
+          "value_name": "NAME=REFERENCE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A secret of the source, as a reference: NAME=env:VARIABLE. Repeatable"
         },
         {
           "long": "--stream",
@@ -876,7 +909,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Infer schema only for this stream: its name, or NAMESPACE/NAME (defaults to all selected streams)"
+          "help": "Infer schema only for this stream: its name, or NAMESPACE/NAME. Default: every stream"
         },
         {
           "long": "--max-pages",
@@ -916,6 +949,14 @@
         [
           "--output",
           "--write"
+        ],
+        [
+          "--pipeline",
+          "--source-secret"
+        ],
+        [
+          "--pipeline",
+          "--source-value"
         ]
       ]
     },
@@ -940,20 +981,53 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "MANIFEST",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated"
+          "help": "A Pipeline that reads the manifest: its values, secrets and network settings are used"
+        },
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
+        },
+        {
+          "long": "--source-value",
+          "value_name": "NAME=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A non-secret value of the source, NAME=VALUE. Repeatable"
+        },
+        {
+          "long": "--source-secret",
+          "value_name": "NAME=REFERENCE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A secret of the source, as a reference: NAME=env:VARIABLE. Repeatable"
         },
         {
           "long": "--stream",
           "value_name": "STREAM",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "Target stream to probe and annotate: its name, or `NAMESPACE/NAME` when streams of several namespaces share the name"
+          "help": "Target stream to probe and annotate: its name, or `NAMESPACE/NAME` when streams of several namespaces share the name. Default: every stream"
         },
         {
           "long": "--max-requests",
@@ -984,6 +1058,14 @@
         [
           "--output",
           "--write"
+        ],
+        [
+          "--pipeline",
+          "--source-secret"
+        ],
+        [
+          "--pipeline",
+          "--source-value"
         ]
       ]
     },

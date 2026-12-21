@@ -4,6 +4,7 @@ pub(crate) mod detect_pagination;
 mod import;
 pub(crate) mod infer_schema;
 pub(crate) mod openapi;
+pub(crate) mod subject;
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::path::Path;

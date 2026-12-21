@@ -10,10 +10,10 @@ use super::super::{
 };
 use super::{
     Block, CreateArgs, ask_value, check_block, leaves, missing_problem, read_flags, refused,
-    render_pipeline,
+    render_pipeline, with_schema_defaults,
 };
 use crate::commands::{
-    manifest::{create as manifest_create, detect_pagination, infer_schema, openapi},
+    manifest::{create as manifest_create, detect_pagination, infer_schema, openapi, subject},
     source::{self, SourceManifest},
     values::{Role, values_of},
 };
@@ -539,20 +539,7 @@ fn source_values(
         .iter()
         .map(|(name, reference)| format!("{name}={}", reference.as_str().unwrap_or_default()))
         .collect();
-    // The defaults of the schema, so the templates of the manifest render while it is read.
-    let mut read_with = block.config.clone();
-    if let Some(properties) = schema["properties"].as_object() {
-        for (key, field) in properties {
-            let secret = descriptions
-                .iter()
-                .any(|value| value.secret && value.name.split('.').next() == Some(key));
-            if !secret && let Some(default) = field.get("default") {
-                read_with
-                    .entry(key.clone())
-                    .or_insert_with(|| default.clone());
-            }
-        }
-    }
+    let read_with = with_schema_defaults(&schema, &descriptions, &block.config);
     Ok((block, read_with))
 }
 
@@ -789,8 +776,8 @@ fn look_at_the_api(
         if declared.is_none_or(|declared| declared.get("pagination").is_none()) {
             prompter.tell(&format!("Looking for the pagination of stream {stream}"));
             let found = detect_pagination::run(detect_pagination::DetectPaginationArgs {
-                pipeline: scratch.pipeline.clone(),
-                stream: stream.clone(),
+                subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
+                stream: Some(stream.clone()),
                 max_requests: 2,
                 write: true,
                 output: None,
@@ -802,7 +789,7 @@ fn look_at_the_api(
         if declared.is_none_or(|declared| declared["schema"].get("properties").is_none()) {
             prompter.tell(&format!("Inferring the schema of stream {stream}"));
             let inferred = infer_schema::run(infer_schema::InferSchemaArgs {
-                pipeline: scratch.pipeline.clone(),
+                subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
                 stream: Some(stream.clone()),
                 max_pages: 3,
                 max_records: 500,

@@ -13,10 +13,9 @@ const MAX_SCHEMA_DEPTH: usize = 32;
 
 #[derive(clap::Args)]
 pub(crate) struct InferSchemaArgs {
-    /// The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated.
-    #[arg(long)]
-    pub(crate) pipeline: PathBuf,
-    /// Infer schema only for this stream: its name, or NAMESPACE/NAME (defaults to all selected streams).
+    #[command(flatten)]
+    pub(crate) subject: super::subject::SubjectArgs,
+    /// Infer schema only for this stream: its name, or NAMESPACE/NAME. Default: every stream.
     #[arg(long)]
     pub(crate) stream: Option<String>,
     /// Maximum pages to read per stream (default 3, max 10).
@@ -45,7 +44,11 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
         ));
     }
 
-    let (source, pipeline) = super::pipeline_manifest(&args.pipeline)?;
+    let super::subject::Subject {
+        manifest: source,
+        pipeline,
+        pipeline_file,
+    } = super::subject::open(&args.subject)?;
     let mut manifest =
         read_document_value(&source, "source").map_err(|failure| failure.to_string())?;
     clyote_core::adapters::require_clyote_manifest(&manifest).map_err(|error| {
@@ -62,9 +65,10 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
         .map(|target| super::locate_streams(&manifest, target))
         .transpose()?;
 
-    let mut http =
-        crate::commands::source_client(clyote_core::read_pipeline_transport(Some(&args.pipeline)))
-            .map_err(|error| error.to_string())?;
+    let mut http = crate::commands::source_client(clyote_core::read_pipeline_transport(
+        pipeline_file.as_deref(),
+    ))
+    .map_err(|error| error.to_string())?;
     let mut secrets = crate::commands::composition::secrets().map_err(|error| error.to_string())?;
     let mut clock = clyote_core::execution::SystemClock::default();
 

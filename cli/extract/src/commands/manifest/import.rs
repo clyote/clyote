@@ -95,7 +95,7 @@ fn next_step(out: Option<&Path>, id: &str) -> String {
         ),
     };
     format!(
-        "Next: {save}run `{CLI} pipeline create {id} --source {id}{dir}`. If the API answers in pages, then `{CLI} manifest detect-pagination --pipeline pipelines/{id}/pipeline.yaml --stream <stream> --write`."
+        "Next: {save}run `{CLI} pipeline create {id} --source {id}{dir}`. If the API answers in pages, then `{CLI} manifest detect-pagination {id} --write{dir}`."
     )
 }
 

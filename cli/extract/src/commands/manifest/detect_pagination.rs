@@ -1,6 +1,6 @@
 //! `clyote manifest detect-pagination`: GET-only bounded pagination detector.
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clyote_core::execution::{
@@ -13,13 +13,12 @@ const MAX_REQUESTS_CAP: usize = 3;
 
 #[derive(clap::Args)]
 pub(crate) struct DetectPaginationArgs {
-    /// The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated.
-    #[arg(long)]
-    pub(crate) pipeline: PathBuf,
+    #[command(flatten)]
+    pub(crate) subject: super::subject::SubjectArgs,
     /// Target stream to probe and annotate: its name, or `NAMESPACE/NAME` when streams of several
-    /// namespaces share the name.
+    /// namespaces share the name. Default: every stream.
     #[arg(long)]
-    pub(crate) stream: String,
+    pub(crate) stream: Option<String>,
     /// Maximum GET requests allowed (default 2, max 3).
     #[arg(long, default_value_t = 2)]
     pub(crate) max_requests: usize,
@@ -38,8 +37,11 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
         ));
     }
 
-    let (source, selected) = super::pipeline_manifest(&args.pipeline)?;
-    let mut pipeline = selected.clone();
+    let super::subject::Subject {
+        manifest: source,
+        pipeline: selected,
+        pipeline_file,
+    } = super::subject::open(&args.subject)?;
     let mut manifest =
         read_document_value(&source, "source").map_err(|failure| failure.to_string())?;
     clyote_core::adapters::require_clyote_manifest(&manifest).map_err(|error| {
@@ -48,20 +50,82 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
             .trim_end()
             .to_owned()
     })?;
-    let (namespace, stream_name, position) = super::locate_stream(&manifest, &args.stream)?;
-    ensure_get_only_stream(&manifest, position, &stream_name)?;
+    let targets: Vec<String> = match &args.stream {
+        Some(stream) => vec![stream.clone()],
+        None => declared_streams(&manifest),
+    };
+    let mut gap_header = String::new();
+    let mut failures = Vec::new();
+    for target in &targets {
+        match detect_stream(
+            &source,
+            &selected,
+            pipeline_file.as_deref(),
+            args.max_requests,
+            target,
+            &mut manifest,
+        ) {
+            Ok(Some(gap)) => gap_header.push_str(&gap),
+            Ok(None) => {}
+            // With one stream the failure is the command's; with several, the others are tried.
+            Err(message) if targets.len() > 1 => {
+                eprintln!("{message}");
+                failures.push(message);
+            }
+            Err(message) => return Err(message),
+        }
+    }
+    if !targets.is_empty() && failures.len() == targets.len() {
+        return Err(failures.remove(0));
+    }
+
+    let body_yaml = super::serialize_yaml_clean(&manifest)?;
+    let yaml_text = format!("{gap_header}{body_yaml}");
+    super::validate_manifest_offline(&yaml_text, &selected)?;
+    super::write_or_print_manifest(&source, args.output.as_deref(), args.write, &yaml_text)
+}
+
+/// Every declared stream, as `--stream` names it.
+fn declared_streams(manifest: &Value) -> Vec<String> {
+    manifest["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|stream| {
+            let stream = super::resolve_local_ref(manifest, stream);
+            let name = stream["name"].as_str()?;
+            Some(match stream["namespace"].as_str() {
+                Some(namespace) => format!("{namespace}/{name}"),
+                None => name.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Probe one stream and write the pagination found into `manifest`. `Some` is the comment that
+/// records that none was found.
+fn detect_stream(
+    source: &Path,
+    selected: &Value,
+    pipeline_file: Option<&Path>,
+    max_requests: usize,
+    target: &str,
+    manifest: &mut Value,
+) -> Result<Option<String>, String> {
+    let (namespace, stream_name, position) = super::locate_stream(manifest, target)?;
+    ensure_get_only_stream(manifest, position, &stream_name)?;
 
     let limits = Limits {
         pages: 1,
         records: 500,
-        requests: args.max_requests,
+        requests: max_requests,
         ..Limits::default()
     };
 
     let inner_http =
-        crate::commands::source_client(clyote_core::read_pipeline_transport(Some(&args.pipeline)))
+        crate::commands::source_client(clyote_core::read_pipeline_transport(pipeline_file))
             .map_err(|error| error.to_string())?;
-    let mut http = GetProbeHttpPort::new(inner_http, args.max_requests);
+    let mut http = GetProbeHttpPort::new(inner_http, max_requests);
     let mut secrets = crate::commands::composition::secrets().map_err(|error| error.to_string())?;
     let mut clock = clyote_core::execution::SystemClock::default();
 
@@ -69,10 +133,11 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
     if let Some(namespace) = &namespace {
         selection["namespace"] = json!(namespace);
     }
+    let mut pipeline = selected.clone();
     pipeline["streams"] = json!([selection]);
 
     let loaded = clyote_core::load_source_execution_with_ports(
-        &source,
+        source,
         pipeline,
         &mut http,
         &mut secrets,
@@ -103,54 +168,43 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
     let mut detected = detect_paginator(&captured.response_headers, &body_json);
     if let Some(candidate) = &detected
         && let Some(probe_query) = &candidate.verify_query
-        && http.requests_sent < args.max_requests
+        && http.requests_sent < max_requests
         && !verify_followup_get(&mut http, &captured, probe_query, &limits)
     {
         detected = None;
     }
 
-    let mut gap_header = String::new();
     match detected {
         Some(found) => {
-            let streams = manifest
+            let stream_obj = manifest
                 .get_mut("streams")
                 .and_then(Value::as_array_mut)
-                .ok_or_else(|| "CLY-MANIFEST-INVALID: streams must be an array.".to_owned())?;
-            let stream_obj = streams.get_mut(position).ok_or_else(|| {
-                format!(
-                    "CLY-MANIFEST-STREAM-NOT-FOUND: stream '{}' is not declared.",
-                    args.stream
-                )
-            })?;
+                .ok_or_else(|| "CLY-MANIFEST-INVALID: streams must be an array.".to_owned())?
+                .get_mut(position)
+                .ok_or_else(|| {
+                    format!("CLY-MANIFEST-STREAM-NOT-FOUND: stream '{target}' is not declared.")
+                })?;
             stream_obj["pagination"] = found.paginator;
             let moved = absorb_params(stream_obj);
             eprintln!(
-                "detected pagination '{}' for stream '{}' using {} GET request(s)",
-                found.label, args.stream, http.requests_sent
+                "detected pagination '{}' for stream '{target}' using {} GET request(s)",
+                found.label, http.requests_sent
             );
             for name in moved {
-                eprintln!(
-                    "parameter '{name}' of stream '{}' is now sent by its pagination",
-                    args.stream
-                );
+                eprintln!("parameter '{name}' of stream '{target}' is now sent by its pagination");
             }
+            Ok(None)
         }
         None => {
-            gap_header = format!(
-                "# GAP: pagination for stream '{}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n",
-                args.stream
-            );
             eprintln!(
-                "pagination for stream '{}' was not detected after {} GET request(s); emitted # GAP comment",
-                args.stream, http.requests_sent
+                "pagination for stream '{target}' was not detected after {} GET request(s); emitted # GAP comment",
+                http.requests_sent
             );
+            Ok(Some(format!(
+                "# GAP: pagination for stream '{target}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n"
+            )))
         }
     }
-
-    let body_yaml = super::serialize_yaml_clean(&manifest)?;
-    let yaml_text = format!("{gap_header}{body_yaml}");
-    super::validate_manifest_offline(&yaml_text, &selected)?;
-    super::write_or_print_manifest(&source, args.output.as_deref(), args.write, &yaml_text)
 }
 
 /// Takes out of a stream's `params` what its pagination now sends, which would collide with it:

@@ -728,20 +728,11 @@ fn create(
     // ones named with `--stream`.
     let built_in = document.get("kind").and_then(Value::as_str) != Some("manifest");
     let (discovered, offered) = if !built_in {
-        let mut discovery = source_block.config.clone();
-        if let Some(properties) = source_side.schema["properties"].as_object() {
-            for (key, field) in properties {
-                let secret = source_side
-                    .descriptions
-                    .iter()
-                    .any(|value| value.secret && value.name.split('.').next() == Some(key));
-                if !secret && let Some(default) = field.get("default") {
-                    discovery
-                        .entry(key.clone())
-                        .or_insert_with(|| default.clone());
-                }
-            }
-        }
+        let discovery = with_schema_defaults(
+            &source_side.schema,
+            &source_side.descriptions,
+            &source_block.config,
+        );
         let loaded = clyote_core::load_source_execution(
             &staged_manifest,
             json!({
@@ -909,6 +900,63 @@ fn create(
         files: written,
         equivalent,
     })
+}
+
+/// The values the source is read with: those given, and the schema's default of every other value
+/// that is not a secret, so that the templates of the manifest render.
+fn with_schema_defaults(
+    schema: &Value,
+    descriptions: &[ValueDescription],
+    given: &Map<String, Value>,
+) -> Map<String, Value> {
+    let mut values = given.clone();
+    if let Some(properties) = schema["properties"].as_object() {
+        for (key, field) in properties {
+            let secret = descriptions
+                .iter()
+                .any(|value| value.secret && value.name.split('.').next() == Some(key));
+            if !secret && let Some(default) = field.get("default") {
+                values.entry(key.clone()).or_insert_with(|| default.clone());
+            }
+        }
+    }
+    values
+}
+
+/// The `config` and `secrets` a manifest alone is read with, from `--source-value` and
+/// `--source-secret`: checked against its schema as a Pipeline's would be.
+pub(crate) fn source_values_of_flags(
+    manifest_id: &str,
+    document: &Value,
+    values: &[String],
+    secrets: &[String],
+) -> Result<(Map<String, Value>, Map<String, Value>), Vec<Problem>> {
+    let schema = source::schema_of(document).map_err(refused)?;
+    let descriptions = values_of(&schema, Role::Source);
+    let mut problems = Vec::new();
+    let block = read_flags(
+        Role::Source,
+        manifest_id,
+        &descriptions,
+        values,
+        secrets,
+        &mut problems,
+    );
+    if problems.is_empty() {
+        let (found, lacking) =
+            check_block(Role::Source, manifest_id, &schema, &descriptions, &block);
+        problems.extend(found);
+        problems.extend(
+            lacking
+                .iter()
+                .map(|value| missing_problem(manifest_id, value)),
+        );
+    }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let config = with_schema_defaults(&schema, &descriptions, &block.config);
+    Ok((config, block.secrets))
 }
 
 /// The streams a built-in source kind offers: the ones named, each able to run in either mode.

@@ -4,6 +4,7 @@
 //! Pipeline file that exists, checked against the schemas before the file is touched.
 mod add;
 mod create;
+pub(crate) use create::source_values_of_flags;
 mod enrich_stage;
 mod insert;
 mod install;
