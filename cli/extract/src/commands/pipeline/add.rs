@@ -417,7 +417,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     // The files and the new Pipeline stay: nothing is removed from here on.
     cleanup.0.clear();
     Ok(Done {
-        pipeline: path.clone(),
+        pipeline: path.to_path_buf(),
         stage: built.id,
         files: written,
         warning,

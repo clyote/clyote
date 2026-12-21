@@ -22,9 +22,9 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 #[derive(clap::Args)]
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
-    /// underscores, at most 64 characters.
+    /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
     #[arg(value_name = "NAME")]
-    pub(crate) id: String,
+    pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
     #[arg(
         long = "url",
@@ -165,7 +165,8 @@ fn secret_names(manifest: &Value) -> Vec<String> {
 /// The manifest the flags describe, or every refusal of them.
 pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
     let mut problems = Vec::new();
-    if !valid_id(&args.id) {
+    let id = args.id.as_deref().unwrap_or_default();
+    if !valid_id(id) {
         problems.push(refusal(
             ID_INVALID,
             "/id",
@@ -204,7 +205,7 @@ pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
         json!(clyote_core::product::document::API_VERSION),
     );
     manifest.insert("kind".into(), json!("manifest"));
-    manifest.insert("id".into(), json!(args.id));
+    manifest.insert("id".into(), json!(id));
     manifest.insert("version".into(), json!("0.1.0"));
     if let Some(description) = description {
         manifest.insert("description".into(), json!(description));

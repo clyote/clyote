@@ -37,6 +37,7 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
             "gc",
             "history audit",
             "history index",
+            "iceberg",
             "migrate",
             "repartition apply",
             "repartition plan"
@@ -116,6 +117,7 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         "clyote-ops.export",
         "clyote-ops.gc",
         "clyote-ops.history",
+        "clyote-ops.iceberg",
         "clyote-ops.migrate",
         "clyote-ops.repartition",
     ] {

@@ -4,11 +4,11 @@ use super::*;
 
 pub(super) const REPAIR_PLAN: Tool = command_tool!(
     "repair_plan",
-    "Run `clyote repair plan --json`: resolve the range, windows, deduplication and counts of one stream's repair behind the live cursor and print the `run_arguments` that run it. It writes nothing: it reads the commit pointer of the destination (`gcs`, `local`, `s3` or `azure_blob`) or the stream's table (`duckdb`, `postgres`, `mysql` or `mssql`), and with `count` set to `source` it also sends requests to the source. `snowflake` and `redshift` take part too and are experimental: only fakes have exercised them. Any other destination type is refused with CLY-REPAIR-DESTINATION-UNSUPPORTED.",
+    "Run `clyote repair --plan --json`: resolve the range, windows, deduplication and counts of one stream's repair behind the live cursor and print the `run_arguments` that run it. It writes nothing: it reads the commit pointer of the destination (`gcs`, `local`, `s3` or `azure_blob`) or the stream's table (`duckdb`, `postgres`, `mysql` or `mssql`), and with `count` set to `source` it also sends requests to the source. `snowflake` and `redshift` take part too and are experimental: only fakes have exercised them. Any other destination type is refused with CLY-REPAIR-DESTINATION-UNSUPPORTED.",
     Class::Read,
     true,
     None,
-    ["repair", "plan"],
+    ["repair"],
     [
         required("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
         required(
@@ -58,7 +58,7 @@ pub(super) const REPAIR_PLAN: Tool = command_tool!(
         ),
     ],
     [],
-    ["--json"]
+    ["--plan", "--json"]
 );
 
 /// The class of a table repair that can delete or replace committed rows: it needs the typed
@@ -79,11 +79,11 @@ pub(crate) fn replaces_rows(arguments: &Map<String, Value>) -> bool {
 
 pub(super) const REPAIR_RUN: Tool = command_tool!(
     "repair_run",
-    "Run `clyote repair run --json`: extract the range of one stream again, behind the live cursor, and commit it window by window with its own state. This writes to the destination (`gcs`, `local`, `s3`, `azure_blob`, or the stream's table in `duckdb`, `postgres`, `mysql` or `mssql`; `snowflake` and `redshift` are experimental: only fakes have exercised them) and never moves the live cursor. Take every argument from the `run_arguments` of `repair_plan`.",
+    "Run `clyote repair --json`: extract the range of one stream again, behind the live cursor, and commit it window by window with its own state. This writes to the destination (`gcs`, `local`, `s3`, `azure_blob`, or the stream's table in `duckdb`, `postgres`, `mysql` or `mssql`; `snowflake` and `redshift` are experimental: only fakes have exercised them) and never moves the live cursor. Take every argument from the `run_arguments` of `repair_plan`.",
     Class::Writes("writes_destination"),
     true,
     None,
-    ["repair", "run"],
+    ["repair"],
     [
         required("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
         required(
@@ -130,31 +130,46 @@ pub(super) const REPAIR_RUN: Tool = command_tool!(
 
 pub(super) const REPAIR_LIST: Tool = command_tool!(
     "repair_list",
-    "Run `clyote repair list --json`: the open and complete repairs of a pipeline, read from the commit pointer of its destination (kept in the control table of a table destination). It writes nothing and reads no source.",
+    "Run `clyote list repairs --json`: the open and complete repairs of a pipeline, read from the commit pointer of its destination (kept in the control table of a table destination). It writes nothing and reads no source.",
     Class::Read,
     true,
     None,
-    ["repair", "list"],
+    ["list", "repairs"],
     [DESTINATION_PIPELINE],
     [],
     ["--json"]
 );
 
-pub(super) const REPAIR_ABANDON: Tool = command_tool!(
-    "repair_abandon",
-    "Run `clyote repair abandon --json <id>`: end one repair. Its committed windows stay and its range is released. This changes the repair state in the commit pointer of the destination (kept in the control table of a table destination).",
-    Class::Writes("changes_state"),
-    true,
-    None,
-    ["repair", "abandon"],
-    [
+pub(super) const REPAIR_ABANDON: Tool = Tool {
+    name: "repair_abandon",
+    title: ABANDON,
+    description: ABANDON,
+    class: Class::Writes("changes_state"),
+    network: true,
+    companion: None,
+    one_of: &[],
+    properties: &[
         DESTINATION_PIPELINE,
         required(
             "id",
             Kind::Text,
-            "The repair's ID, as `repair_list` prints it."
+            "The repair's ID, as `repair_list` prints it.",
         ),
     ],
-    ["id"],
-    ["--json"]
-);
+    call: abandon,
+};
+
+const ABANDON: &str = "Run `clyote repair --abandon <id> --json`: end one repair. Its committed windows stay and its range is released. This changes the repair state in the commit pointer of the destination (kept in the control table of a table destination).";
+
+fn abandon(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["repair", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.pipeline()));
+    // The `=` form keeps an id that starts with a dash a value.
+    arguments.flag("id", "--abandon", &mut argv);
+    Ok(command_report(clyote(server, id, admitted, argv)?))
+}

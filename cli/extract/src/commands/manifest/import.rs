@@ -16,13 +16,13 @@ pub(crate) struct ImportArgs {
 impl ImportArgs {
     pub(crate) fn openapi(
         input: PathBuf,
-        id: String,
+        id: Option<String>,
         out: Option<PathBuf>,
         report_json: bool,
     ) -> Self {
         Self {
             input,
-            id: Some(id),
+            id,
             out,
             report_json,
         }
