@@ -6,7 +6,7 @@ This page is the contract of what every Clyote destination delivers next to the 
 stream's schema. The definition lives in one module, `clyote_core::output_contract`. Every
 destination type and every file encoder takes the column names, their order, their logical types
 and the derivation of their values from it. This page, the golden file of the version
-(`clyote/core/tests/golden/output_contract/v3.json`) and the changelog change in the same commit as
+(`core/core/tests/golden/output_contract/v3.json`) and the changelog change in the same commit as
 the definition, and a test fails when one of them does not.
 
 ## Principles
@@ -93,10 +93,10 @@ Avro, Parquet, CSV, ORC and JSON Lines files write one order: the control column
 declared columns in byte order of theirs (not the order the schema lists them), then
 `_clyote_record_json`. The order of Avro and Parquet is pinned by
 `plain_and_metadata_mappers_write_their_documented_column_order` in
-`common/formats/tests/column_order.rs`; the CSV header row is read back in that order by
+`core/formats/tests/column_order.rs`; the CSV header row is read back in that order by
 `json_text_timestamps_and_embedded_line_breaks_read_back_with_a_standard_reader`, and the keys of a JSON Lines
 object are the same list in the same order (`the_dialect_is_exact_for_a_small_object` in
-`common/formats/tests/unit/jsonl_format/tests.rs`).
+`core/formats/tests/unit/jsonl_format/tests.rs`).
 
 ## CSV files
 
@@ -130,8 +130,8 @@ evaluate such a field as a formula, so import the file as text.
 
 The tests are `the_dialect_is_exact_for_a_small_object` and
 `json_text_timestamps_and_embedded_line_breaks_read_back_with_a_standard_reader` in
-`common/formats/tests/unit/csv_format/tests.rs`, and `csv_conforms_to_output_contract` in
-`common/formats/tests/output_contract_conformance.rs`.
+`core/formats/tests/unit/csv_format/tests.rs`, and `csv_conforms_to_output_contract` in
+`core/formats/tests/output_contract_conformance.rs`.
 
 ## ORC files
 
@@ -198,9 +198,9 @@ Not written: a single JSON array in one file. A reader that wants one has the li
 
 The tests are `the_dialect_is_exact_for_a_small_object`, `each_logical_type_is_written_as_the_table_of_the_module_says`
 and `integers_past_two_to_the_53rd_keep_every_digit_and_read_back_exactly` in
-`common/formats/tests/unit/jsonl_format/tests.rs`, `jsonl_sink_output_is_pinned_and_reads_back_as_the_parquet_decode_gives_it`
-in `common/formats/tests/sink_golden.rs`, and `jsonl_conforms_to_output_contract` in
-`common/formats/tests/output_contract_conformance.rs`.
+`core/formats/tests/unit/jsonl_format/tests.rs`, `jsonl_sink_output_is_pinned_and_reads_back_as_the_parquet_decode_gives_it`
+in `core/formats/tests/sink_golden.rs`, and `jsonl_conforms_to_output_contract` in
+`core/formats/tests/output_contract_conformance.rs`.
 
 ## Derivation
 
@@ -595,9 +595,9 @@ destination. This is what the contract guarantees for them today, and the test t
   `_clyote_`: the others in a part are the columns the output's own schema declares. Held, for a
   Parquet destination, by
   `transform_outputs_carry_the_six_control_columns_and_record_the_contract_version`
-  (`transform/cli/tests/transform_run.rs`) and
+  (`cli/transform/tests/transform_run.rs`) and
   `enrich_outputs_carry_the_six_control_columns_and_record_the_contract_version`
-  (`enrich/cli/tests/stage_contract.rs`).
+  (`cli/enrich/tests/stage_contract.rs`).
 * **The version record.** The stage's own pipeline and each output pipeline record the contract
   version as an extractor destination does: `pipelines/<id>/output-contract/v<N>.json` in the control
   store, and the `clyote.output_contract_version` key in the footer of a Parquet or Avro part. The
@@ -617,7 +617,7 @@ destination. This is what the contract guarantees for them today, and the test t
   version lists them. The date partition column `_clyote_partition_date` and the window labels
   `_clyote_scope_interval_start` and `_clyote_scope_interval_end` are not contract columns either: a
   transform stage's output table may not declare them (`CLY-TRANSFORM-RESERVED-COLUMN`). The golden file
-  `enrich/cli/tests/golden/stage_column_names.json` pins all thirteen names, and
+  `cli/enrich/tests/golden/stage_column_names.json` pins all thirteen names, and
   `stage_column_names_golden` fails when one is added, renamed or dropped.
 
 Migration: `clyote-ops migrate --pipeline <file>` over the document that declares a stage moves the
@@ -670,10 +670,10 @@ without a new version. A change of a name, a type or a meaning is a new contract
 
 ## Enforcement
 
-* `clyote/core/tests/output_contract_version.rs`: the definition equals the golden file of its
+* `core/core/tests/output_contract_version.rs`: the definition equals the golden file of its
   version, every version has a golden file, and this page states the version and names every column,
   key and closed value.
-* `clyote/cli/tests/architecture.rs`: no destination crate spells a contract column name, the
+* `cli/extract/tests/architecture.rs`: no destination crate spells a contract column name, the
   names. A name comes from `clyote_core::output_contract`.
 * The conformance test of every destination type calls `clyote_core::output_contract::conformance::verify`
   over the rows the destination wrote: the rows read back from its storage or service, or, in an

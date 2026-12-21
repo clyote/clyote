@@ -84,7 +84,7 @@ jobs:
   feature-group:
     # One group of dev/scripts/check-features.sh per job, in parallel: the matrix took about three
     # hours as one job. The group names are the ones `dev/scripts/check-features.sh list` prints;
-    # the test every_feature_group_runs_in_the_gate_matrix in clyote/cli/tests/workflow_policy.rs
+    # the test every_feature_group_runs_in_the_gate_matrix in cli/extract/tests/workflow_policy.rs
     # fails when the two lists differ. Each job has 60 minutes; the timings behind that estimate
     # are in docs/operations/build-features.md and are partly unmeasured.
     name: feature-group (${{ matrix.group }})
@@ -266,7 +266,7 @@ jobs:
     # store's protocol. It does not show anything about Google's service.
     runs-on: ubuntu-24.04
     # 45 minutes: the migration proof builds the `clyote-ops` binary the way a user would, in a
-    # target directory of its own (clyote/cli/tests/support/companion_binary.rs), and the write-mode
+    # target directory of its own (cli/extract/tests/support/companion_binary.rs), and the write-mode
     # suite waits 100 seconds once, for the lease of the runs it killed.
     timeout-minutes: 45
     env:
@@ -384,7 +384,7 @@ jobs:
           name: mssql
           path: target/ci/mssql
   repair-emulators:
-    # The repair proof on the object stores: every test of clyote/cli/tests/emulator_repair.rs, once
+    # The repair proof on the object stores: every test of cli/extract/tests/emulator_repair.rs, once
     # for each emulator (floci-gcp for `gcs`, floci for `s3`, floci-az for `azure_blob`) and, with no
     # emulator, for `local`. This job gates a merge. The emulators are third-party implementations: a
     # pass shows that the repair works over each store's protocol against a server Clyote did not

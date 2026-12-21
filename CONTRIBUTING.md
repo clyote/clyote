@@ -88,7 +88,7 @@ The `test` step includes `repository_hygiene`, which fails on a tracked file tha
 a real account, a project number, a home directory or a private address. See [Placeholders](#placeholders).
 It also includes `workflow_policy`, which fails when a workflow names a path filter, a package or a script that does not exist.
 
-The `test` step also runs the fast profile of the audit regression battery (`clyote/cli/tests/audit_regression.rs`): the `clyote` binary against a loopback source and a fake Cloud Storage, with no network. The scenarios that wait for a 90 s lease to expire are the full profile, about four minutes, and run only when named; so do the two streaming tests that kill a run between staging and commit (`streaming_source_run`, `-- --ignored full_a_kill`). The `full-profile` job of the release sweep runs both:
+The `test` step also runs the fast profile of the audit regression battery (`cli/extract/tests/audit_regression.rs`): the `clyote` binary against a loopback source and a fake Cloud Storage, with no network. The scenarios that wait for a 90 s lease to expire are the full profile, about four minutes, and run only when named; so do the two streaming tests that kill a run between staging and commit (`streaming_source_run`, `-- --ignored full_a_kill`). The `full-profile` job of the release sweep runs both:
 
 ```sh
 dev/scripts/gate.sh battery
@@ -123,7 +123,7 @@ The release sweep (every package with all features, the database and emulator su
 is the workflow `.github/workflows/full-sweep.yml`, started by hand from the Actions tab. See
 [Release sweep](docs/operations/release-sweep.md).
 A published version of a source manifest never changes: the test `the_published_entries_of_the_base_index_are_unchanged`
-(`clyote/core/tests/shipped_sources.rs`) compares `sources/index.json` with the one of `origin/main`. A hosted
+(`core/core/tests/shipped_sources.rs`) compares `sources/index.json` with the one of `origin/main`. A hosted
 checkout has no `origin/main`, so the jobs that run the workspace tests run `dev/scripts/fetch-sources-index-base.sh`
 first, and with `CI` set the test fails when it cannot read the base instead of passing. Locally it passes with a
 note when there is no `origin/main`; name another base with `CLYOTE_SOURCES_INDEX_BASE`, which always fails when
@@ -153,32 +153,32 @@ When building on a laptop or constrained host:
 - Core crates stay provider-agnostic. `clyote-core` must not depend on an adapter crate or an IO SDK,
   and its source must not name a destination provider such as BigQuery.
   Adapters register with the core through the destination contract.
-  `clyote/cli/tests/architecture.rs` enforces these rules, and `cargo test --workspace` runs it.
-- Transform crates, such as `transform/engine`, depend on third-party crates only. Core and adapters never
-  depend on one. The `clyote-transform` binary (`transform/cli`) is the one composition root that depends on
+  `cli/extract/tests/architecture.rs` enforces these rules, and `cargo test --workspace` runs it.
+- Transform crates, such as `engine/transform`, depend on third-party crates only. Core and adapters never
+  depend on one. The `clyote-transform` binary (`cli/transform`) is the one composition root that depends on
   `clyote-transform`, and it never depends on `clyote-http` or the `clyote` package. The `clyote`
   package and `clyote-ops` never depend on `clyote-transform`, `clyote-transform-cli` or DataFusion, under any feature set.
   Dev-dependencies count too: `architecture.rs` reads them for these rules, and
   `dev/scripts/check-transform-tree.sh` proves them on the resolved dependency trees.
 - A name that carries the product's name (an executable, an environment variable, the diagnostic prefix,
-  a header, a document identifier, the MCP server name) is defined once, in `clyote/core/src/product.rs` or
-  `clyote/core/src/product/env.rs`, and used by path. `product_names_are_defined_once` in
+  a header, a document identifier, the MCP server name) is defined once, in `core/core/src/product.rs` or
+  `core/core/src/product/env.rs`, and used by path. `product_names_are_defined_once` in
   `architecture.rs` counts the literals that still spell one, and its ceilings only go down. See
   [Where the names are defined](docs/architecture/repository-layout.md#where-the-names-are-defined).
 - An API is a manifest under `sources/<name>/manifest.yaml`, with `api_version: clyote/v1` and
-  `kind: manifest`. Add an API as YAML, not as Rust. `clyote/core/tests/shipped_sources.rs` fails when
+  `kind: manifest`. Add an API as YAML, not as Rust. `core/core/tests/shipped_sources.rs` fails when
   a directory of `sources/` holds anything else.
 - Exception: `sources/postgres/manifest.yaml` is the `kind: postgres` document of the built-in
   `postgres` source type. See [PostgreSQL source](docs/reference/sources/postgres.md).
 - The manifest format is a contract: a change to a schema or to the loader never turns a manifest
-  that loaded into one that is refused. Four test files guard it. `clyote/core/tests/shipped_sources.rs`
+  that loaded into one that is refused. Four test files guard it. `core/core/tests/shipped_sources.rs`
   lowers every published version of every official source, not only the newest.
-  `clyote/core/tests/shipped_source_goldens.rs` pins what the loader makes of each published version
-  (cursor meaning, primary key, schema and definition digests) in `clyote/core/tests/golden/shipped-sources/`.
-  `clyote/core/tests/unit/manifest/corpus.rs` loads every manifest the repository keeps (sources,
-  examples, fixtures, documentation blocks). `clyote/core/tests/schema_snapshot.rs` compares every
+  `core/core/tests/shipped_source_goldens.rs` pins what the loader makes of each published version
+  (cursor meaning, primary key, schema and definition digests) in `core/core/tests/golden/shipped-sources/`.
+  `core/core/tests/unit/manifest/corpus.rs` loads every manifest the repository keeps (sources,
+  examples, fixtures, documentation blocks). `core/core/tests/schema_snapshot.rs` compares every
   schema of `schemas/` with the snapshot of the last release in
-  `clyote/core/tests/golden/schema-snapshot/`, and each snapshot with the one before it, and fails on a
+  `core/core/tests/golden/schema-snapshot/`, and each snapshot with the one before it, and fails on a
   breaking difference (a removed property or enum value, a new required property, a narrowed type or
   bound, a changed default) unless the owner accepted it in the test's `ALLOWED_BREAKING` list. A new
   optional property, a new enum value or a new alternative at the end of a `oneOf` is additive and passes.
@@ -193,8 +193,8 @@ The [glossary](docs/reference/glossary.md) is a review rule. A change to a schem
 
 Two tests of the `test` step hold part of the rule:
 
-- `clyote/cli/tests/vocabulary.rs` reads the help of every `clyote` command, the schemas and the registered diagnostics; the `vocabulary` test of `transform/cli`, `enrich/cli` and `clyote/ops` reads the help of its own binary. It fails on a term the glossary bans, and on the name of another tool's manifest format. Clyote is never described as a version, variant, derivative or alternative of another product.
-- `clyote/cli/tests/readme_default_quickstart.rs` runs the commands of the README's quickstart as they are written. `clyote/cli/tests/readme_quickstart.rs` does the same for the DuckDB quickstart of [Run locally](docs/operations/run-locally.md), and `clyote/cli/tests/run_locally_guide.rs` and `clyote/ops/tests/run_locally_guide.rs` for its local directory sections. Change a quickstart and its test together.
+- `cli/extract/tests/vocabulary.rs` reads the help of every `clyote` command, the schemas and the registered diagnostics; the `vocabulary` test of `cli/transform`, `cli/enrich` and `cli/ops` reads the help of its own binary. It fails on a term the glossary bans, and on the name of another tool's manifest format. Clyote is never described as a version, variant, derivative or alternative of another product.
+- `cli/extract/tests/readme_default_quickstart.rs` runs the commands of the README's quickstart as they are written. `cli/extract/tests/readme_quickstart.rs` does the same for the DuckDB quickstart of [Run locally](docs/operations/run-locally.md), and `cli/extract/tests/run_locally_guide.rs` and `cli/ops/tests/run_locally_guide.rs` for its local directory sections. Change a quickstart and its test together.
 
 ## Unit tests
 
@@ -214,7 +214,7 @@ The pull request template carries the compatibility checklist. These contracts a
 
 - **The manifest contract.** A manifest that loaded keeps loading, in every published version of every official source. A change to a schema or to the loader that refuses a document that was accepted is a breaking change.
 - **The output contract.** The columns, control names, stored state and commit layout that a release writes stay readable by the next one. A change ships a supported migration, or stays compatible: nothing already extracted may be lost.
-- **The diagnostics registry.** Every failure path has a diagnostic code with a hint of at most 160 characters. A new code is a row in a TSV of `clyote/core/registry/` (or `enrich/engine/registry/`) and in [docs/reference/diagnostics.md](docs/reference/diagnostics.md), which a test generates and counts.
+- **The diagnostics registry.** Every failure path has a diagnostic code with a hint of at most 160 characters. A new code is a row in a TSV of `core/core/registry/` (or `engine/enrich/registry/`) and in [docs/reference/diagnostics.md](docs/reference/diagnostics.md), which a test generates and counts.
 - **The documentation.** A change to a command, a flag, a document field, a code or a name updates the page that states it, in the same pull request.
 
 ## Placeholders
@@ -234,7 +234,7 @@ contacts stay out of tracked files. Use these placeholders in code, fixtures and
 
 Email addresses are allowed only on reserved example domains (`example.com`, `example.net`,
 `example.org`) and reserved top-level domains (`.invalid`, `.test`). The hygiene test
-`clyote/cli/tests/repository_hygiene.rs` enforces these rules, and its allowlist gives a
+`cli/extract/tests/repository_hygiene.rs` enforces these rules, and its allowlist gives a
 reason per entry.
 
 ## License and contribution terms

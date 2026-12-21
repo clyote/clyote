@@ -44,7 +44,7 @@ The field `repairs`, the field `active_run.repair_id` and the field `repair_id` 
 only at pointer version 11 (`POINTER_SCHEMA_VERSION_REPAIRS`). The first repair claim raises the pointer to
 version 11, and the version is never lowered. A binary that predates version 11 refuses the pointer instead of
 dropping the fields on its next write, as for every earlier version
-(`clyote/core/src/commit/archive.rs`, `schema_version_valid_through`). After the first repair of a pipeline,
+(`core/core/src/commit/archive.rs`, `schema_version_valid_through`). After the first repair of a pipeline,
 every binary that runs, inspects or collects that pipeline must know version 11.
 
 ## The `repairs` field

@@ -33,7 +33,7 @@
 # and cgroup v2 (a kernel with `memory.peak`, 5.19 or later), Rust, and the toolchain and
 # runtime images named below (GATE_TOOLCHAIN_IMAGE, GATE_RUNTIME_IMAGE). Their defaults are the
 # digest-pinned references of the deploy/Dockerfile's builder and runtime stages, and
-# clyote/cli/tests/dockerfile_pins.rs fails when they differ; set a variable only for a run
+# cli/extract/tests/dockerfile_pins.rs fails when they differ; set a variable only for a run
 # that must use another image. Only `pull` pulls an image; `run` refuses when the runtime image is missing.
 set -euo pipefail
 

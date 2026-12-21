@@ -66,10 +66,10 @@ mod tests {
 
     #[test]
     fn a_shared_fixture_is_read_from_the_root() {
-        let text = read_to_string("clyote/core/tests/fixtures/record-metadata-v1.json");
+        let text = read_to_string("core/core/tests/fixtures/record-metadata-v1.json");
         assert_eq!(
             text.as_bytes(),
-            read("clyote/core/tests/fixtures/record-metadata-v1.json")
+            read("core/core/tests/fixtures/record-metadata-v1.json")
         );
         assert!(!text.is_empty());
     }

@@ -66,7 +66,7 @@ streams:
 ```
 
 A complete manifest is [`docs/examples/streaming-webhook/manifest.yaml`](../examples/streaming-webhook/manifest.yaml);
-`clyote/cli/tests/streaming_webhook_run.rs` runs it. The stream is read incrementally (it needs a
+`cli/extract/tests/streaming_webhook_run.rs` runs it. The stream is read incrementally (it needs a
 destination that accepts an incremental stream, as every streaming form does) and takes none of
 `pagination`, `partitions`, `incremental`, `job`, `files`, `decoder` or `records_path` outside the
 `streaming` block. Every HTTP manifest names its API, so `base_url` stays; a webhook stream never

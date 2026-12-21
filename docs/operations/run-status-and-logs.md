@@ -362,16 +362,16 @@ so a transient failure heals without a later raw commit. It was deferred, becaus
 The facts, from the code:
 
 - The only re-run rule is for an attempt that ended by an expired lease, recorded by recovery:
-  `clyote/core/src/commit/recovery.rs` writes `ended_by_expiry` only for destinations whose
+  `core/core/src/commit/recovery.rs` writes `ended_by_expiry` only for destinations whose
   `retries_expired_runs` flag is set (GCS and DuckDB; BigQuery is not).
-- A stored `failed` or `cancelled` run is reused: `clyote/core/src/commit/run.rs:294` returns it unless
+- A stored `failed` or `cancelled` run is reused: `core/core/src/commit/run.rs:294` returns it unless
   `ended_by_expiry` is set.
 - The claim refuses a stored terminal run unless it is expiry-retriable:
-  `clyote/core/src/commit/lease.rs:205-215`.
+  `core/core/src/commit/lease.rs:205-215`.
 - A new attempt replaces the stored manifest only when that manifest ended by expiry:
-  `clyote/core/src/commit/run_manifest.rs:631-640`.
+  `core/core/src/commit/run_manifest.rs:631-640`.
 - Expiry re-runs stop after `MAX_EXPIRED_ATTEMPTS = 3`, counted over the run's expired outcomes:
-  `clyote/core/src/commit/recovery.rs`.
+  `core/core/src/commit/recovery.rs`.
 
 Such a change would need: a rule scoped to `pubsub-` idempotency keys (the serve parent passes a flag to its run child),
 BigQuery left out, a rerun gate at the claim, at the reuse decision and at the manifest replacement, the three-attempt

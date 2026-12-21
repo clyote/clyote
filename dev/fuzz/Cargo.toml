@@ -13,7 +13,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 
 [dependencies.clyote-core]
-path = "../../clyote/core"
+path = "../../core/core"
 features = ["fuzzing"]
 
 [[bin]]

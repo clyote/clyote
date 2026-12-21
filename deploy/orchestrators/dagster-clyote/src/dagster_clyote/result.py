@@ -80,7 +80,7 @@ def run_id(pipeline_id: str, key: str, run: int = 1) -> str:
 
     A UUIDv5 in the URL namespace over `clyote:pipeline:{pipeline_id}:invocation:{key}`. The
     `run`th run (from 1) of a `--max-runs` chain uses the key `<key>:<run>`; the first uses `key`.
-    The same formula is pinned in `common/runtime/src/invocation.rs`.
+    The same formula is pinned in `core/runtime/src/invocation.rs`.
     """
     chained = key if run <= 1 else f"{key}:{run}"
     name = f"clyote:pipeline:{pipeline_id}:invocation:{chained}"

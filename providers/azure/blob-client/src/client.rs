@@ -71,7 +71,7 @@ impl Condition {
 }
 
 /// The Blob service client over the HTTP port `H`. Production uses [`HttpsClient`], which applies
-/// the egress and plain-HTTP rules of `common/http`; a test may pass its own port.
+/// the egress and plain-HTTP rules of `core/http`; a test may pass its own port.
 pub struct AzureBlobClient<H = HttpsClient> {
     http: H,
     endpoint: BlobEndpoint,

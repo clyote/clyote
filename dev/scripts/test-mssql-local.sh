@@ -13,7 +13,7 @@
 # check runs even when an earlier one failed; the script ends by listing the failures, and by saying how
 # many ran and failing when none did. The set of checks is the list of
 # the `#[ignore]`d tests of the files named below: the test every_ignored_server_test_has_a_script
-# (clyote/cli/tests/emulator_scripts_count.rs) fails when a test is added to one of those files and
+# (cli/extract/tests/emulator_scripts_count.rs) fails when a test is added to one of those files and
 # not to the list here.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -109,7 +109,7 @@ destination_tests=(
 for test in "${destination_tests[@]}"; do
   check destination "$test" -p clyote-mssql --test destination
 done
-# clyote/cli/tests/mssql_destination.rs: the binary end to end.
+# cli/extract/tests/mssql_destination.rs: the binary end to end.
 for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
   check end-to-end "$test" -p clyote --no-default-features --features http,mssql --test mssql_destination
 done

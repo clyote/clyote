@@ -1,4 +1,4 @@
-# SQL Server destination. Compiled in with the Cargo feature `mssql` (clyote/cli/Cargo.toml); a build
+# SQL Server destination. Compiled in with the Cargo feature `mssql` (cli/extract/Cargo.toml); a build
 # without it refuses the type with CLY-TYPE-NOT-COMPILED. The fields come from adapters/mssql/src.
 api_version: clyote/v1
 kind: destination_manifest

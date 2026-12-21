@@ -1,0 +1,76 @@
+[package]
+name = "clyote-destinations"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+autotests = false
+rust-version.workspace = true
+description = "The destination runtimes that run through the commit protocol's object path (GCS, local directory, Amazon S3, Azure Blob Storage) and the one registration every binary calls."
+
+# A runtime exists only when its feature is on. A binary that leaves a feature out gets the type
+# refused with `CLY-TYPE-NOT-COMPILED`, which names the feature.
+[features]
+default = []
+secrets = ["clyote-runtime/secrets"]
+# The GCS control client that a destination keeps its records with.
+cloud-control = ["dep:clyote-gcs", "dep:clyote-gcs-client"]
+gcp = ["cloud-control", "secrets"]
+gcs = ["cloud-control", "clyote-runtime/gcs"]
+localfs = ["dep:clyote-local", "clyote-runtime/localfs"]
+s3 = ["dep:clyote-s3", "dep:clyote-http", "clyote-runtime/object", "clyote-iceberg/object-store"]
+azure = ["dep:clyote-azure-blob", "dep:clyote-http", "clyote-runtime/object", "clyote-iceberg/object-store"]
+bigquery = ["gcp", "dep:clyote-bigquery"]
+databricks = ["gcp", "dep:clyote-databricks"]
+mssql = ["dep:clyote-mssql"]
+mysql = ["dep:clyote-mysql"]
+duckdb = ["dep:clyote-duckdb"]
+postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination"]
+events = ["gcs", "clyote-core/events", "clyote-runtime/events"]
+# The `clyote-view` source: its origin is opened through the runtime of the origin's store.
+view = ["dep:clyote-view"]
+# The `files` source: Parquet, CSV, JSON, JSONL, Avro, ORC and Excel (.xlsx) under local `file:///`
+# or object-store prefixes: `gs://` when `cloud-control` is enabled, `s3://` with `s3`, `az://` with `azure`.
+files = ["dep:clyote-files"]
+sheets = ["dep:clyote-sheets"]
+pubsub = ["dep:clyote-pubsub"]
+kafka = ["dep:clyote-kafka"]
+clickhouse = ["dep:clyote-clickhouse"]
+snowflake = ["dep:clyote-snowflake"]
+redshift = ["dep:clyote-redshift"]
+
+[dependencies]
+clyote-core = { path = "../core" }
+clyote-runtime = { path = "../runtime", default-features = false }
+clyote-http = { path = "../http", optional = true }
+clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false, optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", optional = true }
+clyote-local = { path = "../../adapters/local", optional = true }
+clyote-s3 = { path = "../../providers/aws/s3", optional = true }
+clyote-azure-blob = { path = "../../providers/azure/blob", optional = true }
+clyote-iceberg = { path = "../../adapters/iceberg", default-features = false }
+clyote-bigquery = { path = "../../providers/gcp/bigquery", optional = true }
+clyote-databricks = { path = "../../adapters/databricks", optional = true }
+clyote-mssql = { path = "../../adapters/mssql", optional = true }
+clyote-mysql = { path = "../../adapters/mysql", optional = true }
+clyote-duckdb = { path = "../../adapters/duckdb", optional = true }
+clyote-postgres = { path = "../../adapters/postgres", optional = true }
+clyote-view = { path = "../../adapters/clyote-view", optional = true }
+clyote-files = { path = "../../adapters/files", optional = true }
+clyote-sheets = { path = "../../adapters/sheets", optional = true }
+clyote-pubsub = { path = "../../providers/gcp/pubsub", optional = true }
+clyote-kafka = { path = "../../adapters/kafka", optional = true }
+clyote-clickhouse = { path = "../../adapters/clickhouse", optional = true }
+clyote-snowflake = { path = "../../adapters/snowflake", optional = true }
+clyote-redshift = { path = "../../adapters/redshift", optional = true }
+chrono.workspace = true
+jsonschema.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+# One integration test executable: every file of `tests/` is a module of `tests/integration.rs`.
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

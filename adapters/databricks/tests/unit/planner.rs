@@ -364,7 +364,7 @@ fn a_widening_and_a_breaking_change_are_a_mismatch_and_change_nothing() {
 // updates, and instants, integers and days compare as their typed values.
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../../core/core/tests/fixtures/dedup/winner-parity.json");
 
 /// One term of the emitted `ORDER BY`.
 struct RankTerm {

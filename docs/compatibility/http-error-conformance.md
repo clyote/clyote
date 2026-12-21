@@ -1,6 +1,6 @@
 # Source HTTP error conformance
 
-`clyote/cli/tests/http_error_conformance.rs` exercises the actual `clyote
+`cli/extract/tests/http_error_conformance.rs` exercises the actual `clyote
 read` executable, manifest loader, HTTP adapter, response decisions and record
 decoder against a local HTTPS server. It requires only the `http` feature;
 DuckDB, cloud credentials, Postman and live provider access are unnecessary.
@@ -55,7 +55,7 @@ undeclared-handler cases exercise actual default waits.
 Two layers cover the statuses and transport faults the local HTTPS suite does not.
 Neither needs a network, a cloud resource or the `clyote` executable.
 
-- `clyote/core/tests/unit/execution/retry/status_table_tests.rs` scripts one `HttpPort`
+- `core/core/tests/unit/execution/retry/status_table_tests.rs` scripts one `HttpPort`
   fake per case and returns the exact response, or the exact transport error the
   adapter returns. Each case asserts the diagnostic code, the diagnostic fields, the
   number of requests (so whether it retried), the time waited on the fake clock and
@@ -67,7 +67,7 @@ Neither needs a network, a cloud resource or the `clyote` executable.
   not JSON; a gzip body that does not expand; a content-type mismatch; an oversized body;
   a transport failure with no answer (DNS, connect timeout, read timeout, truncated
   body); a 403 used as a rate limit; and a POST that is retried.
-- `common/http/tests/unit/tests/transport_fault_tests.rs` uses local TLS peers to show what the
+- `core/http/tests/unit/tests/transport_fault_tests.rs` uses local TLS peers to show what the
   adapter returns for a truncated body, 303, 307 and 308 answers that are not followed, a
   destination the egress policy refuses, and a name that does not resolve.
 
@@ -76,8 +76,8 @@ Neither needs a network, a cloud resource or the `clyote` executable.
 Each row is a case where Clyote's behavior was chosen on purpose. The maintainers decided D-02, D-03, D-05 and D-06 on 2026-11-18. The status
 table, row by row, is `http-status-matrix-2026-11-18.tsv` (in the historical archive):
 70 cases, each `CORRECT` (47), `INTENTIONAL DIFFERENCE` (21, with its reason) or `OPEN` (2, with
-its reason). In that file `CON` is `clyote/cli/tests/http_error_conformance.rs`, `RTS` is
-`clyote/core/tests/unit/execution/retry/tests.rs` and its submodules, and `RET:<line>`, `STR`, `HTP`
+its reason). In that file `CON` is `cli/extract/tests/http_error_conformance.rs`, `RTS` is
+`core/core/tests/unit/execution/retry/tests.rs` and its submodules, and `RET:<line>`, `STR`, `HTP`
 and the like are the source files the review of 2026-11-18 names; their line numbers are from its
 base commit `62b4bf9a`.
 
@@ -113,7 +113,7 @@ the same rule after expansion, with existing expansion budgets intact.
 
 An empty object selects no records, at the response root and at a selected object path. An empty object explicitly inside
 a selected array remains a record. Focused core tests in
-`clyote/core/tests/unit/execution/decode/empty_response_tests.rs` also cover invalid UTF-8 and empty
+`core/core/tests/unit/execution/decode/empty_response_tests.rs` also cover invalid UTF-8 and empty
 gzip content.
 
 Clyote fails 3xx responses by default and never follows `Location`, including
@@ -156,7 +156,7 @@ response metadata supersedes earlier failures even when body reading stops.
 
 A secret in a request URL's path or query (decision of 2026-10-12: allowed in a path or
 query, never in a host, header or body) reaches no failure output. The URL-secret matrix in
-`clyote/cli/tests/http_error_conformance/url_secret.rs` runs both secrets, read from `env:`
+`cli/extract/tests/http_error_conformance/url_secret.rs` runs both secrets, read from `env:`
 references, through each failure class: HTTP 400, 401, 403, 404, 429, 500 and 503, a 302 whose
 `Location` names the request target, an undecodable 200, a DNS failure, a refused connection, a
 TLS error, a read timeout and a connect timeout. Each row runs `read` and `check --json`. The check fails on any copy of either secret in stdout or stderr: the raw

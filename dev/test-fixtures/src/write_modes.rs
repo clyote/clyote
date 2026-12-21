@@ -1,7 +1,7 @@
 //! The cross-destination write-mode conformance suite: the harness trait a destination implements,
 //! the scenario list that states the one contract as code, and the model of what a reader sees.
 //!
-//! A destination test (`clyote/cli/tests/write_modes/<destination>.rs`) implements [`Harness`] and
+//! A destination test (`cli/extract/tests/write_modes/<destination>.rs`) implements [`Harness`] and
 //! hands it to [`run_scenario`]. The scenarios drive the pipeline through the real `clyote`
 //! binary, against a loopback source ([`Source`]) whose rows the scenario changes between runs, and
 //! compare what a reader of the destination sees ([`Harness::view`]) with what the contract says
@@ -13,7 +13,7 @@
 //!
 //! A write mode pairs with the sync mode of the stream. The five standard pairs are
 //! [`PAIRS`]; every other pair is refused by `clyote validate` before a source is read and is
-//! covered by `clyote/cli/tests/destination_contracts.rs`, not here.
+//! covered by `cli/extract/tests/destination_contracts.rs`, not here.
 //!
 //! # The scenarios
 //!
@@ -38,14 +38,14 @@
 //!
 //! # Adding a destination
 //!
-//! 1. Write `clyote/cli/tests/write_modes/<destination>.rs` and implement [`Harness`]: the
+//! 1. Write `cli/extract/tests/write_modes/<destination>.rs` and implement [`Harness`]: the
 //!    destination document for a [`Pair`], the committed view, the committed cursor, and a way to
 //!    stop a run before its commit.
 //! 2. List the scenario names in `scenario_tests!` there; a guard test fails when the list and
 //!    [`SCENARIOS`] differ.
 //! 3. Declare the [`GuaranteeClass`] honestly. A scenario a class does not apply to is skipped
 //!    by the runner, never by the destination.
-//! 4. Register the module in `clyote/cli/tests/write_modes/main.rs`. A server-backed destination
+//! 4. Register the module in `cli/extract/tests/write_modes/main.rs`. A server-backed destination
 //!    ignores its tests with the reason its neighbours give and is run by its server script.
 #![allow(dead_code)]
 

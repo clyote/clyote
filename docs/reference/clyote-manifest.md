@@ -6,7 +6,7 @@ JSON Schema: [`schemas/clyote-manifest.schema.json`](../../schemas/clyote-manife
 
 [Native manifest coverage](native-manifest-coverage.md) lists which capabilities of the engine a native manifest expresses today, which need a raw component, and which it cannot express yet.
 
-The schema declares only what `clyote validate` accepts. A test (`clyote/core/tests/manifest_schema_coverage.rs`) loads a manifest for every enum value and every optional field of it, so a native key the runtime refuses cannot be declared there. Authentication types are `none`, `bearer`, `api_key`, `basic`, `oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_password`, `jwt`, `selective`, `session_token`, `sigv4` and `hmac` ([signed requests](#signed-requests)), `token_pool` ([example 17](#17-several-credentials-for-one-api-token_pool-experimental)) and `custom`; only `custom` carries a raw auth object of the engine's component model in `raw`; its `type` is a Clyote component name (`NoAuth`, `BearerAuth`, `ApiKeyAuth`, `BasicAuth`, `OAuth2Auth`, `JwtAuth`, `SessionTokenAuth`, `SelectiveAuth` or `CustomAuth`), and it runs when the engine implements that component. Pagination types are `none`, `offset`, `page_number`, `cursor`, `next_url` and `link_header`. Request methods are `GET` and `POST`. `basic` auth accepts `password: null`, which changes the stream definition and with it the stored checkpoints; leave `password` out otherwise. A `retry` block takes `max_attempts`, `max_total_wait_seconds`, `backoff` strategies and `rules` (response filters with an action), or `handlers`, a list of such blocks tried in order.
+The schema declares only what `clyote validate` accepts. A test (`core/core/tests/manifest_schema_coverage.rs`) loads a manifest for every enum value and every optional field of it, so a native key the runtime refuses cannot be declared there. Authentication types are `none`, `bearer`, `api_key`, `basic`, `oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_password`, `jwt`, `selective`, `session_token`, `sigv4` and `hmac` ([signed requests](#signed-requests)), `token_pool` ([example 17](#17-several-credentials-for-one-api-token_pool-experimental)) and `custom`; only `custom` carries a raw auth object of the engine's component model in `raw`; its `type` is a Clyote component name (`NoAuth`, `BearerAuth`, `ApiKeyAuth`, `BasicAuth`, `OAuth2Auth`, `JwtAuth`, `SessionTokenAuth`, `SelectiveAuth` or `CustomAuth`), and it runs when the engine implements that component. Pagination types are `none`, `offset`, `page_number`, `cursor`, `next_url` and `link_header`. Request methods are `GET` and `POST`. `basic` auth accepts `password: null`, which changes the stream definition and with it the stored checkpoints; leave `password` out otherwise. A `retry` block takes `max_attempts`, `max_total_wait_seconds`, `backoff` strategies and `rules` (response filters with an action), or `handlers`, a list of such blocks tried in order.
 
 The `schema` of a stream is the schema the stream is written with. A Pipeline document declares a schema (`output.schema`, or `schema` in an item of `streams`) only when what it writes differs from the manifest, and `clyote validate` refuses a declared column whose type no value of the manifest's schema can have (`CLY-DESTINATION-SCHEMA-INCOMPATIBLE`).
 
@@ -591,7 +591,7 @@ streams:
     schema: {type: object, properties: {id: {type: string}, slug: {type: string}}}
 ```
 
-The manifest above is `clyote/cli/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `clyote/cli/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may have no `streams`.
+The manifest above is `cli/extract/tests/fixtures/http-manifest-features/dynamic-streams.yaml`; `cli/extract/tests/http_manifest_features.rs` runs it against a local server. A manifest with `dynamic_streams` may have no `streams`.
 
 ---
 
@@ -1085,8 +1085,8 @@ streams:
   JSON-RPC over a WebSocket or another transport, `query_properties` chunking, and a Pipeline's
   `resume_full_refresh` for the stream.
 - Tested: the envelope and `result` selection, an error answer, an `id` that does not match, and a
-  retry that keeps the id (`clyote/core/tests/unit/execution/tests.rs`), and that `clyote validate`
-  accepts the manifest (`clyote/cli/tests/validate.rs`). Pagination of a JSON-RPC stream has no test.
+  retry that keeps the id (`core/core/tests/unit/execution/tests.rs`), and that `clyote validate`
+  accepts the manifest (`cli/extract/tests/validate.rs`). Pagination of a JSON-RPC stream has no test.
 
 ### Protocol limits
 

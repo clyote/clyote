@@ -9,8 +9,8 @@ rust-version.workspace = true
 # The `clyote-view` source family: reads the committed views another pipeline wrote.
 # Only the composition root that compiles it in (the `view` feature) depends on it.
 [dependencies]
-clyote-core = { path = "../../clyote/core" }
-clyote-formats = { path = "../../common/formats" }
+clyote-core = { path = "../../core/core" }
+clyote-formats = { path = "../../core/formats" }
 serde_json.workspace = true
 
 [lints]

@@ -2,7 +2,7 @@
 # `clyote serve` runs, and Clyote commits them in micro-batches. A request is answered with
 # success only after the batch that holds its records is committed. The service is made up and
 # lives at example.com, a domain reserved for documentation (RFC 2606). The test in
-# clyote/cli/tests/streaming_webhook_run.rs runs this manifest against a local test client.
+# cli/extract/tests/streaming_webhook_run.rs runs this manifest against a local test client.
 # docs/reference/streaming-webhooks.md explains every field.
 api_version: clyote/v1
 kind: manifest

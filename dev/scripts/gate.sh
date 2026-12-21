@@ -16,7 +16,7 @@
 #   unit    the unit tests of every library and binary of the workspace and the architecture,
 #           schema snapshot and diagnostic registry tests, with the features of the gate. It is a
 #           part of `test`, for the quick check of a branch (.github/workflows/quick-check.yml).
-#   battery the full profile of the audit regression battery (clyote/cli/tests/audit_regression.rs):
+#   battery the full profile of the audit regression battery (cli/extract/tests/audit_regression.rs):
 #           the scenarios that wait for a 90 s lease to expire. About four minutes. The `test` step
 #           already runs the fast profile.
 #

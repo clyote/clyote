@@ -16,17 +16,17 @@ on:
   pull_request:
     # The current workloads use HTTP/core/formats, the GCS crates and CLI dry-run, not the PostgreSQL
     # source or DuckDB sink. Add their paths when adapter workloads join the table. The test
-    # `every_path_filter_matches_a_file` in clyote/cli/tests/workflow_policy.rs fails when a filter
+    # `every_path_filter_matches_a_file` in cli/extract/tests/workflow_policy.rs fails when a filter
     # here stops matching a file.
     paths:
-      - 'clyote/core/**'
-      - 'common/http/**'
-      - 'common/formats/**'
-      - 'common/runtime/**'
+      - 'core/core/**'
+      - 'core/http/**'
+      - 'core/formats/**'
+      - 'core/runtime/**'
       - 'providers/gcp/gcs/**'
       - 'providers/gcp/gcs-client/**'
       - 'providers/gcp/gcp-auth/**'
-      - 'clyote/cli/**'
+      - 'cli/extract/**'
       - 'dev/benchmarks/memory/**'
       - 'dev/scripts/memory-cgroup-gate.sh'
       - 'dev/tools/clyote-ci/**'

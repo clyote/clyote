@@ -13,14 +13,14 @@ chrono.workspace = true
 duckdb.workspace = true
 hex.workspace = true
 jsonschema.workspace = true
-clyote-core = { path = "../../clyote/core" }
+clyote-core = { path = "../../core/core" }
 serde.workspace = true
 serde_json.workspace = true
 serde_json_canonicalizer.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
-clyote-formats = { path = "../../common/formats" }
+clyote-formats = { path = "../../core/formats" }
 url.workspace = true
 
 [lints]

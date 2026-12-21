@@ -42,7 +42,7 @@ cargo +nightly fuzz run manifest "$corpus" -- -runs=1000
 
 A crash writes its input to `dev/fuzz/artifacts/<target>/`. To turn it into a regression test:
 
-1. Copy the input bytes into a test in `clyote/core`.
+1. Copy the input bytes into a test in `core/core`.
 2. Call the same `clyote_core::fuzz_api` function from a `#[cfg(feature = "fuzzing")]` test, or call the parser directly.
 3. Run `cargo test -p clyote-core --features fuzzing --lib fuzz_api`.
 

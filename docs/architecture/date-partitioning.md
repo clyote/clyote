@@ -10,7 +10,7 @@ Date partitioning applies to immutable object outputs written through Clyote's o
 - **Checkpointing:** a date-partitioned `append` stream may checkpoint (`commit_granularity: window`) when it is not a child stream and has no partition routers; deduplicating outputs always commit once at the end of the run. See [checkpoint-partitioned-streams-2026-11-23.md](checkpoint-partitioned-streams-2026-11-23.md).
 - **Exclusions:** `resume_full_refresh: true`, `compact_every_runs > 1`, `incremental_merge: true`, `decimal` combined with `stream_overrides`, incremental overwrite, and unsupported expressions or source-family mappings are rejected during validation before any source or destination IO.
 - **Composition:** a bounded declarative composition slice is permitted — pipeline field rename/drop/hash, record-only boolean filters, source `FieldRemove`, record-derived and scope-bound `FieldAdd` (direct parent partition, slice, or window start/end), and structural inline schema normalization (`type`, `properties`, `required`, `items` with primitive JSON types). Dynamic-origin and delegated streams do not admit this composition slice. Scope-bound composition binds each stream's resolved definition and referenced `config` and `secret_references` keys into its schema identity.
-- **Bounds:** at most `4,096` distinct dates per stream per run (`MAX_PARTITION_DAYS` in `clyote/core/src/date_partitioning.rs`). All open part writers share the existing aggregate memory budget.
+- **Bounds:** at most `4,096` distinct dates per stream per run (`MAX_PARTITION_DAYS` in `core/core/src/date_partitioning.rs`). All open part writers share the existing aggregate memory budget.
 
 ## Date selection and errors
 
@@ -87,4 +87,4 @@ The commit pointer defines the visible objects of a stream; readers must not lis
 
 Clyote's bounded object readers decode the pointer-visible objects and filter `_clyote_partition_date` on the decoded rows. Directory segments (`partition_date=YYYY-MM-DD`) do not by themselves establish partition pruning, predicate pushdown, or external-engine interoperability (such as Spark, DuckDB external scans, or BigQuery external tables). Any external reader must resolve visible objects from the commit pointer rather than globbing staging directories.
 
-The core policy and execution tests live in `clyote/core/src/date_partitioning.rs`, `common/formats/tests/date_partitioning.rs`, and `common/formats/tests/date_partition_routing.rs`.
+The core policy and execution tests live in `core/core/src/date_partitioning.rs`, `core/formats/tests/date_partitioning.rs`, and `core/formats/tests/date_partition_routing.rs`.

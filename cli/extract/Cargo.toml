@@ -1,0 +1,376 @@
+[package]
+name = "clyote"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+# Every test file is declared: `tests/integration.rs` holds the files that share one executable, and
+# each `[[test]]` table below is a file that stays its own executable (`tests/test_layout.rs` checks it).
+autotests = false
+
+[[bin]]
+name = "clyote"
+path = "src/main.rs"
+
+# Adapters a deployment can leave out; see docs/operations/build-features.md.
+# Cloud secret/control composition is optional. Defaults are `http` and `gcs`; `bigquery`,
+# `postgres` and `iceberg` are opt-in.
+[features]
+default = ["http", "gcs", "localfs", "secrets", "otel-otlp"]
+# The cloud secret backend alone: Secret Manager resolution, without the GCS control client.
+secrets = ["clyote-runtime/secrets", "clyote-destinations/secrets"]
+# AWS Secrets Manager references (`awssm:`), read with AWS Signature Version 4 and no AWS SDK. Opt-in.
+aws-secrets = ["clyote-runtime/aws-secrets"]
+# The shared GCS client for cloud control features.
+cloud-control = ["dep:clyote-gcs", "dep:clyote-gcs-client", "clyote-destinations/cloud-control"]
+# The cloud secret and control backend: both of the above.
+gcp = ["cloud-control", "secrets"]
+# Test builds only: the crash points of `clyote-core` (`clyote-core/crash-points`) that the emulator
+# proofs of `clyote repair` use. Never part of a shipped build.
+crash-points = ["clyote-core/crash-points"]
+# Cloud-free when used with --no-default-features.
+local = ["http", "duckdb", "localfs"]
+# Declarative HTTP API sources.
+http = ["dep:clyote-http"]
+# The `protobuf` response decoder of an HTTP stream: the body is one protobuf message, converted to
+# JSON from a descriptor (docs/reference/clyote-manifest.md). It adds prost-reflect and nothing of
+# the gRPC transport.
+protobuf = ["http", "clyote-core/protobuf"]
+# gRPC server streams as a streaming source (experimental; docs/reference/streaming-grpc.md). It
+# shares the protobuf-to-JSON conversion of `protobuf`.
+grpc = ["http", "protobuf", "clyote-http/grpc"]
+# The GCS destination: its Avro and Parquet writers.
+gcs = ["cloud-control", "dep:clyote-formats", "clyote-runtime/gcs", "clyote-destinations/gcs"]
+# The Amazon S3 and S3-compatible destination: the commit protocol over the S3 API, with AWS Signature
+# Version 4 and no AWS SDK. It needs the HTTP stack for its client and the object run path of the runtime.
+s3 = ["http", "dep:clyote-s3", "clyote-runtime/object", "clyote-destinations/s3"]
+# The Amazon Redshift destination: Data API client, planner, and S3 staging.
+redshift = ["s3", "dep:clyote-redshift", "clyote-destinations/redshift"]
+# The local directory destination: the same commit protocol over a directory, with no cloud account.
+localfs = ["dep:clyote-local", "dep:clyote-formats", "clyote-runtime/localfs", "clyote-destinations/localfs"]
+# The Azure Blob Storage destination: the commit protocol over the Blob service, with no Azure SDK.
+# It needs the HTTP stack for its client and the object run path of the runtime.
+azure = ["http", "dep:clyote-azure-blob", "clyote-runtime/object", "clyote-destinations/azure"]
+# The BigQuery destination: REST client, planner, and publication.
+# The ADC token types name the BigQuery and Iceberg test doubles of the run and REST tests.
+bigquery = ["gcp", "dep:clyote-bigquery", "dep:clyote-gcp-auth", "clyote-destinations/bigquery"]
+databricks = ["gcp", "dep:clyote-databricks", "clyote-destinations/databricks"]
+# Native PostgreSQL relational source family.
+postgres = ["dep:clyote-postgres"]
+# The PostgreSQL destination (`type: postgres`): COPY into staging and one transaction per run.
+# It shares the adapter crate with the source family and links the writer only with this feature.
+postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]
+# PostgreSQL with Google Cloud IAM database authentication (ADC).
+postgres-iam = ["postgres", "clyote-postgres/gcp-iam"]
+# Google Sheets source & destination: through shared ADC credentials or a bearer token secret.
+sheets = ["secrets", "dep:clyote-sheets", "clyote-destinations/sheets"]
+# Google Cloud Pub/Sub record destination (`type: pubsub`).
+pubsub = ["secrets", "dep:clyote-pubsub", "clyote-destinations/pubsub"]
+# Kafka-compatible topic destination (`type: kafka`): Apache Kafka, Redpanda and similar brokers.
+kafka = ["dep:clyote-kafka", "clyote-destinations/kafka"]
+# Iceberg tables on a generic REST catalog (Polaris, Unity Catalog, Glue, Nessie, Lakekeeper and the
+# like): publishes a committed run's snapshot after the commit. No Google Cloud crate: with `s3` or
+# `azure` it publishes to a catalog of that cloud and compiles nothing of Google's.
+iceberg-rest = ["http", "clyote-runtime/iceberg-rest", "clyote-iceberg/publish", "clyote-iceberg/rest", "clyote-iceberg/sigv4"]
+# The BigLake REST catalog of Google Cloud, on top of `iceberg-rest`: Google's application default
+# credentials and Cloud Storage for the table's metadata objects.
+biglake = ["iceberg-rest", "gcs", "dep:clyote-gcp-auth", "clyote-iceberg/biglake", "clyote-runtime/biglake"]
+# Every Iceberg catalog: `iceberg-rest` and `biglake`.
+iceberg = ["iceberg-rest", "biglake"]
+# View source: the `clyote-view` family reads another pipeline's committed view, in a GCS
+# bucket (`gcs`) or a local directory (`localfs`). The `clyote` binary never transforms: a
+# pipeline with a `transform` block is run by `clyote-transform run`.
+view = ["dep:clyote-view", "clyote-destinations/view"]
+# Multi-format files source (`kind: files`): reads Parquet, CSV, JSON, JSONL, Avro, ORC and
+# Microsoft Excel (`.xlsx`) from local `file:///` directories (and `gs://` when `gcs` is on).
+files = ["clyote-destinations/files"]
+# Domain events after a committed GCS run: the destination's `events` block publishes one event per
+# selected row to Pub/Sub, after the commit and any Iceberg publication of the run succeeded.
+events = ["gcs", "clyote-core/events", "clyote-runtime/events", "clyote-destinations/events"]
+# MySQL destination over the MySQL wire protocol.
+mysql = ["dep:clyote-mysql", "clyote-destinations/mysql"]
+# Local embedded DuckDB destination.
+duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
+mssql = ["dep:clyote-mssql", "clyote-destinations/mssql"]
+# Snowflake destination: SQL API v2 client, planner, and output contract writer.
+snowflake = ["dep:clyote-snowflake", "clyote-destinations/snowflake"]
+# ClickHouse destination: HTTP JSONEachRow client, planner, and output contract writer.
+clickhouse = ["dep:clyote-clickhouse", "dep:clyote-http", "clyote-destinations/clickhouse"]
+# OpenTelemetry metrics and traces for a run (instrumentation only; no exporter in this feature).
+otel = ["dep:opentelemetry", "dep:opentelemetry_sdk", "clyote-runtime/otel"]
+# The OTLP exporter over HTTP/protobuf with the blocking reqwest client (an operator-set
+# collector endpoint, usually a sidecar on loopback).
+otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
+
+[dependencies]
+serde.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+jsonschema.workspace = true
+clyote-core = { path = "../../core/core" }
+clyote-runtime = { path = "../../core/runtime", default-features = false }
+clyote-destinations = { path = "../../core/destinations", default-features = false }
+clyote-http ={ path = "../../core/http", optional = true }
+clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false, optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", optional = true }
+clyote-azure-blob = { path = "../../providers/azure/blob", optional = true }
+clyote-s3 = { path = "../../providers/aws/s3", optional = true }
+clyote-redshift = { path = "../../adapters/redshift", optional = true }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
+clyote-databricks = { path = "../../adapters/databricks", optional = true }
+clyote-bigquery = { path = "../../providers/gcp/bigquery", optional = true }
+clyote-sheets = { path = "../../adapters/sheets", optional = true }
+clyote-pubsub = { path = "../../providers/gcp/pubsub", optional = true }
+clyote-kafka = { path = "../../adapters/kafka", optional = true }
+clyote-formats = { path = "../../core/formats", optional = true }
+clyote-iceberg = { path = "../../adapters/iceberg", default-features = false }
+clyote-postgres = { path = "../../adapters/postgres", optional = true }
+clyote-mysql = { path = "../../adapters/mysql", optional = true }
+clyote-duckdb = { path = "../../adapters/duckdb", optional = true }
+clyote-mssql = { path = "../../adapters/mssql", optional = true }
+clyote-snowflake = { path = "../../adapters/snowflake", optional = true }
+clyote-clickhouse = { path = "../../adapters/clickhouse", optional = true }
+clyote-view = { path = "../../adapters/clyote-view", optional = true }
+clyote-local = { path = "../../adapters/local", optional = true }
+chrono.workspace = true
+uuid.workspace = true
+ctrlc.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+# The runtime `serve` starts for its HTTP server: current-thread, started only by `serve`.
+tokio = { workspace = true, features = ["net", "macros", "sync", "io-util"] }
+opentelemetry = { version = "0.33.0", default-features = false, features = ["trace", "metrics"], optional = true }
+opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["trace", "metrics"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# Hands a stopping `serve`'s SIGTERM to its `clyote run` children.
+nix = { version = "0.32", default-features = false, features = ["signal"] }
+
+[dev-dependencies]
+opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
+rcgen.workspace = true
+rustls.workspace = true
+# The PostgreSQL destination's end-to-end test reads the table the binary wrote.
+postgres = "0.19.12"
+# The MySQL destination's end-to-end test reads the table the binary wrote.
+mysql_async = { version = "0.37.1", default-features = false, features = ["minimal-rust", "rustls-tls", "tls12", "aws-lc-rs"] }
+# The SQL Server destination's end-to-end test reads the table the binary wrote.
+tiberius = { package = "tiberius-ng", version = "0.13.2", default-features = false, features = ["rustls-no-provider", "tds73"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+apache-avro = { version = "0.23.0", features = ["snappy"] }
+opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["trace", "metrics", "testing"] }
+# The audit regression battery (tests/audit_regression.rs): its loopback source and fake Cloud
+# Storage, and the checksums the storage client verifies on a download.
+tiny_http.workspace = true
+base64.workspace = true
+crc32c.workspace = true
+md5.workspace = true
+# Digests the tests compute to compare with stored objects.
+hex.workspace = true
+sha2.workspace = true
+# The gRPC streaming test's server (tests/streaming_grpc_run.rs): HTTP/2 framing and the messages
+# of its made-up service. Compiled only for tests.
+h2 = "0.4.21"
+http = "1.5.0"
+bytes = "1.11.1"
+prost = "0.14.6"
+prost-types = "0.14.6"
+
+[lints]
+workspace = true
+
+# The one executable of the test files that share it: `tests/integration.rs` declares each of them. A new
+# test file goes there too (`tests/test_layout.rs` fails when a file is declared nowhere).
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+# Files that stay their own executable. `autotests = false` leaves a file out unless a table names it.
+
+# standalone: it registers every destination in the process-wide destination registry
+[[test]]
+name = "architecture"
+path = "tests/architecture.rs"
+
+# standalone: gate.yml, dev/scripts/gate.sh and dev/scripts/test-gcs-emulator.sh run it with `--test audit_regression`
+[[test]]
+name = "audit_regression"
+path = "tests/audit_regression.rs"
+
+# standalone: it registers adapters and secret syntaxes in the process-wide registries, and includes tests/unit/tests.rs, which names the crate root (`crate::register_destinations`)
+[[test]]
+name = "baseline_then_incremental"
+path = "tests/baseline_then_incremental.rs"
+
+# standalone: it registers adapters, and one test registers a made-up type, in the process-wide destination registry
+[[test]]
+name = "destination_contracts"
+path = "tests/destination_contracts.rs"
+
+# standalone: it reads an environment variable, and a `Once` registers every adapter in the process-wide destination registry
+[[test]]
+name = "destination_manifests"
+path = "tests/destination_manifests.rs"
+
+# standalone: dev/scripts/measure-duckdb-pokeapi-rss.sh runs the built binary by this name, and it registers an adapter in the process-wide registry
+[[test]]
+name = "duckdb_pokeapi"
+path = "tests/duckdb_pokeapi.rs"
+
+# standalone: it asserts a time limit (the refusal returns in under five seconds)
+[[test]]
+name = "egress_refusal"
+path = "tests/egress_refusal.rs"
+
+# standalone: dev/scripts/test-{s3,azure}-emulator.sh run it with `--test emulator_files_source`, and it reads environment variables
+[[test]]
+name = "emulator_files_source"
+path = "tests/emulator_files_source.rs"
+
+# standalone: dev/scripts/test-{gcs,s3,azure}-emulator.sh and the `repair-emulators` job of .github/workflows/gate.yml run it with `--test emulator_repair`, and it reads environment variables
+[[test]]
+name = "emulator_repair"
+path = "tests/emulator_repair.rs"
+
+# standalone: .github/workflows/ci-platforms.yml runs it with `--test http_error_conformance`, and it reads environment variables and keeps a `OnceLock`
+[[test]]
+name = "http_error_conformance"
+path = "tests/http_error_conformance.rs"
+
+# standalone: it registers adapters in the process-wide registries, and includes tests/unit/tests.rs, which names the crate root (`crate::register_destinations`)
+[[test]]
+name = "iceberg_rest"
+path = "tests/iceberg_rest.rs"
+
+# standalone: it builds the `clyote-ops` binary with cargo
+[[test]]
+name = "contract_migration_local"
+path = "tests/contract_migration_local.rs"
+
+# standalone: it reads an environment variable and builds the companion binary with cargo
+[[test]]
+name = "local_destination"
+path = "tests/local_destination.rs"
+
+# standalone: it reads environment variables (service-backed, ignored by default)
+[[test]]
+name = "mssql_destination"
+path = "tests/mssql_destination.rs"
+
+# standalone: dev/scripts/test-mysql-local.sh runs it with `--test mysql_destination`, and it reads environment variables
+[[test]]
+name = "mysql_destination"
+path = "tests/mysql_destination.rs"
+
+# standalone: dev/scripts/test-{gcs,s3,azure}-emulator.sh run it with `--test object_store_emulators`, and it reads environment variables
+[[test]]
+name = "object_store_emulators"
+path = "tests/object_store_emulators.rs"
+
+# standalone: it reads environment variables and registers adapters in the process-wide registries
+[[test]]
+name = "operator_control_stores"
+path = "tests/operator_control_stores.rs"
+
+# standalone: it registers adapters and secret syntaxes in the process-wide registries, and includes tests/unit/tests.rs, which names the crate root (`crate::register_destinations`)
+[[test]]
+name = "parent_child_retry"
+path = "tests/parent_child_retry.rs"
+
+# standalone: it registers adapters and secret syntaxes in the process-wide registries, and includes tests/unit/tests.rs, which names the crate root (`crate::register_destinations`)
+[[test]]
+name = "parent_inventory_batches"
+path = "tests/parent_inventory_batches.rs"
+
+# standalone: it registers adapters and secret syntaxes in the process-wide registries, and includes tests/unit/tests.rs, which names the crate root (`crate::register_destinations`)
+[[test]]
+name = "partition_retry_commit"
+path = "tests/partition_retry_commit.rs"
+
+# standalone: it registers a made-up destination type in the process-wide destination registry, behind a `Once`
+[[test]]
+name = "per_stream_destination_policies"
+path = "tests/per_stream_destination_policies.rs"
+
+# standalone: dev/scripts/test-postgres-local.sh runs it with `--test postgres_destination`, and it reads environment variables
+[[test]]
+name = "postgres_destination"
+path = "tests/postgres_destination.rs"
+
+# standalone: it reads environment variables
+[[test]]
+name = "readme_default_quickstart"
+path = "tests/readme_default_quickstart.rs"
+
+# standalone: it reads environment variables
+[[test]]
+name = "readme_quickstart"
+path = "tests/readme_quickstart.rs"
+
+# standalone: it reads an environment variable
+[[test]]
+name = "release_workflow"
+path = "tests/release_workflow.rs"
+
+# standalone: it reads environment variables
+[[test]]
+name = "run_locally_guide"
+path = "tests/run_locally_guide.rs"
+
+# standalone: it registers a source in the process-wide registries, behind a `Once`
+[[test]]
+name = "clyote_view_lease"
+path = "tests/clyote_view_lease.rs"
+
+# standalone: it registers a destination type and a source in the process-wide registries, behind a `Once`, and keeps a shared `Mutex` of stores
+[[test]]
+name = "clyote_view_replay"
+path = "tests/clyote_view_replay.rs"
+
+# standalone: it reads environment variables (service-backed, ignored by default)
+[[test]]
+name = "serve_every_destination"
+path = "tests/serve_every_destination.rs"
+
+# standalone: it reads an environment variable, builds the companion binary with cargo and asserts a time limit
+[[test]]
+name = "serve_transform"
+path = "tests/serve_transform.rs"
+
+# standalone: it asserts a time limit (the run ends in under thirty seconds)
+[[test]]
+name = "streaming_grpc_run"
+path = "tests/streaming_grpc_run.rs"
+
+# standalone: it asserts time limits and its batches depend on timed windows
+[[test]]
+name = "streaming_source_run"
+path = "tests/streaming_source_run.rs"
+
+# standalone: it asserts time limits (a refusal in under two seconds, a run in under 45)
+[[test]]
+name = "streaming_webhook_run"
+path = "tests/streaming_webhook_run.rs"
+
+# standalone: the `postgres`, `mysql` and `mssql` jobs of .github/workflows/gate.yml run its server cells with `--test table_repair`, and it reads environment variables (service-backed, ignored by default)
+[[test]]
+name = "table_repair"
+path = "tests/table_repair.rs"
+
+# standalone: it keeps a `Once` that registers every adapter in the process-wide destination registry
+[[test]]
+name = "type_pages"
+path = "tests/type_pages.rs"
+
+# standalone: it registers an adapter in the process-wide destination registry and includes dev/test-fixtures, whose temporary names the m2b change reworks
+[[test]]
+name = "validate"
+path = "tests/validate.rs"
+
+# standalone: it starts the binary with a failpoint variable (`CLYOTE_TEST_ABORT_AT`), its ignored `full_` test waits for the lease of a killed run, and it includes dev/test-fixtures/src/write_modes.rs
+[[test]]
+name = "write_modes"
+path = "tests/write_modes/main.rs"

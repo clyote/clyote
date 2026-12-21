@@ -1,7 +1,7 @@
 {
   "name": "failed_input_error_404",
   "recorded": false,
-  "source": "written by hand from common/runtime/src/result.rs; not recorded from a binary",
+  "source": "written by hand from core/runtime/src/result.rs; not recorded from a binary",
   "exit_code": 3,
   "stdout": "{\"code\":\"CLY-EXECUTION-FAILED\",\"run_id\":\"48e89c93-9781-5cf5-bb48-7f88211a5b8e\",\"idempotency_key\":\"airflow-demo-1\",\"http_error\":{\"status\":404,\"category\":\"system_error\",\"action\":\"FAIL\",\"attempts\":1,\"retry_exhausted\":false},\"retryable\":false,\"retry_class\":\"input\"}\n",
   "stderr": "",

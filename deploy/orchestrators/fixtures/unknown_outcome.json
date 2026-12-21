@@ -1,7 +1,7 @@
 {
   "name": "unknown_outcome",
   "recorded": false,
-  "source": "written by hand from common/runtime/src/result.rs and clyote/cli/src/commands/run.rs; not recorded from a binary",
+  "source": "written by hand from core/runtime/src/result.rs and cli/extract/src/commands/run.rs; not recorded from a binary",
   "exit_code": 3,
   "stdout": "",
   "stderr": "{\"severity\":\"ERROR\",\"message\":\"clyote_run_lifecycle\",\"run_id\":\"48e89c93-9781-5cf5-bb48-7f88211a5b8e\",\"pipeline_id\":\"example-pipeline\",\"phase\":\"run\",\"state\":\"failed\",\"error_code\":\"commit_outcome_unknown\"}\n{\"code\":\"commit_outcome_unknown\",\"run_id\":\"48e89c93-9781-5cf5-bb48-7f88211a5b8e\",\"commit_outcome\":\"unknown\",\"hint\":\"The commit outcome is unknown. Run again with the same idempotency key to converge.\"}\n",

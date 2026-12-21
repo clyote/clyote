@@ -1240,7 +1240,7 @@ fn append_deduped_updates_by_key_and_lets_a_newer_cursor_win() {
 /// The fixture every deduplicating destination keeps: rows already in the table from an earlier
 /// run, the rows of this run, and the `name` of each row that must remain per write mode.
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../core/core/tests/fixtures/dedup/winner-parity.json");
 
 /// The `incremental` block of the source stream that declares the cursor of a fixture case. The
 /// cursor reaches the destination as the stream's cursor field, and the destination ranks rows by

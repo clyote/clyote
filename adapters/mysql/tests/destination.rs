@@ -1300,7 +1300,7 @@ fn deduplicating_modes_refuse_a_record_with_a_null_or_missing_key() {
 /// The fixture every deduplicating destination keeps: rows already committed, rows of the run, and
 /// the rows that must remain, for each write mode with and without a cursor.
 const WINNER_PARITY: &str =
-    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../core/core/tests/fixtures/dedup/winner-parity.json");
 
 /// A column the records of the fixture never carry. MySQL deduplicates `append_deduped` only for an
 /// incremental stream, and an incremental stream declares a cursor field; a stream "without a

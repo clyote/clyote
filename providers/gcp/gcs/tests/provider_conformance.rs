@@ -1,6 +1,6 @@
 //! Shared object publication contract through the real GCS adapter and a host-only
 //! storage port. These tests never establish native Google Cloud conformance.
-#[path = "../../../../common/formats/tests/support/object_publication.rs"]
+#[path = "../../../../core/formats/tests/support/object_publication.rs"]
 mod contract;
 
 use clyote_core::{
