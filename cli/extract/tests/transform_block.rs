@@ -1,10 +1,7 @@
-//! The Pipeline document's `transform` stages through the `clyote` binary, offline. The core always
-//! checks every stage. A Pipeline that extracts keeps its stages beside the extraction, which
-//! `clyote` runs alone. A stage over a `clyote-view` source reads that source as it is, so the
-//! pipeline extracts nothing, and the binary refuses it with `CLY-TRANSFORM-NOT-IN-CLYOTE`: Clyote
-//! does not transform, and `clyote-transform run --stage` runs the stage. The refusal comes in
-//! `validate`, `run` and `serve`, before any source or commit effect. The run path is in
-//! `cli/transform/tests/transform_run.rs`.
+//! The Pipeline document's `transform` and `enrich` stages through the `clyote` binary, offline. The
+//! core always checks every stage, and `validate` and `run` have each stage's tool check it too: a
+//! tool that is not there refuses the command before any request, instead of skipping the stage.
+//! The runs themselves are in `cli/clyote/tests/stages.rs`.
 #![cfg(all(feature = "gcs", feature = "http"))]
 
 use serde_json::Value;
@@ -42,13 +39,33 @@ fn configuration(name: &str, stages: Option<&str>) -> PathBuf {
     pipeline
 }
 
+/// A companion that answers its identity and accepts every `validate`, written beside `pipeline`.
+/// The extractor's own tests hold no transform or enrich code.
+#[cfg(unix)]
+fn accepting(pipeline: &Path, product: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let companion = pipeline.with_file_name(format!("accepts-{product}.sh"));
+    std::fs::write(
+        &companion,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{product}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
+            env!("CARGO_PKG_VERSION")
+        ),
+    )
+    .expect("write the companion");
+    std::fs::set_permissions(&companion, std::fs::Permissions::from_mode(0o755))
+        .expect("make the companion executable");
+    companion
+}
+
+#[cfg(unix)]
 fn validate(pipeline: &Path) -> (Option<i32>, Vec<Value>) {
-    // The companion that checks each stage as a child is never consulted: an unset variable would
-    // look for it beside the binary, and a path that names no file makes it a warning.
+    let companion = accepting(pipeline, clyote_core::product::binary::TRANSFORM);
     let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--json", "--pipeline"])
         .arg(pipeline)
-        .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
+        .env(clyote_core::product::env::TRANSFORM_BIN, companion)
         .output()
         .expect("run the Clyote CLI");
     // A refused configuration prints its diagnostics as a JSON array on standard error.
@@ -59,6 +76,7 @@ fn validate(pipeline: &Path) -> (Option<i32>, Vec<Value>) {
     (output.status.code(), diagnostics)
 }
 
+#[cfg(unix)]
 fn codes(diagnostics: &[Value]) -> Vec<&str> {
     diagnostics
         .iter()
@@ -81,6 +99,7 @@ fn output(table: &str, key: Option<&str>) -> String {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn a_valid_stage_on_a_manifest_source_validates_in_every_build() {
     // The fixture's source is an API manifest: the Pipeline extracts, and the stage reads what it
@@ -97,6 +116,7 @@ fn a_valid_stage_on_a_manifest_source_validates_in_every_build() {
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn two_outputs_that_each_name_a_key_pass_the_stage_rules() {
     let outputs = format!(
@@ -110,6 +130,7 @@ fn two_outputs_that_each_name_a_key_pass_the_stage_rules() {
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_output_without_a_primary_key_is_refused_with_its_pointer() {
     let pipeline = configuration("no-key", Some(&stage(&output("pokemon_abilities", None))));
@@ -122,6 +143,7 @@ fn an_output_without_a_primary_key_is_refused_with_its_pointer() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn an_invalid_output_name_names_its_pointer() {
     let pipeline = configuration(
@@ -137,6 +159,7 @@ fn an_invalid_output_name_names_its_pointer() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_stage_that_takes_the_pipeline_id_on_a_manifest_source_is_refused() {
     // The id of a stage names its state, so it is not the id of the Pipeline whose extraction has its own.
@@ -153,6 +176,7 @@ fn a_stage_that_takes_the_pipeline_id_on_a_manifest_source_is_refused() {
     assert_eq!(diagnostics[0]["path"], "/transform/pokeapi-transform");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pipeline_without_stages_validates_in_every_build() {
     let pipeline = configuration("no-stage", None);
@@ -161,191 +185,76 @@ fn a_pipeline_without_stages_validates_in_every_build() {
     assert!(diagnostics.is_empty());
 }
 
-/// A derived project: a `clyote-view` source, which a stage reads as it is, so the core accepts the
-/// stage and the binary's own refusal is what remains.
-#[cfg(feature = "view")]
-mod not_in_clyote {
-    use super::codes;
-    use serde_json::Value;
-    use std::path::{Path, PathBuf};
-    use std::process::{Command, Output};
-
-    const NOT_IN_CLYOTE: &str = "CLY-TRANSFORM-NOT-IN-CLYOTE";
-
-    const MESSAGE: &str = "Clyote does not transform. A pipeline with a transform stage on a view or files source is run by `clyote-transform run --stage`, and the origin pipeline it reads is run by `clyote run`.";
-
-    /// A project whose pipeline holds a valid `transform` stage on a `clyote-view` source.
-    fn project(name: &str) -> PathBuf {
-        let bundle =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("transform-not-in-clyote-{name}"));
-        let dir = bundle.join("pipelines");
-        std::fs::create_dir_all(&dir).expect("create the test directory");
-        std::fs::create_dir_all(bundle.join("manifests/origin"))
-            .expect("create the manifest folder");
-        for (file, bytes) in [
-            (
-                "../manifests/origin/manifest.yaml",
-                "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: herbarium-memos\n  bucket: raw-bucket\n  format: parquet\nstreams:\n  - name: surveys\n",
-            ),
-            (
-                "pipeline.yaml",
-                "api_version: clyote/v1\nkind: pipeline\nid: derived-surveys\nsource:\n  manifest: origin\ndestination:\n  manifest: gcs\n  config:\n    bucket: derived-bucket\n    format: parquet\nstreams:\n  - name: surveys\n    sync_mode: incremental\ntransform:\n  derived-surveys:\n    inputs: [{stream: surveys}]\n    outputs:\n      survey_readings:\n        sql: transform/survey_readings.sql\n        primary_key: [leg_id]\n        schema:\n          type: object\n          properties:\n            leg_id: {type: string}\n          required: [leg_id]\n",
-            ),
-        ] {
-            std::fs::write(dir.join(file), bytes).expect("write the fixture");
-        }
-        dir.join("pipeline.yaml")
-    }
-
-    fn assert_refused(output: &Output, what: &str) {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(2), "{what}: {stderr}");
-        assert!(stderr.contains(NOT_IN_CLYOTE), "{what}: {stderr}");
-        assert!(stderr.contains(MESSAGE), "{what}: {stderr}");
-    }
-
-    #[test]
-    fn validate_refuses_a_valid_stage() {
-        let project = project("validate");
+/// Without its tool a stage cannot be checked, so `validate` and `run` refuse the Pipeline that
+/// holds it, `run` before it reads the source.
+#[cfg(unix)]
+#[test]
+fn a_stage_without_its_tool_is_refused_before_any_request() {
+    let pipeline = configuration(
+        "no-tool",
+        Some(&stage(&output(
+            "pokemon_abilities",
+            Some("[pokemon_id, ability_name]"),
+        ))),
+    );
+    for command in [&["validate", "--pipeline"][..], &["run", "--pipeline"][..]] {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["validate", "--json", "--pipeline"])
-            .arg(&project)
-            .output()
-            .expect("run the Clyote CLI");
-        assert_refused(&output, "validate");
-        let diagnostics: Vec<Value> = serde_json::from_slice(&output.stderr).expect("diagnostics");
-        assert_eq!(codes(&diagnostics), [NOT_IN_CLYOTE]);
-        assert_eq!(diagnostics[0]["path"], "/transform");
-        assert_eq!(diagnostics[0]["document"], "pipeline");
-        assert_eq!(diagnostics[0]["message"], MESSAGE);
-    }
-
-    #[test]
-    fn run_refuses_a_valid_stage_before_any_effect() {
-        let project = project("run");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["run", "--json", "--pipeline"])
-            .arg(&project)
-            .output()
-            .expect("run the Clyote CLI");
-        assert_refused(&output, "run");
-    }
-
-    /// A command that never runs the pipeline does not read the stage, so it neither refuses it
-    /// nor reads its SQL files: `state reset` reaches its own confirmation check.
-    #[test]
-    fn a_command_that_never_runs_the_pipeline_does_not_refuse_the_stage() {
-        let project = project("state");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["state", "reset", "--stream-key", "surveys", "--pipeline"])
-            .arg(&project)
+            .args(command)
+            .arg(&pipeline)
+            .env(
+                clyote_core::product::env::TRANSFORM_BIN,
+                "/nonexistent/clyote-transform",
+            )
             .output()
             .expect("run the Clyote CLI");
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert_eq!(output.status.code(), Some(2), "{command:?}: {stderr}");
         assert!(
-            stderr.contains("CLY-STATE-RESET-CONFIRMATION-REQUIRED"),
-            "{stderr}"
+            stderr.contains("CLY-COMPANION-NOT-FOUND"),
+            "{command:?}: {stderr}"
         );
-        assert!(!stderr.contains(NOT_IN_CLYOTE), "{stderr}");
-    }
-
-    #[test]
-    fn serve_refuses_a_valid_stage_before_it_listens() {
-        let project = project("serve");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["serve", "--port", "0", "--pipeline"])
-            .arg(&project)
-            .output()
-            .expect("run the Clyote CLI");
-        assert_refused(&output, "serve");
+        assert!(stderr.contains("pokemon-derived"), "{command:?}: {stderr}");
     }
 }
 
-/// A pipeline with an `enrich` stage, on a `clyote-view` source so the core accepts the stage: the
-/// binary's own refusal, `CLY-ENRICH-NOT-IN-CLYOTE`, is what remains.
-#[cfg(feature = "view")]
-mod enrich_not_in_clyote {
-    use super::codes;
-    use serde_json::Value;
-    use std::path::{Path, PathBuf};
-    use std::process::{Command, Output};
-
-    const NOT_IN_CLYOTE: &str = "CLY-ENRICH-NOT-IN-CLYOTE";
-
-    const MESSAGE: &str = "Clyote does not enrich. A pipeline with an enrich stage on a view or files source is run by `clyote-enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.";
-
-    fn project(name: &str) -> PathBuf {
-        let bundle =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("enrich-not-in-clyote-{name}"));
-        let dir = bundle.join("pipelines");
-        std::fs::create_dir_all(&dir).expect("create the test directory");
-        std::fs::create_dir_all(bundle.join("manifests/origin"))
-            .expect("create the manifest folder");
-        for (file, bytes) in [
-            (
-                "../manifests/origin/manifest.yaml",
-                "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: herbarium-survey_memos\n  bucket: raw-bucket\n  format: parquet\nstreams:\n  - name: survey_memos\n",
-            ),
-            (
-                "pipeline.yaml",
-                "api_version: clyote/v1\nkind: pipeline\nid: surveys-enriched\nsource:\n  manifest: origin\ndestination:\n  manifest: gcs\n  config:\n    bucket: derived-bucket\n    format: parquet\nstreams:\n  - name: survey_memos\n    sync_mode: incremental\nenrich:\n  surveys-enriched:\n    input: {stream: survey_memos}\n    model: {provider: vertex, project: p, location: us-central1, name: gemini-2.5-flash}\n    outputs:\n      memo_enrichment:\n        primary_key: [survey_id]\n        operations:\n          transcript: {kind: transcription}\n        schema:\n          type: object\n          properties:\n            survey_id: {type: string}\n          required: [survey_id]\n",
-            ),
-        ] {
-            std::fs::write(dir.join(file), bytes).expect("write the fixture");
-        }
-        dir.join("pipeline.yaml")
+/// A `clyote-view` source is read by the stages alone: there is nothing to extract.
+#[cfg(all(unix, feature = "view"))]
+#[test]
+fn a_view_source_has_no_extraction_to_run_alone() {
+    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stages-only-view");
+    let dir = bundle.join("pipelines");
+    std::fs::create_dir_all(&dir).expect("create the test directory");
+    std::fs::create_dir_all(bundle.join("manifests/origin")).expect("create the manifest folder");
+    for (file, bytes) in [
+        (
+            "../manifests/origin/manifest.yaml",
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: herbarium-memos\n  bucket: raw-bucket\n  format: parquet\nstreams:\n  - name: surveys\n",
+        ),
+        (
+            "pipeline.yaml",
+            "api_version: clyote/v1\nkind: pipeline\nid: derived-surveys\nsource:\n  manifest: origin\ndestination:\n  manifest: gcs\n  config:\n    bucket: derived-bucket\n    format: parquet\nstreams:\n  - name: surveys\n    sync_mode: incremental\ntransform:\n  derived-surveys:\n    inputs: [{stream: surveys}]\n    outputs:\n      survey_readings:\n        sql: transform/survey_readings.sql\n        primary_key: [leg_id]\n        schema:\n          type: object\n          properties:\n            leg_id: {type: string}\n          required: [leg_id]\n",
+        ),
+    ] {
+        std::fs::write(dir.join(file), bytes).expect("write the fixture");
     }
-
-    fn assert_refused(output: &Output, what: &str) {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(2), "{what}: {stderr}");
-        assert!(stderr.contains(NOT_IN_CLYOTE), "{what}: {stderr}");
-        assert!(stderr.contains(MESSAGE), "{what}: {stderr}");
-    }
-
-    #[test]
-    fn validate_refuses_an_enrich_stage() {
-        let project = project("validate");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["validate", "--json", "--pipeline"])
-            .arg(&project)
-            .output()
-            .expect("run the Clyote CLI");
-        assert_refused(&output, "validate");
-        let diagnostics: Vec<Value> = serde_json::from_slice(&output.stderr).expect("diagnostics");
-        assert_eq!(codes(&diagnostics), [NOT_IN_CLYOTE]);
-        assert_eq!(diagnostics[0]["path"], "/enrich");
-        assert_eq!(diagnostics[0]["document"], "pipeline");
-        assert_eq!(diagnostics[0]["message"], MESSAGE);
-    }
-
-    #[test]
-    fn run_and_serve_refuse_an_enrich_stage_before_any_effect() {
-        let project = project("run");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["run", "--json", "--pipeline"])
-            .arg(&project)
-            .output()
-            .expect("run the Clyote CLI");
-        assert_refused(&output, "run");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["serve", "--port", "0", "--pipeline"])
-            .arg(&project)
-            .output()
-            .expect("run the Clyote CLI");
-        assert_refused(&output, "serve");
-    }
+    let pipeline = dir.join("pipeline.yaml");
+    let (status, diagnostics) = validate(&pipeline);
+    assert_eq!(status, Some(0), "{diagnostics:?}");
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["run", "--json", "--no-stages", "--pipeline"])
+        .arg(&pipeline)
+        .output()
+        .expect("run the Clyote CLI");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("CLY-RUN-NO-EXTRACTION"), "{stderr}");
 }
 
 /// With `--json`, standard output is the one JSON document of the report: the line for a stage that
-/// its companion accepted goes to standard error. The companion here is a script that answers its
-/// identity and accepts every `validate`.
+/// its companion accepted goes to standard error.
 #[cfg(unix)]
 #[test]
 fn a_stage_that_its_companion_accepts_leaves_standard_output_one_json_document() {
-    use std::os::unix::fs::PermissionsExt;
-
     let pipeline = configuration(
         "stage-json",
         Some(&stage(&output(
@@ -353,23 +262,13 @@ fn a_stage_that_its_companion_accepts_leaves_standard_output_one_json_document()
             Some("[pokemon_id, ability_name]"),
         ))),
     );
-    let companion = pipeline.with_file_name("companion-that-accepts.sh");
-    std::fs::write(
-        &companion,
-        format!(
-            "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
-            clyote_core::product::binary::TRANSFORM,
-            env!("CARGO_PKG_VERSION")
-        ),
-    )
-    .expect("write the companion");
-    std::fs::set_permissions(&companion, std::fs::Permissions::from_mode(0o755))
-        .expect("make the companion executable");
-
     let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--json", "--pipeline"])
         .arg(&pipeline)
-        .env(clyote_core::product::env::TRANSFORM_BIN, &companion)
+        .env(
+            clyote_core::product::env::TRANSFORM_BIN,
+            accepting(&pipeline, clyote_core::product::binary::TRANSFORM),
+        )
         .output()
         .expect("run the Clyote CLI");
     let stderr = String::from_utf8_lossy(&output.stderr);

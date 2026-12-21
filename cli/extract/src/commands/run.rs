@@ -41,20 +41,35 @@ use super::{configured_pipeline_digest, valid_idempotency_key};
 pub(crate) struct RunArgs {
     /// Pipeline document; it names its source and destination.
     #[arg(long)]
-    pipeline: Option<PathBuf>,
+    pub(super) pipeline: Option<PathBuf>,
     /// Names this run: a run started again with the same key returns the outcome of the first
     /// instead of running twice.
     #[arg(long)]
-    idempotency_key: Option<String>,
+    pub(super) idempotency_key: Option<String>,
     #[arg(long)]
-    json: bool,
+    pub(super) json: bool,
     #[command(flatten)]
-    resources: ResourceArgs,
+    pub(super) resources: ResourceArgs,
     /// Run again, up to this many runs in all (1 to 1000), while each succeeds leaving
     /// windows for the next (`windows_remaining`): a backfill continues in this process, each
     /// run committing what it read. Each run has its own deadline and limits.
     #[arg(long, default_value_t = 1)]
-    max_runs: u32,
+    pub(super) max_runs: u32,
+    /// Extract only: leave the Pipeline's transform and enrich stages as they are.
+    #[arg(long, conflicts_with = "with_enrich")]
+    pub(super) no_stages: bool,
+    /// Also run the enrich stages, which call a model and cost money.
+    #[arg(long)]
+    pub(super) with_enrich: bool,
+    /// Set by `clyote serve`: run the enrich stages that say `serve: true`.
+    #[arg(long, hide = true)]
+    pub(super) serve_stages: bool,
+    /// The stages `clyote serve` runs as entries of their own.
+    #[arg(skip)]
+    pub(super) skip_stages: Vec<String>,
+    /// The Pipeline as it was given, when the run reads a copy of it.
+    #[arg(skip)]
+    pub(super) shown_pipeline: Option<PathBuf>,
     #[command(flatten)]
     webhook: super::webhook::WebhookArgs,
 }
@@ -94,7 +109,7 @@ pub(crate) fn run(mut args: RunArgs) -> ExitCode {
         }
     };
     if let Some(snapshot) = &_snapshot {
-        args.pipeline = Some(snapshot.pipeline.clone());
+        args.shown_pipeline = args.pipeline.replace(snapshot.pipeline.clone());
     }
     let host = RunHost {
         cancellation: &SignalCancellation,
@@ -103,6 +118,7 @@ pub(crate) fn run(mut args: RunArgs) -> ExitCode {
         runs_sharing: 1,
         request_observer: None,
         process_context: true,
+        service: None,
     };
     let code = execute(&args, &mut Process, &host);
     telemetry.shutdown();
@@ -123,6 +139,17 @@ pub(crate) struct RunHost<'a> {
     pub(crate) request_observer: Option<Arc<dyn RequestObserver>>,
     /// Whether this run is the only one of its process, so the panic hook may name it.
     pub(crate) process_context: bool,
+    /// What a `clyote serve` that runs this in its own process gives the stages' children.
+    pub(crate) service: Option<ServedStages<'a>>,
+}
+
+/// The process a hosted run's stages are children of.
+#[derive(Clone, Copy)]
+pub(crate) struct ServedStages<'a> {
+    /// Where the children are registered, so that a stopping service tells them.
+    pub(crate) children: &'a super::serve::Children,
+    /// The environment that gives a child one run's share of the memory.
+    pub(crate) environment: &'a [(String, String)],
 }
 
 /// One `clyote run` with arguments built by a host: the pipeline document and the idempotency
@@ -138,13 +165,39 @@ pub(crate) fn hosted_run_args(
         json: true,
         resources,
         max_runs: 1,
+        no_stages: false,
+        with_enrich: false,
+        serve_stages: true,
+        skip_stages: Vec::new(),
+        shown_pipeline: None,
         webhook: super::webhook::WebhookArgs::default(),
     }
 }
 
+impl RunArgs {
+    /// The same run, leaving the stages named to whoever else runs them.
+    pub(crate) fn without_stages(mut self, stages: Vec<String>) -> Self {
+        self.skip_stages = stages;
+        self
+    }
+}
+
 /// The body of `clyote run`, for the process or a host: its exit code, with every line of output in
-/// `console`.
+/// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    match super::stages::of(args) {
+        Some(stages) => super::stages::run(&stages, args, console, host),
+        None => extract(args, console, host, &mut None),
+    }
+}
+
+/// The extraction of one `clyote run`. `key` receives the run's idempotency key.
+pub(super) fn extract(
+    args: &RunArgs,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+    key: &mut Option<String>,
+) -> u8 {
     let mut timeline = Timeline::start();
     let telemetry = host.telemetry;
     let super::open::Opened {
@@ -188,6 +241,7 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         .clone()
         .or_else(|| generated_idempotency_key.clone())
         .expect("one idempotency key was selected");
+    *key = Some(idempotency_key.clone());
     let display_idempotency_key = generated_idempotency_key.as_deref();
     if !valid_idempotency_key(&idempotency_key) {
         return start_failed(

@@ -608,3 +608,63 @@ fn a_failure_of_the_rebuilt_companion_is_remapped_the_same_way() {
         ]
     );
 }
+
+/// A transform stage, an enrich stage over its output and a transform stage over the enrich one.
+fn three_in_a_row() -> Value {
+    let mut pipeline = pokemon_with_stage();
+    pipeline["transform"]["a-report"] = json!({
+        "inputs": [{"stream": "species", "pipeline": "z-kinds--species"}],
+        "outputs": {"report": {"sql": "sql/r.sql", "primary_key": ["id"], "schema": pokemon_schema()}},
+    });
+    pipeline["enrich"] = json!({"z-kinds": {
+        "input": {"stream": "pokemon", "pipeline": "pokemon-transform--pokemon"},
+        "outputs": {"species": {"primary_key": ["name"]}},
+    }});
+    pipeline
+}
+
+#[test]
+fn a_stage_runs_after_every_stage_whose_output_it_reads() {
+    let order = run_order(&three_in_a_row()).expect("no circle");
+    assert_eq!(
+        order
+            .iter()
+            .map(|step| (step.tool, step.id.as_str(), step.after.clone()))
+            .collect::<Vec<_>>(),
+        [
+            (Tool::Transform, "pokemon-transform", vec![]),
+            (
+                Tool::Enrich,
+                "z-kinds",
+                vec!["pokemon-transform".to_owned()]
+            ),
+            (Tool::Transform, "a-report", vec!["z-kinds".to_owned()]),
+        ]
+    );
+}
+
+#[test]
+fn stages_that_read_each_other_in_a_circle_are_refused() {
+    let mut pipeline = three_in_a_row();
+    pipeline["transform"]["pokemon-transform"]["inputs"] =
+        json!([{"stream": "report", "pipeline": "a-report--report"}]);
+    assert_eq!(
+        run_order(&pipeline).expect_err("a circle"),
+        ["a-report", "z-kinds", "pokemon-transform"]
+    );
+    assert!(codes(&pipeline, Some("manifest")).contains(&"CLY-STAGE-CYCLE"));
+    let mut own = pokemon_with_stage();
+    own["transform"]["pokemon-transform"]["inputs"] =
+        json!([{"stream": "pokemon", "pipeline": "pokemon-transform--pokemon"}]);
+    assert_eq!(codes(&own, Some("manifest")), ["CLY-STAGE-CYCLE"]);
+}
+
+#[test]
+fn an_enrich_stage_may_leave_its_schema_out_and_says_whether_serve_runs_it() {
+    let mut pipeline = three_in_a_row();
+    assert_eq!(codes(&pipeline, Some("manifest")), Vec::<&str>::new());
+    pipeline["enrich"]["z-kinds"]["serve"] = json!(true);
+    assert_eq!(codes(&pipeline, Some("manifest")), Vec::<&str>::new());
+    pipeline["enrich"]["z-kinds"]["serve"] = json!("yes");
+    assert_eq!(codes(&pipeline, Some("manifest")), ["CLY-STAGE-INVALID"]);
+}

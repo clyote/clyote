@@ -295,12 +295,6 @@ impl clyote_transform::Relation for SpooledRelation {
     }
 }
 
-/// Whether the loaded pipeline has an `enrich` block, which Clyote Enrich runs and Clyote Transform refuses.
-pub fn has_enrich(loaded: &ValidatedConfiguration) -> bool {
-    clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
-        .is_some_and(|pipeline| pipeline.get("enrich").is_some())
-}
-
 /// Whether the loaded pipeline has a `transform` block.
 pub fn has_block(loaded: &ValidatedConfiguration) -> bool {
     clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)

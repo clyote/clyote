@@ -78,7 +78,7 @@ impl Tool {
     fn envelope_keys(self) -> &'static [&'static str] {
         match self {
             Self::Transform => &["inputs", "output", "limits"],
-            Self::Enrich => &["input", "output"],
+            Self::Enrich => &["input", "output", "serve"],
         }
     }
 }
@@ -234,6 +234,13 @@ fn flatten(tool: Tool, id: &str, stage: &Value, errors: &mut Vec<Diagnostic>) ->
     };
     let before = errors.len();
     let inputs = inputs(tool, id, map, errors);
+    if tool == Tool::Enrich && map.get("serve").is_some_and(|serve| !serve.is_boolean()) {
+        errors.push(problem(
+            "CLY-STAGE-INVALID",
+            at(tool, id, "/serve"),
+            "serve of an enrich stage is true or false: true lets the serve command run the stage, which calls a model.",
+        ));
+    }
     let mut output = Map::new();
     match map.get("output") {
         None => {}
@@ -292,7 +299,9 @@ fn flatten(tool: Tool, id: &str, stage: &Value, errors: &mut Vec<Diagnostic>) ->
     })
 }
 
-/// The stage's `outputs` without each table's `schema`, which is collected by table.
+/// The stage's `outputs` without each table's `schema`, which is collected by table. A transform
+/// stage names every schema; an enrich stage may leave one out, and the schema Clyote Enrich
+/// writes is then used.
 fn without_schemas(
     tool: Tool,
     id: &str,
@@ -311,6 +320,7 @@ fn without_schemas(
                 Some(schema) if schema.is_object() => {
                     schemas.insert(table.clone(), schema);
                 }
+                None if tool == Tool::Enrich => {}
                 _ => errors.push(problem(
                     "CLY-STAGE-OUTPUT-INVALID",
                     at(
@@ -579,6 +589,113 @@ pub fn check(pipeline: &Value, source_type: Option<&str>, errors: &mut Vec<Diagn
             seen.push((tool, id, tables));
         }
     }
+    if let Err(circle) = run_order(pipeline) {
+        let tool = Tool::ALL
+            .into_iter()
+            .find(|tool| {
+                stages(pipeline, *tool)
+                    .iter()
+                    .any(|entry| circle.first().is_some_and(|id| id == entry.id))
+            })
+            .unwrap_or(Tool::Transform);
+        let first = circle.first().map(String::as_str).unwrap_or_default();
+        errors.push(problem(
+            "CLY-STAGE-CYCLE",
+            at(tool, first, &format!("/{}", tool.input_key())),
+            crate::diagnostics::dynamic_message(
+                format!(
+                    "Stages read each other in a circle: {} reads {first}. One of them must read a stream or an earlier stage instead.",
+                    circle.join(" reads ")
+                ),
+                "Stages read each other in a circle. One of them must read a stream or an earlier stage instead.",
+            ),
+        ));
+    }
+}
+
+/// One stage in the order a run applies them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub tool: Tool,
+    pub id: String,
+    /// The stages of the same Pipeline whose outputs this stage reads.
+    pub after: Vec<String>,
+}
+
+/// The stage of `pipeline` that writes `named`, an output `<stage>--<table>`.
+fn producer<'a>(pipeline: &'a Value, named: &str) -> Option<&'a str> {
+    let (stage, table) = named.split_once("--")?;
+    Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(pipeline, tool))
+        .find(|entry| {
+            entry.id == stage
+                && entry
+                    .value
+                    .pointer(&format!("/outputs/{}", pointer_segment(table)))
+                    .is_some()
+        })
+        .map(|entry| entry.id)
+}
+
+/// The stages of `pipeline` in the order they run: a stage follows every stage whose output it
+/// reads, and stages that read nothing of each other keep the order they are listed in,
+/// `transform` first.
+///
+/// # Errors
+///
+/// The ids of stages that read each other in a circle, each reading the next one.
+pub fn run_order(pipeline: &Value) -> Result<Vec<Step>, Vec<String>> {
+    let mut waiting = Vec::new();
+    for tool in Tool::ALL {
+        for entry in stages(pipeline, tool) {
+            let after: BTreeSet<&str> = entry
+                .value
+                .as_object()
+                .map(|map| inputs(tool, entry.id, map, &mut Vec::new()))
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|input| input.pipeline)
+                .filter_map(|named| producer(pipeline, &named))
+                .collect();
+            waiting.push(Step {
+                tool,
+                id: entry.id.to_owned(),
+                after: after.into_iter().map(str::to_owned).collect(),
+            });
+        }
+    }
+    let mut ordered: Vec<Step> = Vec::with_capacity(waiting.len());
+    while !waiting.is_empty() {
+        let ready = waiting.iter().position(|step| {
+            step.after
+                .iter()
+                .all(|id| ordered.iter().any(|done| &done.id == id))
+        });
+        match ready {
+            Some(index) => ordered.push(waiting.remove(index)),
+            None => return Err(circle(&waiting)),
+        }
+    }
+    Ok(ordered)
+}
+
+/// The circle among stages none of which can run first: follow what each one waits for until a
+/// stage is met again.
+fn circle(waiting: &[Step]) -> Vec<String> {
+    let mut path: Vec<&Step> = Vec::new();
+    let mut next = waiting.first();
+    while let Some(step) = next {
+        if let Some(start) = path.iter().position(|seen| seen.id == step.id) {
+            return path[start..].iter().map(|step| step.id.clone()).collect();
+        }
+        path.push(step);
+        next = step
+            .after
+            .iter()
+            .find_map(|id| waiting.iter().find(|other| &other.id == id));
+    }
+    path.iter().map(|step| step.id.clone()).collect()
 }
 
 /// The ids a Pipeline file takes in its bundle: its own id, the id of each stage it holds, and

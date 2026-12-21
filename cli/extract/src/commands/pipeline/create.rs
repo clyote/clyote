@@ -805,7 +805,6 @@ fn create(
         .map_err(refused)?;
     stage.write(&files).map_err(refused)?;
     crate::commands::load_pipeline_for_source(Some(&stage.0.join(&pipeline_relative)))
-        .and_then(|loaded| crate::commands::check_transform(&loaded))
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
     let mut written: Vec<String> = files
         .iter()

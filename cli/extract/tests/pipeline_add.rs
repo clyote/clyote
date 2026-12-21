@@ -1,7 +1,7 @@
 //! Stage insertion: `clyote pipeline
 //! add` inserts one stage into a Pipeline file that exists, keeps every byte outside the inserted
 //! lines, and refuses before it writes anything.
-#![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#![cfg(all(unix, feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -113,16 +113,42 @@ fn refusals(output: &Output) -> Vec<String> {
         .collect()
 }
 
-/// `clyote validate` accepts the Pipeline with its new stage.
+/// `clyote validate` accepts the Pipeline with its new stage. The stage's own check is a fake
+/// companion's: these tests are of what `pipeline add` wrote into the Pipeline.
 fn validates(bundle: &Bundle) {
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline"])
         .arg(bundle.pipeline())
-        .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
-        .env("CLYOTE_ENRICH_BIN", "/nonexistent/clyote-enrich")
+        .env(
+            "CLYOTE_TRANSFORM_BIN",
+            accepting(bundle, clyote_core::product::binary::TRANSFORM),
+        )
+        .env(
+            "CLYOTE_ENRICH_BIN",
+            accepting(bundle, clyote_core::product::binary::ENRICH),
+        )
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", output_text(&output));
+}
+
+/// A companion that answers its identity and accepts every `validate`, outside the bundle.
+#[cfg(unix)]
+fn accepting(bundle: &Bundle, product: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let name = bundle.0.file_name().unwrap().to_string_lossy();
+    let companion = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{product}.sh"));
+    std::fs::write(
+        &companion,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n  --version) printf '{{\"product\":\"{product}\",\"version\":\"{}\"}}\\n' ;;\n  validate) exit 0 ;;\n  *) exit 64 ;;\nesac\n",
+            env!("CARGO_PKG_VERSION")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&companion, std::fs::Permissions::from_mode(0o755)).unwrap();
+    companion
 }
 
 fn succeeded(output: &Output) {

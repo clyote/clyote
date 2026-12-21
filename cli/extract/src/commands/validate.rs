@@ -3,7 +3,7 @@
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::{path::Path, process::ExitCode};
 
-use super::{check_transform, load_pipeline, load_pipeline_for_source};
+use super::{load_pipeline, load_pipeline_for_source};
 
 /// The report `--json` prints for a load with notices: its fields, then the notices.
 #[derive(serde::Serialize)]
@@ -64,9 +64,7 @@ fn interval_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde
 }
 
 pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
-    match load_pipeline_for_source(pipeline)
-        .and_then(|loaded| check_transform(&loaded).map(|()| loaded))
-    {
+    match load_pipeline_for_source(pipeline) {
         Ok(loaded)
             if json
                 && loaded.plan.insecure_http_hosts().is_empty()
@@ -198,21 +196,33 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
 }
 
 /// The exit of a valid Pipeline: when it holds stages, the companion tool of each checks its
-/// stage as a child (`clyote-transform validate --stage`, `clyote-enrich validate --stage`). A tool that is not
-/// installed is a warning, because the Pipeline itself is valid. With `--json` the line of a valid
+/// stage as a child (`clyote-transform validate --stage`, `clyote-enrich validate --stage`). A tool
+/// that is not there is a refusal, as `clyote run` refuses it. With `--json` the line of a valid
 /// stage goes to standard error, so that standard output stays the one JSON document of the report.
 fn stages_exit(pipeline: Option<&Path>, json: bool) -> ExitCode {
+    let valid = pipeline
+        .is_none_or(|path| check_stages(&super::config_dir::resolve_pipeline(path), json, &[]));
+    ExitCode::from(if valid {
+        EXIT_SUCCESS
+    } else {
+        EXIT_NOT_STARTED
+    })
+}
+
+/// Checks each stage of the Pipeline at `path` with its tool, but those in `except`: whether all
+/// were checked and accepted. What a tool said is printed.
+fn check_stages(path: &Path, json: bool, except: &[String]) -> bool {
     use super::companion::{ENRICH, TRANSFORM, ToolValidation, validate_quietly};
     use clyote_core::transform::{Tool, stages};
-    let Some(path) = pipeline else {
-        return ExitCode::from(EXIT_SUCCESS);
-    };
     let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
-        return ExitCode::from(EXIT_SUCCESS);
+        return true;
     };
     for (tool, program) in [(Tool::Transform, &TRANSFORM), (Tool::Enrich, &ENRICH)] {
         for entry in stages(&document, tool) {
             let id = entry.id;
+            if except.iter().any(|listed| listed == id) {
+                continue;
+            }
             let arguments = [
                 "--pipeline".into(),
                 path.as_os_str().to_owned(),
@@ -226,18 +236,20 @@ fn stages_exit(pipeline: Option<&Path>, json: bool) -> ExitCode {
                 ToolValidation::Passed => println!("Stage {id} ({}): valid.", tool.key()),
                 ToolValidation::Failed(output) => {
                     eprintln!("Stage {id} ({}) is not valid:\n{output}", tool.key());
-                    return ExitCode::from(EXIT_NOT_STARTED);
+                    return false;
                 }
                 ToolValidation::Skipped(why) => {
                     eprintln!(
-                        "Warning: stage {id} ({}) was not checked: {why}",
+                        "{}: stage {id} ({}) cannot be checked, so the Pipeline cannot run: {why}",
+                        clyote_runtime::companion::NOT_FOUND,
                         tool.key()
                     );
+                    return false;
                 }
             }
         }
     }
-    ExitCode::from(EXIT_SUCCESS)
+    true
 }
 
 /// `clyote validate --serve-project`: the serve project and every Pipeline document it lists,
@@ -270,6 +282,18 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
             }
         }
         return ExitCode::from(EXIT_NOT_STARTED);
+    }
+    // The stages an extraction entry runs itself: those the project does not list as entries.
+    for entry in &project.entries {
+        if !entry.is_transform()
+            && !check_stages(
+                &entry.pipeline,
+                json,
+                &project.listed_stages(&entry.pipeline),
+            )
+        {
+            return ExitCode::from(EXIT_NOT_STARTED);
+        }
     }
     if json {
         let mut report = super::serve::project::report(&project);

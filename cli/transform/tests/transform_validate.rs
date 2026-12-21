@@ -546,7 +546,7 @@ fn a_pipeline_without_a_transform_block_fails_and_names_clyote_run() {
 }
 
 #[test]
-fn a_pipeline_with_an_enrich_block_is_refused_by_validate_and_run() {
+fn a_pipeline_with_only_an_enrich_stage_has_nothing_for_clyote_transform() {
     let project = Project::new("enrich", Kind::View);
     project.write(
         "pipeline.yaml",
@@ -554,15 +554,15 @@ fn a_pipeline_with_an_enrich_block_is_refused_by_validate_and_run() {
     );
     let output = project.validate(true);
     let findings = failure(&output);
-    assert_eq!(codes(&findings), ["CLY-ENRICH-NOT-IN-CLYOTE"]);
-    assert_eq!(findings[0]["path"], "/enrich");
+    assert_eq!(codes(&findings), ["CLY-TRANSFORM-STAGE-REQUIRED"]);
+    assert_eq!(findings[0]["path"], "/transform");
     assert_eq!(findings[0]["document"], "pipeline");
     let run = transform(
         &["run", "--pipeline", "composed-pipeline.json"],
         &project.dir,
     );
     assert_eq!(run.status.code(), Some(2));
-    assert!(text(&run.stderr).contains("CLY-ENRICH-NOT-IN-CLYOTE"));
+    assert!(text(&run.stderr).contains("CLY-TRANSFORM-STAGE-REQUIRED"));
 }
 
 #[test]

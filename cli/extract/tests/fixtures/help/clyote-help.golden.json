@@ -1121,6 +1121,20 @@
           "help": "Run again, up to this many runs in all (1 to 1000), while each succeeds leaving windows for the next (`windows_remaining`): a backfill continues in this process, each run committing what it read. Each run has its own deadline and limits"
         },
         {
+          "long": "--no-stages",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Extract only: leave the Pipeline's transform and enrich stages as they are"
+        },
+        {
+          "long": "--with-enrich",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Also run the enrich stages, which call a model and cost money"
+        },
+        {
           "long": "--webhook-bind",
           "value_name": "WEBHOOK_BIND",
           "value_type": "string",
@@ -1136,6 +1150,12 @@
           "repeatable": false,
           "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
         }
+      ],
+      "conflicts": [
+        [
+          "--no-stages",
+          "--with-enrich"
+        ]
       ]
     },
     {
