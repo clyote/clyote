@@ -2,6 +2,7 @@
 use std::process::ExitCode;
 
 use clap::CommandFactory;
+use clyote_core::product;
 use clyote_runtime::companion::{
     ENRICH, Located, LocationSource, TRANSFORM, Tool, installed, verify,
 };
@@ -53,8 +54,8 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
             Ok((located, version)) => {
                 let (where_found, call) = match located.source {
                     LocationSource::Own(word) => (
-                        "built into clyote".to_owned(),
-                        format!("clyote {}", word.unwrap_or_default()),
+                        format!("built into {}", product::binary::CLI),
+                        format!("{} {}", product::binary::CLI, word.unwrap_or_default()),
                     ),
                     LocationSource::Beside => {
                         ("found beside clyote".to_owned(), tool.name.to_owned())

@@ -2696,9 +2696,10 @@ fn clyote_enrich_engine_is_a_library_with_no_workspace_dependency_and_clyote_enr
         })
         .map(|member| member.name.as_str())
         .collect();
-    assert!(
-        on_cli.is_empty(),
-        "nothing depends on clyote-enrich-cli: {on_cli:?}"
+    assert_eq!(
+        on_cli,
+        [PRODUCT_BINARY],
+        "only the product binary depends on clyote-enrich-cli"
     );
 }
 

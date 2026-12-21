@@ -76,7 +76,8 @@ pub(crate) fn locate(companion: Companion) -> Result<Option<Located>, String> {
 
 pub(crate) fn install_hint(companion: Companion) -> String {
     format!(
-        "Use a clyote built with that command, or set {} to a `{}` of the same release.",
+        "Use a {} built with that command, or set {} to a `{}` of the same release.",
+        clyote_core::product::binary::CLI,
         companion.identity().bin_env,
         companion.name()
     )
