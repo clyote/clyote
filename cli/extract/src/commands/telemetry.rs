@@ -175,15 +175,25 @@ pub(crate) fn emit_more_pages(
     found: &[clyote_core::more_pages::MorePages],
 ) {
     for stream in found {
-        log::emit(&serde_json::json!({
-            "severity": "WARNING",
-            "message": clyote_core::product::event::MORE_PAGES,
-            "run_id": run_id,
-            "pipeline_id": pipeline_id,
-            "stream": stream.stream,
-            "warning": stream.message(pipeline),
-        }));
+        log::emit(&more_pages_event(run_id, pipeline_id, pipeline, stream));
     }
+}
+
+/// The warning of one stream whose response says there is more than the run read.
+pub(crate) fn more_pages_event(
+    run_id: &str,
+    pipeline_id: &str,
+    pipeline: &str,
+    stream: &clyote_core::more_pages::MorePages,
+) -> serde_json::Value {
+    serde_json::json!({
+        "severity": "WARNING",
+        "message": clyote_core::product::event::MORE_PAGES,
+        "run_id": run_id,
+        "pipeline_id": pipeline_id,
+        "stream": stream.stream,
+        "warning": stream.message(pipeline),
+    })
 }
 
 /// The structured event of the values a stream's normalization (`schema_normalization: default`)

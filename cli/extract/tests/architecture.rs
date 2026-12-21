@@ -4765,6 +4765,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "load::pipeline_document",
     "load::values",
     "mapping",
+    "more_pages",
     "object_failure",
     "output_contract",
     "overlay",

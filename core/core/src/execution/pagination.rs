@@ -856,15 +856,14 @@ impl Pagination {
         } else {
             (token, text)
         };
+        let digest_of = |text: &str| -> [u8; 32] { sha2::Sha256::digest(text.as_bytes()).into() };
         // The start cursor was asked for too: an API that hands it back would loop.
         if state.page == 1
             && let Some(start) = start
         {
-            state
-                .seen
-                .insert(sha2::Sha256::digest(scalar(start)?.as_bytes()).into());
+            state.seen.insert(digest_of(&scalar(start)?));
         }
-        let digest: [u8; 32] = sha2::Sha256::digest(key.as_bytes()).into();
+        let digest = digest_of(&key);
         if !state.seen.insert(digest) {
             return Err(ExecutionError::PageTokenRepeated);
         }

@@ -66,6 +66,18 @@ fn progress_event(run_id: &str) -> serde_json::Value {
 fn every_run_scoped_event_carries_run_id() {
     assert_run_id(&lifecycle("succeeded", None), "clyote_run_lifecycle");
     assert_run_id(
+        &crate::commands::telemetry::more_pages_event(
+            "run-1",
+            "conn",
+            "pipeline.yaml",
+            &clyote_core::more_pages::MorePages {
+                stream: "memos".to_owned(),
+                evidence: "a next link".to_owned(),
+            },
+        ),
+        "clyote_more_pages",
+    );
+    assert_run_id(
         &crate::commands::telemetry::partition_retry_event(
             "run-1",
             "conn",
