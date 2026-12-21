@@ -9,10 +9,10 @@ autotests = false
 description = "The BigQuery destination: REST client, planner, publication and control records."
 
 [dependencies]
-clyote-core = { path = "../../../clyote/core" }
+clyote-core = { path = "../../../core/core" }
 clyote-gcs = { path = "../gcs" }
 clyote-gcp-auth = { path = "../../../providers/gcp/gcp-auth" }
-clyote-http = { path = "../../../common/http" }
+clyote-http = { path = "../../../core/http" }
 reqwest.workspace = true
 uuid.workspace = true
 serde_json_canonicalizer.workspace = true

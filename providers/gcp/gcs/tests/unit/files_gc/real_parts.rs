@@ -18,7 +18,7 @@ use sha2::Digest;
 use std::path::PathBuf;
 
 const PIPELINE: &str = "survey-memos-example";
-const FIXTURE: &str = "../../../clyote/core/tests/fixtures/raw-files";
+const FIXTURE: &str = "../../../core/core/tests/fixtures/raw-files";
 const FIXTURE_FILES: [&str; 2] = [
     "manifests/memos/manifest.yaml",
     "pipelines/survey-memos-example/pipeline.yaml",

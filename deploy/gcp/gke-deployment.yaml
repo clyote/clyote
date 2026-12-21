@@ -84,7 +84,7 @@ spec:
               cpu: "1"
               memory: "512Mi"
           # `GET /healthz` and `GET /readyz` are handled on the dedicated probe pool before the
-          # serve token check (`clyote/cli/src/commands/serve/routes.rs`), so probes need no token.
+          # serve token check (`cli/extract/src/commands/serve/routes.rs`), so probes need no token.
           livenessProbe:
             httpGet:
               path: /healthz

@@ -9,9 +9,9 @@ autotests = false
 description = "The Amazon Redshift destination: Data API client with SigV4, planner, control records and recovery."
 
 [dependencies]
-clyote-core = { path = "../../clyote/core" }
+clyote-core = { path = "../../core/core" }
 clyote-s3-client = { path = "../../providers/aws/s3-client" }
-clyote-http = { path = "../../common/http" }
+clyote-http = { path = "../../core/http" }
 reqwest.workspace = true
 uuid.workspace = true
 serde.workspace = true

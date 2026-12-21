@@ -8,9 +8,9 @@ rust-version.workspace = true
 description = "Unity Catalog Delta destination through the Databricks SQL Statement Execution API."
 
 [dependencies]
-clyote-core = { path = "../../clyote/core" }
-clyote-formats = { path = "../../common/formats" }
-clyote-http = { path = "../../common/http" }
+clyote-core = { path = "../../core/core" }
+clyote-formats = { path = "../../core/formats" }
+clyote-http = { path = "../../core/http" }
 clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false }
 clyote-gcs-client = { path = "../../providers/gcp/gcs-client" }
 chrono.workspace = true

@@ -1,0 +1,109 @@
+[package]
+name = "clyote-ops"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+autotests = false
+
+[[bin]]
+name = "clyote-ops"
+path = "src/main.rs"
+
+# Operator tooling that ships apart from the `clyote` runtime: staged-object collection (`gc`),
+# the archive chain audit (`history audit`), attachment inventory and sync (`attachments`) and the
+# source-independent rewrite (`repartition`). Defaults are `gcs` and `local`.
+[features]
+default = ["gcs", "local", "otel-otlp"]
+otel = ["clyote-runtime/otel"]
+otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
+# The cloud secret backend for destinations whose control store needs a Secret Manager credential.
+secrets = ["clyote-runtime/secrets", "clyote-destinations/secrets"]
+# The GCS staging collector, the GCS control store, the attachment inventory and the repartition writers.
+gcs = ["secrets", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-manager", "dep:clyote-formats", "clyote-runtime/gcs", "clyote-destinations/gcs"]
+# The local-directory destination: `gc --files` collects its orphan raw files and `history` reads its control store.
+local = ["dep:clyote-local", "dep:clyote-formats", "clyote-destinations/localfs"]
+# The local DuckDB control store that `history` reads through `--pipeline`.
+duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
+# The Amazon S3 and S3-compatible destination control store for `history`.
+s3 = ["dep:clyote-s3", "clyote-destinations/s3"]
+# The Azure Blob Storage destination control store for `history`.
+azure = ["dep:clyote-azure-blob", "clyote-destinations/azure"]
+# The BigQuery destination control store (in `CLYOTE_CONTROL_BUCKET`) for `history`.
+bigquery = ["gcs", "dep:clyote-bigquery", "clyote-destinations/bigquery"]
+# The Databricks destination control store (in `CLYOTE_CONTROL_BUCKET`) for `history`.
+databricks = ["gcs", "dep:clyote-databricks", "clyote-destinations/databricks"]
+# The PostgreSQL destination control store for `history`.
+postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]
+# The MySQL destination control store for `history`.
+mysql = ["dep:clyote-mysql", "clyote-destinations/mysql"]
+# The SQL Server destination control store for `history`.
+mssql = ["dep:clyote-mssql", "clyote-destinations/mssql"]
+# The ClickHouse table destination, so `migrate` can rename its payload column.
+clickhouse = ["clyote-destinations/clickhouse"]
+# The Snowflake table destination: its control store for `history`, and the column rename of `migrate`.
+snowflake = ["clyote-destinations/snowflake"]
+# The Amazon Redshift table destination (it stages through S3): its control store and the rename of `migrate`.
+redshift = ["s3", "clyote-destinations/redshift"]
+# The Google Sheets destination: `migrate` renames the header cell of the payload column.
+sheets = ["secrets", "clyote-destinations/sheets"]
+# The Google Cloud Pub/Sub destination: `migrate` records the output contract version.
+pubsub = ["secrets", "clyote-destinations/pubsub"]
+# The Kafka-compatible topic destination: `migrate` records the output contract version.
+kafka = ["clyote-destinations/kafka"]
+# The HTTPS source fetch that `attachments sync` needs with `gcs`.
+http = ["dep:clyote-http"]
+
+[dependencies]
+# `derived`, `view` and `files`: `migrate` also reaches the stages of a Pipeline (Clyote Transform and
+# Clyote Enrich). It loads a stage as the companion does (a `view` or `files` source) and builds the
+# output pipelines `<stage>--<table>` with the shared derived-output runner, so it names the same ids.
+clyote-runtime = { path = "../../core/runtime", default-features = false, features = ["derived"] }
+clyote-core = { path = "../../core/core" }
+clyote-destinations = { path = "../../core/destinations", default-features = false, features = ["view", "files"] }
+clyote-iceberg = { path = "../../adapters/iceberg", default-features = false }
+clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false, optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", optional = true }
+clyote-secret-manager = { path = "../../providers/gcp/secret-manager", optional = true }
+clyote-formats = { path = "../../core/formats", optional = true }
+clyote-local = { path = "../../adapters/local", optional = true }
+clyote-duckdb = { path = "../../adapters/duckdb", optional = true }
+clyote-s3 = { path = "../../providers/aws/s3", optional = true }
+clyote-azure-blob = { path = "../../providers/azure/blob", optional = true }
+clyote-bigquery = { path = "../../providers/gcp/bigquery", optional = true }
+clyote-databricks = { path = "../../adapters/databricks", optional = true }
+clyote-postgres = { path = "../../adapters/postgres", optional = true }
+clyote-mysql = { path = "../../adapters/mysql", optional = true }
+clyote-mssql = { path = "../../adapters/mssql", optional = true }
+clyote-http = { path = "../../core/http", optional = true }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+ctrlc.workspace = true
+# The digests and run identifiers that `repartition plan` and `repartition apply` compute.
+hex.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+prost = "0.14.6"
+opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
+tiny_http.workspace = true
+base64.workspace = true
+crc32c.workspace = true
+md5.workspace = true
+
+[lints]
+workspace = true
+
+# One integration test executable for the crate: see `tests/integration.rs`.
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+# standalone: the dev/scripts/test-*-emulator.sh scripts name it with `--test emulator_object_stores`; its tests are `#[ignore]` and read the emulator environment variables.
+[[test]]
+name = "emulator_object_stores"
+path = "tests/emulator_object_stores.rs"

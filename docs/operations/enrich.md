@@ -3,7 +3,7 @@
 Clyote Enrich is the enrichment tool. It reads the committed rows of a Clyote pipeline (a `view` source) or
 Parquet under a storage prefix (a `files` source), calls a model for each row, and writes each output table to a GCS
 or local destination. The `enrich` stages of a Pipeline document say what runs and which columns come out; see
-`enrich/examples/herbarium-memos` for a complete project and `clyote-enrich validate` for the offline check.
+`cli/enrich/examples/herbarium-memos` for a complete project and `clyote-enrich validate` for the offline check.
 
 ## Commands
 
@@ -66,7 +66,7 @@ A stage can read the output of a Clyote Transform stage: name the output id `<tr
 pipeline and the table as the stream, `input: {pipeline: <transform stage>--<table>, stream: <table>}`. The check of
 the bundle accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
 writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHERE`; the
-test `an_output_of_a_stage_is_an_input_by_its_output_id` in `clyote/core/tests/unit/transform/stage/tests.rs` covers it.
+test `an_output_of_a_stage_is_an_input_by_its_output_id` in `core/core/tests/unit/transform/stage/tests.rs` covers it.
 No test runs `clyote-enrich` over rows that `clyote-transform` committed, so that run is untested.
 
 `clyote-enrich run`, `clyote-enrich validate`, `clyote-enrich plan` and the `clyote-enrich taxonomy` commands take `--stage ID`, needed when the
@@ -211,8 +211,8 @@ destination keeps them as plain files, which only a loopback fake server reads (
 `file://` URI. A failure recorded for a call is final for that exact request; change the prompt, the model or the
 taxonomy (the digest), or delete `failures/<call_key>.json`, to ask again.
 
-The GCS path is covered offline: `enrich/cli/tests/batch_gcs.rs` runs a batch against the fake Vertex and the fake Cloud
-Storage of the `clyote-gcs-client` tests (`common/gcs-client/tests/support/fake_gcs.rs`, a loopback bucket that keeps
+The GCS path is covered offline: `cli/enrich/tests/batch_gcs.rs` runs a batch against the fake Vertex and the fake Cloud
+Storage of the `clyote-gcs-client` tests (`providers/gcp/gcs-client/tests/support/fake_gcs.rs`, a loopback bucket that keeps
 many objects, lists and reads exact generations). It checks the create-only input upload, the output the provider
 writes back, a failed upload, a missing output object, a partial output line and that no request leaves loopback.
 A job that succeeded without an output object fails (`output_missing`) and its calls are submitted once more; a cut or
@@ -298,7 +298,7 @@ Pick the model for each task from your own labelled sample, not from its name. A
 
 **What changes when an override changes.** The model is part of the operation's digest ([The result cache](#the-result-cache)), so editing one operation's `model:` makes new calls for that operation, and for any operation that reads its answer. The results of an operation that does not read it stay cached. Run `clyote-enrich plan --stage tickets-enrich` before the run to see the calls and the cache hits per operation. In batch mode each job uses one model, so operations with different models are submitted in separate jobs.
 
-**What `describe --with-usage` prints.** The text form names the stage's model and does not name the operations' models; the JSON form (`--json`) names the model each operation resolves to, so use it to check an override. The lines below follow the golden files of the herbarium example (`enrich/cli/tests/golden/describe_herbarium_memos_usage.txt` and `.json`). Their figures are those of a stage with nothing spent yet and `<LEDGER>` stands for the ledger directory, as in the golden. They are not measurements of this recipe, and the order of the `Operation` lines is the order the tool prints, which may differ from the document's.
+**What `describe --with-usage` prints.** The text form names the stage's model and does not name the operations' models; the JSON form (`--json`) names the model each operation resolves to, so use it to check an override. The lines below follow the golden files of the herbarium example (`cli/enrich/tests/golden/describe_herbarium_memos_usage.txt` and `.json`). Their figures are those of a stage with nothing spent yet and `<LEDGER>` stands for the ledger directory, as in the golden. They are not measurements of this recipe, and the order of the `Operation` lines is the order the tool prints, which may differ from the document's.
 
 ```text
 Stage tickets-enrich
@@ -329,7 +329,7 @@ Stage tickets-enrich
 
 The JSON object above is one entry of `stages[].outputs[].operations`, with the keys `instructions` and `prompt` left out (both `null` here); the `summary` entry has the same keys with `"model": "gemini-2.5-flash"`, the stage's model, because it sets none.
 
-**What `plan` prints.** `plan` does not print a model name. It prints the stage's totals, then one line per operation, in the format of `enrich/cli/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
+**What `plan` prints.** `plan` does not print a model name. It prints the stage's totals, then one line per operation, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
 
 ```text
 Plan for <pipeline id>:
@@ -694,7 +694,7 @@ To avoid reprocessing transcripts already analyzed by an earlier enrichment run,
 - **Exact key to use:** the recording column of the input stream, `input_key: id` for the raw survey_memos stream (`raw/herbarium/survey_memos/`, columns `id` and `surveyId`), matched against the list's `list_key: memo_id`. Never the survey column: `surveyId` is not the recording. For the Herbarium pipelines `herbarium_growth_cause` and `herbarium_pollination_check`, the `unit_id` of an exported analysis is the Herbarium `memo_uid`, and a single survey can have multiple survey_memos.
 - **List schema:** the exported Parquet file (`analyzed_memos.parquet`) has columns `pipeline` (string), `unit_id` (string), `survey_date` (date), `survey_id` (string), and `memo_id` (string).
 - **Source type that reads the list file:**
-  - **GCS Parquet prefix (`files` source):** declare the skip list as a stream in a [`files`](../reference/sources/files.md) source (`kind: files`, `format: parquet`, `path: gs://<bucket>/<prefix>/`), select that stream with `sync_mode: full_refresh` in the pipeline's `streams:` list, and reference it with `skip.stream`. (A `view` source also works if another Clyote pipeline already committed the list.) In the production layout (one bucket, empty prefix) the list sits under `raw/skip_lists/analyzed_survey_memos/`, for example `gs://<bucket>/raw/skip_lists/analyzed_survey_memos/part-00000000.parquet`, and the `files` source reads the plain Parquet object: upload the file only, with no Clyote commit and no `_clyote/` record. See `enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml` and `enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml`.
+  - **GCS Parquet prefix (`files` source):** declare the skip list as a stream in a [`files`](../reference/sources/files.md) source (`kind: files`, `format: parquet`, `path: gs://<bucket>/<prefix>/`), select that stream with `sync_mode: full_refresh` in the pipeline's `streams:` list, and reference it with `skip.stream`. (A `view` source also works if another Clyote pipeline already committed the list.) In the production layout (one bucket, empty prefix) the list sits under `raw/skip_lists/analyzed_survey_memos/`, for example `gs://<bucket>/raw/skip_lists/analyzed_survey_memos/part-00000000.parquet`, and the `files` source reads the plain Parquet object: upload the file only, with no Clyote commit and no `_clyote/` record. See `cli/enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml` and `cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml`.
   - **Local CSV or Parquet file:** set `skip.path` relative to the pipeline document (no separate source stream required).
 
 ```yaml

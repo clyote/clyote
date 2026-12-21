@@ -7,7 +7,7 @@ const V3_FORMAT_IDENTITY: &str = "6f3c998c4ef2ad70e9527f1e4fb30d3d138f265b8172cf
 
 fn fixture() -> Value {
     serde_json::from_str(&clyote_test_fixtures::read_to_string(
-        "clyote/core/tests/fixtures/record-metadata-v1.json",
+        "core/core/tests/fixtures/record-metadata-v1.json",
     ))
     .unwrap()
 }

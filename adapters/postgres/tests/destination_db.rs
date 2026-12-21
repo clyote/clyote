@@ -1367,7 +1367,7 @@ fn append_deduped_updates_by_key_and_lets_a_newer_cursor_win() {
 
 /// The rows each key must keep, which every deduplicating destination agrees on.
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../core/core/tests/fixtures/dedup/winner-parity.json");
 
 /// A stream that keeps a sync token declares no cursor a deduplicating write can rank by.
 const SYNC_TOKEN_BLOCK: &str = r#"    incremental:

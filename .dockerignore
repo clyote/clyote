@@ -12,7 +12,7 @@ node_modules
 # exception. Docker applies the second form, but `gcloud builds submit` reads this file with the
 # rules of .gitignore, where nothing below an excluded directory can be included again: it dropped
 # dev/test-fixtures/Cargo.toml, and with it the workspace. A test
-# (clyote/cli/tests/release_workflow.rs) rejects an exception whose parent directory is excluded.
+# (cli/extract/tests/release_workflow.rs) rejects an exception whose parent directory is excluded.
 sources/*
 !sources/image-manifest-allowlist.sha256
 !sources/index.json
@@ -28,7 +28,7 @@ docs/compatibility/*
 !docs/compatibility/THIRD_PARTY_NOTICES.md
 !docs/operations/
 docs/operations/*
-# clyote-mcp embeds these three pages (clyote/mcp/src/resources.rs).
+# clyote-mcp embeds these three pages (cli/mcp/src/resources.rs).
 !docs/operations/connector-from-documentation.md
 !docs/reference/
 docs/reference/*

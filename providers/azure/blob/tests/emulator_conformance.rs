@@ -16,7 +16,7 @@
 //! ```text
 //! CLYOTE_TEST_FLOCI_AZ=http://127.0.0.1:4577 rcargo test --locked --offline -p clyote-azure-blob --test emulator_conformance -- --ignored
 //! ```
-#[path = "../../../../common/formats/tests/support/object_publication.rs"]
+#[path = "../../../../core/formats/tests/support/object_publication.rs"]
 mod contract;
 #[path = "../../../aws/s3/tests/support/shared_store.rs"]
 mod shared_store;

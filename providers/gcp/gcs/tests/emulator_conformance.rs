@@ -12,7 +12,7 @@
 //! ```text
 //! CLYOTE_TEST_FLOCI_GCP=1 cargo test -p clyote-gcs --test emulator_conformance -- --ignored
 //! ```
-#[path = "../../../../common/formats/tests/support/object_publication.rs"]
+#[path = "../../../../core/formats/tests/support/object_publication.rs"]
 mod contract;
 #[path = "../../gcs-client/tests/support/emulator.rs"]
 mod emulator;

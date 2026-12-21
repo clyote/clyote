@@ -12,7 +12,7 @@ schedule: "* * * * *"
 interval_seconds: 30
 ```
 
-Validation rules (`clyote/core/src/interval.rs`):
+Validation rules (`core/core/src/interval.rs`):
 
 - Optional; when absent, each scheduled `POST /run` executes a single run.
 - Must be an integer `>= 1` (`MIN_INTERVAL_SECONDS = 1`) that evenly divides the uniform period of `schedule` (default `*/15 * * * *` when `schedule` is omitted) with at most `60` starts per scheduled request (`MAX_INTERVAL_RUNS = 60`). For a one-minute schedule (`* * * * *`), valid values are `1`, `2`, `3`, `4`, `5`, `6`, `10`, `12`, `15`, `20`, `30`, and `60`.
@@ -22,7 +22,7 @@ Validation rules (`clyote/core/src/interval.rs`):
 
 ## Request loop behavior in `clyote serve`
 
-In single-pipeline mode (`clyote serve --pipeline <path>`), the interval loop (`clyote/cli/src/commands/serve/interval.rs`) runs when `POST /run` carries Cloud Scheduler headers (`X-CloudScheduler: true` and `X-CloudScheduler-ScheduleTime`). Non-scheduled `POST /run` calls still execute once.
+In single-pipeline mode (`clyote serve --pipeline <path>`), the interval loop (`cli/extract/src/commands/serve/interval.rs`) runs when `POST /run` carries Cloud Scheduler headers (`X-CloudScheduler: true` and `X-CloudScheduler-ScheduleTime`). Non-scheduled `POST /run` calls still execute once.
 
 1. **Schedule and deterministic jitter.** Each start `k` in `0 .. period / interval_seconds` targets `request_start + jitter + k * interval_seconds`, anchored to the request start so drift does not accumulate. Jitter is deterministic per pipeline: `sha256(pipeline_id)[..8 bytes] mod min(5000 ms, interval_ms / 4)` (zero when the bound is `<= 1 ms`), spreading concurrent pipelines without breaking redelivery stability. Starts stop once the offset exceeds the request deadline (`1800 s` default).
 2. **Invocation keys.** Start `k` uses `chained_idempotency_key(base_key, k + 1)` derived from `scheduler:<ScheduleTime>`. A redelivered scheduler request maps to the same keys: completed data runs return `reused: true`, and idle runs execute again with no duplicate commit.

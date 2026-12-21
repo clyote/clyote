@@ -25,7 +25,7 @@
 #[path = "../../../test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-#[path = "../../../../clyote/core/tests/common/mod.rs"]
+#[path = "../../../../core/core/tests/common/mod.rs"]
 mod object_fixtures;
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -93,7 +93,7 @@ const DEDUP_BUFFER_1_GIB: usize = 128 * 1024 * 1024;
 /// page, one writer batch, and control records (the streaming peak, doubled).
 const DEDUP_FIXED_OVERHEAD_BYTES: usize = 16 * 1024 * 1024;
 
-/// Batch limits `clyote run` passes to the GCS sink (clyote/cli).
+/// Batch limits `clyote run` passes to the GCS sink (cli/extract).
 const CLI_BATCH_RECORDS: usize = 1_000;
 const CLI_BATCH_BYTES: usize = 8 * 1024 * 1024;
 

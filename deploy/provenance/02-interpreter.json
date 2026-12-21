@@ -2,21 +2,21 @@
   "origin": "Clyote-authored implementation of the manifest component semantics, the template engine and the Python-compatible formatting it needs.",
   "license": "Product license for project-authored code.",
   "patterns": [
-    "clyote/core/src/components.rs",
-    "clyote/core/src/components/*",
-    "clyote/core/src/pycompat.rs",
-    "clyote/core/src/template_engine.rs",
-    "clyote/core/src/template_engine/*"
+    "core/core/src/components.rs",
+    "core/core/src/components/*",
+    "core/core/src/pycompat.rs",
+    "core/core/src/template_engine.rs",
+    "core/core/src/template_engine/*"
   ],
   "files": [
-    "clyote/core/src/components.rs",
-    "clyote/core/src/components/oauth.rs",
-    "clyote/core/src/components/table.rs",
-    "clyote/core/src/pycompat.rs",
-    "clyote/core/src/template_engine.rs",
-    "clyote/core/src/template_engine/compile.rs",
-    "clyote/core/src/template_engine/convert.rs",
-    "clyote/core/src/template_engine/datetime.rs",
-    "clyote/core/src/template_engine/functions.rs"
+    "core/core/src/components.rs",
+    "core/core/src/components/oauth.rs",
+    "core/core/src/components/table.rs",
+    "core/core/src/pycompat.rs",
+    "core/core/src/template_engine.rs",
+    "core/core/src/template_engine/compile.rs",
+    "core/core/src/template_engine/convert.rs",
+    "core/core/src/template_engine/datetime.rs",
+    "core/core/src/template_engine/functions.rs"
   ]
 }

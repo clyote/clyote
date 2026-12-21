@@ -1,6 +1,6 @@
 # Amazon S3 destination (and S3-compatible stores). Compiled in with the Cargo feature `s3`
-# (clyote/cli/Cargo.toml); a build without it refuses the type with CLY-TYPE-NOT-COMPILED. The object
-# fields are the shared object contract in clyote/core/src/destinations/objects.rs. The raw_path field
+# (cli/extract/Cargo.toml); a build without it refuses the type with CLY-TYPE-NOT-COMPILED. The object
+# fields are the shared object contract in core/core/src/destinations/objects.rs. The raw_path field
 # is left out: the adapter does not accept it (allowed_fields). The table and iceberg fields publish an
 # Iceberg table in a build with the `iceberg-rest` feature (and `biglake` for a BigLake catalog).
 api_version: clyote/v1

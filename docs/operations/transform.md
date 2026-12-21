@@ -11,14 +11,14 @@ dependency on Clyote Transform or DataFusion in any build, and it refuses a Pipe
 (`clyote serve --serve-project`) is the one exception: it runs such a pipeline as a `clyote-transform run` child, see
 [Clyote Transform in a serve project](#clyote-transform-in-a-serve-project).
 
-The `clyote-transform` binary comes from the `clyote-transform-cli` package (`transform/cli`). Its commands include `clyote-transform run`,
+The `clyote-transform` binary comes from the `clyote-transform-cli` package (`cli/transform`). Its commands include `clyote-transform run`,
 `clyote-transform serve`, `clyote-transform validate` and `clyote-transform develop`. It depends on the
-[Clyote Transform library](../../transform/engine/README.md) (named Arrow batches and one SQL query per output table in, Arrow
+[Clyote Transform library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
 batches out; DataFusion 52.5.0 on Arrow 57), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
 `clyote-view`, `clyote-files`, `clyote-gcs`, `clyote-gcs-client` and `clyote-secret-manager` (GCS and Secret Manager). It never depends on the `clyote` package,
 so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in `events` (Pub/Sub) and
 `iceberg` (REST/BigLake) publication features. `dev/scripts/check-transform-tree.sh` and
-`clyote/cli/tests/architecture.rs` prove both directions.
+`cli/extract/tests/architecture.rs` prove both directions.
 
 ```sh
 cargo build -p clyote-transform-cli --release                          # target/release/clyote-transform (GCS only)
@@ -336,7 +336,7 @@ Where `clyote` looks for the executable, for `clyote transform` and for a serve 
 version as its own: another release exits `2` with `CLY-COMPANION-INCOMPATIBLE`, and the executable does not run. When none is found,
 `clyote transform` exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it searched and how to install Clyote Transform:
 "Install `clyote-transform` from the same release beside `clyote`, or set CLYOTE_TRANSFORM_BIN to its absolute path"
-(`common/runtime/src/companion.rs`). The release image holds it beside `clyote`.
+(`core/runtime/src/companion.rs`). The release image holds it beside `clyote`.
 
 ## Clyote Transform in a serve project
 
@@ -573,7 +573,7 @@ output) and domain events (`events` in the stage's `output`) after each output r
 one SQL file, a printed table or a Parquet file out. It reads no pipeline and touches no cloud storage.
 
 ```sh
-clyote-transform develop --input raw.parquet --sql transform/engine/sql/survey_readings.sql [--output out.parquet]
+clyote-transform develop --input raw.parquet --sql engine/transform/sql/survey_readings.sql [--output out.parquet]
 ```
 
 ## A transform stage
@@ -587,7 +587,7 @@ a committed one, and within the run the row the SQL gives last (`CLY-TRANSFORM-O
 another type). Changing an output's `order_by` changes its definition, and so its output run keys. The inputs are the streams the stage names in `inputs`, each
 read as a relation named by the stream (or by `as`). The core checks the stage offline, with transform diagnostic codes listed
 in the diagnostic reference. `clyote-transform run` runs the SQL through the
-[Clyote Transform library](../../transform/engine/README.md), which reads no file and opens no connection, and checks every
+[Clyote Transform library](../../engine/transform/README.md), which reads no file and opens no connection, and checks every
 output against the `schema` of its table: names, types and nullability. Outputs may carry the known `_clyote_file_*` reference columns for downstream audio processing and the `_clyote_enrich_*` row columns of an enriched view; other `_clyote_*` output columns remain reserved for the writer.
 Either every output passes or none does, so a failure leaves nothing for a commit.
 
@@ -676,7 +676,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   one when the origin view grew or new objects arrived.
 - A replay after such a failure must not duplicate rows. The deduplicating mode keeps one row per key, so a retry
   over a larger window writes the same keys again and the destination keeps one row for each. The proof is a test
-  in the run path (`transform/cli/tests/transform_run.rs`), including the same retry with `append`, which does
+  in the run path (`cli/transform/tests/transform_run.rs`), including the same retry with `append`, which does
   duplicate rows. Iceberg's `AlreadyPublished` is only an optimization.
 - Each output run has a key `H(window, table, definition, n)`. The window is a SHA-256 over the canonical input
   records of the run. The definition is a SHA-256 over the output's SQL text, its declared table schema and its
@@ -727,7 +727,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   is mounted, so the spool counts against the instance there: mount a volume and name it in the variable. A run
   with no directory it can write holds the input and the outputs in memory instead, against the memory budget
   below, and says so on standard error.
-- The memory budget of the stage is a quarter of the instance memory that `common/runtime/src/resources.rs` reads
+- The memory budget of the stage is a quarter of the instance memory that `core/runtime/src/resources.rs` reads
   (`CLYOTE_INSTANCE_MEMORY_BYTES` or the cgroup limit), or 1 GiB without a known instance. It is the working memory of
   one query (`max_memory_bytes`): the groups of an aggregation, the build side of a join.
 - The SQL engine has its own limits, in rows and bytes of input tables, and holds neither the input nor a result: a
@@ -748,7 +748,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
 - Measured on the audit's workload (rows of 365 bytes, one projection that keeps every row and one aggregation into
   50 groups, both `append_deduped` to a local directory), with `clyote-transform run --pipeline` and no other flag or
   variable, on macOS: the peak resident memory is 127 MiB at 100 thousand rows and 128 to 138 MiB at 400 thousand,
-  and the peak heap stays between 30 and 40 MiB from 20 to 400 thousand rows (`transform/cli/tests/memory.rs`; in the debug build of that test on Linux it moves between 30 and 52 MiB from 35 to 280 thousand rows, with the size of the input and not with its growth, and the test holds the highest peak of the larger runs to 1.25 times the highest of the smaller ones). One
+  and the peak heap stays between 30 and 40 MiB from 20 to 400 thousand rows (`cli/transform/tests/memory.rs`; in the debug build of that test on Linux it moves between 30 and 52 MiB from 35 to 280 thousand rows, with the size of the input and not with its growth, and the test holds the highest peak of the larger runs to 1.25 times the highest of the smaller ones). One
   million rows need about 1.5 GiB of spill, so they stop at the default limit and pass with
   `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. A table is still at most 1,000,000 rows, new and committed
   together, the most `limits.max_records` accepts.

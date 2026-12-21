@@ -1,5 +1,5 @@
 //! The Azure Blob Storage client: the object store's [`clyote_object_store::StorageClient`] over
-//! the Blob service REST API. Requests go through the product's HTTP stack (`common/http`, rustls);
+//! the Blob service REST API. Requests go through the product's HTTP stack (`core/http`, rustls);
 //! no Azure SDK is linked.
 //!
 //! The commit protocol's conditional writes map onto the service's conditional headers: a blob's

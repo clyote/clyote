@@ -1,7 +1,7 @@
 # Example of an experimental streaming source: the server keeps one connection open and sends
 # events over time, and Clyote commits them in micro-batches. The service is made up and lives
 # at example.com, a domain reserved for documentation (RFC 2606). The test in
-# clyote/cli/tests/streaming_source_run.rs points this manifest at a local test server and runs it.
+# cli/extract/tests/streaming_source_run.rs points this manifest at a local test server and runs it.
 # docs/streaming-sources.md explains every field.
 api_version: clyote/v1
 kind: manifest

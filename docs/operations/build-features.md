@@ -59,7 +59,7 @@ host (Linux/macOS/Windows, amd64/arm64), verifies GitHub's SHA-256, extracts
 it under `target/libduckdb` and prints the `LIBRARY_PATH` and
 `LD_LIBRARY_PATH` exports to use for the build and test run.
 
-The default is `default = ["http", "gcs", "localfs", "secrets", "otel-otlp"]` (`clyote/cli/Cargo.toml`): the HTTP source, two destinations, the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote-ops` registers any. Add `bigquery`, `postgres` or `iceberg`
+The default is `default = ["http", "gcs", "localfs", "secrets", "otel-otlp"]` (`cli/extract/Cargo.toml`): the HTTP source, two destinations, the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote-ops` registers any. Add `bigquery`, `postgres` or `iceberg`
 to a build that needs them, for example `--features http,gcs,bigquery,postgres,iceberg`.
 
 The dedup spill of `append_deduped` and `overwrite_deduped` is not a Cargo feature: every
@@ -280,7 +280,7 @@ destinations the build compiles, for example `Destination type must be gcs.` in 
 `http,gcs` build. The diagnostic lists only the registered adapters, including DuckDB when enabled.
 
 Only compiled adapters are registered with the core (`register_destinations` in
-`clyote/cli/src/main.rs`). An adapter left out is declared to the core as
+`cli/extract/src/main.rs`). An adapter left out is declared to the core as
 not compiled, with its feature: a destination through
 `clyote_core::destinations::register_not_compiled` (which also takes its
 terminal-record prefix), and the declarative source adapter through
@@ -382,16 +382,16 @@ The shared `clyote-runtime` crate composes destination and service adapters for 
 
 | Crate | Path | Holds | Features that compile it |
 |---|---|---|---|
-| `clyote-gcp-auth` | `common/gcp-auth` | The ADC token provider and its port, the lazily built blocking runtime, the loopback endpoint check | Cloud features that use ADC, including `secrets`, `cloud-control`, `gcs`, `bigquery`, `sheets` and `postgres-iam` |
-| `clyote-gcs-client` | `common/gcs-client` | The Cloud Storage client port and its Google SDK implementation | `cloud-control`, `gcs` |
-| `clyote-secret-manager` | `common/secret-manager` | Secret Manager access with version pins, the reference syntax, the credential rotation guard | `secrets` |
+| `clyote-gcp-auth` | `providers/gcp/gcp-auth` | The ADC token provider and its port, the lazily built blocking runtime, the loopback endpoint check | Cloud features that use ADC, including `secrets`, `cloud-control`, `gcs`, `bigquery`, `sheets` and `postgres-iam` |
+| `clyote-gcs-client` | `providers/gcp/gcs-client` | The Cloud Storage client port and its Google SDK implementation | `cloud-control`, `gcs` |
+| `clyote-secret-manager` | `providers/gcp/secret-manager` | Secret Manager access with version pins, the reference syntax, the credential rotation guard | `secrets` |
 | `clyote-aws-secrets` | `providers/aws/secrets` | AWS Secrets Manager reads with version pins and the `awssm:` reference syntax | `aws-secrets` |
-| `clyote-pubsub` | `common/pubsub` | The domain-event publisher | `events` |
-| `clyote-gcs` | `destinations/gcs` | The GCS destination contract, object store, control store, binary transfer and attachment backup | `cloud-control`, `gcs` |
-| `clyote-bigquery` | `destinations/bigquery` | The BigQuery REST client, planner, publication and control records | `bigquery` |
-| `clyote-sheets` | `sources/sheets` | The Google Sheets source | `sheets` |
-| `clyote-iceberg` (`rest`, `publish` and `sigv4` features) | `destinations/iceberg` | The REST catalog client, the snapshot publication and the SigV4 signer, with no Google Cloud crate | `iceberg-rest` |
-| `clyote-iceberg` (`biglake` feature) | `destinations/iceberg` | The BigLake catalog client, with the ADC token and the GCS object store | `biglake` |
+| `clyote-pubsub` | `providers/gcp/pubsub` | The domain-event publisher | `events` |
+| `clyote-gcs` | `providers/gcp/gcs` | The GCS destination contract, object store, control store, binary transfer and attachment backup | `cloud-control`, `gcs` |
+| `clyote-bigquery` | `providers/gcp/bigquery` | The BigQuery REST client, planner, publication and control records | `bigquery` |
+| `clyote-sheets` | `adapters/sheets` | The Google Sheets source | `sheets` |
+| `clyote-iceberg` (`rest`, `publish` and `sigv4` features) | `adapters/iceberg` | The REST catalog client, the snapshot publication and the SigV4 signer, with no Google Cloud crate | `iceberg-rest` |
+| `clyote-iceberg` (`biglake` feature) | `adapters/iceberg` | The BigLake catalog client, with the ADC token and the GCS object store | `biglake` |
 
 The package `clyote-gcp` no longer exists. The events check of a GCS destination's `events` block needs the Pub/Sub topic
 rules, which `clyote-gcs` cannot link, so a build with `events` installs them with
@@ -571,8 +571,8 @@ not been observed on a split run. After the first split run, read the duration o
 re-split any group that is near the limit.
 
 Tests that need an adapter compile only with its feature. The missing-feature tests
-(`clyote/cli/tests/features.rs` and the `cfg(not(feature = ...))` tests in
-`clyote/cli/tests/unit/commands/tests.rs`) compile only into builds that leave the
+(`cli/extract/tests/features.rs` and the `cfg(not(feature = ...))` tests in
+`cli/extract/tests/unit/commands/tests.rs`) compile only into builds that leave the
 feature out, and check the diagnostic above. A plain `cargo test` therefore runs
 those whose feature the default build leaves out; the full profiles of `clyote` run all of them (the `small`
 profile leaves out the most, `gcs` alone is the build without `http`, and `http,otel` is the build with `otel` and

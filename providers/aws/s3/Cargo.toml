@@ -8,17 +8,17 @@ rust-version.workspace = true
 description = "The Amazon S3 destination: its contract and document settings, and the client they build over the commit protocol's object store."
 
 [dependencies]
-clyote-core = { path = "../../../clyote/core" }
-clyote-http = { path = "../../../common/http" }
+clyote-core = { path = "../../../core/core" }
+clyote-http = { path = "../../../core/http" }
 jsonschema.workspace = true
-clyote-object-store = { path = "../../../common/object-store" }
+clyote-object-store = { path = "../../../core/object-store" }
 clyote-s3-client = { path = "../s3-client" }
 serde_json.workspace = true
 url.workspace = true
 
 [dev-dependencies]
 chrono.workspace = true
-clyote-formats = { path = "../../../common/formats" }
+clyote-formats = { path = "../../../core/formats" }
 
 [lints]
 workspace = true
