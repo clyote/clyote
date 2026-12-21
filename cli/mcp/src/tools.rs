@@ -1828,6 +1828,77 @@ mod tests {
         }
     }
 
+    /// Whatever makes a call delete or reset, the tool takes `confirm`, and only the exact text
+    /// passes.
+    #[test]
+    fn every_call_that_deletes_needs_the_typed_confirmation() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-confirm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pipeline = dir.join("pipeline.yaml");
+        std::fs::write(&pipeline, "id: orders\n").unwrap();
+        let mut seen = 0;
+        for tool in TOOLS {
+            let flags = tool
+                .properties
+                .iter()
+                .filter(|property| matches!(property.kind, Kind::Boolean))
+                .map(|property| Some(property.name));
+            for flag in std::iter::once(None).chain(flags) {
+                let mut arguments = Map::new();
+                if let Some(flag) = flag {
+                    arguments.insert(flag.to_owned(), json!(true));
+                }
+                let Class::Deletes { effect, scope } = tool.class_for(&arguments) else {
+                    continue;
+                };
+                seen += 1;
+                assert!(
+                    tool.properties
+                        .iter()
+                        .any(|property| property.name == "confirm"),
+                    "{}",
+                    tool.name
+                );
+                let mut expected = format!("orders:{effect}");
+                if let Some(scope) = scope {
+                    arguments.insert(scope.to_owned(), json!("items"));
+                    expected.push_str(":items");
+                }
+                let wrong = [
+                    None,
+                    Some(json!(true)),
+                    Some(json!("orders")),
+                    Some(json!(format!("other:{effect}"))),
+                    Some(json!(format!("{expected} "))),
+                ];
+                for wrong in wrong {
+                    let mut given = arguments.clone();
+                    if let Some(wrong) = wrong {
+                        given.insert("confirm".to_owned(), wrong);
+                    }
+                    let refusal =
+                        crate::guard::confirmed(&pipeline, &Arguments(&given), effect, scope)
+                            .unwrap_err();
+                    assert_eq!(
+                        refusal.code,
+                        crate::guard::CONFIRM_REQUIRED,
+                        "{}",
+                        tool.name
+                    );
+                }
+                arguments.insert("confirm".to_owned(), json!(expected));
+                assert!(
+                    crate::guard::confirmed(&pipeline, &Arguments(&arguments), effect, scope)
+                        .is_ok(),
+                    "{}",
+                    tool.name
+                );
+            }
+        }
+        assert!(seen > 3, "{seen}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn enrich_run_has_no_default_that_spends() {
         let tool = TOOLS.iter().find(|tool| tool.name == "enrich_run").unwrap();

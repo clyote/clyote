@@ -155,11 +155,11 @@
           "help": "Configure every project of this user. The default"
         },
         {
-          "long": "--print",
+          "long": "--plan",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Show what would change, and change nothing"
+          "help": "Say what would change, and write nothing"
         },
         {
           "long": "--force",
@@ -243,7 +243,7 @@
     },
     {
       "path": [
-        "uninstall"
+        "remove"
       ],
       "about": "Experimental: remove this server from an agent client",
       "takes_documents": [],
@@ -291,11 +291,11 @@
           "help": "Configure every project of this user. The default"
         },
         {
-          "long": "--print",
+          "long": "--plan",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Show what would change, and change nothing"
+          "help": "Say what would change, and write nothing"
         },
         {
           "long": "--force",

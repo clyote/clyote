@@ -6,8 +6,8 @@
 clyote mcp install                      # the clients found on this machine
 clyote mcp install claude --project     # this project: the server and the agent files
 clyote mcp install codex                # every project of this user
-clyote mcp install cursor --print       # show the configuration, write nothing
-clyote mcp uninstall claude --project
+clyote mcp install cursor --plan        # show the configuration, write nothing
+clyote mcp remove claude --project
 ```
 
 | Client | `<client>` | User scope (default) | `--project` |

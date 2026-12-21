@@ -317,7 +317,7 @@ fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> 
 
 /// The `confirm` a call must carry: the Pipeline's id, the effect, and the stream when the tool
 /// has one, joined by `:`. Anything else, a boolean among it, is refused.
-fn confirmed(
+pub(crate) fn confirmed(
     pipeline: &Path,
     arguments: &Arguments<'_>,
     effect: &str,

@@ -750,6 +750,12 @@ mod tests {
             "tools/call",
             json!({"name": "explain", "arguments": {secret: 1}}),
         ));
+        // And in the file that the cause of a refusal names.
+        lines.push(request(
+            4,
+            "tools/call",
+            json!({"name": "validate", "arguments": {"pipeline": format!("../{secret}.yaml")}}),
+        ));
         let mut output = Vec::new();
         let mut input = String::new();
         for line in &lines {
@@ -763,8 +769,9 @@ mod tests {
         )
         .unwrap();
         let output = String::from_utf8(output).unwrap();
-        assert_eq!(output.lines().count(), 3);
+        assert_eq!(output.lines().count(), 4);
         assert!(!output.contains(secret), "{output}");
+        assert!(output.contains(r#""cause""#), "{output}");
         assert!(output.contains(crate::redact::MASK));
     }
 

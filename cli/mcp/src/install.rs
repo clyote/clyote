@@ -1,4 +1,4 @@
-//! `clyote mcp install` and `uninstall`: add this server to an agent client, and write the agent
+//! `clyote mcp install` and `remove`: add this server to an agent client, and write the agent
 //! files that teach it the product. Experimental.
 //!
 //! A client that has a command for it is changed with that command, which is shown first; any
@@ -48,9 +48,9 @@ pub(crate) struct Where {
     /// Configure every project of this user. The default.
     #[arg(long)]
     user: bool,
-    /// Show what would change, and change nothing.
+    /// Say what would change, and write nothing.
     #[arg(long)]
-    print: bool,
+    plan: bool,
     /// Replace or remove an entry or an agent file that differs from what this command writes.
     #[arg(long)]
     force: bool,
@@ -78,7 +78,7 @@ pub(crate) struct Install {
 }
 
 #[derive(Args)]
-pub(crate) struct Uninstall {
+pub(crate) struct Remove {
     /// The client to configure.
     #[arg(value_name = "CLIENT")]
     client: Client,
@@ -189,11 +189,11 @@ pub(crate) fn run_install(command: &Install, json: bool) -> ExitCode {
     )
 }
 
-pub(crate) fn run_uninstall(command: &Uninstall, json: bool) -> ExitCode {
+pub(crate) fn run_remove(command: &Remove, json: bool) -> ExitCode {
     finish(
         Host::current()
             .map_err(unknown_host)
-            .and_then(|host| uninstall(&host, command)),
+            .and_then(|host| remove(&host, command)),
         json,
     )
 }
@@ -306,9 +306,7 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
         }
         push("--workdir", &text_of(root.root())?);
         workdir = Some(root);
-    } else if !options.allow_effects
-        && (client == Client::Vscode || (client == Client::Cursor && scope == Scope::Project))
-    {
+    } else if !options.allow_effects && client.spec().open_folder.contains(&scope) {
         push("--workdir", WORKSPACE_FOLDER);
     }
     if options.allow_effects {
@@ -404,14 +402,6 @@ fn shown(program: &str, args: &[String]) -> String {
         .join(" ")
 }
 
-/// The program name of a client's command, as a person types it.
-fn typed(client: Client) -> &'static str {
-    match client {
-        Client::Vscode => "code",
-        other => other.id(),
-    }
-}
-
 /// The text to add to the client's file by hand.
 fn snippet(client: Client, config: &Config, name: &str, entry: &Entry) -> String {
     match config.servers {
@@ -473,7 +463,7 @@ fn write(path: &Path, text: &str, scope: Scope) -> Result<(), Failure> {
 
 /// Run a client's own command, after showing it.
 fn call(host: &Host, program: &Path, client: Client, args: &[String]) -> Result<(), Failure> {
-    let line = shown(typed(client), args);
+    let line = shown(client.program(), args);
     eprintln!("Running: {line}");
     let failed = |why: String| Failure::new(COMMAND_FAILED, format!("`{line}` {why}"));
     let mut child = Command::new(program)
@@ -532,7 +522,7 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     } else {
         Vec::new()
     };
-    if at.print {
+    if at.plan {
         let mut lines = vec![
             format!(
                 "{} would get this in {}:",
@@ -542,7 +532,7 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             snippet(client, &config, &at.name, &entry),
         ];
         if let Some(add) = &add {
-            lines.push(format!("With: {}", shown(typed(client), add)));
+            lines.push(format!("With: {}", shown(client.program(), add)));
         }
         for (path, _) in &agent_files {
             lines.push(format!("And the agent file {path}"));
@@ -611,17 +601,17 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             ));
         }
         // A file with comments is edited here: not every client's command can read one.
-        let commented = client == Client::Agy && text.as_deref().is_some_and(jsonc::has_extensions);
-        if let Some(add) = add.filter(|_| !commented) {
-            if client == Client::Claude
+        if let Some(add) = add.filter(|_| command_can_edit(client, text.as_deref())) {
+            if !client.add_replaces(scope)
                 && before.is_some()
                 && let Some(remove) = client.remove_command(scope, &at.name)
             {
                 call(host, &found, client, &remove)?;
             }
             call(host, &found, client, &add)?;
-            ran = Some(shown(typed(client), &add));
-            if client == Client::Codex && (!entry.env_names.is_empty() || entry.effects) {
+            ran = Some(shown(client.program(), &add));
+            // A command takes no variable names and no time limit: they are written after it.
+            if config.servers.is_none() && (!entry.env_names.is_empty() || entry.effects) {
                 let written = read(&config)?.unwrap_or_default();
                 let edited = toml::set(&written, &at.name, &Client::toml_values(&entry))
                     .map_err(|why| uneditable(&config, why))?;
@@ -680,28 +670,25 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     Ok(Outcome { lines, value })
 }
 
+/// Whether the client's own command can edit a file that holds `text`.
+fn command_can_edit(client: Client, text: Option<&str>) -> bool {
+    client.spec().command_reads_comments || !text.is_some_and(jsonc::has_extensions)
+}
+
 fn notes(client: Client, scope: Scope, entry: &Entry, config: &Config) -> Vec<String> {
-    let mut notes = Vec::new();
-    match (client, scope) {
-        (Client::Claude, Scope::Project) => {
-            notes.push(
-                "Claude Code asks you to approve a server of .mcp.json before it starts it."
-                    .to_owned(),
-            );
-        }
-        (Client::Codex, Scope::Project) => {
-            notes.push("Codex reads the .codex/config.toml of a project you trust.".to_owned());
-        }
-        (Client::Cursor, Scope::User) if !entry.args.iter().any(|arg| arg == "--workdir") => {
-            notes.push("If Cursor starts the server outside your project, it refuses to run: use --project or --workdir.".to_owned());
-        }
-        (Client::Copilot, _) if !entry.env_names.is_empty() => {
-            notes.push(format!(
-                "If the server does not receive the variables, list them under `env` in {}.",
-                config.file.display()
-            ));
-        }
-        _ => {}
+    let spec = client.spec();
+    let scoped = match scope {
+        Scope::Project => spec.project_note,
+        Scope::User => spec
+            .user_note
+            .filter(|_| !entry.args.iter().any(|arg| arg == "--workdir")),
+    };
+    let mut notes: Vec<String> = scoped.map(str::to_owned).into_iter().collect();
+    if spec.variables_by_hand && !entry.env_names.is_empty() {
+        notes.push(format!(
+            "If the server does not receive the variables, list them under `env` in {}.",
+            config.file.display()
+        ));
     }
     notes
 }
@@ -731,7 +718,7 @@ fn list(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         let config = config(host, client, scope)?;
         let what = client.add_command(scope, name, &entry).map_or_else(
             || format!("edits {}", config.file.display()),
-            |add| format!("runs {}", shown(typed(client), &add)),
+            |add| format!("runs {}", shown(client.program(), &add)),
         );
         let configured = read(&config)
             .and_then(|text| current(&config, text.as_deref(), name))
@@ -772,7 +759,7 @@ fn list(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     })
 }
 
-fn uninstall(host: &Host, command: &Uninstall) -> Result<Outcome, Failure> {
+fn remove(host: &Host, command: &Remove) -> Result<Outcome, Failure> {
     let at = &command.at;
     check_name(&at.name)?;
     let (client, scope) = (command.client, at.scope());
@@ -797,18 +784,16 @@ fn uninstall(host: &Host, command: &Uninstall) -> Result<Outcome, Failure> {
                 ),
             ));
         }
-        if at.print {
+        if at.plan {
             lines.push(format!(
                 "Would remove `{}` from {}.",
                 at.name,
                 config.file.display()
             ));
         } else {
-            let commented =
-                client == Client::Agy && text.as_deref().is_some_and(jsonc::has_extensions);
             let own = client
                 .remove_command(scope, &at.name)
-                .filter(|_| !commented)
+                .filter(|_| command_can_edit(client, text.as_deref()))
                 .zip(client.find(host));
             if let Some((remove, found)) = own {
                 call(host, &found, client, &remove)?;
@@ -873,7 +858,7 @@ fn uninstall(host: &Host, command: &Uninstall) -> Result<Outcome, Failure> {
                 lines.push(format!(
                     "Kept {path}, which differs from this version. Add --force to remove it."
                 ));
-            } else if at.print {
+            } else if at.plan {
                 lines.push(format!("Would remove {path}."));
             } else {
                 if existing != *text {

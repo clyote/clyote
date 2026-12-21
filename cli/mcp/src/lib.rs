@@ -167,7 +167,7 @@ enum Command {
     /// Experimental: add this server to an agent client, or list the clients found.
     Install(Box<install::Install>),
     /// Experimental: remove this server from an agent client.
-    Uninstall(install::Uninstall),
+    Remove(install::Remove),
 }
 
 /// Effect and document annotations for `clyote mcp`.
@@ -199,7 +199,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["uninstall"],
+            path: &["remove"],
             takes_documents: &[],
             effect: Effect::WritesFiles,
             effect_flags: &[],
@@ -558,7 +558,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             );
         }
         // An option before the subcommand would be read and dropped.
-        Some(Command::Install(_) | Command::Uninstall(_)) if !cli.server.is_default() => {
+        Some(Command::Install(_) | Command::Remove(_)) if !cli.server.is_default() => {
             eprintln!(
                 "{}: put the options of the server after `install <client>`.",
                 confine::ARGUMENT_INVALID
@@ -566,7 +566,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
         Some(Command::Install(command)) => return install::run_install(command, cli.json),
-        Some(Command::Uninstall(command)) => return install::run_uninstall(command, cli.json),
+        Some(Command::Remove(command)) => return install::run_remove(command, cli.json),
         None => {}
     }
     // Started before `start`, so a refusal to start is counted by its class and exported.
@@ -630,5 +630,26 @@ mod locate_tests {
     fn u14_t24_clyote_mcp_help_tree_has_no_drift() {
         clyote_runtime::help::verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
             .unwrap_or_else(|errors| panic!("clyote mcp help drifted:\n{}", errors.join("\n")));
+    }
+
+    /// The audit log is the operator's: inside the working directory, or through a link into it,
+    /// it is refused at start-up.
+    #[cfg(unix)]
+    #[test]
+    fn an_audit_log_a_tool_can_reach_is_refused() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-audit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        std::os::unix::fs::symlink(dir.join("work"), dir.join("outside/link")).unwrap();
+        let workdir = Workdir::open(&dir.join("work")).unwrap();
+        for log in ["audit.jsonl", "../outside/link/audit.jsonl"] {
+            let cli = Cli::try_parse_from([product::binary::MCP, "--audit-log", log]).unwrap();
+            let Err(message) = open_audit_log(&cli, &workdir, &guard::Policy::open()) else {
+                panic!("{log} was opened");
+            };
+            assert!(message.starts_with(AUDIT_LOG_EXPOSED), "{message}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

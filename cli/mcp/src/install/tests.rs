@@ -82,7 +82,7 @@ fn at(project: bool) -> Where {
         name: product::NAME.to_owned(),
         project,
         user: !project,
-        print: false,
+        plan: false,
         force: false,
     }
 }
@@ -95,8 +95,8 @@ fn add(client: Client, project: bool) -> Install {
     }
 }
 
-fn drop_it(client: Client, project: bool) -> Uninstall {
-    Uninstall {
+fn drop_it(client: Client, project: bool) -> Remove {
+    Remove {
         client,
         at: at(project),
     }
@@ -128,7 +128,7 @@ fn an_edited_file_keeps_the_rest_has_a_copy_and_does_not_change_twice() {
         assert_eq!(second.value["changed"], false);
         assert_eq!(machine.file(path), written);
 
-        let removed = uninstall(&machine.host, &drop_it(client, false)).unwrap();
+        let removed = remove(&machine.host, &drop_it(client, false)).unwrap();
         assert_eq!(removed.value["changed"], true);
         let written = machine.file(path);
         assert_eq!(
@@ -136,7 +136,7 @@ fn an_edited_file_keeps_the_rest_has_a_copy_and_does_not_change_twice() {
             None
         );
         assert!(written.contains("\"other\""), "{written}");
-        let again = uninstall(&machine.host, &drop_it(client, false)).unwrap();
+        let again = remove(&machine.host, &drop_it(client, false)).unwrap();
         assert_eq!(again.value["changed"], false);
     }
 }
@@ -207,12 +207,12 @@ fn a_missing_client_is_named_with_what_to_copy_and_nothing_is_written() {
 }
 
 #[test]
-fn print_writes_nothing() {
-    let machine = Machine::new("print", &["claude"]);
+fn plan_writes_nothing() {
+    let machine = Machine::new("plan", &["claude"]);
     for &client in Client::value_variants() {
         for project in [false, true] {
             let mut command = add(client, project);
-            command.at.print = true;
+            command.at.plan = true;
             let outcome = install(&machine.host, &command).unwrap();
             assert_eq!(outcome.value["changed"], false);
         }
@@ -228,7 +228,7 @@ fn an_entry_a_person_changed_needs_force() {
     machine.put(path, theirs);
     let failure = install(&machine.host, &add(Client::Cursor, false)).unwrap_err();
     assert_eq!(failure.code, CONFLICT);
-    let failure = uninstall(&machine.host, &drop_it(Client::Cursor, false)).unwrap_err();
+    let failure = remove(&machine.host, &drop_it(Client::Cursor, false)).unwrap_err();
     assert_eq!(failure.code, CONFLICT);
     assert_eq!(machine.file(path), theirs);
     let mut command = add(Client::Cursor, false);
@@ -261,7 +261,7 @@ fn a_project_gets_the_agent_files_and_an_edited_one_is_kept() {
     machine.put(skill, "mine");
     install(&machine.host, &add(Client::Claude, true)).unwrap();
     assert_eq!(machine.file(skill), "mine");
-    uninstall(&machine.host, &drop_it(Client::Claude, true)).unwrap();
+    remove(&machine.host, &drop_it(Client::Claude, true)).unwrap();
     assert_eq!(machine.file(skill), "mine");
     assert!(!machine.root.join("project/.claude/agents").exists());
     let mut command = add(Client::Claude, true);
@@ -356,4 +356,48 @@ fn the_list_names_what_is_found_and_the_command_of_each() {
     );
     assert!(text.contains("Not found: agy, opencode"), "{text}");
     assert_eq!(outcome.value["clients"].as_array().unwrap().len(), 8);
+}
+
+/// The installer writes the client's own file, the copy of it and, in a project, the agent files:
+/// nothing else, anywhere on the machine.
+#[test]
+fn nothing_but_the_files_of_the_client_is_written() {
+    fn below(path: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(path).unwrap().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                below(&entry.path(), found);
+            } else {
+                found.push(entry.path());
+            }
+        }
+    }
+    for &client in Client::value_variants() {
+        for project in [false, true] {
+            let machine = Machine::new(
+                &format!("only-{}-{project}", client.id()),
+                &[
+                    "claude", "codex", "agy", "opencode", "code", "copilot", "cursor", "gemini",
+                ],
+            );
+            let mut before = Vec::new();
+            below(&machine.root, &mut before);
+            install(&machine.host, &add(client, project)).unwrap();
+            let scope = if project { Scope::Project } else { Scope::User };
+            let config = client.config(&machine.host, scope).unwrap();
+            let mut allowed = vec![files::backup_of(&config.file), config.file];
+            if project {
+                for (path, _) in client.agent_files() {
+                    allowed.push(machine.host.cwd.join(path));
+                }
+            }
+            let mut after = Vec::new();
+            below(&machine.root, &mut after);
+            for path in after.iter().filter(|path| !before.contains(path)) {
+                assert!(
+                    allowed.contains(path),
+                    "{client:?} {scope:?} wrote {path:?}"
+                );
+            }
+        }
+    }
 }
