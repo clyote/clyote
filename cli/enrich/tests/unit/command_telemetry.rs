@@ -7,7 +7,7 @@ use clyote_runtime::telemetry::{
     CommandTelemetry, invoked_path, paths_where, telemetry_of, verify_table,
 };
 
-use crate::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli};
+use super::{COMMAND_ANNOTATIONS, COMMAND_TELEMETRY, Cli};
 
 fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
     let args: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -126,7 +126,7 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         );
     }
     // `run`, `plan` and `eval` keep theirs, in the dispatch.
-    let main = include_str!("../../src/main.rs");
+    let main = include_str!("../../src/app.rs");
     for operation in ["enrich.run", "enrich.plan", "enrich.eval"] {
         assert!(
             main.contains(&format!("telemetry::command(\"{operation}\"")),

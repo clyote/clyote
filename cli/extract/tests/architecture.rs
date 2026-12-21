@@ -3654,9 +3654,9 @@ fn destination_type_hits(line: &str) -> Vec<&'static str> {
 }
 
 /// The lines of production source (from [`non_test_source`]) that call `process::exit`
-/// outside a `fn main` body. Only code counts: text in comments and strings is neither a call
-/// nor a brace.
-fn process_exit_outside_main(lines: &[&str]) -> Vec<String> {
+/// outside the body of the function `entry` opens (`fn main(`). Only code counts: text in comments
+/// and strings is neither a call nor a brace.
+fn process_exit_outside_main(lines: &[&str], entry: &str) -> Vec<String> {
     let mut violations = Vec::new();
     let mut depth: i64 = 0;
     // Brace depth outside the `fn main` body being read, if one is open.
@@ -3665,7 +3665,7 @@ fn process_exit_outside_main(lines: &[&str]) -> Vec<String> {
     let mut main_open = false;
     for line in lines {
         let code = code_only(line);
-        if main_outer.is_none() && code.contains("fn main(") {
+        if main_outer.is_none() && code.contains(entry) {
             main_open = true;
         }
         if code.contains("process::exit") && main_outer.is_none() && !main_open {
@@ -4388,8 +4388,16 @@ fn process_exit_only_inside_main() {
         let test_only = test_only_files(&files);
         for file in files.iter().filter(|file| !test_only.contains(*file)) {
             let source = fs::read_to_string(file).unwrap();
-            for line in process_exit_outside_main(&non_test_source(&source)) {
-                violations.push(format!("{}: {line}", relative_path(&root, file)));
+            let relative = relative_path(&root, file);
+            // `clyote-mcp` has no `main` of its own to return to when it runs inside `clyote`: the
+            // whole of its process is `run`, where a termination signal ends it.
+            let entry = if relative == "cli/mcp/src/lib.rs" {
+                "fn run("
+            } else {
+                "fn main("
+            };
+            for line in process_exit_outside_main(&non_test_source(&source), entry) {
+                violations.push(format!("{relative}: {line}"));
             }
         }
     }
@@ -4408,7 +4416,7 @@ fn cli_logic_names_no_destination_type() {
     assert!(!files.is_empty(), "CLI sources not found");
     files.retain(|file| {
         let relative = relative_path(&root, file);
-        relative != "cli/extract/src/main.rs"
+        relative != "cli/extract/src/lib.rs"
             && relative != "cli/extract/src/runtimes.rs"
             && !relative.starts_with("cli/extract/src/runtimes/")
     });
@@ -4486,18 +4494,21 @@ fn raw_digest_scanner_counts_each_call() {
 #[test]
 fn process_exit_scanner_separates_main_from_other_code() {
     let helper = "fn helper() {\n    std::process::exit(3);\n}\n";
-    assert_eq!(process_exit_outside_main(&non_test_source(helper)).len(), 1);
+    assert_eq!(
+        process_exit_outside_main(&non_test_source(helper), "fn main(").len(),
+        1
+    );
     let in_main = "fn main() {\n    std::process::exit(2);\n}\n";
-    assert!(process_exit_outside_main(&non_test_source(in_main)).is_empty());
+    assert!(process_exit_outside_main(&non_test_source(in_main), "fn main(").is_empty());
     let in_closure = "fn main() {\n    let stop = || {\n        std::process::exit(4);\n    };\n    stop();\n}\n";
-    assert!(process_exit_outside_main(&non_test_source(in_closure)).is_empty());
+    assert!(process_exit_outside_main(&non_test_source(in_closure), "fn main(").is_empty());
     let after_main = "fn main() {\n}\nfn after() {\n    process::exit(5);\n}\n";
     assert_eq!(
-        process_exit_outside_main(&non_test_source(after_main)).len(),
+        process_exit_outside_main(&non_test_source(after_main), "fn main(").len(),
         1
     );
     let comment = "/// Commands return codes instead of `std::process::exit`.\nfn doc() {}\n";
-    assert!(process_exit_outside_main(&non_test_source(comment)).is_empty());
+    assert!(process_exit_outside_main(&non_test_source(comment), "fn main(").is_empty());
 }
 
 #[test]

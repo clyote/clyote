@@ -24,17 +24,11 @@ pub const PIPELINE_ACTIVE: &str = "pipeline_active";
 /// Invalid command-line syntax or arguments.
 pub const EXIT_USAGE: u8 = 64;
 
-/// Parse a binary's arguments and rewrite usage refusals to name `<binary> help <path>`.
-///
-/// Use this in binaries that expose the `help` subcommand wired through `clyote_runtime::help`.
-/// The four command line tools parse through [`crate::cli::parse_cli`], which also refuses a removed
-/// flag with its replacement.
-pub fn parse_cli_with_help<C: clap::Parser>() -> Result<C, ExitCode> {
-    let args: Vec<OsString> = std::env::args_os().collect();
-    parse_cli_from_with_help::<C>(&args)
-}
-
 /// Parse `args` using `C` and format usage refusals with `<binary> help <path>`.
+///
+/// Use this for a command surface that exposes the `help` subcommand wired through
+/// `clyote_runtime::help`. The four command line tools parse through [`crate::cli::parse_cli`],
+/// which also refuses a removed flag with its replacement.
 pub fn parse_cli_from_with_help<C: clap::Parser>(args: &[OsString]) -> Result<C, ExitCode> {
     C::try_parse_from(args).map_err(|error| {
         let cmd = C::command();
