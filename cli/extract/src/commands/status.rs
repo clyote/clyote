@@ -14,7 +14,7 @@ pub(crate) struct StatusArgs {
     #[arg(skip)]
     run_id: Option<String>,
     /// The most runs to list: one for `status`, `--limit` of `list runs`.
-    #[arg(skip = 1)]
+    #[arg(skip = 1u64)]
     limit: u64,
     #[arg(long)]
     pub(crate) json: bool,
@@ -96,7 +96,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
     };
     let (mut exit_code, mut value) = (exit_code, value);
     if run_id.is_none() {
-        let mut stages = stage_runs(&args.pipeline, &cancellation);
+        let mut stages = stage_runs(args.pipeline.as_deref(), &cancellation);
         if let Some(stage) = &args.stage {
             stages.retain(|entry| entry["stage"] == stage.as_str());
         }
@@ -104,7 +104,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         if value["code"] == PIPELINE_NOT_FOUND
             && stages.iter().any(|stage| stage["last_run"].is_object())
         {
-            (exit_code, value) = (EXIT_SUCCESS, only_stages(&args.pipeline));
+            (exit_code, value) = (EXIT_SUCCESS, only_stages(args.pipeline.as_deref()));
         }
         if exit_code == EXIT_SUCCESS && !stages.is_empty() {
             value["stages"] = serde_json::Value::Array(stages);
@@ -132,8 +132,8 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
 }
 
 /// The listing of a Pipeline that has no run of its own.
-fn only_stages(path: &std::path::Path) -> serde_json::Value {
-    let id = super::selected_pipeline(Some(path))
+fn only_stages(path: Option<&std::path::Path>) -> serde_json::Value {
+    let id = super::selected_pipeline(path)
         .ok()
         .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
         .and_then(|document| document["id"].as_str().map(str::to_owned));
@@ -142,7 +142,7 @@ fn only_stages(path: &std::path::Path) -> serde_json::Value {
 
 /// `status --stage`: the line of the stage, then what its kind holds beside it.
 fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitCode {
-    let Some(pipeline) = args.pipeline.as_deref() else {
+    let Ok(pipeline) = super::selected_pipeline(args.pipeline.as_deref()) else {
         return ExitCode::from(EXIT_NOT_STARTED);
     };
     let entry = value["stages"].get(0).cloned();
@@ -151,7 +151,7 @@ fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitC
     {
         println!("{}", stage_line(entry));
     }
-    match super::stages::status(pipeline, stage, args.json) {
+    match super::stages::status(&pipeline, stage, args.json) {
         Ok(held) => {
             if args.json {
                 let mut entry = entry.unwrap_or_else(|| serde_json::json!({"stage": stage}));
@@ -169,10 +169,10 @@ fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitC
 /// The last run of each stage of the Pipeline at `path`, in the order the stages run. A stage
 /// commits under its own id, where its own destination placement puts it.
 fn stage_runs(
-    path: &std::path::Path,
+    path: Option<&std::path::Path>,
     cancellation: &impl clyote_core::execution::CancellationPort,
 ) -> Vec<serde_json::Value> {
-    let Ok(path) = super::selected_pipeline(Some(path)) else {
+    let Ok(path) = super::selected_pipeline(path) else {
         return Vec::new();
     };
     let Ok(document) = clyote_core::read_document_value(&path, "pipeline") else {

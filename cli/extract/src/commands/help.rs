@@ -2,7 +2,6 @@
 use std::process::ExitCode;
 
 use clap::CommandFactory;
-use clyote_core::product;
 use clyote_runtime::companion::forward::FORWARDED;
 use clyote_runtime::companion::{
     ENRICH, Located, LocationSource, TRANSFORM, Tool, forward, installed, verify,

@@ -8,10 +8,7 @@ use super::values::{Role, text_of, values_of};
 use clyote_core::digest::sha256_hex;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
-use std::{
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{path::Path, process::ExitCode};
 
 /// A source manifest, shipped with the binary or found in the bundle.
 pub(crate) struct SourceManifest {
