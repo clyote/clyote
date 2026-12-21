@@ -267,6 +267,9 @@ enum Command {
         /// Emit the report/diagnostics as JSON.
         #[arg(long)]
         json: bool,
+        /// Check the tool of one stage only, beside the Pipeline's documents.
+        #[arg(long, value_name = "NAME", conflicts_with = "serve_project")]
+        stage: Option<String>,
     },
     /// Print help for a command, or the command tree as JSON.
     Help(HelpArgs),
@@ -908,7 +911,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Sample { name, mut args } => {
             let json = args.execution.json || cli.json;
             match name.apply(&mut args.execution.pipeline, "sample", json) {
-                Ok(()) => commands::execute::sample(args),
+                Ok(()) => commands::execute::sample(args, json),
                 Err(code) => code,
             }
         }
@@ -986,12 +989,15 @@ fn dispatch(cli: Cli) -> ExitCode {
             name,
             mut pipeline,
             json,
+            stage,
         } => {
             let json_asked = json || cli.json;
             match name.select_into(&mut pipeline, "validate", json_asked) {
                 Ok(()) => match pipeline.as_deref().filter(|_| name.name.is_some()) {
-                    Some(path) => commands::validate::validate_named(path, json),
-                    None => commands::validate::validate(pipeline.as_deref(), json),
+                    Some(path) => commands::validate::validate_named(path, json, stage.as_deref()),
+                    None => {
+                        commands::validate::validate(pipeline.as_deref(), json, stage.as_deref())
+                    }
                 },
                 Err(code) => code,
             }

@@ -39,6 +39,12 @@ pub(crate) struct SampleArgs {
     /// Print the first N records read. Records can hold personal data.
     #[arg(long, value_name = "N")]
     show: Option<usize>,
+    /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
+    #[arg(long, value_name = "NAME", conflicts_with = "pages")]
+    stage: Option<String>,
+    /// With --stage, run its SQL over this local Parquet file instead of the committed rows.
+    #[arg(long, value_name = "FILE", requires = "stage")]
+    input: Option<std::path::PathBuf>,
 }
 
 /// What the two commands differ in once their arguments are read.
@@ -74,7 +80,16 @@ impl RecordSink for ShowSink {
     }
 }
 
-pub(crate) fn sample(args: SampleArgs) -> ExitCode {
+pub(crate) fn sample(args: SampleArgs, json: bool) -> ExitCode {
+    if let (Some(stage), Some(pipeline)) = (&args.stage, &args.execution.pipeline) {
+        return ExitCode::from(super::stages::sample(
+            pipeline,
+            stage,
+            args.input.as_deref(),
+            args.show,
+            json,
+        ));
+    }
     let exercise = Exercise {
         args: &args.execution,
         check: false,

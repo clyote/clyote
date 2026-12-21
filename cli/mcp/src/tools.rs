@@ -1465,6 +1465,10 @@ mod tests {
             "It starts this server, which no tool can start.",
         ),
         (
+            "clyote transform sample",
+            "It is what `clyote sample --stage` runs: it prints rows of the destination, which may hold personal data.",
+        ),
+        (
             "clyote transform serve",
             "This is a long-lived service triggered by upstream commits.",
         ),

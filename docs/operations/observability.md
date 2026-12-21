@@ -1394,7 +1394,7 @@ The command starts the OpenTelemetry providers like `run`, `check`, `read` and `
 
 | Binary | Span | Attributes |
 | --- | --- | --- |
-| `clyote transform` | `transform.run`, `transform.serve`, `transform.develop`, `transform.validate`, `transform.describe` | `outcome`, and `code` for a failure of `develop`, `validate` or `describe` |
+| `clyote transform` | `transform.run`, `transform.serve`, `transform.develop`, `transform.sample`, `transform.validate`, `transform.describe` | `outcome`, and `code` for a failure of `develop`, `sample`, `validate` or `describe` |
 | `clyote enrich` | `enrich.run`, `enrich.plan`, `enrich.eval`, `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `outcome`, and `code` for a failure of every command but `run`, `plan` and `eval` |
 | `clyote ops` | `clyote-ops.gc`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
 | `clyote mcp` | `clyote-mcp.tool.call` | `tool.name` (registered name or `unknown`), `tool.effect` (registered effect or `unknown`), `outcome`, `refusal.code` (see below) |
@@ -1482,7 +1482,7 @@ Each companion binary starts the shared OpenTelemetry providers once (`ProcessTe
 
 | Binary | Observed span | Command | Own span (unchanged) | Skipped |
 |---|---|---|---|---|
-| `clyote transform` (prefix `transform`) | `transform.develop`, `transform.validate`, `transform.describe` | `develop`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
+| `clyote transform` (prefix `transform`) | `transform.develop`, `transform.sample`, `transform.validate`, `transform.describe` | `develop`, `sample`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
 | `clyote enrich` (prefix `enrich`) | `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `status`, `validate`, `describe`, `cache prune`, `ledger release`, `taxonomy propose`, `taxonomy approve`, `taxonomy drift` | `enrich.run` (`run`), `enrich.plan` (`plan`), `enrich.eval` (`eval`) | `completions`, `help` |
 | `clyote ops` (prefix `clyote-ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.gc` (`gc`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition plan` and `repartition apply`) | `completions`, `help` |
 

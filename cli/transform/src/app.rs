@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use crate::command::{self, RunArgs};
 use crate::describe::{DescribeArgs, describe};
 use crate::develop::{DevelopArgs, develop};
+use crate::sample::{SampleArgs, sample};
 use crate::serve::{ServeArgs, serve};
 use crate::validate::{ValidateArgs, validate};
 use clap::{CommandFactory, Parser, Subcommand};
@@ -57,6 +58,9 @@ enum Command {
     Serve(ServeArgs),
     /// Run one SQL file over one local Parquet input, then print the result or write it to Parquet.
     Develop(DevelopArgs),
+    /// Print what a stage gives over the rows committed now, or over a local Parquet file,
+    /// writing nothing.
+    Sample(SampleArgs),
     /// Check a transform pipeline's documents and SQL without network, store or lease: exit code
     /// 0 when valid, 2 when not.
     Validate {
@@ -112,6 +116,14 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
+            path: &["sample"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[Reach::Destination],
+            unavailable_feature: None,
+        },
+        Ann {
             path: &["validate"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
@@ -154,6 +166,7 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["run"], CommandTelemetry::Own),
     (&["serve"], CommandTelemetry::Own),
     (&["develop"], observed("transform.develop")),
+    (&["sample"], observed("transform.sample")),
     (
         &["validate"],
         CommandTelemetry::Observed {
@@ -215,6 +228,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             clyote_runtime::telemetry::command("transform.serve", || serve(&args))
         }
         Command::Develop(args) => develop(&args),
+        Command::Sample(args) => sample(&args),
         Command::Validate { name, mut args } => {
             let quiet = args.json || cli.quiet;
             match name.apply(&mut args.pipeline, "transform validate", quiet) {

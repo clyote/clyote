@@ -15,6 +15,7 @@ pub mod command;
 pub mod describe;
 pub mod develop;
 pub mod runner;
+pub mod sample;
 pub mod serve;
 pub mod telemetry;
 pub mod transform;

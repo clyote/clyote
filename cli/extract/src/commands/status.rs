@@ -18,6 +18,10 @@ pub(crate) struct StatusArgs {
     limit: u64,
     #[arg(long)]
     pub(crate) json: bool,
+    /// Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch
+    /// jobs, token use).
+    #[arg(long, value_name = "NAME", conflicts_with = "run_id")]
+    stage: Option<String>,
 }
 
 pub(crate) fn status(args: StatusArgs) -> ExitCode {
@@ -70,7 +74,10 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
     };
     let (mut exit_code, mut value) = (exit_code, value);
     if run_id.is_none() {
-        let stages = stage_runs(&args.pipeline, &cancellation);
+        let mut stages = stage_runs(&args.pipeline, &cancellation);
+        if let Some(stage) = &args.stage {
+            stages.retain(|entry| entry["stage"] == stage.as_str());
+        }
         // A `view` or `files` source commits nothing of its own: its runs are its stages'.
         if value["code"] == PIPELINE_NOT_FOUND
             && stages.iter().any(|stage| stage["last_run"].is_object())
@@ -83,6 +90,9 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
     }
     if exit_code != 0 {
         return print_failure(args.json, exit_code, &value);
+    }
+    if let Some(stage) = &args.stage {
+        return one_stage(&args, stage, &value);
     }
     if args.json {
         println!(
@@ -106,6 +116,32 @@ fn only_stages(path: &std::path::Path) -> serde_json::Value {
         .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
         .and_then(|document| document["id"].as_str().map(str::to_owned));
     serde_json::json!({"pipeline_id": id, "runs": [], "more": false})
+}
+
+/// `status --stage`: the line of the stage, then what its kind holds beside it.
+fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitCode {
+    let Some(pipeline) = args.pipeline.as_deref() else {
+        return ExitCode::from(EXIT_NOT_STARTED);
+    };
+    let entry = value["stages"].get(0).cloned();
+    if let Some(entry) = &entry
+        && !args.json
+    {
+        println!("{}", stage_line(entry));
+    }
+    match super::stages::status(pipeline, stage, args.json) {
+        Ok(held) => {
+            if args.json {
+                let mut entry = entry.unwrap_or_else(|| serde_json::json!({"stage": stage}));
+                if let Some(held) = held {
+                    entry["held"] = held;
+                }
+                println!("{}", serde_json::json!({"stages": [entry]}));
+            }
+            ExitCode::from(EXIT_SUCCESS)
+        }
+        Err(code) => ExitCode::from(code),
+    }
 }
 
 /// The last run of each stage of the Pipeline at `path`, in the order the stages run. A stage

@@ -219,6 +219,57 @@
     },
     {
       "path": [
+        "sample"
+      ],
+      "about": "Print what a stage gives over the rows committed now, or over a local Parquet file, writing nothing",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Pipeline document that holds the `transform` block"
+        },
+        {
+          "long": "--stage",
+          "value_name": "STAGE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The stage of the Pipeline to sample: its key under `transform`. Needed only when the Pipeline holds more than one"
+        },
+        {
+          "long": "--input",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Run the stage's SQL over this local Parquet file instead of the committed rows"
+        },
+        {
+          "long": "--show",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "The most rows to print of each output [default 10]"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Print the rows as JSON"
+        }
+      ]
+    },
+    {
+      "path": [
         "validate"
       ],
       "about": "Check a transform pipeline's documents and SQL without network, store or lease: exit code 0 when valid, 2 when not",

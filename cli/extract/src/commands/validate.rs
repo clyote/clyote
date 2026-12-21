@@ -68,7 +68,7 @@ const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as temp
 
 /// `clyote validate <file or name>`: the kind the document declares decides what is checked. A
 /// name is a pipeline.
-pub(crate) fn validate_named(path: &Path, json: bool) -> ExitCode {
+pub(crate) fn validate_named(path: &Path, json: bool, stage: Option<&str>) -> ExitCode {
     match clyote_runtime::pipeline_arg::declared_kind(path).as_deref() {
         Some("manifest") => validate_manifest(path, json),
         Some("serve") => validate_serve_project(path, json),
@@ -86,7 +86,7 @@ pub(crate) fn validate_named(path: &Path, json: bool) -> ExitCode {
                     clyote_core::product::command::CLI
                 );
             }
-            validate(Some(path), json)
+            validate(Some(path), json, stage)
         }
     }
 }
@@ -181,7 +181,8 @@ fn checked_line(loaded: &clyote_core::ValidatedConfiguration) -> String {
     }
 }
 
-pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
+/// `clyote validate`: the Pipeline's documents, then its stages, or the one stage `stage` names.
+pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> ExitCode {
     match load_pipeline_for_source(pipeline) {
         Ok(loaded)
             if json
@@ -193,7 +194,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
                 "{}",
                 serde_json::to_string_pretty(&loaded.report).expect("report serializes")
             );
-            stages_exit(pipeline, json)
+            stages_exit(pipeline, json, stage)
         }
         Ok(loaded) if json => {
             println!(
@@ -206,7 +207,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
                 })
                 .expect("report serializes")
             );
-            stages_exit(pipeline, json)
+            stages_exit(pipeline, json, stage)
         }
         Ok(loaded) => {
             println!("{}", checked_line(&loaded));
@@ -295,7 +296,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
             if is_experimental(&loaded.destination_type) {
                 println!("Notice: {}", experimental_notice(&loaded.destination_type));
             }
-            stages_exit(pipeline, json)
+            stages_exit(pipeline, json, stage)
         }
         Err(failure) => refuse(&failure, json),
     }
@@ -305,9 +306,10 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool) -> ExitCode {
 /// stage as a child (`clyote transform validate --stage`, `clyote enrich validate --stage`). A tool that is not
 /// that is not there is a refusal, as `clyote run` refuses it. With `--json` the line of a valid
 /// stage goes to standard error, so that standard output stays the one JSON document of the report.
-fn stages_exit(pipeline: Option<&Path>, json: bool) -> ExitCode {
-    let valid = pipeline
-        .is_none_or(|path| check_stages(&super::config_dir::resolve_pipeline(path), json, &[]));
+fn stages_exit(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> ExitCode {
+    let valid = pipeline.is_none_or(|path| {
+        check_stages(&super::config_dir::resolve_pipeline(path), json, &[], stage)
+    });
     ExitCode::from(if valid {
         EXIT_SUCCESS
     } else {
@@ -315,43 +317,56 @@ fn stages_exit(pipeline: Option<&Path>, json: bool) -> ExitCode {
     })
 }
 
-/// Checks each stage of the Pipeline at `path` with its tool, but those in `except`: whether all
-/// were checked and accepted. What a tool said is printed.
-fn check_stages(path: &Path, json: bool, except: &[String]) -> bool {
-    use super::companion::{ENRICH, TRANSFORM, ToolValidation, validate_quietly};
+/// Checks each stage of the Pipeline at `path` with its tool, but those in `except`, or the one
+/// `only` names: whether all were checked and accepted. What a tool said is printed.
+fn check_stages(path: &Path, json: bool, except: &[String], only: Option<&str>) -> bool {
+    use super::companion::{ToolValidation, validate_quietly};
     use clyote_core::transform::{Tool, stages};
     let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
         return true;
     };
-    for (tool, program) in [(Tool::Transform, &TRANSFORM), (Tool::Enrich, &ENRICH)] {
-        for entry in stages(&document, tool) {
-            let id = entry.id;
-            if except.iter().any(|listed| listed == id) {
-                continue;
+    let listed: Vec<(Tool, String)> = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| {
+            stages(&document, tool)
+                .into_iter()
+                .map(move |entry| (tool, entry.id.to_owned()))
+        })
+        .collect();
+    if let Some(only) = only
+        && !listed.iter().any(|(_, id)| id == only)
+    {
+        let ids: Vec<String> = listed.into_iter().map(|(_, id)| id).collect();
+        eprintln!("{}", super::stages::missing(only, &ids));
+        return false;
+    }
+    for (tool, id) in &listed {
+        if except.contains(id) || only.is_some_and(|only| only != id) {
+            continue;
+        }
+        let program = super::stages::surface_of(*tool);
+        let arguments = [
+            "--pipeline".into(),
+            path.as_os_str().to_owned(),
+            "--stage".into(),
+            id.into(),
+        ];
+        match validate_quietly(program, &arguments) {
+            ToolValidation::Passed if json => {
+                eprintln!("Stage {id} ({}): valid.", tool.key());
             }
-            let arguments = [
-                "--pipeline".into(),
-                path.as_os_str().to_owned(),
-                "--stage".into(),
-                id.into(),
-            ];
-            match validate_quietly(program, &arguments) {
-                ToolValidation::Passed if json => {
-                    eprintln!("Stage {id} ({}): valid.", tool.key());
-                }
-                ToolValidation::Passed => println!("Stage {id} ({}): valid.", tool.key()),
-                ToolValidation::Failed(output) => {
-                    eprintln!("Stage {id} ({}) is not valid:\n{output}", tool.key());
-                    return false;
-                }
-                ToolValidation::Skipped(why) => {
-                    eprintln!(
-                        "{}: stage {id} ({}) cannot be checked, so the Pipeline cannot run: {why}",
-                        clyote_runtime::companion::NOT_FOUND,
-                        tool.key()
-                    );
-                    return false;
-                }
+            ToolValidation::Passed => println!("Stage {id} ({}): valid.", tool.key()),
+            ToolValidation::Failed(output) => {
+                eprintln!("Stage {id} ({}) is not valid:\n{output}", tool.key());
+                return false;
+            }
+            ToolValidation::Skipped(why) => {
+                eprintln!(
+                    "{}: stage {id} ({}) cannot be checked, so the Pipeline cannot run: {why}",
+                    clyote_runtime::companion::NOT_FOUND,
+                    tool.key()
+                );
+                return false;
             }
         }
     }
@@ -396,6 +411,7 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
                 &entry.pipeline,
                 json,
                 &project.listed_stages(&entry.pipeline),
+                None,
             )
         {
             return ExitCode::from(EXIT_NOT_STARTED);

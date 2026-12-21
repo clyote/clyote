@@ -62,6 +62,17 @@ pub(crate) struct RunArgs {
     /// Also run the enrich stages, which call a model and cost money.
     #[arg(long)]
     pub(super) with_enrich: bool,
+    /// Run one stage alone, over what is committed: no extraction.
+    #[arg(long, value_name = "NAME", conflicts_with = "no_stages")]
+    pub(super) stage: Option<String>,
+    /// Say what would run and the most the enrich stages may cost. Nothing is written and no
+    /// model is called.
+    #[arg(long, conflicts_with = "idempotency_key")]
+    pub(super) plan: bool,
+    /// With --stage, fill these analysis fields (comma-separated) of an enrich stage for the
+    /// rows that lack them, from the start of its input.
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',', requires = "stage")]
+    pub(super) backfill: Vec<String>,
     /// Set by `clyote serve`: run the enrich stages that say `serve: true`.
     #[arg(long, hide = true)]
     pub(super) serve_stages: bool,
@@ -172,6 +183,9 @@ pub(crate) fn hosted_run_args(
         max_runs: 1,
         no_stages: false,
         with_enrich: false,
+        stage: None,
+        plan: false,
+        backfill: Vec::new(),
         serve_stages: true,
         skip_stages: Vec::new(),
         shown_pipeline: None,
@@ -190,6 +204,12 @@ impl RunArgs {
 /// The body of `clyote run`, for the process or a host: its exit code, with every line of output in
 /// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    if args.plan || args.stage.is_some() {
+        return match super::stages::of(args) {
+            Some(stages) => super::stages::asked(&stages, args, console, host),
+            None => super::stages::unreadable(args, console, host),
+        };
+    }
     match super::stages::of(args) {
         Some(stages) => super::stages::run(&stages, args, console, host),
         None => extract(args, console, host, &mut None),

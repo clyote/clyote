@@ -10,10 +10,16 @@ pub(crate) struct InspectArgs {
     /// Path to a manifest, pipeline, or run record YAML/JSON file.
     #[arg(long, value_name = "PATH")]
     file: PathBuf,
+    /// Show one stage of a Pipeline: what it reads, calls and writes.
+    #[arg(long, value_name = "NAME")]
+    stage: Option<String>,
 }
 
 pub(crate) fn inspect(args: InspectArgs, global_json: bool) -> ExitCode {
     let json = global_json;
+    if let Some(stage) = &args.stage {
+        return ExitCode::from(super::stages::show(&args.file, stage, json));
+    }
     let Ok(bytes) = std::fs::read(&args.file) else {
         eprintln!(
             "CLY-INSPECT-READ-FAILED: cannot read {}",

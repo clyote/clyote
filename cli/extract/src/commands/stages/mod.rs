@@ -1,10 +1,11 @@
-//! The `transform` and `enrich` stages of the Pipeline `clyote run` extracts.
+//! The `transform` and `enrich` stages of a Pipeline, and what each verb does with them: `run`
+//! here, `run --plan` in [`plan`], `sample` and `status` of one stage in [`verbs`]. A verb asks
+//! the [`kind`] of a stage and names none.
 //!
 //! The extract-and-load runtime holds no transform and no model code. Each stage runs as a child,
-//! `run --stage` of Clyote Transform or Clyote Enrich, found by the companion lookup (the surface
-//! of this executable, else a file beside it, else `CLYOTE_<TOOL>_BIN`). A stage takes its own
-//! lease and commits its own outputs, so a failed stage never undoes the extraction, and
-//! `run --stage` runs it again alone.
+//! a command of its surface found by the companion lookup (the surface of this executable, else a
+//! file beside it, else `CLYOTE_<TOOL>_BIN`). A stage takes its own lease and commits its own
+//! outputs, so a failed stage never undoes the extraction, and `run --stage` runs it again alone.
 //!
 //! - **Order.** `clyote_core::transform::run_order`: a stage follows the stages it reads.
 //! - **Before the extraction.** Every stage that will run is checked with the tool's own offline
@@ -13,6 +14,17 @@
 //!   returns what finished and runs only what did not.
 //! - **Models.** An enrich stage runs only with `--with-enrich`, or in `clyote serve` when it says
 //!   `serve: true`. Otherwise the run names it and the command that counts its calls.
+
+mod kind;
+mod plan;
+mod verbs;
+
+pub(crate) use verbs::{missing, sample, show, status};
+
+/// The surface that runs a stage of `tool`.
+pub(crate) fn surface_of(tool: Tool) -> &'static companion::Tool {
+    kind::of(tool).surface
+}
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -51,23 +63,29 @@ pub(crate) struct Stages {
     in_place: bool,
 }
 
-/// The ids of the enrich stages of `document` that `clyote serve` runs.
+/// The ids of the stages that cost money and `clyote serve` runs all the same: those that say
+/// `serve: true`.
 pub(crate) fn served(document: &Value) -> BTreeSet<String> {
-    clyote_core::transform::stages(document, Tool::Enrich)
+    Tool::ALL
         .into_iter()
+        .filter(|tool| kind::of(*tool).costs_money)
+        .flat_map(|tool| clyote_core::transform::stages(document, tool))
         .filter(|entry| entry.value.get("serve") == Some(&Value::Bool(true)))
         .map(|entry| entry.id.to_owned())
         .collect()
 }
 
 /// The stages the run of `args` has to think about, or `None` for a Pipeline without any. A
-/// Pipeline that does not load is `None` too: the run's own load reports it.
+/// Pipeline that does not load is `None` too: the run's own load reports it. With `--plan` or
+/// `--stage`, which never extract, a Pipeline that loads is `Some` with or without stages.
 pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     let path = args.pipeline.as_deref()?;
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
-    if Tool::ALL
-        .iter()
-        .all(|tool| clyote_core::transform::stages(&document, *tool).is_empty())
+    let asked = args.plan || args.stage.is_some();
+    if !asked
+        && Tool::ALL
+            .iter()
+            .all(|tool| clyote_core::transform::stages(&document, *tool).is_empty())
     {
         return None;
     }
@@ -80,29 +98,73 @@ pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     })
 }
 
-fn tool_of(tool: Tool) -> &'static companion::Tool {
-    match tool {
-        Tool::Transform => &companion::TRANSFORM,
-        Tool::Enrich => &companion::ENRICH,
+/// The refusal of `--plan` or `--stage` on a Pipeline that does not load. Neither falls back to
+/// the run, which would extract and write.
+pub(crate) fn unreadable(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
+    let failure = super::load_selected_pipeline(args.pipeline.as_deref()).err();
+    let code = "configuration_invalid";
+    host.telemetry
+        .record_start_failure(result::start_failure_class(code, failure.is_some()));
+    result::start_failed(
+        console,
+        args.json,
+        None,
+        args.idempotency_key.as_deref(),
+        code,
+        failure,
+    )
+}
+
+/// What `--plan` and `--stage` do with a Pipeline that loaded.
+pub(crate) fn asked(
+    stages: &Stages,
+    args: &RunArgs,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+) -> u8 {
+    if let Some(stage) = &args.stage {
+        let Some(step) = stages.steps.iter().find(|step| step.id == *stage) else {
+            let ids: Vec<String> = stages.steps.iter().map(|step| step.id.clone()).collect();
+            console.err(&verbs::missing(stage, &ids));
+            return refuse(console, args, host, "configuration_invalid");
+        };
+        if !args.backfill.is_empty() && !kind::of(step.tool).costs_money {
+            console.err(&format!(
+                "--backfill fills analysis fields of an enrich stage; {} has none.",
+                name(step)
+            ));
+            return refuse(console, args, host, "configuration_invalid");
+        }
+        if !args.plan && !stages.runs(step, args) {
+            console.err(&format!(
+                "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
+                name(step)
+            ));
+            return refuse(console, args, host, "configuration_invalid");
+        }
+    }
+    if args.plan {
+        plan::plan(stages, args, console, host)
+    } else {
+        run(stages, args, console, host)
     }
 }
 
 impl Stages {
     /// Whether this run runs `step`.
     fn runs(&self, step: &Step, args: &RunArgs) -> bool {
-        match step.tool {
-            Tool::Transform => true,
-            Tool::Enrich => {
-                args.with_enrich || (args.serve_stages && self.served.contains(&step.id))
-            }
-        }
+        !kind::of(step.tool).costs_money
+            || args.with_enrich
+            || (args.serve_stages && self.served.contains(&step.id))
     }
 
-    /// The stages left to run here: those `clyote serve` runs as entries of their own are not.
+    /// The stages left to run here: those `clyote serve` runs as entries of their own are not,
+    /// and `--stage` leaves its one.
     fn listed<'a>(&'a self, args: &'a RunArgs) -> impl Iterator<Item = &'a Step> {
-        self.steps
-            .iter()
-            .filter(|step| !args.skip_stages.contains(&step.id))
+        self.steps.iter().filter(|step| {
+            !args.skip_stages.contains(&step.id)
+                && args.stage.as_ref().is_none_or(|stage| *stage == step.id)
+        })
     }
 }
 
@@ -113,14 +175,7 @@ fn name(step: &Step) -> String {
 
 /// Finds the tool of `step` and has it check the stage offline.
 fn check(step: &Step, pipeline: &Path) -> Result<Located, (&'static str, String)> {
-    let tool = tool_of(step.tool);
-    let located = companion::installed(tool).map_err(|why| {
-        (
-            companion::NOT_FOUND,
-            format!("{} cannot run: {}", name(step), why.trim_end()),
-        )
-    })?;
-    companion::verify(tool, &located).map_err(|message| (companion::INCOMPATIBLE, message))?;
+    let located = verbs::surface(step)?;
     let arguments = [
         OsString::from("--pipeline"),
         pipeline.as_os_str().to_owned(),
@@ -220,7 +275,10 @@ pub(crate) fn run(
     }
     let mut key = None;
     let mut extraction = None;
-    if stages.in_place {
+    // `--stage` runs one stage over what is committed, and a `view` or `files` source has no
+    // extraction.
+    let alone = stages.in_place || args.stage.is_some();
+    if alone {
         let generated = args
             .idempotency_key
             .is_none()
@@ -266,7 +324,7 @@ pub(crate) fn run(
     let key = key.expect("a run that succeeded has a key");
     let outcome = apply(stages, args, &programs, &key, console, host);
     if let Some(mut value) = extraction {
-        if stages.in_place {
+        if alone {
             value["status"] = json!(match outcome.exit {
                 EXIT_SUCCESS => "succeeded",
                 EXIT_RUN_CANCELLED => "cancelled",
@@ -318,17 +376,19 @@ fn apply(
             .map(String::as_str)
             .filter(|id| unfinished.contains(id))
             .collect();
-        let command = |verb: &str| {
-            format!(
-                "{CLI} {} {verb} --pipeline {shown} --stage {}",
-                step.tool.key(),
-                step.id
-            )
+        // The command that runs this stage alone, or says what it would call.
+        let command = |plan: bool| {
+            let option = match (plan, kind::of(step.tool).costs_money) {
+                (true, _) => " --plan",
+                (false, true) => " --with-enrich",
+                (false, false) => "",
+            };
+            format!("{CLI} run {shown} --stage {}{option}", step.id)
         };
         let Some((_, program)) = programs.iter().find(|(id, _)| *id == step.id) else {
             pending.push(&step.id);
             entry.insert("status".to_owned(), json!("pending"));
-            entry.insert("command".to_owned(), json!(command("plan")));
+            entry.insert("command".to_owned(), json!(command(true)));
             entries.push(Value::Object(entry));
             continue;
         };
@@ -390,13 +450,13 @@ fn apply(
         if let Some(code) = code {
             entry.insert("exit_code".to_owned(), json!(code));
         }
-        entry.insert("command".to_owned(), json!(command("run")));
+        entry.insert("command".to_owned(), json!(command(false)));
         let cause = answer["code"]
             .as_str()
             .or_else(|| answer["error_code"].as_str())
             .map(|code| format!(" ({code})"))
             .unwrap_or_default();
-        let extraction = if stages.in_place {
+        let extraction = if stages.in_place || args.stage.is_some() {
             ""
         } else {
             " The extraction committed and is not undone."
@@ -405,7 +465,7 @@ fn apply(
             "{} {}{cause}.{extraction} Run this stage again alone: {}",
             name(step),
             if stopped { "was cancelled" } else { "failed" },
-            command("run")
+            command(false)
         ));
         entries.push(Value::Object(entry));
     }
@@ -413,7 +473,7 @@ fn apply(
         && !args.json
     {
         console.out(&format!(
-            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} enrich plan --pipeline {shown} --stage {first}`, then run with --with-enrich.",
+            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown} --plan --stage {first}`, then run with --with-enrich.",
             pending.join(", ")
         ));
     }
@@ -514,33 +574,21 @@ fn execute(
     args: &RunArgs,
     host: &RunHost<'_>,
 ) -> std::io::Result<Output> {
-    let mut command = program.command();
+    let mut command = verbs::child(step, program, kind::of(step.tool).run, pipeline);
     command
-        .arg("run")
-        .arg("--pipeline")
-        .arg(pipeline)
-        .arg("--stage")
-        .arg(&step.id)
         .arg(format!("--idempotency-key={key}"))
         .arg("--json");
+    if !args.backfill.is_empty() {
+        command.arg("--backfill").arg(args.backfill.join(","));
+    }
     if args.max_runs != 1 {
         command.arg("--max-runs").arg(args.max_runs.to_string());
     }
-    command
-        .args(args.resources.child_args(host.runs_sharing))
-        .stdin(Stdio::null());
-    let level = match step.tool {
-        Tool::Transform => clyote_core::product::env::TRANSFORM_LOG_LEVEL,
-        Tool::Enrich => clyote_core::product::env::ENRICH_LOG_LEVEL,
-    };
-    if std::env::var_os(level).is_none() {
-        command.env(level, log::level().as_str());
-    }
+    command.args(args.resources.child_args(host.runs_sharing));
     match &host.pipeline_pin {
         Some(pin) => command.env(clyote_core::product::env::PIPELINE_CONFIG_SHA256, pin),
         None => command.env_remove(clyote_core::product::env::PIPELINE_CONFIG_SHA256),
     };
-    clyote_core::serve_auth::remove_serve_variables(&mut command);
     #[cfg(feature = "otel")]
     super::telemetry::trace_context::configure_child(&mut command);
     match host.service {
@@ -585,5 +633,5 @@ fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/commands/stages/tests.rs"]
+#[path = "../../../tests/unit/commands/stages/tests.rs"]
 mod tests;

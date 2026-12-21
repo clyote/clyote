@@ -83,7 +83,7 @@ fn run_command(args: &DevelopArgs) -> Result<(), String> {
     }
 }
 
-fn read_parquet(path: &Path) -> Result<Vec<RecordBatch>, Box<dyn Error>> {
+pub(crate) fn read_parquet(path: &Path) -> Result<Vec<RecordBatch>, Box<dyn Error>> {
     let file = File::open(path)?;
     let reader = ParquetRecordBatchReaderBuilder::try_new(file)?.build()?;
     Ok(reader.collect::<Result<Vec<_>, _>>()?)

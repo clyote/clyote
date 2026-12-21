@@ -11,6 +11,7 @@
 //! may return, so the dollar figure is an upper bound.
 
 use clyote_core::destinations::DestinationStore;
+pub(crate) use clyote_runtime::derived::overlay::Overlay;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -20,7 +21,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
-use clyote_core::commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject};
 use clyote_core::execution::{DeduplicationProgress, ExecutionError, NeverCancelled, SystemClock};
 use clyote_enrich::{EnrichBlock, Executor, MemoryCache, PlanEstimate, ResultCache, RunOptions};
 use clyote_runtime::composition;
@@ -67,90 +67,6 @@ pub struct PlanArgs {
     /// Unsupported: planning never makes provider calls.
     #[arg(long)]
     pub count_tokens: bool,
-}
-
-/// A store that reads the pipeline's real state and keeps every write in memory.
-pub(crate) struct Overlay {
-    real: Option<DestinationStore>,
-    written: BTreeMap<String, VersionedObject>,
-    counter: u64,
-}
-
-impl Overlay {
-    /// An overlay over nothing: the pipeline looks new, so its input is read from the start.
-    pub(crate) fn fresh() -> Self {
-        Self {
-            real: None,
-            written: BTreeMap::new(),
-            counter: 0,
-        }
-    }
-
-    fn visible(
-        &mut self,
-        path: &str,
-        timeout: Duration,
-    ) -> Result<Option<VersionedObject>, CommitError> {
-        if let Some(object) = self.written.get(path) {
-            return Ok(Some(object.clone()));
-        }
-        match self.real.as_mut() {
-            Some(real) => real.read(path, timeout),
-            None => Ok(None),
-        }
-    }
-
-    fn write(&mut self, path: &str, bytes: Vec<u8>) -> u64 {
-        self.counter += 1;
-        // Generations the overlay hands out are far above the real ones, so a stale one never matches.
-        let generation = u64::MAX / 2 + self.counter;
-        self.written
-            .insert(path.to_owned(), VersionedObject { bytes, generation });
-        generation
-    }
-}
-
-impl CommitControlPort for Overlay {
-    fn read(
-        &mut self,
-        path: &str,
-        timeout: Duration,
-    ) -> Result<Option<VersionedObject>, CommitError> {
-        self.visible(path, timeout)
-    }
-
-    fn create_immutable(
-        &mut self,
-        path: &str,
-        bytes: Vec<u8>,
-        timeout: Duration,
-    ) -> Result<u64, CommitError> {
-        match self.compare_and_swap(path, None, bytes, timeout)? {
-            CasResult::Written { generation } => Ok(generation),
-            CasResult::Conflict => Err(CommitError::ConcurrentModification),
-        }
-    }
-
-    fn compare_and_swap(
-        &mut self,
-        path: &str,
-        expected_generation: Option<u64>,
-        bytes: Vec<u8>,
-        timeout: Duration,
-    ) -> Result<CasResult, CommitError> {
-        let current = self.visible(path, timeout)?.map(|object| object.generation);
-        if current != expected_generation {
-            return Ok(CasResult::Conflict);
-        }
-        Ok(CasResult::Written {
-            generation: self.write(path, bytes),
-        })
-    }
-
-    fn verify_output(&mut self, _: &ObjectRef, _: Duration) -> Result<(), CommitError> {
-        // A planning run writes no output object.
-        Err(CommitError::StoreFailure)
-    }
 }
 
 /// The stage of a planning run: the estimate of each table, then a stop before anything commits.
@@ -449,11 +365,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     };
     // A backfill estimate reads the input from its start, as the backfill run does.
     let overlay = if args.backfill.is_empty() {
-        Overlay {
-            real,
-            written: BTreeMap::new(),
-            counter: 0,
-        }
+        Overlay::over(real)
     } else {
         Overlay::fresh()
     };
