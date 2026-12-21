@@ -267,12 +267,15 @@ clyote source pull pokeapi --replace       # replace the manifest the bundle alr
   [Create a connector from documentation](../operations/connector-from-documentation.md).
 - `clyote manifest import --from openapi openapi.yaml` derives a draft manifest from the GET
   operations of an OpenAPI 3 document, offline. What the draft could not carry over goes to stderr,
-  one `openapi gap:` line each. Write it into a bundle with `-o manifests/<id>/manifest.yaml`.
+  one `openapi gap:` line each. Write it into a bundle with `-o manifests/<id>/manifest.yaml`. The
+  import ends by naming the next command.
 - `clyote manifest infer-schema --pipeline <file>` reads a bounded sample from the source of the
   Pipeline and infers each stream's JSON Schema. The manifest is the one the Pipeline names; `--write` updates it in place
   and `--output` writes a copy. A stream is keyed by namespace and name: `--stream` takes `NAME` or
   `NAMESPACE/NAME`, and streams of one name in different namespaces each get the schema of their own
-  records.
+  records. Each stream is sampled on its own: `--max-pages` bounds its pages, and `--max-records`
+  is shared among the streams. A sample that reaches a bound uses what it read and says that the
+  source has more.
 - `clyote manifest detect-pagination --pipeline <file> --stream <name>` uses bounded HTTP GET probes
   to infer a stream's pagination on the manifest the Pipeline names. When streams of several namespaces share the name, `--stream`
   must be `NAMESPACE/NAME`; a bare name exits 2 with `CLY-MANIFEST-STREAM-AMBIGUOUS` before any
