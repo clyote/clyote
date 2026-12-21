@@ -114,10 +114,10 @@ fn cause(body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
         .find(|item| item["code"].is_string());
     let diagnostic = match listed {
         Some(diagnostic) => diagnostic.clone(),
-        None => match output_codes(body).first() {
-            Some(code) => json!({"code": code, "message": body["output"]["message"]}),
-            None => return None,
-        },
+        None => {
+            let codes = output_codes(body);
+            json!({"code": codes.first()?, "message": body["output"]["message"]})
+        }
     };
     let code = diagnostic["code"].as_str()?;
     let mut cause = json!({"code": code});

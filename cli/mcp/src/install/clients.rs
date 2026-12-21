@@ -95,6 +95,8 @@ enum Forward {
     Inherited,
     /// The entry refers to each, with the text before and after its name.
     Reference(&'static str, &'static str),
+    /// The entry refers to each as a shell variable.
+    Variable,
     /// The entry lists their names.
     Listed,
 }
@@ -370,7 +372,7 @@ const GEMINI: Spec = Spec {
         },
         ".gemini/settings.json",
     ),
-    env: Forward::Reference("$", ""),
+    env: Forward::Variable,
     ..FILE_ONLY
 };
 
@@ -510,14 +512,17 @@ impl Client {
         if spec.shape.empty_env {
             value["env"] = json!({});
         }
-        if let Forward::Reference(before, after) = spec.env
-            && !entry.env_names.is_empty()
-        {
-            let forwarded: Map<String, Value> = entry
-                .env_names
-                .iter()
-                .map(|name| (name.clone(), Value::from(format!("{before}{name}{after}"))))
-                .collect();
+        let reference = |name: &str| match spec.env {
+            Forward::Reference(before, after) => Some(format!("{before}{name}{after}")),
+            Forward::Variable => Some(format!("${name}")),
+            Forward::Inherited | Forward::Listed => None,
+        };
+        let forwarded: Map<String, Value> = entry
+            .env_names
+            .iter()
+            .filter_map(|name| Some((name.clone(), Value::from(reference(name)?))))
+            .collect();
+        if !forwarded.is_empty() {
             value["env"] = Value::Object(forwarded);
         }
         value
