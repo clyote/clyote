@@ -117,7 +117,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-BIGQUERY-CONFIG-INVALID` | The BigQuery source pipeline has a missing or invalid config object or endpoint URL. | Provide project and dataset in source.config, and use https:// (or loopback) for api_root if set. |
 | `CLY-BIGQUERY-CURSOR-INVALID` | A BigQuery source stream cursor_field is not a safe SQL column identifier. | Set cursor_field to a valid column name. |
 | `CLY-BIGQUERY-CURSOR-KIND-INVALID` | A BigQuery source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
-| `CLY-BIGQUERY-DESTINATION-INVALID` | The Destination document or the schema of a BigQuery destination is invalid or unsupported. | Fix the Destination document or the schema the message names; clyote destination describe bigquery lists the values this destination takes. |
+| `CLY-BIGQUERY-DESTINATION-INVALID` | The Destination document or the schema of a BigQuery destination is invalid or unsupported. | Fix the Destination document or the schema the message names; clyote show destination bigquery lists the values this destination takes. |
 | `CLY-BIGQUERY-IDENTIFIER-INVALID` | A BigQuery project, dataset, table, or stream name is not a valid identifier. | Use valid BigQuery project, dataset, table, and stream identifiers. |
 | `CLY-BIGQUERY-PRIMARY-KEY-INVALID` | BigQuery table schema must contain the selected primary-key columns as non-JSON fields. | Add the selected primary-key columns to the table schema as fields that are not JSON. |
 | `CLY-BIGQUERY-PRIMARY-KEY-UNSUPPORTED` | BigQuery primary keys must name top-level output columns. | Name only top-level output columns in the primary key. |
@@ -161,7 +161,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-CLICKHOUSE-DESTINATION-CONTROL-STATE-INVALID` | The control table, the claim of the run or a publication marker of ClickHouse does not match this run, or another run holds the claim. The step names which. | Run again once no other run of this pipeline is active. If it repeats, the step names the record that does not match. |
 | `CLY-CLICKHOUSE-DESTINATION-DATABASE-FAILED` | ClickHouse refused, or the connection lost, a statement of the run; the step names which. | Check the server, the account privileges and the network, then run again. |
-| `CLY-CLICKHOUSE-DESTINATION-INVALID` | The Destination document or the schema of a ClickHouse destination is invalid. | Fix the Destination document or the schema the message names; clyote destination describe clickhouse lists the values this destination takes. |
+| `CLY-CLICKHOUSE-DESTINATION-INVALID` | The Destination document or the schema of a ClickHouse destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination clickhouse lists the values this destination takes. |
 | `CLY-CLICKHOUSE-DESTINATION-MISMATCH` | ClickHouse destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 
 ## client
@@ -189,7 +189,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` | An append would write under an output-schema or format identity other than the committed one; the stream's schema_drift policy decides which changes continue. | Set schema_drift to apply additive changes, or run clyote state reset --pipeline <file> --stream-key <key> --confirm <key>, or use a new location. |
+| `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` | An append would write under an output-schema or format identity other than the committed one; the stream's schema_drift policy decides which changes continue. | Set schema_drift to apply additive changes, or run clyote reset state <pipeline> --stream <key>, or use a new location. |
 | `CLY-COMMIT-ARCHIVE-ENTRY-TOO-LARGE` | One history, outcome or audit entry is too large for any archive segment, so the commit pointer cannot shed it. | Reduce what one run records, for example by selecting fewer streams, so one entry fits an archive segment; see docs/operations/commit-pointer-archive.md. |
 | `CLY-COMMIT-CANCELLED` | The commit was cancelled before its conditional write, so nothing was published. | Nothing was published. Run again; the next run starts from the committed state. |
 | `CLY-COMMIT-CONCURRENT-MODIFICATION` | The commit pointer changed between this run's read and its conditional write, so the write was refused. | Run again; the next run starts from the committed state. |
@@ -223,7 +223,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-COMMIT-STAGING-LIMIT-EXCEEDED` | A staging listing holds more objects than the operation may retain, so garbage collection deletes nothing. | Nothing was deleted. Run clyote ops gc --max-objects with a larger limit, or narrow the scope, then run it again. |
 | `CLY-COMMIT-STORE-FAILURE` | The control store failed or refused a read or a write. The provider's text is never printed. | Check storage availability and permissions, then retry. |
 | `CLY-COMMIT-UNREGISTERED-DESTINATION` | Control state names a destination type or prefix that is neither built in nor registered in this process. | Use a build that includes the destination type or prefix the control state names, or run the command from the release that wrote it. |
-| `CLY-COMMIT-VIEW-MATERIALIZATION-LIMIT-EXCEEDED` | Reading the committed view would exceed its materialization bound. | Read less of the view: select one stream, or use clyote ops export --max-records instead of materializing the whole view. |
+| `CLY-COMMIT-VIEW-MATERIALIZATION-LIMIT-EXCEEDED` | Reading the committed view would exceed its materialization bound. | Read less of the view: select one stream, or use clyote export --max-records instead of materializing the whole view. |
 | `commit_concurrent_modification` | Another writer changed the control pointer while this run was committing. | Run the pipeline again; if it repeats, check for a second process that writes the same pipeline. |
 | `commit_cursor_state_too_large` | The stored state of the pipeline would exceed its size limit. | Narrow incremental.step or split the stream so fewer partitions are tracked, then run again. |
 | `commit_failed` | The commit operation failed. | Check the operation logs and control store before retrying. |
@@ -316,10 +316,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-BUCKET-INVALID` | Object destination data storage namespace is invalid. | Set the bucket, container or path of the Destination document to a valid name for its storage type. |
 | `CLY-DESTINATION-BUCKET-REQUIRED` | Object destination requires a data storage namespace. | Add the bucket, container or path to the Destination document. |
 | `CLY-DESTINATION-CHECK-DEADLINE` | The destination check was given a zero timeout, so it does not run. | Pass a --timeout-seconds value above zero. |
-| `CLY-DESTINATION-CHECK-FAILED` | The live access check of the destination failed. The destination type does not print its error detail. | Check the destination location and the credentials in secrets with the access a run would have, then run clyote destination check --pipeline <file> again. |
+| `CLY-DESTINATION-CHECK-FAILED` | The live access check of the destination failed. The destination type does not print its error detail. | Check the destination location and the credentials in secrets with the access a run would have, then run clyote check <pipeline> again. |
 | `CLY-DESTINATION-COMPACTION-INVALID` | compact_every_runs must be a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected. | Set compact_every_runs to a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected. |
 | `CLY-DESTINATION-COMPRESSION-INVALID` | The compression or compression_level setting is not supported by the object destination's format. | Avro snappy, deflate, zstd, none; Parquet snappy, zstd, gzip, lz4, none; ORC snappy, zstd, lz4, none; CSV, JSON Lines none; levels need deflate, gzip or zstd. |
-| `CLY-DESTINATION-CONFIG-INVALID` | The merged destination of a Pipeline fails a document check of its destination type. | Correct the destination block of the Pipeline to match `clyote destination describe <id>`. |
+| `CLY-DESTINATION-CONFIG-INVALID` | The merged destination of a Pipeline fails a document check of its destination type. | Correct the destination block of the Pipeline to match `clyote show destination <id>`. |
 | `CLY-DESTINATION-CONTRACT-INVALID` | The Destination document of an object destination and the selected write modes are inconsistent. | Align the Destination document with the write modes of the selected streams; the message names the setting that conflicts. |
 | `CLY-DESTINATION-DATE-PARTITIONING-INVALID` | The date_partitioning setting or its effective output schema is invalid for this destination or stream. | Use a nonempty source_path, a date or date-time source_type, direct layout, run-level publication, immediate compaction, and no full-refresh continuation. |
 | `CLY-DESTINATION-DECIMAL-INVALID` | decimal needs precision from 1 to 38 and scale from 0 to precision, no other keys, and no stream with a schema, write_mode or date_partitioning of its own. | Set decimal precision from 1 to 38 and scale from 0 to the precision, no other keys, and no stream with its own schema, write_mode or date_partitioning. |
@@ -371,10 +371,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-SCHEMA-INVALID` | Destination schema must be a valid self-contained JSON Schema; remote references are not loaded. | Make the destination schema a valid JSON Schema that holds every definition it uses, with no remote references. |
 | `CLY-DESTINATION-SCHEMA-REQUIRED` | A selected stream has no schema: neither the source nor the pipeline declares one. | Declare output.schema, or the stream's schema, in the Pipeline document. |
 | `CLY-DESTINATION-TABLE-INVALID` | The destination table names no table format this build writes, so it must be files or a registered table format. | Set table to files or to a table format the message names. |
-| `CLY-DESTINATION-TYPE-UNAVAILABLE` | This build has no runtime or specification for the destination type, so Clyote cannot check it. | Install a build that includes the destination type, or choose one this build has; clyote destination list shows what it includes. |
+| `CLY-DESTINATION-TYPE-UNAVAILABLE` | This build has no runtime or specification for the destination type, so Clyote cannot check it. | Install a build that includes the destination type, or choose one this build has; clyote list destinations shows what it includes. |
 | `CLY-DESTINATION-UNSUPPORTED` | The destination type is not registered in this build. | Set destination type to one of the supported types the message names. |
-| `CLY-DESTINATION-WRITE-MODE-INVALID` | Destination write_mode is invalid. | Set write_mode to a mode the destination supports; clyote destination describe <id> lists them. |
-| `CLY-DESTINATION-WRITE-MODE-UNSUPPORTED` | The requested operation does not support this destination write mode. | Run the operation on a pipeline whose write_mode supports it; clyote destination describe <id> lists the modes. |
+| `CLY-DESTINATION-WRITE-MODE-INVALID` | Destination write_mode is invalid. | Set write_mode to a mode the destination supports; clyote show destination <id> lists them. |
+| `CLY-DESTINATION-WRITE-MODE-UNSUPPORTED` | The requested operation does not support this destination write mode. | Run the operation on a pipeline whose write_mode supports it; clyote show destination <id> lists the modes. |
 | `destination_not_gcs` | The operation requires a GCS destination. | Select a pipeline with a GCS destination. |
 
 ## devnull
@@ -408,7 +408,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DUCKDB-CURSOR-KIND-INVALID` | A DuckDB source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
 | `CLY-DUCKDB-DESTINATION-CONTROL-STATE-INVALID` | The control tables, the commit pointer or the run record of the DuckDB database do not match this run. Nothing of the run was published. | Run again. If it repeats, the step names the record that does not match. |
 | `CLY-DUCKDB-DESTINATION-DATABASE-FAILED` | DuckDB refused a statement of the run, or its database file could not be used; the step names which. Nothing of the run was published. | Check the database file, its free disk space and the access of the account to it, then run again. |
-| `CLY-DUCKDB-DESTINATION-INVALID` | The Destination document or the schema of a DuckDB destination is invalid. | Fix the Destination document or the schema the message names; clyote destination describe duckdb lists the values this destination takes. |
+| `CLY-DUCKDB-DESTINATION-INVALID` | The Destination document or the schema of a DuckDB destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination duckdb lists the values this destination takes. |
 | `CLY-DUCKDB-DESTINATION-MISMATCH` | DuckDB destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 | `CLY-DUCKDB-IDENTIFIER-INVALID` | A DuckDB schema, table, or stream name is not a safe SQL identifier. | Start each name with a letter or underscore and use only letters, digits, and underscores. |
 | `CLY-DUCKDB-PRIMARY-KEY-INVALID` | A DuckDB source stream primary_key is not a non-empty list of safe column names. | Set primary_key to a non-empty array of simple column names. |
@@ -477,7 +477,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-BUDGET-GROUP-MISMATCH` | A run's budget_group members in this process declare other api_budget limits, so the run stops before its first request. | Give every source in the group the same api_budget limits, or name another group. |
 | `CLY-EXECUTION-BUDGET-GROUP-WAIT-EXCEEDED` | A request would wait for its budget_group window or pause past 300 seconds or the run deadline, so the run stops before waiting. | Spread the group's runs out, raise the group's limit if the provider allows it, or give the runs a longer deadline_seconds. |
 | `CLY-EXECUTION-CANCELLED` | The run stops because cancellation was requested, for example by Ctrl-C. | Run again when ready; the next run starts from the committed state. |
-| `CLY-EXECUTION-CHECKPOINT-COMMIT` | A checkpoint cannot be published in the commit protocol, so the run ends as a commit failure. | Run clyote destination check --pipeline <file> to test the destination and its control store, then run again. |
+| `CLY-EXECUTION-CHECKPOINT-COMMIT` | A checkpoint cannot be published in the commit protocol, so the run ends as a commit failure. | Run clyote check <pipeline> to test the destination and its control store, then run again. |
 | `CLY-EXECUTION-CHECKPOINT-NO-PROGRESS` | A checkpointed stream's partition limit is too small for its lookback, so its cursor cannot move. | Raise the stream's partition limit above its lookback, or lower the lookback, so that the cursor can move. |
 | `CLY-EXECUTION-COLLISION` | Two values claim the same request field, secret, pin, or state, so the run refuses to merge them. | Rename or remove one of the values that claim the same request field, secret, pin or state. |
 | `CLY-EXECUTION-CONCURRENCY` | A worker task panicked during a bounded concurrent run, so the run stops. | Run again; if it repeats, reduce the concurrency of the pipeline and keep the log lines of the failed run. |
@@ -516,8 +516,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-SESSION-TOKEN-MALFORMED` | The session login response was not JSON, or its session token was not a usable string. | Check that the login endpoint answers with JSON whose session token is a string. |
 | `CLY-EXECUTION-SESSION-TOKEN-MISSING` | The session login response carried no session token. | Check the login request and the credentials in secrets: the login answered without a session token. |
 | `CLY-EXECUTION-SINGLE-STREAM-COMMIT-REQUIRED` | The durable commit path needs exactly one selected stream, and this run selected a different number. | Select exactly one stream in the pipeline, or split the streams across several pipelines, then run again. |
-| `CLY-EXECUTION-SINK` | Writing a page to the destination sink, or reading a committed output object, failed, so the run stops. | Run clyote destination check --pipeline <file> to test the storage and permissions of the destination, then run again. |
-| `CLY-EXECUTION-SOURCE-CURSOR-INVALID` | A committed source cursor cannot be read: it is corrupt or of another schema version, so the run refuses to start from it. | Reset the stream with clyote state reset (--stream-key, --confirm). The next run reads the whole origin view: the destination must deduplicate. |
+| `CLY-EXECUTION-SINK` | Writing a page to the destination sink, or reading a committed output object, failed, so the run stops. | Run clyote check <pipeline> to test the storage and permissions of the destination, then run again. |
+| `CLY-EXECUTION-SOURCE-CURSOR-INVALID` | A committed source cursor cannot be read: it is corrupt or of another schema version, so the run refuses to start from it. | Reset the stream with clyote reset state (--stream). The next run reads the whole origin view: the destination must deduplicate. |
 | `CLY-EXECUTION-SOURCE-JOB-CONTROL` | Durable async-source job state could not be read or fenced safely. | Run again once no other run holds the pipeline; docs/operations/async-source-jobs.md says how an interrupted job resumes. |
 | `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY` | An origin object does not match the reference its committed pointer records, or its bytes do not decode, so nothing from it is emitted. | Check the origin's committed objects against its pointer; if the origin republished the view, run the origin again, then run this stream. |
 | `CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH` | The origin a view reads does not carry the _clyote_* control columns in its committed schema, so the run refuses before it emits a row. | Read an origin that a pipeline committed with the control columns. The cursor did not advance. |
@@ -850,7 +850,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MSSQL-CURSOR-KIND-INVALID` | A SQL Server source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
 | `CLY-MSSQL-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run, or a foreign table has the control table's name. Nothing of the run was published. | Run again. If it repeats, see clyote_control_objects in the target schema and the delivery guarantees. |
 | `CLY-MSSQL-DESTINATION-DATABASE-FAILED` | SQL Server refused, or the connection lost, a statement of the run; the step names which. Nothing of the run was published. | Check the server, the account privileges and the network, then run again. |
-| `CLY-MSSQL-DESTINATION-INVALID` | The Destination document or the schema of a SQL Server destination is invalid. | Fix the Destination document or the schema the message names; clyote destination describe mssql lists the values this destination takes. |
+| `CLY-MSSQL-DESTINATION-INVALID` | The Destination document or the schema of a SQL Server destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination mssql lists the values this destination takes. |
 | `CLY-MSSQL-DESTINATION-KEY-CONFLICT` | The table was built for another key policy (keyed or not, other key fields, or another cursor), and a table is never rebuilt in place. | Use another table_prefix, or drop the table yourself, or return to the earlier write mode and keys. |
 | `CLY-MSSQL-DESTINATION-MISMATCH` | SQL Server destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 | `CLY-MSSQL-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would have the name of the control table, the owner table or another stream table. | Change table_prefix, or rename one of the streams. |
@@ -878,7 +878,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MYSQL-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run, or a foreign table has the control table's name. Nothing of the run was published. | Run again. If it repeats, see clyote_control_objects in the database and the run log, or use another database. |
 | `CLY-MYSQL-DESTINATION-CURSOR-INVALID` | A deduplicating stream ranks rows by a cursor field that the schema does not declare as a typed column. | Declare the cursor field in the schema with a type, or choose another cursor_field. |
 | `CLY-MYSQL-DESTINATION-DATABASE-FAILED` | MySQL refused, or the connection lost, a statement of the run; the step names which. Nothing of the run was published. | Check the server, the account privileges and the network, then run again. |
-| `CLY-MYSQL-DESTINATION-INVALID` | The Destination document or the schema of a MySQL destination is invalid. | Fix the Destination document or the schema the message names; clyote destination describe mysql lists the values this destination takes. |
+| `CLY-MYSQL-DESTINATION-INVALID` | The Destination document or the schema of a MySQL destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination mysql lists the values this destination takes. |
 | `CLY-MYSQL-DESTINATION-KEY-CONFLICT` | The table was built for another key policy (keyed or not, or other key fields), and a table is never rebuilt in place. | Use another table_prefix, or drop the table yourself, or return to the earlier write mode. |
 | `CLY-MYSQL-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would have the name of the control table or of another stream table. | Change table_prefix, or rename one of the streams. |
 | `CLY-MYSQL-DESTINATION-TABLE-NAME-INVALID` | A stream table name is not a safe identifier or is over 64 characters. | Shorten table_prefix or the stream name. |
@@ -941,7 +941,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PIPELINE-BUNDLE-MISSING` | A Pipeline document lives in a folder named pipelines, beside the manifests folder that holds its manifest. | Move the Pipeline file to <bundle>/pipelines/<id>/pipeline.yaml, with its manifest at <bundle>/manifests/<id>/manifest.yaml. |
 | `CLY-PIPELINE-CLIENT-CERTIFICATE-INVALID` | network.client_certificate must be the name of one secrets key, at most 128 bytes. | Set network.client_certificate to the name of one key in secrets, at most 128 bytes. |
 | `CLY-PIPELINE-DESTINATION-MISMATCH` | Selected destination type does not match the type of the destination document. | Select a destination whose type is the type of the destination document, or change the document's type to match. |
-| `CLY-PIPELINE-DESTINATION-REQUIRED` | The command writes to or reads from a destination, and the Pipeline has no destination block. | Add the block with clyote create pipeline --destination. check, sample and list streams need none. |
+| `CLY-PIPELINE-DESTINATION-REQUIRED` | The command writes to or reads from a destination, and the Pipeline has no destination block. | Add the block with clyote create pipeline --destination. list streams, sample and check need none. |
 | `CLY-PIPELINE-FIELD-INVALID` | Configured schema properties must be an object within the property and byte limits. | Declare the schema properties as an object within the property count and byte limits. |
 | `CLY-PIPELINE-ID-INVALID` | Pipeline requires a valid id. | Set the pipeline id to a lowercase identifier of letters, digits, hyphens and underscores. |
 | `CLY-PIPELINE-ID-REQUIRED` | Source execution requires a stable pipeline identity. | Set id in the Pipeline document; a run needs a stable pipeline identity. |
@@ -974,7 +974,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-POSTGRES-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run; the step names which. Nothing of the run was published. | Run again. If it repeats, see the control table of the target schema and the run log. |
 | `CLY-POSTGRES-DESTINATION-CURSOR-INVALID` | A deduplicating stream ranks rows by a cursor field that the schema does not declare as a typed column. | Declare the cursor field in the schema with a type, or choose another cursor_field. |
 | `CLY-POSTGRES-DESTINATION-DATABASE-FAILED` | PostgreSQL refused, or the connection lost, a statement of the run; the step names which. Nothing of the run was published. | Check the server, the role privileges and the statement timeout, then run again. |
-| `CLY-POSTGRES-DESTINATION-INVALID` | The Destination document or the schema of a PostgreSQL destination is invalid. | Fix the Destination document or the schema the message names; clyote destination describe postgres lists the values this destination takes. |
+| `CLY-POSTGRES-DESTINATION-INVALID` | The Destination document or the schema of a PostgreSQL destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination postgres lists the values this destination takes. |
 | `CLY-POSTGRES-DESTINATION-KEY-CONFLICT` | The unique index on the primary key cannot be created: the table already holds duplicate keys, or an index of that name differs. | Remove the duplicates or the index yourself, or use another table_prefix. |
 | `CLY-POSTGRES-DESTINATION-MISMATCH` | PostgreSQL destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 | `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would have the name of the control table or of another stream table. | Change table_prefix, or rename one of the streams. |
@@ -1045,7 +1045,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-READ-SOURCE-IDENTITY-UNSUPPORTED` | clyote read cannot bind the state it is given, or the state it prints, to source_identity. | Use clyote run for a pipeline that sets source_identity, or omit source_identity for a read. |
+| `CLY-READ-SOURCE-IDENTITY-UNSUPPORTED` | clyote sample --all cannot bind the state it is given, or the state it prints, to source_identity. | Use clyote run for a pipeline that sets source_identity, or omit source_identity for a read. |
 
 ## recording
 
@@ -1086,7 +1086,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-REPAIR-DEDUP-MEMORY` | The keys of a folder a repair window touches do not fit the run's memory budget, so nothing of the window was committed. | Raise --memory-limit-bytes, or repair that range with --dedup replace, which keeps no keys in memory. |
 | `CLY-REPAIR-DEDUP-NOT-APPLICABLE` | A repair gives a --dedup value for an append_deduped stream, which merges each window by its own rule and takes none. | Leave --dedup out. |
 | `CLY-REPAIR-DEDUP-READ` | The committed rows of a folder could not be read for a repair's deduplication, so nothing of the window was committed. | Run the repair again once storage is readable. |
-| `CLY-REPAIR-DEDUP-REQUIRED` | A repair of an append stream names no --dedup value. | Use --dedup replace, skip_existing or when_changed; repair plan prints the value to use. |
+| `CLY-REPAIR-DEDUP-REQUIRED` | A repair of an append stream names no --dedup value. | Use --dedup replace, skip_existing or when_changed; repair --plan prints the value to use. |
 | `CLY-REPAIR-DEDUP-REQUIRES-KEY` | A repair asks for skip_existing or when_changed on a stream that declares no primary key. | Use --dedup replace, or declare the key in the manifest. |
 | `CLY-REPAIR-DESTINATION-UNSUPPORTED` | The destination type takes no part in a repair, or not in this mode. Object stores and table destinations that name a repair in their manifest do. | Run the pipeline; this destination type is not repaired in this release. |
 | `CLY-REPAIR-IDENTITY-MISMATCH` | The documents give another cursor or output identity than the committed view, so a repair would append under a different identity. | Restore the documents the view was written with, or abandon the repair. |
@@ -1095,13 +1095,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-REPAIR-NO-END-BOUND` | A repair names a stream that sends no window end to the API, so a repair could not bound what it reads or how many requests it takes. | Declare the end option on the incremental block if the API takes one, or add `--client-side-range` to keep only the rows of the range. |
 | `CLY-REPAIR-NO-LIVE-CURSOR` | A repair names a stream with no committed cursor, so there is no live position for the repair to fill behind. | Run the pipeline with clyote run, then repair. |
 | `CLY-REPAIR-NO-START-BOUND` | A repair names a stream that sends no window start to the API, so each window would read the same data. | Declare the start option on the incremental block, or add `--client-side-range` to read each partition to the present once and keep only the rows of the range. |
-| `CLY-REPAIR-NOT-FOUND` | No repair of the pipeline has the given ID, so nothing is abandoned. | Check the ID with clyote repair list. |
+| `CLY-REPAIR-NOT-FOUND` | No repair of the pipeline has the given ID, so nothing is abandoned. | Check the ID with clyote list repairs. |
 | `CLY-REPAIR-OVERLAP` | A repair's range overlaps an open repair of the same stream. | Continue that repair, or abandon it. |
 | `CLY-REPAIR-REPLACE-MEMORY` | The objects holding rows of a replacing window do not fit the memory budget to be rewritten, so nothing of the window was committed or deleted. | Raise --memory-limit-bytes and run the repair again. |
 | `CLY-REPAIR-REPLACE-READ` | The objects that hold rows of a replacing repair's window could not be read, so nothing of the window was committed or deleted. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-RUNNING` | The named repair's run holds the pipeline's lease, so the repair is not abandoned. | Cancel the run, or wait for it. |
 | `CLY-REPAIR-STEP-INVALID` | A repair's --step is not positive, is longer than the manifest's step, is not a whole number of granularities, or cuts a window the format cannot write. | Use the manifest's step or a divisor of it, or a shorter range. |
-| `CLY-REPAIR-STREAM-NOT-SELECTED` | A repair names a stream the pipeline does not select, so the repair stops before its first request. | Name a stream listed in the pipeline's streams, as clyote repair list shows it. |
+| `CLY-REPAIR-STREAM-NOT-SELECTED` | A repair names a stream the pipeline does not select, so the repair stops before its first request. | Name a stream listed in the pipeline's streams, as clyote list repairs shows it. |
 | `CLY-REPAIR-STREAM-UNSUPPORTED` | A repair names a stream with a files block, a full or incremental switch, or a non-API source. | Run the pipeline; this release does not repair this stream. |
 | `CLY-REPAIR-TO-AHEAD-OF-CURSOR` | A repair's --to is after the stream's live cursor, so the repair would extract what the live run will extract. | Use the live cursor as --to, or abandon the repair. |
 | `CLY-REPAIR-WINDOW-INVALID` | A repair's --from or --to is not an RFC 3339 instant or a date, or --from is not before --to, so the repair stops before its first request. | Give two instants, --from first. |
@@ -1179,13 +1179,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-SCHEMA-BUNDLE-READ` | The directory of the manifest's schema files could not be read. | Check that the directory of the manifest's schema files exists and that this process may read it. |
-| `CLY-SCHEMA-DRIFT-ADDITIVE` | A stream's schema has a new nullable field (experimental). The run adds the column, or refuses when schema_drift.additive is refuse. | Leave schema_drift.additive at apply, or set refuse and reset the stream with clyote state reset. |
-| `CLY-SCHEMA-DRIFT-BREAKING` | A stream's schema changed a type in a lossy way, added a required field, or changed the key or cursor (experimental). The run is refused before any write. | Run clyote state reset for the stream as a refresh, or write it under a new stream name. |
+| `CLY-SCHEMA-DRIFT-ADDITIVE` | A stream's schema has a new nullable field (experimental). The run adds the column, or refuses when schema_drift.additive is refuse. | Leave schema_drift.additive at apply, or set refuse and reset the stream with clyote reset state. |
+| `CLY-SCHEMA-DRIFT-BREAKING` | A stream's schema changed a type in a lossy way, added a required field, or changed the key or cursor (experimental). The run is refused before any write. | Run clyote reset state for the stream as a refresh, or write it under a new stream name. |
 | `CLY-SCHEMA-DRIFT-POLICY-INVALID` | A schema_drift value is not a mapping of additive, removal, widening (apply, keep or refuse as each allows) and undeclared (ignore, warn or refuse). | Use only those keys and values in the output block and in an item of streams. |
 | `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED` | A schema_drift value asks for a behaviour the destination type does not support. | Remove the value or choose one the destination supports; docs/reference/schema-drift.md lists them. |
-| `CLY-SCHEMA-DRIFT-REMOVAL` | A stream's schema no longer declares a field of the committed output (experimental). The column stays and gets null, or the run is refused. | Declare the field again, keep schema_drift.removal at keep, or reset the stream with clyote state reset. |
+| `CLY-SCHEMA-DRIFT-REMOVAL` | A stream's schema no longer declares a field of the committed output (experimental). The column stays and gets null, or the run is refused. | Declare the field again, keep schema_drift.removal at keep, or reset the stream with clyote reset state. |
 | `CLY-SCHEMA-DRIFT-UNDECLARED` | A commit unit's records carry a top-level field the schema does not declare and schema_drift.undeclared is refuse (experimental): no commit, cursor not moved. | Declare the field in the stream's schema (clyote infer schema reads it from a sample), or set schema_drift.undeclared to warn or ignore. |
-| `CLY-SCHEMA-DRIFT-WIDENING` | A stream's field changed to a type that holds every earlier value (experimental). Refused unless schema_drift.widening is apply and the destination allows it. | Set schema_drift.widening to apply, declare the old type again, or reset the stream with clyote state reset. |
+| `CLY-SCHEMA-DRIFT-WIDENING` | A stream's field changed to a type that holds every earlier value (experimental). Refused unless schema_drift.widening is apply and the destination allows it. | Set schema_drift.widening to apply, declare the old type again, or reset the stream with clyote reset state. |
 | `CLY-SCHEMA-FILE-INVALID` | Bundled JSON schema loader requires a relative file path. | Give the schema file as a relative path inside the directory of the manifest. |
 | `CLY-SCHEMA-FILE-MALFORMED` | Bundled schema file must contain valid JSON. | Fix the JSON syntax of the schema file. |
 | `CLY-SCHEMA-FILE-OUTSIDE-BUNDLE` | A schema file path must stay inside the directory of the manifest. | Move the schema file into the directory of the manifest, and name it with a relative path inside that directory. |
@@ -1238,7 +1238,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-SNOWFLAKE-CONFIG` | The Destination document of a Snowflake destination is invalid. | Fix the Destination document the message names; clyote destination describe snowflake lists the values this destination takes. |
+| `CLY-SNOWFLAKE-CONFIG` | The Destination document of a Snowflake destination is invalid. | Fix the Destination document the message names; clyote show destination snowflake lists the values this destination takes. |
 | `CLY-SNOWFLAKE-DESTINATION-MISMATCH` | Snowflake destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 
 ## source
@@ -1293,9 +1293,9 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-STATE-IDENTITY-MISMATCH` | A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it. | The warning names the change. To cover the gap, run clyote repair plan or set a lookback. To read it again, run clyote state reset, or restore the setting. |
-| `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | state reset was not confirmed: --confirm-stream is missing or does not equal --stream-key, so nothing was reset. | Repeat the stream key in --confirm-stream, exactly as --stream-key has it. |
-| `CLY-STATE-RESET-SCOPE-INVALID` | state reset was given an empty --pipeline or --stream-key, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
+| `CLY-STATE-IDENTITY-MISMATCH` | A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it. | The warning names the change. To cover the gap, run clyote repair --plan or set a lookback. To read it again, run clyote reset state, or restore the setting. |
+| `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no stream name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name. |
+| `CLY-STATE-RESET-SCOPE-INVALID` | reset state was given an empty --pipeline or --stream, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
 
 ## status
 
@@ -1331,7 +1331,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-SYNC-DESTINATION-INCOMPATIBLE` | The selected source sync mode is incompatible with this destination operation. | Use a sync mode the destination supports for this operation, or choose another destination; clyote destination describe <id> lists the write modes. |
+| `CLY-SYNC-DESTINATION-INCOMPATIBLE` | The selected source sync mode is incompatible with this destination operation. | Use a sync mode the destination supports for this operation, or choose another destination; clyote show destination <id> lists the write modes. |
 | `CLY-SYNC-MODE-INCOMPATIBLE` | Incremental mode requires a supported cursor in the source stream. | Declare a supported cursor in the source stream, or select full_refresh for it. |
 | `CLY-SYNC-MODE-INVALID` | sync_mode must be full_refresh or incremental. | Set sync_mode to full_refresh or incremental. |
 

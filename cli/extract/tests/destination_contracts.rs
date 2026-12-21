@@ -85,7 +85,7 @@ struct Type {
     checkpoint: &'static str,
     /// Whether the rows it writes carry the control columns.
     control_columns: bool,
-    /// Whether the adapter publishes a connection specification (`clyote destination describe`).
+    /// Whether the adapter publishes a connection specification (`clyote show destination`).
     specification: bool,
     /// Whether an incremental stream needs a `control` location in the document.
     needs_control_for_incremental: bool,
@@ -748,7 +748,7 @@ fn every_output_format_of_an_object_destination_has_the_same_write_mode_contract
 }
 
 /// Every directory of `destinations/` names a destination type some documented build writes to:
-/// `clyote destination describe` reports it available when its feature is compiled. A type the release
+/// `clyote show destination` reports it available when its feature is compiled. A type the release
 /// reports as unavailable has no writer in any build, so it is checked separately below. A
 /// descriptor with no writer behind it fails here.
 #[test]

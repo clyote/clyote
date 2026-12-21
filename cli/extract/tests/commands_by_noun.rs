@@ -417,31 +417,31 @@ fn u7_t17_removed_commands_leave_a_stub_that_names_the_new_path() {
     let cases: &[(&[&str], &str)] = &[
         (
             &["destination", "spec", "--type", "gcs"],
-            "CLY-COMMAND-MOVED: destination spec moved to clyote destination describe <id>\n",
+            "CLY-COMMAND-MOVED: destination spec moved to clyote show destination <id>\n",
         ),
         (
             &["manifest", "config-schema", "--source", "manifest.yaml"],
-            "CLY-COMMAND-MOVED: manifest config-schema moved to clyote source describe <id>\n",
+            "CLY-COMMAND-MOVED: manifest config-schema moved to clyote show manifest <id>\n",
         ),
         (
             &["init", "--source", "pokeapi", "--destination", "local"],
-            "CLY-COMMAND-MOVED: init moved to clyote pipeline create (clyote source list for --list-sources, clyote manifest import for --manifest and --openapi)\n",
+            "CLY-COMMAND-MOVED: init moved to clyote create pipeline (clyote list manifests for --list-sources, clyote manifest import for --manifest and --openapi)\n",
         ),
         (
             &["read", "--source", "manifest.yaml", "--stream", "items"],
-            "CLY-COMMAND-MOVED: read --source moved to clyote pipeline create, then clyote read --pipeline <file>\n",
+            "CLY-COMMAND-MOVED: read --source moved to clyote create pipeline, then clyote read --pipeline <file>\n",
         ),
         (
             &["read", "--source", "official:pokeapi"],
-            "CLY-COMMAND-MOVED: read --source moved to clyote pipeline create, then clyote read --pipeline <file>\n",
+            "CLY-COMMAND-MOVED: read --source moved to clyote create pipeline, then clyote read --pipeline <file>\n",
         ),
         (
             &["destination", "check", "--destination", "destination.yaml"],
-            "CLY-COMMAND-MOVED: destination check --destination moved to clyote destination check --pipeline <file>\n",
+            "CLY-COMMAND-MOVED: destination check --destination moved to clyote check <pipeline>\n",
         ),
         (
             &["init", "--list-sources"],
-            "CLY-COMMAND-MOVED: init moved to clyote pipeline create (clyote source list for --list-sources, clyote manifest import for --manifest and --openapi)\n",
+            "CLY-COMMAND-MOVED: init moved to clyote create pipeline (clyote list manifests for --list-sources, clyote manifest import for --manifest and --openapi)\n",
         ),
     ];
     for (args, message) in cases {

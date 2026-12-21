@@ -125,7 +125,7 @@ enum Command {
         #[command(flatten)]
         args: CheckArgs,
     },
-    /// Read a few pages and check them against the schema, writing nothing.
+    /// Read a few pages and check their schema, writing nothing.
     Sample {
         #[command(flatten)]
         name: PipelineName,

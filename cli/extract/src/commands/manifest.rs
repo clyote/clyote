@@ -70,7 +70,7 @@ pub(super) fn validate_manifest_offline(yaml_text: &str, pipeline: &Value) -> Re
     validation_res
 }
 
-/// Write the updated manifest atomically to the Pipeline's manifest (`--write`), `--output`, or stdout.
+/// Write the updated manifest atomically in place (`write_in_place`), to `output`, or to stdout.
 pub(super) fn write_or_print_manifest(
     source_path: &Path,
     output: Option<&Path>,

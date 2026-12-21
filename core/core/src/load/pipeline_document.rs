@@ -285,7 +285,7 @@ fn require_destination(merged: &Merged) -> Result<(), ValidationFailure> {
         "CLY-PIPELINE-DESTINATION-REQUIRED",
         "pipeline",
         "/destination",
-        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote create pipeline --destination; check, sample and list streams need none.",
+        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote create pipeline --destination; list streams, sample and check need none.",
     )]))
 }
 
