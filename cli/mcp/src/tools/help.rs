@@ -90,7 +90,13 @@ fn compact(tree: &Value, prefix: &[&str], path: &[&str]) -> Value {
         && !path.is_empty()
     {
         let mut leaf = json!({"command": named(path), "arguments": command["arguments"]});
-        for key in ["about", "effect", "effect_flags", "conflicts"] {
+        for key in [
+            "about",
+            "effect",
+            "effect_flags",
+            "conflicts",
+            "experimental",
+        ] {
             if !command[key].is_null() {
                 leaf[key] = command[key].clone();
             }
@@ -152,6 +158,41 @@ mod tests {
         let size = 2 * serde_json::to_string(&index).unwrap().len();
         assert!(size <= 8 * 1024 - 512, "{size} bytes: {index}");
         assert!(index["commands"].as_array().unwrap().len() > 5);
+    }
+
+    /// The one executable lists the commands of every surface it holds, so the index has to fit
+    /// with them.
+    #[test]
+    fn help_with_every_surface_is_still_at_most_8_kilobytes() {
+        let read = |golden: &str| -> clyote_runtime::help::HelpTree {
+            serde_json::from_str(golden).unwrap()
+        };
+        let mut all = read(include_str!(
+            "../../../extract/tests/fixtures/help/clyote-help.golden.json"
+        ));
+        for (word, golden) in [
+            (
+                "transform",
+                include_str!("../../../transform/tests/fixtures/help/transform-help.golden.json"),
+            ),
+            (
+                "enrich",
+                include_str!("../../../enrich/tests/fixtures/help/enrich-help.golden.json"),
+            ),
+            (
+                "ops",
+                include_str!("../../../ops/tests/fixtures/help/clyote-ops-help.golden.json"),
+            ),
+            (
+                "mcp",
+                include_str!("../../tests/fixtures/help/clyote-mcp-help.golden.json"),
+            ),
+        ] {
+            clyote_runtime::help::merge_surface(&mut all, word, read(golden));
+        }
+        let index = compact(&serde_json::to_value(&all).unwrap(), &[], &[]);
+        let size = 2 * serde_json::to_string(&index).unwrap().len();
+        assert!(size <= 8 * 1024 - 512, "{size} bytes: {index}");
     }
 
     #[test]

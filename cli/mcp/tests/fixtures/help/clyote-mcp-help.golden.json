@@ -238,7 +238,8 @@
           "--project",
           "--user"
         ]
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -309,7 +310,8 @@
           "--project",
           "--user"
         ]
-      ]
+      ],
+      "experimental": true
     }
   ]
 }
