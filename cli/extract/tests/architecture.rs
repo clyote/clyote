@@ -183,11 +183,11 @@ const GCS: &str = "clyote-gcs";
 /// and the Google Sheets source.
 const GCS_FORBIDDEN: &[&str] = &["clyote-bigquery", "clyote-pubsub", "clyote-sheets"];
 
-/// The workspace areas a `common/` crate never depends on: shared crates serve every provider, so
+/// The workspace areas a `core/` crate never depends on: shared crates serve every provider, so
 /// none of them may name one.
 const PROVIDER_AREAS: &[&str] = &["destinations/", "adapters/", "providers/"];
 
-/// The `common/` crates that may name providers: the shared runtime wires the adapters that `clyote`
+/// The `core/` crates that may name providers: the shared runtime wires the adapters that `clyote`
 /// and `clyote-transform-cli` compile in behind its features.
 const COMMON_EXEMPT: &[&str] = &[RUNTIME, "clyote-destinations"];
 
@@ -793,6 +793,16 @@ const RAW_DIGEST_SITES: &[(&str, usize)] = &[
     ("cli/ops/src/commands/attachments.rs", 1),
     ("cli/ops/src/commands/repartition.rs", 2),
     ("core/runtime/src/progress.rs", 1),
+    // The enrichment engine depends on third-party crates only, so it cannot call the core's digest
+    // helper.
+    ("engine/enrich/src/analysis.rs", 1),
+    ("engine/enrich/src/cache.rs", 1),
+    ("engine/enrich/src/digest.rs", 1),
+    ("engine/enrich/src/executor.rs", 1),
+    ("engine/enrich/src/executor/estimate.rs", 1),
+    ("engine/enrich/src/model.rs", 1),
+    ("engine/enrich/src/propose.rs", 3),
+    ("engine/enrich/src/stats.rs", 1),
     (
         "providers/gcp/bigquery/src/bigquery_control/publication.rs",
         1,
@@ -2044,7 +2054,7 @@ fn gcs_violations(members: &[Member]) -> Vec<String> {
         .collect()
 }
 
-/// The `common/` crates (except [`COMMON_EXEMPT`]) that depend, in any section, on a crate under a
+/// The `core/` crates (except [`COMMON_EXEMPT`]) that depend, in any section, on a crate under a
 /// [`PROVIDER_AREAS`] directory.
 fn common_violations(members: &[Member]) -> Vec<String> {
     let path_of = |name: &str| {
@@ -2055,7 +2065,7 @@ fn common_violations(members: &[Member]) -> Vec<String> {
     };
     let mut violations = Vec::new();
     for member in members.iter().filter(|member| {
-        member.path.starts_with("common/") && !COMMON_EXEMPT.contains(&member.name.as_str())
+        member.path.starts_with("core/") && !COMMON_EXEMPT.contains(&member.name.as_str())
     }) {
         for dependency in member.dependencies.union(&member.dev_dependencies) {
             if path_of(dependency)
@@ -2336,7 +2346,7 @@ fn the_gcs_and_common_rules_bite_on_a_direct_a_transitive_and_a_dev_dependency()
 
     let shared = member(
         "clyote-shared",
-        "common/shared",
+        "core/shared",
         "[dependencies]\nclyote-gcs = { path = \"../../providers/gcp/gcs\" }\n\n[dev-dependencies]\nclyote-sheets = { path = \"../../adapters/sheets\" }\n",
     );
     let gcs = member(GCS, "providers/gcp/gcs", "");
@@ -3289,9 +3299,9 @@ fn retry_release_is_limited_to_protected_staging_owners() {
     let root = workspace_root();
     let mut files = Vec::new();
     for area in [
-        "clyote",
-        "transform",
-        "common",
+        "cli",
+        "engine",
+        "core",
         "sources",
         "destinations",
         "adapters",
@@ -3852,9 +3862,9 @@ fn raw_sha256_digests_stay_at_recorded_sites() {
     let root = workspace_root();
     let mut files = Vec::new();
     for area in [
-        "clyote",
-        "transform",
-        "common",
+        "cli",
+        "engine",
+        "core",
         "sources",
         "destinations",
         "adapters",
@@ -3882,14 +3892,7 @@ const PRODUCT_NAME_DEFINITIONS: &[&str] =
     &["core/core/src/product.rs", "core/core/src/product/env.rs"];
 
 /// The source areas whose product code the count covers.
-const PRODUCT_NAME_AREAS: &[&str] = &[
-    "clyote/",
-    "transform/",
-    "enrich/",
-    "common/",
-    "providers/",
-    "adapters/",
-];
+const PRODUCT_NAME_AREAS: &[&str] = &["cli/", "engine/", "core/", "providers/", "adapters/"];
 
 /// The executables' names, as a whole literal.
 const PRODUCT_BINARY_LITERALS: &[&str] = &[
@@ -4846,7 +4849,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
 /// Crates of [`NEUTRAL_CRATES`] that are planned and may have no directory yet: (crate name,
 /// source directory from the workspace root). Once the crate is a workspace member its manifest
 /// decides the directory, and a missing `src` fails the scan.
-const PLANNED_NEUTRAL_CRATES: &[(&str, &str)] = &[("clyote-contract", "common/contract")];
+const PLANNED_NEUTRAL_CRATES: &[(&str, &str)] = &[("clyote-contract", "core/contract")];
 
 /// The side of the split a module belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5679,9 +5682,9 @@ fn neutral_scan_errors_on_a_member_without_sources_and_tolerates_a_planned_crate
     let root = Path::new("/ws");
     let members = vec![
         ("clyote-core".to_owned(), root.join("core/core")),
-        ("hollow".to_owned(), root.join("common/hollow")),
+        ("hollow".to_owned(), root.join("core/hollow")),
     ];
-    let planned = [("clyote-contract", "common/contract")];
+    let planned = [("clyote-contract", "core/contract")];
     let exists = |path: &Path| path == root.join("core/core/src");
     let dirs = neutral_source_dirs(
         root,
@@ -5695,16 +5698,16 @@ fn neutral_scan_errors_on_a_member_without_sources_and_tolerates_a_planned_crate
         Ok(vec![root.join("core/core/src")]),
         "a planned crate with no directory is skipped"
     );
-    let created = |path: &Path| path == root.join("common/contract/src");
+    let created = |path: &Path| path == root.join("core/contract/src");
     assert_eq!(
         neutral_source_dirs(root, &[], &["clyote-contract"], &planned, &created),
-        Ok(vec![root.join("common/contract/src")]),
+        Ok(vec![root.join("core/contract/src")]),
         "the planned directory is scanned as soon as it exists"
     );
     let problems = neutral_source_dirs(root, &members, &["hollow"], &planned, &exists).unwrap_err();
     assert!(
         problems[0].contains("`hollow` is a workspace member")
-            && problems[0].contains("common/hollow/src"),
+            && problems[0].contains("core/hollow/src"),
         "{problems:?}"
     );
     let unknown = neutral_source_dirs(root, &members, &["mystery"], &planned, &exists).unwrap_err();

@@ -1407,17 +1407,10 @@ fn the_commit_and_default_columns_of_the_contract_page_agree_with_the_code_and_t
 
 /// The Rust source of the crates that hold the tests the commit table names.
 fn test_sources() -> String {
-    [
-        "adapters",
-        "providers",
-        "common",
-        "clyote",
-        "transform",
-        "enrich",
-    ]
-    .iter()
-    .map(|dir| rust_sources(&root().join(dir)))
-    .collect()
+    ["adapters", "providers", "core", "cli", "engine"]
+        .iter()
+        .map(|dir| rust_sources(&root().join(dir)))
+        .collect()
 }
 
 #[test]

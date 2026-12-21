@@ -25,7 +25,7 @@ enum Class {
     Extract,
     Load,
     Engine,
-    /// The libraries of `common/` that sit beneath providers and adapters and compose nothing.
+    /// The libraries of `core/` that sit beneath providers and adapters and compose nothing.
     Shared,
     Provider,
     Adapter,

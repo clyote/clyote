@@ -204,10 +204,9 @@ fn collect_files(dir: &Path, extension: &str, out: &mut Vec<PathBuf>, skip_dirs:
 /// Crate and tool directories in the workspace, including crates grouped by provider.
 fn crate_directories(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     let areas = [
-        "clyote",
-        "transform",
-        "enrich",
-        "common",
+        "cli",
+        "engine",
+        "core",
         "sources",
         "destinations",
         "adapters",

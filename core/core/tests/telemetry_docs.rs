@@ -394,10 +394,9 @@ fn child_directories(dir: &Path) -> Vec<PathBuf> {
 /// not).
 fn crate_directories(root: &Path) -> Vec<PathBuf> {
     let mut areas: Vec<PathBuf> = [
-        "clyote",
-        "transform",
-        "enrich",
-        "common",
+        "cli",
+        "engine",
+        "core",
         "sources",
         "destinations",
         "adapters",
