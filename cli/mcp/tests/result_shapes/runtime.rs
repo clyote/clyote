@@ -79,9 +79,25 @@ fn the_result_of_check_matches_its_output_schema() {
     install(&dir.join("work"), "native", &source);
     let mut session = Session::start(&dir, &[], &[]);
     let shapes = Shapes::of(&mut session);
-    let checked = session.call("check", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    let pipeline = json!({"pipeline": "pipelines/pipeline.yaml"});
+    let checked = session.call("check", pipeline.clone());
     shapes.assert_success(CHECKED, "check", &checked);
     assert_eq!(checked["structuredContent"]["output"]["checked_streams"], 1);
+    // A read-only server asks the destination nothing: the check of write access needs effects.
+    assert!(
+        checked["structuredContent"]["output"]
+            .get("destination")
+            .is_none(),
+        "{checked}"
+    );
+    session.finish();
+
+    let mut session = Session::start(&dir, &["--allow-effects"], &[]);
+    let checked = session.call("check", pipeline);
+    assert_eq!(
+        checked["structuredContent"]["output"]["destination"]["status"], "succeeded",
+        "{checked}"
+    );
     session.finish();
 }
 
