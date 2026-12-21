@@ -3,7 +3,6 @@
 //! schema checks are a run's; nothing is written, no lease is taken on the real state and no
 //! cursor moves.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -91,7 +90,10 @@ impl OutputProducer for SampleProducer {
                 Ok((output.table.clone(), batches))
             })
             .collect::<Result<Found, ExecutionError>>();
-        let outcome = found.as_ref().map(Clone::clone).map_err(|_| ());
+        let outcome = match &found {
+            Ok(rows) => Ok(rows.clone()),
+            Err(_) => Err(()),
+        };
         *self.found.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
         found?;
         // The rows are made: stop before anything commits.

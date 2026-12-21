@@ -95,7 +95,7 @@ enum Command {
 
 /// Effect and document annotations for every visible leaf command of `clyote transform`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
-    use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
+    use clyote_runtime::help::{CommandAnnotation as Ann, Effect};
     &[
         Ann {
             path: &["completions"],
