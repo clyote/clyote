@@ -5,7 +5,7 @@
 //! A prompt reads and runs nothing: it is text for the agent. The server reads no documentation and
 //! fetches no URL. A prompt argument is untrusted text: a
 //! documentation path must stay inside the working directory (the same confinement every tool
-//! path meets), and a documentation entry meets the rules `manifest_create` applies to the same
+//! path meets), and a documentation entry meets the rules `create_manifest` applies to the same
 //! text (`clyote_core::authoring`), so that the tool takes what the prompt repeats. Every value is written into the
 //! message as a JSON string, so that a line break or a quote in it cannot end the quotation and
 //! read as an instruction.

@@ -12,20 +12,16 @@ pub(super) const CHECKED: &[&str] = &["help"];
 #[test]
 fn the_command_trees_match_their_output_schema() {
     let dir = scenario_dir("shapes-help");
-    let transform = companion_binary("clyote-transform");
     let enrich = companion_binary("clyote-enrich");
     let mut session = Session::start(
         &dir,
         &[],
-        &[
-            ("CLYOTE_TRANSFORM_BIN", transform.to_str().expect("a path")),
-            ("CLYOTE_ENRICH_BIN", enrich.to_str().expect("a path")),
-        ],
+        &[("CLYOTE_ENRICH_BIN", enrich.to_str().expect("a path"))],
     );
     let shapes = Shapes::of(&mut session);
     for (arguments, first) in [
         (json!({}), "clyote "),
-        (json!({"command": "transform"}), "clyote transform "),
+        (json!({"command": "create"}), "clyote create "),
         (json!({"command": "enrich"}), "clyote enrich "),
     ] {
         let listed = session.call("help", arguments);
@@ -35,7 +31,7 @@ fn the_command_trees_match_their_output_schema() {
             .expect("a command");
         assert!(command.starts_with(first), "{listed}");
     }
-    let run = session.call("help", json!({"command": "transform run"}));
+    let run = session.call("help", json!({"command": "run"}));
     shapes.assert_success(CHECKED, "help", &run);
     assert!(
         run["structuredContent"]["output"]["arguments"].is_array(),

@@ -614,7 +614,7 @@ tokens used in the period at the stage and installation levels, the batch state 
 the failed calls), each batch job (id, table, model, phase, attempt, calls, the estimate it held and the ledger entry that
 holds it) and every record of the installation ledger for the period, told apart as `batch_job` or `run`. It
 reads and writes nothing, calls no model, and an unreachable store or ledger is a refusal (`ENR-SPEND-STORE-FAILED`,
-`ENR-TOKEN-LEDGER-UNREACHABLE`, exit code 2). The MCP tool `enrich_status` runs the same command.
+`ENR-TOKEN-LEDGER-UNREACHABLE`, exit code 2). The MCP tool `status`, with `stage`, gives the same.
 
 **Taxonomy commands.** `clyote enrich taxonomy propose` counts against all three limits like a run: before each model call
 it measures the input, reserves the call's worst case, and refuses the call with `ENR-TOKEN-LIMIT-REACHED` (or

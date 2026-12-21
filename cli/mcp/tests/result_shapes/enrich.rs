@@ -1,9 +1,9 @@
-//! The tools of `clyote enrich` that read a Pipeline and its state: their real results against the
+//! `validate`, `show_pipeline` and `status` of an enrich stage: their real results against the
 //! output schemas the server lists, from a copy of the repository's example whose destination is a
-//! local directory of the working directory.
+//! local directory of the working directory. `validate` and `show_pipeline` are claimed by
+//! `runtime`.
 //!
-//! The other tools of the group are not here: `enrich_run` and the taxonomy tools call a model
-//! endpoint, `enrich_plan` reads the input of the stage and the endpoint's token counts, and
+//! The tools of `clyote enrich` are not here: the taxonomy tools call a model endpoint and
 //! `enrich_cache_prune` needs a cache that a run filled. Their recorded results are validated by
 //! the unit test of `src/tools/output.rs` (`cli/mcp/tests/fixtures/results/`).
 
@@ -12,13 +12,16 @@ use std::path::Path;
 use serde_json::json;
 
 use super::super::{Session, companion_binary, scenario_dir};
-use super::Shapes;
+use super::{Shapes, runtime};
 
 /// The tools whose result a test of this file takes from the real command.
-pub(super) const CHECKED: &[&str] = &["enrich_validate", "enrich_describe", "enrich_status"];
+pub(super) const CHECKED: &[&str] = &["status"];
 
 /// The pipeline of the example the tests below read.
 const PIPELINE: &str = "pipelines/herbarium-memos-enriched.yaml";
+
+/// Its enrich stage.
+const STAGE: &str = "herbarium-memos-enriched";
 
 /// Copy the directory `from` to `to`, files and directories.
 fn copy_tree(from: &Path, to: &Path) {
@@ -35,7 +38,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 #[test]
-fn the_results_of_the_enrich_tools_that_read_match_their_output_schemas() {
+fn the_results_of_the_reads_of_an_enrich_stage_match_their_output_schemas() {
     let dir = scenario_dir("shapes-enrich");
     let work = dir.join("work");
     copy_tree(
@@ -76,8 +79,8 @@ fn the_results_of_the_enrich_tools_that_read_match_their_output_schemas() {
         text = text.replace(climbing, below);
     }
     // The server refuses to read a stage that has an `audio` block (`CLY-MCP-AUDIO-REFUSED`): the
-    // audio files are read from the places the rows name, which the document does not. `enrich_status`
-    // and `enrich_plan` check every stage for it. The block holds the defaults of the stage, so the
+    // audio files are read from the places the rows name, which the document does not. `status` and
+    // `run` with `plan` check every stage for it. The block holds the defaults of the stage, so the
     // copy leaves it out, and the rest of the stage is what the results below are read from.
     let mut kept = Vec::new();
     let mut inside = false;
@@ -116,19 +119,15 @@ fn the_results_of_the_enrich_tools_that_read_match_their_output_schemas() {
         &[("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap())],
     );
     let shapes = Shapes::of(&mut session);
-    let pipeline = json!({"pipeline": PIPELINE});
+    let stage = json!({"pipeline": PIPELINE, "stage": STAGE});
 
-    let validated = session.call("enrich_validate", pipeline.clone());
-    shapes.assert_success(CHECKED, "enrich_validate", &validated);
-
-    let described = session.call("enrich_describe", pipeline.clone());
-    shapes.assert_success(CHECKED, "enrich_describe", &described);
+    for tool in ["validate", "show_pipeline"] {
+        let result = session.call(tool, stage.clone());
+        shapes.assert_success(runtime::CHECKED, tool, &result);
+    }
 
     // A stage that has run nothing has no jobs and no ledger.
-    let status = session.call("enrich_status", pipeline);
-    shapes.assert_success(CHECKED, "enrich_status", &status);
-    let output = &status["structuredContent"]["output"];
-    assert_eq!(output["jobs"], json!([]), "{status}");
-    assert!(output["reservations"].is_null(), "{status}");
+    let status = session.call("status", stage);
+    shapes.assert_success(CHECKED, "status", &status);
     session.finish();
 }

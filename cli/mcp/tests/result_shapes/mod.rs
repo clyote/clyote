@@ -89,10 +89,18 @@ impl Shapes {
         if let Err(error) = validator.validate(body) {
             panic!("the result of {tool} does not match its output schema: {error}\n{body}");
         }
-        let required: Vec<&str> = schema["then"]["required"]
-            .as_array()
-            .map(|keys| keys.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+        // A tool whose result has one of several shapes requires the keys of one of them.
+        let shapes: Vec<&Value> = match schema["then"]["anyOf"].as_array() {
+            Some(shapes) => shapes.iter().collect(),
+            None => vec![&schema["then"]],
+        };
+        let required: Vec<&str> = shapes
+            .iter()
+            .filter_map(|shape| shape["required"].as_array())
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|key| body.get(key).is_some())
+            .collect();
         for key in required {
             let mut without = body.clone();
             without

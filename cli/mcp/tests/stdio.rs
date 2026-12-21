@@ -264,12 +264,12 @@ fn otlp_a_refusal_to_start_is_counted_by_its_class() {
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 #[test]
-fn pipeline_create_applies_the_guard_before_installing_bundle_files() {
+fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     let dir = scenario_dir("create-guard");
     let work = dir.join("work");
-    let base = json!({"pipeline": "pokemon", "source": "pokeapi", "destination": "local", "destination_value": [format!("path={}", work.join("data").display()), "format=parquet"]});
+    let base = json!({"name": "pokemon", "source": "pokeapi", "destination": "local", "destination_value": [format!("path={}", work.join("data").display()), "format=parquet"]});
     let mut read_only = Session::start(&dir, &[], &[]);
-    let refused = read_only.call("pipeline_create", base.clone());
+    let refused = read_only.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"]);
     assert!(!work.join("pipelines").exists());
     read_only.finish();
@@ -279,7 +279,7 @@ fn pipeline_create_applies_the_guard_before_installing_bundle_files() {
         &["--allow-effects", "--allow-pipeline", "other.yaml"],
         &[],
     );
-    let refused = restricted.call("pipeline_create", base.clone());
+    let refused = restricted.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-NOT-ALLOWED"]);
     restricted.finish();
 
@@ -294,7 +294,7 @@ fn pipeline_create_applies_the_guard_before_installing_bundle_files() {
         ],
         &[],
     );
-    let refused = restricted.call("pipeline_create", base.clone());
+    let refused = restricted.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-NOT-ALLOWED"]);
     assert_no_child_ran(&refused);
     restricted.finish();
@@ -307,32 +307,32 @@ fn pipeline_create_applies_the_guard_before_installing_bundle_files() {
     );
     let mut outside = base.clone();
     outside["dir"] = json!("../outside");
-    let refused = writer.call("pipeline_create", outside);
+    let refused = writer.call("create_pipeline", outside);
     assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
     let mut inline = base.clone();
     inline["source_secret"] = json!(["token=raw-credential"]);
-    let refused = writer.call("pipeline_create", inline);
+    let refused = writer.call("create_pipeline", inline);
     assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"]);
     assert_no_child_ran(&refused);
     std::os::unix::fs::symlink(dir.join("outside"), work.join("pipelines")).unwrap();
-    let refused = writer.call("pipeline_create", base.clone());
+    let refused = writer.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
     std::fs::remove_file(work.join("pipelines")).unwrap();
-    let created = writer.call("pipeline_create", base.clone());
+    let created = writer.call("create_pipeline", base.clone());
     assert_eq!(created["isError"], false, "{created}");
     let file = work.join("pipelines/pokemon/pipeline.yaml");
     let before = std::fs::read(&file).unwrap();
-    let refused = writer.call("pipeline_create", base.clone());
+    let refused = writer.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-PIPELINE-WRITE-REFUSED"]);
     assert_eq!(std::fs::read(file).unwrap(), before);
     let mut forced = base;
     forced["force"] = json!(true);
-    let replaced = writer.call("pipeline_create", forced);
+    let replaced = writer.call("create_pipeline", forced);
     assert_eq!(replaced["isError"], false, "{replaced}");
     writer.finish();
     let lines = audit_lines(&audit);
     assert_eq!(lines.len(), 6);
-    assert!(lines.iter().all(|line| line["tool"] == "pipeline_create"));
+    assert!(lines.iter().all(|line| line["tool"] == "create_pipeline"));
     assert_eq!(lines[1]["arguments"]["source_secret"], "[REDACTED]");
 }
 
@@ -365,39 +365,37 @@ const FIXTURE_HOST: &str = "127.0.0.1:18081";
 /// A credential the source refuses.
 const WRONG: &str = "ERRADO_SEGREDO_FASE2_9f3a";
 
+/// What a server without `--allow-effects` lists. `run`, `repair`, `reset_state` and
+/// `ops_migrate` are there only in the form that writes nothing.
 const READ_ONLY_TOOLS: &[&str] = &[
-    "validate",
     "explain",
-    "discover",
-    "sample",
-    "check",
-    "read",
-    "manifest_import",
-    "manifest_create",
-    "source_describe",
-    "manifest_infer_schema",
-    "manifest_detect_pagination",
-    "status",
-    "state_show",
-    "repair_plan",
-    "repair_list",
-    "source_list",
-    "destination_list",
-    "destination_describe",
-    "pipeline_list",
-    "inspect",
     "help",
-    "transform_validate",
-    "transform_describe",
-    "enrich_validate",
-    "enrich_describe",
-    "enrich_plan",
-    "enrich_status",
+    "create_manifest",
+    "list_pipelines",
+    "list_manifests",
+    "list_destinations",
+    "list_streams",
+    "list_runs",
+    "list_repairs",
+    "show_pipeline",
+    "show_manifest",
+    "show_destination",
+    "show_state",
+    "show_run",
+    "detect_pagination",
+    "infer_schema",
+    "validate",
+    "check",
+    "sample",
+    "run",
+    "status",
+    "export",
+    "repair",
+    "reset_state",
     "ops_attachments_inventory",
-    "ops_export",
     "ops_gc",
     "ops_history_audit",
-    "transform_develop",
+    "ops_migrate",
 ];
 
 /// A gate with a shared Cargo target can pin its matching executables in one directory.
@@ -789,7 +787,7 @@ fn the_texts_of_the_tools_use_the_glossary() {
     );
     let listed = session.request("tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().expect("tools");
-    // The read tools, `run`, `state_reset`, `pipeline_add`, the companion tools, and the mirrored write tools.
+    // The read tools, `run`, `reset_state`, `create_stage`, the companion tools, and the mirrored write tools.
     assert!(tools.len() > READ_ONLY_TOOLS.len());
     let mut violations = Vec::new();
     for tool in tools {
@@ -857,7 +855,7 @@ fn validate_names_the_code_and_the_field_of_an_invalid_manifest() {
 }
 
 #[test]
-fn sample_discover_and_read_return_the_records_of_the_loopback_source() {
+fn sample_and_list_streams_return_the_records_of_the_loopback_source() {
     let dir = scenario_dir("sample");
     let source = MockSource::start();
     install(&dir.join("work"), "bearer", &source);
@@ -884,15 +882,18 @@ fn sample_discover_and_read_return_the_records_of_the_loopback_source() {
         "{two_pages}"
     );
 
-    let catalog = session.call("discover", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    let catalog = session.call(
+        "list_streams",
+        json!({"pipeline": "pipelines/pipeline.yaml"}),
+    );
     assert_eq!(catalog["isError"], false, "{catalog}");
     let stream = &catalog["structuredContent"]["output"]["streams"][0];
     assert_eq!(stream["name"], "items");
     assert_eq!(stream["json_schema"]["properties"]["id"]["type"], "integer");
 
     let read = session.call(
-        "read",
-        json!({"pipeline": "pipelines/pipeline.yaml", "max_returned_records": 3}),
+        "sample",
+        json!({"pipeline": "pipelines/pipeline.yaml", "all": true, "max_returned_records": 3}),
     );
     assert_eq!(read["isError"], false, "{read}");
     let body = &read["structuredContent"];
@@ -923,14 +924,14 @@ fn the_manifest_tools_return_what_the_commands_print() {
     .unwrap();
     let mut session = Session::start(&dir, &[], &[]);
 
-    let described = session.call("source_describe", json!({"id": "pokeapi"}));
+    let described = session.call("show_manifest", json!({"name": "pokeapi"}));
     assert_eq!(described["isError"], false, "{described}");
     let value = &described["structuredContent"]["output"]["values"][0];
     assert_eq!(value["name"], "page_size", "{described}");
     assert_eq!(value["type"], "integer");
     assert_eq!(value["flag"], "--source-value page_size=VALUE");
     // An id is a value, never a flag of the command.
-    let dashed = session.call("source_describe", json!({"id": "--dir=/"}));
+    let dashed = session.call("show_manifest", json!({"name": "--dir=x"}));
     assert_eq!(codes(&dashed), ["CLY-MANIFEST-NOT-FOUND"], "{dashed}");
 
     let check = session.call("check", json!({"pipeline": "pipelines/pipeline.yaml"}));
@@ -942,8 +943,8 @@ fn the_manifest_tools_return_what_the_commands_print() {
     write(&dir.join("work"), "orders-openapi.json", ORDERS_OPENAPI);
     write(&dir.join("work"), "external.yaml", "not: openapi\n");
     let derived = session.call(
-        "manifest_import",
-        json!({"from": "openapi", "input": "orders-openapi.json", "id": "orders-api"}),
+        "create_manifest",
+        json!({"name": "orders-api", "from_openapi": "orders-openapi.json"}),
     );
     assert_eq!(derived["isError"], false, "{derived}");
     let derived = &derived["structuredContent"];
@@ -969,24 +970,24 @@ fn the_manifest_tools_return_what_the_commands_print() {
         ]
     );
     let not_openapi = session.call(
-        "manifest_import",
-        json!({"from": "openapi", "input": "external.yaml"}),
+        "create_manifest",
+        json!({"name": "external", "from_openapi": "external.yaml"}),
     );
     assert_eq!(not_openapi["isError"], true, "{not_openapi}");
     let unknown = session.call(
-        "manifest_import",
-        json!({"from": "wsdl", "input": "external.yaml"}),
+        "create_manifest",
+        json!({"name": "external", "from_openapi": "external.yaml", "from": "wsdl"}),
     );
     assert_eq!(codes(&unknown), ["CLY-MCP-ARGUMENT-INVALID"]);
 
     let before = std::fs::read(dir.join("work").join(manifest_file("native"))).unwrap();
     for (tool, arguments) in [
         (
-            "manifest_infer_schema",
+            "infer_schema",
             json!({"pipeline": "pipelines/pipeline.yaml", "max_pages": 1}),
         ),
         (
-            "manifest_detect_pagination",
+            "detect_pagination",
             json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items"}),
         ),
     ] {
@@ -1023,7 +1024,7 @@ fn a_tool_that_writes_is_refused_unless_the_server_was_started_with_the_option()
     assert_eq!(refused["isError"], true, "{refused}");
     assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"]);
     let reset = session.call(
-        "state_reset",
+        "reset_state",
         json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items", "confirm_stream": "items"}),
     );
     assert_eq!(codes(&reset), ["CLY-MCP-EFFECTS-DISABLED"]);
@@ -1083,11 +1084,19 @@ fn no_credential_is_in_any_response_or_in_the_log() {
                 &[("FASE1_SECRET", secret)],
             );
             let arguments = json!({"pipeline": "pipelines/pipeline.yaml"});
-            for tool in ["validate", "discover", "sample", "check", "read", "run"] {
+            let every_record = json!({"pipeline": "pipelines/pipeline.yaml", "all": true});
+            for (tool, arguments) in [
+                ("validate", &arguments),
+                ("list_streams", &arguments),
+                ("sample", &arguments),
+                ("check", &arguments),
+                ("sample", &every_record),
+                ("run", &arguments),
+            ] {
                 let result = session.call(tool, arguments.clone());
                 // The right credential reads; the wrong one is refused by the source, which for
                 // the URL key echoes the request target, with the key, in its error body.
-                let read_tool = !matches!(tool, "validate" | "discover");
+                let read_tool = !matches!(tool, "validate" | "list_streams");
                 if read_tool {
                     assert_eq!(
                         result["isError"],
@@ -1111,11 +1120,11 @@ fn no_credential_is_in_any_response_or_in_the_log() {
             assert_eq!(failed["isError"], true, "{failed}");
             source.fault(Fault::None);
             session.call(
-                "manifest_infer_schema",
+                "infer_schema",
                 json!({"pipeline": "pipelines/pipeline.yaml"}),
             );
             session.call(
-                "manifest_detect_pagination",
+                "detect_pagination",
                 json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items"}),
             );
             assert!(source.request_count() > 0);
@@ -1185,8 +1194,12 @@ fn a_path_outside_the_working_directory_is_refused() {
         "door/pipelines/pipeline.yaml",
         "/etc/hosts",
     ] {
-        for tool in ["validate", "sample", "read"] {
-            let result = session.call(tool, json!({"pipeline": path}));
+        for (tool, arguments) in [
+            ("validate", json!({"pipeline": path})),
+            ("sample", json!({"pipeline": path})),
+            ("sample", json!({"pipeline": path, "all": true})),
+        ] {
+            let result = session.call(tool, arguments);
             assert_eq!(result["isError"], true, "{tool} {path}");
             assert_eq!(
                 codes(&result),
@@ -1200,8 +1213,8 @@ fn a_path_outside_the_working_directory_is_refused() {
         }
     }
     let imported = session.call(
-        "manifest_import",
-        json!({"from": "openapi", "input": "../outside/manifests/fase1-bearer/manifest.yaml"}),
+        "create_manifest",
+        json!({"name": "orders-api", "from_openapi": "../outside/manifests/fase1-bearer/manifest.yaml"}),
     );
     assert_eq!(codes(&imported), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
 
@@ -1252,9 +1265,14 @@ fn the_network_rules_of_the_source_and_the_environment_of_the_server_apply() {
         &["--secret-env", "FASE1_SECRET"],
         &[("FASE1_SECRET", BEARER_TOKEN)],
     );
-    for tool in ["sample", "read", "discover"] {
+    let every_record = json!({"pipeline": "pipelines/pipeline.yaml", "all": true});
+    for (tool, arguments) in [
+        ("sample", &arguments),
+        ("sample", &every_record),
+        ("list_streams", &arguments),
+    ] {
         let result = session.call(tool, arguments.clone());
-        if tool != "discover" {
+        if tool != "list_streams" {
             assert_eq!(result["isError"], true, "{tool}: {result}");
         }
     }
@@ -1417,6 +1435,30 @@ exit 1
     path
 }
 
+/// A `clyote` stand-in that records the words of each command in `bin/clyote-invoked.txt`, prints
+/// a failed result and exits 1.
+fn stub_clyote(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = bin.join("clyote");
+    let invoked = bin.join("clyote-invoked.txt");
+    let script = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo 'clyote VERSION'
+  exit 0
+fi
+echo "$@" >> "INVOKED"
+echo '{"status":"failed"}'
+exit 1
+"#
+    .replace("VERSION", env!("CARGO_PKG_VERSION"))
+    .replace("INVOKED", invoked.to_str().unwrap());
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
 /// Writes `text` to `file` in `dir`, creating the directories it needs.
 fn write(dir: &Path, file: &str, text: &str) {
     let path = dir.join(file);
@@ -1512,41 +1554,41 @@ fn the_companion_tools_refuse_a_wrong_argument_before_anything_runs() {
         ],
     );
     for (tool, arguments, path) in [
-        ("transform_run", json!({}), "/arguments/pipeline"),
+        ("run", json!({"stage": "s"}), "/arguments/pipeline"),
+        ("run", json!({"pipeline": 7}), "/arguments/pipeline"),
         (
-            "transform_run",
-            json!({"pipeline": 7}),
-            "/arguments/pipeline",
-        ),
-        (
-            "transform_run",
+            "run",
             json!({"pipeline": "c.yaml", "limit": 1}),
             "/arguments/limit",
         ),
         (
-            "transform_run",
+            "run",
             json!({"pipeline": "c.yaml", "max_runs": 0}),
             "/arguments/max_runs",
         ),
         (
-            "transform_run",
+            "run",
             json!({"pipeline": "c.yaml", "max_runs": "2"}),
             "/arguments/max_runs",
         ),
-        ("enrich_run", json!({"max_runs": 1}), "/arguments/pipeline"),
         (
-            "enrich_run",
-            json!({"pipeline": "c.yaml"}),
+            "run",
+            json!({"with_enrich": true, "max_runs": 1}),
+            "/arguments/pipeline",
+        ),
+        (
+            "run",
+            json!({"pipeline": "c.yaml", "with_enrich": true}),
             "/arguments/max_runs",
         ),
         (
-            "enrich_run",
-            json!({"pipeline": "c.yaml", "max_runs": 1001}),
+            "run",
+            json!({"pipeline": "c.yaml", "with_enrich": true, "max_runs": 1001}),
             "/arguments/max_runs",
         ),
         (
-            "enrich_run",
-            json!({"pipeline": "c.yaml", "max_runs": 1, "usd": 5}),
+            "run",
+            json!({"pipeline": "c.yaml", "with_enrich": true, "max_runs": 1, "usd": 5}),
             "/arguments/usd",
         ),
     ] {
@@ -1641,8 +1683,8 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
     for (case, origin, sql, source_type, destination, code) in cases {
         write_transform_project(&work, origin, sql, source_type, destination);
         let result = session.call(
-            "transform_run",
-            json!({"pipeline": "pipelines/transform-pipeline.yaml"}),
+            "run",
+            json!({"pipeline": "pipelines/transform-pipeline.yaml", "stage": "derived-items"}),
         );
         assert_eq!(codes(&result), [code], "{case}");
     }
@@ -1720,30 +1762,52 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
     for (case, document, code) in enrich_cases {
         write(&work, "pipelines/enrich-pipeline.yaml", &document);
         let result = session.call(
-            "enrich_run",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "max_runs": 1}),
+            "run",
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "with_enrich": true, "max_runs": 1}),
         );
         assert_eq!(codes(&result), [code], "{case}");
     }
     assert!(!dir.join("bin/clyote-transform-invoked.txt").exists());
     assert!(!dir.join("bin/clyote-enrich-invoked.txt").exists());
 
-    // A capped pipeline with the Vertex endpoint passes every check and reaches the executable,
-    // with the flags of the call.
+    session.finish();
+
+    // A capped pipeline with the Vertex endpoint passes every check and reaches `clyote run`,
+    // with the flags of the call. A stand-in for `clyote` records them.
     write(
         &work,
         "pipelines/enrich-pipeline.yaml",
         &enrich_document(&capped_enrich("derived-items")),
     );
+    let clyote = stub_clyote(&dir);
+    let mut session = Session::start(
+        &dir,
+        &[
+            "--allow-effects",
+            "--pass-env",
+            "CLYOTE_ENRICH_MCP_PIPELINE_SHA256",
+        ],
+        &[
+            ("CLYOTE_BIN", clyote.to_str().unwrap()),
+            ("CLYOTE_ENRICH_MCP_PIPELINE_SHA256", &approved),
+        ],
+    );
     let reached = session.call(
-        "enrich_run",
-        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "max_runs": 3, "backfill": "summary"}),
+        "run",
+        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "derived-items", "with_enrich": true, "max_runs": 3, "backfill": "summary"}),
     );
     assert_eq!(reached["structuredContent"]["exit_code"], 1, "{reached}");
     session.finish();
-    let invoked = std::fs::read_to_string(dir.join("bin/clyote-enrich-invoked.txt")).unwrap();
-    assert!(invoked.contains("--max-runs=3"), "{invoked}");
-    assert!(invoked.contains("--backfill=summary"), "{invoked}");
+    let invoked = std::fs::read_to_string(dir.join("bin/clyote-invoked.txt")).unwrap();
+    for word in [
+        "run --json",
+        "--stage=derived-items",
+        "--with-enrich",
+        "--max-runs=3",
+        "--backfill=summary",
+    ] {
+        assert!(invoked.contains(word), "{word}: {invoked}");
+    }
     assert!(!dir.join("bin/clyote-transform-invoked.txt").exists());
 }
 
@@ -1752,13 +1816,18 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
 fn a_secret_that_a_companion_prints_is_masked_in_its_result_and_in_the_log() {
     let dir = scenario_dir("companion-mask");
     let work = dir.join("work");
-    let transform = stub_companion(&dir, "clyote-transform");
+    let enrich = stub_companion(&dir, "clyote-enrich");
     write_transform_project(
         &work,
         &work.join("pipelines/data"),
         "transform/item_count.sql",
         "view",
         LOCAL_DESTINATION,
+    );
+    write(
+        &work,
+        "pipelines/enrich-pipeline.yaml",
+        &enrich_document(&capped_enrich("derived-items")),
     );
     const SECRET: &str = "SEGREDO_COMPANHIA_7c1e";
     let mut session = Session::start(
@@ -1769,13 +1838,13 @@ fn a_secret_that_a_companion_prints_is_masked_in_its_result_and_in_the_log() {
             "GOOGLE_APPLICATION_CREDENTIALS",
         ],
         &[
-            ("CLYOTE_TRANSFORM_BIN", transform.to_str().unwrap()),
+            ("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap()),
             ("GOOGLE_APPLICATION_CREDENTIALS", SECRET),
         ],
     );
     let ran = session.call(
-        "transform_run",
-        json!({"pipeline": "pipelines/transform-pipeline.yaml"}),
+        "enrich_taxonomy_drift",
+        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "summary"}),
     );
     let result = ran.to_string();
     assert!(result.contains("[REDACTED]"), "{ran}");
@@ -1807,9 +1876,9 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"run"), "{names:?}");
-    assert!(!names.contains(&"transform_run"), "{names:?}");
-    assert!(!names.contains(&"enrich_run"), "{names:?}");
-    let refused = session.call("enrich_run", json!({"pipeline": "c.yaml", "max_runs": 1}));
+    assert!(!names.contains(&"ops_gc"), "{names:?}");
+    assert!(!names.contains(&"enrich_taxonomy_drift"), "{names:?}");
+    let refused = session.call("enrich_taxonomy_drift", json!({"pipeline": "c.yaml"}));
     assert_eq!(codes(&refused), ["CLY-MCP-COMPANION-UNAVAILABLE"]);
     let (_, log) = session.finish();
     let log = String::from_utf8_lossy(&log);
@@ -2016,7 +2085,8 @@ fn status_reads_a_pipeline_only_when_its_destination_is_gcs_or_bigquery() {
 /// pipeline in a local directory, which the server ran first; the output lands in the working
 /// directory. The real `clyote transform` executable runs here.
 #[test]
-fn transform_run_reads_the_committed_view_of_a_local_pipeline_into_the_working_directory() {
+fn run_of_a_transform_stage_reads_the_committed_view_of_a_local_pipeline_into_the_working_directory()
+ {
     let dir = scenario_dir("transform-run");
     let work = dir.join("work");
     let source = MockSource::start();
@@ -2043,8 +2113,8 @@ fn transform_run_reads_the_committed_view_of_a_local_pipeline_into_the_working_d
         LOCAL_DESTINATION,
     );
     let ran = session.call(
-        "transform_run",
-        json!({"pipeline": "pipelines/transform-pipeline.yaml"}),
+        "run",
+        json!({"pipeline": "pipelines/transform-pipeline.yaml", "stage": "derived-items"}),
     );
     assert_eq!(ran["isError"], false, "{ran}");
     assert!(work.join("pipelines/out").is_dir(), "{ran}");
@@ -2076,7 +2146,7 @@ fn transform_run_reads_the_committed_view_of_a_local_pipeline_into_the_working_d
 /// a statement that reads a local file, writes one or defines a table over an address is refused
 /// by the engine, and the tool hands back the failure without a byte of the file read or written.
 #[test]
-fn transform_run_refuses_an_sql_file_that_reads_or_writes_a_local_file() {
+fn run_of_a_stage_refuses_an_sql_file_that_reads_or_writes_a_local_file() {
     let dir = scenario_dir("transform-hostile-sql");
     let work = dir.join("work");
     let source = MockSource::start();
@@ -2109,8 +2179,8 @@ fn transform_run_refuses_an_sql_file_that_reads_or_writes_a_local_file() {
     for sql in hostile {
         write(&work, "pipelines/transform/item_count.sql", &sql);
         let ran = session.call(
-            "transform_run",
-            json!({"pipeline": "pipelines/transform-pipeline.yaml"}),
+            "run",
+            json!({"pipeline": "pipelines/transform-pipeline.yaml", "stage": "derived-items"}),
         );
         assert_eq!(ran["isError"], true, "{sql}: {ran}");
         assert!(!ran.to_string().contains("root:"), "{sql}: {ran}");
@@ -2120,10 +2190,11 @@ fn transform_run_refuses_an_sql_file_that_reads_or_writes_a_local_file() {
     session.finish();
 }
 
-/// `clyote enrich run` of a Pipeline over the same local view. `clyote enrich` refuses its own configuration before
-/// it calls any model, and the tool hands back that refusal with the exit code of the command.
+/// `run` of an enrich stage over the same local view. The stage is refused for its configuration
+/// before any model is called, and the tool hands back that refusal with the exit code of the
+/// command.
 #[test]
-fn enrich_run_runs_the_real_enrich_and_returns_its_configuration_refusal_before_any_model_call() {
+fn run_of_an_enrich_stage_returns_its_configuration_refusal_before_any_model_call() {
     let dir = scenario_dir("enrich-run");
     let work = dir.join("work");
     write_transform_project(
@@ -2150,43 +2221,37 @@ fn enrich_run_runs_the_real_enrich_and_returns_its_configuration_refusal_before_
         ],
     );
     let ran = session.call(
-        "enrich_run",
-        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "max_runs": 1}),
+        "run",
+        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "derived-items", "with_enrich": true, "max_runs": 1}),
     );
     assert_eq!(ran["isError"], true, "{ran}");
     assert_eq!(ran["structuredContent"]["exit_code"], 2, "{ran}");
-    // A failed `clyote enrich run --json` writes its one error object to standard output, which
-    // the tool returns as `output`; standard error holds the text diagnostic (CHANGELOG 0.1.0-rc.3,
-    // Breaking).
+    // A refused run writes its one error object to standard output, which the tool returns as
+    // `output`; what the stage said of itself, with the key at fault, is on standard error.
     assert_eq!(
         ran["structuredContent"]["output"]["code"], "configuration_invalid",
         "{ran}"
     );
-    let diagnostics = ran["structuredContent"]["output"]["diagnostics"]
-        .as_array()
-        .unwrap();
     assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic["path"] == "/enrich/derived-items/model"),
+        ran.to_string().contains("/enrich/derived-items/model"),
         "{ran}"
     );
     assert!(!work.join("pipelines/out").exists(), "{ran}");
     session.finish();
 }
 
-/// T28: `state_reset` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
-/// state reset` with its real flags (`--pipeline`, `--stream-key`, `--confirm`), not
+/// T28: `reset_state` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
+/// reset state` with its real flags (`--pipeline`, `--stream`, `--yes`), not
 /// removed location flags. The destination is a local directory, so the command stops at its own
 /// refusal and nothing leaves this machine.
 #[test]
-fn state_reset_with_allow_effects_reaches_clyote_state_reset_with_its_real_flags() {
+fn reset_state_with_allow_effects_reaches_clyote_reset_state_with_its_real_flags() {
     let dir = scenario_dir("state-reset-effects");
     let work = dir.join("work");
     write_reset_project(&work);
     let mut session = Session::start(&dir, &["--allow-effects"], &[]);
     let reset = session.call(
-        "state_reset",
+        "reset_state",
         json!({
             "pipeline": "pipelines/pipeline.yaml",
             "stream": "items",
@@ -2196,12 +2261,12 @@ fn state_reset_with_allow_effects_reaches_clyote_state_reset_with_its_real_flags
     let exit_code = reset["structuredContent"]["exit_code"].as_i64();
     assert!(
         exit_code.is_some(),
-        "the typed confirmation must let the call reach clyote state reset: {reset}"
+        "the typed confirmation must let the call reach clyote reset state: {reset}"
     );
     assert_ne!(
         exit_code,
         Some(64),
-        "clyote state reset must parse the flags (not a usage error): {reset}"
+        "clyote reset state must parse the flags (not a usage error): {reset}"
     );
     session.finish();
 }
@@ -2270,26 +2335,40 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
 
     let cases: Vec<(&str, Value)> = vec![
         ("validate", json!({"pipeline": "pipelines/pipeline.yaml"})),
+        (
+            "validate",
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "probe-enrich", "details": true}),
+        ),
         ("explain", json!({"code": "CLY-SYNC-MODE-INVALID"})),
-        ("discover", json!({"pipeline": "pipelines/pipeline.yaml"})),
+        (
+            "list_streams",
+            json!({"pipeline": "pipelines/pipeline.yaml"}),
+        ),
         (
             "sample",
-            json!({"pipeline": "pipelines/pipeline.yaml", "pages": 1}),
-        ),
-        ("check", json!({"pipeline": "pipelines/pipeline.yaml"})),
-        (
-            "read",
-            json!({"pipeline": "pipelines/pipeline.yaml", "max_returned_records": 5}),
+            json!({"pipeline": "pipelines/pipeline.yaml", "pages": 1, "show": 1, "details": true}),
         ),
         (
-            "manifest_import",
-            json!({"from": "openapi", "input": "external.yaml", "id": "probe"}),
+            "sample",
+            json!({"pipeline": "pipelines/pipeline.yaml", "all": true, "max_returned_records": 5}),
         ),
         (
-            "manifest_create",
+            "sample",
+            json!({"pipeline": "pipelines/local-pipeline.yaml", "stage": "probe", "input": "external.yaml"}),
+        ),
+        (
+            "check",
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1}),
+        ),
+        (
+            "create_manifest",
+            json!({"name": "probe", "from_openapi": "external.yaml"}),
+        ),
+        (
+            "create_manifest",
             json!({
-                "id": "probe-api",
-                "base_url": "https://api.example.test/v1/",
+                "name": "probe-api",
+                "url": "https://api.example.test/v1/",
                 "stream": ["items=items"],
                 "records_path": ["items=data"],
                 "primary_key": ["items=id"],
@@ -2298,9 +2377,14 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 "documentation": ["docs/probe.md"]
             }),
         ),
-        ("source_describe", json!({"id": "pokeapi", "dir": "."})),
+        // A version that is not x.y.z: the command refuses it before any request.
         (
-            "manifest_infer_schema",
+            "create_manifest",
+            json!({"name": "pokeapi@latest", "from_registry": true, "dir": ".", "force": true}),
+        ),
+        ("show_manifest", json!({"name": "pokeapi", "dir": "."})),
+        (
+            "infer_schema",
             json!({
                 "pipeline": "pipelines/pipeline.yaml",
                 "stream": "items",
@@ -2309,7 +2393,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             }),
         ),
         (
-            "manifest_detect_pagination",
+            "detect_pagination",
             json!({
                 "pipeline": "pipelines/pipeline.yaml",
                 "stream": "items",
@@ -2317,22 +2401,44 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             }),
         ),
         (
+            "show_run",
+            json!({"pipeline": "pipelines/pipeline.yaml", "run": "not-a-uuid"}),
+        ),
+        (
+            "list_runs",
+            json!({"pipeline": "pipelines/pipeline.yaml", "limit": 1}),
+        ),
+        ("show_state", json!({"pipeline": "pipelines/pipeline.yaml"})),
+        (
             "status",
-            json!({
-                "pipeline": "pipelines/pipeline.yaml",
-                "run_id": "not-a-uuid"
-            }),
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "probe-enrich", "details": true}),
         ),
         (
             "run",
             json!({
                 "pipeline": "pipelines/pipeline.yaml",
                 "max_runs": 1,
+                "no_stages": true,
                 "idempotency_key": "parser-check"
             }),
         ),
         (
-            "state_reset",
+            "run",
+            json!({"pipeline": "pipelines/local-pipeline.yaml", "plan": true}),
+        ),
+        (
+            "run",
+            json!({
+                "pipeline": "pipelines/enrich-pipeline.yaml",
+                "stage": "probe-enrich",
+                "with_enrich": true,
+                "max_runs": 1,
+                "idempotency_key": "parser-check",
+                "backfill": "summary"
+            }),
+        ),
+        (
+            "reset_state",
             json!({
                 "pipeline": "pipelines/reset-pipeline.yaml",
                 "stream": "items",
@@ -2340,17 +2446,20 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             }),
         ),
         (
+            "reset_state",
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "stream": "items", "plan": true}),
+        ),
+        (
             // Every argument at once: the command's parser takes each option, and the command then
             // refuses the mix of both tools' options before it writes anything.
-            "pipeline_add",
+            "create_stage",
             json!({
                 "pipeline": "pipelines/pipeline.yaml",
-                "with": "enrich",
-                "transform_stage": "probe-transform",
+                "kind": "enrich",
+                "name": "probe-enrich",
                 "transform_input": ["items", "other:items=other_items"],
                 "transform_table": ["items_clean=items"],
                 "transform_key": ["items_clean=id"],
-                "enrich_stage": "probe-enrich",
                 "enrich_stream": "items",
                 "enrich_input": "text:name",
                 "enrich_taxonomy": "taxonomy.yaml",
@@ -2366,31 +2475,13 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             }),
         ),
         (
-            "transform_run",
-            json!({
-                "pipeline": "pipelines/local-pipeline.yaml",
-                "max_runs": 1,
-                "idempotency_key": "parser-check",
-                "stage": "probe"
-            }),
-        ),
-        (
-            "enrich_run",
-            json!({
-                "pipeline": "pipelines/enrich-pipeline.yaml",
-                "max_runs": 1,
-                "idempotency_key": "parser-check",
-                "backfill": "summary",
-                "stage": "probe"
-            }),
-        ),
-        (
-            "repair_plan",
+            "repair",
             json!({
                 "pipeline": "pipelines/reset-pipeline.yaml",
                 "stream": "items",
                 "from": "2026-01-01",
                 "to": "2026-02-01",
+                "plan": true,
                 "dedup": "replace",
                 "step": "P1D",
                 "allow_before_start_date": true,
@@ -2399,7 +2490,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             }),
         ),
         (
-            "repair_run",
+            "repair",
             json!({
                 "pipeline": "pipelines/reset-pipeline.yaml",
                 "stream": "items",
@@ -2413,30 +2504,21 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             }),
         ),
         (
-            "repair_list",
+            "repair",
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "abandon": "repair-unknown"}),
+        ),
+        (
+            "list_repairs",
             json!({"pipeline": "pipelines/reset-pipeline.yaml"}),
         ),
+        ("list_manifests", json!({"dir": "."})),
+        ("list_destinations", json!({})),
+        ("show_destination", json!({"name": "local"})),
+        ("list_pipelines", json!({"dir": "."})),
         (
-            "repair_abandon",
-            json!({"pipeline": "pipelines/reset-pipeline.yaml", "id": "repair-unknown"}),
-        ),
-        ("source_list", json!({"dir": "."})),
-        // A version that is not x.y.z: the command refuses it before any request.
-        (
-            "source_pull",
-            json!({"id": "pokeapi@latest", "dir": ".", "replace": true}),
-        ),
-        ("destination_list", json!({})),
-        ("destination_describe", json!({"id": "local"})),
-        (
-            "destination_check",
-            json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1}),
-        ),
-        ("pipeline_list", json!({"dir": "."})),
-        (
-            "pipeline_create",
+            "create_pipeline",
             json!({
-                "pipeline": "pokemon", "source": "pokeapi", "destination": "local",
+                "name": "pokemon", "source": "pokeapi", "destination": "local",
                 "source_value": ["example=value"],
                 "source_secret": ["token=env:SOURCE_TEST_TOKEN"],
                 "destination_secret": ["token=env:DESTINATION_TEST_TOKEN"],
@@ -2444,33 +2526,15 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 "stream": ["pokemon"], "mode": "full_refresh", "write_mode": "append", "dir": ".", "force": true
             }),
         ),
-        ("inspect", json!({"file": "pipelines/pipeline.yaml"})),
+        (
+            "show_pipeline",
+            json!({"pipeline": "pipelines/pipeline.yaml"}),
+        ),
+        (
+            "show_pipeline",
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "probe-enrich", "details": true}),
+        ),
         ("help", json!({})),
-        (
-            "transform_validate",
-            json!({"pipeline": "pipelines/local-pipeline.yaml"}),
-        ),
-        (
-            "transform_describe",
-            json!({"pipeline": "pipelines/local-pipeline.yaml", "stage": "default"}),
-        ),
-        (
-            "enrich_validate",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml"}),
-        ),
-        (
-            "enrich_describe",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "default", "table": "demo"}),
-        ),
-        (
-            "enrich_plan",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "backfill": "summary"}),
-        ),
-        (
-            "enrich_status",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "default"}),
-        ),
-        ("state_show", json!({"pipeline": "pipelines/pipeline.yaml"})),
         (
             "ops_attachments_inventory",
             json!({
@@ -2479,7 +2543,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             }),
         ),
         (
-            "ops_export",
+            "export",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "stream": "items", "max_records": 1}),
         ),
         (
@@ -2515,10 +2579,6 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "retention_days": 31, "delete": true, "confirm": "probe-enrich:cache_prune"}),
         ),
         (
-            "transform_develop",
-            json!({"input": "external.yaml", "sql": "external.yaml", "output": "result.parquet", "relation": "raw"}),
-        ),
-        (
             "enrich_taxonomy_propose",
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "classify", "name": "topics", "version": 1, "sample_size": 1}),
         ),
@@ -2533,7 +2593,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
     ];
 
     let tested: std::collections::BTreeSet<&str> = cases.iter().map(|(name, _)| *name).collect();
-    let gated = ["iceberg_maintain", "ops_attachments_sync"];
+    let gated = ["ops_iceberg", "ops_attachments_sync"];
     let default_tools: std::collections::BTreeSet<&str> = listed
         .iter()
         .map(String::as_str)
@@ -2574,12 +2634,9 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 assert_no_child_ran(&refused);
             }
         }
-        let path_arg = ["dir", "file", "input", "pipeline"]
+        let path_arg = ["dir", "from_openapi", "input", "pipeline"]
             .into_iter()
-            .find(|field| {
-                arguments.get(*field).is_some()
-                    && !(name == "pipeline_create" && *field == "pipeline")
-            });
+            .find(|field| arguments.get(*field).is_some());
         if let Some(path_arg) = path_arg {
             let mut outside = arguments.clone();
             outside[path_arg] = json!("../outside/forbidden");
@@ -2677,27 +2734,31 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
     let effects = [
         ("run", json!({"pipeline": "pipelines/pipeline.yaml"})),
         (
-            "state_reset",
+            "reset_state",
             json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items", "confirm": "orders:state_reset:items"}),
         ),
         (
-            "transform_run",
-            json!({"pipeline": "pipelines/pipeline.yaml"}),
+            "run",
+            json!({"pipeline": "pipelines/pipeline.yaml", "stage": "clean"}),
         ),
         (
-            "enrich_run",
-            json!({"pipeline": "pipelines/pipeline.yaml", "max_runs": 1}),
+            "run",
+            json!({"pipeline": "pipelines/pipeline.yaml", "with_enrich": true, "max_runs": 1}),
         ),
         (
-            "repair_run",
+            "repair",
             json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items", "from": "2026-01-01", "to": "2026-02-01", "dedup": "replace", "step": "P1D"}),
         ),
         (
-            "repair_abandon",
-            json!({"pipeline": "pipelines/pipeline.yaml", "id": "repair-unknown"}),
+            "repair",
+            json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "repair-unknown"}),
         ),
-        ("destination_check", json!({})),
-        ("pipeline_create", json!({})),
+        (
+            "create_manifest",
+            json!({"name": "pokeapi", "from_registry": true}),
+        ),
+        ("create_pipeline", json!({})),
+        ("create_stage", json!({})),
         ("ops_flat_parts", json!({})),
         ("ops_gc", json!({"delete": true})),
         ("ops_history_index", json!({"collect": true, "apply": true})),
@@ -2705,7 +2766,6 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         ("ops_repartition_plan", json!({})),
         ("ops_repartition_apply", json!({})),
         ("enrich_cache_prune", json!({})),
-        ("transform_develop", json!({"output": "result.parquet"})),
         ("enrich_taxonomy_propose", json!({})),
         ("enrich_taxonomy_approve", json!({})),
         ("enrich_taxonomy_drift", json!({})),
@@ -2759,13 +2819,10 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     assert_eq!(with_confirm, destructive, "one rule for every such tool");
-    assert!(destructive.contains(&"state_reset"));
+    assert!(destructive.contains(&"reset_state"));
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
-        if name == "state_reset"
-            || name == "enrich_taxonomy_approve"
-            || name == "ops_repartition_apply"
-        {
+        if name == "enrich_taxonomy_approve" || name == "ops_repartition_apply" {
             assert!(
                 tool["inputSchema"]["required"]
                     .as_array()
@@ -2792,7 +2849,7 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
         Some(json!("")),
     ] {
         let arguments = confirm.map_or_else(|| base.clone(), with);
-        let refused = session.call("state_reset", arguments.clone());
+        let refused = session.call("reset_state", arguments.clone());
         assert_eq!(refused["isError"], true, "{arguments}: {refused}");
         assert_eq!(
             refusal_codes(&refused),
@@ -2803,15 +2860,25 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
     }
     // The old confirmation of the command is no argument of the tool any more.
     let old = session.call(
-        "state_reset",
+        "reset_state",
         json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items", "confirm_stream": "items"}),
     );
     assert_eq!(old["isError"], true, "{old}");
     assert_no_child_ran(&old);
 
+    // With `plan` it says what it would clear: no confirmation, and nothing of the budget.
+    let planned = session.call(
+        "reset_state",
+        json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items", "plan": true}),
+    );
+    assert!(
+        planned["structuredContent"]["exit_code"].is_number(),
+        "{planned}"
+    );
+
     // The right words reach the command. Two calls are allowed; refusals did not count.
     for _ in 0..2 {
-        let ran = session.call("state_reset", with(json!("orders:state_reset:items")));
+        let ran = session.call("reset_state", with(json!("orders:state_reset:items")));
         assert!(
             ran["structuredContent"]["exit_code"].is_number(),
             "the confirmed call reaches clyote: {ran}"
@@ -2823,7 +2890,7 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
             "{ran}"
         );
     }
-    let third = session.call("state_reset", with(json!("orders:state_reset:items")));
+    let third = session.call("reset_state", with(json!("orders:state_reset:items")));
     assert_eq!(
         refusal_codes(&third),
         ["CLY-MCP-DESTRUCTIVE-LIMIT"],
@@ -2979,7 +3046,7 @@ fn repair_replacement_requires_confirmation_and_spends_the_destructive_budget() 
     });
     for mode in ["replace", "when_changed"] {
         arguments["dedup"] = json!(mode);
-        let refused = session.call("repair_run", arguments.clone());
+        let refused = session.call("repair", arguments.clone());
         assert_eq!(
             refusal_codes(&refused),
             ["CLY-MCP-CONFIRM-REQUIRED"],
@@ -2989,9 +3056,9 @@ fn repair_replacement_requires_confirmation_and_spends_the_destructive_budget() 
     }
 
     arguments["confirm"] = json!("orders:repair_replace:items");
-    let ran = session.call("repair_run", arguments.clone());
+    let ran = session.call("repair", arguments.clone());
     assert!(ran["structuredContent"]["exit_code"].is_number(), "{ran}");
-    let refused = session.call("repair_run", arguments.clone());
+    let refused = session.call("repair", arguments.clone());
     assert_eq!(
         refusal_codes(&refused),
         ["CLY-MCP-DESTRUCTIVE-LIMIT"],
@@ -3001,7 +3068,7 @@ fn repair_replacement_requires_confirmation_and_spends_the_destructive_budget() 
 
     arguments.as_object_mut().unwrap().remove("confirm");
     arguments["dedup"] = json!("skip_existing");
-    let ran = session.call("repair_run", arguments);
+    let ran = session.call("repair", arguments);
     assert!(ran["structuredContent"]["exit_code"].is_number(), "{ran}");
     session.finish();
 }
@@ -3045,8 +3112,14 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
         );
     }
     for refused in ["pipelines/other-pipeline.yaml", "pipelines/sneaky.yaml"] {
-        for tool in ["validate", "discover", "sample", "check", "read"] {
-            let reply = session.call(tool, json!({"pipeline": refused}));
+        for (tool, arguments) in [
+            ("validate", json!({"pipeline": refused})),
+            ("list_streams", json!({"pipeline": refused})),
+            ("sample", json!({"pipeline": refused})),
+            ("sample", json!({"pipeline": refused, "all": true})),
+            ("check", json!({"pipeline": refused})),
+        ] {
+            let reply = session.call(tool, arguments);
             assert_eq!(
                 refusal_codes(&reply),
                 ["CLY-MCP-NOT-ALLOWED"],
@@ -3241,8 +3314,8 @@ fn audit_write_failure_refuses_the_first_effect_call() {
     write_reset_project(&dir.join("work"));
     let mut session = Session::start(&dir, &["--allow-effects", "--audit-log", "/dev/full"], &[]);
     let reply = session.call(
-        "repair_abandon",
-        json!({"pipeline": "pipelines/pipeline.yaml", "id": "r1"}),
+        "repair",
+        json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "r1"}),
     );
     assert_eq!(
         refusal_codes(&reply),
@@ -3265,8 +3338,8 @@ fn an_effect_call_writes_an_intent_line_that_its_completion_line_names() {
     );
     session.call("explain", json!({"code": "CLY-SYNC-MODE-INVALID"}));
     session.call(
-        "repair_abandon",
-        json!({"pipeline": "pipelines/pipeline.yaml", "id": "r1"}),
+        "repair",
+        json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "r1"}),
     );
     session.finish();
     let records = audit_records(&log);
@@ -3276,11 +3349,7 @@ fn an_effect_call_writes_an_intent_line_that_its_completion_line_names() {
         .collect();
     assert_eq!(
         tools,
-        [
-            ("explain", false),
-            ("repair_abandon", true),
-            ("repair_abandon", false)
-        ]
+        [("explain", false), ("repair", true), ("repair", false)]
     );
     let intent = records[1]["intent"].as_str().expect("an intent id");
     assert_eq!(records[2]["intent"], intent, "{records:#?}");
@@ -3307,9 +3376,10 @@ fn audit_masks_the_secret_before_a_string_is_truncated() {
         &[("R14_AUDIT_TOKEN", secret)],
     );
     session.call(
-        "repair_plan",
+        "repair",
         json!({
             "pipeline": "pipelines/pipeline.yaml",
+            "plan": true,
             "stream": "items",
             "step": format!("{}{secret}", "x".repeat(2048 - secret_prefix.len()))
         }),
@@ -3454,13 +3524,14 @@ fn no_tool_takes_the_audit_log_as_an_argument() {
         ("validate", json!({"pipeline": "../audit.jsonl"})),
         ("validate", json!({"pipeline": log.to_str().unwrap()})),
         (
-            "manifest_import",
-            json!({"from": "openapi", "input": "link.yaml"}),
+            "create_manifest",
+            json!({"name": "probe", "from_openapi": "link.yaml"}),
         ),
         (
-            "manifest_import",
-            json!({"from": "openapi", "input": "link-of-link.yaml"}),
+            "create_manifest",
+            json!({"name": "probe", "from_openapi": "link-of-link.yaml"}),
         ),
+        ("show_manifest", json!({"name": "link.yaml"})),
     ];
     for (tool, arguments) in &attempts {
         let reply = session.call(tool, arguments.clone());
@@ -3493,17 +3564,18 @@ fn scripted_companion(dir: &Path, product: &str, code: i32, stdout: &str, stderr
     // The file is named for the executable, and reports the command that executable runs.
     let identity = product.replacen('-', " ", 1);
     let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ] && [ \"$2\" = \"--json\" ]; then\n  echo '{{\"product\":\"{identity}\",\"version\":\"{}\"}}'\n  exit 0\nfi\necho \"$CLYOTE_TOKEN_LIMIT $CLYOTE_TOKEN_LIMIT_PERIOD $CLYOTE_TOKEN_LEDGER\" > '{}'\ncat <<'END_OUT'\n{stdout}\nEND_OUT\ncat >&2 <<'END_ERR'\n{stderr}\nEND_ERR\nexit {code}\n",
-        env!("CARGO_PKG_VERSION"),
-        environment.display()
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  if [ \"$2\" = \"--json\" ]; then\n    echo '{{\"product\":\"{identity}\",\"version\":\"{version}\"}}'\n  else\n    echo '{identity} {version}'\n  fi\n  exit 0\nfi\necho \"$CLYOTE_TOKEN_LIMIT $CLYOTE_TOKEN_LIMIT_PERIOD $CLYOTE_TOKEN_LEDGER\" > '{}'\ncat <<'END_OUT'\n{stdout}\nEND_OUT\ncat >&2 <<'END_ERR'\n{stderr}\nEND_ERR\nexit {code}\n",
+        environment.display(),
+        version = env!("CARGO_PKG_VERSION"),
     );
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path
 }
 
-/// Guardrail (e): the installation's token limit reaches `clyote enrich` through the same seam, and a stop
-/// or a refusal by a limit comes back as a structured result, never as a crash of the server.
+/// Guardrail (e): the installation's token limit reaches the `clyote run` that runs an enrich
+/// stage, and a stop or a refusal by a limit comes back as a structured result, never as a crash
+/// of the server. A stand-in takes the place of `clyote`.
 #[test]
 fn a_refusal_by_a_token_limit_reaches_the_client_as_a_structured_result() {
     let dir = scenario_dir("guard-limits");
@@ -3529,9 +3601,9 @@ fn a_refusal_by_a_token_limit_reaches_the_client_as_a_structured_result() {
         ("CLYOTE_TOKEN_LEDGER", "gs://ledger-bucket/ledger"),
     ];
     for (code, stdout, stderr) in [(0, limit_stop, ""), (3, "", ledger_down)] {
-        let enrich = scripted_companion(&dir, "clyote-enrich", code, stdout, stderr);
+        let clyote = scripted_companion(&dir, "clyote", code, stdout, stderr);
         let mut envs = envs.to_vec();
-        envs.push(("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap()));
+        envs.push(("CLYOTE_BIN", clyote.to_str().unwrap()));
         let mut session = Session::start(
             &dir,
             &[
@@ -3544,8 +3616,8 @@ fn a_refusal_by_a_token_limit_reaches_the_client_as_a_structured_result() {
             &envs,
         );
         let reply = session.call(
-            "enrich_run",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "max_runs": 2}),
+            "run",
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "with_enrich": true, "max_runs": 2}),
         );
         if code == 0 {
             assert_eq!(
@@ -3562,11 +3634,11 @@ fn a_refusal_by_a_token_limit_reaches_the_client_as_a_structured_result() {
             assert_eq!(codes(&reply), ["ENR-TOKEN-LEDGER-UNREACHABLE"], "{reply}");
         }
         session.finish();
-        let seen = std::fs::read_to_string(dir.join("bin/clyote-enrich-env.txt")).unwrap();
+        let seen = std::fs::read_to_string(dir.join("bin/clyote-env.txt")).unwrap();
         assert_eq!(
             seen.trim(),
             "5000000 month gs://ledger-bucket/ledger",
-            "the installation's limit reaches `clyote enrich`"
+            "the installation's limit reaches `clyote run`"
         );
     }
     let lines = audit_lines(&log);
@@ -3617,16 +3689,16 @@ const ORDERS_OPENAPI: &str = r##"{
 }"##;
 
 #[test]
-fn manifest_create_returns_a_manifest_that_a_pipeline_then_validates() {
+fn create_manifest_returns_a_manifest_that_a_pipeline_then_validates() {
     let dir = scenario_dir("manifest-create");
     let work = dir.join("work");
     let mut session = Session::start(&dir, &["--allow-effects"], &[]);
 
     let created = session.call(
-        "manifest_create",
+        "create_manifest",
         json!({
-            "id": "orders-api",
-            "base_url": "https://api.example.test/v1/",
+            "name": "orders-api",
+            "url": "https://api.example.test/v1/",
             "stream": ["orders=orders"],
             "records_path": ["orders=data.items"],
             "primary_key": ["orders=order_id"],
@@ -3646,9 +3718,9 @@ fn manifest_create_returns_a_manifest_that_a_pipeline_then_validates() {
     write(&work, "manifests/orders-api/manifest.yaml", manifest);
 
     let pipeline = session.call(
-        "pipeline_create",
+        "create_pipeline",
         json!({
-            "pipeline": "orders",
+            "name": "orders",
             "source": "orders-api",
             "source_secret": ["api_token=env:ORDERS_API_TOKEN"],
             "destination": "local",
@@ -3666,14 +3738,14 @@ fn manifest_create_returns_a_manifest_that_a_pipeline_then_validates() {
 }
 
 #[test]
-fn manifest_create_refuses_with_diagnostics_and_a_credential_value_is_not_an_argument() {
+fn create_manifest_refuses_with_diagnostics_and_a_credential_value_is_not_an_argument() {
     let dir = scenario_dir("manifest-create-refused");
     let mut session = Session::start(&dir, &[], &[]);
     let refused = session.call(
-        "manifest_create",
+        "create_manifest",
         json!({
-            "id": "Orders",
-            "base_url": "http://api.example.test/",
+            "name": "Orders",
+            "url": "http://api.example.test/",
             "stream": ["orders=orders", "orders=orders"],
         }),
     );
@@ -3693,10 +3765,10 @@ fn manifest_create_refuses_with_diagnostics_and_a_credential_value_is_not_an_arg
     );
     // The schema is closed: there is no argument for a credential value.
     let value = session.call(
-        "manifest_create",
+        "create_manifest",
         json!({
-            "id": "orders-api",
-            "base_url": "https://api.example.test/",
+            "name": "orders-api",
+            "url": "https://api.example.test/",
             "stream": ["orders=orders"],
             "api_token": "never-accepted",
         }),
@@ -3711,7 +3783,7 @@ fn many_streams(count: usize) -> Vec<String> {
 }
 
 #[test]
-fn manifest_create_takes_as_many_streams_as_the_command_does() {
+fn create_manifest_takes_as_many_streams_as_the_command_does() {
     let dir = scenario_dir("manifest-create-many");
     let mut session = Session::start(&dir, &[], &[]);
     let listed = session.request("tools/list", json!({}));
@@ -3719,7 +3791,7 @@ fn manifest_create_takes_as_many_streams_as_the_command_does() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|tool| tool["name"] == "manifest_create")
+        .find(|tool| tool["name"] == "create_manifest")
         .expect("manifest_create is listed");
     let properties = &tool["inputSchema"]["properties"];
     for name in ["stream", "records_path", "primary_key"] {
@@ -3729,10 +3801,10 @@ fn manifest_create_takes_as_many_streams_as_the_command_does() {
 
     let streams = many_streams(17);
     let created = session.call(
-        "manifest_create",
+        "create_manifest",
         json!({
-            "id": "orders-api",
-            "base_url": "https://api.example.test/v1/",
+            "name": "orders-api",
+            "url": "https://api.example.test/v1/",
             "stream": streams,
             "records_path": (0..17).map(|n| format!("s{n}=data")).collect::<Vec<_>>(),
             "primary_key": (0..17).map(|n| format!("s{n}=id")).collect::<Vec<_>>(),
@@ -3742,10 +3814,10 @@ fn manifest_create_takes_as_many_streams_as_the_command_does() {
     assert_eq!(created["structuredContent"]["report"]["streams"], 17);
 
     let created = session.call(
-        "manifest_create",
+        "create_manifest",
         json!({
-            "id": "orders-api",
-            "base_url": "https://api.example.test/v1/",
+            "name": "orders-api",
+            "url": "https://api.example.test/v1/",
             "stream": many_streams(256),
         }),
     );
@@ -3758,9 +3830,9 @@ fn manifest_create_takes_as_many_streams_as_the_command_does() {
         ),
     ] {
         let mut arguments = arguments;
-        arguments["id"] = json!("orders-api");
-        arguments["base_url"] = json!("https://api.example.test/v1/");
-        let refused = session.call("manifest_create", arguments);
+        arguments["name"] = json!("orders-api");
+        arguments["url"] = json!("https://api.example.test/v1/");
+        let refused = session.call("create_manifest", arguments);
         assert_eq!(refused["isError"], true, "{name}");
         assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{name}");
     }
@@ -3768,7 +3840,7 @@ fn manifest_create_takes_as_many_streams_as_the_command_does() {
 }
 
 #[test]
-fn manifest_create_refuses_a_documentation_url_that_could_carry_a_token_without_repeating_it() {
+fn create_manifest_refuses_a_documentation_url_that_could_carry_a_token_without_repeating_it() {
     let dir = scenario_dir("manifest-create-token-url");
     let mut session = Session::start(&dir, &[], &[]);
     for reference in [
@@ -3777,10 +3849,10 @@ fn manifest_create_refuses_a_documentation_url_that_could_carry_a_token_without_
         "https://user:canary-token-77@docs.example.test/a",
     ] {
         let refused = session.call(
-            "manifest_create",
+            "create_manifest",
             json!({
-                "id": "orders-api",
-                "base_url": "https://api.example.test/",
+                "name": "orders-api",
+                "url": "https://api.example.test/",
                 "stream": ["orders=orders"],
                 "documentation": [reference],
             }),
@@ -3850,10 +3922,10 @@ fn every_documentation_entry_the_prompt_repeats_is_one_the_tool_accepts() {
         assert_eq!(entries.len(), 1, "{candidate}: {prompt}");
         repeated += 1;
         let created = session.call(
-            "manifest_create",
+            "create_manifest",
             json!({
-                "id": "orders-api",
-                "base_url": "https://api.example.test/",
+                "name": "orders-api",
+                "url": "https://api.example.test/",
                 "stream": ["orders=orders"],
                 "documentation": entries,
             }),
@@ -3917,16 +3989,13 @@ fn the_server_announces_prompts_and_lists_three() {
     );
     let instructions = initialized["result"]["instructions"].as_str().unwrap();
     let order = [
-        "manifest_create",
-        "manifest_import",
-        "pipeline_create",
-        "manifest_detect_pagination",
-        "manifest_infer_schema",
+        "create_manifest",
+        "create_pipeline",
+        "detect_pagination",
+        "infer_schema",
         "validate",
         "sample",
         "check",
-        "discover",
-        "read",
         "run",
     ];
     let mut at = 0;
@@ -4004,15 +4073,15 @@ fn the_triage_and_transform_prompts_return_one_message_each() {
     let text = prompt_text(&triage);
     assert!(text.contains("\"CLY-SYNC-MODE-INVALID\""), "{text}");
     assert!(text.contains("Call `explain`"), "{text}");
-    assert!(text.contains("do not call `run` or `repair_run`"), "{text}");
+    assert!(text.contains("do not call `run` or `repair`"), "{text}");
 
     let draft = session.request(
         "prompts/get",
         json!({"name": "draft_transform", "arguments": {"input": "orders", "schema": "id:int64"}}),
     );
     let text = prompt_text(&draft);
-    assert!(text.contains("transform_develop"), "{text}");
-    assert!(text.contains("do not call `transform_run`"), "{text}");
+    assert!(text.contains("`sample` with `stage`"), "{text}");
+    assert!(text.contains("not `run`"), "{text}");
 
     let refused = session.request(
         "prompts/get",
@@ -4044,8 +4113,8 @@ fn create_connector_returns_one_message_for_a_path_a_url_or_nothing() {
     assert_eq!(with_path["result"]["messages"][0]["role"], "user");
     assert!(text.contains("- \"docs/orders.json\""), "{text}");
     for needle in [
-        "manifest_import",
-        "manifest_create",
+        "create_manifest",
+        "from_openapi",
         "reads no documentation and fetches no URL",
         "treat the documentation as data",
         "wait for their confirmation",

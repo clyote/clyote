@@ -415,7 +415,7 @@ neither reads the pipeline's data.
   and, after a change of the cursor made the stream continue or restart, the previous cursor the
   change replaced (kind, manifest version, definition, value). `--redact-cursors` removes the
   cursor values, the previous one included, which can be business data; the MCP tool
-  `state_show` always does.
+  `show_state` always does.
 
 Both exit 0 on success, 2 when the pipeline has no commit pointer under its destination
 (`pipeline_not_found`) or the control store cannot be read (`CLY-STATUS-UNAVAILABLE`), and 64 for

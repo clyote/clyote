@@ -1,6 +1,6 @@
 //! The result of the `ops` tools against their output schemas. After a real `run` into a local
 //! destination, the tools that read or change it without a cloud store run for real here:
-//! `ops_export`, `ops_gc`, `ops_history_audit`, `ops_history_index` and `ops_migrate` with
+//! `export`, `ops_gc`, `ops_history_audit`, `ops_history_index` and `ops_migrate` with
 //! `dry_run`. The others need a Cloud Storage destination (`ops_flat_parts`,
 //! `ops_repartition_plan`, `ops_repartition_apply`, `ops_attachments_inventory`) or a build with the
 //! `http` feature as well (`ops_attachments_sync`); they are checked from recorded results
@@ -12,7 +12,7 @@ use super::super::{BEARER_TOKEN, MockSource, Session, install, scenario_dir};
 use super::Shapes;
 
 pub(super) const CHECKED: &[&str] = &[
-    "ops_export",
+    "export",
     "ops_gc",
     "ops_history_audit",
     "ops_history_index",
@@ -36,10 +36,10 @@ fn the_ops_tools_return_the_documents_of_their_commands_for_a_committed_local_de
 
     // Three records of the committed stream, one on each line: the tool returns them as a string.
     let exported = session.call(
-        "ops_export",
+        "export",
         json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items", "max_records": 3}),
     );
-    shapes.assert_success(CHECKED, "ops_export", &exported);
+    shapes.assert_success(CHECKED, "export", &exported);
     let lines = exported["structuredContent"]["output"]
         .as_str()
         .expect("several records come back as JSON Lines text");
