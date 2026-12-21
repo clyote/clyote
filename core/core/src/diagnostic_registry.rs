@@ -32,7 +32,7 @@ const SOURCES: [(&str, &str); 6] = [
     ("ops.tsv", include_str!("../registry/ops.tsv")),
     (
         "engine/enrich/registry/diagnostics.tsv",
-        include_str!("../../../engine/enrich/registry/diagnostics.tsv"),
+        include_str!("../packaged/engine/enrich/registry/diagnostics.tsv"),
     ),
 ];
 

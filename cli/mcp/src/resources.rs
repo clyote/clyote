@@ -21,7 +21,7 @@ pub(crate) const RESOURCES: &[Resource] = &[
         title: "Manifest schema",
         description: "JSON Schema of a `kind: manifest` document: the description of one HTTP API.",
         mime_type: SCHEMA,
-        text: include_str!("../../../schemas/clyote-manifest.schema.json"),
+        text: include_str!("../packaged/schemas/clyote-manifest.schema.json"),
     },
     Resource {
         uri: clyote_core::resource_uri!("schemas/clyote-pipeline.schema.json"),
@@ -29,7 +29,7 @@ pub(crate) const RESOURCES: &[Resource] = &[
         title: "Pipeline schema",
         description: "JSON Schema of a `kind: pipeline` document: it links a source to a destination and selects streams.",
         mime_type: SCHEMA,
-        text: include_str!("../../../schemas/clyote-pipeline.schema.json"),
+        text: include_str!("../packaged/schemas/clyote-pipeline.schema.json"),
     },
     Resource {
         uri: clyote_core::resource_uri!("docs/reference/clyote-manifest.md"),
@@ -37,7 +37,7 @@ pub(crate) const RESOURCES: &[Resource] = &[
         title: "Manifest reference",
         description: "The manifest reference: authentication, pagination, incremental reads and worked examples.",
         mime_type: MARKDOWN,
-        text: include_str!("../../../docs/reference/clyote-manifest.md"),
+        text: include_str!("../packaged/docs/reference/clyote-manifest.md"),
     },
     Resource {
         uri: crate::prompts::GUIDE_URI,
@@ -45,7 +45,7 @@ pub(crate) const RESOURCES: &[Resource] = &[
         title: "Create a connector from documentation",
         description: "How to write a connector from documentation of an API: the order of the tools and what to extract, with the manifest key each item becomes.",
         mime_type: MARKDOWN,
-        text: include_str!("../../../docs/operations/connector-from-documentation.md"),
+        text: include_str!("../packaged/docs/operations/connector-from-documentation.md"),
     },
     Resource {
         uri: clyote_core::resource_uri!("docs/reference/glossary.md"),
@@ -53,7 +53,7 @@ pub(crate) const RESOURCES: &[Resource] = &[
         title: "Glossary",
         description: "One term for each concept of the product, and the terms not to use.",
         mime_type: MARKDOWN,
-        text: include_str!("../../../docs/reference/glossary.md"),
+        text: include_str!("../packaged/docs/reference/glossary.md"),
     },
 ];
 

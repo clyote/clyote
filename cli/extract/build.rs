@@ -1,7 +1,8 @@
-//! Embed only reviewed manifests, and the editor schemas shipped by this binary.
+//! Embed only reviewed manifests, and the editor schemas shipped by this binary. It reads the copies
+//! under `packaged/` (`dev/scripts/sync-packaged-files.py`), which the published crate carries.
 use std::{env, fs, path::Path};
 fn main() {
-    let root = Path::new("../..");
+    let root = Path::new("packaged");
     let allowlist = root.join("sources/image-manifest-allowlist.sha256");
     println!("cargo:rerun-if-changed={}", allowlist.display());
     let mut seen = std::collections::BTreeSet::new();

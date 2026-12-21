@@ -26,8 +26,10 @@ use records::*;
 use retry::*;
 
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
-    let schema = serde_json::from_str(include_str!("../../../schemas/clyote-manifest.schema.json"))
-        .expect("bundled native manifest schema is JSON");
+    let schema = serde_json::from_str(include_str!(
+        "../packaged/schemas/clyote-manifest.schema.json"
+    ))
+    .expect("bundled native manifest schema is JSON");
     jsonschema::validator_for(&schema).expect("bundled native manifest schema is valid")
 });
 

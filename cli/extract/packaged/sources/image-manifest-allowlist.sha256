@@ -1,0 +1,3 @@
+# Clyote-authored source manifests permitted in local role-image builds.
+# Add an entry only with a matching provenance/license record and review.
+1d4cb47abfbe78f1f80b05c6be86a0d9fe2ca08844d5223cf8961f5b969012a5  sources/pokeapi/0.1.0/manifest.yaml

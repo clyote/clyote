@@ -632,12 +632,10 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
         .filter(|line| line.contains("include_str!("))
     {
         let literal = line.split('"').nth(1).expect("an include_str! path");
-        needed.push(
-            literal
-                .strip_prefix("../../../")
-                .unwrap_or_else(|| panic!("unexpected include path {literal}"))
-                .to_owned(),
-        );
+        let page = literal
+            .strip_prefix("../packaged/")
+            .unwrap_or_else(|| panic!("unexpected include path {literal}"));
+        needed.push(format!("cli/mcp/packaged/{page}"));
         pages += 1;
     }
     assert!(
