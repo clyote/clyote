@@ -1,6 +1,6 @@
 // The message types of the made-up service in manifest.yaml. feed.pb is this file compiled with
 //   protoc --include_imports --descriptor_set_out=feed.pb feed.proto
-// clyote/cli/tests/streaming_grpc_run.rs checks that feed.pb describes exactly these types.
+// cli/extract/tests/streaming_grpc_run.rs checks that feed.pb describes exactly these types.
 syntax = "proto3";
 
 package example.feed.v1;

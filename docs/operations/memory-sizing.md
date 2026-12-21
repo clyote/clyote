@@ -182,7 +182,7 @@ above, and from `max_partitions` (the count of partitions).
   retained. A row that would pass the budget fails the run with a budget error before
   any child request or page, so no partial publication follows. It is a fixed bound,
   not a pipeline option. Streams with a parent run serially:
-  `parallel_streams_supported` (`clyote/core/src/execution/runner.rs`) refuses
+  `parallel_streams_supported` (`core/core/src/execution/runner.rs`) refuses
   the parallel path for any stream that resolves a parent, so one run never holds two
   copies of a parent for concurrent children. The partitions of one such child can be
   read at once (`partitions.concurrency`), over the one copy of the parent. A number is charged for its retained digits too (the
@@ -433,7 +433,7 @@ and CPUs of the instance the process runs in. The instance is `CLYOTE_INSTANCE_M
 (see the [deployment contract](deployment-contract.md#environment-variables)), else the cgroup
 v2 `memory.max`, else the cgroup v1 `memory.limit_in_bytes`; with no limit found, every default
 stays at the figures above (run budget 256 MiB, dedup buffer 64 MiB, DuckDB its own defaults).
-The formulas are in `clyote/core/src/execution/profile.rs`. A quarter of the memory is
+The formulas are in `core/core/src/execution/profile.rs`. A quarter of the memory is
 the run budget, between 72 MiB (the smallest budget that validates with the default batch and
 record sizes) and 256 MiB. The dedup buffer is the smaller of an eighth of the instance,
 clamped to 16 to 256 MiB, and three quarters of the actual run budget. DuckDB's
@@ -620,7 +620,7 @@ out-of-memory or full temp directory (read from `destinations/duckdb/src/sink.rs
 not run in a test): every engine error while extraction stages records becomes
 `ExecutionError::Sink`, which ends the run `execution_failed`. A full temp directory gives the same
 code, because the engine's own message is discarded. `storage_failed` is the code only when the
-database cannot be opened (`clyote/cli/src/runtimes/duckdb.rs`), not for a run that outgrows
+database cannot be opened (`cli/extract/src/runtimes/duckdb.rs`), not for a run that outgrows
 the instance. A publication failure on the database after the extraction is durable is released
 for retry, not ended, because its message starts with `database_`. No cgroup measurement of
 DuckDB exists: the host figures above show the resident set can pass the memory limit.
@@ -935,7 +935,7 @@ The pointer reads of a run go from one for each batch to a constant 7 whatever t
 
 ### Causes, in the order of the cells each explains
 
-1. **A read of the commit pointer for every batch** (`clyote/core/src/execution/runner/read_window.rs`,
+1. **A read of the commit pointer for every batch** (`core/core/src/execution/runner/read_window.rs`,
    `map_judged_records`, through `LeaseSupervisor::record_context`, `execution/lease.rs`, to
    `commit/metadata.rs::read_record_context`). A batch is 1,000 records or 1 MiB of estimated heap, so wide records
    and tiny nested objects make thousands of reads: 7,156 for 50,000 dense records of 2 KB. It explains every slow
@@ -949,7 +949,7 @@ The pointer reads of a run go from one for each batch to a constant 7 whatever t
    outcome code set that `commit/recovery.rs` accepts). A record over `resources.record_bytes`, a quota, the memory budget and the
    dedup buffer all looked alike; the registered `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED` reached no output. Changing the
    outcome set changes what a run records, so the cause goes to an event. Fixed in `2a842876`, `99cf58ca`, `0aaa55bb`.
-4. **A spill cap above what the instance can hold** (`common/runtime/src/resources.rs`). The spill cap
+4. **A spill cap above what the instance can hold** (`core/runtime/src/resources.rs`). The spill cap
    defaulted to 1 GiB while Cloud Run's local filesystem is memory. Fixed in `8896086c`.
 5. **Copies in the mapper** (`mapping.rs`, `map_record_leniently`): about 17 percent of the in-process time of the
    flat cells. Fixed in `6d5b7450`.

@@ -3,7 +3,7 @@
 # Subprocess `clyote run` has no HTTP endpoint (so no serve token applies). To call `clyote serve`
 # over HTTP instead, see `clyote_serve_asset.py`.
 #
-# Contract notes (from `clyote/cli/src/commands/run.rs` and `common/runtime/src/result.rs`):
+# Contract notes (from `cli/extract/src/commands/run.rs` and `core/runtime/src/result.rs`):
 # - Exit `0`: JSON result is on stdout (`run_id`, `status`, `reused`, `run_record`, `outputs`,
 #   `bigquery_outputs`, `duckdb_outputs`, `error_code`, optional `idle`, `windows_remaining`).
 # - Exit `3` or `4` when `reused: true`: the stored outcome JSON is printed on stdout.

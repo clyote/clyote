@@ -8,8 +8,8 @@ rust-version.workspace = true
 description = "The Snowflake destination: SQL API v2 client, planner, control records and publication."
 
 [dependencies]
-clyote-core = { path = "../../clyote/core" }
-clyote-http = { path = "../../common/http" }
+clyote-core = { path = "../../core/core" }
+clyote-http = { path = "../../core/http" }
 reqwest.workspace = true
 uuid.workspace = true
 serde.workspace = true

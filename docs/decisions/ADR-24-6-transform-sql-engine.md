@@ -26,4 +26,4 @@ Upgrade these four crates together so Arrow and DataFusion versions stay aligned
 
 - Runnel Transform restricts execution to read-only SQL over explicitly supplied Arrow relations, rejects object-store access from SQL, disables disk spill, and enforces bounded query memory.
 - Mixed-case identifiers must be quoted according to DataFusion's SQL identifier rules.
-- See the [Runnel Transform engine guide](../../transform/engine/README.md), [Runnel Transform operations guide](../operations/transform.md), and [Repository layout](../architecture/repository-layout.md) for usage, limits, and crate dependency boundaries.
+- See the [Runnel Transform engine guide](../../engine/transform/README.md), [Runnel Transform operations guide](../operations/transform.md), and [Repository layout](../architecture/repository-layout.md) for usage, limits, and crate dependency boundaries.

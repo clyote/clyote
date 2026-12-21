@@ -92,10 +92,10 @@ including when a Send response is dropped inside an async task.
 
 ## Evidence and references
 
-Core fixtures in `clyote/core/tests/unit/execution/tests/requester_transport.rs` and
-`clyote/core/tests/response_wait_contexts.rs` cover validation, request propagation, capability refusal
+Core fixtures in `core/core/tests/unit/execution/tests/requester_transport.rs` and
+`core/core/tests/response_wait_contexts.rs` cover validation, request propagation, capability refusal
 and failed-publication visibility. Adapter tests in
-`common/http/tests/unit/tests/policy_tests.rs` use actual local TLS peers for stalled
+`core/http/tests/unit/tests/policy_tests.rs` use actual local TLS peers for stalled
 handshake/headers/body, progress, total timeout, roots and worker reuse. These
 are local caller evidence, not real-provider or kernel socket-option proof.
 Final commands/results belong to the

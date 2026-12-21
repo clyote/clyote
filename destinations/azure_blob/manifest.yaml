@@ -1,6 +1,6 @@
-# Azure Blob Storage destination. Compiled in with the Cargo feature `azure` (clyote/cli/Cargo.toml); a
+# Azure Blob Storage destination. Compiled in with the Cargo feature `azure` (cli/extract/Cargo.toml); a
 # build without it refuses the type with CLY-TYPE-NOT-COMPILED. The object fields are the shared object
-# contract in clyote/core/src/destinations/objects.rs. The bucket and raw_path fields are left out:
+# contract in core/core/src/destinations/objects.rs. The bucket and raw_path fields are left out:
 # the adapter does not accept them (allowed_fields in providers/azure/blob/src/destination.rs). The
 # container and the storage account replace the bucket, so an Iceberg table lives under an abfss://
 # location of them.

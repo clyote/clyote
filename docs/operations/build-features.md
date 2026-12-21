@@ -59,7 +59,7 @@ host (Linux/macOS/Windows, amd64/arm64), verifies GitHub's SHA-256, extracts
 it under `target/libduckdb` and prints the `LIBRARY_PATH` and
 `LD_LIBRARY_PATH` exports to use for the build and test run.
 
-The default is `default = ["http", "gcs", "localfs", "secrets", "otel-otlp"]` (`clyote/cli/Cargo.toml`): the HTTP source, two destinations, the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote-ops` registers any. Add `bigquery`, `postgres` or `iceberg`
+The default is `default = ["http", "gcs", "localfs", "secrets", "otel-otlp"]` (`cli/extract/Cargo.toml`): the HTTP source, two destinations, the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote-ops` registers any. Add `bigquery`, `postgres` or `iceberg`
 to a build that needs them, for example `--features http,gcs,bigquery,postgres,iceberg`.
 
 The dedup spill of `append_deduped` and `overwrite_deduped` is not a Cargo feature: every
@@ -280,7 +280,7 @@ destinations the build compiles, for example `Destination type must be gcs.` in 
 `http,gcs` build. The diagnostic lists only the registered adapters, including DuckDB when enabled.
 
 Only compiled adapters are registered with the core (`register_destinations` in
-`clyote/cli/src/main.rs`). An adapter left out is declared to the core as
+`cli/extract/src/main.rs`). An adapter left out is declared to the core as
 not compiled, with its feature: a destination through
 `clyote_core::destinations::register_not_compiled` (which also takes its
 terminal-record prefix), and the declarative source adapter through
@@ -571,8 +571,8 @@ not been observed on a split run. After the first split run, read the duration o
 re-split any group that is near the limit.
 
 Tests that need an adapter compile only with its feature. The missing-feature tests
-(`clyote/cli/tests/features.rs` and the `cfg(not(feature = ...))` tests in
-`clyote/cli/tests/unit/commands/tests.rs`) compile only into builds that leave the
+(`cli/extract/tests/features.rs` and the `cfg(not(feature = ...))` tests in
+`cli/extract/tests/unit/commands/tests.rs`) compile only into builds that leave the
 feature out, and check the diagnostic above. A plain `cargo test` therefore runs
 those whose feature the default build leaves out; the full profiles of `clyote` run all of them (the `small`
 profile leaves out the most, `gcs` alone is the build without `http`, and `http,otel` is the build with `otel` and

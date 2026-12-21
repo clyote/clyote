@@ -2,20 +2,20 @@
   "origin": "Project-authored example with fictional herbarium records.",
   "license": "Product license. Repository example.",
   "patterns": [
-    "enrich/examples/herbarium-memos/*"
+    "cli/enrich/examples/herbarium-memos/*"
   ],
   "files": [
-    "enrich/examples/herbarium-memos/README.md",
-    "enrich/examples/herbarium-memos/pipelines/growth-cause-analysis.yaml",
-    "enrich/examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml",
-    "enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml",
-    "enrich/examples/herbarium-memos/pipelines/pollination-check-analysis.yaml",
-    "enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml",
-    "enrich/examples/herbarium-memos/manifests/survey-memos-listed-files/manifest.yaml",
-    "enrich/examples/herbarium-memos/manifests/survey-memos-view/manifest.yaml",
-    "enrich/examples/herbarium-memos/prompts/growth-cause-sentiment.md",
-    "enrich/examples/herbarium-memos/prompts/growth-cause-transcription.md",
-    "enrich/examples/herbarium-memos/prompts/memo_summary.j2",
-    "enrich/examples/herbarium-memos/taxonomies/growth-topic.yaml"
+    "cli/enrich/examples/herbarium-memos/README.md",
+    "cli/enrich/examples/herbarium-memos/pipelines/growth-cause-analysis.yaml",
+    "cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml",
+    "cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml",
+    "cli/enrich/examples/herbarium-memos/pipelines/pollination-check-analysis.yaml",
+    "cli/enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml",
+    "cli/enrich/examples/herbarium-memos/manifests/survey-memos-listed-files/manifest.yaml",
+    "cli/enrich/examples/herbarium-memos/manifests/survey-memos-view/manifest.yaml",
+    "cli/enrich/examples/herbarium-memos/prompts/growth-cause-sentiment.md",
+    "cli/enrich/examples/herbarium-memos/prompts/growth-cause-transcription.md",
+    "cli/enrich/examples/herbarium-memos/prompts/memo_summary.j2",
+    "cli/enrich/examples/herbarium-memos/taxonomies/growth-topic.yaml"
   ]
 }

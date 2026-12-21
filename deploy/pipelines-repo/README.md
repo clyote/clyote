@@ -25,7 +25,7 @@ write opt-in, isolated resources and evidence checks. The release smoke already
 reads `CLYOTE_SMOKE_*`. Use `CLYOTE_PROOF_PROJECT`, `CLYOTE_PROOF_BUCKET`,
 `CLYOTE_PROOF_REGION` and `CLYOTE_PROOF_PREFIX` as the contract for relocated
 drivers. When migrating the proof drivers under `dev/scripts/cloud-proofs/`, `dev/scripts/cloud-events-proof.sh`
-and live fixtures such as `common/runtime/tests/events_live.rs`, replace
+and live fixtures such as `core/runtime/tests/events_live.rs`, replace
 their fixed target names with required inputs and pass those inputs to any
 child processes. Keep the live opt-in guard. Record run IDs, committed object
 generations, destination checks and cleanup for each proof.

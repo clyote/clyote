@@ -368,7 +368,7 @@ fn pinned_commit_record_passes_the_registered_terminal_reader() {
 fn pinned_table_view_pointer_passes_the_view_resolver() {
     register().unwrap();
     let bytes = clyote_test_fixtures::read(
-        "clyote/core/tests/fixtures/control-records/pointer-bigquery-stream.json",
+        "core/core/tests/fixtures/control-records/pointer-bigquery-stream.json",
     );
     let mut store = MemoryStore::default();
     store.put_fixture("pipelines/conn/commit-pointer.json", bytes.trim_ascii_end());

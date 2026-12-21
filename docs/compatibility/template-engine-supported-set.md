@@ -1,7 +1,7 @@
 # The template engine's supported set
 
 Templates the native grammar does not read go to one engine, MiniJinja 3.0.5, behind
-`clyote/core/src/template_engine/`. Before a template runs, a reader walks its syntax tree and
+`core/core/src/template_engine/`. Before a template runs, a reader walks its syntax tree and
 accepts it only if every name in it is in the set below; any other template is refused at validation with
 `CLY-TEMPLATE-UNSUPPORTED`, before a request is made. The design is in
 [minijinja-replacement-note.md](../architecture/minijinja-replacement-note.md).

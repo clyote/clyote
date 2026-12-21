@@ -11,7 +11,7 @@ Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, 
 ## Sync-mode matrix
 
 Every destination type, one row each, from the manifests under `destinations/` and the pairs each type declares. A test
-(`clyote/cli/tests/type_pages.rs`) keeps the table equal to them. `Implemented` is a stable destination, `Experimental` a
+(`cli/extract/tests/type_pages.rs`) keeps the table equal to them. `Implemented` is a stable destination, `Experimental` a
 destination that no test has run against a real service or an emulator, `Not accepted` a pair the type refuses. What each
 write mode promises, and where a destination does less, is stated once in
 [Write modes: one contract](../reference/delivery-guarantees.md#write-modes-one-contract). Iceberg is an option of `gcs`,
@@ -111,7 +111,7 @@ and repartitioning read every codec listed above. The committed-object preflight
 accepts those codecs and refuses others. Deflate and zstandard blocks are
 decompressed under the same byte budget as Snappy blocks.
 
-Verified by tests in `common/formats/tests/compression.rs`: each codec
+Verified by tests in `core/formats/tests/compression.rs`: each codec
 round-trips 1,000 records through the library readers and the committed-object
 reader; a view holding Snappy and Zstandard objects compacts with
 `append_deduped`. Not verified: that BigQuery load jobs and DuckDB read each
@@ -128,7 +128,7 @@ This section keeps what that page does not cover.
 - Compaction, repartitioning, Iceberg tables and a GCS `empty_part` refuse CSV. The [features table](#formats-by-feature)
   lists each refusal with its diagnostic code.
 
-The unit tests in `common/formats/tests/unit/csv_format/` and `common/formats/tests/unit/csv_read/` check the exact bytes
+The unit tests in `core/formats/tests/unit/csv_format/` and `core/formats/tests/unit/csv_read/` check the exact bytes
 of a small object, read hostile strings back unchanged, read every type with nulls back as the Parquet decode gives it,
 read JSON text, timestamps and embedded line breaks back with the `csv` crate (a standard RFC 4180 reader), and refuse
 each non-canonical form the reader must refuse. Not verified: that BigQuery, DuckDB, PostgreSQL or any other loader
@@ -150,7 +150,7 @@ there. This section keeps what that page does not cover.
 - A destination that never named `jsonl` writes the objects and the identity it wrote before.
 - A single JSON array in one document is not an option of this format.
 
-The unit tests in `common/formats/tests/unit/jsonl_format/` and `common/formats/tests/unit/jsonl_read/` check the exact
+The unit tests in `core/formats/tests/unit/jsonl_format/` and `core/formats/tests/unit/jsonl_read/` check the exact
 bytes of a small object, read hostile strings back unchanged, read every type with nulls back as the Parquet decode
 gives it, read each line with a standard JSON reader, keep integers past 2^53 digit for digit, and refuse each
 non-canonical form the reader must refuse. Not verified: that BigQuery, DuckDB, PostgreSQL or any other loader reads
@@ -183,7 +183,7 @@ order as Parquet. An ORC file has no `clyote.output_contract_version` key; see [
   instant. Parquet and CSV store these instants.
 - Clyote's reader accepts an ORC object only when its columns are the stream's columns, with the same names, order and
   types, and refuses any other object. A decimal or time column is read back from its text.
-- The unit tests in `common/formats/tests/unit/orc_format/` check every type with nulls against the Parquet decode, the
+- The unit tests in `core/formats/tests/unit/orc_format/` check every type with nulls against the Parquet decode, the
   types the mapping names, hostile strings and JSON text, several stripes, other columns, a damaged object, the row
   budget, each codec, a column type the library cannot write and the instants the library refuses. `orc_conforms_to_output_contract` checks the output
   contract. `an_orc_destination_runs_twice_through_the_binary` runs a complete destination twice.
@@ -211,8 +211,8 @@ command before it touches storage, and it carries the diagnostic code named in t
 
 `clyote read` reads a source, not a destination, so no format applies to it. The refusal tests are in
 `adapters/iceberg/tests/unit/contract/iceberg_validation_tests.rs`, `providers/gcp/gcs/tests/unit/flat_parts/tests.rs`,
-`clyote/ops/tests/flat_parts_inputs.rs`, `common/formats/tests/unit/repartition_tests.rs` and
-`clyote/core/tests/unit/destinations/objects/compression_tests.rs`.
+`cli/ops/tests/flat_parts_inputs.rs`, `core/formats/tests/unit/repartition_tests.rs` and
+`core/core/tests/unit/destinations/objects/compression_tests.rs`.
 
 ### Exact decimal columns
 
@@ -316,7 +316,7 @@ directly. The BigQuery planner emits the same order as SQL:
 _clyote_stage_ordinal DESC`, with a canonical row hash as a last deterministic
 tie-break. Only validated, quoted identifiers reach the SQL.
 
-A shared fixture (`clyote/core/tests/fixtures/dedup/winner-parity.json`)
+A shared fixture (`core/core/tests/fixtures/dedup/winner-parity.json`)
 covers date-time, integer, and date cursors. These tests must keep its expected
 rows: the core rule, GCS compaction through real Avro and Parquet objects, and
 the planned BigQuery `ORDER BY` applied to the same rows by an offline

@@ -233,7 +233,7 @@ streams:
 ## Guarantees
 
 The directory store gives the commit protocol what it needs from Cloud Storage, and the same
-[store contract suite](../../clyote/core/src/commit/store_contract.rs) holds it and an in-memory store to it:
+[store contract suite](../../core/core/src/commit/store_contract.rs) holds it and an in-memory store to it:
 
 - **One winner.** A create-only write and a compare-and-swap are made under an exclusive lock on the store's
   lock file, so of any number of writers, in any number of processes, that expect the same generation, one wins and

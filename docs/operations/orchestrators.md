@@ -46,7 +46,7 @@ run_id = UUIDv5(namespace = URL namespace, name = "clyote:pipeline:{pipeline_id}
 | `airflow-demo-1:2` (second run of a chain) | `f5b18211-17b4-5723-9dcf-28cfb9784dee` |
 | `airflow-demo-1-r1` | `100085a9-a921-55dd-9cf2-5f3783f69fb1` |
 
-A unit test in `common/runtime` derives these three values from the code and checks that this page quotes them, so the page cannot drift from the code. To compute one:
+A unit test in `core/runtime` derives these three values from the code and checks that this page quotes them, so the page cannot drift from the code. To compute one:
 
 ```sh
 python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "clyote:pipeline:%s:invocation:%s" % (sys.argv[1], sys.argv[2])))' example-pipeline airflow-demo-1
@@ -225,10 +225,10 @@ Nothing in this table ran from an orchestrator. The files under `deploy/orchestr
 | Item | What was run | Where |
 |---|---|---|
 | `clyote run --idempotency-key` reuse (`reused: false`, then `reused: true`) | The CLI twice with one key against DuckDB | Local, no orchestrator |
-| Exit `2` (invalid source) and exit `3` (unreachable source host) | The CLI | `clyote/cli/tests/exit_codes.rs` |
+| Exit `2` (invalid source) and exit `3` (unreachable source host) | The CLI | `cli/extract/tests/exit_codes.rs` |
 | `GET /status` on a DuckDB destination: known run `200`, unknown `404`, malformed id `400`, other path `404` | A real `clyote serve` | Local, no orchestrator |
 | Cloud Scheduler to `clyote serve` on Cloud Run at 30 s, 60 s and hourly | Measured (`us-central1`, 2026-11-20 and 21) | [Cloud Run scheduling](cloud-run-scheduling.md#measured-a-60-second-cadence-on-cloud-run) |
-| Exit `4` after SIGTERM | Implemented from the same terminal state. `clyote/cli/tests/sigterm_exit.rs` sends SIGTERM to a real `clyote run` that waits on a slow loopback source and asserts exit `4`, the `cancelled` terminal event and the stored outcome under the same key. **It was written without being run.** The streaming-source test sends SIGTERM to a real run too and asserts only that the exit is not a success | `clyote/cli/tests/sigterm_exit.rs`, not run |
+| Exit `4` after SIGTERM | Implemented from the same terminal state. `cli/extract/tests/sigterm_exit.rs` sends SIGTERM to a real `clyote run` that waits on a slow loopback source and asserts exit `4`, the `cancelled` terminal event and the stored outcome under the same key. **It was written without being run.** The streaming-source test sends SIGTERM to a real run too and asserts only that the exit is not a success | `cli/extract/tests/sigterm_exit.rs`, not run |
 | `GET /status` on a GCS or BigQuery destination, and the Cloud Run authentication path | Not run | Not run |
 | Airflow and Cloud Composer DAGs (including the repair DAG), Dagster assets, the repair job and the example package | Not run; syntax-checked by hand with `py_compile`. A hosted job to import and replay them exists and has not run yet | [What the hosted job checks](#what-the-hosted-job-checks) |
 | The real binary from an Airflow `dags test` and from the Dagster example asset | Not run. Hosted jobs `airflow-e2e` and `dagster-e2e` exist and have not run yet | [`deploy/orchestrators/e2e/`](../../deploy/orchestrators/e2e/README.md) |

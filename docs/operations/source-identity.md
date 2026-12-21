@@ -74,7 +74,7 @@ every selected stream of the pipeline.
 The preflight refuses an incremental stream before extraction when either its append identity (the output
 schema and partition scope) or its cursor identity (its resolved definition) changed. Three upgrades of the
 Herbarium surveys group were run offline against the committed state of the one before them
-(`clyote/core/tests/stream_identity_isolation.rs`):
+(`core/core/tests/stream_identity_isolation.rs`):
 
 | Upgrade | Stream | Result |
 | --- | --- | --- |

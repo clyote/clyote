@@ -1,5 +1,5 @@
 //! The winner of each key in a ClickHouse `overwrite_deduped` table, against the shared winner
-//! fixture (`clyote/core/tests/fixtures/dedup/winner-parity.json`).
+//! fixture (`core/core/tests/fixtures/dedup/winner-parity.json`).
 //!
 //! No server is needed. The publication path of the runtime runs against a transport fake that
 //! captures the `JSONEachRow` body of the staging insert, and a small evaluator applies the rule
@@ -21,7 +21,7 @@ use std::time::Duration;
 use url::Url;
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../core/core/tests/fixtures/dedup/winner-parity.json");
 
 /// Captures the body of every staging insert and answers the count of the staged rows.
 #[derive(Default)]

@@ -171,7 +171,7 @@ For `CLY-MSSQL-DESTINATION-DATABASE-FAILED` the failure also carries a closed `r
 ## What was run
 
 Against Azure SQL Edge, one container at a time, with the tests in
-`adapters/mssql/tests/destination.rs` and `clyote/cli/tests/mssql_destination.rs`, each run
+`adapters/mssql/tests/destination.rs` and `cli/extract/tests/mssql_destination.rs`, each run
 alone and then as a suite:
 
 - 24 destination tests: thirty concurrent runs produce a single commit; two racing runs have one

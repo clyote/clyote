@@ -14,11 +14,11 @@ use std::{
     time::{Duration, Instant},
 };
 #[allow(dead_code)]
-#[path = "../../../../common/formats/tests/date_partitioning/support.rs"]
+#[path = "../../../../core/formats/tests/date_partitioning/support.rs"]
 mod format_support;
 use format_support::{Store, at, schema};
 #[allow(dead_code)]
-#[path = "../../../../common/formats/tests/date_partitioning/execution.rs"]
+#[path = "../../../../core/formats/tests/date_partitioning/execution.rs"]
 mod execution;
 use execution::{Fault, Faults, Http, PointerRead, Project};
 #[path = "support/bounded_gcs.rs"]

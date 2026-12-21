@@ -15,7 +15,7 @@ command refuses every private host in every build.
 
 ## What is refused by default
 
-The policy in [common/http/src/egress.rs](../../common/http/src/egress.rs)
+The policy in [core/http/src/egress.rs](../../core/http/src/egress.rs)
 refuses a destination whose address or name falls in one of these classes:
 
 - unspecified: `0.0.0.0` and `::`;

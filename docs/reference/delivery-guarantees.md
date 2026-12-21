@@ -43,8 +43,8 @@ says how its type does it; where a destination does less than the promise, the d
 [Divergences](#divergences-from-the-single-contract) and nowhere else. Tests keep the matrix, the destination index,
 the [schema drift table](schema-drift.md#support-by-destination) and the table of
 [what a commit makes visible](#what-a-commit-makes-visible) equal to the manifests under
-`destinations/` and to what each type declares in code (`clyote/cli/tests/type_pages.rs`,
-`clyote/core/tests/destination_manifests.rs`).
+`destinations/` and to what each type declares in code (`cli/extract/tests/type_pages.rs`,
+`core/core/tests/destination_manifests.rs`).
 
 A write mode says what a run leaves in the destination for a stream. There are four: `append`, `overwrite`,
 `append_deduped` and `overwrite_deduped`. They pair with the sync mode of the stream. The pairs a destination can
@@ -196,7 +196,7 @@ not that every promise holds the same way.
 | W2 | `write_mode` has no default: a document that omits it is refused (the column above gives the code). On the other types an omitted mode is the one the column names. The Databricks page describes a default by sync mode that `clyote validate` does not reach, because the type declares no default. | `local`, `gcs`, `s3`, `azure_blob`, `iceberg`, `bigquery`, `databricks` |
 | W3 | `reject_empty_overwrite` is a setting (default `true`) on `local`, `gcs`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql`, `mssql`, `bigquery` and `databricks`. On ClickHouse it is accepted only as `true`, and on Snowflake, Redshift and Sheets the refusal is always on and no setting exists. | `local`, `gcs`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql`, `mssql`, `bigquery`, `databricks`, `clickhouse`, `snowflake`, `redshift`, `sheets` |
 | W4 | The shape of the primary key differs. Object stores take an ordered key of several paths. PostgreSQL takes one top-level column that is not `jsonb`. MySQL serialises the key into at most 2,048 bytes; a composite key is accepted by the code and no test covers it. SQL Server takes paths that are declared top-level scalar fields. BigQuery takes at most three keys. Databricks takes exactly one path of a type that compares exactly. ClickHouse orders the table by the key. The DuckDB page states no shape. | `local`, `gcs`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql`, `mssql`, `bigquery`, `databricks`, `clickhouse` |
-| W5 | The winner rule is owned by `clyote_core::dedup`, and object stores and BigQuery apply it from the shared code over the shared fixture `clyote/core/tests/fixtures/dedup/winner-parity.json`. DuckDB, PostgreSQL, MySQL, SQL Server and Databricks restate the rule in their own SQL (`cursor DESC`, then the later position, nulls last) and each has a test over the same fixture: DuckDB in the hosted gate, PostgreSQL, MySQL and SQL Server against a disposable server in their `test-*-local.sh` scripts, Databricks over the SQL its planner emits. ClickHouse gives every row of a run the same run version and lets `ReplacingMergeTree` pick one row per key, so the cursor does not take part in its ranking; the ignored test `open_a_clickhouse_overwrite_deduped_run_keeps_the_row_with_the_highest_cursor` states the rule and fails until that changes. ClickHouse also does not refuse a null or missing key (`CLY-DEDUP-PRIMARY-KEY-MISSING`) and does not apply the `CLY-DEDUP-CURSOR-*` checks of the shared code. | `clickhouse` |
+| W5 | The winner rule is owned by `clyote_core::dedup`, and object stores and BigQuery apply it from the shared code over the shared fixture `core/core/tests/fixtures/dedup/winner-parity.json`. DuckDB, PostgreSQL, MySQL, SQL Server and Databricks restate the rule in their own SQL (`cursor DESC`, then the later position, nulls last) and each has a test over the same fixture: DuckDB in the hosted gate, PostgreSQL, MySQL and SQL Server against a disposable server in their `test-*-local.sh` scripts, Databricks over the SQL its planner emits. ClickHouse gives every row of a run the same run version and lets `ReplacingMergeTree` pick one row per key, so the cursor does not take part in its ranking; the ignored test `open_a_clickhouse_overwrite_deduped_run_keeps_the_row_with_the_highest_cursor` states the rule and fails until that changes. ClickHouse also does not refuse a null or missing key (`CLY-DEDUP-PRIMARY-KEY-MISSING`) and does not apply the `CLY-DEDUP-CURSOR-*` checks of the shared code. | `clickhouse` |
 | W6 | One row per key in the view a reader sees is not uniform. `compact_every_runs` above 1 on an object store leaves a key once per run until the next merge (Iceberg forces 1). BigQuery in an incremental run replaces only the keys it read, so a table has one row per key only if it had before. ClickHouse `overwrite_deduped` can show two rows of a key until background merges finish. | `local`, `gcs`, `s3`, `azure_blob`, `iceberg`, `bigquery`, `clickhouse` |
 | W7 | The commit is not one atomic unit. DuckDB writes the rows, the state and the run record in one transaction and moves the pointer to it in a separate step. BigQuery publishes its control state after the job succeeded and can recover the job by its identifier. Databricks in `separate` mode runs one journaled statement per stream and a reader can see a partial publication. MySQL commits table creation and added columns before the row transaction. ClickHouse swaps each table on its own and keeps no transaction across streams, and an `append` whose insert spans more than one block is not atomic. Sheets appends one request per tab, and Pub/Sub and Kafka send their batches as separate requests, so a run is not one unit there. `devnull` stores nothing, so it has no commit and no view. | `duckdb`, `mysql`, `bigquery`, `databricks`, `clickhouse`, `sheets`, `pubsub`, `kafka`, `devnull` |
 | W8 | A retried run delivers its rows again: Sheets append, Pub/Sub and Kafka are at-least-once, also with a `control` location, and ask the reader to drop repeats by `_clyote_raw_id`. | `sheets`, `pubsub`, `kafka` |
@@ -231,13 +231,13 @@ are existing codes and stay as they are until the owner decides on one.
 
 ## Cross-destination conformance suite
 
-The one contract above is also a test: `clyote/cli/tests/write_modes/` runs the same scenarios through the `clyote`
+The one contract above is also a test: `cli/extract/tests/write_modes/` runs the same scenarios through the `clyote`
 binary against each destination and compares what a reader sees with one model of the contract
 (`dev/test-fixtures/src/write_modes.rs`, where the model `expected_view` is the only place the rule is written as code).
 A destination takes part by implementing the `Harness` trait there: the lines of its destination document, how it reads
 its committed view and its committed cursors, and how a run stops before its commit. The five standard pairs run for
 every scenario that applies to them; the other pairs are refused offline and are covered over every type by
-`clyote/cli/tests/destination_contracts.rs`.
+`cli/extract/tests/destination_contracts.rs`.
 
 | Scenario | Modes | What it states |
 |---|---|---|
@@ -270,14 +270,14 @@ killed process. The adapter test
 `a_failed_checkpoint_transaction_leaves_no_rows_and_no_cursor` is the proof for the open transaction.
 
 `gcs` is ported too, once for each format its manifest lists, over a real Cloud Storage client and the floci-gcp emulator
-(`clyote/cli/tests/write_modes/gcs.rs`). Its tests are ignored without the emulator and run in the `gcs-emulator` job of the
+(`cli/extract/tests/write_modes/gcs.rs`). Its tests are ignored without the emulator and run in the `gcs-emulator` job of the
 Gate and in `dev/scripts/test-gcs-emulator.sh`. The crash is the same killed process as for `local`, and its resume half is
 the ignored test `full_gcs_resumes_after_a_crash`, which waits once for the lease of the killed runs and runs in the same
 job. The emulator is a third-party server, so the run shows the contract over the store's protocol and nothing about Google's service.
 
 The other types are not ported yet. The pattern, for each of them:
 
-1. Write `clyote/cli/tests/write_modes/<destination>.rs`: a struct that implements `Harness`, with the `type:` lines of a
+1. Write `cli/extract/tests/write_modes/<destination>.rs`: a struct that implements `Harness`, with the `type:` lines of a
    valid destination document, a `view` that reads the committed rows back as `Seen`, `committed_cursors` (the
    `cursor_states` of the commit pointer, which the table destinations keep in `clyote_control_objects`) and
    `stop_before_commit`.
@@ -458,8 +458,8 @@ named is read from the code.
   [output contract](output-contract.md) are in each part, in the contract's names and types, each row
   holds a value in each of them, each part and the control store record the contract version, and
   `append_deduped` and `append` keep the same columns. One test of each form checks that, with the
-  rule in `clyote/cli/tests/support/output_contract_check.rs`: the four pull forms in
-  `clyote/cli/tests/streaming_source_run.rs` (`output_contract_conformance`), the webhook in
+  rule in `cli/extract/tests/support/output_contract_check.rs`: the four pull forms in
+  `cli/extract/tests/streaming_source_run.rs` (`output_contract_conformance`), the webhook in
   `streaming_webhook_run.rs` and gRPC in `streaming_grpc_run.rs`.
 - **The schema drift policy is the batch one.** A new field is applied and reported with
   `CLY-SCHEMA-DRIFT-ADDITIVE`, a type change that loses data is refused with

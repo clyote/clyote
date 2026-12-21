@@ -14,7 +14,7 @@ gcp-iam = ["dep:clyote-gcp-auth"]
 destination = ["dep:serde_json_canonicalizer", "dep:jsonschema"]
 
 [dependencies]
-clyote-core = { path = "../../clyote/core" }
+clyote-core = { path = "../../core/core" }
 clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 serde.workspace = true
@@ -33,7 +33,7 @@ serde_json_canonicalizer = { workspace = true, optional = true }
 jsonschema = { workspace = true, optional = true }
 
 [dev-dependencies]
-clyote-formats = { path = "../../common/formats" }
+clyote-formats = { path = "../../core/formats" }
 sha2.workspace = true
 hex.workspace = true
 

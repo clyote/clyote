@@ -78,7 +78,7 @@ together: no destination plans a repair that it cannot run.
   type. `bigquery` and `databricks` publish a run by load jobs or staged files and a statement per stream, and have no
   repair window for that path; `clickhouse` keeps no commit pointer to record a repair's progress in; `kafka`,
   `pubsub`, `sheets` and `devnull` keep no table of rows that a range could be replaced in. `devnull` is also
-  refused end to end through the binary (`clyote/cli/tests/audit_regression/repair.rs`).
+  refused end to end through the binary (`cli/extract/tests/audit_regression/repair.rs`).
 - On `gcs`, the `staging` layout has every case of the proof and the `flat_parts` layout has cases 1, 5, 8 and 9 (the
   rest share the commit path). On `duckdb`, `postgres`, `mysql` and `mssql`, four more scenarios run beside the eight
   cases: abandon and a lost connection or a killed process around a window, a bound a `DATE` column cannot hold, the
@@ -536,7 +536,7 @@ reads, or drop the finer format from `incremental.read_formats`.
 
 > **Evidence:** `duckdb`, `postgres`, `mysql` and `mssql` run the repair end to end, through the `clyote` binary,
 > against a DuckDB file and disposable PostgreSQL 17, MySQL 8.4 and SQL Server 2022 servers, in
-> `clyote/cli/tests/table_repair.rs`; see [Evidence per destination](#evidence-per-destination). `snowflake` and
+> `cli/extract/tests/table_repair.rs`; see [Evidence per destination](#evidence-per-destination). `snowflake` and
 > `redshift` take part too and stay **experimental**: they were exercised only against fakes inside this
 > repository, which test the statements they send and the way a window is composed; no repair was run against a
 > Snowflake account or a Redshift cluster, and neither service has checked the SQL. `bigquery`, `databricks` and
@@ -765,12 +765,12 @@ against a loopback source whose rows the test changes between runs:
 
 | Destination | Run against | Tests | Gate job | Label |
 | --- | --- | --- | --- | --- |
-| `gcs`, `staging` layout | the floci-gcp 0.14.0 emulator | `clyote/cli/tests/emulator_repair.rs`, `gcs_emulator_repair_proof::cell_1` to `cell_8`, and `gcs_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
+| `gcs`, `staging` layout | the floci-gcp 0.14.0 emulator | `cli/extract/tests/emulator_repair.rs`, `gcs_emulator_repair_proof::cell_1` to `cell_8`, and `gcs_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
 | `gcs`, `flat_parts` layout | the floci-gcp 0.14.0 emulator | the same file, `gcs_emulator_repair_flat_parts_proof`: cells 1, 5, 8 and 9, and the raw parts after a replace | `repair-emulators` | stable |
 | `s3` | the floci 2.6.0 emulator | the same file, `s3_emulator_repair_proof::cell_1` to `cell_8`, and `s3_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
 | `azure_blob` | the floci-az 0.18.0 emulator | the same file, `azure_blob_emulator_repair_proof::cell_1` to `cell_8`, and `azure_blob_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
-| `local` | a directory | the same file, `local_repair_proof::cell_1` to `cell_9` (ignored in `gate`, run with `--include-ignored` by the job); `clyote/cli/tests/audit_regression/repair.rs` also repairs a directory, in `gate` | `repair-emulators` | stable |
-| `duckdb` | a DuckDB file | `clyote/cli/tests/table_repair.rs`, `duckdb_repair_proof::cell_1` to `cell_8` | `gate` | stable |
+| `local` | a directory | the same file, `local_repair_proof::cell_1` to `cell_9` (ignored in `gate`, run with `--include-ignored` by the job); `cli/extract/tests/audit_regression/repair.rs` also repairs a directory, in `gate` | `repair-emulators` | stable |
+| `duckdb` | a DuckDB file | `cli/extract/tests/table_repair.rs`, `duckdb_repair_proof::cell_1` to `cell_8` | `gate` | stable |
 | `postgres` | a PostgreSQL 17 container | the same file, `postgres_repair_proof::cell_1` to `cell_8` | `postgres` | stable |
 | `mysql` | a MySQL 8.4 container | the same file, `mysql_repair_proof::cell_1` to `cell_8` | `mysql` | stable |
 | `mssql` | a SQL Server 2022 container | the same file, `mssql_repair_proof::cell_1` to `cell_8` | `mssql` | stable |
@@ -780,20 +780,20 @@ against a loopback source whose rows the test changes between runs:
 Beside the eight cases, the Gate runs these proofs, through the `clyote` binary against a loopback source (job `gate`):
 
 - **A child of parent records and `--client-side-range`**, on `local` and `duckdb`
-  (`clyote/cli/tests/repair_stream_shapes.rs`): a child read once for each record of its parent
+  (`cli/extract/tests/repair_stream_shapes.rs`): a child read once for each record of its parent
   (`incremental_dependency`) is replaced window by window for every partition, a partition that is down commits nothing
   of its window, a re-run reads no committed window again and no live cursor moves; a stream whose API sends no end
   bound is refused with `CLY-REPAIR-NO-END-BOUND` before any request, and with `--client-side-range` each partition is
   read once, the rows outside the range are counted and the period is replaced.
-- **An asynchronous job stream**, on `local` and `duckdb` (`clyote/cli/tests/repair_async_job.rs`): one job for each
+- **An asynchronous job stream**, on `local` and `duckdb` (`cli/extract/tests/repair_async_job.rs`): one job for each
   window, created with the window's own start and end; a job that fails commits nothing and the same command resumes
   at its window; a creation request that sends no window is refused before any job is created.
-- **Avro, CSV and ORC views**, on `local` (`clyote/cli/tests/audit_regression/repair.rs`): `--dedup replace` replaces
+- **Avro, CSV and ORC views**, on `local` (`cli/extract/tests/audit_regression/repair.rs`): `--dedup replace` replaces
   the period of each of the three, `skip_existing` and `when_changed` are refused for each with
   `CLY-REPAIR-DEDUP-FORMAT-UNSUPPORTED`, and an Avro `append_deduped` stream is merged by key. `duckdb` writes no file
   format. The `gcs`, `s3` and `azure_blob` stores have no repair test with another format than Parquet.
 - **A view migrated by `clyote-ops migrate`**, in the in-memory harness of the core tests
-  (`clyote/core/tests/unit/execution/tests/repair_run.rs`): a `replace` repair of a period that cuts through migrated
+  (`core/core/tests/unit/execution/tests/repair_run.rs`): a `replace` repair of a period that cuts through migrated
   parts replaces it, removes the superseded parts from the view and deletes them at their migrated names, and a repair
   of an `append_deduped` stream merges into the migrated view by key. A repair never reads the moved-part records.
 

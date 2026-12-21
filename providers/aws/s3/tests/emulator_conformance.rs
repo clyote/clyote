@@ -12,7 +12,7 @@
 //! ```text
 //! CLYOTE_TEST_FLOCI_AWS=1 rcargo test --locked --offline -p clyote-s3 --test emulator_conformance -- --ignored
 //! ```
-#[path = "../../../../common/formats/tests/support/object_publication.rs"]
+#[path = "../../../../core/formats/tests/support/object_publication.rs"]
 mod contract;
 #[path = "support/shared_store.rs"]
 mod shared_store;

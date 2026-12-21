@@ -2,7 +2,7 @@
 
 This page holds the release rules of the production image: the procedure, what the workflow proves, how to verify a published image, and the base-image pins.
 
-The workflow is `.github/workflows/release.yml`. Its header records that it has run on GitHub as a dry run and as a tag push (the release candidates, `v0.1.0` and `v0.1.1` were published with it), and version tags exist in git through `v0.1.8`. This page does not say which of them the workflow published: the Actions page of the repository does. Every statement below about what a tag push does describes the workflow text and the Rust tests that hold it (`clyote/cli/tests/release_workflow.rs`); a signed image is one that `cosign verify` accepts, as below.
+The workflow is `.github/workflows/release.yml`. Its header records that it has run on GitHub as a dry run and as a tag push (the release candidates, `v0.1.0` and `v0.1.1` were published with it), and version tags exist in git through `v0.1.8`. This page does not say which of them the workflow published: the Actions page of the repository does. Every statement below about what a tag push does describes the workflow text and the Rust tests that hold it (`cli/extract/tests/release_workflow.rs`); a signed image is one that `cosign verify` accepts, as below.
 
 ## Release procedure
 
@@ -20,12 +20,12 @@ A tag that is not `vX.Y.Z` or `vX.Y.Z-rc.N` does not start the workflow. The two
 
 ## Snapshot the schemas of the release
 
-The schemas of `schemas/` are a contract, and `clyote/core/tests/schema_snapshot.rs` compares the working tree with the newest snapshot of a release, and each snapshot with the one before it. A snapshot is a folder `clyote/core/tests/golden/schema-snapshot/X.Y.Z/` that holds every `schemas/*.schema.json` exactly as the tag `vX.Y.Z` published it. It is taken with `git show`, so it needs no build and no test run. After the tag is pushed, in the first commit of the next version:
+The schemas of `schemas/` are a contract, and `core/core/tests/schema_snapshot.rs` compares the working tree with the newest snapshot of a release, and each snapshot with the one before it. A snapshot is a folder `core/core/tests/golden/schema-snapshot/X.Y.Z/` that holds every `schemas/*.schema.json` exactly as the tag `vX.Y.Z` published it. It is taken with `git show`, so it needs no build and no test run. After the tag is pushed, in the first commit of the next version:
 
 ```bash
 rel=X.Y.Z
 rev=v$rel   # the tag; before it exists, the release commit on main
-dir=clyote/core/tests/golden/schema-snapshot/$rel
+dir=core/core/tests/golden/schema-snapshot/$rel
 mkdir "$dir"
 for f in $(git ls-tree --name-only "$rev" schemas/ | grep '\.schema\.json$'); do
   git show "$rev:$f" > "$dir/$(basename "$f")"
@@ -38,7 +38,7 @@ Then:
 
 - Add a third line to `SOURCE.txt` when the tag did not exist yet (for example `The tag did not exist when this was taken: this is the release commit on main`), and keep the command text of the older folders as the model.
 - Move every `UNRELEASED` entry of `ALLOWED_BREAKING` in `schema_snapshot.rs` to `release: "X.Y.Z"`: the break shipped with that release. The list is otherwise left alone.
-- Never edit a snapshot folder afterwards: `a_snapshot_is_the_files_its_digests_name` fails when a file is not the one its digest names. A tool that rewrites files across the repository (a rename, a formatter) must skip `clyote/core/tests/golden/schema-snapshot/`.
+- Never edit a snapshot folder afterwards: `a_snapshot_is_the_files_its_digests_name` fails when a file is not the one its digest names. A tool that rewrites files across the repository (a rename, a formatter) must skip `core/core/tests/golden/schema-snapshot/`.
 - A manifest in `sources/index.json` whose `min_clyote` is `X.Y.Z` is checked against `X.Y.Z/clyote-manifest.schema.json` from then on (see [the sources index](../reference/sources/README.md)).
 
 ## Dry run

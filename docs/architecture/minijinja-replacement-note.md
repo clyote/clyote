@@ -2,10 +2,10 @@
 
 Clyote evaluates manifest and event templates through two layers:
 
-1. **Native expression grammar** (`clyote/core/src/expression.rs` and `clyote/core/src/expression/`): handles common `{{ expression }}` interpolations and single-level `{% if %}` blocks directly over request, page, and record contexts using the operators and filters in `expression/syntax.rs`, `expression/filters.rs`, and `expression/contexts.rs`.
-2. **Bounded MiniJinja seam** (`clyote/core/src/template_engine/`): handles template constructs within the supported set that the native grammar does not parse directly.
+1. **Native expression grammar** (`core/core/src/expression.rs` and `core/core/src/expression/`): handles common `{{ expression }}` interpolations and single-level `{% if %}` blocks directly over request, page, and record contexts using the operators and filters in `expression/syntax.rs`, `expression/filters.rs`, and `expression/contexts.rs`.
+2. **Bounded MiniJinja seam** (`core/core/src/template_engine/`): handles template constructs within the supported set that the native grammar does not parse directly.
 
-Both layers share Python-compatible formatting, regex, and ISO 8601 duration helpers (`clyote/core/src/pycompat.rs`, `clyote/core/src/time.rs`). The exact inventory of supported statements, functions, filters, tests, and methods is documented in [Template engine supported set](../compatibility/template-engine-supported-set.md).
+Both layers share Python-compatible formatting, regex, and ISO 8601 duration helpers (`core/core/src/pycompat.rs`, `core/core/src/time.rs`). The exact inventory of supported statements, functions, filters, tests, and methods is documented in [Template engine supported set](../compatibility/template-engine-supported-set.md).
 
 ## Dependency and feature pin
 
@@ -14,7 +14,7 @@ Both layers share Python-compatible formatting, regex, and ISO 8601 duration hel
 - Enabled: `builtins`, `fuel`, `json`, `preserve_order`, `unstable_machinery`, `urlencode`.
 - Disabled by design: `debug` (prevents error messages from exposing variables in scope), `macros` and `multi_template` (removes `macro`, `call`, `include`, `import`, `extends`, and `block` from the grammar), `loop_controls`, `adjacent_loop_items`, `speedups`, `stacker`, `serde`, and `unicode`.
 
-Only `clyote/core/src/template_engine/` imports `minijinja`, and `clyote/core/src/expression/engine_part.rs` is its sole caller.
+Only `core/core/src/template_engine/` imports `minijinja`, and `core/core/src/expression/engine_part.rs` is its sole caller.
 
 ## Compilation, AST validation, and rewriting
 
@@ -30,7 +30,7 @@ MiniJinja has no native hook to restrict language constructs, so Clyote parses a
 
 ## Execution profiles and bounds
 
-Two profiles govern which macros are registered (`clyote/core/src/template_engine.rs`):
+Two profiles govern which macros are registered (`core/core/src/template_engine.rs`):
 
 - `Profile::Request`: request, response, and record transformations; includes clock and UUID macros (`now_utc`, `today_utc`, `today_with_timezone`, `day_delta`, `generate_uuid`).
 - `Profile::Record`: record-only templates (event keys, conditions, and attributes); excludes clock and random macros so event derivation stays deterministic.

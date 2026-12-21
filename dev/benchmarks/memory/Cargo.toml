@@ -8,7 +8,7 @@ publish = false
 description = "Offline peak-heap measurement of each sync mode and the Linux cgroup gate workloads. Test-only."
 
 [features]
-# The shared test helpers of `clyote-core` (`clyote/core/tests/common`) name this feature for the
+# The shared test helpers of `clyote-core` (`core/core/tests/common`) name this feature for the
 # helper that encodes protobuf bodies. The benchmark never enables it and does not depend on the
 # crates that helper needs; the line only declares the name the helpers check.
 protobuf = []
@@ -40,11 +40,11 @@ reqwest.workspace = true
 url.workspace = true
 md5.workspace = true
 rcgen.workspace = true
-clyote-core = { path = "../../../clyote/core" }
-clyote-formats = { path = "../../../common/formats" }
+clyote-core = { path = "../../../core/core" }
+clyote-formats = { path = "../../../core/formats" }
 clyote-gcs = { path = "../../../providers/gcp/gcs", default-features = false }
 clyote-gcs-client = { path = "../../../providers/gcp/gcs-client" }
-clyote-http = { path = "../../../common/http" }
+clyote-http = { path = "../../../core/http" }
 rustls.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

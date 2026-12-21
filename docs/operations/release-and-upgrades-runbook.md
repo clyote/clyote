@@ -32,7 +32,7 @@ evidence exists and the checks below pass.
    `supply-chain.yml` at the same revision. Run `ci-platforms.yml` on that
    revision to qualify the platform matrix.
 2. Compare the matrix against `RUNNERS` in
-   `clyote/cli/tests/workflow_policy.rs`. The current explicit labels are
+   `cli/extract/tests/workflow_policy.rs`. The current explicit labels are
    `ubuntu-24.04`, `ubuntu-24.04-arm` and `macos-15`, one per distributed
    target. Keep the policy that rejects `-latest`. Windows is not a target:
    the operator platform there is WSL, which the Linux jobs cover.

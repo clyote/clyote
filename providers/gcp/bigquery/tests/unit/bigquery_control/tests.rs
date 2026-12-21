@@ -1845,7 +1845,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
 }
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../../../../core/core/tests/fixtures/dedup/winner-parity.json");
 
 fn cursor_destination(write_mode: &str, updated_at: serde_json::Value) -> serde_json::Value {
     let mut destination = contract_destination(write_mode);

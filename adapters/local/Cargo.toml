@@ -8,7 +8,7 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
-clyote-core = { path = "../../clyote/core" }
+clyote-core = { path = "../../core/core" }
 sha2.workspace = true
 hex.workspace = true
 chrono.workspace = true

@@ -28,10 +28,10 @@ sigv4 = ["rest", "dep:clyote-s3-client", "dep:chrono"]
 biglake = ["rest", "object-store", "dep:clyote-gcp-auth", "dep:clyote-gcs", "dep:clyote-gcs-client"]
 
 [dependencies]
-clyote-core = { path = "../../clyote/core" }
-clyote-formats = { path = "../../common/formats", optional = true }
-clyote-http = { path = "../../common/http", optional = true }
-clyote-object-store = { path = "../../common/object-store", optional = true }
+clyote-core = { path = "../../core/core" }
+clyote-formats = { path = "../../core/formats", optional = true }
+clyote-http = { path = "../../core/http", optional = true }
+clyote-object-store = { path = "../../core/object-store", optional = true }
 clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
 clyote-gcs = { path = "../../providers/gcp/gcs", optional = true }
 clyote-gcs-client = { path = "../../providers/gcp/gcs-client", optional = true }

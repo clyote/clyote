@@ -2,7 +2,7 @@ name: Platform tests
 # One job per distributed target: Linux x86_64, Linux arm64 and macOS arm64 (deploy/release-binaries.txt
 # lists what is shipped). Each builds every shipped binary and the cloud-free `local` profile, then
 # runs the library tests and the local-mode run. The full workspace tests run on Linux x86_64 in
-# gate.yml. `RUNNERS` in clyote/cli/tests/workflow_policy.rs holds the same three labels.
+# gate.yml. `RUNNERS` in cli/extract/tests/workflow_policy.rs holds the same three labels.
 on:
   pull_request:
   push:

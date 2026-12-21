@@ -64,7 +64,7 @@ Evidence:
 - Unit tests with fake catalog and object stores in `destinations/iceberg/src/publish.rs` (38 publication and
   expiry tests), the REST client (`destinations/iceberg/tests/rest_catalog.rs`) and validation
   (`destinations/iceberg/tests/validation_golden.rs`). CLI-level tests against a fake REST catalog in
-  `clyote/cli/tests/iceberg_rest.rs`.
+  `cli/extract/tests/iceberg_rest.rs`.
 - Live, against a development BigLake catalog (`CLYOTE_LIVE_ICEBERG=1`, ignored by default): two
   snapshots committed, a retry wrote nothing, and `pyiceberg` read the table back with the expected
   rows, field IDs and a single data file. Three contract details were found only by this run:
@@ -142,14 +142,14 @@ Evidence for REST catalogs, all with fake transports and no network:
 
 - Validation golden: `iceberg_rest_catalog_validation` and `iceberg_biglake_validation_unchanged` (the
   17 pinned cases are unchanged).
-- CLI tests (`clyote/cli/tests/iceberg_rest.rs`): the document's uri and bearer reach every
+- CLI tests (`cli/extract/tests/iceberg_rest.rs`): the document's uri and bearer reach every
   request, and the table is read before the commit (`iceberg_rest_run_uses_the_document_uri_and_auth`);
   an oauth2 form is posted once and its token reused (`iceberg_rest_oauth2_posts_the_form_once_and_reuses_the_token`);
   `none` sends no authorization (`iceberg_rest_none_sends_no_authorization`); a malformed secret is refused
   without a request or a value in the message (`iceberg_rest_secret_json_is_strict`); the BigLake path
   uses the document's uri and the ADC token (`iceberg_biglake_uses_the_document_uri_and_the_adc_token`).
 - Fake transports also cover: the `s3` destination's snapshot publication and its location rules (`adapters/iceberg/tests/unit/publish/tests.rs`,
-  `clyote/cli/tests/iceberg_rest.rs`), loopback http and its refusals (`adapters/iceberg/tests/rest_catalog.rs`,
+  `cli/extract/tests/iceberg_rest.rs`), loopback http and its refusals (`adapters/iceberg/tests/rest_catalog.rs`,
   `bearer_hardening.rs`), the SigV4 signer (`adapters/iceberg/tests/unit/sigv4/tests.rs`, one vector copied from memory
   of the AWS test suite, which a reviewer must check against the published suite), Basic client authentication
   (`rest_catalog.rs`), and the Glue profile rules (`validation_golden.rs`).
@@ -542,7 +542,7 @@ A publication that fails:
   its own, and no file the table already lists. Its parent is the snapshot the table held, and its summary names the
   run that committed the newest generation. The missed generation never becomes a snapshot of its own.
 - Offline evidence: `iceberg_the_run_after_a_failed_publication_appends_the_missing_files_and_only_those` in
-  `clyote/cli/tests/iceberg_rest.rs` (fake REST catalog: generation 3 refused, generation 4's snapshot adds files 3
+  `cli/extract/tests/iceberg_rest.rs` (fake REST catalog: generation 3 refused, generation 4's snapshot adds files 3
   and 4 and carries the two earlier manifests), and
   `an_idle_run_publishes_a_pending_snapshot_once_and_then_asks_the_catalog_nothing_more`.
 - Live evidence: see the end-to-end proof above. A run was killed right after its commit, before its catalog commit,

@@ -1,7 +1,7 @@
 //! Host proof for the future GCS failed-verification probe. No native selector
 //! is enabled; an in-memory client cannot establish Google provider behavior.
 #[allow(dead_code)]
-#[path = "../../../../common/formats/tests/support/object_publication.rs"]
+#[path = "../../../../core/formats/tests/support/object_publication.rs"]
 mod contract;
 #[allow(dead_code)]
 #[path = "native_gcs_cas.rs"]
