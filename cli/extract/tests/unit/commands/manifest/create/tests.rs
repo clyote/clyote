@@ -1,4 +1,4 @@
-//! The manifest `manifest create` writes for each authentication choice, and each refusal.
+//! The manifest `create manifest` writes for each authentication choice, and each refusal.
 use super::*;
 use clap::Parser;
 
@@ -11,9 +11,8 @@ struct Wrapper {
 fn parse(extra: &[&str]) -> CreateArgs {
     let mut argv = vec![
         "create",
-        "--id",
         "orders-api",
-        "--base-url",
+        "--url",
         "https://api.example.test/v1",
     ];
     argv.extend_from_slice(extra);
@@ -176,9 +175,8 @@ fn a_bad_id_is_refused_with_its_pointer() {
     for id in ["Orders", "1orders", "", "orders api", &"a".repeat(65)] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             id,
-            "--base-url",
+            "--url",
             "https://api.example.test/",
             "--stream",
             "orders=orders",
@@ -210,9 +208,8 @@ fn a_base_url_that_is_not_plain_https_is_refused() {
     ] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             "orders-api",
-            "--base-url",
+            "--url",
             url,
             "--stream",
             "orders=orders",
@@ -237,9 +234,8 @@ fn a_base_url_with_a_port_a_path_or_an_address_is_accepted() {
     ] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             "orders-api",
-            "--base-url",
+            "--url",
             url,
             "--stream",
             "orders=orders",
@@ -423,9 +419,8 @@ fn documentation_in_other_forms_is_refused() {
 fn every_refusal_is_reported_together() {
     let args = Wrapper::try_parse_from([
         "create",
-        "--id",
         "Bad",
-        "--base-url",
+        "--url",
         "http://api.example.test",
         "--stream",
         "orders=",
@@ -542,9 +537,8 @@ fn a_malformed_bracketed_authority_is_refused() {
     ] {
         let args = Wrapper::try_parse_from([
             "create",
-            "--id",
             "orders-api",
-            "--base-url",
+            "--url",
             url,
             "--stream",
             "orders=orders",
@@ -609,9 +603,8 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
                     let id = format!("api-{caller}");
                     let args = Wrapper::try_parse_from([
                         "create",
-                        "--id",
                         id.as_str(),
-                        "--base-url",
+                        "--url",
                         "https://api.example.test/",
                         "--stream",
                         "orders=orders",

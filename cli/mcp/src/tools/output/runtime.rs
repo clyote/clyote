@@ -219,7 +219,7 @@ fn explain() -> Value {
     )
 }
 
-/// `clyote discover --json`: `{"streams": [DiscoveredStream]}`.
+/// `clyote list streams --json`: `{"streams": [DiscoveredStream]}`.
 fn discover() -> Value {
     let stream = object(
         json!({
@@ -356,7 +356,7 @@ fn execution_report() -> Value {
     )
 }
 
-/// `clyote read`: the records and the state, which the server gathers from the lines of the
+/// `clyote sample --all`: the records and the state, which the server gathers from the lines of the
 /// command. A record line is `{"record": {"stream", "namespace", "data"}}`; the last line is
 /// `{"state": {"streams": {...}}}`.
 fn read() -> Success {
@@ -411,7 +411,7 @@ fn active_run() -> Value {
     })
 }
 
-/// `clyote status --json`: the status of one run (`status_value`), or the newest runs
+/// `clyote show run --json` and `list runs --json`: the status of one run (`status_value`), or the newest runs
 /// (`runs_value`).
 fn status() -> Value {
     let one_run = object(
@@ -500,7 +500,7 @@ fn status() -> Value {
     })
 }
 
-/// `clyote state show --json --redact-cursors`: `StateView`. The tool always redacts, so no cursor
+/// `clyote show state --json --redact-cursors`: `StateView`. The tool always redacts, so no cursor
 /// carries a value.
 fn state_show() -> Value {
     let cursor = object(
@@ -698,7 +698,7 @@ fn run() -> Value {
     )
 }
 
-/// `clyote inspect --json`: for a Pipeline a summary that never echoes the document, for any other
+/// `clyote show manifest <file> --json`: for a Pipeline a summary that never echoes the document, for any other
 /// document the document itself.
 fn inspect() -> Value {
     json!({

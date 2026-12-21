@@ -9,7 +9,7 @@ use crate::tools::Reply;
 pub(crate) enum Shape {
     /// One JSON value, under `output`.
     Json,
-    /// The lines of `clyote read`: records, then the state.
+    /// The lines of `clyote sample --all`: records, then the state.
     Records { returned: usize },
     /// Text, under this key.
     Text(&'static str),
