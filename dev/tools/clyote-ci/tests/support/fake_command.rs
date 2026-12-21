@@ -301,7 +301,7 @@ fn main() {
                 "i1" => {
                     if flag("FAKE_IAM_CREATES_STAGE") {
                         let mut rows = tables();
-                        rows.as_array_mut().unwrap().push(json!({"tableReference":{"projectId":"disposable-proj-1","datasetId":"clyote_smoke_t","tableId":format!("stage_{}","e".repeat(32))},"labels":{"clyote-pipeline":"353811963e098976770c99793803880c"}}));
+                        rows.as_array_mut().unwrap().push(json!({"tableReference":{"projectId":"disposable-proj-1","datasetId":"clyote_smoke_t","tableId":format!("stage_{}","e".repeat(32))},"labels":{"clyote-pipeline":"575b67c1b18fd342117b05a03acfda11"}}));
                         save(&rows);
                     }
                     println!(

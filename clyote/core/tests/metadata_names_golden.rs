@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 const GOLDEN_SCHEMA_DIGEST: &str =
     "9bc3d1813f6086b971813096f6c121be6961ea8e1495d94ce3fadbc6ddba3f08";
 const GOLDEN_FORMAT_DIGEST: &str =
-    "a9194d2371daa028cecd1f4de0cfc9e38371e7974d6f6b74af35063a7838dbd5";
+    "0a7c72d18d7d4dbbf18166269df8edd190678640c1ef11a7f95c6255aea674e3";
 
 fn schema() -> Value {
     json!({"type":"object","properties":{"id":{"type":"integer"}}})

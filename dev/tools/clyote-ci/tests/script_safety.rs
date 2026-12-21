@@ -11,8 +11,8 @@ use std::{
 const DISPOSABLE: &str = r#"{"labels":{"clyote-smoke":"disposable"}}"#;
 const UNLABELLED: &str = r#"{"labels":{}}"#;
 const TARGET: &str = "smoke_0123456789ab_abc";
-const BQ_LABEL: &str = "f8613153db9e1636841cd5bd97a6694a";
-const IAM_LABEL: &str = "353811963e098976770c99793803880c";
+const BQ_LABEL: &str = "d70c3a724635481efdf0ce4d83f972bb";
+const IAM_LABEL: &str = "575b67c1b18fd342117b05a03acfda11";
 /// The source checks of the PostgreSQL script. `--local-podman` does not run them: they use fixed
 /// credentials.
 const POSTGRES_SOURCE_RUNS: usize = 6;
