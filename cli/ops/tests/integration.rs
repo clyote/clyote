@@ -31,6 +31,9 @@ mod history_audit;
 mod history_every_destination;
 #[path = "history_exit_codes.rs"]
 mod history_exit_codes;
+#[cfg(feature = "iceberg")]
+#[path = "iceberg_maintain.rs"]
+mod iceberg_maintain;
 #[path = "migrate_local.rs"]
 mod migrate_local;
 // `otlp.rs` declares a module named `otlp`; this one is named differently so that

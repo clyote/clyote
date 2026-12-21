@@ -11,7 +11,7 @@ use clyote_runtime::help::{CompanionInfo, HelpTree, run_help_command_with_compan
 
 #[derive(clap::Args)]
 pub(crate) struct HelpArgs {
-    /// Command path to describe, e.g. `destination check`.
+    /// Command path to describe, e.g. `list streams`.
     #[arg(value_name = "COMMAND")]
     pub(crate) path: Vec<String>,
 }
@@ -35,9 +35,31 @@ fn held_surfaces() -> Vec<(&'static str, HelpTree)> {
             if !matches!(located.source, LocationSource::Own(_)) {
                 return None;
             }
-            help_tree_of(&located).map(|tree| (word, tree))
+            let mut tree = help_tree_of(&located)?;
+            tree.commands.retain(|entry| listed(word, &entry.path));
+            Some((word, tree))
         })
         .collect()
+}
+
+/// The words under `enrich` that no other command of `clyote` does.
+const ENRICH_ONLY: [&str; 4] = ["eval", "taxonomy", "ledger", "cache"];
+
+/// Whether the command `path` of the surface `word` is one of `clyote`'s. `help` and `completions`
+/// are listed once, `export` is a command of its own, and what `enrich` shares with the pipeline's
+/// commands (`run`, `validate`, `status`) is not listed twice.
+fn listed(word: &str, path: &[String]) -> bool {
+    let Some(first) = path.first().map(String::as_str) else {
+        return true;
+    };
+    if matches!(first, "help" | "completions") {
+        return false;
+    }
+    match word {
+        "enrich" => ENRICH_ONLY.contains(&first),
+        "ops" => first != "export",
+        _ => true,
+    }
 }
 
 /// Probe a verified companion's top-level commands via `<tool> help --json`, falling back to its
@@ -65,7 +87,7 @@ fn companion_commands(tool: &Tool, located: &Located) -> Vec<String> {
 /// Build the `companions` JSON entries and the human-readable companions section for `clyote help`.
 fn inspect_companions() -> (Vec<CompanionInfo>, String) {
     let mut infos = Vec::new();
-    let mut lines = vec!["Companion tools (same release):".to_owned()];
+    let mut lines = Vec::new();
 
     for tool in [&TRANSFORM, &ENRICH] {
         let verified = installed(tool).and_then(|located| {
@@ -76,15 +98,18 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
         match verified {
             Ok((located, version)) => {
                 let where_found = match located.source {
-                    LocationSource::Own(_) => format!("built into {}", product::command::CLI),
+                    LocationSource::Own(_) => String::new(),
                     LocationSource::Beside => "found beside clyote".to_owned(),
                     LocationSource::Env => format!("found via {}", tool.bin_env),
                 };
-                let commands = companion_commands(tool, &located).join(", ");
-                lines.push(format!(
-                    "  {word:<9} {where_found} ({version})   commands: {commands}   run `{} help`",
-                    tool.command
-                ));
+                // A surface built in is part of the command list itself.
+                if !matches!(located.source, LocationSource::Own(_)) {
+                    let commands = companion_commands(tool, &located).join(", ");
+                    lines.push(format!(
+                        "  {word:<9} {where_found} ({version})   commands: {commands}   run `{} help`",
+                        tool.command
+                    ));
+                }
                 infos.push(CompanionInfo {
                     binary: tool.command.to_owned(),
                     available: true,
@@ -109,13 +134,19 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
         }
     }
 
-    (infos, lines.join("\n"))
+    let section = if lines.is_empty() {
+        String::new()
+    } else {
+        lines.insert(0, "Companion tools (same release):".to_owned());
+        lines.join("\n")
+    };
+    (infos, section)
 }
 
 pub(crate) fn run(args: &HelpArgs, json: bool) -> ExitCode {
     let (companions, section) = if args.path.is_empty() {
         let (infos, text) = inspect_companions();
-        (infos, Some(text))
+        (infos, Some(text).filter(|text| !text.is_empty()))
     } else {
         (Vec::new(), None)
     };

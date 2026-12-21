@@ -1,4 +1,4 @@
-//! `clyote repair abandon`: end a repair. Its committed windows stay committed; its range no longer
+//! `clyote repair --abandon`: end a repair. Its committed windows stay committed; its range no longer
 //! blocks an overlapping repair.
 use std::process::ExitCode;
 
@@ -15,14 +15,11 @@ use super::shared::{
 };
 use clyote_core::destinations::ControlAccess;
 
-#[derive(clap::Args)]
 pub(crate) struct AbandonArgs {
-    #[command(flatten)]
-    target: PipelineArgs,
+    pub(super) target: PipelineArgs,
     /// The repair's ID, as `repair list` prints it.
-    id: String,
-    #[arg(long)]
-    json: bool,
+    pub(super) id: String,
+    pub(super) json: bool,
 }
 
 pub(crate) fn run(args: AbandonArgs) -> ExitCode {

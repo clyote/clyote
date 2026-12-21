@@ -97,7 +97,14 @@ fn main() -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     clyote_runtime::panic_hook::install();
     companion::declare_own_surfaces(OWN);
-    let args: Vec<OsString> = std::env::args_os().collect();
+    let mut args: Vec<OsString> = std::env::args_os().collect();
+    // Another command of this executable started it; anything else is what a person or a
+    // program typed, where an old command name is answered with the new one.
+    if args.get(1).is_some_and(|word| word == forward::CHILD) {
+        args.remove(1);
+    } else if let Some(code) = clyote_runtime::renamed::refusal(&args) {
+        return code;
+    }
     match route(args, |word| entry(word).is_some(), overridden) {
         Route::Surface(word, args) => match entry(word) {
             Some(run) => run(args),

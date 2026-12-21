@@ -26,7 +26,7 @@ pub(crate) struct ExecutionArgs {
     record: Option<PathBuf>,
     /// Serve this run from a folder made with `--record`, with no network; an unmatched request fails.
     #[arg(long)]
-    replay: Option<PathBuf>,
+    pub(crate) replay: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -39,8 +39,14 @@ pub(crate) struct SampleArgs {
     /// Print the first N records read. Records can hold personal data.
     #[arg(long, value_name = "N")]
     show: Option<usize>,
+    /// Read every record of every selected stream and print them with the state reached.
+    #[arg(long, conflicts_with_all = ["pages", "show", "record", "replay"])]
+    pub(crate) all: bool,
+    /// With --all: the state an earlier full read printed, to read on from it.
+    #[arg(long, value_name = "FILE", requires = "all")]
+    pub(crate) state: Option<std::path::PathBuf>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
-    #[arg(long, value_name = "NAME", conflicts_with = "pages")]
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["pages", "all", "record", "replay"])]
     stage: Option<String>,
     /// With --stage, run its SQL over this local Parquet file instead of the committed rows.
     #[arg(long, value_name = "FILE", requires = "stage")]
@@ -98,28 +104,35 @@ pub(crate) fn sample(args: SampleArgs, json: bool) -> ExitCode {
     finish(&exercise, args.show)
 }
 
-pub(crate) fn check(args: ExecutionArgs) -> ExitCode {
+/// The source half of `check`: its report, or the exit code of a refusal already printed.
+pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
     let exercise = Exercise {
-        args: &args,
+        args,
         check: true,
         pages: 1,
     };
-    finish(&exercise, None)
+    match execute_report(&exercise, 0) {
+        Ok(outcome) => Ok(format_check_report(&outcome.report, args.json)),
+        Err(failure) => Err(refuse(failure, args.json)),
+    }
 }
 
 fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
-    let args = exercise.args;
+    let json = exercise.args.json;
     match execute_report(exercise, show.unwrap_or(0)) {
         Ok(outcome) => {
-            if exercise.check {
-                println!("{}", format_check_report(&outcome.report, args.json));
-            } else {
-                println!("{}", format_sample_report(&outcome, args.json, show));
-            }
+            println!("{}", format_sample_report(&outcome, json, show));
             ExitCode::from(EXIT_SUCCESS)
         }
-        Err(ExecutionFailure::Validation(failure)) => {
-            if args.json {
+        Err(failure) => refuse(failure, json),
+    }
+}
+
+/// Prints why a source could not be exercised.
+fn refuse(failure: ExecutionFailure, json: bool) -> ExitCode {
+    match failure {
+        ExecutionFailure::Validation(failure) => {
+            if json {
                 eprintln!(
                     "{}",
                     serde_json::to_string(&failure.0).expect("diagnostics serialize")
@@ -127,14 +140,12 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
             } else {
                 eprint!("{}", failure.stderr_text());
             }
-            ExitCode::from(EXIT_NOT_STARTED)
         }
-        Err(ExecutionFailure::Recording(failure)) => {
-            eprintln!("{}", recording::render(&failure, args.json));
-            ExitCode::from(EXIT_NOT_STARTED)
+        ExecutionFailure::Recording(failure) => {
+            eprintln!("{}", recording::render(&failure, json));
         }
-        Err(ExecutionFailure::Runtime(error)) => {
-            if args.json {
+        ExecutionFailure::Runtime(error) => {
+            if json {
                 eprintln!(
                     "{}",
                     super::source_failure::SourceOperationError::from(error).structured_json()
@@ -145,9 +156,9 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
                     super::source_failure::SourceOperationError::from(error).stderr_text()
                 );
             }
-            ExitCode::from(EXIT_NOT_STARTED)
         }
     }
+    ExitCode::from(EXIT_NOT_STARTED)
 }
 
 fn execute_report(exercise: &Exercise<'_>, show: usize) -> Result<Exercised, ExecutionFailure> {

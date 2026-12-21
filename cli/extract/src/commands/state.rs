@@ -1,45 +1,57 @@
-//! `clyote state`: show the committed state of a pipeline or reset the state of one stream.
+//! `clyote reset state`: release the committed state of one stream.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::{borrow::Cow, path::PathBuf, process::ExitCode};
 
-use clap::Subcommand;
 use std::time::Duration;
 use uuid::Uuid;
-
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct StateArgs {
-    #[command(subcommand)]
-    pub(crate) command: StateCommand,
-}
-
-#[derive(Subcommand)]
-pub(crate) enum StateCommand {
-    /// Show the committed state of every stream of a pipeline: cursor, output schema, last committed run.
-    Show(super::state_show::ShowStateArgs),
-    /// Clear the state of exactly one stream and release its committed identity.
-    Reset(ResetStateArgs),
-}
 
 #[derive(clap::Args)]
 pub(crate) struct ResetStateArgs {
     /// The Pipeline document whose destination holds the commit pointer.
     #[arg(long)]
-    pipeline: PathBuf,
+    pub(crate) pipeline: Option<PathBuf>,
     /// The stream to reset: its name, or `namespace/name` for a stream with a namespace.
     #[arg(long)]
-    stream_key: String,
-    /// Must exactly match --stream-key to confirm this reset.
+    stream: String,
+    /// Say what would be reset, and write nothing.
+    #[arg(long, conflicts_with = "yes")]
+    plan: bool,
+    /// Reset without asking. Needed without a terminal.
     #[arg(long)]
-    confirm: Option<String>,
+    yes: bool,
+}
+
+/// Whether the person at the terminal typed the name of the stream back; `None` without a terminal.
+fn typed_back(stream: &str) -> Option<bool> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        return None;
+    }
+    eprint!(
+        "This releases the committed state of stream {stream}; its source data may be read and \
+         written again. Type the stream name to reset it: "
+    );
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer).ok()?;
+    Some(answer.trim() == stream)
 }
 
 pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
-    let result = reset_state_with(&args, || {
+    if args.plan {
+        println!(
+            "Would reset the state of stream {}: its cursor and committed identity are released, \
+             and its source data may be read and written again. Nothing was written.",
+            args.stream
+        );
+        return ExitCode::from(EXIT_SUCCESS);
+    }
+    let confirmed = args.yes || typed_back(&args.stream) == Some(true);
+    let result = reset_state_with(&args, confirmed, || {
         use clyote_core::commit::CommitControlPort;
         use clyote_core::destinations::{ControlAccess, ControlOpenError, ControlRequest};
 
-        let loaded = super::load_pipeline(Some(args.pipeline.as_path())).map_err(|failure| {
+        let loaded = super::load_pipeline(args.pipeline.as_deref()).map_err(|failure| {
             let code = clyote_runtime::load::operator_configuration_code(&failure);
             if let Some(diagnostic) = failure.0.iter().find(|diagnostic| diagnostic.code == code) {
                 return Cow::Owned(format!("{code}: {}", diagnostic.message));
@@ -85,7 +97,7 @@ pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {
         clyote_core::commit::reset_stream_state(
             &mut control,
             &loaded.pipeline_id,
-            &clyote_core::commit::stream_key_of_label(&args.stream_key),
+            &clyote_core::commit::stream_key_of_label(&args.stream),
             &reset_id,
             chrono::Utc::now(),
             Duration::from_secs(10),
@@ -155,12 +167,17 @@ fn state_commit_error(error: &clyote_core::commit::CommitError) -> Cow<'static, 
 
 fn reset_state_with(
     args: &ResetStateArgs,
+    confirmed: bool,
     reset: impl FnOnce() -> Result<clyote_core::commit::StateResetReceipt, Cow<'static, str>>,
 ) -> Result<clyote_core::commit::StateResetReceipt, Cow<'static, str>> {
-    if args.pipeline.as_os_str().is_empty() || args.stream_key.is_empty() {
+    let named = args
+        .pipeline
+        .as_ref()
+        .is_some_and(|path| !path.as_os_str().is_empty());
+    if !named || args.stream.is_empty() {
         return Err("CLY-STATE-RESET-SCOPE-INVALID".into());
     }
-    if args.confirm.as_deref() != Some(args.stream_key.as_str()) {
+    if !confirmed {
         return Err("CLY-STATE-RESET-CONFIRMATION-REQUIRED".into());
     }
     reset()

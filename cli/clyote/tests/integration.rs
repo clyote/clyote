@@ -101,6 +101,27 @@ fn a_file_named_after_a_surface_is_still_the_whole_command() {
 }
 
 #[test]
+fn an_old_command_name_answers_with_the_new_one() {
+    let directory = scratch("renamed");
+    let clyote = alone(&directory, "clyote");
+    for (line, expected) in [
+        (
+            &["pipeline", "create"][..],
+            "`pipeline create` is now `create pipeline`",
+        ),
+        (&["ops", "export"][..], "`ops export` is now `export`"),
+    ] {
+        let output = run(&clyote, line, &[]);
+        assert_eq!(output.status.code(), Some(64), "{line:?}");
+        assert!(
+            text(&output.stderr).contains(expected),
+            "{}",
+            text(&output.stderr)
+        );
+    }
+}
+
+#[test]
 fn a_variable_still_names_another_executable_for_a_word() {
     let directory = scratch("override");
     let clyote = alone(&directory, "clyote");
@@ -118,21 +139,19 @@ fn a_variable_still_names_another_executable_for_a_word() {
     );
 }
 
-#[cfg(all(feature = "transform", feature = "enrich"))]
 #[test]
-fn help_lists_the_companions_as_built_in() {
+fn help_lists_one_command_tree_with_no_companion_section() {
     let directory = scratch("help");
     let clyote = alone(&directory, "clyote");
     let output = run(&clyote, &["help"], &[]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let printed = text(&output.stdout);
-    for word in ["transform", "enrich"] {
+    assert!(!printed.contains("Companion tools"), "{printed}");
+    for word in ["create", "run", "enrich", "ops", "mcp"] {
         assert!(
-            printed.lines().any(|line| {
-                line.trim_start().starts_with(word)
-                    && line.contains("built into clyote")
-                    && line.contains(&format!("run `clyote {word} help`"))
-            }),
+            printed
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(word)),
             "{word}:\n{printed}"
         );
     }
@@ -195,9 +214,10 @@ fn help_json_lists_the_commands_of_every_surface() {
     for (command, experimental) in [
         ("run", false),
         ("serve token-digest", false),
-        ("transform run", false),
-        ("enrich run", true),
+        ("export", false),
+        ("enrich eval", true),
         ("ops gc", false),
+        ("ops iceberg", false),
     ] {
         assert!(
             commands.contains(&(command.to_owned(), experimental)),
@@ -205,7 +225,14 @@ fn help_json_lists_the_commands_of_every_surface() {
         );
     }
 
-    let one = run(&clyote, &["help", "transform", "run", "--json"], &[]);
+    assert!(
+        !commands
+            .iter()
+            .any(|(command, _)| command.starts_with("transform") || command == "enrich run"),
+        "{commands:?}"
+    );
+
+    let one = run(&clyote, &["help", "ops", "gc", "--json"], &[]);
     assert_eq!(one.status.code(), Some(0), "{}", text(&one.stderr));
     let one: serde_json::Value = serde_json::from_slice(&one.stdout).expect("JSON");
     assert_eq!(one["commands"].as_array().expect("commands").len(), 1);

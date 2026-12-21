@@ -1,7 +1,8 @@
-//! `clyote manifest`: derive a draft manifest from an OpenAPI document and bootstrap helpers.
-mod create;
+//! What writes and completes a source manifest: `create manifest`, `detect pagination` and
+//! `infer schema`.
+pub(crate) mod create;
 pub(crate) mod detect_pagination;
-mod import;
+pub(crate) mod import;
 pub(crate) mod infer_schema;
 mod openapi;
 
@@ -13,41 +14,8 @@ use std::time::Duration;
 use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits};
 use serde_json::Value;
 
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct ManifestArgs {
-    #[command(subcommand)]
-    pub(crate) command: ManifestCommand,
-}
-
-#[derive(clap::Subcommand)]
-pub(crate) enum ManifestCommand {
-    /// Write a minimal manifest from flags, offline: base URL, streams and authentication.
-    Create(create::CreateArgs),
-    /// Derive a draft Clyote manifest from an OpenAPI 3 document, offline.
-    Import(import::ImportArgs),
-    /// Removed: `clyote source describe <id>` prints the values a manifest asks for.
-    #[command(hide = true, disable_help_flag = true)]
-    ConfigSchema {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-    /// Infer each stream's JSON Schema from a bounded sample read and write it to the manifest.
-    InferSchema(infer_schema::InferSchemaArgs),
-    /// Detect a stream's pagination from bounded GET-only probes and write it to the manifest.
-    DetectPagination(detect_pagination::DetectPaginationArgs),
-}
-
-pub(crate) fn run(args: ManifestArgs) -> ExitCode {
-    let result = match args.command {
-        ManifestCommand::Create(inner) => create::run(inner),
-        ManifestCommand::Import(inner) => import::run(inner),
-        ManifestCommand::ConfigSchema { .. } => {
-            return super::moved("manifest config-schema", "clyote source describe <id>");
-        }
-        ManifestCommand::InferSchema(inner) => infer_schema::run(inner),
-        ManifestCommand::DetectPagination(inner) => detect_pagination::run(inner),
-    };
+/// The exit of a manifest command: what it refused is printed, and nothing was written.
+pub(super) fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(message) => {

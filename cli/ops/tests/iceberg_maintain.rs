@@ -1,11 +1,6 @@
-#![cfg(feature = "iceberg")]
-
-//! `clyote iceberg maintain` as a binary: its arguments, its default retention, and the refusals that
-//! come before any catalog request. The expiry over a REST catalog is tested in `iceberg_rest.rs`,
-//! which serves the same command function over an in-memory catalog.
-
-#[path = "support/document_args.rs"]
-mod document_args;
+//! `clyote ops iceberg` as a binary: its arguments, its default retention, and the refusals that
+//! come before any catalog request. The expiry over a REST catalog is tested in the extract crate's
+//! `iceberg_rest.rs`, over an in-memory catalog.
 
 use std::{
     path::PathBuf,
@@ -38,17 +33,26 @@ impl Drop for Workspace {
 
 const SOURCE: &str = r#"{"api_version":"clyote/v1","kind":"manifest","id":"source","version":"0.1.0","base_url":"https://example.invalid/","auth":{"type":"none"},"streams":[{"name":"items","path":"items","method":"GET","records_path":["items"],"schema":{"type":"object","properties":{"id":{"type":"integer"}}}}]}"#;
 
-const PIPELINE: &str =
-    r#"{"id":"iceberg-maintain","streams":[{"name":"items","sync_mode":"full_refresh"}]}"#;
-
 const SCHEMA: &str = r#""schema":{"type":"object","properties":{"id":{"type":"integer"}}}"#;
 
-/// Runs `clyote iceberg maintain` with the given arguments.
+/// A bundle whose pipeline loads the items of `SOURCE` to the GCS destination `config` describes.
+fn pipeline(workspace: &Workspace, config: &str) -> PathBuf {
+    std::fs::create_dir_all(workspace.0.join("manifests/source")).unwrap();
+    std::fs::create_dir_all(workspace.0.join("pipelines")).unwrap();
+    workspace.write("manifests/source/manifest.yaml", SOURCE);
+    workspace.write(
+        "pipelines/pipeline.yaml",
+        &format!(
+            r#"{{"api_version":"clyote/v1","kind":"pipeline","id":"iceberg-maintain","source":{{"manifest":"source"}},"destination":{{"manifest":"gcs","config":{config}}},"output":{{"write_mode":"append",{SCHEMA}}},"streams":[{{"name":"items","sync_mode":"full_refresh"}}]}}"#
+        ),
+    )
+}
+
+/// Runs `clyote ops iceberg` with the given arguments.
 fn maintain(args: &[&str]) -> Output {
-    let mut full = vec!["iceberg".to_owned(), "maintain".to_owned()];
-    full.extend(args.iter().map(|argument| (*argument).to_owned()));
-    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(document_args::expand(&full))
+    Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
+        .arg("iceberg")
+        .args(args)
         .output()
         .expect("the binary runs")
 }
@@ -90,22 +94,11 @@ fn iceberg_maintain_refuses_zero_retained_snapshots_before_reading_any_document(
 #[test]
 fn iceberg_maintain_refuses_a_destination_that_does_not_declare_an_iceberg_table() {
     let workspace = Workspace::new("no-table");
-    let source = workspace.write("source.json", SOURCE);
-    let pipeline = workspace.write("pipeline.json", PIPELINE);
-    let destination = workspace.write(
-        "destination.json",
-        &format!(
-            r#"{{"type":"gcs","bucket":"warehouse-bucket","format":"parquet","write_mode":"append",{SCHEMA}}}"#
-        ),
+    let pipeline = pipeline(
+        &workspace,
+        r#"{"bucket":"warehouse-bucket","format":"parquet"}"#,
     );
-    let output = maintain(&[
-        "--source",
-        source.to_str().unwrap(),
-        "--pipeline",
-        pipeline.to_str().unwrap(),
-        "--destination",
-        destination.to_str().unwrap(),
-    ]);
+    let output = maintain(&["--pipeline", pipeline.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -121,22 +114,11 @@ fn iceberg_maintain_reports_an_unreachable_rest_catalog_by_its_code() {
     // No secret is read: the catalog takes no credential. The first catalog request fails, and the
     // command names the catalog refusal code, not the address or any value.
     let workspace = Workspace::new("unreachable");
-    let source = workspace.write("source.json", SOURCE);
-    let pipeline = workspace.write("pipeline.json", PIPELINE);
-    let destination = workspace.write(
-        "destination.json",
-        &format!(
-            r#"{{"type":"gcs","bucket":"warehouse-bucket","format":"parquet","write_mode":"append","table":"iceberg","iceberg":{{"catalog":{{"type":"rest","uri":"https://catalog.invalid/api/catalog"}},"namespace":"raw","table":"example_records"}},{SCHEMA}}}"#
-        ),
+    let pipeline = pipeline(
+        &workspace,
+        r#"{"bucket":"warehouse-bucket","format":"parquet","table":"iceberg","iceberg":{"catalog":{"type":"rest","uri":"https://catalog.invalid/api/catalog"},"namespace":"raw","table":"example_records"}}"#,
     );
-    let output = maintain(&[
-        "--source",
-        source.to_str().unwrap(),
-        "--pipeline",
-        pipeline.to_str().unwrap(),
-        "--destination",
-        destination.to_str().unwrap(),
-    ]);
+    let output = maintain(&["--pipeline", pipeline.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(

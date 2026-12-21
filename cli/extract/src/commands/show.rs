@@ -1,0 +1,123 @@
+//! `clyote show`: one thing, by its name or its file.
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Subcommand;
+use clyote_runtime::pipeline_arg::{self, PipelineName};
+
+use super::{destination, inspect, source, state_show, status};
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct ShowArgs {
+    #[command(subcommand)]
+    pub(crate) command: ShowCommand,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ShowCommand {
+    /// Show what a pipeline selects, its configuration and its checks, with no secret value.
+    Pipeline {
+        #[command(flatten)]
+        name: PipelineName,
+        /// Show one stage of the pipeline: what it reads, calls and writes.
+        #[arg(long, value_name = "NAME")]
+        stage: Option<String>,
+    },
+    /// Show one manifest: its streams and every value its config_schema asks for.
+    Manifest {
+        /// A manifest id `list manifests` shows, or a file.
+        #[arg(value_name = "NAME")]
+        target: String,
+        /// The bundle: the directory that holds `manifests/` and `pipelines/`.
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
+    /// Show one destination: its write modes, formats and every value its config_schema asks for.
+    Destination {
+        /// A destination id `list destinations` shows, or a file.
+        #[arg(value_name = "NAME")]
+        target: String,
+    },
+    /// Show the committed state of a pipeline: cursor, output schema and last committed run.
+    State {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: state_show::ShowStateArgs,
+    },
+    /// Show one run of a pipeline.
+    Run {
+        /// The id of the run, or the file of a run record.
+        #[arg(value_name = "RUN")]
+        run: String,
+        /// The pipeline of the run, by name or file; not needed when there is only one.
+        #[arg(long)]
+        pipeline: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Whether `target` names a file rather than an id.
+fn is_file(target: &str) -> bool {
+    target.contains('/') || Path::new(target).is_file()
+}
+
+pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
+    match command {
+        ShowCommand::Pipeline { name, stage } => {
+            let mut pipeline = None;
+            const COMMAND: &str = "show pipeline";
+            match name
+                .select_into(&mut pipeline, COMMAND, json)
+                .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
+            {
+                Ok(path) => match stage {
+                    Some(stage) => ExitCode::from(super::stages::show(&path, &stage, json)),
+                    None => inspect::file(&path, json),
+                },
+                Err(code) => code,
+            }
+        }
+        ShowCommand::Manifest { target, dir } => {
+            if is_file(&target) {
+                inspect::file(Path::new(&target), json)
+            } else {
+                source::describe_command(&target, &dir, json)
+            }
+        }
+        ShowCommand::Destination { target } => {
+            if is_file(&target) {
+                inspect::file(Path::new(&target), json)
+            } else {
+                destination::describe_command(&target, json)
+            }
+        }
+        ShowCommand::State { name, mut args } => {
+            args.json |= json;
+            const COMMAND: &str = "show state";
+            match name.apply(&mut args.pipeline, COMMAND, args.json) {
+                Ok(()) => match pipeline_arg::require(args.pipeline.clone(), COMMAND) {
+                    Ok(_) => state_show::show_state(args),
+                    Err(code) => code,
+                },
+                Err(code) => code,
+            }
+        }
+        ShowCommand::Run {
+            run,
+            mut pipeline,
+            json: local,
+        } => {
+            let json = local || json;
+            if is_file(&run) {
+                return inspect::file(Path::new(&run), json);
+            }
+            match pipeline_arg::resolve_flag(&mut pipeline, "show run", json) {
+                Ok(()) => status::status(status::StatusArgs::one(pipeline, run, json)),
+                Err(code) => code,
+            }
+        }
+    }
+}

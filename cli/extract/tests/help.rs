@@ -514,29 +514,6 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(not(feature = "iceberg-rest"))]
-#[test]
-fn u14_t26_iceberg_maintain_without_feature_refuses_naming_the_feature() {
-    let out = clyote(&["iceberg", "maintain"]);
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
-    let err = stderr(&out);
-    assert!(err.contains("CLY-COMMAND-NOT-COMPILED"), "{err}");
-    assert!(err.contains("iceberg"), "{err}");
-
-    let json_out = clyote(&["--json", "iceberg", "maintain"]);
-    assert_eq!(json_out.status.code(), Some(2), "{}", stderr(&json_out));
-    let parsed: Value = serde_json::from_str(&stderr(&json_out)).expect("JSON refusal");
-    assert_eq!(parsed["code"], "CLY-COMMAND-NOT-COMPILED");
-    assert_eq!(parsed["feature"], "iceberg");
-
-    // `help --json` marks the compiled-out command unavailable and names its feature.
-    let help = clyote(&["help", "iceberg", "maintain", "--json"]);
-    assert_eq!(help.status.code(), Some(0), "{}", stderr(&help));
-    let tree: Value = serde_json::from_str(&stdout(&help)).expect("valid JSON");
-    assert_eq!(tree["commands"][0]["available"], false);
-    assert_eq!(tree["commands"][0]["feature"], "iceberg");
-}
-
 #[test]
 fn exported_argument_ranges_match_the_parser_boundaries() {
     let output = clyote(&["help", "--json"]);

@@ -29,7 +29,7 @@ use std::{
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
 
 #[derive(clap::Args, Debug)]
-pub(super) struct CreateArgs {
+pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
     #[arg(long)]
     pipeline: String,
@@ -85,7 +85,7 @@ struct Done {
     equivalent: Option<String>,
 }
 
-pub(super) fn run(args: CreateArgs, json: bool) -> ExitCode {
+pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     let terminal = std::io::stdin().is_terminal();
     match create(args, &mut Terminal, terminal) {
         Ok(done) => {

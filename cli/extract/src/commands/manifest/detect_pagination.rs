@@ -31,7 +31,7 @@ pub(crate) struct DetectPaginationArgs {
     output: Option<PathBuf>,
 }
 
-pub(super) fn run(args: DetectPaginationArgs) -> Result<(), String> {
+pub(crate) fn run(args: DetectPaginationArgs) -> Result<(), String> {
     if args.max_requests == 0 || args.max_requests > MAX_REQUESTS_CAP {
         return Err(format!(
             "CLY-MANIFEST-DETECT-LIMIT: --max-requests must be between 1 and {MAX_REQUESTS_CAP}."
