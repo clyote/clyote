@@ -1376,7 +1376,7 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.source.list`, `clyote.source.describe` | `clyote source list`, `describe` |
 | `clyote.pipeline.list`, `clyote.pipeline.create`, `clyote.pipeline.add` | `clyote pipeline list`, `create`, `add` |
 | `clyote.manifest.create`, `clyote.manifest.import`, `clyote.manifest.infer_schema`, `clyote.manifest.detect_pagination` | `clyote manifest create`, `import`, `infer-schema`, `detect-pagination` |
-| `clyote.inspect`, `clyote.discover`, `clyote.sample`, `clyote.check`, `clyote.read`, `clyote.status`, `clyote.validate` | the command of that name (`sample` is `dry_run`) |
+| `clyote.inspect`, `clyote.discover`, `clyote.sample`, `clyote.check`, `clyote.read`, `clyote.status`, `clyote.validate` | the command of that name |
 | `clyote.repair.plan`, `clyote.repair.run`, `clyote.repair.list`, `clyote.repair.abandon` | `clyote repair plan`, `run`, `list`, `abandon` |
 | `clyote.state.show`, `clyote.state.reset` | `clyote state show`, `reset` |
 | `clyote.iceberg.maintain` | `clyote iceberg maintain` |

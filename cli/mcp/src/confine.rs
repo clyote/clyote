@@ -128,6 +128,15 @@ pub(crate) struct Workdir {
     root: PathBuf,
 }
 
+/// Whether `root`, a resolved directory, holds too much to serve: the root of a file system, or
+/// the home directory.
+pub(crate) fn too_broad(root: &Path, home: Option<&Path>) -> bool {
+    root.parent().is_none()
+        || home
+            .and_then(|home| home.canonicalize().ok())
+            .is_some_and(|home| home == root)
+}
+
 /// `path` as the operating system reads it: each existing component has its symbolic links
 /// followed before the next one is applied, so `link/..` is the parent of the link's target and
 /// not the directory that holds the link. The components after the first one that does not exist

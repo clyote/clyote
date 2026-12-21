@@ -39,9 +39,16 @@ struct Shapes {
 }
 
 impl Shapes {
-    /// The schemas of the tools `session` offers. `Session::start` negotiates the revision that
-    /// defines `outputSchema`.
+    /// The schemas of the tools `session` offers, from the resource that holds them.
     fn of(session: &mut Session) -> Self {
+        let read = session.request(
+            "resources/read",
+            json!({"uri": "clyote://mcp/output-schemas.json"}),
+        );
+        let text = read["result"]["contents"][0]["text"]
+            .as_str()
+            .expect("text");
+        let full: Value = serde_json::from_str(text).expect("the schemas are JSON");
         let listed = session.request("tools/list", json!({}));
         let schemas = listed["result"]["tools"]
             .as_array()
@@ -49,7 +56,7 @@ impl Shapes {
             .iter()
             .map(|tool| {
                 let name = tool["name"].as_str().expect("a tool name").to_owned();
-                let schema = tool["outputSchema"].clone();
+                let schema = full["tools"][&name].clone();
                 assert!(schema.is_object(), "{name} lists no output schema: {tool}");
                 let validator = jsonschema::validator_for(&schema)
                     .unwrap_or_else(|error| panic!("the output schema of {name}: {error}"));

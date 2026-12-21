@@ -1,0 +1,359 @@
+//! The installer against a made-up machine: a temporary home, project and `PATH`, where every
+//! client and the server itself are links to `true`.
+use std::os::unix::fs::symlink;
+
+use super::*;
+
+struct Machine {
+    root: PathBuf,
+    host: Host,
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Machine {
+    fn new(name: &str, programs: &[&str]) -> Self {
+        let root =
+            std::env::temp_dir().join(format!("clyote-mcp-install-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for directory in ["home", "project", "bin", "outside"] {
+            std::fs::create_dir_all(root.join(directory)).unwrap();
+        }
+        let root = root.canonicalize().unwrap();
+        let succeeds = ["/bin/true", "/usr/bin/true"]
+            .into_iter()
+            .find(|path| Path::new(path).exists())
+            .unwrap();
+        for program in programs.iter().chain(&["clyote"]) {
+            symlink(succeeds, root.join("bin").join(program)).unwrap();
+        }
+        let env = [("PATH", root.join("bin")), ("HOME", root.join("home"))]
+            .into_iter()
+            .map(|(name, value)| (OsString::from(name), value.into_os_string()))
+            .collect();
+        let host = Host {
+            home: Some(root.join("home")),
+            cwd: root.join("project"),
+            exe: root.join("bin/clyote"),
+            env,
+            macos: false,
+            windows: false,
+        };
+        Self { root, host }
+    }
+
+    fn file(&self, path: &str) -> String {
+        std::fs::read_to_string(self.root.join(path))
+            .unwrap_or_else(|error| panic!("{path}: {error}"))
+    }
+
+    fn put(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The number of files below `directory`.
+    fn files(&self, directory: &str) -> usize {
+        fn count(path: &Path) -> usize {
+            std::fs::read_dir(path).map_or(0, |entries| {
+                entries
+                    .flatten()
+                    .map(|entry| {
+                        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                            count(&entry.path())
+                        } else {
+                            1
+                        }
+                    })
+                    .sum()
+            })
+        }
+        count(&self.root.join(directory))
+    }
+}
+
+fn at(project: bool) -> Where {
+    Where {
+        name: product::NAME.to_owned(),
+        project,
+        user: !project,
+        print: false,
+        force: false,
+    }
+}
+
+fn add(client: Client, project: bool) -> Install {
+    Install {
+        client: Some(client),
+        at: at(project),
+        server: ServerOptions::default(),
+    }
+}
+
+fn drop_it(client: Client, project: bool) -> Uninstall {
+    Uninstall {
+        client,
+        at: at(project),
+    }
+}
+
+const COMMENTED: &str = "{\n  // my settings\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"other\": {\"command\": \"other\"}\n  }\n}\n";
+
+#[test]
+fn an_edited_file_keeps_the_rest_has_a_copy_and_does_not_change_twice() {
+    let machine = Machine::new("edit", &["gemini", "cursor", "copilot"]);
+    for (client, path) in [
+        (Client::Gemini, "home/.gemini/settings.json"),
+        (Client::Cursor, "home/.cursor/mcp.json"),
+        (Client::Copilot, "home/.copilot/mcp-config.json"),
+    ] {
+        machine.put(path, COMMENTED);
+        let first = install(&machine.host, &add(client, false)).unwrap();
+        assert_eq!(first.value["changed"], true);
+        let written = machine.file(path);
+        assert!(written.contains("// my settings"), "{written}");
+        assert!(written.contains("\"other\""), "{written}");
+        assert_eq!(
+            jsonc::get(&written, &["mcpServers", "clyote", "args"]).unwrap(),
+            Some(json!(["mcp"]))
+        );
+        assert_eq!(machine.file(&format!("{path}.clyote-backup")), COMMENTED);
+
+        let second = install(&machine.host, &add(client, false)).unwrap();
+        assert_eq!(second.value["changed"], false);
+        assert_eq!(machine.file(path), written);
+
+        let removed = uninstall(&machine.host, &drop_it(client, false)).unwrap();
+        assert_eq!(removed.value["changed"], true);
+        let written = machine.file(path);
+        assert_eq!(
+            jsonc::get(&written, &["mcpServers", "clyote"]).unwrap(),
+            None
+        );
+        assert!(written.contains("\"other\""), "{written}");
+        let again = uninstall(&machine.host, &drop_it(client, false)).unwrap();
+        assert_eq!(again.value["changed"], false);
+    }
+}
+
+#[test]
+fn a_client_with_a_command_is_changed_by_it() {
+    let machine = Machine::new("command", &["claude", "opencode", "code", "agy"]);
+    for (client, command) in [
+        (
+            Client::Claude,
+            "claude mcp add --scope user clyote -- clyote mcp",
+        ),
+        (
+            Client::Opencode,
+            "opencode mcp add clyote --global -- clyote mcp",
+        ),
+        (
+            Client::Vscode,
+            "code --add-mcp '{\"args\":[\"mcp\",\"--workdir\",\"${workspaceFolder}\"],\"command\":\"clyote\",\"name\":\"clyote\"}'",
+        ),
+        (Client::Agy, "agy mcp add clyote -- clyote mcp"),
+    ] {
+        let outcome = install(&machine.host, &add(client, false)).unwrap();
+        assert_eq!(outcome.value["command"], command);
+    }
+    // The commands are `true`: whatever is on disk is the work of the installer, and there is none.
+    assert_eq!(machine.files("home"), 0);
+}
+
+#[test]
+fn codex_gets_the_variables_it_does_not_forward() {
+    let machine = Machine::new("codex", &["codex"]);
+    let mut command = add(Client::Codex, false);
+    command.server.secret_env = vec!["API_TOKEN".to_owned()];
+    install(&machine.host, &command).unwrap();
+    let written = machine.file("home/.codex/config.toml");
+    assert_eq!(
+        toml::get(&written, "clyote").unwrap().unwrap().env_vars,
+        ["API_TOKEN"]
+    );
+    let again = install(&machine.host, &command).unwrap();
+    assert_eq!(again.value["changed"], false);
+}
+
+#[test]
+fn a_client_command_that_fails_is_reported() {
+    let machine = Machine::new("fails", &[]);
+    let fails = ["/bin/false", "/usr/bin/false"]
+        .into_iter()
+        .find(|path| Path::new(path).exists())
+        .unwrap();
+    symlink(fails, machine.root.join("bin/claude")).unwrap();
+    let failure = install(&machine.host, &add(Client::Claude, false)).unwrap_err();
+    assert_eq!(failure.code, COMMAND_FAILED);
+}
+
+#[test]
+fn a_missing_client_is_named_with_what_to_copy_and_nothing_is_written() {
+    let machine = Machine::new("missing", &[]);
+    for &client in Client::value_variants() {
+        for project in [false, true] {
+            let failure = install(&machine.host, &add(client, project)).unwrap_err();
+            assert_eq!(failure.code, CLIENT_NOT_FOUND, "{client:?}");
+            assert!(failure.show.unwrap().contains("clyote"), "{client:?}");
+        }
+    }
+    assert_eq!(machine.files("home") + machine.files("project"), 0);
+}
+
+#[test]
+fn print_writes_nothing() {
+    let machine = Machine::new("print", &["claude"]);
+    for &client in Client::value_variants() {
+        for project in [false, true] {
+            let mut command = add(client, project);
+            command.at.print = true;
+            let outcome = install(&machine.host, &command).unwrap();
+            assert_eq!(outcome.value["changed"], false);
+        }
+    }
+    assert_eq!(machine.files("home") + machine.files("project"), 0);
+}
+
+#[test]
+fn an_entry_a_person_changed_needs_force() {
+    let machine = Machine::new("force", &["cursor"]);
+    let path = "home/.cursor/mcp.json";
+    let theirs = "{\"mcpServers\": {\"clyote\": {\"command\": \"mine\", \"args\": []}}}\n";
+    machine.put(path, theirs);
+    let failure = install(&machine.host, &add(Client::Cursor, false)).unwrap_err();
+    assert_eq!(failure.code, CONFLICT);
+    let failure = uninstall(&machine.host, &drop_it(Client::Cursor, false)).unwrap_err();
+    assert_eq!(failure.code, CONFLICT);
+    assert_eq!(machine.file(path), theirs);
+    let mut command = add(Client::Cursor, false);
+    command.at.force = true;
+    install(&machine.host, &command).unwrap();
+    assert!(machine.file(path).contains("\"clyote\""));
+    assert!(!machine.file(path).contains("mine"));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_as_its_format_is_left_alone() {
+    let machine = Machine::new("broken", &["gemini"]);
+    let path = "home/.gemini/settings.json";
+    machine.put(path, "{ not json");
+    let failure = install(&machine.host, &add(Client::Gemini, false)).unwrap_err();
+    assert_eq!(failure.code, CONFIG_UNEDITABLE);
+    assert_eq!(machine.file(path), "{ not json");
+}
+
+#[test]
+fn a_project_gets_the_agent_files_and_an_edited_one_is_kept() {
+    let machine = Machine::new("agent", &["claude", "cursor"]);
+    let outcome = install(&machine.host, &add(Client::Claude, true)).unwrap();
+    assert_eq!(
+        outcome.value["agent_files"],
+        json!([".claude/skills/clyote/SKILL.md", ".claude/agents/clyote.md"])
+    );
+    let skill = "project/.claude/skills/clyote/SKILL.md";
+    assert_eq!(machine.file(skill), clients::SKILL);
+    machine.put(skill, "mine");
+    install(&machine.host, &add(Client::Claude, true)).unwrap();
+    assert_eq!(machine.file(skill), "mine");
+    uninstall(&machine.host, &drop_it(Client::Claude, true)).unwrap();
+    assert_eq!(machine.file(skill), "mine");
+    assert!(!machine.root.join("project/.claude/agents").exists());
+    let mut command = add(Client::Claude, true);
+    command.at.force = true;
+    install(&machine.host, &command).unwrap();
+    assert_eq!(machine.file(skill), clients::SKILL);
+}
+
+#[test]
+fn nothing_is_written_through_a_link_that_leaves_the_project() {
+    for link in [".cursor", ".agents"] {
+        let machine = Machine::new(&format!("link{link}"), &["cursor"]);
+        symlink(
+            machine.root.join("outside"),
+            machine.root.join("project").join(link),
+        )
+        .unwrap();
+        let failure = install(&machine.host, &add(Client::Cursor, true)).unwrap_err();
+        assert_eq!(failure.code, CONFIG_UNEDITABLE, "{link}");
+        assert_eq!(machine.files("outside"), 0, "{link}");
+    }
+    // A link to a file that does not exist yet is refused as well.
+    let machine = Machine::new("dangling", &["claude"]);
+    symlink(
+        machine.root.join("outside/mcp.json"),
+        machine.root.join("project/.mcp.json"),
+    )
+    .unwrap();
+    let failure = install(&machine.host, &add(Client::Claude, true)).unwrap_err();
+    assert_eq!(failure.code, CONFIG_UNEDITABLE);
+    assert_eq!(machine.files("outside"), 0);
+}
+
+#[test]
+fn effects_need_a_working_directory_and_a_log_outside_it() {
+    let machine = Machine::new("effects", &["cursor"]);
+    let mut command = add(Client::Cursor, false);
+    command.server.allow_effects = true;
+    let code = |command: &Install| install(&machine.host, command).unwrap_err().code;
+    assert_eq!(code(&command), WORKDIR_INVALID);
+    command.server.workdir = Some(PathBuf::from("."));
+    assert_eq!(code(&command), AUDIT_LOG_REQUIRED);
+    command.server.audit_log = Some(PathBuf::from("audit.jsonl"));
+    assert_eq!(code(&command), AUDIT_LOG_EXPOSED);
+    command.server.audit_log = Some(PathBuf::from("../outside/audit.jsonl"));
+    install(&machine.host, &command).unwrap();
+    let written = machine.file("home/.cursor/mcp.json");
+    for part in ["--allow-effects", "--audit-log", "--workdir"] {
+        assert!(written.contains(part), "{written}");
+    }
+}
+
+#[test]
+fn the_home_directory_and_the_root_are_no_working_directory() {
+    let mut machine = Machine::new("broad", &["cursor"]);
+    for directory in [machine.root.join("home"), PathBuf::from("/")] {
+        let mut command = add(Client::Cursor, false);
+        command.server.workdir = Some(directory);
+        let failure = install(&machine.host, &command).unwrap_err();
+        assert_eq!(failure.code, WORKDIR_INVALID);
+    }
+    machine.host.cwd = machine.root.join("home");
+    let failure = install(&machine.host, &add(Client::Cursor, true)).unwrap_err();
+    assert_eq!(failure.code, WORKDIR_INVALID);
+    assert_eq!(machine.files("home"), 0);
+}
+
+#[test]
+fn a_name_that_is_not_a_plain_word_is_refused() {
+    let machine = Machine::new("name", &["codex"]);
+    for name in ["", "a b", "a.b", "a]\n[x", "../x"] {
+        let mut command = add(Client::Codex, false);
+        command.at.name = name.to_owned();
+        let failure = install(&machine.host, &command).unwrap_err();
+        assert_eq!(failure.code, ARGUMENT_INVALID, "{name:?}");
+    }
+}
+
+#[test]
+fn the_list_names_what_is_found_and_the_command_of_each() {
+    let machine = Machine::new("list", &["claude", "codex"]);
+    let command = Install {
+        client: None,
+        at: at(false),
+        server: ServerOptions::default(),
+    };
+    let outcome = install(&machine.host, &command).unwrap();
+    let text = outcome.lines.join("\n");
+    assert!(
+        text.contains("claude mcp add --scope user clyote -- clyote mcp"),
+        "{text}"
+    );
+    assert!(text.contains("Not found: agy, opencode"), "{text}");
+    assert_eq!(outcome.value["clients"].as_array().unwrap().len(), 8);
+}

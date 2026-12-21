@@ -151,18 +151,7 @@ fn validate() -> Value {
                 &["destination_type", "stability", "notice"],
             )
         }),
-        &[
-            "source_type",
-            "source_sha256",
-            "source_semantic_sha256",
-            "pipeline_sha256",
-            "pipeline_semantic_sha256",
-            "destination_sha256",
-            "destination_semantic_sha256",
-            "cursor_definition_sha256",
-            "selected_streams",
-            "ignored_streams",
-        ],
+        &["source_type", "selected_streams", "ignored_streams"],
     );
     let serve_project = object(
         json!({
@@ -330,13 +319,16 @@ fn execution_report() -> Value {
                 ),
                 ("not_modified", json!({"type": "array", "items": string()})),
                 ("memory_estimate", memory),
+                (
+                    "shown_records",
+                    json!({"type": "array", "items": {"type": "object"}}),
+                ),
             ]),
             &[
                 "requests",
                 "pages",
                 "records",
                 "response_bytes",
-                "destination_buffer_peak_bytes",
                 "partitions",
                 "retries",
                 "partition_states_evicted",
@@ -349,7 +341,6 @@ fn execution_report() -> Value {
                 "async_jobs_deleted",
                 "async_job_delete_failures",
                 "state_delegations",
-                "memory_estimate",
             ],
         ),
         "What the source exercise counted: requests, pages, records and bytes, and how many records matched the declared schema. Nothing was written. Counters by stream are keyed by the index of the stream in the source.",
@@ -605,7 +596,7 @@ fn run() -> Value {
             "bytes": counter(),
             "records": counter()
         }),
-        &["stream", "uri", "generation", "sha256", "bytes", "records"],
+        &["stream", "uri", "generation", "bytes", "records"],
     );
     described(
         object(

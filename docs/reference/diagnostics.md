@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-903 codes in 107 families.
+907 codes in 107 families.
 
 ## adapter
 
@@ -801,12 +801,15 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-MCP-ALLOW-LIST-INVALID` | An --allow-pipeline of clyote mcp is not a path inside the working directory, or an --allow-destination-location is empty. | Give --allow-pipeline a path from the working directory, and --allow-destination-location a bucket, a directory or a host and schema. |
-| `CLY-MCP-ARGUMENT-INVALID` | A tool of clyote mcp was called with an argument that is unknown, missing, of the wrong type, out of range, or that names no file. | Send the arguments the tool's input schema declares; the path in the diagnostic names the argument at fault. |
+| `CLY-MCP-ARGUMENT-INVALID` | A tool, `install` or `uninstall` of clyote mcp was given an argument that is unknown, missing, of the wrong type, out of range, or that names no file. | Send what the tool's input schema declares (the path names the argument at fault), or read `clyote mcp help install`. |
 | `CLY-MCP-AUDIO-REFUSED` | An enrich_run of clyote mcp was given a pipeline with an `audio` block, which lets `clyote enrich` read audio files that its rows name. | Remove the `audio` block; run clyote enrich yourself for a pipeline that reads audio files. |
 | `CLY-MCP-AUDIT-LOG-EXPOSED` | The --audit-log file of clyote mcp is where a tool could reach it: inside the working directory or an allow-listed path, or named as a tool argument. | Give --audit-log a path outside the working directory and outside every --allow-destination-location, in a directory only the operator can change. |
 | `CLY-MCP-AUDIT-LOG-FAILED` | clyote mcp could not append a line to its audit log, so it refuses every tool with an effect until it is started again. | Free the disk or fix the permissions of the file given to --audit-log, then restart clyote mcp. |
 | `CLY-MCP-AUDIT-LOG-REQUIRED` | clyote mcp was started with --allow-effects and no --audit-log, so it would run calls that change something without recording them. | Start clyote mcp with --audit-log FILE, in a directory only the operator can change, or without --allow-effects. |
 | `CLY-MCP-AUDIT-LOG-UNWRITABLE` | The file given to --audit-log of clyote mcp cannot be opened for append. | Give a path in a directory that exists and that the server may write. |
+| `CLY-MCP-CLIENT-COMMAND-FAILED` | The command of a client that `clyote mcp install` or `uninstall` ran did not succeed. | Run the command the message shows in a terminal, fix what the client reports, then try again. |
+| `CLY-MCP-CLIENT-CONFIG-UNEDITABLE` | A configuration or agent file of a client cannot be read, edited or written, or a project's file leads outside the project. | Fix or remove what the message names, or add the entry by hand with what `clyote mcp install <client> --print` shows. |
+| `CLY-MCP-CLIENT-NOT-FOUND` | `clyote mcp install` did not find the client on this machine, so it wrote nothing. | Install the client and put its command on PATH, or copy the configuration the message shows. |
 | `CLY-MCP-CLYOTE-UNAVAILABLE` | clyote mcp found no clyote to run commands with, or the one it found did not start or reported another version. | Unset CLYOTE_BIN or set it to a clyote of the same release; a server built alone needs a clyote beside it. |
 | `CLY-MCP-COMMAND-FAILED` | A mirrored command failed without reporting a registered diagnostic. | Read the command output and messages in the result. |
 | `CLY-MCP-COMPANION-UNAVAILABLE` | A tool of clyote mcp needs `clyote transform`, `clyote enrich` or clyote ops, and no usable one was found. | Use a clyote with that command built in, or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN to its absolute path. |
@@ -816,11 +819,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-DOCUMENT-CHANGED` | A document or a link of a call to clyote mcp changed between the check of the call and the start of its command, so the call was refused. | Send the call again once nothing changes the files in the working directory. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool of clyote mcp that has an effect was called on a server that offers only the tools that read and validate. | A person restarts clyote mcp with --allow-effects to offer the tools that write. |
 | `CLY-MCP-ENDPOINT-REFUSED` | An enrich_run of clyote mcp was given a pipeline whose model endpoint is not Google's Vertex origin, or that allows a custom endpoint. | Remove the custom endpoint setting, or name Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com, or omit the endpoint. |
+| `CLY-MCP-INSTALL-CONFLICT` | An entry of the same name in the client's configuration differs from the one `clyote mcp install` would write, or is not this server. | Compare the two commands in the message; add --force to replace the entry, or choose another --name. |
 | `CLY-MCP-NOT-ALLOWED` | A tool of clyote mcp was given a Pipeline that is not on --allow-pipeline, or whose destination is not at an --allow-destination-location. | Use a Pipeline or a destination the operator listed; a person adds it when starting clyote mcp. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |
 | `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Use a longer secret, or name the variable with --pass-env to hand it to clyote unmasked. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; transform_run and enrich_run take view, files and derived. | Give a pipeline whose source has a type the tool takes; run the clyote, clyote transform or clyote enrich command yourself for another type. |
-| `CLY-MCP-WORKDIR-INVALID` | The path given to --workdir of clyote mcp is not an existing directory. | Create the directory, or give --workdir the directory that holds the documents. |
+| `CLY-MCP-WORKDIR-INVALID` | The working directory of clyote mcp is not a directory, is the home directory or `/`, or was not named although --allow-effects was given. | Give --workdir a project directory, or start clyote mcp in one. |
 
 ## migrate
 

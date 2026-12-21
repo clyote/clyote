@@ -387,9 +387,6 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "pipeline_list",
     "inspect",
     "help",
-    "transform_help",
-    "enrich_help",
-    "ops_help",
     "transform_validate",
     "transform_describe",
     "enrich_validate",
@@ -1353,14 +1350,32 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
     assert!(stderr.starts_with("CLY-MCP-SECRET-UNMASKABLE"), "{stderr}");
     assert!(!stderr.contains("abc"), "{stderr}");
 
-    // The working directory is required, and a usage error exits 64 like every other binary.
-    let (code, _, _) = server(&[], &[("CLYOTE_BIN", clyote)]);
-    assert_eq!(code, Some(64));
+    // A tool could read every file of the root of the file system, and one with effects takes the
+    // directory it may change by name.
+    for arguments in [
+        &["--workdir", "/"][..],
+        &["--allow-effects", "--audit-log", "/dev/null"][..],
+    ] {
+        let (code, _, stderr) = server(arguments, &[("CLYOTE_BIN", clyote)]);
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with("CLY-MCP-WORKDIR-INVALID"), "{stderr}");
+    }
+    let (code, _, stderr) = server(
+        &["--workdir", work],
+        &[("CLYOTE_BIN", clyote), ("HOME", work)],
+    );
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("CLY-MCP-WORKDIR-INVALID"), "{stderr}");
 
     // With standard input closed the server starts, answers nothing and exits 0.
     let (code, stdout, stderr) = server(&["--workdir", work], &[("CLYOTE_BIN", clyote)]);
     assert_eq!(code, Some(0), "{stderr}");
     assert!(stdout.is_empty());
+
+    // A server that only reads takes the current directory.
+    let (code, _, stderr) = server(&[], &[("CLYOTE_BIN", clyote)]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stderr.contains("working directory"), "{stderr}");
 }
 
 /// The `clyote transform` or `clyote enrich` executable of the build profile of this test, built when it is not current.
@@ -2431,9 +2446,6 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         ("inspect", json!({"file": "pipelines/pipeline.yaml"})),
         ("help", json!({})),
-        ("transform_help", json!({})),
-        ("enrich_help", json!({})),
-        ("ops_help", json!({})),
         (
             "transform_validate",
             json!({"pipeline": "pipelines/local-pipeline.yaml"}),
@@ -3911,6 +3923,7 @@ fn the_server_announces_prompts_and_lists_three() {
         "manifest_detect_pagination",
         "manifest_infer_schema",
         "validate",
+        "sample",
         "check",
         "discover",
         "read",
@@ -3934,35 +3947,35 @@ fn output_schemas_are_listed_from_the_revision_that_defines_them() {
     let mut session = Session::start(&dir, &[], &[]);
     let listed = session.request("tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().expect("tools");
+    // The list carries what every result has; the shape of each tool is in one resource.
     for tool in tools {
-        assert_eq!(tool["outputSchema"]["type"], "object", "{tool}");
-        assert!(tool["outputSchema"]["required"].is_null(), "{tool}");
+        assert_eq!(
+            tool["outputSchema"],
+            json!({"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]}),
+            "{tool}"
+        );
     }
-    let by_name = |name: &str| {
-        tools
-            .iter()
-            .find(|tool| tool["name"] == name)
-            .unwrap_or_else(|| panic!("{name} in {listed}"))
-    };
+    let read = session.request(
+        "resources/read",
+        json!({"uri": "clyote://mcp/output-schemas.json"}),
+    );
+    let text = read["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("text");
+    let full: Value = serde_json::from_str(text).expect("the schemas are JSON");
     // Every tool says what it returns when its command succeeds: the keys of the envelope are open,
     // and the shape of a success is held to `exit_code` 0 (`explain`, which runs no command, has it
     // in `properties`).
     for tool in tools {
-        let schema = &tool["outputSchema"];
-        let shaped = if tool["name"] == "explain" {
+        let name = tool["name"].as_str().expect("a name");
+        let schema = &full["tools"][name];
+        let shaped = if name == "explain" {
             schema["properties"]["output"]["required"].is_array()
         } else {
             schema["then"]["properties"].is_object() && schema["if"].is_object()
         };
-        assert!(shaped, "{} has no result shape: {schema}", tool["name"]);
+        assert!(shaped, "{name} has no result shape: {schema}");
     }
-    for name in ["enrich_plan", "enrich_status"] {
-        assert!(
-            by_name(name)["outputSchema"]["then"]["properties"]["output"].is_object(),
-            "{name}"
-        );
-    }
-    assert!(by_name("explain")["outputSchema"]["properties"]["output"].is_object());
 
     // A client on an earlier revision gets the list it always got.
     let initialized = session.request(

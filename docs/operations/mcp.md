@@ -4,9 +4,9 @@
 
 Each tool invokes its CLI command and returns the result. The explain tool uses the same diagnostic registry in-process.
 
-A client starts the server with `clyote mcp --workdir DIR`. The `clyote` executable holds the server. The server runs every tool as a child process of `clyote`, with a closed environment; it is not run inside the server's own process. A `clyote` built without the `mcp` feature runs the executable that `CLYOTE_MCP_BIN` names, or one beside it.
+A client starts the server with `clyote mcp`, in the project directory or with `--workdir DIR`. The `clyote` executable holds the server. The server runs every tool as a child process of `clyote`, with a closed environment; it is not run inside the server's own process. A `clyote` built without the `mcp` feature runs the executable that `CLYOTE_MCP_BIN` names, or one beside it.
 
-For the configuration of Claude Code, Codex CLI, Antigravity and OpenCode, read [Connect an AI client](mcp-clients.md).
+To add the server to Claude Code, Codex, Antigravity CLI, OpenCode, VS Code, GitHub Copilot CLI, Cursor or Gemini CLI, run `clyote mcp install <client>` (experimental); see [Connect an AI client](mcp-clients.md).
 
 ## Build and install
 
@@ -21,7 +21,7 @@ On macOS, or to build from source on any platform:
 cargo build --release --locked -p clyote
 ```
 
-That executable is the server too: `clyote mcp --workdir DIR`.
+That executable is the server too: `clyote mcp`.
 
 On a laptop or small machine, substitute `--profile release-dev` for `--release` (see [CONTRIBUTING.md](../../CONTRIBUTING.md#building-on-small-machines)).
 
@@ -33,8 +33,8 @@ The tools that reach a source or destination need the same build features as the
 
 | Option | Meaning |
 |---|---|
-| `--workdir DIR` | Required. The working directory. Every path a tool receives, and every document a pipeline links, must be inside it. |
-| `--allow-effects` | Offer tools with effects, including Pipeline creation, stage addition (`pipeline_add`), runs and state changes. Requires `--audit-log`. |
+| `--workdir DIR` | The working directory, by default the current one. Every path a tool receives, and every document a pipeline links, must be inside it. It is never the home directory or `/`. Required with `--allow-effects`. |
+| `--allow-effects` | Offer tools with effects, including Pipeline creation, stage addition (`pipeline_add`), runs and state changes. Requires `--workdir` and `--audit-log`. |
 | `--audit-log FILE` | Append one JSON line to `FILE` for every tool call. Required with `--allow-effects`; optional without it. A relative path is read from `--workdir`. The server refuses a log inside `--workdir` or inside a path an allow-list names (`CLY-MCP-AUDIT-LOG-EXPOSED`). See [The guard](#the-guard). |
 | `--allow-pipeline PATH` | Let a tool load only this Pipeline document, a path from `--workdir`. Repeatable. Without one, any Pipeline inside `--workdir`. |
 | `--allow-destination-location TEXT` | Let a tool use only a destination at this place: a bucket, a directory, or `host/schema` for a database. A place below the one named is allowed. Repeatable. Without one, any destination. |
@@ -48,7 +48,7 @@ The client starts the server; a person does not run it by hand. The server reads
 
 Exit codes are the shared ones of the [CLI reference](../reference/cli.md#exit-codes): `0` when the client closes the input, `2` when start-up is refused, `64` for a command line the parser rejects. Start-up refusals (`cli/mcp/src/lib.rs`) print one diagnostic line on standard error:
 
-- `CLY-MCP-WORKDIR-INVALID`: `--workdir` does not exist or is not a directory.
+- `CLY-MCP-WORKDIR-INVALID`: `--workdir` does not exist or is not a directory; the working directory is the home directory or `/`; or `--allow-effects` was given without `--workdir`.
 - `CLY-MCP-SECRET-UNMASKABLE`: a `--secret-env` variable value is shorter than 6 bytes or is not valid UTF-8.
 - `CLY-MCP-CLYOTE-UNAVAILABLE`: no matching-version `clyote` executable was found or it did not start.
 - `CLY-MCP-COMPANION-UNAVAILABLE`: an executable override is not an absolute path to a file, or a companion that was found does not report its product and this version.
@@ -66,7 +66,7 @@ The server speaks the Model Context Protocol over stdio only, negotiating revisi
 | `initialize` | Returns the negotiated revision, capabilities `tools` (`listChanged: false`), `resources` (`subscribe: false`, `listChanged: false`) and `prompts` (`listChanged: false`), server info, and instructions for the agent. |
 | `notifications/initialized` | Accepted. |
 | `ping` | Returns `{}`. |
-| `tools/list` | The tools this server offers with the options it was started with. For a session that negotiated `2025-06-18` or later, each tool also carries an `outputSchema`; see [Result of a tool](#result-of-a-tool). |
+| `tools/list` | The tools this server offers with the options it was started with. For a session that negotiated `2025-06-18` or later, each tool also carries the short `outputSchema` of [Result of a tool](#result-of-a-tool). The list of a server that only reads is at most 40 KB. |
 | `tools/call` | Runs one tool. |
 | `resources/list`, `resources/read` | The read-only schemas and reference documents compiled into the server. |
 | `resources/templates/list` | Returns an empty list (`{"resourceTemplates": []}`). |
@@ -124,7 +124,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote transform validate` | `transform_validate` |
 | `clyote transform describe` | `transform_describe` |
 | `clyote transform completions` | None. Shell setup is performed outside MCP. |
-| `clyote transform help` | `transform_help` |
+| `clyote transform help` | None. The help tool describes the commands of clyote transform too. |
 | `clyote enrich run` | `enrich_run` |
 | `clyote enrich plan` | `enrich_plan` |
 | `clyote enrich status` | `enrich_status` |
@@ -137,7 +137,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote enrich taxonomy approve` | `enrich_taxonomy_approve` |
 | `clyote enrich taxonomy drift` | `enrich_taxonomy_drift` |
 | `clyote enrich completions` | None. Shell setup is performed outside MCP. |
-| `clyote enrich help` | `enrich_help` |
+| `clyote enrich help` | None. The help tool describes the commands of clyote enrich too. |
 | `clyote ops attachments inventory` | `ops_attachments_inventory` |
 | `clyote ops attachments sync` | `ops_attachments_sync` |
 | `clyote ops export` | `ops_export` |
@@ -149,7 +149,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops repartition plan` | `ops_repartition_plan` |
 | `clyote ops repartition apply` | `ops_repartition_apply` |
 | `clyote ops completions` | None. Shell setup is performed outside MCP. |
-| `clyote ops help` | `ops_help` |
+| `clyote ops help` | None. The help tool describes the commands of clyote ops too. |
 
 `repair_plan` and `repair_run` take `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the plan's `run_arguments` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same two tools and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests.
 
@@ -206,15 +206,17 @@ The file is opened for append at start-up, so a start that cannot write it fails
 
 A tool result carries the same JSON object twice: as `structuredContent`, and as text in `content` for a client that reads only text.
 
-**Output schema.** A session that negotiated revision `2025-06-18` or later (the first that defines `outputSchema`) gets an `outputSchema` on every tool in `tools/list`; a session on `2025-03-26` or `2024-11-05` gets the list it always got. The schema is the object below, and it requires no key: a call the guard refuses carries `diagnostics` alone, and a command that was stopped has no `exit_code`. It keeps `additionalProperties` open for the keys a tool adds (`manifest`, `report`, `records`, `state`).
+The object starts with what an agent decides on, and the text has these keys first: `status` (`ok`, `failed`, `refused` or `timed_out`), `rows` when the command read or wrote records, `cause` after a failure (`code`, `message`, `file`, `key` and `fix`; `document` in place of `file` when the fault is in a linked document) and `next`, the step that usually follows. `validate`, `sample`, `check`, `run`, `transform_validate`, `transform_run`, `enrich_validate`, `enrich_describe` and `enrich_run` leave the digests (`sha256`), the memory estimate and the destination buffer peak out of `output`, unless the call has `details: true`.
 
-Every tool also says what its result holds when the command succeeded. That shape is in the `then` of the schema, and it holds when `exit_code` is `0` and the result was neither cut (`truncated`) nor stopped (`timed_out`). A command that fails prints an error object of its own, and a refused call has `diagnostics` alone, so neither is held to the shape of a success. `explain`, which the server answers itself and which has no `exit_code`, has its shape in `properties`. Each shape is written from the serializer of the command (the `--json` document it prints) and requires only the keys that command always prints, so a key a later release adds does not break a client that validates. A format is a plain string in them, never a list copied from the command. The schemas are written by hand in `cli/mcp/src/tools/output.rs` and the files under `cli/mcp/src/tools/output/`, one for each group of tools.
+**Output schema.** A session that negotiated revision `2025-06-18` or later (the first that defines `outputSchema`) gets on every tool in `tools/list` one short shape: an object with `status`. A session on `2025-03-26` or `2024-11-05` gets none. The full schema of each tool is in the resource `clyote://mcp/output-schemas.json`, under `tools`. A full schema requires no key of the result: a call the guard refuses has no `exit_code`. It keeps `additionalProperties` open for the keys a tool adds (`manifest`, `report`, `records`, `state`).
 
-Two tests hold them to the commands. `a_recorded_success_of_every_tool_matches_its_schema` (`cli/mcp/src/tools/output.rs`) validates one recorded success of every tool, `cli/mcp/tests/fixtures/results/<tool>.json`, against the schema of the tool, and checks that the schema is not empty: a key it requires cannot be left out, and what it says of that key is more than a JSON value. The recorded results of the tools that need a service (a store in the cloud, a model, the public repository, a build feature) are written from the serializer and the command tests, since no service is run for them. The stdio tests of `cli/mcp/tests/result_shapes/` call the tools of the table below marked with a real result through a session, with the real `clyote` and the companions beside the server, and validate what the server returned against the `outputSchema` it listed.
+Each full schema also says what the result holds when the command succeeded. That shape is in the `then` of the schema, and it holds when `exit_code` is `0` and the result was neither cut (`truncated`) nor stopped (`timed_out`). A command that fails prints an error object of its own, and a refused call has `diagnostics` alone, so neither is held to the shape of a success. `explain`, which the server answers itself and which has no `exit_code`, has its shape in `properties`. Each shape is written from the serializer of the command (the `--json` document it prints) and requires only the keys that command always prints, so a key a later release adds does not break a client that validates. A format is a plain string in them, never a list copied from the command. The schemas are written by hand in `cli/mcp/src/tools/output.rs` and the files under `cli/mcp/src/tools/output/`, one for each group of tools.
+
+Two tests hold them to the commands. `a_recorded_success_of_every_tool_matches_its_schema` (`cli/mcp/src/tools/output.rs`) validates one recorded success of every tool, `cli/mcp/tests/fixtures/results/<tool>.json`, against the schema of the tool, and checks that the schema is not empty: a key it requires cannot be left out, and what it says of that key is more than a JSON value. The recorded results of the tools that need a service (a store in the cloud, a model, the public repository, a build feature) are written from the serializer and the command tests, since no service is run for them. The stdio tests of `cli/mcp/tests/result_shapes/` call the tools of the table below marked with a real result through a session, with the real `clyote` and the companions beside the server, and validate what the server returned against the full schema.
 
 | Field | Content |
 |---|---|
-| `exit_code` | The exit code of the command. `isError` is true when it is not `0`. |
+| `exit_code` | The exit code of the command. `isError` is true when it is not `0`. A call the server refuses has none. |
 | `output` | What the command printed on standard output, as JSON. For `read`: `records` (the first `max_returned_records`, default 50), `records_read` (all of them), and `state` instead. For the manifest tools that return YAML: `manifest`, a string. For `manifest_import` and `manifest_create`: also `report`. |
 | `diagnostics` | The diagnostics the command printed on standard error. Each has a `code`; a validation diagnostic also has the `document` and the JSON Pointer `path` of the field at fault. |
 | `events` | Structured log events of the command, when it printed any. |
@@ -231,7 +233,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `validate` | The report of the Pipeline: the digests of its documents, `selected_streams`, `ignored_streams`, and the notices that apply. With `serve_project`: the report of the project. The line `clyote validate --json` prints for each valid stage goes to standard error, so `output` is always the document. | real result and a recorded one |
 | `explain` | `code`, `summary`, `action` of the registered diagnostic. No `exit_code`: the server answers itself. | real result and a recorded one |
 | `discover` | `streams`: each stream with `name`, `namespace`, `json_schema`, `supported_sync_modes`, `source_mode`, `primary_key`, `cursor_field`. | real result and a recorded one |
-| `sample` | The execution report: `requests`, `pages`, `records`, `response_bytes`, `partitions`, `retries`, `schemas_validated`, the schema observations and the memory estimate. | real result and a recorded one |
+| `sample` | The execution report: `requests`, `pages`, `records`, `response_bytes`, `partitions`, `retries`, `schemas_validated`, the schema observations and, with `details`, the memory estimate. | real result and a recorded one |
 | `check` | The same execution report as `sample`, with `checked_streams`. | real result and a recorded one |
 | `read` | No `output`: `records_read`, `records` (each `stream`, `namespace`, `data`) and `state`. | real result and a recorded one |
 | `status` | With `run_id`: the status of that run. Without it: `pointer_generation`, `active_run`, `runs` (each `run_id`, `state`, `started_at`, `finished_at`, `rows`, `error_code`, `exit_code`), `more`. | recorded result |
@@ -256,7 +258,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `pipeline_create` | `pipeline` (the path), `files` and `equivalent_command`. | real result and a recorded one |
 | `pipeline_add` | `pipeline`, `stage`, `files` and `warning`. | real result and a recorded one |
 | `inspect` | For a Pipeline: `kind`, `selected_streams`, and the config, secrets and quality checks it holds. For any other document, the document itself. | real result and a recorded one |
-| `help`, `transform_help`, `enrich_help`, `ops_help` | The command tree of the binary: `binary`, `version`, `global_arguments` and `commands` (each with `path`, `about`, `effect`, `arguments`). `help` also lists the companions found. | real result and a recorded one |
+| `help` | Without `command`: `commands`, each with its `about` or `subcommands`. With one: its `command`, `about`, `effect` and `arguments`, or the `commands` of a group. | real result and a recorded one |
 | `iceberg_maintain` | `output` is text, one line for each table, and is absent when there is none. The command is given no `--json`. | recorded result |
 | `transform_run` | The run result of the stage: `run_id`, `status`, `reused`, `run_record`, `outputs`, `error_code`. | real result and a recorded one |
 | `transform_validate` | The validation report of the documents, and `transform.outputs` with the SQL check of each table. | real result and a recorded one |
@@ -282,7 +284,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `ops_repartition_plan` | `status`, `input_objects`, `input_bytes`, `records`. | recorded result |
 | `ops_repartition_apply` | `status` and, for a new publication, `input_objects`, `output_objects`, `records`. | recorded result |
 
-A call the server refuses by itself has only `diagnostics`, with one of these codes. The `path` names the argument at fault (`/arguments/pipeline`); it is empty when no argument is at fault.
+A call the server refuses by itself has `status` `refused`, `cause` and `diagnostics`, with one of these codes. The `path` names the argument at fault (`/arguments/pipeline`); it is empty when no argument is at fault.
 
 | Code | Meaning |
 |---|---|
@@ -330,6 +332,7 @@ Read-only documents, compiled into the server, so the agent reads the contract o
 | `clyote://docs/reference/clyote-manifest.md` | The [manifest reference](../reference/clyote-manifest.md). |
 | `clyote://docs/operations/connector-from-documentation.md` | The [authoring guide](connector-from-documentation.md): how to write a connector from documentation of an API, and what each item becomes in the manifest. |
 | `clyote://docs/reference/glossary.md` | The [glossary](../reference/glossary.md). |
+| `clyote://mcp/output-schemas.json` | The full JSON Schema of the result of every tool. |
 
 ## Prompts
 
@@ -386,7 +389,7 @@ An agent writes the documents the server then reads, so the server treats every 
 
 **Only `api` sources are read or run.** A tool that reads from or runs a source refuses a Source whose `type` is not `api` (`CLY-MCP-SOURCE-TYPE-REFUSED`), because the other types read a database, a spreadsheet, or files that the working directory does not hold. `transform_run` and `enrich_run` take a `view`, `files`, or `derived` source and refuse the rest with the same code. `validate` accepts every type: it is offline.
 
-**The network rules and the limits of the pipeline apply.** The server passes no limit flag and no network option to any command. `transform_run` and `enrich_run` add only the flags in their table, so the limits of the Pipeline document apply to them as they do to `run`. The hosts a source may reach are the ones its `source.network` allows (see [egress](egress.md)); the requests, pages, records, bytes, and the deadline are the `limits` of the Pipeline document or the defaults of the command. `sample` accepts `pages` from 1 to 10, and the two manifest helpers their own bounds, which the commands cap. The output kept from one command is capped as the table above says.
+**The network rules and the limits of the pipeline apply.** The server passes no limit flag and no network option to any command. `transform_run` and `enrich_run` add only the flags in their table, so the limits of the Pipeline document apply to them as they do to `run`. The hosts a source may reach are the ones its `source.network` allows (see [egress](egress.md)); the requests, pages, records, bytes, and the deadline are the `limits` of the Pipeline document or the defaults of the command. `sample` accepts `pages` from 1 to 10 and `show` from 1 to 100, and the two manifest helpers their own bounds, which the commands cap. The output kept from one command is capped as the table above says.
 
 **`clyote enrich` spends only within its token limits, and enforces them for every caller.** `enrich_run` calls a paid model service. It runs only when the caller gives `max_runs`, the block has no `audio` block, and the model endpoint is Google's Vertex origin; the token limits are `clyote enrich`'s own, so a call from this server meets the same ones as a call from a shell: the stage's `budget.max_tokens` (`clyote enrich validate` refuses a stage without it) and the installation's `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, which the server passes to every `clyote enrich` it starts when they are set in its own environment (see [`clyote enrich` and its budget](#clyote-enrich-and-its-budget)).
 
@@ -408,7 +411,7 @@ A client that also has file tools reads and writes the working directory itself,
 ## Limits of this version
 
 - `status` and `state_show` read the commit pointer of a `gcs` or `bigquery` destination, or a local DuckDB database. `clyote status` and `clyote state show` themselves read a `local` store; the limit is the MCP server's: these tools take only `gcs`, `bigquery` and `duckdb` destinations. `status` without a `run_id` lists the newest runs (`limit`, default 10, at most 100); `state_show` always hides cursor values. The result of `run` carries the status of that run.
-- `read` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` then gives a sample count, and it returns counts, not records.
+- `read` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` then gives a count of a few pages, and it returns records only with `show`.
 - The server validates a document only through a pipeline: `clyote` has no command that validates one manifest alone.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.
 - Some tests run the real `clyote transform` and `clyote enrich` executables, without a live Google Cloud service or model call: `transform_run` runs over a local directory, and `enrich_run` is refused by `clyote enrich`'s own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, `clyote transform`, `clyote enrich` and `clyote ops` in the same profile before running the MCP tests.

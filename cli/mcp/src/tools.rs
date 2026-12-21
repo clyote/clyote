@@ -19,14 +19,19 @@ use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
 mod catalog;
+mod help;
 mod manifest;
 mod output;
 mod refusal;
+mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
 use manifest::{manifest_create, manifest_import};
+pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
+pub(crate) use summary::LEADING;
+use summary::{DETAILS, summarize};
 
 pub(crate) const EFFECTS_DISABLED: &str = "CLY-MCP-EFFECTS-DISABLED";
 // Known feature-gated commands are offered only if the installed binary reports them available.
@@ -461,19 +466,25 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
         .map(|tool| {
             let mut listed = json!({
                 "name": tool.name,
-                "title": tool.title,
                 "description": tool.description,
                 "inputSchema": input_schema(tool),
                 "annotations": {
-                    "title": tool.title,
                     "readOnlyHint": !tool.class.has_effect(),
                     "destructiveHint": tool.class.is_destructive() || tool.accepts_conditional_confirmation(),
                     "idempotentHint": !tool.class.has_effect(),
                     "openWorldHint": tool.network,
                 },
             });
+            if !tool.title.is_empty() {
+                listed["title"] = Value::from(tool.title);
+            }
+            // What every result has. The full shape of each tool is a resource.
             if output_schemas {
-                listed["outputSchema"] = output::schema(tool.name);
+                listed["outputSchema"] = json!({
+                    "type": "object",
+                    "properties": {"status": {"type": "string"}},
+                    "required": ["status"],
+                });
             }
             listed
         })
@@ -520,17 +531,19 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
     );
     // A call with an effect is recorded before it runs, and does not run when that fails.
     let Ok(intent) = audit::begin(server, &call) else {
-        let (called, label) = refuse(audit::failure());
+        let (mut called, label) = refuse(audit::failure());
+        described(server, tool, arguments, &mut called);
         operation.finish_with(
             "failed",
             &[("tool.name", tool_name), ("refusal.code", label)],
         );
         return called;
     };
-    let (called, refusal) = match malformed {
+    let (mut called, refusal) = match malformed {
         Some(reason) => (Called::Invalid(reason), ARGUMENT_INVALID),
         None => dispatch(server, name, arguments, id),
     };
+    described(server, tool, arguments, &mut called);
     operation.finish_with(
         match &called {
             Called::Reply(reply) if !reply.is_error => "succeeded",
@@ -549,6 +562,22 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         audit.record(&server.mask, &call, &called, intent.as_deref());
     }
     called
+}
+
+/// Lead a reply with what the agent needs to decide.
+fn described(
+    server: &Server,
+    tool: Option<&Tool>,
+    arguments: &Map<String, Value>,
+    called: &mut Called,
+) {
+    if let (Some(tool), Called::Reply(reply)) = (tool, called) {
+        let detailed = tool
+            .properties
+            .iter()
+            .any(|property| property.name == DETAILS);
+        summarize(tool.name, detailed, server.allow_effects, arguments, reply);
+    }
 }
 
 fn missing_feature(server: &Server, tool: &Tool) -> Option<&'static str> {
@@ -840,6 +869,7 @@ fn sample(
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
     arguments.flag("pages", "--pages", &mut extra);
+    arguments.flag("show", "--show", &mut extra);
     source_command(server, id, admitted, "sample", extra)
 }
 
@@ -1463,6 +1493,18 @@ mod tests {
         (
             "clyote mcp",
             "It starts this server, which no tool can start.",
+        ),
+        (
+            "clyote transform help",
+            "The help tool describes the commands of clyote transform too.",
+        ),
+        (
+            "clyote enrich help",
+            "The help tool describes the commands of clyote enrich too.",
+        ),
+        (
+            "clyote ops help",
+            "The help tool describes the commands of clyote ops too.",
         ),
         (
             "clyote transform serve",

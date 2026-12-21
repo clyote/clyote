@@ -103,14 +103,7 @@ pub(super) fn validation_report(extra: Value, required: &[&str]) -> Value {
     if let (Some(base), Some(more)) = (properties.as_object_mut(), extra.as_object()) {
         base.extend(more.clone());
     }
-    let mut needed = vec![
-        "source_type",
-        "source_sha256",
-        "pipeline_sha256",
-        "destination_sha256",
-        "selected_streams",
-        "ignored_streams",
-    ];
+    let mut needed = vec!["source_type", "selected_streams", "ignored_streams"];
     needed.extend_from_slice(required);
     object(properties, &needed)
 }
@@ -186,7 +179,7 @@ fn run() -> Value {
             "bytes": counter(),
             "records": counter()
         }),
-        &["stream", "uri", "generation", "sha256", "bytes", "records"],
+        &["stream", "uri", "generation", "bytes", "records"],
     );
     // A long list of keys is built from pairs: one `json!` literal this wide, with a nested one
     // in it, comes near the recursion limit of the macro.

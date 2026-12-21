@@ -104,6 +104,10 @@ impl Success {
 /// shape is in the `then` of the schema, where it holds only for a success.
 fn envelope(success: Option<Success>) -> Value {
     let mut properties = json!({
+        "status": {"type": "string", "enum": ["ok", "failed", "refused", "timed_out"]},
+        "rows": {"type": "integer", "minimum": 0, "description": "The rows read or written."},
+        "cause": {"type": "object", "description": "The first diagnostic of a failure: `code`, `message`, `file`, `key` and `fix`."},
+        "next": {"type": "string", "description": "The step that usually comes next."},
         "exit_code": {
             "type": ["integer", "null"],
             "description": "The exit code of the command, `null` when it was stopped."
@@ -195,6 +199,15 @@ fn success(name: &str) -> Option<Success> {
 /// The output schema of tool `name`.
 pub(crate) fn schema(name: &str) -> Value {
     envelope(success(name))
+}
+
+/// The full output schema of every tool: the resource a client reads for the shape of a result.
+pub(crate) fn catalog() -> String {
+    let tools: Map<String, Value> = super::TOOLS
+        .iter()
+        .map(|tool| (tool.name.to_owned(), schema(tool.name)))
+        .collect();
+    json!({ "tools": tools }).to_string()
 }
 
 #[cfg(test)]

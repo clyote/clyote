@@ -127,6 +127,23 @@ macro_rules! resource_uri {
     };
 }
 
+/// The path of the agent skill below a directory of agent files. A macro so that `include_str!`
+/// can build with it.
+#[macro_export]
+macro_rules! skill_path {
+    () => {
+        "skills/clyote/SKILL.md"
+    };
+}
+
+/// The path of the subagent file below a directory of agent files.
+#[macro_export]
+macro_rules! subagent_path {
+    () => {
+        "agents/clyote.md"
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

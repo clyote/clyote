@@ -33,7 +33,7 @@ const INVALID_PARAMS: i64 = -32602;
 /// The code the protocol gives a resource that does not exist.
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
-const INSTRUCTIONS: &str = "Use tools/list to find the commands this server offers. All tool paths are confined to the working directory. Credentials are supplied as references, with their values configured by the operator. Tools with effects require the operator to start the server with --allow-effects and an audit log. Tools that delete or reset require typed confirmation. Use help to read the Clyote command tree and explain to describe a diagnostic code. To set up a new API, work in this order: manifest_create, or manifest_import when the API publishes an OpenAPI 3 document; write the returned manifest into the working directory; pipeline_create; manifest_detect_pagination; manifest_infer_schema; validate; check; discover; read; then run when effects are allowed. The prompt create_connector starts from documentation of the API; the server fetches nothing, so you read the documentation yourself.";
+const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `pipeline_create` writes it. For a new API, work in this order: manifest_create, or manifest_import when the API publishes an OpenAPI 3 document; save the returned manifest in the working directory; pipeline_create; manifest_detect_pagination; manifest_infer_schema; validate; sample; check; discover; read; then run, when effects are allowed. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, and those that delete or reset need a typed confirmation. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_connector starts from documentation of the API, which you read yourself: the server fetches nothing.";
 
 enum Incoming {
     Message(Value),
@@ -152,6 +152,25 @@ fn initialize(version: &'static str) -> Value {
     })
 }
 
+/// The text of a result: compact JSON with what the agent decides on first.
+fn leading_text(body: &Value) -> String {
+    let Some(object) = body.as_object() else {
+        return body.to_string();
+    };
+    let first = tools::LEADING
+        .iter()
+        .filter_map(|key| object.get(*key).map(|value| (*key, value)));
+    let rest = object
+        .iter()
+        .map(|(key, value)| (key.as_str(), value))
+        .filter(|(key, _)| !tools::LEADING.contains(key));
+    let members: Vec<String> = first
+        .chain(rest)
+        .map(|(key, value)| format!("{}:{value}", Value::from(key)))
+        .collect();
+    format!("{{{}}}", members.join(","))
+}
+
 /// The `tools/call` response of `called`, or `None` for a cancelled request.
 fn tool_result(id: Value, called: Called, mask: &crate::redact::Mask) -> Option<Value> {
     match called {
@@ -160,7 +179,7 @@ fn tool_result(id: Value, called: Called, mask: &crate::redact::Mask) -> Option<
         Called::Invalid(reason) => Some(error(id, INVALID_PARAMS, reason)),
         Called::Reply(reply) => {
             let body = mask.value(reply.body);
-            let text = serde_json::to_string_pretty(&body).unwrap_or_default();
+            let text = leading_text(&body);
             Some(result(
                 id,
                 json!({
@@ -657,6 +676,36 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .starts_with("# Glossary")
+        );
+    }
+
+    #[test]
+    fn the_tools_that_read_are_listed_in_at_most_40_kilobytes() {
+        let mut server = server(false, &[]);
+        for companion in Companion::ALL {
+            server.companions.set(companion, beside("/nonexistent/x"));
+        }
+        server
+            .feature_commands
+            .extend(tools::FEATURE_COMMANDS.iter().map(|(name, _, _, _)| *name));
+        let listed = tools::list(&server, true);
+        let size = serde_json::to_string(&listed).unwrap().len();
+        assert!(size <= 40 * 1000, "{size} bytes");
+        for tool in listed["tools"].as_array().unwrap() {
+            assert_eq!(
+                tool["outputSchema"]["required"],
+                json!(["status"]),
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_result_starts_with_what_the_agent_decides_on() {
+        let body = json!({"cause": {"code": "C"}, "attempts": 1, "status": "failed", "rows": 2, "next": "n"});
+        assert_eq!(
+            leading_text(&body),
+            r#"{"status":"failed","rows":2,"cause":{"code":"C"},"next":"n","attempts":1}"#
         );
     }
 

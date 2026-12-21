@@ -42,7 +42,7 @@ fn run() -> Value {
             "bytes": counter(),
             "records": counter()
         }),
-        &["stream", "uri", "generation", "sha256", "bytes", "records"],
+        &["stream", "uri", "generation", "bytes", "records"],
     );
     let mut shape = object(
         json!({
