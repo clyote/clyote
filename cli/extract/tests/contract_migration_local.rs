@@ -275,7 +275,7 @@ fn run_args(workspace: &Workspace, command: &[&str]) -> Vec<String> {
 }
 
 fn clyote_run(workspace: &Workspace, key: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(run_args(
             workspace,
             &["run", "--json", "--idempotency-key", key],
@@ -744,7 +744,7 @@ fn a_migrated_destination_takes_a_run_in_mode(sync_mode: &str, write_mode: &str)
 
     // 2. The two runs of before and after the migration are listed, and the stream's last progress
     // is the run after it.
-    let status = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let status = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["status", "--json", "--pipeline"])
         .arg(bundle_pipeline(&workspace))
         .env_remove("CLYOTE_CONTROL_BUCKET")
@@ -914,7 +914,7 @@ fn a_destination_with_an_archive_is_migrated_its_superseded_parts_are_released_a
     let rows = view_rows(&workspace.store());
     assert_eq!(rows.len(), 4, "{rows:?}");
     assert_current_columns(&rows);
-    let status = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let status = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["status", "--json", "--pipeline"])
         .arg(bundle_pipeline(&workspace))
         .env_remove("CLYOTE_CONTROL_BUCKET")

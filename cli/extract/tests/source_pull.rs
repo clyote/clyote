@@ -180,7 +180,7 @@ impl Drop for Bundle {
 }
 
 fn pull(url: &str, bundle: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["source", "pull"])
         .args(args)
         .arg("--dir")
@@ -230,7 +230,7 @@ fn a_pinned_version_is_written_and_json_reports_it() {
     let output = pull(&mirror.url(), &bundle.0, &["items@0.1.0"]);
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     assert_eq!(std::fs::read_to_string(bundle.manifest()).unwrap(), OLD);
-    let json_output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let json_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
             "--json",
             "source",

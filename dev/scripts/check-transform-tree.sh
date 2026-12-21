@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Proves that Clyote, `clyote-runtime`, and Clyote Transform keep clean dependency boundaries.
 #
-# - `clyote` never lists `clyote-transform`, `clyote-transform-cli` or DataFusion, under the default, the cloud-free
-#   `local` and the `--all-features` builds. `clyote-ops` is held to the same.
+# - `clyote-extract` never lists `clyote-transform`, `clyote-transform-cli` or DataFusion, under the
+#   default, the cloud-free `local` and the `--all-features` builds. `clyote-ops` is held to the same,
+#   and so is the slim build of the `clyote` binary, without its surfaces.
 # - `clyote-runtime` (`--all-features`) never lists `clyote-transform`, `clyote-transform-cli`, DataFusion,
-#   `clyote` or `clyote-ops`, and `--features gcs` never lists `clyote-http`.
+#   `clyote`, `clyote-extract` or `clyote-ops`, and `--features gcs` never lists `clyote-http`.
 # - `clyote-transform-cli` lists `clyote-transform`, DataFusion, `clap`, `parquet` and `clyote-runtime`, never lists
-#   `clyote` (`--all-features`), and never lists `clyote-http` in its default
+#   `clyote` or `clyote-extract` (`--all-features`), and never lists `clyote-http` in its default
 #   (GCS-only) build (`clyote-http` is allowed only behind opt-in `events` or `iceberg` features).
 # - the `clyote-transform` library lists neither `clap` nor `parquet` nor any `clyote-*` crate.
 # - a GCS-only build lists no `clyote-bigquery`, `clyote-pubsub` or `clyote-sheets`: that holds for
@@ -44,36 +45,38 @@ check_absent() {
   echo "ok: $label lists none of clyote-transform, clyote-transform-cli and datafusion" >&2
 }
 
-check_absent "clyote default build" clyote
-check_absent "clyote local build" clyote --no-default-features --features local
-check_absent "clyote all-features build" clyote --all-features
+check_absent "clyote-extract default build" clyote-extract
+check_absent "clyote-extract local build" clyote-extract --no-default-features --features local
+check_absent "clyote-extract all-features build" clyote-extract --all-features
+check_absent "slim clyote build" clyote --no-default-features --features http,gcs,localfs,secrets,otel-otlp
 check_absent "clyote-ops default build" clyote-ops
 check_absent "clyote-ops all-features build" clyote-ops --all-features
 
 # The shared runtime crate stays off transforms and CLI roots, and gates HTTP behind events/iceberg.
 runtime_gcs=$(tree_of clyote-runtime --no-default-features --features gcs)
-if grep -Eq '^(clyote-http|clyote|clyote-ops|clyote-transform|clyote-transform-cli|datafusion.*)$' <<<"$runtime_gcs"; then
+if grep -Eq '^(clyote-http|clyote|clyote-extract|clyote-ops|clyote-transform|clyote-transform-cli|datafusion.*)$' <<<"$runtime_gcs"; then
   fail "clyote-runtime --features gcs lists forbidden or un-gated dependency"
 fi
 runtime_all=$(tree_of clyote-runtime --all-features)
-if grep -Eq '^(clyote|clyote-ops|clyote-transform|clyote-transform-cli|datafusion.*)$' <<<"$runtime_all"; then
+if grep -Eq '^(clyote|clyote-extract|clyote-ops|clyote-transform|clyote-transform-cli|datafusion.*)$' <<<"$runtime_all"; then
   fail "clyote-runtime --all-features lists forbidden dependency"
 fi
 echo "ok: clyote-runtime stays off transforms and CLI roots, and gates clyote-http" >&2
 
-# Default clyote-transform-cli carries Clyote Transform and DataFusion, with no clyote-http or clyote.
+# Default clyote-transform-cli carries Clyote Transform and DataFusion, with no clyote-http and no
+# extract-and-load runtime.
 cli_default=$(tree_of clyote-transform-cli)
-if grep -Eq '^(clyote-http|clyote)$' <<<"$cli_default"; then
-  fail "default clyote-transform-cli lists clyote-http or the clyote package"
+if grep -Eq '^(clyote-http|clyote|clyote-extract)$' <<<"$cli_default"; then
+  fail "default clyote-transform-cli lists clyote-http, clyote or clyote-extract"
 fi
 cli=$(tree_of clyote-transform-cli --all-features)
 grep -Fxq clyote-transform <<<"$cli" || fail "clyote-transform-cli does not list clyote-transform"
 grep -Fxq datafusion <<<"$cli" || fail "clyote-transform-cli does not list datafusion"
 grep -Fxq clyote-runtime <<<"$cli" || fail "clyote-transform-cli does not list clyote-runtime"
-if grep -Fxq clyote <<<"$cli"; then
-  fail "clyote-transform-cli --all-features lists the clyote package"
+if grep -Eq '^(clyote|clyote-extract)$' <<<"$cli"; then
+  fail "clyote-transform-cli --all-features lists clyote or clyote-extract"
 fi
-echo "ok: clyote-transform-cli lists clyote-transform, datafusion and clyote-runtime, gates clyote-http behind features, and omits clyote" >&2
+echo "ok: clyote-transform-cli lists clyote-transform, datafusion and clyote-runtime, gates clyote-http behind features, and omits clyote-extract" >&2
 
 # The library is third-party only: the developer CLI's clap and parquet live in clyote-transform-cli.
 # The tree names the library itself first; its own name is not a dependency.

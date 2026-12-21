@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn clyote() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
 }
 
 /// Import `spec` into `repo` as manifest `id`, then create a Pipeline named `id` over it.

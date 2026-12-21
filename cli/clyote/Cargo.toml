@@ -1,0 +1,90 @@
+[package]
+name = "clyote"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+autotests = false
+description = "The clyote executable: every command of Clyote in one binary, chosen by its first word or by the name it is run under."
+
+[[bin]]
+name = "clyote"
+path = "src/main.rs"
+
+# The product binary. It holds no logic beyond the choice of a command surface: extract and load
+# (`clyote-extract`) is always linked, and each other surface is a feature. See
+# docs/operations/build-features.md.
+#
+# `default` is every surface (`full`) with the default adapters of extract and load. A slim build
+# leaves `full` out: `--no-default-features --features http,gcs,localfs,secrets,otel-otlp`. A word
+# whose surface is left out runs the executable of that name beside `clyote` when there is one.
+[features]
+default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp"]
+# Every command surface beside extract and load.
+full = ["transform", "enrich", "ops", "mcp"]
+# `clyote transform`: Clyote Transform, with its SQL engine.
+transform = ["dep:clyote-transform-cli"]
+# `clyote enrich`: Clyote Enrich, with its model adapter.
+enrich = ["dep:clyote-enrich-cli"]
+# `clyote ops`: the operator commands.
+ops = ["dep:clyote-ops"]
+# `clyote mcp`: the Model Context Protocol server.
+mcp = ["dep:clyote-mcp"]
+
+# The adapter features of extract and load, each also given to the linked surfaces that have it.
+# docs/operations/build-features.md says what each adds.
+secrets = ["clyote-extract/secrets", "clyote-ops?/secrets"]
+aws-secrets = ["clyote-extract/aws-secrets"]
+cloud-control = ["clyote-extract/cloud-control"]
+gcp = ["clyote-extract/gcp"]
+crash-points = ["clyote-extract/crash-points"]
+local = ["clyote-extract/local", "clyote-transform-cli?/duckdb", "clyote-enrich-cli?/duckdb", "clyote-ops?/local", "clyote-ops?/duckdb"]
+http = ["clyote-extract/http"]
+# `clyote ops attachments sync`, which fetches over HTTPS. `ops` alone leaves it out.
+ops-http = ["ops", "clyote-ops/http"]
+protobuf = ["clyote-extract/protobuf"]
+grpc = ["clyote-extract/grpc"]
+gcs = ["clyote-extract/gcs", "clyote-ops?/gcs"]
+s3 = ["clyote-extract/s3", "clyote-transform-cli?/s3", "clyote-enrich-cli?/s3", "clyote-ops?/s3"]
+redshift = ["clyote-extract/redshift", "clyote-ops?/redshift"]
+localfs = ["clyote-extract/localfs", "clyote-ops?/local"]
+azure = ["clyote-extract/azure", "clyote-transform-cli?/azure", "clyote-enrich-cli?/azure", "clyote-ops?/azure"]
+bigquery = ["clyote-extract/bigquery", "clyote-transform-cli?/bigquery", "clyote-enrich-cli?/bigquery", "clyote-ops?/bigquery"]
+databricks = ["clyote-extract/databricks", "clyote-transform-cli?/databricks", "clyote-enrich-cli?/databricks", "clyote-ops?/databricks"]
+postgres = ["clyote-extract/postgres"]
+postgres-destination = ["clyote-extract/postgres-destination", "clyote-transform-cli?/postgres-destination", "clyote-enrich-cli?/postgres-destination", "clyote-ops?/postgres-destination"]
+postgres-iam = ["clyote-extract/postgres-iam"]
+sheets = ["clyote-extract/sheets", "clyote-ops?/sheets"]
+pubsub = ["clyote-extract/pubsub", "clyote-ops?/pubsub"]
+kafka = ["clyote-extract/kafka", "clyote-ops?/kafka"]
+iceberg-rest = ["clyote-extract/iceberg-rest", "clyote-transform-cli?/iceberg-rest"]
+biglake = ["clyote-extract/biglake", "clyote-transform-cli?/biglake"]
+iceberg = ["clyote-extract/iceberg", "clyote-transform-cli?/iceberg"]
+view = ["clyote-extract/view"]
+files = ["clyote-extract/files"]
+events = ["clyote-extract/events", "clyote-transform-cli?/events", "clyote-enrich-cli?/events"]
+mysql = ["clyote-extract/mysql", "clyote-transform-cli?/mysql", "clyote-enrich-cli?/mysql", "clyote-ops?/mysql"]
+duckdb = ["clyote-extract/duckdb", "clyote-transform-cli?/duckdb", "clyote-enrich-cli?/duckdb", "clyote-ops?/duckdb"]
+mssql = ["clyote-extract/mssql", "clyote-transform-cli?/mssql", "clyote-enrich-cli?/mssql", "clyote-ops?/mssql"]
+snowflake = ["clyote-extract/snowflake", "clyote-ops?/snowflake"]
+clickhouse = ["clyote-extract/clickhouse", "clyote-ops?/clickhouse"]
+otel = ["clyote-extract/otel", "clyote-transform-cli?/otel", "clyote-enrich-cli?/otel", "clyote-ops?/otel", "clyote-mcp?/otel"]
+otel-otlp = ["clyote-extract/otel-otlp", "clyote-transform-cli?/otel-otlp", "clyote-enrich-cli?/otel-otlp", "clyote-ops?/otel-otlp", "clyote-mcp?/otel-otlp"]
+
+[dependencies]
+clyote-core = { path = "../../core/core" }
+clyote-runtime = { path = "../../core/runtime", default-features = false }
+clyote-extract = { path = "../extract", default-features = false }
+clyote-transform-cli = { path = "../transform", default-features = false, optional = true }
+clyote-enrich-cli = { path = "../enrich", default-features = false, optional = true }
+clyote-ops = { path = "../ops", default-features = false, optional = true }
+clyote-mcp = { path = "../mcp", default-features = false, optional = true }
+
+[lints]
+workspace = true
+
+# One integration test executable for the crate: see `tests/integration.rs`.
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

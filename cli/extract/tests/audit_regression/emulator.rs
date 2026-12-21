@@ -13,7 +13,7 @@
 //! (`CLYOTE_FLOCI_GCP_ENDPOINT` overrides `http://127.0.0.1:4588`):
 //!
 //! ```text
-//! CLYOTE_TEST_FLOCI_GCP=1 cargo test -p clyote --test audit_regression -- --ignored emulator::
+//! CLYOTE_TEST_FLOCI_GCP=1 cargo test -p clyote-extract --test audit_regression -- --ignored emulator::
 //! ```
 
 use super::scenario::{Fixture, Scenario, emulator_request};

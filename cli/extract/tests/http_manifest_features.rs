@@ -234,7 +234,7 @@ fn clyote(
         "--destination".to_owned(),
         destination.to_string_lossy().into_owned(),
     ]);
-    let mut run = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut run = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     run.args(document_args::expand_in(&args, &workspace.0))
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -528,7 +528,7 @@ fn an_old_config_is_normalized_once_and_inspect_shows_the_normalized_form() {
 
     // `inspect` reads the Pipeline the run was given, offline.
     let (_, document) = document_args::last_documents().expect("the run composed its documents");
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["inspect", "--json", "--file"])
         .arg(document)
         .output()

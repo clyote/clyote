@@ -9,7 +9,7 @@
 //! is rendered from the outcome and compared with the file; regenerate it with
 //!
 //! ```sh
-//! cargo test --locked -p clyote --test integration source_conformance::regenerate_reference -- --ignored
+//! cargo test --locked -p clyote-extract --test integration source_conformance::regenerate_reference -- --ignored
 //! ```
 //!
 //! A recording made by `--record` against the live source is observed. One written by hand has a
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const REFERENCE: &str = "docs/reference/source-conformance.md";
-const REGENERATE: &str = "cargo test --locked -p clyote --test integration source_conformance::regenerate_reference -- --ignored";
+const REGENERATE: &str = "cargo test --locked -p clyote-extract --test integration source_conformance::regenerate_reference -- --ignored";
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -138,7 +138,7 @@ fn replay_in(
     fs::create_dir_all(&pipelines).map_err(|_| "scratch folder".to_owned())?;
     fs::copy(manifest, manifests.join("manifest.yaml")).map_err(|_| "manifest".to_owned())?;
     fs::copy(pipeline, pipelines.join("pipeline.yaml")).map_err(|_| "pipeline".to_owned())?;
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .current_dir(&pipelines)
         .args(["dry-run", "--pipeline", "pipeline.yaml", "--replay"])
         .arg(recording)

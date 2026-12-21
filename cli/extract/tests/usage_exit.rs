@@ -65,7 +65,7 @@ impl Drop for PipelinesRepository {
 #[test]
 fn help_succeeds_and_invalid_arguments_are_usage_errors() {
     for (args, expected) in [(&["--help"][..], 0), (&["--definitely-invalid"][..], 64)] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(args)
             .output()
             .unwrap();
@@ -82,7 +82,7 @@ fn help_succeeds_and_invalid_arguments_are_usage_errors() {
 #[test]
 fn inspect_command_outputs_json_for_pipeline_file() {
     let repository = PipelinesRepository::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["--json", "inspect", "--file"])
         .arg(repository.0.join(PIPELINE_PATH))
         .output()
@@ -100,7 +100,7 @@ fn inspect_command_outputs_json_for_pipeline_file() {
 #[test]
 fn validate_accepts_pipelines_repository_template() {
     let repository = PipelinesRepository::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["--json", "validate", "--pipeline"])
         .arg(repository.0.join(PIPELINE_PATH))
         .current_dir(&repository.0)
@@ -209,7 +209,7 @@ streams:
         ),
     );
     for flags in [&["--json"][..], &[][..]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(flags)
             .args(["inspect", "--file"])
             .arg(repository.0.join(path))
@@ -232,7 +232,7 @@ fn inspection_parse_errors_use_a_generic_message() {
         "kind: pipeline\nsource: {token: sensitive-malformed-fixture-73912",
     );
     for flags in [&["--json"][..], &[][..]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(flags)
             .args(["inspect", "--file"])
             .arg(repository.0.join(path))

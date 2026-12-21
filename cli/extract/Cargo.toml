@@ -1,5 +1,5 @@
 [package]
-name = "clyote"
+name = "clyote-extract"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -9,8 +9,14 @@ rust-version.workspace = true
 # each `[[test]]` table below is a file that stays its own executable (`tests/test_layout.rs` checks it).
 autotests = false
 
+[lib]
+name = "clyote_extract"
+path = "src/lib.rs"
+
+# The extract-and-load commands alone, for the tests of this package. The `clyote` executable that
+# ships is the `clyote` package (`cli/clyote`), which links this library.
 [[bin]]
-name = "clyote"
+name = "clyote-extract"
 path = "src/main.rs"
 
 # Adapters a deployment can leave out; see docs/operations/build-features.md.

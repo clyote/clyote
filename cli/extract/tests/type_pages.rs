@@ -514,7 +514,7 @@ fn gate_jobs_proving_repair(id: &str) -> Vec<String> {
                 // The DuckDB cells are not ignored: the workspace test of the Gate runs them.
                 "duckdb" => {
                     text.contains("dev/scripts/gate.sh test")
-                        && gate_script.contains("clyote/duckdb")
+                        && gate_script.contains("clyote-extract/duckdb")
                 }
                 _ => false,
             }

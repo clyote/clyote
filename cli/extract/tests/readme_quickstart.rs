@@ -13,7 +13,7 @@
 //! `pokeapi.co`:
 //!
 //! ```sh
-//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote --features duckdb \
+//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --features duckdb \
 //!     --test readme_quickstart -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "duckdb"))]
@@ -67,7 +67,7 @@ impl Scratch {
         .unwrap();
         fs::create_dir_all(root.join("target/release")).unwrap();
         symlink(
-            env!("CARGO_BIN_EXE_clyote"),
+            env!("CARGO_BIN_EXE_clyote-extract"),
             root.join("target/release/clyote"),
         )
         .unwrap();

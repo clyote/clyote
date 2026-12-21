@@ -6,13 +6,13 @@
 //! Three kinds of test:
 //!
 //! - the fast profile runs in the gate, with the workspace tests
-//!   (`cargo test -p clyote --test audit_regression`, under a minute);
+//!   (`cargo test -p clyote-extract --test audit_regression`, under a minute);
 //! - a `full_*` test waits for a 90 s lease to expire or runs a long scenario. It is ignored in
 //!   the gate and runs in the full profile, in about four minutes: `dev/scripts/gate.sh battery`
-//!   (`cargo test -p clyote --test audit_regression -- --ignored full_`);
+//!   (`cargo test -p clyote-extract --test audit_regression -- --ignored full_`);
 //! - an `open_*` test asserts the acceptance criterion of a known open defect and fails today.
 //!   It is ignored with a reason; the change that fixes the defect removes the attribute.
-//!   `cargo test -p clyote --test audit_regression -- --ignored open_` runs them.
+//!   `cargo test -p clyote-extract --test audit_regression -- --ignored open_` runs them.
 //!
 //! Where each scenario is:
 //!

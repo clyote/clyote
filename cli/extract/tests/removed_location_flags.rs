@@ -3,7 +3,7 @@
 use std::process::Command;
 
 fn clyote() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
 }
 
 #[test]

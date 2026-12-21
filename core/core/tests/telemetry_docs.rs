@@ -525,10 +525,13 @@ fn site(source: &Source, offset: usize) -> String {
 /// of its own, so the service is read at each call of `start_telemetry`.
 const SHARED_START: &str = "core/runtime/src/cli.rs";
 
-/// The executable a constant of `clyote_core::product::binary` names, written as a path.
+/// The command surface a constant of `clyote_core::product::binary` names, written as a path.
 fn product_binary(path: &str) -> Option<String> {
     use clyote_core::product::binary;
-    let constant = path.strip_prefix("clyote_core::product::binary::")?;
+    let constant = path
+        .strip_prefix("clyote_core::")
+        .unwrap_or(path)
+        .strip_prefix("product::binary::")?;
     [
         ("CLI", binary::CLI),
         ("OPS", binary::OPS),
@@ -539,22 +542,6 @@ fn product_binary(path: &str) -> Option<String> {
     .iter()
     .find(|(name, _)| *name == constant)
     .map(|(_, value)| (*value).to_owned())
-}
-
-/// The binary a crate directory builds: the name of its first `[[bin]]`.
-fn binary_of(path: &str) -> Option<String> {
-    let directory = path.split("/src/").next()?;
-    let manifest = fs::read_to_string(root().join(directory).join("Cargo.toml")).ok()?;
-    let mut in_binary = false;
-    for line in manifest.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_binary = line == "[[bin]]";
-        } else if in_binary && let Some(rest) = line.strip_prefix("name") {
-            let value = rest.trim_start().strip_prefix('=')?;
-            return Some(value.trim().trim_matches('"').to_owned());
-        }
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -669,7 +656,7 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
     let computed = Regex::new(&format!(r##"{INSTRUMENT}\s*(?P<arg>[^"\s)][^)]*)\)"##))
         .expect("computed instrument pattern");
     let service = Regex::new(
-        r##"(?:ProcessTelemetry::from_environment|\bstart_telemetry)\(\s*(?P<arg>"[^"]*"|env!\("CARGO_BIN_NAME"\)|[^,)\s]+)"##,
+        r##"(?:ProcessTelemetry::from_environment|\bstart_telemetry)\(\s*(?P<arg>"[^"]*"|[^,)\s]+)"##,
     )
     .expect("service pattern");
     let mut services: BTreeMap<String, String> = BTreeMap::new();
@@ -713,8 +700,6 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
             let arg = arg.as_str();
             let name = if let Some(text) = arg.strip_prefix('"').and_then(|a| a.strip_suffix('"')) {
                 Some(text.to_owned())
-            } else if arg.starts_with("env!") {
-                binary_of(&source.path)
             } else {
                 product_binary(arg)
             };
@@ -725,7 +710,7 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
                         .or_insert_with(|| site(source, whole.start()));
                 }
                 None => found.unclassified.push(format!(
-                    "{}: `{arg}` names a service the test cannot read. Pass a literal, `env!(\"CARGO_BIN_NAME\")` or a constant of `clyote_core::product::binary`",
+                    "{}: `{arg}` names a service the test cannot read. Pass a literal or a constant of `clyote_core::product::binary`",
                     site(source, whole.start())
                 )),
             }
@@ -1425,7 +1410,14 @@ fn the_lists_of_this_test_match_the_code() {
         }
     }
     for &(service, directory) in COMMAND_FAMILY {
-        let binary = binary_of(&format!("{directory}/src/main.rs"));
+        // The service is the surface's name, whatever the executable file is called.
+        let constant = match service.strip_prefix("clyote-") {
+            Some(surface) => format!("product::binary::{}", surface.to_uppercase()),
+            None => "product::binary::CLI".to_owned(),
+        };
+        let names = sources
+            .iter()
+            .any(|source| source.path.starts_with(directory) && source.text.contains(&constant));
         let starts = sources.iter().any(|source| {
             source.path.starts_with(directory)
                 && (source.text.contains("ProcessTelemetry::from_environment(")
@@ -1436,9 +1428,9 @@ fn the_lists_of_this_test_match_the_code() {
                 "COMMAND_FAMILY: `{directory}` does not start ProcessTelemetry"
             ));
         }
-        if binary.as_deref() != Some(service) {
+        if !names {
             stale.push(format!(
-                "COMMAND_FAMILY: the binary of `{directory}` is {binary:?}, not `{service}`"
+                "COMMAND_FAMILY: `{directory}` does not name its service `{constant}`"
             ));
         }
     }

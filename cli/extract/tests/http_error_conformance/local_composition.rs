@@ -6,7 +6,7 @@ fn run(fixture: &Fixture, key: &str) -> Output {
 }
 
 fn run_with_secrets(fixture: &Fixture, key: &str, secrets: Option<&std::path::Path>) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.env_remove("CLYOTE_LOCAL_SECRETS_FILE");
     if let Some(path) = secrets {
         command.env("CLYOTE_LOCAL_SECRETS_FILE", path);
@@ -78,7 +78,7 @@ fn local_cli_persists_output_reuses_run_and_inspects_control_without_cloud() {
     assert_eq!(count, 1);
     drop(database);
     let status = bounded_output(
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["status", "--pipeline"])
             .arg(
                 super::document_args::last_documents()
@@ -93,7 +93,7 @@ fn local_cli_persists_output_reuses_run_and_inspects_control_without_cloud() {
         "succeeded"
     );
     let history = bounded_output(
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args([
                 "history",
                 "audit",
@@ -148,7 +148,7 @@ fn local_cli_rejects_cloud_control_and_missing_secrets_before_effects() {
         ),
         (vec!["gc", "--json"], "CLY-COMMAND-MOVED"),
     ] {
-        let output = bounded_output(Command::new(env!("CARGO_BIN_EXE_clyote")).args(&args));
+        let output = bounded_output(Command::new(env!("CARGO_BIN_EXE_clyote-extract")).args(&args));
         assert_eq!(output.status.code(), Some(2));
         assert!(
             format!(

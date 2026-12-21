@@ -10,7 +10,7 @@ const TOKEN_DIGEST: &str =
     "sha256:ad86667274798dd52df5ae731ebbd44d058f5cb8831e08c72112326b9fc2eb0c";
 
 fn digest(args: &[&str], stdin: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .arg("serve-token-digest")
         .args(args)
         .stdin(Stdio::piped())
@@ -84,7 +84,7 @@ fn a_token_given_as_an_argument_is_refused_and_not_echoed() {
 
 #[test]
 fn the_command_is_listed_and_explained_in_help() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["serve-token-digest", "--help"])
         .output()
         .unwrap();

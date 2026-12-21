@@ -847,7 +847,7 @@ output:
     }
 
     fn command(&self) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         cmd.current_dir(&self.dir)
             .env_clear()
             .env("PATH", std::env::var("PATH").unwrap_or_default())

@@ -78,7 +78,7 @@ fn a_hosted_child_lifecycle_event_is_exported_once() {
     let receiver = otlp::Receiver::start();
     let source = source::MockSource::start();
     let directory = project(&format!("127.0.0.1:{}", source.port()));
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     otlp::clean_environment(&mut command);
     command
         .current_dir(&directory.0)

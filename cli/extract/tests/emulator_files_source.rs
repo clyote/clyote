@@ -74,7 +74,7 @@ impl Bundle {
 
     /// One `clyote run`: its JSON result. The run must exit 0.
     fn run(&self, key: &str, environment: &[(&str, &str)]) -> Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["run", "--json", "--idempotency-key", key, "--pipeline"])
             .arg(&self.pipeline)
             .current_dir(&self.root)

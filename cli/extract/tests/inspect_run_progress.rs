@@ -27,7 +27,7 @@ fn run_record(extra: serde_json::Value) -> serde_json::Value {
 }
 
 fn inspect(path: &std::path::Path, json: bool) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     if json {
         command.arg("--json");
     }

@@ -45,7 +45,7 @@ fn configuration(name: &str, stages: Option<&str>) -> PathBuf {
 fn validate(pipeline: &Path) -> (Option<i32>, Vec<Value>) {
     // The companion that checks each stage as a child is never consulted: an unset variable would
     // look for it beside the binary, and a path that names no file makes it a warning.
-    let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--json", "--pipeline"])
         .arg(pipeline)
         .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
@@ -207,7 +207,7 @@ mod not_in_clyote {
     #[test]
     fn validate_refuses_a_valid_stage() {
         let project = project("validate");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["validate", "--json", "--pipeline"])
             .arg(&project)
             .output()
@@ -223,7 +223,7 @@ mod not_in_clyote {
     #[test]
     fn run_refuses_a_valid_stage_before_any_effect() {
         let project = project("run");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["run", "--json", "--pipeline"])
             .arg(&project)
             .output()
@@ -236,7 +236,7 @@ mod not_in_clyote {
     #[test]
     fn a_command_that_never_runs_the_pipeline_does_not_refuse_the_stage() {
         let project = project("state");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["state", "reset", "--stream-key", "surveys", "--pipeline"])
             .arg(&project)
             .output()
@@ -253,7 +253,7 @@ mod not_in_clyote {
     #[test]
     fn serve_refuses_a_valid_stage_before_it_listens() {
         let project = project("serve");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["serve", "--port", "0", "--pipeline"])
             .arg(&project)
             .output()
@@ -307,7 +307,7 @@ mod enrich_not_in_clyote {
     #[test]
     fn validate_refuses_an_enrich_stage() {
         let project = project("validate");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["validate", "--json", "--pipeline"])
             .arg(&project)
             .output()
@@ -323,13 +323,13 @@ mod enrich_not_in_clyote {
     #[test]
     fn run_and_serve_refuse_an_enrich_stage_before_any_effect() {
         let project = project("run");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["run", "--json", "--pipeline"])
             .arg(&project)
             .output()
             .expect("run the Clyote CLI");
         assert_refused(&output, "run");
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["serve", "--port", "0", "--pipeline"])
             .arg(&project)
             .output()
@@ -366,7 +366,7 @@ fn a_stage_that_its_companion_accepts_leaves_standard_output_one_json_document()
     std::fs::set_permissions(&companion, std::fs::Permissions::from_mode(0o755))
         .expect("make the companion executable");
 
-    let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--json", "--pipeline"])
         .arg(&pipeline)
         .env(clyote_core::product::env::TRANSFORM_BIN, &companion)

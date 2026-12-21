@@ -66,7 +66,7 @@ jobs:
             platform-macos-arm64-
       - name: Check the local dependency tree
         run: |
-          cargo tree --locked -p clyote --no-default-features --features local \
+          cargo tree --locked -p clyote-extract --no-default-features --features local \
             --edges normal,build --prefix none --format '{p}' > local-dependencies.txt
           if grep -E '^(google-cloud-[^ ]+|clyote-(gcp-auth|gcs|gcs-client|secret-manager|pubsub|bigquery|sheets)) ' local-dependencies.txt; then
             echo "Cloud dependencies found in the local profile" >&2
@@ -97,6 +97,6 @@ jobs:
         run: |
           export LD_LIBRARY_PATH="$DUCKDB_LIB_DIR"
           export DYLD_LIBRARY_PATH="$DUCKDB_LIB_DIR"
-          cargo test --locked -p clyote --no-default-features --features local \
+          cargo test --locked -p clyote-extract --no-default-features --features local \
             --test http_error_conformance -- \
             local_composition::local_cli_persists_output_reuses_run_and_inspects_control_without_cloud --exact

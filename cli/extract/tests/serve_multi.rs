@@ -201,7 +201,7 @@ fn project(workspace: &Workspace, names: &[&str], extra: &str) -> PathBuf {
 }
 
 fn clyote() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")

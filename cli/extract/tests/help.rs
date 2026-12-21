@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 fn clyote(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .output()
         .expect("clyote binary runs")
@@ -466,7 +466,7 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
     .unwrap();
     let missing_enrich = dir.join("absent-enrich");
 
-    let text_out = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let text_out = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .arg("help")
         .env("CLYOTE_TRANSFORM_BIN", &fake_transform)
         .env("CLYOTE_ENRICH_BIN", &missing_enrich)
@@ -488,7 +488,7 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
         "{text}"
     );
 
-    let json_out = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let json_out = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["help", "--json"])
         .env("CLYOTE_TRANSFORM_BIN", &fake_transform)
         .env("CLYOTE_ENRICH_BIN", &missing_enrich)

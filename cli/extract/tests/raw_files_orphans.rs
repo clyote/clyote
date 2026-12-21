@@ -294,7 +294,7 @@ fn clyote_command(workspace: &Workspace, key: &str) -> Command {
         ],
         &workspace.0,
     );
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
         .args(args)
         .env_remove("CLYOTE_CONTROL_BUCKET")

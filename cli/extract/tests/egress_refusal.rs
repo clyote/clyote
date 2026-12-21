@@ -98,7 +98,7 @@ fn run_cli(
         "--pipeline".to_owned(),
         dir.join("pipeline.yaml").to_string_lossy().into_owned(),
     ]);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
         .args(document_args::expand(&expanded))
         .env_remove("CLYOTE_TEST_CA_CERT");

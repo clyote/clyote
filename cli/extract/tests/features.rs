@@ -27,7 +27,7 @@ static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(feature = "otel"))]
 #[test]
 fn a_build_without_otel_ignores_an_otlp_endpoint() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
             "repair",
             "plan",
@@ -93,7 +93,7 @@ fn project(dir: &FixtureDir, kind: &str, destination: &str) -> PathBuf {
 }
 
 fn clyote(args: &[&str], project: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .args(project_args::triple(project))
         .env_remove("CLYOTE_LOCAL_SECRETS_FILE")
@@ -106,7 +106,7 @@ fn clyote(args: &[&str], project: &Path) -> Output {
 /// Start `clyote serve` for `project` and wait at most ten seconds for it to
 /// exit; a Service that starts serving is killed and fails the test.
 fn serve(project: &Path) -> (Option<i32>, String) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["serve", "--bind", "127.0.0.1", "--port", "0"])
         .args(project_args::triple(project))
         .env_remove("CLYOTE_LOCAL_SECRETS_FILE")

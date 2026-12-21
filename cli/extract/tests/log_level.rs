@@ -4,7 +4,7 @@
 use std::process::{Command, Output};
 
 fn clyote() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.env_remove("CLYOTE_LOG_LEVEL");
     command
 }

@@ -31,7 +31,7 @@ impl TestRequest {
 
 fn clyote(args: &[&str]) -> Command {
     let args: Vec<String> = args.iter().map(|argument| (*argument).to_owned()).collect();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(document_args::expand(&args));
     command
 }

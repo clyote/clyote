@@ -175,7 +175,7 @@ fn run(workspace: &Workspace, source_port: u16, pg_port: u16, schema: &str) -> O
         "--destination".to_owned(),
         destination.to_string_lossy().into_owned(),
     ]);
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .env("CLYOTE_TEST_PG_PASSWORD", password())
         .env_remove("CLYOTE_TEST_EGRESS_STRICT")

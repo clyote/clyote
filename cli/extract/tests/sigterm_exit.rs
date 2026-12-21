@@ -185,7 +185,7 @@ fn sigterm_during_a_run_exits_4_and_the_key_returns_the_cancelled_outcome() {
     let (port, requested, server) = slow_source();
     let args = write_documents(&workspace, port);
 
-    let child = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -209,7 +209,7 @@ fn sigterm_during_a_run_exits_4_and_the_key_returns_the_cancelled_outcome() {
 
     // The same key returns the stored outcome and does not read the source again: nothing listens
     // on the port any more.
-    let again = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let again = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(&args)
         .output()
         .expect("run clyote again");

@@ -609,7 +609,7 @@ impl Drop for Scenario {
 /// is `dir/home`, the Google and AWS credential variables name a file that does not exist and
 /// the metadata server is a closed port. Only the loader path variables pass through.
 pub fn isolated_command(dir: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.current_dir(dir).env_clear();
     for name in [
         "PATH",

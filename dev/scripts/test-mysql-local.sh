@@ -136,7 +136,7 @@ for test in "${destination_tests[@]}"; do
   check destination "$test" cargo test --locked -p clyote-mysql --test destination "$test" -- --ignored --exact --nocapture
 done
 for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
-  check end-to-end "$test" cargo test --locked -p clyote --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
+  check end-to-end "$test" cargo test --locked -p clyote-extract --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
 done
 # The operator commands on a MySQL destination, through the destination contract. They name the
 # database `clyote_test` (CLYOTE_TEST_MYSQL_DATABASE overrides it) and need it to exist: the service

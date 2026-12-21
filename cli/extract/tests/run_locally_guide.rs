@@ -9,7 +9,7 @@
 //! runs) are not run here, and the ignored test runs the one that contacts `pokeapi.co`:
 //!
 //! ```sh
-//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote --test run_locally_guide -- --ignored
+//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --test run_locally_guide -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
 
@@ -70,7 +70,11 @@ impl Scratch {
         let root =
             std::env::temp_dir().join(format!("clyote-run-locally-guide-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(root.join("bin")).unwrap();
-        symlink(env!("CARGO_BIN_EXE_clyote"), root.join("bin/clyote")).unwrap();
+        symlink(
+            env!("CARGO_BIN_EXE_clyote-extract"),
+            root.join("bin/clyote"),
+        )
+        .unwrap();
         Self(root)
     }
 
@@ -224,7 +228,7 @@ fn the_path_codes_of_the_table_are_the_codes_validate_gives() {
         assert_ne!(changed, original);
         let path = scratch.bundle().join(PIPELINE);
         fs::write(&path, changed).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["--json", "validate", "--pipeline"])
             .arg(&path)
             .current_dir(scratch.bundle())
