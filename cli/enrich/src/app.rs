@@ -21,6 +21,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
 use clyote_runtime::cli as bootstrap;
 use clyote_runtime::panic_hook;
+use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 #[derive(Parser)]
@@ -51,17 +52,32 @@ enum Command {
     /// Enrich what Clyote committed: call the model for each input row and write each output table
     /// to the pipeline's GCS or local destination. Exit codes: 0 succeeded, 2 could not start, 3
     /// failed (budget, breaker, credentials), 4 cancelled.
-    Run(Box<RunArgs>),
+    Run {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<RunArgs>,
+    },
     /// Print what a run would call and cost: items, model calls, cache hits, tokens and USD. Nothing
     /// is paid and nothing is written.
-    Plan(Box<PlanArgs>),
+    Plan {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<PlanArgs>,
+    },
     /// Print what a stage holds in its control area, read only: its batch jobs and their phase, the
     /// installation ledger's holds for batch jobs and running runs, and the tokens used in
     /// the period at each level. No model is called and nothing is written or released.
     Status(StatusArgs),
     /// Check a pipeline's enrich stage, its taxonomy and prompt files and its output table
     /// schemas without network, store or lease: exit code 0 when valid, 2 when not.
-    Validate(ValidateArgs),
+    Validate {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: ValidateArgs,
+    },
     /// Print what a pipeline's enrich stage reads, calls and writes, offline: the input stream,
     /// what each operation reads, the model, the three token limits and, per output table, its complete
     /// schema and output pipeline id.
@@ -279,13 +295,34 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 /// `run`, `plan` and `eval` open their own spans here.
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
-        Command::Run(args) => {
-            clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
+        Command::Run { name, mut args } => {
+            let command = format!("{} run", product::command::ENRICH);
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, &command, quiet) {
+                Ok(()) => {
+                    clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
+                }
+                Err(code) => code,
+            }
         }
-        Command::Plan(args) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
+        Command::Plan { name, mut args } => {
+            let command = format!("{} plan", product::command::ENRICH);
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, &command, quiet) {
+                Ok(()) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
+                Err(code) => code,
+            }
+        }
         Command::Eval(args) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
         Command::Status(args) => status(&args),
-        Command::Validate(args) => validate(&args),
+        Command::Validate { name, mut args } => {
+            let command = format!("{} validate", product::command::ENRICH);
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, &command, quiet) {
+                Ok(()) => validate(&args),
+                Err(code) => code,
+            }
+        }
         Command::Describe(args) => describe(&args),
         Command::Taxonomy { command } => taxonomy(&command),
         Command::Cache { command } => cache(&command),

@@ -896,6 +896,14 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -927,6 +935,14 @@
         "source"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -999,6 +1015,14 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1051,6 +1075,14 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1082,6 +1114,14 @@
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -1483,10 +1523,18 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
           "help": "Pipeline document whose destination stores the commit pointer"
         },
@@ -1833,6 +1881,14 @@
       ],
       "effect": "none",
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",

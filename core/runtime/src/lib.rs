@@ -35,6 +35,7 @@ pub mod log;
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub mod object;
 pub mod panic_hook;
+pub mod pipeline_arg;
 pub mod progress;
 pub mod resources;
 pub mod result;

@@ -2378,3 +2378,44 @@ fn validate_accepts_typed_request_bodies_and_an_incrementing_count_cursor() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn a_command_takes_the_pipeline_by_name_or_takes_the_only_one() {
+    let dir = FixtureDir::new();
+    fs::create_dir_all(dir.0.join("pipelines/orders")).unwrap();
+    fs::write(
+        dir.0.join("pipelines/orders/pipeline.yaml"),
+        "kind: other\n",
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clyote"))
+            .args(arguments)
+            .current_dir(&dir.0)
+            .env("CLYOTE_CONFIG_DIR", dir.0.join("config-root"))
+            .output()
+            .expect("clyote starts")
+    };
+    let stderr =
+        |output: &std::process::Output| String::from_utf8_lossy(&output.stderr).into_owned();
+
+    let only = run(&["validate"]);
+    assert!(
+        stderr(&only).contains("Using pipeline `orders`"),
+        "{}",
+        stderr(&only)
+    );
+    let named = run(&["validate", "orders"]);
+    assert_eq!(named.status.code(), Some(2), "{}", stderr(&named));
+    assert!(!stderr(&named).contains("CLY-CLI-PIPELINE-REQUIRED"));
+
+    let unknown = run(&["validate", "ordres"]);
+    assert_eq!(unknown.status.code(), Some(64));
+    assert!(
+        stderr(&unknown).contains("no pipeline named `ordres`. Pipelines found: orders."),
+        "{}",
+        stderr(&unknown)
+    );
+    let both = run(&["validate", "orders", "--pipeline", "x.yaml"]);
+    assert_eq!(both.status.code(), Some(64), "{}", stderr(&both));
+}

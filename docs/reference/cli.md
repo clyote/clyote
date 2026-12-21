@@ -38,16 +38,32 @@ path. Every command below takes the global `--json`.
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children.
 
+## Naming a pipeline
+
+`run`, `validate`, `sample`, `check`, `discover`, `read`, `status`, `transform run`, `transform validate`,
+`enrich plan`, `enrich run` and `enrich validate` take the pipeline as an argument:
+
+```sh
+clyote run orders
+```
+
+A value that is an existing file, has a path separator or ends in `.yaml`, `.yml` or `.json` is a file.
+Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml` in the current directory and then
+under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else
+`~/.config/clyote`, in its `config/` folder). A name no pipeline has lists the names that exist and exits 64.
+With no argument and exactly one pipeline, the command uses it and says which.
+`--pipeline <file>` keeps working; giving both is a usage error.
+
 ## Commands of the other surfaces
 
-| Command | Also | Feature | Override variable |
-|---|---|---|---|
-| `clyote transform <args>` | `clyote transform <args>` | `transform` | `CLYOTE_TRANSFORM_BIN` |
-| `clyote enrich <args>` | `clyote enrich <args>` | `enrich` | `CLYOTE_ENRICH_BIN` |
-| `clyote ops <args>` | `clyote ops <args>` | `ops` | `CLYOTE_OPS_BIN` |
-| `clyote mcp <args>` | `clyote mcp <args>` | `mcp` | `CLYOTE_MCP_BIN` |
+| Command | Feature | Override variable |
+|---|---|---|
+| `clyote transform <args>` | `transform` | `CLYOTE_TRANSFORM_BIN` |
+| `clyote enrich <args>` | `enrich` | `CLYOTE_ENRICH_BIN` |
+| `clyote ops <args>` | `ops` | `CLYOTE_OPS_BIN` |
+| `clyote mcp <args>` | `mcp` | `CLYOTE_MCP_BIN` |
 
-The word, or the name the executable is run under, selects the surface; the process then is that command, with its own help, exit
+The word after `clyote` selects the surface; the process then is that command, with its own help, exit
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
 An option written before the word (`clyote --json transform ...`) is read by `clyote`, not passed on, and exits 64.
 

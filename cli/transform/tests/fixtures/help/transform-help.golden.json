@@ -42,6 +42,14 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -213,6 +221,14 @@
       ],
       "effect": "none",
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",

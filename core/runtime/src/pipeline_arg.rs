@@ -1,0 +1,250 @@
+//! The pipeline a command works on: the `[PIPELINE]` argument, `--pipeline`, or the only
+//! pipeline there is. `clyote`, `clyote transform` and `clyote enrich` share it.
+//!
+//! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
+//! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`
+//! under the current directory and then under the configuration directory:
+//! `$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/clyote`, else `~/.config/clyote`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use crate::exit::EXIT_USAGE;
+
+/// The folder of the Pipeline documents, in a project and in a configuration bundle.
+pub const PIPELINES: &str = "pipelines";
+
+/// The `[PIPELINE]` argument of a command, beside its `--pipeline`.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct PipelineName {
+    /// Its name or its file; not needed when there is only one pipeline.
+    #[arg(
+        id = "pipeline_name",
+        value_name = "PIPELINE",
+        conflicts_with = "pipeline"
+    )]
+    pub name: Option<String>,
+}
+
+impl PipelineName {
+    /// Sets `pipeline` from the argument, or, when the command was given neither, from the only
+    /// pipeline there is, saying which. With none or several, `pipeline` stays empty and the
+    /// command refuses as it does without one. A name that no pipeline has is a usage error.
+    ///
+    /// `command` is the command as typed, such as `clyote run`.
+    pub fn apply(
+        &self,
+        pipeline: &mut Option<PathBuf>,
+        command: &str,
+        json: bool,
+    ) -> Result<(), ExitCode> {
+        if pipeline.is_some() {
+            return Ok(());
+        }
+        match select(&Places::of_process(), self.name.as_deref()) {
+            Selection::Named(path) => *pipeline = Some(path),
+            Selection::Only { name, path } => {
+                if !json {
+                    eprintln!("Using pipeline `{name}` ({}).", path.display());
+                }
+                *pipeline = Some(path);
+            }
+            Selection::Several(names) => {
+                if !json {
+                    eprintln!(
+                        "There are several pipelines: {}. Name one, as in `{command} {}`.",
+                        names.join(", "),
+                        names[0]
+                    );
+                }
+            }
+            Selection::None => {}
+            Selection::Unknown { name, names } => {
+                refuse_unknown(&name, &names, json);
+                return Err(ExitCode::from(EXIT_USAGE));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn refuse_unknown(name: &str, names: &[String], json: bool) {
+    let message = if names.is_empty() {
+        format!(
+            "no pipeline named `{name}`: there is none in {PIPELINES}/ or in the configuration \
+             directory. Create one with `{} pipeline create`, or pass the path of its file.",
+            clyote_core::product::command::CLI
+        )
+    } else {
+        format!(
+            "no pipeline named `{name}`. Pipelines found: {}.",
+            names.join(", ")
+        )
+    };
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({"error": "usage", "message": message, "pipelines": names})
+        );
+    } else {
+        eprintln!("error: {message}");
+    }
+}
+
+/// Where names are looked up.
+#[derive(Debug)]
+pub struct Places {
+    /// The directory the command runs in.
+    pub project: PathBuf,
+    /// The configuration directory.
+    pub config: PathBuf,
+}
+
+impl Places {
+    /// The places of this process.
+    #[must_use]
+    pub fn of_process() -> Self {
+        Self {
+            project: PathBuf::new(),
+            config: config_root(),
+        }
+    }
+
+    /// The pipelines that have a name, by name. One in the project hides one of the same name in
+    /// the configuration directory.
+    #[must_use]
+    pub fn pipelines(&self) -> BTreeMap<String, PathBuf> {
+        let mut found = BTreeMap::new();
+        let bundle = bundle_pipelines(&self.config);
+        for (entry, name) in entries(&bundle) {
+            let path = if entry.is_dir() {
+                Some(entry.join("pipeline.yaml")).filter(|path| path.is_file())
+            } else {
+                entry
+                    .extension()
+                    .is_some_and(|extension| {
+                        ["yaml", "yml", "json"]
+                            .iter()
+                            .any(|known| extension == *known)
+                    })
+                    .then(|| entry.clone())
+            };
+            if let Some(path) = path {
+                let name = match entry.file_stem().and_then(|stem| stem.to_str()) {
+                    Some(stem) if !entry.is_dir() => stem.to_owned(),
+                    _ => name,
+                };
+                found.insert(name, path);
+            }
+        }
+        for (entry, name) in entries(&self.project.join(PIPELINES)) {
+            let path = entry.join("pipeline.yaml");
+            if path.is_file() {
+                found.insert(name, path);
+            }
+        }
+        found
+    }
+}
+
+/// The entries of `directory` with a UTF-8 name that is not hidden; none when it cannot be read.
+fn entries(directory: &Path) -> Vec<(PathBuf, String)> {
+    let Ok(read) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    read.filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            (!name.starts_with('.')).then(|| (entry.path(), name))
+        })
+        .collect()
+}
+
+/// What a command's `[PIPELINE]` argument, or its absence, selects.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// The argument names this document.
+    Named(PathBuf),
+    /// No argument, and there is exactly one pipeline.
+    Only { name: String, path: PathBuf },
+    /// No argument, and there are several.
+    Several(Vec<String>),
+    /// No argument, and there is none.
+    None,
+    /// The argument is a name no pipeline has.
+    Unknown { name: String, names: Vec<String> },
+}
+
+/// Selects the document for `argument`.
+#[must_use]
+pub fn select(places: &Places, argument: Option<&str>) -> Selection {
+    let Some(argument) = argument else {
+        let mut found = places.pipelines();
+        return match found.len() {
+            0 => Selection::None,
+            1 => {
+                let (name, path) = found.pop_first().expect("one pipeline");
+                Selection::Only { name, path }
+            }
+            _ => Selection::Several(found.into_keys().collect()),
+        };
+    };
+    if is_file_spelling(&places.project, argument) {
+        let path = PathBuf::from(argument);
+        // A file here is this file: a bare `--pipeline` word is also looked up in the
+        // configuration directory, and `./` keeps the two apart.
+        return Selection::Named(
+            if path.components().count() == 1 && places.project.join(&path).is_file() {
+                Path::new(".").join(path)
+            } else {
+                path
+            },
+        );
+    }
+    let mut found = places.pipelines();
+    match found.remove(argument) {
+        Some(path) => Selection::Named(path),
+        None => Selection::Unknown {
+            name: argument.to_owned(),
+            names: found.into_keys().collect(),
+        },
+    }
+}
+
+fn is_file_spelling(project: &Path, argument: &str) -> bool {
+    argument.contains('/')
+        || argument.contains(std::path::MAIN_SEPARATOR)
+        || [".yaml", ".yml", ".json"]
+            .iter()
+            .any(|extension| argument.ends_with(extension))
+        || project.join(argument).is_file()
+}
+
+/// The configuration directory, highest precedence first.
+#[must_use]
+pub fn config_root() -> PathBuf {
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(dir) = set(clyote_core::product::env::CONFIG_DIR) {
+        return PathBuf::from(dir);
+    }
+    if let Some(dir) = set("XDG_CONFIG_HOME") {
+        return PathBuf::from(dir).join(clyote_core::product::CONFIG_DIRECTORY_NAME);
+    }
+    set("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(".config")
+        .join(clyote_core::product::CONFIG_DIRECTORY_NAME)
+}
+
+/// The folder of the Pipeline documents of the configuration bundle under `root`.
+#[must_use]
+pub fn bundle_pipelines(root: &Path) -> PathBuf {
+    root.join(clyote_core::commit::hidden_area::CONFIG_DIR)
+        .join(PIPELINES)
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/pipeline_arg/tests.rs"]
+mod tests;

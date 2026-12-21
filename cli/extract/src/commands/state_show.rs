@@ -23,7 +23,7 @@ pub(crate) fn show_state(args: ShowStateArgs) -> ExitCode {
         return print_failure(args.json, EXIT_NOT_STARTED, &value);
     }
     let cancellation = super::cancellation::HistoryCancellation;
-    let (exit_code, value) = match open_read_only(&args.pipeline) {
+    let (exit_code, value) = match open_read_only(Some(&args.pipeline)) {
         Err(refusal) => refusal,
         Ok((loaded, mut control)) => {
             let location = control.location().to_owned();

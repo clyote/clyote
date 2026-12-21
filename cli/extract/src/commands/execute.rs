@@ -20,7 +20,7 @@ pub(crate) struct ExecutionArgs {
     #[arg(long)]
     pub(crate) pipeline: Option<PathBuf>,
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
     /// Write the requests and answers of this run to a new folder, without a credential in them.
     #[arg(long, conflicts_with = "replay")]
     record: Option<PathBuf>,

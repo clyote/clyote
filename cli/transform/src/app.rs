@@ -17,6 +17,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
 use clyote_runtime::cli as bootstrap;
 use clyote_runtime::panic_hook;
+use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 #[derive(Parser)]
@@ -46,14 +47,24 @@ struct Cli {
 enum Command {
     /// Apply a pipeline's transform stage to what Clyote committed, and write each output table
     /// to the GCS destination.
-    Run(Box<RunArgs>),
+    Run {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<RunArgs>,
+    },
     /// Run a transform when an upstream commit notification matches its rules.
     Serve(ServeArgs),
     /// Run one SQL file over one local Parquet input, then print the result or write it to Parquet.
     Develop(DevelopArgs),
     /// Check a transform pipeline's documents and SQL without network, store or lease: exit code
     /// 0 when valid, 2 when not.
-    Validate(ValidateArgs),
+    Validate {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: ValidateArgs,
+    },
     /// Print what a pipeline's transform stage reads and writes, offline: each input's relation,
     /// origin pipeline and stream, and each output's SQL file, primary key, schema and output
     /// pipeline id.
@@ -191,14 +202,28 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 /// `run` and `serve` open their own spans here.
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
-        Command::Run(args) => {
-            clyote_runtime::telemetry::command("transform.run", || command::run(&args))
+        Command::Run { name, mut args } => {
+            let command = format!("{} run", product::command::TRANSFORM);
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, &command, quiet) {
+                Ok(()) => {
+                    clyote_runtime::telemetry::command("transform.run", || command::run(&args))
+                }
+                Err(code) => code,
+            }
         }
         Command::Serve(args) => {
             clyote_runtime::telemetry::command("transform.serve", || serve(&args))
         }
         Command::Develop(args) => develop(&args),
-        Command::Validate(args) => validate(&args),
+        Command::Validate { name, mut args } => {
+            let command = format!("{} validate", product::command::TRANSFORM);
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, &command, quiet) {
+                Ok(()) => validate(&args),
+                Err(code) => code,
+            }
+        }
         Command::Describe(args) => describe(&args),
         Command::Completions { shell } => {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());

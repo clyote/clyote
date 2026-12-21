@@ -13,6 +13,7 @@ use clyote_runtime::cli::{
     REASON_CONTROL_STORE, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag,
 };
 use clyote_runtime::exit::EXIT_NOT_STARTED;
+use clyote_runtime::pipeline_arg::PipelineName;
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -74,9 +75,19 @@ enum Command {
     /// Import a manifest, print its config schema, and bootstrap its schemas and pagination.
     Manifest(ManifestArgs),
     /// List the streams the source of a pipeline offers, with their schemas.
-    Discover(DiscoverArgs),
+    Discover {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: DiscoverArgs,
+    },
     /// Read a few pages from the source and check them against the schema, writing nothing.
-    Sample(SampleArgs),
+    Sample {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: SampleArgs,
+    },
     // Renamed to `sample`. The hidden stub refuses with exit code 64 and names it.
     #[command(hide = true, disable_help_flag = true)]
     DryRun {
@@ -84,11 +95,26 @@ enum Command {
         args: Vec<String>,
     },
     /// Run the check the manifest declares and discard the records it returns.
-    Check(ExecutionArgs),
+    Check {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: ExecutionArgs,
+    },
     /// Read the selected streams and print their records and the state the read reached.
-    Read(ReadArgs),
+    Read {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: ReadArgs,
+    },
     /// Run a pipeline: read its selected streams and commit them to its destination.
-    Run(RunArgs),
+    Run {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: RunArgs,
+    },
     /// Extract a named period of one stream again, behind the live cursor, without moving it.
     Repair(RepairArgs),
     /// Explain a diagnostic code and how to resolve it.
@@ -103,7 +129,12 @@ enum Command {
         shell: String,
     },
     /// Inspect one logical run through its pipeline-scoped commit pointer, or list the newest runs.
-    Status(StatusArgs),
+    Status {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: StatusArgs,
+    },
     // Moved to `clyote ops`. These hidden stubs refuse with exit code 2 and name the new binary.
     #[command(hide = true, disable_help_flag = true)]
     History {
@@ -181,11 +212,13 @@ enum Command {
     /// Validate a Pipeline document, with the Source and Destination documents it links,
     /// without network or cloud access.
     Validate {
+        #[command(flatten)]
+        name: PipelineName,
         /// Pipeline document; it names its source and destination.
         #[arg(long)]
         pipeline: Option<PathBuf>,
         /// A serve project (`kind: serve`): check it and every Pipeline document it lists.
-        #[arg(long, conflicts_with = "pipeline")]
+        #[arg(long, conflicts_with_all = ["pipeline", "pipeline_name"])]
         serve_project: Option<PathBuf>,
         /// Emit the report/diagnostics as JSON.
         #[arg(long)]
@@ -811,14 +844,47 @@ fn dispatch(cli: Cli) -> ExitCode {
         ),
         Command::Inspect(args) => commands::inspect::inspect(args, cli.json),
         Command::Manifest(args) => commands::manifest::run(args),
-        Command::Discover(args) => commands::discover::discover(args),
-        Command::Sample(args) => commands::execute::sample(args),
+        Command::Discover { name, mut args } => {
+            match name.apply(&mut args.pipeline, "clyote discover", args.json || cli.json) {
+                Ok(()) => commands::discover::discover(args),
+                Err(code) => code,
+            }
+        }
+        Command::Sample { name, mut args } => {
+            let json = args.execution.json || cli.json;
+            match name.apply(&mut args.execution.pipeline, "clyote sample", json) {
+                Ok(()) => commands::execute::sample(args),
+                Err(code) => code,
+            }
+        }
         Command::DryRun { .. } => unreachable!("`dry-run` returns before the adapters register"),
-        Command::Check(args) => commands::execute::check(args),
-        Command::Read(args) => commands::read::read(args),
-        Command::Run(args) => commands::run::run(args),
+        Command::Check { name, mut args } => {
+            let json = args.json || cli.json;
+            match name.apply(&mut args.pipeline, "clyote check", json) {
+                Ok(()) => commands::execute::check(args),
+                Err(code) => code,
+            }
+        }
+        Command::Read { name, mut args } => {
+            let applied = if args.names_a_removed_flag() {
+                Ok(())
+            } else {
+                name.apply(&mut args.pipeline, "clyote read", cli.json)
+            };
+            match applied {
+                Ok(()) => commands::read::read(args),
+                Err(code) => code,
+            }
+        }
+        Command::Run { name, args } => commands::run::run(name, args),
         Command::Repair(args) => commands::repair::repair(args),
-        Command::Status(args) => commands::status::status(args),
+        Command::Status { name, mut args } => {
+            let json = args.json || cli.json;
+            match name.apply(&mut args.pipeline, "clyote status", json) {
+                Ok(()) => commands::status::status(args),
+                Err(code) => code,
+            }
+        }
         Command::Attachments { args } => moved_to_ops("attachments", &args),
         Command::History { args } => moved_to_ops("history", &args),
         Command::Gc { args } => moved_to_ops("gc", &args),
@@ -870,9 +936,13 @@ fn dispatch(cli: Cli) -> ExitCode {
             ..
         } => commands::validate::validate_serve_project(&serve_project, json),
         Command::Validate {
-            pipeline,
+            name,
+            mut pipeline,
             serve_project: None,
             json,
-        } => commands::validate::validate(pipeline.as_deref(), json),
+        } => match name.apply(&mut pipeline, "clyote validate", json || cli.json) {
+            Ok(()) => commands::validate::validate(pipeline.as_deref(), json),
+            Err(code) => code,
+        },
     }
 }
