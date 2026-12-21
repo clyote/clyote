@@ -1,4 +1,5 @@
 # Clyote diagnostic registry: clyote-core diagnostic codes, part 2 of 2. Rows sorted by code; see core/core/src/diagnostic_registry.rs.
+code	family	crate	summary	action
 CLY-EXECUTION-ASYNC-JOB-IGNORED	execution	clyote-core	A response rule ignores an asynchronous job's request, so the job yields no data; the stop never reaches the caller.	Change the response rule so it does not ignore the request of the asynchronous job, or remove the rule for that request.
 CLY-EXECUTION-ASYNC-TOKEN-EXPIRED	execution	clyote-core	An asynchronous job outlives the token it started with, so the job is refused rather than sent unauthenticated.	Use a token that lives longer than the job, or shorten the job; the job is not sent unauthenticated.
 CLY-EXECUTION-BUDGET-GROUP-MISMATCH	execution	clyote-core	A run's budget_group members in this process declare other api_budget limits, so the run stops before its first request.	Give every source in the group the same api_budget limits, or name another group.
@@ -231,4 +232,3 @@ CLY-VALUE-INVALID	value	clyote-core	A value of a Pipeline breaks a rule of the m
 CLY-VALUE-NOT-SECRET	value	clyote-core	A Pipeline gives a reference under secrets for a value the manifest does not mark secret: true.	Write the value under config.
 CLY-VALUE-REQUIRED	value	clyote-core	A Pipeline lacks a value the manifest's config_schema requires.	Add the value under config, or under secrets when the manifest marks it secret: true.
 CLY-VALUE-UNKNOWN	value	clyote-core	A Pipeline holds a value that the manifest's config_schema does not declare.	Remove the value, or correct its name to one the manifest declares.
-code	family	crate	summary	action

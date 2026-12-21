@@ -173,6 +173,6 @@ empty relation, and a join sees only the unconsumed increment of each side, by d
 To transform Parquet that no Clyote pipeline committed, use a [files source](files.md) instead; it
 has no origin commit to rely on, and [Clyote Transform](../../operations/transform.md#which-source-to-use) compares the two.
 
-`clyote` does not run such a pipeline: it refuses the stage with `CLY-TRANSFORM-NOT-IN-CLYOTE`. The Clyote Transform tool
-runs it, with `clyote-transform run`, after `clyote run` has committed the origin pipeline this source reads. See
+`clyote run` runs the stage over the source, after the origin pipeline this source reads has committed, and
+`clyote transform run` runs it alone. See
 [Clyote Transform](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).

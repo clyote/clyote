@@ -25,8 +25,9 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use arrow::datatypes::{DataType, Schema, SchemaRef};
+use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
 use clyote_runtime::result::{Console, Process};
 use clyote_transform::PlanError;
@@ -197,7 +198,18 @@ pub fn check(args: &ValidateArgs) -> Result<Valid, Failure> {
         return Err(Failure(Finding::of(stage_required())));
     };
     let outputs: BTreeSet<&str> = plan.outputs.iter().map(|o| o.table.as_str()).collect();
-    let inputs = input_schemas(&loaded, &outputs);
+    let written = args
+        .pipeline
+        .as_deref()
+        .map(|path| {
+            clyote_core::stage_inputs(
+                path,
+                clyote_core::transform::Tool::Transform,
+                &loaded.pipeline_id,
+            )
+        })
+        .unwrap_or_default();
+    let inputs = input_schemas(&loaded, &outputs, &written);
     let mut failures = Vec::new();
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
@@ -227,20 +239,52 @@ pub(crate) fn reads_another_pipeline(loaded: &ValidatedConfiguration) -> bool {
     loaded.source_type == clyote_view::SOURCE_TYPE
 }
 
+/// The columns of every input of `names` as the Pipeline that holds the stage gives them, or `None`
+/// when one of them is only known to a run.
+fn written_schemas(
+    written: &[clyote_core::StageInput],
+    names: &BTreeSet<String>,
+) -> Option<BTreeMap<String, SchemaRef>> {
+    names
+        .iter()
+        .map(|name| {
+            let input = written.iter().find(|input| &input.relation == name)?;
+            let schema = committed_columns(input.format_schema.as_ref()?)?;
+            Some((name.clone(), schema))
+        })
+        .collect()
+}
+
+/// The Arrow columns of a committed relation written with `format_schema`, the record column
+/// included, as a run registers it.
+fn committed_columns(format_schema: &Value) -> Option<SchemaRef> {
+    let columns = clyote_formats::declared_table_schema(format_schema, false).ok()?;
+    let mut fields: Vec<_> = columns.fields().iter().cloned().collect();
+    let record = clyote_core::output_contract::PAYLOAD_COLUMN;
+    if columns.field_with_name(record).is_err() {
+        fields.push(Arc::new(Field::new(record, DataType::Utf8, false)));
+    }
+    Some(Arc::new(Schema::new(fields)))
+}
+
 /// The input columns the pipeline declares, or why it declares none.
 ///
-/// A `clyote-view` source reads the origin pipeline's committed schema, control columns included,
-/// which a run learns when it reads. A `files` stream reads the Parquet objects' own columns, unless
+/// A `clyote-view` source reads the committed schema of a pipeline, control columns included. When
+/// the stage is written in that pipeline's own document, the schema is the one its streams or
+/// outputs are written with there (`written`); otherwise only a run learns it. A `files` stream reads the Parquet objects' own columns, unless
 /// its source document declares `columns`: then the relation is exactly those columns, and they take
 /// precedence over anything the destination says. Otherwise the only typed declaration offline is the
 /// destination's JSON schema for the input stream (`stream_schemas.<stream>`, or `schema`), which the
 /// docs show as a sample of the columns. It is trusted as the whole input only when it says so: an
 /// object with `properties` and `additionalProperties: false`, whose columns all have a scalar type.
-/// A `clyote-view` input is never planned, because its columns are not these.
 ///
 /// The SQL is planned only when every input stream has columns: a stream without any makes the check
 /// syntax-only for all outputs, as the plan needs the columns of each relation the SQL may read.
-fn input_schemas(loaded: &ValidatedConfiguration, outputs: &BTreeSet<&str>) -> Inputs {
+fn input_schemas(
+    loaded: &ValidatedConfiguration,
+    outputs: &BTreeSet<&str>,
+    written: &[clyote_core::StageInput],
+) -> Inputs {
     let names: BTreeSet<String> = stream_names(loaded)
         .map(|names| names.into_values().collect())
         .unwrap_or_default();
@@ -249,11 +293,14 @@ fn input_schemas(loaded: &ValidatedConfiguration, outputs: &BTreeSet<&str>) -> I
         reason,
     };
     if reads_another_pipeline(loaded) {
-        return names_only(
-            "the columns of a clyote-view input are the origin pipeline's committed schema, \
-             which only a run can read"
-                .to_owned(),
-        );
+        return match written_schemas(written, &names) {
+            Some(schemas) => Inputs::Declared(schemas),
+            None => names_only(
+                "the columns of a clyote-view input are the origin pipeline's committed schema, \
+                 which only a run can read"
+                    .to_owned(),
+            ),
+        };
     }
     let destination = destination_value(loaded);
     let declared_by_source = loaded

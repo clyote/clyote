@@ -172,14 +172,24 @@ struct Flat {
 
 /// One stream a stage reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Input {
+pub(crate) struct Input {
     /// The stream's name where it was committed.
-    stream: String,
+    pub(crate) stream: String,
     /// The Pipeline, or the output `<stage>--<table>`, that committed it, when that is not the
     /// stage's own Pipeline.
-    pipeline: Option<String>,
+    pub(crate) pipeline: Option<String>,
     /// The name the stage reads it under: `as`, else the stream's name.
-    relation: String,
+    pub(crate) relation: String,
+}
+
+/// The streams the stage `id` of `tool` reads, as `pipeline` writes them.
+pub(crate) fn inputs_of(pipeline: &Value, tool: Tool, id: &str) -> Vec<Input> {
+    stages(pipeline, tool)
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .and_then(|entry| entry.value.as_object())
+        .map(|map| inputs(tool, id, map, &mut Vec::new()))
+        .unwrap_or_default()
 }
 
 impl Input {

@@ -682,6 +682,90 @@ pub fn load_stage(
     .map_err(|failure| ValidationFailure(crate::transform::remap_all(tool, &id, failure.0)))
 }
 
+/// What a stage reads under one name, as far as its Pipeline says offline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StageInput {
+    /// The name the stage reads the input under.
+    pub relation: String,
+    /// The stream's name where it was committed.
+    pub stream: String,
+    /// The Pipeline, or the output `<stage>--<table>`, that committed it, when that is not the
+    /// stage's own Pipeline.
+    pub pipeline: Option<String>,
+    /// The schema of the rows the input is committed with, control columns included; `None` when
+    /// only a run can know it.
+    pub format_schema: Option<Value>,
+}
+
+/// The inputs of the stage `id` of `tool` in the Pipeline at `path`, each with the columns the
+/// same document gives it: a stream of the extraction from its manifest and output schema, and an
+/// output of another stage from that stage's declared schema. Offline; empty for a Pipeline that
+/// cannot be read, whose load reports why.
+#[must_use]
+pub fn stage_inputs(path: &Path, tool: crate::transform::Tool, id: &str) -> Vec<StageInput> {
+    let Ok((_, raw)) = read_document(path, "pipeline") else {
+        return Vec::new();
+    };
+    let inputs = crate::transform::inputs_of(&raw, tool, id);
+    let extraction = inputs
+        .iter()
+        .any(|input| input.pipeline.is_none())
+        .then(|| load_pipeline(path, LoadScope::All, None).ok())
+        .flatten()
+        .filter(|loaded| !reads_in_place(&loaded.source_type));
+    inputs
+        .into_iter()
+        .map(|input| {
+            let format_schema = match &input.pipeline {
+                None => extraction
+                    .as_ref()
+                    .and_then(|loaded| committed_schema(loaded, &input.stream)),
+                Some(named) => stage_output_schema(&raw, named),
+            };
+            StageInput {
+                relation: input.relation,
+                stream: input.stream,
+                pipeline: input.pipeline,
+                format_schema,
+            }
+        })
+        .collect()
+}
+
+/// The schema the rows of `stream` are written with by the loaded extraction.
+fn committed_schema(loaded: &ValidatedConfiguration, stream: &str) -> Option<Value> {
+    let selected = loaded
+        .plan
+        .selected_stream_descriptors()
+        .into_iter()
+        .find(|selected| {
+            serde_json::from_str::<(Option<String>, String)>(&selected.stream_key)
+                .is_ok_and(|(_, name)| name == stream)
+        })?;
+    loaded
+        .plan
+        .mapper_of(selected.source_index)
+        .map(|mapper| mapper.format_schema().clone())
+}
+
+/// The schema the rows of the output `named`, `<stage>--<table>` of `pipeline`, are written with,
+/// when the stage declares it.
+fn stage_output_schema(pipeline: &Value, named: &str) -> Option<Value> {
+    let (stage, table) = named.split_once("--")?;
+    let schema = crate::transform::Tool::ALL
+        .into_iter()
+        .flat_map(|tool| crate::transform::stages(pipeline, tool))
+        .find(|entry| entry.id == stage)?
+        .value
+        .pointer(&format!(
+            "/outputs/{}/schema",
+            crate::documents::pointer_segment(table)
+        ))?;
+    crate::mapping::Mapper::compile_with_metadata(schema, "parquet")
+        .ok()
+        .map(|mapper| mapper.format_schema().clone())
+}
+
 /// The value check for both blocks, and the two defects a native manifest can have in
 /// its `config_schema`. It runs on every load of a Pipeline, so a hand-edited Pipeline cannot
 /// pass around the check made at creation.

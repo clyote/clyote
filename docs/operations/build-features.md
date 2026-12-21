@@ -135,12 +135,10 @@ to the evidence. No experimental destination is in the `default` profile; `every
 
 ## Transform stages
 
-`clyote run` does not transform: a Pipeline whose `transform` stage reads a `view` or `files` source as
-it is (so the pipeline extracts nothing) is refused with `CLY-TRANSFORM-NOT-IN-CLYOTE` in `validate`,
-`run` and `serve`, before any request or store access. A Pipeline that extracts keeps its stages beside
-the extraction, which `clyote run` runs alone. The stages belong to Clyote Transform: `clyote transform
-run` applies them (see [Clyote Transform](transform.md#stages-in-the-pipeline)). A stage that the core
-refuses for its own reason (an invalid stage) is reported with that code first.
+`clyote run` runs a Pipeline's `transform` stages as children of the transform surface (see
+[`clyote run` runs the stages](transform.md#clyote-run-runs-the-stages)). A `clyote` built without `transform`, with no
+`clyote-transform` to find, refuses such a Pipeline in `validate` and `run`, before any request or store access
+(`CLY-COMPANION-NOT-FOUND`). The stages belong to Clyote Transform, and `clyote transform run` runs one alone.
 `dev/scripts/check-transform-tree.sh` proves that neither `clyote-extract` nor a `clyote` built without
 `transform` lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
 

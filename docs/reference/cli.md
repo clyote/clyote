@@ -14,7 +14,7 @@ same file and stay valid. See [Commands of the other surfaces](#commands-of-the-
 | 0 | Command succeeded. |
 | 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote-transform develop` command. |
 | 2 | Invalid configuration or a command refused before it could start. |
-| 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
+| 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. It also covers `clyote run` when the extraction committed and a stage failed (`CLY-RUN-STAGE-FAILED`); the same key runs only what did not finish. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
 | 4 | A run was cancelled. |
 | 64 | The argument parser rejected the command line. |
 | 75 | A run was refused because another run holds the pipeline (`pipeline_active`): nothing started, so retry later with the same idempotency key. |
@@ -300,7 +300,11 @@ requests use the same egress allow-list and hardened HTTP client as `clyote run`
 
 `clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>` when one was given. For a
 `gcs` or `local` destination it then prints `Run record: <URI>` and one `Committed output: <URI>`
-line per object; with `--json` the same URI is the `run_record` field. The run record is the JSON
+line per object; with `--json` the same URI is the `run_record` field.
+
+A Pipeline with stages runs its `transform` stages after the extraction, and its `enrich` stages with
+`--with-enrich`; `--no-stages` extracts alone. See
+[`clyote run` runs the stages](../operations/transform.md#clyote-run-runs-the-stages). The run record is the JSON
 record of the run, written in the destination's control area at
 `[<prefix>/]_clyote/control/runs/<pipeline>/<run>.json`.
 

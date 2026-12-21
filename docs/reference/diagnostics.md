@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and Clyote Enrich registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-903 codes in 107 families.
+904 codes in 107 families.
 
 ## adapter
 
@@ -1159,8 +1159,8 @@ This page is generated from the Clyote and Clyote Enrich registry TSV files. Do 
 | `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the message names, such as the memory limit, or reduce the page size or the work of the run, then run again. |
 | `CLY-RUN-IDEMPOTENCY-KEY-INVALID` | --idempotency-key is not 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`, so the run did not start. | Pass a key in that form, or leave it out to have one generated. |
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |
-| `CLY-RUN-NO-PROGRESS` | A run succeeded but advanced no cursor and wrote no record, though a stream could have moved: its stepped window or its parent's window did not finish. | Shorten the stream's incremental step or raise the run's deadline; for a child stream, do the same for its parent. A caught-up stream is not reported. |
 | `CLY-RUN-NO-EXTRACTION` | --no-stages was given for a view or files source, which only its stages read: there is no extraction to run alone. | Leave --no-stages out, or run one stage with clyote transform run or clyote enrich run and --stage. |
+| `CLY-RUN-NO-PROGRESS` | A run succeeded but advanced no cursor and wrote no record, though a stream could have moved: its stepped window or its parent's window did not finish. | Shorten the stream's incremental step or raise the run's deadline; for a child stream, do the same for its parent. A caught-up stream is not reported. |
 | `CLY-RUN-PIPELINE-CONFIG-MISMATCH` | The Pipeline document's SHA-256 differs from the pin in CLYOTE_PIPELINE_CONFIG_SHA256, so the run did not start. | Deploy the Pipeline document the pin names, or set the pin to the SHA-256 that validate prints for the document. |
 | `CLY-RUN-STAGE-FAILED` | clyote run committed the extraction and a transform or enrich stage then failed. The extraction is not undone. | Run the stage again alone with clyote transform run or clyote enrich run and --stage; the message on stderr names it. |
 | `CLY-RUN-WEBHOOK-LISTENER-FAILED` | The webhook listener could not start: --webhook-bind is not an IP address, the port is in use, or two streams declare the same path. | Pass an IP address to --webhook-bind, free the port or choose another with --webhook-port, and give each webhook stream its own path. |

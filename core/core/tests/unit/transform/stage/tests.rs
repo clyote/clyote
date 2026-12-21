@@ -614,7 +614,7 @@ fn three_in_a_row() -> Value {
     let mut pipeline = pokemon_with_stage();
     pipeline["transform"]["a-report"] = json!({
         "inputs": [{"stream": "species", "pipeline": "z-kinds--species"}],
-        "outputs": {"report": {"sql": "sql/r.sql", "primary_key": ["id"], "schema": pokemon_schema()}},
+        "outputs": {"report": {"sql": "sql/r.sql", "primary_key": ["name"], "schema": pokemon_schema()}},
     });
     pipeline["enrich"] = json!({"z-kinds": {
         "input": {"stream": "pokemon", "pipeline": "pokemon-transform--pokemon"},

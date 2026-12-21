@@ -76,7 +76,7 @@ clyote-ops export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exporte
 
 ## Derived: Clyote Transform reads that directory and writes more tables
 
-A Clyote Transform stage is held by the same Pipeline, under its `transform` key. `clyote run` ignores it; `clyote-transform run` reads what `clyote run` committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote pipeline add` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when Clyote Transform is not found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote-transform` beside it.
+A Clyote Transform stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote transform run` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote pipeline add` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when Clyote Transform is not found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote-transform` beside it.
 
 ```sh
 # 4. Add a Clyote Transform stage to the Pipeline. The default is one output table for the one selected stream.

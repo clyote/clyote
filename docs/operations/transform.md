@@ -6,10 +6,9 @@ directory, and writes output tables to GCS or a local directory through the comm
 any Parquet under a storage prefix, written by anything, so Clyote Transform runs alone; or a
 [`view` source](../reference/sources/view.md), the committed view of a Clyote pipeline, with the commit
 guarantees that come with it. The `clyote` binary never embeds the transform. It has no
-dependency on Clyote Transform or DataFusion in any build, and it refuses a Pipeline with a `transform` stage with
-`CLY-TRANSFORM-NOT-IN-CLYOTE` in `validate`, `run` and `serve`, before any request or store access. A serve project
-(`clyote serve --serve-project`) is the one exception: it runs such a pipeline as a `clyote-transform run` child, see
-[Clyote Transform in a serve project](#clyote-transform-in-a-serve-project).
+dependency on Clyote Transform or DataFusion in any build: `clyote run` runs the `transform` stages of a Pipeline as
+`clyote-transform run` children (see [`clyote run` runs the stages](#clyote-run-runs-the-stages)), and so does a serve
+project (see [Clyote Transform in a serve project](#clyote-transform-in-a-serve-project)).
 
 The `clyote-transform` binary comes from the `clyote-transform-cli` package (`cli/transform`). Its commands include `clyote-transform run`,
 `clyote-transform serve`, `clyote-transform validate` and `clyote-transform develop`. It depends on the
@@ -140,7 +139,9 @@ clyote run --pipeline pipelines/pokeapi/pipeline.yaml --idempotency-key "pokeapi
 clyote-transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}"
 ```
 
-In one long-lived process, a serve project runs the second right after each commit of the first, with
+When one Pipeline holds both the extraction and its stages, `clyote run` does both: see
+[Stages in the Pipeline](#stages-in-the-pipeline). The two files above are for reading a Pipeline that is not yours to
+edit. In one long-lived process, a serve project runs the second right after each commit of the first, with
 `after`: see [Clyote Transform in a serve project](#clyote-transform-in-a-serve-project).
 
 The two commands share nothing but the GCS buckets. Each takes its own idempotency key, and a retry of either step
@@ -237,7 +238,7 @@ transform:
   else by its stream. An input that is not in the bundle, does not select the stream, or is written elsewhere is refused
   with `CLY-STAGE-INPUT-ELSEWHERE`.
 - **Where it reads.** A stage reads the committed view of its Pipeline: the Pipeline's own `id`, its destination's
-  store, its `output.prefix` and its format. `clyote run` must have committed first. The destination is `gcs` or
+  store, its `output.prefix` and its format. The Pipeline must have committed first. The destination is `gcs` or
   `local` (`CLY-STAGE-DESTINATION-UNSUPPORTED` otherwise).
 - **What it writes.** Each output is a table of its own, written by the output pipeline `<stage>--<table>`, always
   `append_deduped`. `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
@@ -249,8 +250,7 @@ transform:
   [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the bundle
-  (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction, and `clyote run` runs the
-  extraction and ignores the stages.
+  (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.
 
 `clyote-transform run`, `clyote-transform validate` and `clyote-transform serve` take `--stage ID`. It is needed when the Pipeline holds more than
 one Clyote Transform stage (`CLY-STAGE-REQUIRED`), and refused when it names none (`CLY-STAGE-NOT-FOUND`). `clyote validate`
@@ -265,6 +265,31 @@ the Pipeline selects in `streams`, and may not name another Pipeline. The schema
 item of `streams` may carry a `schema`, which `clyote-transform validate` plans the SQL against when it is complete.
 Inside one bundle, a `view` Pipeline with a stage whose origin is another Pipeline of the bundle on the same store is
 refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline it reads.
+
+### `clyote run` runs the stages
+
+`clyote run` extracts and then runs the `transform` stages of the same document, each as a `clyote-transform run
+--stage` child:
+
+- **Order.** A stage runs after every stage whose output it reads. Stages that read each other in a circle are refused
+  in `validate` (`CLY-STAGE-CYCLE`).
+- **Checked first.** Before the first request, each stage that will run is checked with the tool's own offline
+  `validate`. A build without the transform surface and with no `clyote-transform` to find refuses the Pipeline there.
+- **Keys.** A stage's idempotency key is `<run key>:<stage>` (a key derived from both when that is not a valid key), so
+  a run started again with the same key returns what finished and runs only what did not.
+- **Idle.** A run that extracts nothing new still runs a stage that has not read the last commit. A stage with nothing
+  new is idle.
+- **A failed stage.** The extraction is not undone. The run exits `3` (`CLY-RUN-STAGE-FAILED` in `--json`), names the
+  stage and the command that runs it again alone, does not run the stages that read it, and runs the others. A stage
+  that another run holds exits `75`; a cancelled run exits `4`.
+- **Enrich stages** call a model, which costs money, so they run only with `--with-enrich`. Without it the run ends by
+  naming them and the `clyote enrich plan` command that counts their calls.
+- **`--no-stages`** runs the extraction alone. A `view` or `files` source has no extraction: `clyote run` runs its stages
+  over the source as it is, and `--no-stages` is refused (`CLY-RUN-NO-EXTRACTION`).
+- **`--json`** prints one object: the extraction's fields, unchanged, and `stages`, one entry for each stage with
+  `stage`, `tool` and `status` (`succeeded`, `failed`, `cancelled`, `skipped` for a stage whose input stage did not
+  finish, `pending` for an enrich stage that was not run), the stage's `run_id` and, when it did not finish, the
+  `command` for it.
 
 ## `clyote-transform run`
 
@@ -340,7 +365,9 @@ version as its own: another release exits `2` with `CLY-COMPANION-INCOMPATIBLE`,
 
 A serve project (`clyote serve --serve-project`, see
 [several pipelines in one service](cloud-run-scheduling.md#several-pipelines-in-one-service)) may list a
-Pipeline document with a `transform` stage (the Pipeline holds its own source and destination blocks). Each run of it is a `clyote-transform run` child of the serve process:
+Pipeline document with a `transform` stage (the Pipeline holds its own source and destination blocks). A Pipeline that
+extracts runs its stages after each commit, with the rules of [`clyote run`](#clyote-run-runs-the-stages). The rest of
+this section is about an entry that only transforms: each run of it is a `clyote-transform run` child of the serve process:
 Clyote Transform found as above (by default the same executable as `serve`), with the document, the run's invocation
 key and `--json`. Clyote Transform takes the run's lease and commits as it does from the command line, and its exit code is the
 run's outcome: `0` succeeded, idle or reused, `3` failed, `4` cancelled, `2` refused. Add `after` to run it right
