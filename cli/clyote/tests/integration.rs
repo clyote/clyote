@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+mod stages;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

@@ -1067,6 +1067,8 @@ dependencies = [
  "clyote-ops",
  "clyote-runtime",
  "clyote-transform-cli",
+ "serde_json",
+ "tiny_http",
 ]
 
 [[package]]
