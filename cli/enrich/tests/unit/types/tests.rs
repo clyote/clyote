@@ -28,7 +28,8 @@ fn block() -> EnrichBlock {
             }},
         }},
     });
-    clyote_enrich::parse_enrich(&block, &json!({"enrich": block}), None).expect("a valid stage")
+    let pipeline = json!({"streams": [{"name": "pokemon"}], "enrich": block});
+    clyote_enrich::parse_enrich(&block, &pipeline, None).expect("a valid stage")
 }
 
 fn inputs() -> InputColumns {

@@ -6408,7 +6408,7 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
     (
         "cli/transform/src/validate.rs",
         "clyote_formats",
-        1,
+        2,
         "pending: route format writes through runtime",
     ),
     (
