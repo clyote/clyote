@@ -6,7 +6,7 @@ The row control-column contract is defined on one page: [Output contract](../ref
 
 Clyote sources are `kind: manifest` documents. Destinations are Clyote-owned adapters configured in YAML.
 
-Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate opt-in adapter (`--features bigquery`) implementing append, overwrite, and key-based deduplication with transactional DML.
+Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate adapter (the `bigquery` feature, in the `clyote` executable by default) implementing append, overwrite, and key-based deduplication with transactional DML.
 
 ## Sync-mode matrix
 

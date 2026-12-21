@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Tested against MySQL 8.4. |
 | Stability | Stable |
-| Cargo feature | `mysql` |
+| Cargo feature | `mysql` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key, in the database, inside one InnoDB transaction (hidden columns `_clyote_key` and `_clyote_cursor_rank`). |
@@ -28,7 +28,7 @@ in what happens around the transaction, never in what is inside it; [What MySQL 
 lists each difference. [Delivery guarantees](../delivery-guarantees.md) says what a commit
 makes visible for every destination.
 
-Build the command line with the `mysql` Cargo feature. A build without it rejects `type: mysql`
+The `clyote` executable holds the `mysql` Cargo feature by default. A build without it rejects `type: mysql`
 with `CLY-TYPE-NOT-COMPILED` naming the feature. The feature adds the MySQL source as well as the
 writer. See [Build features](../../operations/build-features.md).
 

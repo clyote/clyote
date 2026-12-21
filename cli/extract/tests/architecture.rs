@@ -1652,10 +1652,32 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
         "snowflake",
         "clickhouse",
     ];
+    // The `clyote` executable ships every stable destination; its libraries stay minimal.
+    let stable_destinations = [
+        "azure",
+        "bigquery",
+        "mssql",
+        "mysql",
+        "postgres-destination",
+        "s3",
+    ];
     for (name, expected) in [
         (
             "clyote",
-            &["full", "gcs", "http", "localfs", "otel-otlp", "secrets"][..],
+            &[
+                "azure",
+                "bigquery",
+                "full",
+                "gcs",
+                "http",
+                "localfs",
+                "mssql",
+                "mysql",
+                "otel-otlp",
+                "postgres-destination",
+                "s3",
+                "secrets",
+            ][..],
         ),
         (
             "clyote-extract",
@@ -1678,17 +1700,23 @@ fn extract_and_load_defaults_keep_opt_in_adapters_off() {
             "{name}: the default build must stay the minimal one; an opt-in adapter belongs behind its feature"
         );
         let closure = feature_closure(&table, &default);
-        for feature in opt_in {
+        let opt_in: Vec<&str> = opt_in
+            .into_iter()
+            .filter(|feature| name != "clyote" || !stable_destinations.contains(feature))
+            .collect();
+        for feature in &opt_in {
             assert!(
-                !closure.contains(feature),
+                !closure.contains(*feature),
                 "{name}: the default build reaches `{feature}`, an opt-in adapter"
             );
         }
         for feature in &default {
             let entries = table.get(feature).cloned().unwrap_or_default();
-            for off in opt_in {
+            // A stable destination of the executable is a default feature of its own, never a part
+            // of another one.
+            for off in &opt_in {
                 assert!(
-                    !entries.contains(&off.to_owned()),
+                    !entries.contains(&(*off).to_owned()),
                     "{name}: default feature `{feature}` pulls `{off}`"
                 );
             }

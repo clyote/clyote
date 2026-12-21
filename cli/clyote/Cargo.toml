@@ -16,11 +16,11 @@ path = "src/main.rs"
 # (`clyote-extract`) is always linked, and each other surface is a feature. See
 # docs/operations/build-features.md.
 #
-# `default` is every surface (`full`) with the default adapters of extract and load. A slim build
+# `default` is every surface (`full`) with the stable destinations. A slim build
 # leaves `full` out: `--no-default-features --features http,gcs,localfs,secrets,otel-otlp`. A word
 # whose surface is left out runs the executable of that name beside `clyote` when there is one.
 [features]
-default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp"]
+default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp", "s3", "azure", "bigquery", "postgres-destination", "mysql", "mssql"]
 # Every command surface beside extract and load.
 full = ["transform", "enrich", "ops", "mcp"]
 # `clyote transform`: Clyote Transform, with its SQL engine.

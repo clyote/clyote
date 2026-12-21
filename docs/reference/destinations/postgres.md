@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Tested against PostgreSQL 17. |
 | Stability | Stable |
-| Cargo feature | `postgres-destination` |
+| Cargo feature | `postgres-destination` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key (one top-level column that is not `jsonb`), in the database, inside the run transaction. The winner is the last record of the run, or the record with the latest cursor. |

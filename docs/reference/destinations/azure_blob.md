@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Emulator-tested. Never run against the Azure service. |
 | Stability | Stable |
-| Cargo feature | `azure` |
+| Cargo feature | `azure` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. Same as `gcs`: by the primary key, in the Clyote process. |
