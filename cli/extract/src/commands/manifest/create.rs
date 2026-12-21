@@ -17,6 +17,7 @@ const BASE_URL_INVALID: &str = "CLY-MANIFEST-CREATE-BASE-URL-INVALID";
 const STREAM_INVALID: &str = "CLY-MANIFEST-CREATE-STREAM-INVALID";
 const AUTH_INVALID: &str = "CLY-MANIFEST-CREATE-AUTH-INVALID";
 const DOCUMENTATION_INVALID: &str = "CLY-MANIFEST-CREATE-DOCUMENTATION-INVALID";
+const REQUEST_INVALID: &str = "CLY-MANIFEST-CREATE-REQUEST-INVALID";
 const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 
 #[derive(clap::Args)]
@@ -28,14 +29,20 @@ pub(crate) struct CreateArgs {
     /// The base URL of the API, `https://` only, without user information, query or fragment.
     #[arg(long)]
     pub(crate) base_url: String,
-    /// One stream, NAME=PATH: its name and its request path relative to the base URL. Repeatable;
-    /// at least one.
+    /// One stream, NAME=PATH: its name and its request path relative to the base URL, which may
+    /// end in a query (`orders=orders?status=open`). Repeatable; at least one.
     #[arg(long = "stream", value_name = "NAME=PATH", required = true)]
     pub(crate) stream: Vec<String>,
     /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without
     /// it the response is read as the records.
     #[arg(long = "records-path", value_name = "NAME=FIELD[.FIELD...]")]
     pub(crate) records_path: Vec<String>,
+    /// A query parameter every stream sends, KEY=VALUE, as written. Repeatable.
+    #[arg(long = "param", value_name = "KEY=VALUE")]
+    pub(crate) param: Vec<String>,
+    /// A header every request sends, NAME=VALUE, as written. Repeatable.
+    #[arg(long = "header", value_name = "NAME=VALUE")]
+    pub(crate) header: Vec<String>,
     /// The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key.
     /// Repeatable.
     #[arg(long = "primary-key", value_name = "NAME=FIELD[,FIELD...]")]
@@ -181,6 +188,7 @@ pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
         &base_url
     };
     let streams = streams(args, path_base, &mut problems);
+    let headers = headers(&args.header, &mut problems);
     let (auth, config_schema) = match auth(args) {
         Ok(found) => found,
         Err(found) => {
@@ -209,6 +217,9 @@ pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
     }
     manifest.insert("base_url".into(), json!(base_url));
     manifest.insert("auth".into(), auth);
+    if !headers.is_empty() {
+        manifest.insert("headers".into(), Value::Object(headers));
+    }
     manifest.insert("check".into(), json!({"stream_names": [first]}));
     manifest.insert("streams".into(), Value::Array(streams));
     Ok(Value::Object(manifest))
@@ -288,19 +299,24 @@ fn streams(args: &CreateArgs, base_url: &str, problems: &mut Vec<Problem>) -> Ve
             ));
             continue;
         }
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
         if !clyote_core::authoring::stream_path(base_url, path) {
             problems.push(refusal(
                 STREAM_INVALID,
                 format!("/streams/{index}/path"),
-                "A stream path is a non-empty path relative to the base URL that stays below the base path on its origin, with no scheme, query, fragment, template, space or `.` or `..` segment, even percent-encoded.",
+                "A stream path is a non-empty path relative to the base URL that stays below the base path on its origin, with no scheme, fragment, template, space or `.` or `..` segment, even percent-encoded.",
             ));
             continue;
         }
+        let params = params(index, query, &args.param, problems);
         at.insert(name.to_owned(), streams.len());
         let mut stream = Map::new();
         stream.insert("name".into(), json!(name));
         stream.insert("path".into(), json!(path.trim_start_matches('/')));
         stream.insert("method".into(), json!("GET"));
+        if !params.is_empty() {
+            stream.insert("params".into(), Value::Object(params));
+        }
         streams.push(stream);
     }
     for text in &args.records_path {
@@ -367,6 +383,104 @@ fn streams(args: &CreateArgs, base_url: &str, problems: &mut Vec<Problem>) -> Ve
             Value::Object(stream)
         })
         .collect()
+}
+
+/// The query parameters of one stream: those its path ends in, then those `--param` gives.
+fn params(
+    index: usize,
+    query: &str,
+    flags: &[String],
+    problems: &mut Vec<Problem>,
+) -> Map<String, Value> {
+    let mut found = clyote_core::authoring::query_pairs(query);
+    for text in flags {
+        match pair("--param", "KEY=VALUE", text) {
+            Ok((name, value)) => found.push((name.to_owned(), value.to_owned())),
+            Err(message) => problems.push(refusal(REQUEST_INVALID, "/streams", message)),
+        }
+    }
+    let mut params = Map::new();
+    for (name, value) in found {
+        let at = format!("/streams/{index}/params/{name}");
+        if clyote_core::authoring::credential_name(&name) {
+            problems.push(refusal(
+                AUTH_INVALID,
+                at,
+                format!("`{name}` looks like a credential, and a manifest holds none: use --auth api_key --auth-param {name}."),
+            ));
+        } else if name.is_empty() || !literal(&name) || !literal(&value) {
+            problems.push(refusal(
+                REQUEST_INVALID,
+                at,
+                "A query parameter has a name, and its name and value are literal text: no template and no control character.",
+            ));
+        } else if params.insert(name.clone(), json!(value)).is_some() {
+            problems.push(refusal(
+                REQUEST_INVALID,
+                at,
+                format!("`{name}` is given twice; a parameter has one value."),
+            ));
+        }
+    }
+    params
+}
+
+/// The headers `--header` gives.
+fn headers(flags: &[String], problems: &mut Vec<Problem>) -> Map<String, Value> {
+    let mut headers = Map::new();
+    for text in flags {
+        let (name, value) = match pair("--header", "NAME=VALUE", text) {
+            Ok(found) => found,
+            Err(message) => {
+                problems.push(refusal(REQUEST_INVALID, "/headers", message));
+                continue;
+            }
+        };
+        let at = format!("/headers/{name}");
+        let framing = [
+            "host",
+            "content-length",
+            "transfer-encoding",
+            "connection",
+            "upgrade",
+        ];
+        if clyote_core::authoring::credential_name(name) {
+            problems.push(refusal(
+                AUTH_INVALID,
+                at,
+                format!("`{name}` looks like a credential, and a manifest holds none: use --auth bearer, or --auth api_key --auth-header {name}."),
+            ));
+        } else if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            || framing.iter().any(|own| name.eq_ignore_ascii_case(own))
+            || !literal(value)
+        {
+            problems.push(refusal(
+                REQUEST_INVALID,
+                at,
+                "A header is a name of letters, digits, '-', '_' or '.' that Clyote does not set itself, and a literal value: no template, no control character.",
+            ));
+        } else if headers
+            .keys()
+            .any(|own: &String| own.eq_ignore_ascii_case(name))
+        {
+            problems.push(refusal(
+                REQUEST_INVALID,
+                at,
+                format!("`{name}` is given twice; a header has one value."),
+            ));
+        } else {
+            headers.insert(name.to_owned(), json!(value));
+        }
+    }
+    headers
+}
+
+/// Whether text is sent as written: no template and no control character.
+fn literal(text: &str) -> bool {
+    !text.contains("{{") && !text.contains("{%") && !text.chars().any(char::is_control)
 }
 
 fn unknown_stream(flag: &str, name: &str) -> Problem {

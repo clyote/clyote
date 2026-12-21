@@ -590,7 +590,7 @@
           "value_type": "key_value",
           "required": true,
           "repeatable": true,
-          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL. Repeatable; at least one"
+          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable; at least one"
         },
         {
           "long": "--records-path",
@@ -599,6 +599,22 @@
           "required": false,
           "repeatable": true,
           "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without it the response is read as the records"
+        },
+        {
+          "long": "--param",
+          "value_name": "KEY=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A query parameter every stream sends, KEY=VALUE, as written. Repeatable"
+        },
+        {
+          "long": "--header",
+          "value_name": "NAME=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A header every request sends, NAME=VALUE, as written. Repeatable"
         },
         {
           "long": "--primary-key",

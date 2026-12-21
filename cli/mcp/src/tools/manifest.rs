@@ -28,6 +28,8 @@ pub(super) fn manifest_create(
         "stream",
         "records_path",
         "primary_key",
+        "param",
+        "header",
         "auth",
         "auth_header",
         "auth_param",

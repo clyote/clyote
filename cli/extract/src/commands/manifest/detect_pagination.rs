@@ -123,10 +123,17 @@ pub(super) fn run(args: DetectPaginationArgs) -> Result<(), String> {
                 )
             })?;
             stream_obj["pagination"] = found.paginator;
+            let moved = absorb_params(stream_obj);
             eprintln!(
                 "detected pagination '{}' for stream '{}' using {} GET request(s)",
                 found.label, args.stream, http.requests_sent
             );
+            for name in moved {
+                eprintln!(
+                    "parameter '{name}' of stream '{}' is now sent by its pagination",
+                    args.stream
+                );
+            }
         }
         None => {
             gap_header = format!(
@@ -144,6 +151,47 @@ pub(super) fn run(args: DetectPaginationArgs) -> Result<(), String> {
     let yaml_text = format!("{gap_header}{body_yaml}");
     super::validate_manifest_offline(&yaml_text, &selected)?;
     super::write_or_print_manifest(&source, args.output.as_deref(), args.write, &yaml_text)
+}
+
+/// Takes out of a stream's `params` what its pagination now sends, which would collide with it:
+/// a page size becomes the paginator's `page_size`, and a first cursor its `start_cursor`.
+/// Returns the names taken out.
+fn absorb_params(stream: &mut Value) -> Vec<String> {
+    let Some(fields) = stream.as_object_mut() else {
+        return Vec::new();
+    };
+    let Some(mut params) = fields.get("params").and_then(Value::as_object).cloned() else {
+        return Vec::new();
+    };
+    let Some(pagination) = fields.get_mut("pagination") else {
+        return Vec::new();
+    };
+    let mut moved = Vec::new();
+    for key in ["offset_param", "page_param", "limit_param", "param"] {
+        let Some(name) = pagination[key].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let Some(value) = params.remove(&name) else {
+            continue;
+        };
+        let text = value.as_str().unwrap_or_default();
+        if key == "limit_param"
+            && let Ok(size) = text.parse::<u64>()
+            && size > 0
+        {
+            pagination["page_size"] = json!(size);
+        }
+        if key == "param" && pagination["type"] == "cursor" && !text.is_empty() {
+            pagination["start_cursor"] = value.clone();
+        }
+        moved.push(name);
+    }
+    if params.is_empty() {
+        fields.remove("params");
+    } else {
+        fields.insert("params".to_owned(), Value::Object(params));
+    }
+    moved
 }
 
 fn ensure_get_only_stream(
@@ -263,8 +311,23 @@ fn append_query_params(base_url: &str, pairs: &[(&str, String)]) -> String {
         Some((left, right)) => (left, Some(right)),
         None => (base_url, None),
     };
-    let mut out = without_fragment.to_owned();
-    let mut has_query = without_fragment.contains('?');
+    // A parameter the probe sets replaces the one the request already carries.
+    let (path, query) = without_fragment
+        .split_once('?')
+        .unwrap_or((without_fragment, ""));
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| {
+            let name = pair.split('=').next().unwrap_or_default();
+            !pair.is_empty() && !pairs.iter().any(|(own, _)| *own == name)
+        })
+        .collect();
+    let mut out = path.to_owned();
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    let mut has_query = !kept.is_empty();
     for (k, v) in pairs {
         out.push(if has_query { '&' } else { '?' });
         has_query = true;
@@ -552,5 +615,39 @@ mod tests {
         assert_eq!(native.paginator["offset_param"], "offset");
         assert_eq!(native.paginator["limit_param"], "limit");
         assert!(native.paginator.get("paging_mode").is_none());
+    }
+
+    #[test]
+    fn parameters_the_pagination_sends_leave_params() {
+        let mut stream = json!({
+            "params": {"limit": "100", "cursor": "*", "status": "open"},
+            "pagination": {"type": "cursor", "param": "cursor", "limit_param": "limit"}
+        });
+        assert_eq!(absorb_params(&mut stream), ["limit", "cursor"]);
+        assert_eq!(stream["params"], json!({"status": "open"}));
+        assert_eq!(stream["pagination"]["page_size"], 100);
+        assert_eq!(stream["pagination"]["start_cursor"], "*");
+
+        let mut stream = json!({
+            "params": {"page": "1"},
+            "pagination": {"type": "page_number", "page_param": "page"}
+        });
+        assert_eq!(absorb_params(&mut stream), ["page"]);
+        assert!(stream.get("params").is_none());
+    }
+
+    #[test]
+    fn a_probe_replaces_a_parameter_the_request_carries() {
+        assert_eq!(
+            append_query_params(
+                "https://api.example.test/x?limit=100&q=a",
+                &[("limit", "25".to_owned())]
+            ),
+            "https://api.example.test/x?q=a&limit=25"
+        );
+        assert_eq!(
+            append_query_params("https://api.example.test/x", &[("page", "2".to_owned())]),
+            "https://api.example.test/x?page=2"
+        );
     }
 }

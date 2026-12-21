@@ -236,7 +236,17 @@ pub(crate) const TOOLS: &[Tool] = &[
             required(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "One entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL.",
+                "One entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL, which may end in a query.",
+            ),
+            optional(
+                "param",
+                Kind::Texts { max: MAX_STREAMS },
+                "Query parameters every stream sends, `KEY=VALUE`, as written. A credential is refused: use `auth`.",
+            ),
+            optional(
+                "header",
+                Kind::Texts { max: MAX_STREAMS },
+                "Headers every request sends, `NAME=VALUE`, as written. A credential is refused: use `auth`.",
             ),
             optional(
                 "records_path",

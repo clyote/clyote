@@ -121,6 +121,26 @@ pub fn stream_path(base_url: &str, path: &str) -> bool {
         && joined.fragment().is_none()
 }
 
+/// The pairs of a URL's query (`a=1&b=two+words`), decoded.
+pub fn query_pairs(query: &str) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect()
+}
+
+/// Whether a header or query parameter of this name usually carries a credential, which a
+/// manifest never holds as a value.
+pub fn credential_name(name: &str) -> bool {
+    let plain = name.to_ascii_lowercase().replace(['-', '_'], "");
+    // A page token is a position in a list.
+    if plain.contains("page") {
+        return false;
+    }
+    crate::validation::secret_key(name)
+        || matches!(plain.as_str(), "key" | "sig" | "signature" | "cookie")
+        || plain.ends_with("authorization")
+}
+
 /// The kind of reference a documentation entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReferenceKind {

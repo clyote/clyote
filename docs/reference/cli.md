@@ -248,7 +248,11 @@ clyote source pull pokeapi --replace       # replace the manifest the bundle alr
 - `clyote manifest create --id <id> --base-url https://<host>/ --stream NAME=PATH` writes a minimal
   native manifest, offline: it contacts nothing and opens nothing. `--stream` is repeatable and at
   least one is required; `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]`
-  (repeatable) set what each named stream holds. `--auth` is `none` (the default), `bearer`,
+  (repeatable) set what each named stream holds. A stream path may end in a query
+  (`orders=orders?status=open`); `--param KEY=VALUE` adds a query parameter to every stream and
+  `--header NAME=VALUE` a header to every request, each sent as written. A name that carries a
+  credential is refused: use `--auth`. `detect-pagination` moves a parameter its pagination sends
+  (a page size, a first cursor) into `pagination`. `--auth` is `none` (the default), `bearer`,
   `api_key` or `basic`; `api_key` takes `--auth-header HEADER` or `--auth-param PARAMETER`. Every
   credential becomes a `config_schema` entry with `secret: true`, which `clyote pipeline create`
   takes as a reference: no flag takes a credential value. `--documentation <reference>` (an
@@ -262,7 +266,8 @@ clyote source pull pokeapi --replace       # replace the manifest the bundle alr
   being written: the file appears complete or not at all). `--report-json` prints a JSON report on stderr; a refusal is a
   JSON array of diagnostics there, each with `code`, `document`, `path` (a JSON Pointer into the
   manifest) and `message`, and `hint` when the registry has an action for the code, and the command exits 2 without writing. The codes are
-  `CLY-MANIFEST-CREATE-ID-INVALID`, `-BASE-URL-INVALID`, `-STREAM-INVALID`, `-AUTH-INVALID` and
+  `CLY-MANIFEST-CREATE-ID-INVALID`, `-BASE-URL-INVALID`, `-STREAM-INVALID`, `-REQUEST-INVALID`,
+  `-AUTH-INVALID` and
   `-DOCUMENTATION-INVALID`. To start a connector from documentation, see
   [Create a connector from documentation](../operations/connector-from-documentation.md).
 - `clyote manifest import --from openapi openapi.yaml` derives a draft manifest from the GET
