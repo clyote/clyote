@@ -39,7 +39,7 @@ fn the_results_of_the_enrich_tools_that_read_match_their_output_schemas() {
     let dir = scenario_dir("shapes-enrich");
     let work = dir.join("work");
     copy_tree(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../cli/enrich/examples/herbarium-memos"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../enrich/examples/herbarium-memos"),
         &work,
     );
     // The example names an object store, which needs a network and credentials: the copy writes
