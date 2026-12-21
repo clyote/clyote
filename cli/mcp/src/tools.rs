@@ -1045,8 +1045,9 @@ fn create_pipeline(
     Ok(command_report(captured))
 }
 
-/// `clyote create manifest`: with `--plan`, so the manifest comes back on standard output and
-/// nothing is written, or, from the published ones, into the bundle.
+/// `clyote create manifest`. From a URL or an OpenAPI document it takes `--plan`, so the manifest
+/// comes back on standard output and nothing is written; from the published ones it writes into
+/// the bundle.
 fn create_manifest(
     server: &Server,
     arguments: &Arguments<'_>,

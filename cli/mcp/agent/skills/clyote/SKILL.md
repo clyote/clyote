@@ -7,27 +7,29 @@ description: Load data from an HTTP API into local files, object storage or a wa
 
 Clyote reads an HTTP API described in YAML and commits the records to a destination. Use it instead of writing extraction code.
 
-Use the tools of the `clyote` MCP server when they are listed, otherwise the `clyote` command. `clyote help` lists the commands.
+Use the tools of the `clyote` MCP server when they are listed, otherwise the `clyote` command. A tool carries the words of its command: `create_manifest` is `clyote create manifest`. `clyote help` lists the commands, which read `clyote <verb> [thing] [name]`.
 
 ## The model
 
 - A **manifest** (`manifests/<id>/manifest.yaml`) describes one API: the source of the data.
 - A **destination** says where the data goes: a local directory, object storage or a warehouse.
-- A **pipeline** (`pipelines/<name>/pipeline.yaml`) connects a source and a destination, selects the streams, and holds the stages. `clyote pipeline create <name>` writes it.
+- A **pipeline** (`pipelines/<name>/pipeline.yaml`) connects a source and a destination, selects the streams, and holds the stages. `clyote create pipeline NAME` writes it.
 
 ## From API documentation to data
 
 1. Read the documentation yourself. Find the base URL, the authentication, the list endpoints, where the records are in a response, and the pagination.
-2. Write the manifest: `clyote manifest import --from openapi <file>` when there is an OpenAPI 3 document, else `clyote manifest create`.
-3. Connect it: `clyote pipeline create <name> --source <manifest id> --destination <destination id>`. It asks what it needs; with `--yes`, give each value as an option. A secret is a reference such as `env:API_TOKEN`, never a value.
-4. `clyote manifest detect-pagination`, then `clyote manifest infer-schema`. Write what they return into the manifest.
-5. `clyote validate <name>`, then `clyote sample <name>`. A sample reads from the API and writes nothing to the destination.
+2. Write the manifest: `clyote create manifest NAME --from-openapi <file or URL>` when there is an OpenAPI 3 document, else `clyote create manifest NAME --url <base URL> --stream orders=orders`. The `create_manifest` tool returns the YAML instead: save it at the path above.
+3. Connect it: `clyote create pipeline NAME --source <manifest> --destination <destination>`. At a terminal it asks what is missing. A secret is a reference such as `env:API_TOKEN`, never a value.
+4. `clyote detect pagination <manifest>`, then `clyote infer schema <manifest>`. Each completes the manifest. The tools of these names take the pipeline and write nothing: save what they return.
+5. `clyote validate NAME`, then `clyote sample NAME`. A sample reads from the API and writes nothing to the destination.
 6. Compare the record count with what the API documents. A count equal to one page usually means pagination is missing.
-7. `clyote run <name>`.
+7. `clyote check NAME` reaches the source and the destination. `clyote run NAME --plan` says what a run would do; `clyote run NAME` does it; `clyote status NAME` shows the result.
 
-A command takes the name of a pipeline, or the path of its YAML file.
+A command takes the name of a pipeline, or the path of its YAML file. The tools take paths inside the working directory.
 
 ## Transform and enrich, in the same pipeline
+
+`clyote create stage STAGE --pipeline NAME --kind transform` (or `enrich`) writes the block.
 
 ```yaml
 transform:
@@ -38,19 +40,25 @@ transform:
         sql: sql/orders_clean.sql   # one SELECT over the input names
         primary_key: [id]
         schema: {type: object, properties: {id: {type: integer}}, required: []}
+
+enrich:
+  tag:
+    input: {stream: orders}
+    budget: {max_tokens: 1000000, period: month}
+    # model and outputs: `create stage` writes them from --enrich-model and --enrich-input
 ```
 
-`clyote run` also runs the `transform` stages. An `enrich` stage sends rows to a paid model: `clyote pipeline add --pipeline pipelines/<name>/pipeline.yaml --with enrich` writes its block, `clyote enrich plan <name>` shows the cost without calling the model, and it runs only with `clyote run <name> --with-enrich` or `clyote enrich run`.
+`run` also runs the transform stages. An enrich stage sends rows to a paid model: `clyote run NAME --plan` shows the most it may cost without calling the model, and it runs only with `--with-enrich`. `--stage STAGE` narrows `run`, `validate`, `sample`, `show` and `status` to one stage.
 
 ## When something fails
 
-Read the code, the file, the key (a path such as `/streams/0/path`) and the hint, change that key, and run `validate` again. `clyote explain <CODE>` says what a code means. Do not repeat a failed run unchanged, and do not replay a run whose commit outcome is unknown.
+Read the code, the file, the key (a path such as `/streams/0/path`) and the hint (a tool gives them in `cause`), change that key, and validate again. `clyote explain <CODE>` says what a code means. Do not repeat a failed run unchanged, and do not replay a run whose commit outcome is unknown.
 
 ## Ask the person first
 
 - A run that writes to a shared or production destination.
-- Anything paid: an `enrich` run. Show the plan first.
-- Anything that deletes or resets: `state reset`, `repair`, `ops`.
+- Anything paid: an enrich stage. Show the plan first.
+- Anything that deletes or resets: `reset state`, `repair`, `ops`. `--plan` says what would happen.
 - A secret. Never read, print or write its value; name the environment variable.
 - A host taken from documentation, before a credential is attached to it.
 
