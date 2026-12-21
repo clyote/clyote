@@ -15,7 +15,7 @@ The `clyote-transform` binary comes from the `clyote-transform-cli` package (`cl
 `clyote-transform serve`, `clyote-transform validate` and `clyote-transform develop`. It depends on the
 [Clyote Transform library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
 batches out; DataFusion 52.5.0 on Arrow 57), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
-`clyote-view`, `clyote-files`, `clyote-gcs`, `clyote-gcs-client` and `clyote-secret-manager` (GCS and Secret Manager). It never depends on the `clyote` package,
+`clyote-view`, `clyote-files`, `clyote-gcs`, `clyote-gcs-client` and `clyote-secret-manager` (GCS and Secret Manager). It never depends on the `clyote` or `clyote-extract` package,
 so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in `events` (Pub/Sub) and
 `iceberg` (REST/BigLake) publication features. `dev/scripts/check-transform-tree.sh` and
 `cli/extract/tests/architecture.rs` prove both directions.
@@ -306,44 +306,42 @@ each output, and how many bytes those files may hold; unset, the system's tempor
 and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `clyote`'s names (`clyote_run_lifecycle`,
 `clyote_run_progress`, `clyote_events_publication`, `clyote_panic`), so one log monitor covers both tools.
 
-## `clyote transform` starts `clyote-transform`
+## `clyote transform` and `clyote-transform`
 
-Clyote Transform is its own executable, `clyote-transform`, shipped beside `clyote` in the same release. `clyote transform <args>` is the
-primary spelling: `clyote` finds `clyote-transform` and becomes it, with the arguments that follow the word. On Linux and macOS the
-process is replaced, so standard input and output, the environment, the exit code and any signal are those of `clyote-transform`; on Windows
-`clyote` starts it, waits and returns its exit code (not exercised by the test suite). The spelling `clyote-transform <args>` stays valid and
-does the same.
+`clyote transform <args>` is the primary spelling. The `clyote` executable of a default build holds Clyote Transform, and
+`clyote-transform <args>`, a link to the same file, does the same.
 
 ```sh
-clyote transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --json    # runs: clyote-transform run --pipeline ...
+clyote transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --json    # also: clyote-transform run --pipeline ...
 clyote transform validate --pipeline pipelines/pokeapi-derived/pipeline.yaml --json
 clyote transform --help                                                          # the help of clyote-transform
 ```
 
 Write every option after the word. `clyote --json transform run ...` is refused with exit code `64`: an option before the word is read by
-`clyote`, and the executable would never see it. See [`clyote-transform run`](#clyote-transform-run) and
-[`clyote-transform validate`](#clyote-transform-validate). The `clyote` binary contains none of Clyote Transform, so it has no
-dependency on `clyote-transform`, `clyote-transform-cli` or DataFusion.
+`clyote`, and Clyote Transform would never see it. See [`clyote-transform run`](#clyote-transform-run) and
+[`clyote-transform validate`](#clyote-transform-validate). The extract and load code (`clyote-extract`) has no dependency on
+`clyote-transform`, `clyote-transform-cli` or DataFusion; a `clyote` built without the `transform` feature has none of them.
 
-Where `clyote` looks for the executable, for `clyote transform` and for a serve project, in this order:
+Where `clyote` looks for Clyote Transform, for `clyote transform` and for a serve project, in this order:
 
 1. The `CLYOTE_TRANSFORM_BIN` environment variable, when it is set and not empty. It must be an absolute path to an
    executable file. A value that is relative or is not an executable file is an error: it is never skipped for another
    location.
-2. A file named `clyote-transform` in the directory of the running `clyote` executable.
+2. The running executable, when it holds Clyote Transform.
+3. A file named `clyote-transform` in the directory of the running `clyote` executable, in a build without the feature.
 
-`PATH` is not searched. Before it starts the executable, `clyote` runs `clyote-transform --version --json` and requires the same product and
+`PATH` is not searched. Before it starts an executable, `clyote` runs `--version --json` on it and requires the same product and
 version as its own: another release exits `2` with `CLY-COMPANION-INCOMPATIBLE`, and the executable does not run. When none is found,
-`clyote transform` exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it searched and how to install Clyote Transform:
-"Install `clyote-transform` from the same release beside `clyote`, or set CLYOTE_TRANSFORM_BIN to its absolute path"
-(`core/runtime/src/companion.rs`). The release image holds it beside `clyote`.
+`clyote transform` exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it searched and what to do:
+"Use a `clyote` built with `transform` (the default), or set CLYOTE_TRANSFORM_BIN to a `clyote-transform` of the same release."
+(`core/runtime/src/companion.rs`). The release image holds Clyote Transform.
 
 ## Clyote Transform in a serve project
 
 A serve project (`clyote serve --serve-project`, see
 [several pipelines in one service](cloud-run-scheduling.md#several-pipelines-in-one-service)) may list a
 Pipeline document with a `transform` stage (the Pipeline holds its own source and destination blocks). Each run of it is a `clyote-transform run` child of the serve process:
-the `clyote-transform` executable found as above (`CLYOTE_TRANSFORM_BIN`, or beside `clyote`), with the document, the run's invocation
+Clyote Transform found as above (by default the same executable as `serve`), with the document, the run's invocation
 key and `--json`. Clyote Transform takes the run's lease and commits as it does from the command line, and its exit code is the
 run's outcome: `0` succeeded, idle or reused, `3` failed, `4` cancelled, `2` refused. Add `after` to run it right
 after the raw pipeline it reads:

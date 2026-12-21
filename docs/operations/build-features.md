@@ -7,11 +7,37 @@ A deployment that uses only some adapters can leave the rest out. That gives a
 smaller image, less to load at Cloud Run cold start, quicker builds, and no linked
 dependencies (or their vulnerabilities) that the deployment never runs.
 
-The default builds of `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` also include
-`otel-otlp`. The standard release archives and container images use these defaults.
+The other command surfaces are features of the same package
+([One binary and its command surfaces](#one-binary-and-its-command-surfaces)). The default build holds
+all of them and includes `otel-otlp`, and the standard release archives and container images are that build.
 When an image build supplies a replacement feature list, include `otel-otlp` to retain
 the exporter. `--no-default-features` without `otel` and `otel-otlp` compiles the
 telemetry hooks to no-ops.
+
+## One binary and its command surfaces
+
+The package `clyote` (`cli/clyote`) builds the one executable that ships. It holds extract and load
+and, by default, every other command surface, each behind a feature:
+
+| Feature | Holds | Left out when off |
+|---|---|---|
+| `transform` | `clyote transform` | Clyote Transform and its SQL engine |
+| `enrich` | `clyote enrich` | Clyote Enrich and its model adapter |
+| `ops` | `clyote ops` | The operator commands |
+| `mcp` | `clyote mcp` | The MCP server |
+| `full` (default) | All four | |
+| `ops-http` | `ops`, with the HTTPS fetch of `clyote ops attachments sync` | That fetch: `ops` and `full` alone leave it out |
+
+The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same
+file: run under one of them, it is that command. A slim build leaves `full` out
+(`--no-default-features --features http,gcs,localfs,secrets,otel-otlp`). A word whose surface is left
+out runs the executable of that name that `CLYOTE_<TOOL>_BIN` names, or the file beside `clyote`
+([how](../reference/cli.md#commands-of-the-other-surfaces)). Every feature of the next section is given
+to each surface in the build that has it, and Cargo unifies features across them: extract and load in
+the full binary also read the `view` and `files` sources that transform and enrich need.
+
+Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enrich-cli`, `clyote-ops`,
+`clyote-mcp`, and `clyote-extract` for extract and load alone), which builds and tests by itself.
 
 ## Features
 
@@ -59,7 +85,7 @@ host (Linux/macOS/Windows, amd64/arm64), verifies GitHub's SHA-256, extracts
 it under `target/libduckdb` and prints the `LIBRARY_PATH` and
 `LD_LIBRARY_PATH` exports to use for the build and test run.
 
-The default is `default = ["http", "gcs", "localfs", "secrets", "otel-otlp"]` (`cli/extract/Cargo.toml`): the HTTP source, two destinations, the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote-ops` registers any. Add `bigquery`, `postgres` or `iceberg`
+The default is `default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp"]` (`cli/clyote/Cargo.toml`): every command surface, the HTTP source, two destinations, the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote-ops` registers any. Add `bigquery`, `postgres` or `iceberg`
 to a build that needs them, for example `--features http,gcs,bigquery,postgres,iceberg`.
 
 The dedup spill of `append_deduped` and `overwrite_deduped` is not a Cargo feature: every
@@ -78,7 +104,7 @@ when you have no reason to pick features one by one.
 
 | Profile | For | Command |
 |---|---|---|
-| `small` | A small host: the HTTP source and the local directory destination, no Google Cloud crate, no DuckDB | `cargo build --locked -p clyote --no-default-features --features http,localfs` |
+| `small` | A small host: extract and load alone, the HTTP source and the local directory destination, no Google Cloud crate, no DuckDB | `cargo build --locked -p clyote --no-default-features --features http,localfs` |
 | `default` | The release archives: HTTP, the GCS and local directory destinations, Secret Manager and the OTLP exporter | `cargo build --locked -p clyote` |
 | `sql` | One SQL destination, PostgreSQL, with the HTTP source | `cargo build --locked -p clyote --no-default-features --features http,postgres-destination` |
 | `everything` | Every feature of the package, the experimental destinations included; needs libduckdb 1.5.6 | `cargo build --locked -p clyote --all-features` |
@@ -94,8 +120,8 @@ dev/scripts/gate.sh --profile sql clippy
 ```
 
 `--profile` comes first. Without a step name it runs `fmt`, `clippy` and `test`; with step names it runs
-only those, and only those three steps take a profile. `clippy` and `test` run on the `clyote` package with
-the features of the profile, not on the whole workspace. Without `--profile` the gate runs as it always did,
+only those, and only those three steps take a profile. `test` runs on the `clyote-extract` package and
+`clippy` on it and on `clyote`, with the features of the profile, not on the whole workspace. Without `--profile` the gate runs as it always did,
 and CI never passes the flag. The `everything` profile links DuckDB, so `DUCKDB_LIB_DIR` and the loader path
 must name libduckdb 1.5.6; the other three do not link it.
 
@@ -109,13 +135,14 @@ to the evidence. No experimental destination is in the `default` profile; `every
 
 ## Transform stages
 
-The `clyote` binary does not transform and has no feature for it: a Pipeline whose `transform` stage reads a
-`view` or `files` source as it is (so the pipeline extracts nothing) is
-refused with `CLY-TRANSFORM-NOT-IN-CLYOTE` in `validate`, `run` and `serve`, before any request or store access.
-A Pipeline that extracts keeps its stages beside the extraction, which `clyote run` runs alone.
-The stages belong to Clyote Transform, a separate tool: `clyote-transform run` applies them (see [Clyote Transform](transform.md#stages-in-the-pipeline)). A stage that the
-core refuses for its own reason (an invalid stage) is reported with that code
-first. `dev/scripts/check-transform-tree.sh` proves that no `clyote` build lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
+`clyote run` does not transform: a Pipeline whose `transform` stage reads a `view` or `files` source as
+it is (so the pipeline extracts nothing) is refused with `CLY-TRANSFORM-NOT-IN-CLYOTE` in `validate`,
+`run` and `serve`, before any request or store access. A Pipeline that extracts keeps its stages beside
+the extraction, which `clyote run` runs alone. The stages belong to Clyote Transform: `clyote transform
+run` applies them (see [Clyote Transform](transform.md#stages-in-the-pipeline)). A stage that the core
+refuses for its own reason (an invalid stage) is reported with that code first.
+`dev/scripts/check-transform-tree.sh` proves that neither `clyote-extract` nor a `clyote` built without
+`transform` lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
 
 ## Source concurrency is not a Cargo feature
 
@@ -212,7 +239,7 @@ cargo build --locked --release -p clyote --no-default-features --features http,g
 # BigQuery destination only (no Avro or Parquet writers)
 cargo build --locked --release -p clyote --no-default-features --features http,bigquery
 
-# Default: HTTP, GCS, local directory and Secret Manager
+# Default: every command surface, HTTP, GCS, local directory and Secret Manager
 cargo build --locked --release -p clyote
 
 # HTTP, GCS, BigQuery, the PostgreSQL source and Iceberg
@@ -225,18 +252,23 @@ A build without `http` rejects declarative API sources. The native PostgreSQL
 source requires `postgres` independently, and the PostgreSQL destination requires `postgres-destination`. `status` remains available with DuckDB Connections; bucket-based operations require `cloud-control`. A build without a destination feature rejects
 extraction configurations at destination validation.
 
-The `deploy/Dockerfile` uses the Cargo defaults (`http,gcs,localfs,secrets,otel-otlp`) unless the `CLYOTE_FEATURES`
-build argument is set. When it is, the image builds with
+A list given with `--no-default-features` holds only the surfaces it names: add `full`, or a surface, to
+keep it.
+
+The `deploy/Dockerfile` uses the Cargo defaults (`full,http,gcs,localfs,secrets,otel-otlp`) unless the
+`CLYOTE_FEATURES` build argument is set. When it is, the image builds with
 `--no-default-features --features "$CLYOTE_FEATURES"`:
 
 ```sh
-docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=http,gcs -t clyote:gcs .
-docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=http,bigquery -t clyote:bigquery .
+docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=full,http,gcs -t clyote:gcs .
+docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=full,http,bigquery -t clyote:bigquery .
 docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=http,gcs,postgres -t clyote:postgres-source .
 docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=http,postgres-destination -t clyote:postgres-destination .
-docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=http,gcs,bigquery,postgres,iceberg -t clyote:all .
-docker build -f deploy/Dockerfile -t clyote .   # default: http,gcs,localfs,secrets,otel-otlp
+docker build -f deploy/Dockerfile --build-arg CLYOTE_FEATURES=full,http,gcs,bigquery,postgres,iceberg -t clyote:all .
+docker build -f deploy/Dockerfile -t clyote .   # default: full,http,gcs,localfs,secrets,otel-otlp
 ```
+
+The third and fourth lines build the slim binary: extract and load alone.
 
 ## What happens when an adapter is missing
 
@@ -280,7 +312,7 @@ destinations the build compiles, for example `Destination type must be gcs.` in 
 `http,gcs` build. The diagnostic lists only the registered adapters, including DuckDB when enabled.
 
 Only compiled adapters are registered with the core (`register_destinations` in
-`cli/extract/src/main.rs`). An adapter left out is declared to the core as
+`cli/extract/src/lib.rs`). An adapter left out is declared to the core as
 not compiled, with its feature: a destination through
 `clyote_core::destinations::register_not_compiled` (which also takes its
 terminal-record prefix), and the declarative source adapter through
@@ -290,28 +322,28 @@ that was declared not compiled is rejected. The code and message are built in
 
 ## clyote-ops features
 
-`clyote-ops` is the operator binary for `attachments`, `export`, `flat-parts`, `gc`, `history`, `migrate` and `repartition`. It is a separate package and image target, so `clyote` compiles none of those commands. Its own features select the pieces it needs:
+`clyote ops` (also `clyote-ops`) holds the operator commands `attachments`, `export`, `flat-parts`, `gc`, `history`, `migrate` and `repartition`. They are a package of their own, so a `clyote` without `ops` compiles none of them. Its features select the pieces it needs, and the `clyote` package gives it those of its own list:
 
 - `gcs` (default): the GCS staging collector, the GCS control store, the attachment inventory and the repartition writers. Commands that require this feature report `CLY-COMMAND-NOT-COMPILED` when it is unavailable.
 - `local` (default): local directory cleanup through `gc --files`.
 - `http` (with `gcs`, on Unix): the HTTPS source fetch that `attachments sync` needs.
 - `duckdb`: the local DuckDB control store that `history audit --pipeline` reads and `history index --pipeline` writes for DuckDB Pipelines. A build without this feature refuses a DuckDB Pipeline with `CLY-TYPE-NOT-COMPILED`.
-- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `history` reads its control store and `migrate` moves it to the current output contract version. `clyote-ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`; the default build (`gcs,local,otel-otlp`) migrates only the local directory and GCS. Build the image with the features of the destination types you run, for example `CLYOTE_OPS_FEATURES=gcs,local,bigquery,snowflake`.
+- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `history` reads its control store and `migrate` moves it to the current output contract version. `clyote-ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`; the default build (`gcs,local,otel-otlp`) migrates only the local directory and GCS. Build the image with the features of the destination types you run, for example `CLYOTE_FEATURES=full,http,gcs,localfs,secrets,otel-otlp,bigquery,snowflake`.
 
 ```sh
 cargo build --locked --release -p clyote-ops
 cargo build --locked --release -p clyote-ops --no-default-features --features gcs,local,http,duckdb
-docker build -f deploy/Dockerfile --target ops --build-arg CLYOTE_OPS_FEATURES=gcs,local,http,duckdb -t clyote-ops:all .
-docker build -f deploy/Dockerfile --target ops -t clyote-ops .   # default: gcs,local,otel-otlp
+docker build -f deploy/Dockerfile --target ops --build-arg CLYOTE_FEATURES=ops-http,full,http,gcs,localfs,secrets,otel-otlp,duckdb -t clyote-ops:all .
+docker build -f deploy/Dockerfile --target ops -t clyote-ops .   # default build
 ```
 
-`CLYOTE_OPS_FEATURES` selects the features of the `ops` image target. When it is empty, the target builds the Cargo defaults (`gcs,local,otel-otlp`). Build the `ops` target by name: a build without `--target` produces the `runtime` image, whose entrypoint is `clyote`.
+The `ops` image target holds the same files as the `runtime` target and starts `clyote-ops`. `CLYOTE_FEATURES` selects the features of both, and a list for the `ops` target names `full`, `ops` or `ops-http`. Build the `ops` target by name: a build without `--target` produces the `runtime` image, whose entrypoint is `clyote`.
 
 ## Binary size
 
 ### Hosted release binaries
 
-The figures below come from the release job of `v0.1.0-rc.1` ([run 49304940475](https://github.com/juniorverli/runnel/actions/runs/49304940475)) and from nothing else: a number measured on another build, machine or commit does not belong here. They are the sizes of the files the release workflow publishes, built with the default features of each binary (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp` for `clyote`; see [Features](#features)). They are not refreshed on this page: each release publishes its own numbers as the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` ([Release procedure](release.md)).
+The figures below come from the release job of `v0.1.0-rc.1` ([run 49304940475](https://github.com/juniorverli/runnel/actions/runs/49304940475)) and from nothing else: a number measured on another build, machine or commit does not belong here. They are the sizes of the files the release workflow publishes, built with the default features of each binary (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp` for `clyote`; see [Features](#features)). That release published five executables; one executable now holds every command, and its size is not stated here until a release measures it. The figures are not refreshed on this page: each release publishes its own numbers as the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` ([Release procedure](release.md)).
 
 Published archives (`.tar.gz`, compressed), as listed on the [release page](https://github.com/juniorverli/runnel/releases/tag/v0.1.0-rc.1):
 
@@ -356,7 +388,7 @@ Key takeaways from that audit:
 
 Historical measurements, before cloud-free composition. These do not measure the new local profile. Measured with the release profile (`cargo build --locked --release -p clyote ...`).
 The release profile now sets `lto = "fat"`, `codegen-units = 1` and `strip = "symbols"`
-(workspace `Cargo.toml`), so these rows describe an older build. The release image and the release archives build every binary with that profile except `clyote-transform`, which `deploy/build-binaries.sh` builds with `lto = "thin"` and `codegen-units = 16` (the values of `release-dev`).
+(workspace `Cargo.toml`), so these rows describe an older build. The release image and the release archives hold one `clyote` that includes the transform surface, so `deploy/build-binaries.sh` builds it with `lto = "thin"` and `codegen-units = 16` (the values of `release-dev`); a feature list with neither `full` nor `transform` keeps the release profile.
 These are the file sizes as built at that time, without a separate `strip`. Measured
 on aarch64-apple-darwin with Rust 1.98.1:
 
@@ -400,7 +432,7 @@ rules, which `clyote-gcs` cannot link, so a build with `events` installs them wi
 
 ## clyote-transform-cli and clyote-runtime features
 
-`clyote-runtime` holds the CLI plumbing and post-commit publication shared by `clyote` and `clyote-transform-cli`:
+`clyote-runtime` holds the CLI plumbing and post-commit publication shared by extract and load and by transform:
 
 - `secrets`: Cloud Secret Manager composition (`dep:clyote-secret-manager`). `gcp` is a
   compatibility alias of it.
@@ -419,12 +451,11 @@ cargo build --locked --release -p clyote-transform-cli
 cargo build --locked --release -p clyote-transform-cli --features events,iceberg
 ```
 
-Release binaries are built with separate `-p` invocations, because one invocation that builds both
-merges their features: Cargo unifies features across packages in a single build graph, so enabling
-`clyote-extract/iceberg-rest`, `clyote-extract/iceberg` or `clyote-extract/events` in the same command as `-p clyote-transform-cli` turns those features on in
-`clyote-runtime` for `clyote-transform` too. Runtime refusal decisions and feature-dependent tests therefore
-read `clyote_runtime::EVENTS_COMPILED` and `clyote_runtime::ICEBERG_COMPILED` (on with `iceberg-rest`) rather than the
-dependent crate's own `cfg!(feature = ...)`.
+One `clyote` is one build graph, and Cargo unifies features across the packages in it: `iceberg-rest`,
+`iceberg` or `events` turns the feature on in `clyote-runtime` for extract, load and transform alike.
+Runtime refusal decisions and feature-dependent tests therefore read `clyote_runtime::EVENTS_COMPILED`
+and `clyote_runtime::ICEBERG_COMPILED` (on with `iceberg-rest`) rather than the dependent crate's own
+`cfg!(feature = ...)`.
 
 An Iceberg publication to a catalog of Amazon or Azure needs no Google Cloud code. `iceberg-rest` is
 the feature for it, and `biglake` (or `iceberg`, which is both) adds the Google Cloud crates only when

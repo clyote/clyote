@@ -107,8 +107,7 @@ fn the_build_line_names_the_default_build() {
         "{build}"
     );
     // The line adds no feature flag, so the build is the one `default` names.
-    let manifest =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let manifest = fs::read_to_string(repository_root().join("cli/clyote/Cargo.toml")).unwrap();
     let default = manifest
         .lines()
         .find(|line| line.starts_with("default = ["))

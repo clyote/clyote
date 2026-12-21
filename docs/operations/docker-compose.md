@@ -14,7 +14,7 @@
 | `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `clyote pipeline create`, then exits. |
 | `run` | Runs `clyote run` on that Pipeline once the `create` service has completed, then exits. |
 
-`create` and `run` use one image, built from `deploy/Dockerfile` with `CLYOTE_FEATURES=http,postgres-destination`: the [HTTP source](../reference/sources/api.md) and the [PostgreSQL destination](../reference/destinations/postgres.md), which are separate [build features](build-features.md). The image runs as the user `clyote` and holds the bundled manifests under `/usr/share/clyote/manifests/`, so `--source pokeapi` finds the PokeAPI manifest ([release image](release-image.md)).
+`create` and `run` use one image, built from `deploy/Dockerfile` with `CLYOTE_FEATURES=http,postgres-destination`, the slim binary with extract and load alone: the [HTTP source](../reference/sources/api.md) and the [PostgreSQL destination](../reference/destinations/postgres.md), which are separate [build features](build-features.md). The image runs as the user `clyote` and holds the bundled manifests under `/usr/share/clyote/manifests/`, so `--source pokeapi` finds the PokeAPI manifest ([release image](release-image.md)).
 
 The two `clyote` services share the network of the `postgres` service (`network_mode: "service:postgres"`), so they reach the database at `localhost`. That is deliberate: the PostgreSQL destination accepts `ssl_mode: disable` only for a loopback host. For a database at another host name, leave `ssl_mode` out and give the server a certificate, because the default is TLS with host name verification ([TLS](../reference/destinations/postgres.md#tls)).
 

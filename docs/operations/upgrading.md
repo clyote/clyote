@@ -26,7 +26,7 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 Any other name that carried the old word changed the same way, one for one.
 
-One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` start the executable of the same release beside `clyote` ([commands that start another executable](../reference/cli.md#commands-that-start-another-executable)). `runnel` 0.1.x refused `transform` and `enrich`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` work too.
+One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` work too.
 
 ### Convert your own files
 

@@ -1361,7 +1361,7 @@ jq -R -c 'fromjson? | select(.event == "clyote_destination_cleanup_failed") | {c
 
 ### `clyote` commands
 
-One wrapper at the dispatch of `clyote` (`cli/extract/src/main.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as `clyote source pull`; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
+One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as `clyote source pull`; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
 
 - the span `clyote.<command path>`, with the path as Clap resolves it, `.` between the words and `_` for `-` (`clyote dry-run` is `clyote.dry_run`); its Status is Error when the command fails, and `outcome` (and `code` for a failure) are attributes;
 - one `clyote.commands` count with `operation`, `outcome` and, for a failure, `code` (see the metrics table below);
@@ -1474,7 +1474,7 @@ Two events are written outside the sections above. Both are top-level keys of on
 
 ### Companion commands
 
-Each companion binary starts the shared OpenTelemetry providers once (`ProcessTelemetry`; with no OTLP endpoint nothing starts) and keeps one table beside its help annotations (`COMMAND_TELEMETRY` in `cli/transform/src/main.rs`, `cli/enrich/src/main.rs` and `cli/ops/src/main.rs`). A test of each binary checks that every visible command has exactly one entry, so a command added without telemetry fails it. A command is one of three kinds:
+Each companion binary starts the shared OpenTelemetry providers once (`ProcessTelemetry`; with no OTLP endpoint nothing starts) and keeps one table beside its help annotations (`COMMAND_TELEMETRY` in `cli/transform/src/app.rs`, `cli/enrich/src/app.rs` and `cli/ops/src/lib.rs`). A test of each binary checks that every visible command has exactly one entry, so a command added without telemetry fails it. A command is one of three kinds:
 
 - **Observed**: the dispatch wraps the command in one span, one `{binary}.commands` count with `operation`, `outcome` and, for a failure, `code` (the exit code by name, as for [`clyote` commands](#clyote-commands)), the `clyote_command_finished` event, and, for exit code 2, one `{binary}.start_failures` count by class (`validation` for `validate`, `other` for the rest; a command that already counted its refusal is not counted again). The span is `<binary prefix>.<command path>` with `.` between the words and `_` for `-`.
 - **Own**: the command keeps the span and count it had before, under the same name; the dispatch leaves it out, so it is counted once.

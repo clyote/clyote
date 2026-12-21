@@ -7,6 +7,15 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **One executable.** `clyote` holds extract and load, Clyote Transform, Clyote Enrich, the operator commands and the MCP server. `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` run in the same process instead of starting a sibling. `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file: run under one of those names, it is that command, with the same help, exit codes and telemetry service name. A surface is looked for in the file its `CLYOTE_<TOOL>_BIN` variable names, then in the running executable, then, in a build that leaves it out, in the file beside it; never on `PATH`.
+- **Release archives and images.** A release has one `clyote-<version>-linux-<arch>.tar.gz` per architecture, holding the executable and the four links, instead of one archive per command. The image tags `X.Y.Z` and `X.Y.Z-ops` are unchanged and hold the same files under different entrypoints.
+- **Build features.** The package `clyote` is the product executable, with the features `transform`, `enrich`, `ops`, `mcp`, `full` (all four, a default) and `ops-http` (`clyote ops attachments sync`, which `full` leaves out). A feature list given with `--no-default-features`, as `CLYOTE_FEATURES` is, keeps only the commands it names: add `full` to a list that should keep all four. The `CLYOTE_OPS_FEATURES` build argument and the `_OPS_FEATURES` Cloud Build substitution are removed; one list serves both image targets.
+- **Extract and load in the full build.** Cargo unifies features across one build, so the default `clyote` also reads the `view` and `files` sources that transform and enrich need, which the extractor alone reported as not compiled.
+- **Optimisation.** The executable holds the DataFusion SQL engine, so the release build uses thin LTO and 16 codegen units for all of it, where extract and load were built with fat LTO and one codegen unit. The effect on speed and memory use has not been measured.
+- **Packages.** The extract-and-load package is `clyote-extract` (`cli/extract`). `clyote-ops`, `clyote-mcp`, `clyote-transform-cli` and `clyote-enrich-cli` are libraries with a thin executable each, for development.
+
 ## [0.2.0] - 2026-12-21
 
 Runnel is now Clyote. This is the first release under the new name, from the repository `clyote/clyote-cli`. The change is a hard cut: there are no aliases, no fallback reads of an old name and no migration of data. [Upgrading](docs/operations/upgrading.md#coming-from-runnel-01x) has the old and new names side by side. It was written without a build or a test run on the machine that wrote it; the hosted gate compiles and runs everything below for the first time.
