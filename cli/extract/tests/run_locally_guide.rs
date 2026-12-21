@@ -159,7 +159,7 @@ fn every_command_of_the_local_sections_names_the_one_pipeline() {
     for heading in [DESTINATION, RAW, EXPORT, DERIVED] {
         for block in blocks(section(&guide, heading), "sh") {
             for command in commands(block, "clyote") {
-                if command.starts_with("clyote pipeline create") {
+                if command.starts_with("clyote create pipeline") {
                     continue;
                 }
                 seen += 1;
@@ -183,7 +183,7 @@ fn the_destination_block_commands_work_as_written_and_write_the_document_shown()
             .iter()
             .map(|line| line.split_whitespace().nth(1).unwrap())
             .collect::<Vec<_>>(),
-        ["pipeline", "validate"]
+        ["create", "validate"]
     );
     let scratch = Scratch::new();
     let stdout = succeeded(&scratch.run_in(&scratch.0, script));
@@ -284,7 +284,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let add = blocks(derived, "sh")[0];
     assert_eq!(
         commands(add, "clyote"),
-        [format!("clyote pipeline add --pipeline {PIPELINE} --with transform").as_str()]
+        [format!("clyote create stage --pipeline {PIPELINE} --kind transform").as_str()]
     );
     succeeded(&scratch.run_in(&scratch.bundle(), add));
 

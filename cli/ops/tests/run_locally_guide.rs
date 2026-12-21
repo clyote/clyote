@@ -2,7 +2,7 @@
 //! The `clyote ops export` commands of `docs/operations/run-locally.md` against the Pipeline the
 //! guide shows, offline.
 //!
-//! The guide writes its Pipeline with `clyote pipeline create`; this test writes the YAML the
+//! The guide writes its Pipeline with `clyote create pipeline`; this test writes the YAML the
 //! guide shows and the PokeAPI manifest, then runs each `clyote ops export` line of the guide's
 //! export section in that bundle. No run has committed anything, so every line must exit 1 with
 //! `pipeline_not_found`, which the guide states: the document loads, the flags exist, and

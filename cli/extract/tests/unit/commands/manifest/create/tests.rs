@@ -614,7 +614,7 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
                     .unwrap()
                     .args;
                     barrier.wait();
-                    (caller, run(args))
+                    (caller, run(args, std::path::Path::new("."), false))
                 })
             })
             .collect();

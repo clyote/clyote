@@ -589,7 +589,8 @@ fn chosen_streams(
 
 /// The scratch bundle the draft is read in.
 struct Scratch {
-    bundle: Stage,
+    /// Removes the folder of the draft when the draft ends.
+    _folder: Stage,
     manifest: PathBuf,
     pipeline: PathBuf,
 }
@@ -890,7 +891,7 @@ pub(super) fn draft(
     let manifest = bundle.0.join(format!("manifests/{id}/manifest.yaml"));
     let pipeline = bundle.0.join(format!("pipelines/{id}/pipeline.yaml"));
     let scratch = Scratch {
-        bundle,
+        _folder: bundle,
         manifest,
         pipeline,
     };
