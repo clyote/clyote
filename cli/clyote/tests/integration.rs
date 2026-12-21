@@ -165,3 +165,46 @@ fn the_mcp_server_finds_every_command_in_its_own_executable() {
         );
     }
 }
+
+/// `help --json` is the complete list: the commands of each surface the binary holds are in it,
+/// under the surface's word, and not only the forwarding command.
+#[cfg(all(feature = "transform", feature = "enrich", feature = "ops"))]
+#[test]
+fn help_json_lists_the_commands_of_every_surface() {
+    let directory = scratch("help-json");
+    let clyote = alone(&directory, "clyote");
+    let output = run(&clyote, &["help", "--json"], &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let tree: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let commands: Vec<(String, bool)> = tree["commands"]
+        .as_array()
+        .expect("commands")
+        .iter()
+        .map(|entry| {
+            let words: Vec<&str> = entry["path"]
+                .as_array()
+                .expect("path")
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            (words.join(" "), entry["experimental"] == true)
+        })
+        .collect();
+    for (command, experimental) in [
+        ("run", false),
+        ("serve token-digest", false),
+        ("transform run", false),
+        ("enrich run", true),
+        ("ops gc", false),
+    ] {
+        assert!(
+            commands.contains(&(command.to_owned(), experimental)),
+            "{command}: {commands:?}"
+        );
+    }
+
+    let one = run(&clyote, &["help", "transform", "run", "--json"], &[]);
+    assert_eq!(one.status.code(), Some(0), "{}", text(&one.stderr));
+    let one: serde_json::Value = serde_json::from_slice(&one.stdout).expect("JSON");
+    assert_eq!(one["commands"].as_array().expect("commands").len(), 1);
+}

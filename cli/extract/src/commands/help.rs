@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 use clap::CommandFactory;
 use clyote_core::product;
+use clyote_runtime::companion::forward::FORWARDED;
 use clyote_runtime::companion::{
     ENRICH, Located, LocationSource, TRANSFORM, Tool, forward, installed, verify,
 };
@@ -15,13 +16,34 @@ pub(crate) struct HelpArgs {
     pub(crate) path: Vec<String>,
 }
 
+/// The tree `<tool> help --json` prints; `None` when it prints none.
+fn help_tree_of(located: &Located) -> Option<HelpTree> {
+    let output = located.command().args(["help", "--json"]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+/// The trees of the surfaces this executable holds, by word. A surface beside it is not one of
+/// them: its forwarding command stays in the tree as it is.
+fn held_surfaces() -> Vec<(&'static str, HelpTree)> {
+    FORWARDED
+        .iter()
+        .filter_map(|&(word, tool)| {
+            let located = installed(tool).ok()?;
+            if !matches!(located.source, LocationSource::Own(_)) {
+                return None;
+            }
+            help_tree_of(&located).map(|tree| (word, tree))
+        })
+        .collect()
+}
+
 /// Probe a verified companion's top-level commands via `<tool> help --json`, falling back to its
 /// declared command list if the probe does not return a `HelpTree`.
 fn companion_commands(tool: &Tool, located: &Located) -> Vec<String> {
-    if let Ok(output) = located.command().args(["help", "--json"]).output()
-        && output.status.success()
-        && let Ok(tree) = serde_json::from_slice::<HelpTree>(&output.stdout)
-    {
+    if let Some(tree) = help_tree_of(located) {
         let mut names = Vec::new();
         for cmd in &tree.commands {
             if let Some(first) = cmd.path.first()
@@ -104,6 +126,7 @@ pub(crate) fn run(args: &HelpArgs, json: bool) -> ExitCode {
         json,
         companions,
         section.as_deref(),
+        if json { held_surfaces() } else { Vec::new() },
     )
 }
 

@@ -67,6 +67,10 @@ The word after `clyote` selects the surface; the process then is that command, w
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
 An option written before the word (`clyote --json transform ...`) is read by `clyote`, not passed on, and exits 64.
 
+`clyote --help` lists the commands under Start, Check, Run, Look, Operate and Agents. `clyote help --json`
+lists every command the executable runs, a surface's commands under its word (`transform run`), and marks
+with `experimental` a command that may change or go away. The `enrich` commands are experimental.
+
 A surface is looked for in this order:
 
 1. The executable the override variable names (an absolute path to an executable file, and the only candidate when set).

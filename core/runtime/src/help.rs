@@ -271,6 +271,41 @@ pub fn build_subtree(
     Ok(tree)
 }
 
+/// [`build_subtree`] over the tree with the commands of `surfaces` merged in.
+fn build_merged_subtree(
+    cmd: &Command,
+    annotations: &[CommandAnnotation],
+    path: &[String],
+    surfaces: Vec<(&str, HelpTree)>,
+) -> Result<HelpTree, PathResolutionError> {
+    let held = surfaces
+        .iter()
+        .any(|(word, _)| path.first().is_some_and(|first| first == word));
+    if !path.is_empty() && !held {
+        return build_subtree(cmd, annotations, path);
+    }
+    let mut tree = build_subtree(cmd, annotations, &[])?;
+    for (word, surface) in surfaces {
+        merge_surface(&mut tree, word, surface);
+    }
+    let known = (0..=path.len())
+        .rev()
+        .find(|&length| {
+            tree.commands
+                .iter()
+                .any(|entry| entry.path.starts_with(&path[..length]))
+        })
+        .unwrap_or(0);
+    if known < path.len() {
+        return Err(PathResolutionError {
+            valid_prefix: path[..known].to_vec(),
+            unknown: path[known].clone(),
+        });
+    }
+    tree.commands.retain(|entry| entry.path.starts_with(path));
+    Ok(tree)
+}
+
 /// Render the help text for `path` (matching `<binary> <path...> --help` byte for byte).
 pub fn render_text_help(cmd: &Command, path: &[String]) -> Result<String, PathResolutionError> {
     let mut built = cmd.clone();
@@ -391,7 +426,32 @@ pub fn run_help_command(
     path: &[String],
     json: bool,
 ) -> ExitCode {
-    run_help_command_with_companions(cmd, annotations, path, json, Vec::new(), None)
+    run_help_command_with_companions(cmd, annotations, path, json, Vec::new(), None, Vec::new())
+}
+
+/// Replaces the leaf that hands the process to the surface `word` with that surface's own
+/// commands, under the word, so that the tree lists every command the executable runs. A global
+/// option of the surface that the tree does not have is listed on each of its commands.
+pub fn merge_surface(tree: &mut HelpTree, word: &str, surface: HelpTree) {
+    let Some(at) = tree.commands.iter().position(|entry| entry.path == [word]) else {
+        return;
+    };
+    let own: Vec<ArgumentHelp> = surface
+        .global_arguments
+        .into_iter()
+        .filter(|argument| {
+            !tree
+                .global_arguments
+                .iter()
+                .any(|known| known.long == argument.long)
+        })
+        .collect();
+    let commands = surface.commands.into_iter().map(|mut entry| {
+        entry.path.insert(0, word.to_owned());
+        entry.arguments.extend(own.iter().cloned());
+        entry
+    });
+    tree.commands.splice(at..=at, commands);
 }
 
 /// Execute a binary's `help [PATH]... [--json]` subcommand, attaching companion tool status on
@@ -403,10 +463,11 @@ pub fn run_help_command_with_companions(
     json: bool,
     companions: Vec<CompanionInfo>,
     companions_text: Option<&str>,
+    surfaces: Vec<(&str, HelpTree)>,
 ) -> ExitCode {
     let binary = cmd.get_name();
     if json {
-        match build_subtree(cmd, annotations, path) {
+        match build_merged_subtree(cmd, annotations, path, surfaces) {
             Ok(mut tree) => {
                 if path.is_empty() {
                     tree.companions = companions;
