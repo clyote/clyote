@@ -90,7 +90,7 @@ fn main() {
                 println!("{package} v0.1.0");
                 match (package, features) {
                     ("clyote-gcs", _) => println!("clyote-gcs-client v0.1.0"),
-                    ("clyote", None) if !args.iter().any(|arg| arg == "--all-features") => {
+                    ("clyote-extract", None) if !args.iter().any(|arg| arg == "--all-features") => {
                         println!(
                             "clyote-gcs v0.1.0\nclyote-gcs-client v0.1.0\nclyote-secret-manager v0.1.0"
                         );
@@ -98,16 +98,16 @@ fn main() {
                             println!("clyote-bigquery v0.1.0");
                         }
                     }
-                    ("clyote", Some("http,events")) => {
+                    ("clyote-extract", Some("http,events")) => {
                         println!("clyote-gcs v0.1.0\nclyote-pubsub v0.1.0")
                     }
-                    ("clyote", Some("http,gcs,bigquery")) => {
+                    ("clyote-extract", Some("http,gcs,bigquery")) => {
                         println!("clyote-gcs v0.1.0\nclyote-bigquery v0.1.0")
                     }
-                    ("clyote", Some("http,gcs,sheets")) => {
+                    ("clyote-extract", Some("http,gcs,sheets")) => {
                         println!("clyote-gcs v0.1.0\nclyote-sheets v0.1.0")
                     }
-                    ("clyote", Some("s3,iceberg-rest")) => {
+                    ("clyote-extract", Some("s3,iceberg-rest")) => {
                         println!("clyote-s3 v0.1.0\nclyote-iceberg v0.1.0")
                     }
                     ("clyote-runtime", Some("iceberg-rest")) => println!("clyote-iceberg v0.1.0"),
