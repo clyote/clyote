@@ -1,4 +1,4 @@
-//! `clyote read`: emit extracted records and uncommitted cursor candidates.
+//! `clyote sample --all`: emit extracted records and uncommitted cursor candidates.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
 use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 
@@ -16,24 +16,9 @@ pub(crate) struct ReadArgs {
     /// Pipeline document; it names its source and destination.
     #[arg(long)]
     pub(crate) pipeline: Option<PathBuf>,
-    /// State JSON that an earlier `read` of this pipeline printed.
+    /// State JSON that an earlier full read of this pipeline printed.
     #[arg(long)]
-    state: Option<PathBuf>,
-    // Removed: sampling a manifest without a Pipeline. The hidden flags take what an old
-    // invocation gave, so it is refused with the new path and not with a usage error.
-    #[arg(long, hide = true, value_name = "MANIFEST")]
-    source: Option<String>,
-    #[arg(long = "stream", hide = true, value_name = "NAME")]
-    stream: Vec<String>,
-    #[arg(long = "source-config", hide = true, value_name = "FILE")]
-    source_config: Option<PathBuf>,
-}
-
-impl ReadArgs {
-    /// Whether an old invocation gave a flag that moved, which `read` refuses.
-    pub(crate) fn names_a_removed_flag(&self) -> bool {
-        self.source.is_some() || !self.stream.is_empty() || self.source_config.is_some()
-    }
+    pub(crate) state: Option<PathBuf>,
 }
 
 pub(crate) struct ReadResult {
@@ -45,12 +30,6 @@ pub(crate) struct ReadResult {
 }
 
 pub(crate) fn read(args: ReadArgs) -> ExitCode {
-    if args.names_a_removed_flag() {
-        return super::moved(
-            "read --source",
-            "clyote pipeline create, then clyote read --pipeline <file>",
-        );
-    }
     match checked_read(args) {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(exit) => exit.0,

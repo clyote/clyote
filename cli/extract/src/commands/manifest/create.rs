@@ -23,14 +23,19 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
     /// underscores, at most 64 characters.
-    #[arg(long)]
+    #[arg(value_name = "NAME")]
     pub(crate) id: String,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
-    #[arg(long)]
+    #[arg(
+        long = "url",
+        value_name = "URL",
+        default_value = "",
+        hide_default_value = true
+    )]
     pub(crate) base_url: String,
     /// One stream, NAME=PATH: its name and its request path relative to the base URL. Repeatable;
     /// at least one.
-    #[arg(long = "stream", value_name = "NAME=PATH", required = true)]
+    #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
     /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without
     /// it the response is read as the records.
@@ -59,7 +64,7 @@ pub(crate) struct CreateArgs {
     #[arg(short = 'o', long, visible_alias = "output")]
     pub(crate) out: Option<PathBuf>,
     /// Replace the file `--out` names when it exists.
-    #[arg(long, requires = "out")]
+    #[arg(long)]
     pub(crate) force: bool,
     /// Emit a JSON report to stderr, keeping stdout available for YAML. A refusal is one JSON array of
     /// diagnostics, each with `code`, `document`, `path` and `message`.
@@ -72,7 +77,7 @@ fn refusal(code: &'static str, path: impl Into<String>, message: impl Into<Strin
     Problem::new(code, "manifest", path, message)
 }
 
-pub(super) fn run(args: CreateArgs) -> Result<(), String> {
+pub(crate) fn run(args: CreateArgs) -> Result<(), String> {
     let report_json = args.report_json;
     let render = |problems: Vec<Problem>| {
         if report_json {

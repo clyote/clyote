@@ -93,6 +93,39 @@ impl PipelineName {
     }
 }
 
+/// Settles the `--pipeline` of a command that names something else, such as a stage or a run: a
+/// name becomes its file, and without the option the only pipeline is taken, as
+/// [`PipelineName::apply`] does.
+pub fn resolve_flag(
+    pipeline: &mut Option<PathBuf>,
+    command: &str,
+    json: bool,
+) -> Result<(), ExitCode> {
+    let name = PipelineName {
+        name: pipeline
+            .as_deref()
+            .and_then(Path::to_str)
+            .map(str::to_owned),
+    };
+    if pipeline.is_some() && name.name.is_none() {
+        // A path that is not text is a file.
+        return Ok(());
+    }
+    *pipeline = None;
+    name.apply(pipeline, command, json)
+}
+
+/// The pipeline of a command that cannot go on without one, after [`PipelineName::apply`].
+pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
+    pipeline.ok_or_else(|| {
+        eprintln!(
+            "error: `{} {command}` needs a pipeline: name one, or give its file.",
+            clyote_core::product::command::CLI
+        );
+        ExitCode::from(EXIT_USAGE)
+    })
+}
+
 /// The `kind` the document at `path` declares; `None` when it cannot be read or declares none.
 #[must_use]
 pub fn declared_kind(path: &Path) -> Option<String> {

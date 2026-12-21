@@ -52,8 +52,6 @@ mod files_source_cli;
 mod help;
 #[path = "http_manifest_features.rs"]
 mod http_manifest_features;
-#[path = "iceberg_maintain.rs"]
-mod iceberg_maintain;
 #[path = "insecure_http.rs"]
 mod insecure_http;
 #[path = "inspect_run_progress.rs"]

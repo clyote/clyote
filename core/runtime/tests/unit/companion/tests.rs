@@ -148,7 +148,10 @@ fn a_surface_this_executable_holds_is_this_executable_run_as_clyote() {
     );
     let command = own.command();
     assert_eq!(command.get_program(), current.as_os_str());
-    assert_eq!(command.get_args().collect::<Vec<_>>(), ["transform"]);
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["__child", "transform"]
+    );
 
     // `clyote` itself takes no word.
     let clyote = locate(&CLYOTE, None, Some(&current), true).unwrap();

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, process::ExitCode};
 
 #[derive(clap::Args)]
-pub(super) struct ListArgs {
+pub(crate) struct ListArgs {
     /// The bundle: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".")]
     dir: PathBuf,
@@ -102,7 +102,7 @@ fn read(dir: &std::path::Path, id: &str) -> Option<Listed> {
     })
 }
 
-pub(super) fn run(args: &ListArgs, json: bool) -> ExitCode {
+pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
     let ids = match pipeline_folders(&args.dir) {
         Ok(ids) => ids,
         Err(message) => {

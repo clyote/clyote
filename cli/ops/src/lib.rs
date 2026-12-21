@@ -24,6 +24,7 @@ use commands::export::ExportArgs;
 use commands::flat_parts::FlatPartsArgs;
 use commands::gc::GcArgs;
 use commands::history::HistoryArgs;
+use commands::iceberg::IcebergArgs;
 use commands::migrate::MigrateArgs;
 use commands::repartition::RepartitionArgs;
 
@@ -62,6 +63,8 @@ enum Command {
     Gc(GcArgs),
     /// Verify a pipeline's pointer and archive chain, or repair its run index.
     History(HistoryArgs),
+    /// Expire old snapshot references of the Iceberg tables a destination publishes.
+    Iceberg(IcebergArgs),
     /// Move a destination's data to the current output contract version, in place; --dry-run writes nothing.
     Migrate(MigrateArgs),
     /// Plan or apply a source-independent rewrite of a committed object stream.
@@ -150,6 +153,18 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
+            path: &["iceberg"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::Deletes,
+            effect_flags: &[],
+            reaches: &[Reach::Destination],
+            unavailable_feature: if cfg!(feature = "iceberg-rest") {
+                None
+            } else {
+                Some("iceberg")
+            },
+        },
+        Ann {
             path: &["migrate"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
@@ -212,6 +227,7 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["gc"], CommandTelemetry::Own),
     (&["history", "audit"], CommandTelemetry::Own),
     (&["history", "index"], CommandTelemetry::Own),
+    (&["iceberg"], CommandTelemetry::Own),
     (&["migrate"], CommandTelemetry::Own),
     (&["repartition", "plan"], CommandTelemetry::Own),
     (&["repartition", "apply"], CommandTelemetry::Own),
@@ -291,6 +307,9 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::History(args) => clyote_runtime::telemetry::command("clyote-ops.history", || {
             commands::history::history(args)
+        }),
+        Command::Iceberg(args) => clyote_runtime::telemetry::command("clyote-ops.iceberg", || {
+            commands::iceberg::iceberg(args, cli.json)
         }),
         Command::Migrate(args) => clyote_runtime::telemetry::command("clyote-ops.migrate", || {
             commands::migrate::migrate(args)
