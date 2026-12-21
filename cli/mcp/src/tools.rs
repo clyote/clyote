@@ -1045,8 +1045,8 @@ fn create_pipeline(
     Ok(command_report(captured))
 }
 
-/// `clyote create manifest`: without `--out`, so the manifest comes back on standard output, or
-/// with `--from-registry`, which writes the published one into the bundle.
+/// `clyote create manifest`: with `--plan`, so the manifest comes back on standard output and
+/// nothing is written, or, from the published ones, into the bundle.
 fn create_manifest(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1060,7 +1060,8 @@ fn create_manifest(
         argv.push(path_flag("--dir", admitted.path("dir")));
         arguments.flag("force", "--force", &mut argv);
     } else {
-        argv.push("--report-json".into());
+        // `--plan` prints the manifest and writes nothing: the agent saves it.
+        argv.extend(words(&["--plan", "--report-json"]));
         let openapi = admitted.path("from_openapi");
         if !openapi.as_os_str().is_empty() {
             argv.push(path_flag("--from-openapi", openapi));
@@ -1122,8 +1123,8 @@ fn show_manifest(
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
 
-/// A command that writes a manifest, `clyote <words> --pipeline <pipeline>`, without `--write`
-/// and without `--output`: the manifest comes back on standard output.
+/// A command that completes a manifest, `clyote <words> --plan --pipeline <pipeline>`: with
+/// `--plan` it writes nothing and the manifest comes back on standard output.
 fn manifest_helper(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1133,7 +1134,7 @@ fn manifest_helper(
     flags: &[(&str, &str)],
 ) -> Result<Reply, Stop> {
     let mut argv = words(command);
-    argv.push("--pipeline".into());
+    argv.extend(words(&["--plan", "--pipeline"]));
     argv.push(admitted.pipeline().into());
     for (name, flag) in flags {
         arguments.flag(name, flag, &mut argv);
