@@ -3,7 +3,7 @@
 //! the two companion tools, and hands back what the command printed. No tool extracts, validates or
 //! writes by itself.
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
