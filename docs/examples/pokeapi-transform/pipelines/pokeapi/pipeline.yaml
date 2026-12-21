@@ -1,0 +1,35 @@
+# Extract the list of Pokémon and number it, in one file. No account and no key: PokeAPI is public
+# and the destination is a directory.
+#
+#   clyote run --pipeline pipelines/pokeapi/pipeline.yaml
+api_version: clyote/v1
+kind: pipeline
+id: pokeapi
+source:
+  manifest: pokeapi
+  config:
+    page_size: 200
+destination:
+  manifest: local
+  config:
+    path: data
+    format: parquet
+output:
+  write_mode: overwrite
+streams:
+  - name: pokemon
+    sync_mode: full_refresh
+# Runs after each extraction, over what it committed.
+transform:
+  species:
+    inputs: [{stream: pokemon}]
+    outputs:
+      species:
+        sql: sql/species.sql
+        primary_key: [id]
+        schema:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: integer}
+            name: {type: string}

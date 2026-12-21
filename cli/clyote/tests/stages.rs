@@ -315,3 +315,26 @@ fn a_wrong_type_in_an_enrich_stage_is_refused_before_any_request() {
     assert!(bundle.source.seen().is_empty(), "{stderr}");
     assert!(bundle.model.seen().is_empty(), "{stderr}");
 }
+
+#[test]
+fn the_extract_and_transform_example_validates() {
+    let example =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/pokeapi-transform");
+    let output = Command::new(BINARY)
+        .args(["validate", "--pipeline", "pipelines/pokeapi/pipeline.yaml"])
+        .current_dir(example)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary starts");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.contains("Stage species (transform): valid."),
+        "{stdout}"
+    );
+}

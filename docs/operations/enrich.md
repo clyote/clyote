@@ -29,8 +29,12 @@ SIGINT or SIGTERM. The JSON result is the one of `clyote-transform run` with `pr
 ## Stages in the Pipeline
 
 A Pipeline holds its Clyote Enrich work as named stages under `enrich`, a map from a stage id to a stage.
-A stage names the stream it reads in `input: {stream: <name>}`, holds the keys described below, and carries each
-output table's JSON schema in `outputs.<table>.schema`.
+A stage names the stream it reads in `input: {stream: <name>}` and holds the keys described below.
+`outputs.<table>.schema` is optional. Without it the table has the columns `clyote-enrich describe` prints, with the key
+columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `plan` and at
+the start of `run`, before any model call: a column with another type (`ENR-STREAM-SCHEMA-TYPE-MISMATCH`), a required
+column that can be null (`ENR-STREAM-SCHEMA-REQUIRED-NULLABLE`) and a column the stage does not write
+(`ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN`) are refused.
 
 ```yaml
 enrich:
@@ -50,6 +54,10 @@ enrich:
         schema: {type: object}   # the complete schema is what `pipeline add` writes
 ```
 
+`clyote run` leaves enrich stages out unless it is given `--with-enrich`, because they call a model: see
+[`clyote run` runs the stages](transform.md#clyote-run-runs-the-stages). `clyote serve` runs an enrich stage of a
+served Pipeline after each commit only when the stage says `serve: true`.
+
 The stage reads the committed view of its Pipeline (its own `id`, destination store, `output.prefix` and format), so
 `clyote run` must have committed first; `input` may also name a stream of another Pipeline of the bundle in the same
 store and prefix (`{pipeline: <id>, stream: <name>}`). It writes its own tables through the output pipelines
@@ -67,7 +75,7 @@ pipeline and the table as the stream, `input: {pipeline: <transform stage>--<tab
 the bundle accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
 writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHERE`; the
 test `an_output_of_a_stage_is_an_input_by_its_output_id` in `core/core/tests/unit/transform/stage/tests.rs` covers it.
-No test runs `clyote-enrich` over rows that `clyote-transform` committed, so that run is untested.
+The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over such a Pipeline with a fake model.
 
 `clyote-enrich run`, `clyote-enrich validate`, `clyote-enrich plan` and the `clyote-enrich taxonomy` commands take `--stage ID`, needed when the
 Pipeline holds more than one Clyote Enrich stage (`CLY-STAGE-REQUIRED`) and refused when it names none
