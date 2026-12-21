@@ -235,7 +235,7 @@ This page is generated from the Clyote and Clyote Enrich registry TSV files. Do 
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-COMPANION-INCOMPATIBLE` | The selected executable failed its identity check or reported a different product or version. | Install the expected companion from the same release as clyote and point the binary override at its absolute path. |
-| `CLY-COMPANION-NOT-FOUND` | clyote transform, enrich, ops or mcp found nothing to run: this build leaves the command out, and no override or file beside clyote gives it; PATH is not searched. | Use a clyote with that command built in (the default), or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN, CLYOTE_OPS_BIN or CLYOTE_MCP_BIN to its path. |
+| `CLY-COMPANION-NOT-FOUND` | A command this build of clyote leaves out was asked for, and no override or file beside clyote gives it; PATH is not searched. | Use a clyote with that command built in (the default), or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN, CLYOTE_OPS_BIN or CLYOTE_MCP_BIN to its path. |
 | `CLY-COMPANION-START-FAILED` | clyote transform, enrich, ops or mcp verified the executable but the system refused to start it. | Check that the file is a program of this platform and from the same release as clyote, then run it directly to see the reason. |
 
 ## configuration
