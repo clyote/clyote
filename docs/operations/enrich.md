@@ -212,7 +212,7 @@ destination keeps them as plain files, which only a loopback fake server reads (
 taxonomy (the digest), or delete `failures/<call_key>.json`, to ask again.
 
 The GCS path is covered offline: `cli/enrich/tests/batch_gcs.rs` runs a batch against the fake Vertex and the fake Cloud
-Storage of the `clyote-gcs-client` tests (`common/gcs-client/tests/support/fake_gcs.rs`, a loopback bucket that keeps
+Storage of the `clyote-gcs-client` tests (`providers/gcp/gcs-client/tests/support/fake_gcs.rs`, a loopback bucket that keeps
 many objects, lists and reads exact generations). It checks the create-only input upload, the output the provider
 writes back, a failed upload, a missing output object, a partial output line and that no request leaves loopback.
 A job that succeeded without an output object fails (`output_missing`) and its calls are submitted once more; a cut or
