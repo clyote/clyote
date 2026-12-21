@@ -61,9 +61,9 @@ Implemented:
 
 Evidence:
 
-- Unit tests with fake catalog and object stores in `destinations/iceberg/src/publish.rs` (38 publication and
-  expiry tests), the REST client (`destinations/iceberg/tests/rest_catalog.rs`) and validation
-  (`destinations/iceberg/tests/validation_golden.rs`). CLI-level tests against a fake REST catalog in
+- Unit tests with fake catalog and object stores in `adapters/iceberg/src/publish.rs` (38 publication and
+  expiry tests), the REST client (`adapters/iceberg/tests/rest_catalog.rs`) and validation
+  (`adapters/iceberg/tests/validation_golden.rs`). CLI-level tests against a fake REST catalog in
   `cli/extract/tests/iceberg_rest.rs`.
 - Live, against a development BigLake catalog (`CLYOTE_LIVE_ICEBERG=1`, ignored by default): two
   snapshots committed, a retry wrote nothing, and `pyiceberg` read the table back with the expected
@@ -73,7 +73,7 @@ Evidence:
   `CLYOTE_LIVE_ICEBERG_CATALOG`, `CLYOTE_LIVE_ICEBERG_NAMESPACE` (both starting with `clyote-e2e-`) and
   `CLYOTE_LIVE_ICEBERG_BUCKET_PREFIX`, and it is skipped when any is unset. Its table is named
   `clyote-e2e-live-<unix time>`, and it stops before it writes a data file when the catalog placed the table
-  outside the prefix. See `destinations/iceberg/tests/iceberg_live.rs`.
+  outside the prefix. See `adapters/iceberg/tests/iceberg_live.rs`.
 - Live, with the `clyote` binary and BigQuery: see "End-to-end proof against BigLake and BigQuery" below.
 
 Generic REST catalogs (`catalog.type: rest`), on a `gcs` or an `s3` destination:

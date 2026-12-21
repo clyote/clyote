@@ -1,57 +1,53 @@
-<h1 align="center">
+<h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/clyote-banner-dark.svg">
-    <img src="docs/assets/clyote-banner-light.svg" alt="Clyote" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/clyote-logo-dark.svg">
+    <img src="docs/assets/clyote-logo-light.svg" alt="Clyote" width="300">
   </picture>
 </h1>
 
-<p align="center">
-  <a href="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml"><img src="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml/badge.svg?branch=main" alt="Gate workflow status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-</p>
+**Describe the API. Load the data.**
 
-Clyote is a Rust command-line tool for extract and load (EL) jobs. You describe an HTTP API’s authentication and pagination in a YAML manifest, then your own scheduler runs `clyote` to load the data into a local directory, Google Cloud Storage (GCS) or another [destination](docs/reference/destinations/README.md). It also reads databases and files. Clyote is open source under the [Apache-2.0](LICENSE) licence.
+[![Gate workflow status](https://github.com/clyote/clyote-cli/actions/workflows/gate.yml/badge.svg?branch=main)](https://github.com/clyote/clyote-cli/actions/workflows/gate.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-## Who it is for
+Clyote is an open source command-line tool that loads data from APIs into storage you own. You describe the API in a YAML manifest: how to log in, how to page, where the records are. `clyote run` does the rest and exits, so it runs in cron, Kubernetes, Cloud Run or any scheduler you already have. It also reads databases and files.
 
-Clyote is for people who move data out of APIs and into storage they own, and who want that job to be small, cheap and reviewable:
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme-run-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/assets/readme-run-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-run-dark.svg">
+  <img src="docs/assets/readme-run-light.svg" alt="A YAML manifest that describes the PokeAPI, a line labelled clyote run, and the first eight of the 1351 rows it wrote, with the columns name, _clyote_raw_id and _clyote_loaded_at." width="880">
+</picture>
 
-- **Data and platform engineers** who run integrations as a Kubernetes Job, on a VM or on Cloud Run, on machines with little memory and CPU, and who schedule them with the tool they already use.
-- **Teams that keep integrations in Git.** The manifest is the integration, and a change to it is a pull request.
-- **People who build with AI agents.** `clyote mcp` is a [Model Context Protocol](docs/operations/mcp.md) server that lets an agent write, validate and test a manifest. It starts in read-only mode.
+*Part of the bundled [PokeAPI manifest](sources/pokeapi/0.1.0/manifest.yaml), and the first rows a run of Clyote 0.2.0 wrote. The ids are shortened.*
 
-A failed command prints a diagnostic code that `clyote explain` describes offline, each run leaves a run record in the destination, and telemetry goes out over OpenTelemetry, so a job that fails at night says why.
+- **The integration is a file.** Keep it in Git; a change to it is a pull request.
+- **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
+- **It says why it stopped.** A failed command prints a diagnostic code that `clyote explain` describes offline. Each run leaves a run record, and telemetry goes out over OpenTelemetry.
+- **An agent can write the manifest.** `clyote mcp` is a [Model Context Protocol](docs/operations/mcp.md) server that drafts, validates and tests manifests. It starts in read-only mode.
+
+## Install
+
+On Linux (glibc 2.34 or later) and macOS with Apple silicon:
+
+```sh
+curl -fsSL https://github.com/clyote/clyote-cli/releases/latest/download/install.sh | sh
+```
+
+The script checks the download against its SHA-256, puts one executable in `~/.local/bin` and changes nothing else. With Homebrew: `brew install clyote/tap/clyote`.
+
+<details>
+<summary>Other ways: archive, container image, from source</summary>
+
+- **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote-cli/releases), check it with its `.sha256` file and unpack it.
+- **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --git https://github.com/clyote/clyote-cli --tag vX.Y.Z --locked clyote`. This is also how you [add features](docs/operations/build-features.md).
+
+</details>
 
 ## Quickstart
 
-Load the public PokeAPI list of Pokémon, then read back one record. You need no credentials or cloud account.
-
-**Install.** The first release of this repository is `v0.2.0`. Each [release](https://github.com/clyote/clyote-cli/releases) ([changelog](CHANGELOG.md)) carries Linux binaries for `amd64` and `arm64`: one `clyote-<version>-linux-<arch>.tar.gz` with its `.sha256` file, holding the `clyote` executable and the links `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp`. It also carries a signed container image, `ghcr.io/clyote/clyote`, with the tags `X.Y.Z` (starts `clyote`) and `X.Y.Z-ops` (starts `clyote-ops`); both hold every command, and there is no `latest` tag. [Verify the image](docs/operations/release.md#verify-a-published-image) before you pin it. A version with a `-rc.N` suffix is a pre-release. The tarballs and the images are the default build. Install Clyote from the tarball of a release:
-
-```bash
-VERSION=0.2.0   # the version of the release you chose
-ARCH=amd64      # or arm64
-file="clyote-$VERSION-linux-$ARCH.tar.gz"
-curl -fsSLO "https://github.com/clyote/clyote-cli/releases/download/v$VERSION/$file"
-curl -fsSLO "https://github.com/clyote/clyote-cli/releases/download/v$VERSION/$file.sha256"
-sha256sum -c "$file.sha256" && tar -xzf "$file"
-export PATH="$PWD:$PATH"
-```
-
-Versions before 0.2.0 were published under a former product name, from a separate repository that is kept only as history. A release of that line is not an upgrade path: Clyote is a hard cut, and [Upgrading](docs/operations/upgrading.md) says what changed and what happens when Clyote meets data an earlier version wrote.
-
-On another platform, or to add [features](docs/operations/build-features.md), build it from source with Rust (`rust-toolchain.toml` pins 1.98.1).
-
-```sh
-git clone https://github.com/clyote/clyote-cli.git
-cd clyote-cli
-cargo build --release --locked -p clyote
-export PATH="$PWD/target/release:$PATH"
-```
-
-### Run it
-
-Steps 1 and 2 work offline. Steps 3 and 4 contact `pokeapi.co`. Each run replaces the full list.
+Load the public PokeAPI list of Pokémon. You need no credentials or cloud account.
 
 ```sh
 mkdir -p target/quickstart && cd target/quickstart
@@ -61,100 +57,125 @@ clyote create pipeline pokeapi-local --source pokeapi \
   --destination local --destination-value path=data --destination-value format=parquet \
   --write-mode overwrite --yes
 
-# 2. Validate the pipeline offline.
-clyote validate --pipeline pipelines/pokeapi-local/pipeline.yaml
+# 2. Read one page. Nothing is written.
+clyote sample pokeapi-local
 
-# 3. Read a sample page and discard it.
-clyote sample --pipeline pipelines/pokeapi-local/pipeline.yaml
-
-# 4. Load the list.
-clyote run --pipeline pipelines/pokeapi-local/pipeline.yaml
+# 3. Load the list.
+clyote run pokeapi-local
 ```
 
-Look for `Pipeline is valid (1 selected stream(s)).` in step 2 and `Run <id>: succeeded` in step 4.
+<!-- TODO 0.3.0: output of steps 2 and 3, copied from a real run -->
 
-When a command stops with a diagnostic code, the text on standard error shows the next step under the code and ends with `Run clyote explain <code> for what this code means.` `clyote explain <code>` works offline and prints what the code means and what to do about it.
+The rows are Parquet files in `pipelines/pokeapi-local/data`, a [local store](docs/operations/run-locally.md) that also keeps state and run history. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
-The [local store](docs/operations/run-locally.md) at `pipelines/pokeapi-local/data` holds Parquet objects, state and run history. Use `clyote export` to read the committed data.
+For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+
+## One file, from the API to the table
+
+Extraction, transformation and enrichment live in the same pipeline file:
+
+```yaml
+api_version: clyote/v1
+kind: pipeline
+id: pokeapi-local
+source: {manifest: pokeapi}
+destination: {manifest: local, config: {format: parquet, path: data}}
+streams: [{name: pokemon, sync_mode: full_refresh}]
+schedule: "0 6 * * *"
+
+transform:
+  species:
+    inputs: [{stream: pokemon}]
+    outputs:
+      species:
+        sql: sql/species.sql
+        primary_key: [id]
+        schema:
+          type: object
+          properties:
+            id: {type: integer}
+            name: {type: string}
+```
+
+| Command | What it does with that file |
+|---|---|
+| `clyote validate` | Checks it offline |
+| `clyote run` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages over what it committed |
+| `clyote run --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages: each row goes to a model, which costs money. `clyote run --plan` says the most it can cost first. Experimental |
+| `clyote serve` | Keeps running and starts the pipeline on its `schedule`, or when a request asks |
+| `clyote status` | Shows the last runs, stage by stage |
+
+## Write a manifest
+
+The manifest describes the API. There are three ways to get one, and none starts from an empty file:
+
+- **The API has an OpenAPI document:** `clyote create manifest shop --from-openapi openapi.yaml`.
+- **You have a URL:** `clyote create manifest shop --url …`, then `clyote detect pagination shop` and `clyote infer schema shop`. Clyote calls the API and writes down what it finds.
+- **You work with an AI agent:** `clyote mcp install claude` gives it the same commands. See [below](#use-it-from-an-ai-agent).
+
+`clyote create pipeline` asks where the API is, does the first two for you and connects the result to a destination. The [authoring guide](docs/operations/connector-from-documentation.md) covers the rest.
+
+## Use it from an AI agent
 
 ```sh
-clyote export --pipeline pipelines/pokeapi-local/pipeline.yaml --jsonl --max-records 1
+clyote mcp install claude     # or codex, agy, opencode, vscode, copilot, cursor, gemini
 ```
 
-For [Bulbasaur](https://pokeapi.co/api/v2/pokemon?limit=1), look for this record in the `_clyote_record_json` field.
-
-```json
-{"name":"bulbasaur","url":"https://pokeapi.co/api/v2/pokemon/1/"}
-```
-
-## One channel; the rest is optional
-
-![A spring feeds a channel that runs to a lake with a sign. A gate stands on a branch of the channel, a second gate sits by a sign with sound waves, and a blue bird holds a fish on a stone by a pool.](docs/assets/clyote-scene.svg)
-
-`clyote` alone is a complete load: it extracts from the source and lands the data in the destination, as the quickstart above does. [`clyote-transform` and `clyote-enrich`](#companion-tools) are optional companions that read what `clyote` committed. `clyote-transform` transforms the committed rows with SQL, and `clyote-enrich` enriches them, or the rows `clyote-transform` wrote, with billed Vertex AI calls (experimental). Use neither, one or both.
+The agent can read an API’s documentation, write the manifest, check it and sample it. The [server](docs/operations/mcp.md) is read-only unless you start it with `--allow-effects`. Experimental.
 
 ## How it works
 
-The [PokeAPI manifest](sources/pokeapi/0.1.0/manifest.yaml) tells Clyote to take rows from `results` and advance the offset on each page. Here’s the relevant part of the `pokemon` stream.
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/run-flow-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/assets/run-flow-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/run-flow-dark.svg">
+  <img src="docs/assets/run-flow-light.svg" alt="Source, extract, stage, check, commit, destination. Records are staged where no reader sees them, and one write commits data and state together. A run that stops before the commit leaves the previous commit in place." width="880">
+</picture>
 
-```yaml
-records_path: [results]
-pagination:
-  type: offset
-  page_size: "{{ config.page_size }}"
-  offset_param: offset
-  limit_param: limit
-```
+For [local directories and GCS](docs/reference/delivery-guarantees.md#what-a-commit-makes-visible), one write to a commit pointer publishes the data and its state together. If an incremental job stops before that write, readers following the pointer still see the previous commit, and the next run resumes from the last committed cursor. Other destinations commit in their own way; the same page says how.
 
-![Clyote extracts records, stages them, checks them and publishes the local result.](docs/assets/run-flow.png)
-
-*A local run with optional quality checks.*
-
-For [local directories and GCS](docs/reference/delivery-guarantees.md#what-a-commit-makes-visible), one write to a commit pointer publishes the data and its state together. If an incremental job stops before that write, readers following the pointer still see the previous commit. The next run resumes from the last committed cursor.
-
-On these destinations, if Clyote loses the acknowledgement and cannot confirm the write, it reports [`commit_outcome_unknown`](docs/reference/delivery-guarantees.md#a-commit-whose-outcome-is-unknown). Check `clyote status` before retrying. [Delivery is at-least-once](docs/reference/delivery-guarantees.md#delivery-is-at-least-once). With `append`, a replay can leave duplicate rows.
+- **[Delivery is at-least-once](docs/reference/delivery-guarantees.md#delivery-is-at-least-once).** With `append`, a replay can leave duplicate rows. The `*_deduped` write modes remove them by key.
+- **An unknown outcome is reported as unknown.** If Clyote loses the acknowledgement and cannot confirm the write, it reports [`commit_outcome_unknown`](docs/reference/delivery-guarantees.md#a-commit-whose-outcome-is-unknown). Check `clyote status` before retrying.
+- **Every row keeps its record.** The [output contract](docs/reference/output-contract.md) gives every table and file row the full record in `_clyote_record_json` alongside the `_clyote_*` control columns.
 
 ## What is supported
 
 <a id="sources"></a>
 
-The default build reads native Clyote manifests only. It includes HTTP, local storage and GCS. Most SQL adapters require [optional features](docs/operations/build-features.md). Build with the `files` feature to read [files](docs/reference/sources/files.md) (Parquet, CSV, JSON, JSONL, Avro, ORC and Excel under a local directory, `gs://`, and with the `s3` or `azure` feature `s3://` and `az://`); `clyote-transform` reads them too.
+**The default build**, which the archives and the image hold, reads HTTP APIs, files and the databases marked below, and writes to every stable destination but DuckDB. The rest are [Cargo features](docs/operations/build-features.md) you add when you build from source.
 
-The tree holds eighteen destination types: GCS, local directory, S3, Azure Blob Storage, BigQuery, DuckDB, Iceberg (an option of GCS), PostgreSQL, MySQL, SQL Server, Databricks, ClickHouse, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka and `devnull`. The default build (features `http`, `gcs`, `localfs`, `secrets` and `otel-otlp`) carries a subset of them: GCS, local directory and `devnull`. Each of the others is a Cargo feature you add when you build, so a default build does not write to S3 until you build with the `s3` feature. The [destinations page](docs/reference/destinations/README.md) lists every type with its status and feature name, and [build features](docs/operations/build-features.md) says how to select them.
+| | Default build | With a feature |
+|---|---|---|
+| **[Destinations](docs/reference/destinations/README.md)**, stable | Local directory, GCS, S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL, SQL Server; `devnull`, which discards records | DuckDB |
+| **Destinations**, experimental | none | ClickHouse, Databricks, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka; Iceberg tables on object storage |
+| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; BigQuery, MySQL, SQL Server | PostgreSQL, DuckDB, Google Sheets |
 
-The [output contract](docs/reference/output-contract.md) gives every table and file row the full record in `_clyote_record_json` alongside `_clyote_*` control columns. [Pub/Sub](docs/reference/destinations/pubsub.md) carries JSON in the message body and control values in attributes. `devnull` discards records.
+`clyote list destinations` shows what your build holds. The index pages state two separate facts for each type:
 
-Compare [sources](docs/reference/sources/README.md) and [destinations](docs/reference/destinations/README.md) by feature, evidence and stability. The evidence is what the tests ran against. **Tested** means tests ran against the real engine or service. **Emulator-tested** means tests ran only against local emulators, as for S3 and Azure Blob Storage. **Stand-ins only** means the tests ran only against recording transports or loopback fakes, as for ClickHouse, Databricks, Redshift, Snowflake, Google Sheets, Pub/Sub and Kafka. The stability is a separate fact: **Experimental** features may change, and a destination with no run against a real service or an emulator in this repository's tests is experimental. `clyote list destinations` shows the stability of each destination, and `clyote validate` prints a notice, not a failure, for a Pipeline that uses an experimental one. No experimental destination is in the default build. Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantees.md) for your destination.
+- **Evidence** is what the tests ran against. **Tested** means the real engine or service. **Emulator-tested** means local emulators only, as for S3 and Azure Blob Storage. **Stand-ins only** means recording transports or loopback fakes, as for every experimental destination in the table except Iceberg.
+- **Stability** says whether it may change. **Experimental** features may, and `clyote validate` prints a notice for a Pipeline that uses one.
+
+Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantees.md) for your destination.
 
 ## What Clyote does not do
 
-- **It is not a scheduler.** A run reads, commits and exits. Start it from cron, Kubernetes, Cloud Run, an [orchestrator](docs/operations/orchestrators.md) or any scheduler you have. `clyote serve` answers authenticated on-demand run requests for a Cloud Run Service; it does not keep a schedule.
-- **It is not a streaming platform.** It works in runs, and a run may be short and frequent. Delivery is at-least-once, so with `append` a replay can leave duplicate rows; the `*_deduped` write modes remove them by key.
-- **It does not transform in the core.** `clyote` lands the source’s records and their `_clyote_record_json`. Shaping them is the job of the optional `clyote-transform`.
-- **It ships few destinations in the default build.** The default build writes GCS, a local directory and `devnull`. Every other destination is a Cargo feature you build in, and several are experimental.
-- **It ships Linux binaries only.** Releases carry Linux `amd64` and `arm64` tarballs and images. Build from source for another platform.
+- **It is not a streaming platform.** It works in runs, and a run may be short and frequent.
 - **It is not a hosted service or a graphical tool.** It is a command and a set of files you version.
-- **It does not read data an earlier product name wrote.** See [Upgrading](docs/operations/upgrading.md).
-
-## Companion tools
-
-The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate that shapes the flow, and `clyote-enrich` is the blue dipper that picks things out of the stream.
-
-- [`clyote-transform`](docs/operations/transform.md) transforms committed rows with SQL.
-- [`clyote-enrich`](docs/operations/enrich.md) enriches rows with billed Vertex AI calls (experimental).
-- [`clyote-ops`](docs/reference/cli.md) exports data and maintains the store.
-- [`clyote-mcp`](docs/operations/mcp.md) serves Clyote to an AI agent over MCP, in read-only mode unless you start it with `--allow-effects`.
-
-All four are part of the `clyote` executable: `clyote run` (transform stages), `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file, and a build can leave any of the four out ([how](docs/reference/cli.md#commands-of-the-other-surfaces)).
+- **It does not change rows while it loads them.** The source’s records land as they came. A `transform` stage writes new tables beside them.
+- **It does not ship a binary for Windows or for Macs with Intel processors.** Build from source there.
 
 ## Documentation and feedback
 
-[Write a manifest from an API’s documentation](docs/operations/connector-from-documentation.md), [schedule a job](docs/operations/orchestrators.md), [upgrade from an earlier release](docs/operations/upgrading.md) or [browse the documentation](docs/README.md).
+[Browse the documentation](docs/README.md), read the [changelog](CHANGELOG.md) or [upgrade from an earlier release](docs/operations/upgrading.md).
 
 - **Questions and bugs:** open an [issue](https://github.com/clyote/clyote-cli/issues). Choose the template that fits.
 - **Contributions:** [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and open a pull request. Commits carry a `Signed-off-by` line under the [Developer Certificate of Origin](https://developercertificate.org/); there is no CLA.
 - **Security:** [report vulnerabilities privately](SECURITY.md); do not open an issue.
 - **How the project is run:** [GOVERNANCE.md](GOVERNANCE.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## History
+
+The first release under the name Clyote is `v0.2.0`. Earlier versions had another name and a separate repository, kept only as history. Clyote does not read data they wrote; [Upgrading](docs/operations/upgrading.md) says what happens when it meets some.
 
 The history of this repository begins at the 0.1.3 release. Earlier history was kept private because it included internal planning notes and imported third-party connector manifests whose licences do not all allow redistribution. I directed and reviewed extensive work by AI coding agents and checked the results with the test suites, emulator runs and database runs listed in the [changelog](CHANGELOG.md).
 

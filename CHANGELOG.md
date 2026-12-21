@@ -61,6 +61,10 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - A required transform column was refused although none of its values was null.
 - `help --json` listed no options for `serve`.
 
+### Documentation
+
+- **The README has the Clyote logo and new images** in place of the banner and the drawings of the former name, states what the default build holds in one table, and is shorter. Four pages named source files by paths that had moved, and the source index said the default build leaves `files` out.
+
 ## [0.2.0] - 2026-12-21
 
 Runnel is now Clyote. This is the first release under the new name, from the repository `clyote/clyote-cli`. The change is a hard cut: there are no aliases, no fallback reads of an old name and no migration of data. [Upgrading](docs/operations/upgrading.md#coming-from-runnel-01x) has the old and new names side by side. It was written without a build or a test run on the machine that wrote it; the hosted gate compiles and runs everything below for the first time.
