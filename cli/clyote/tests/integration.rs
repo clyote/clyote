@@ -1,5 +1,9 @@
 //! The `clyote` executable, run: each command surface in the one binary, by its word and by the
 //! name the binary is run under.
+
+#[path = "documentation_commands.rs"]
+mod documentation_commands;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 

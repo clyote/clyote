@@ -104,12 +104,6 @@ jobs:
             gate-linux-x86_64-
       - name: Workspace tests including architecture and controlled DuckDB catalog
         run: dev/scripts/gate.sh "test-$GATE_PART"
-      - name: Check that every command the documentation names exists
-        if: ${{ !cancelled() && matrix.part == 'integration' }}
-        run: |
-          set -euo pipefail
-          cargo build --locked -p clyote
-          dev/scripts/check-doc-commands.py target/debug/clyote
       - name: Keep only the dependencies in the build directory
         if: matrix.part == 'integration' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
         run: dev/scripts/prune-dependency-cache.sh
