@@ -1737,7 +1737,7 @@
       "path": [
         "transform"
       ],
-      "about": "Transform what Clyote committed with the `clyote-transform` executable: run a pipeline's SQL outputs, or develop SQL against a local Parquet file",
+      "about": "Transform what Clyote committed, as `clyote-transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1760,7 +1760,7 @@
       "path": [
         "enrich"
       ],
-      "about": "Enrich what Clyote committed with the `clyote-enrich` executable: transcribe, summarize, score and classify each row with a model",
+      "about": "Enrich what Clyote committed, as `clyote-enrich`: transcribe, summarize, score and classify each row with a model",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1784,7 +1784,7 @@
       "path": [
         "ops"
       ],
-      "about": "Operator commands of the `clyote-ops` executable: staged-object collection, flat parts, archive audit, run index repair and migration",
+      "about": "Operator commands of `clyote-ops`: staged-object collection, flat parts, archive audit, run index repair and migration",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1807,7 +1807,7 @@
       "path": [
         "mcp"
       ],
-      "about": "Serve Clyote commands to an AI agent over MCP on stdio, with the `clyote-mcp` executable",
+      "about": "Serve Clyote commands to an AI agent over MCP on stdio, as `clyote-mcp`",
       "takes_documents": [],
       "effect": "none",
       "arguments": [

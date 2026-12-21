@@ -289,8 +289,8 @@ fn u12_t20_golden_help_json() {
         serde_json::json!(["pipeline:reads"])
     );
 
-    // The four commands that start the executable beside `clyote` take the rest of the line as
-    // one repeatable positional, and carry the strongest effect of the executable they start.
+    // The four commands of the other surfaces take the rest of the line as one repeatable
+    // positional, and carry the strongest effect of the surface they select.
     for (word, effect) in [
         ("transform", "writes_destination"),
         ("enrich", "spends"),

@@ -1804,25 +1804,24 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
     );
 }
 
-/// `clyote mcp --workdir DIR` is the same server as `clyote-mcp --workdir DIR`: `clyote` replaces
-/// itself with the `clyote-mcp` beside it, so the client's pipes reach the server and the exit code
-/// at the end of the input is the server's. The server finds the `clyote` beside it and runs its tools
-/// as children of it, as before.
+/// `clyote mcp --workdir DIR` is the same server as `clyote-mcp --workdir DIR`: the `clyote`
+/// executable holds it, so no second file is needed, the client's pipes reach the server and the exit
+/// code at the end of the input is the server's. The server runs its tools as children of the same
+/// executable.
 #[test]
-fn clyote_mcp_starts_the_server_beside_it_on_the_same_pipes() {
+fn clyote_mcp_serves_on_the_same_pipes_with_no_file_beside() {
     let dir = scenario_dir("through-clyote");
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let clyote = bin.join("clyote");
-    // `cp` writes the copies: a test thread of this process that forks while it holds one open for
+    // `cp` writes the copy: a test thread of this process that forks while it holds one open for
     // writing would make executing it fail with "text file busy".
-    for (source, copy) in [
-        (clyote_binary(), clyote.clone()),
-        (mcp_test_binary().to_path_buf(), bin.join("clyote-mcp")),
-    ] {
-        let copied = Command::new("cp").arg(source).arg(&copy).status().unwrap();
-        assert!(copied.success(), "{}", copy.display());
-    }
+    let copied = Command::new("cp")
+        .arg(clyote_binary())
+        .arg(&clyote)
+        .status()
+        .unwrap();
+    assert!(copied.success(), "{}", clyote.display());
     let mut child = Command::new(&clyote)
         .arg("mcp")
         .arg("--workdir")

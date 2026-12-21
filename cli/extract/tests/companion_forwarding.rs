@@ -1,10 +1,12 @@
-//! `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` hand the process to the executable
-//! of the same name beside `clyote`: the arguments after the word, the standard streams, the
-//! environment and the exit code are the sibling's. A sibling that is missing or of another release is
-//! refused before it runs, and `PATH` is never searched.
+//! A `clyote` that does not hold a command surface hands `clyote transform`, `clyote enrich`,
+//! `clyote ops` and `clyote mcp` to the executable of the same name beside it: the arguments after the
+//! word, the standard streams, the environment and the exit code are the sibling's. A sibling that is
+//! missing or of another release is refused before it runs, and `PATH` is never searched.
 //!
-//! Each test installs a copy of the `clyote` binary in a folder of its own with fake siblings beside
-//! it: shell scripts that answer the identity probe and then print what they were given.
+//! Each test installs, as `clyote`, a copy of the extractor's own executable, which holds no other
+//! surface, in a folder of its own with fake siblings beside it: shell scripts that answer the identity
+//! probe and then print what they were given. The product binary, which holds the surfaces, is
+//! covered by the tests of `cli/clyote`.
 #![cfg(unix)]
 
 use std::fs;
@@ -53,7 +55,7 @@ fn write_apart(mut program: Command, input: &str) {
 struct Install(PathBuf);
 
 impl Install {
-    /// A new folder with a copy of `clyote` in `bin/`, as a release archive unpacks it.
+    /// A new folder with a `clyote` without the other surfaces in `bin/`.
     fn new(name: &str) -> Self {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
             "forwarding-{name}-{}-{}",

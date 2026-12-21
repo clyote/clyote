@@ -127,11 +127,12 @@ enum Command {
     Serve(ServeArgs),
     /// Print the SHA-256 digest of a serve token read from standard input, for the serve token digest variables.
     ServeTokenDigest(commands::serve_token_digest::ServeTokenDigestArgs),
-    // The four commands that hand the process over to the executable of the same release beside
-    // `clyote`. `main` does it before parsing, when the word is the first argument; the variants exist
-    // for the listing in `--help` and `help --json`, and for the refusal of an option written before
-    // the word (`CommandTelemetry::Skipped`: nothing of them is observed here).
-    /// Transform what Clyote committed with the `clyote-transform` executable: run a pipeline's SQL outputs, or develop SQL against a local Parquet file
+    // The four other command surfaces. The product binary runs a surface it holds before anything
+    // here reads the arguments; this `run` hands the process to the executable beside it when the word
+    // is the first argument and the surface is not held. The variants exist for the listing in `--help`
+    // and `help --json`, and for the refusal of an option written before the word
+    // (`CommandTelemetry::Skipped`: nothing of them is observed here).
+    /// Transform what Clyote committed, as `clyote-transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file
     Transform {
         /// Arguments of `clyote-transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`
         #[arg(
@@ -141,7 +142,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Enrich what Clyote committed with the `clyote-enrich` executable: transcribe, summarize, score and classify each row with a model
+    /// Enrich what Clyote committed, as `clyote-enrich`: transcribe, summarize, score and classify each row with a model
     Enrich {
         /// Arguments of `clyote-enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`
         #[arg(
@@ -151,7 +152,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Operator commands of the `clyote-ops` executable: staged-object collection, flat parts, archive audit, run index repair and migration
+    /// Operator commands of `clyote-ops`: staged-object collection, flat parts, archive audit, run index repair and migration
     Ops {
         /// Arguments of `clyote-ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`
         #[arg(
@@ -161,7 +162,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Serve Clyote commands to an AI agent over MCP on stdio, with the `clyote-mcp` executable
+    /// Serve Clyote commands to an AI agent over MCP on stdio, as `clyote-mcp`
     Mcp {
         /// Arguments of `clyote-mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
         #[arg(
