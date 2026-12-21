@@ -105,7 +105,8 @@ jobs:
       - name: Workspace tests including architecture and controlled DuckDB catalog
         run: dev/scripts/gate.sh "test-$GATE_PART"
       - name: Keep only the dependencies in the build directory
-        if: matrix.part == 'integration' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        # A dispatched run prints the size of what the cache would hold, also after a failed test.
+        if: ${{ !cancelled() && matrix.part == 'integration' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
         run: dev/scripts/prune-dependency-cache.sh
       - name: Save the dependency cache
         if: matrix.part == 'integration' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true'
