@@ -211,7 +211,7 @@ fn write_audit_pipeline(world: &World, origin: &Path, id: &str, store: &Path) ->
 
 #[test]
 fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
-    let clyote = sibling_binary("clyote", "clyote");
+    let clyote = sibling_binary("clyote-extract", "clyote-extract");
     let transform = sibling_binary("clyote-transform-cli", "clyote-transform");
     let ops = sibling_binary("clyote-ops", "clyote-ops");
     let world = World::new("cross-binary");
