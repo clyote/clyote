@@ -15,7 +15,7 @@ Writes tables into one DuckDB database file. It needs the pinned DuckDB library;
 | Formats | none |
 | How a commit becomes visible | Transaction. One DuckDB transaction writes the rows, the state and the run record; the run record is added to the commit pointer in a separate step afterwards. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `gate` job, against a DuckDB file. See [repair](../repair.md#evidence-per-destination). |
+| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `gate-test` job, against a DuckDB file. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
 | Required settings | `path` |
@@ -47,7 +47,7 @@ row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-t
 does and what a failure leaves behind. Repair ran end to end against a DuckDB file in this repository's tests (a window,
 repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair abandon`, a lost commit
 acknowledgement, a rolled-back commit, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text). The
-`gate` job runs these cases on every pull request ([evidence](../repair.md#evidence-per-destination)).
+`gate-test` job runs these cases on every pull request ([evidence](../repair.md#evidence-per-destination)).
 
 ## See also
 

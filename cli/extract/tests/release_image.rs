@@ -179,11 +179,19 @@ fn the_release_dockerfile_copies_exactly_the_declared_binaries() {
         copies,
         [
             "COPY . .",
-            "COPY --from=builder /out/bin/ /usr/local/bin/",
-            "COPY --from=builder /out/docs/ /usr/share/doc/clyote/",
-            "COPY --from=builder /out/manifests/ /usr/share/clyote/manifests/",
+            "COPY --from=skeleton /skeleton/ ./",
+            "COPY . .",
+            "COPY --from=compiled /out/bin/ /usr/local/bin/",
+            "COPY --from=compiled /out/docs/ /usr/share/doc/clyote/",
+            "COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/",
         ],
-        "the runtime stage copies the binaries and official manifests"
+        "a dependency layer, then the sources; the runtime stage copies the binaries and official manifests"
+    );
+    assert!(
+        builds
+            .iter()
+            .any(|run| run.contains("-exec touch {} +") && run.contains("/out/bin")),
+        "the sources must be newer than the empty programs of the dependency layer"
     );
     assert_eq!(
         instructions(&dockerfile, "ENTRYPOINT").last().unwrap(),
@@ -307,15 +315,13 @@ fn the_test_build_configuration_is_valid_and_complete() {
 }
 
 #[test]
-fn the_release_workflow_builds_both_targets_with_the_workspace_release_profile() {
+fn the_release_workflow_builds_the_runtime_target_with_the_workspace_release_profile() {
     let config = yaml(RELEASE_WORKFLOW);
     assert!(config["jobs"]["build"]["timeout-minutes"].as_u64().unwrap() >= 60);
     let text = read(RELEASE_WORKFLOW);
-    for target in ["runtime", "ops"] {
-        assert!(text.contains(&format!(
-            "docker buildx build --file {MAIN_DOCKERFILE} --target {target}"
-        )));
-    }
+    assert!(text.contains(&format!(
+        "docker buildx build --file {MAIN_DOCKERFILE} --target runtime"
+    )));
     assert!(!read(MAIN_DOCKERFILE).contains("CARGO_PROFILE_RELEASE_LTO"));
     let cargo = read("Cargo.toml");
     assert!(

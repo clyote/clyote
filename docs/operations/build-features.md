@@ -561,21 +561,25 @@ each a build, a test run and a lint, so about 222 cargo calls (74 builds, 74 tes
 profiles (33 builds, 33 test runs, 33 lints) and 51 type-checks (51 lints), so about 150 cargo calls (33, 33, 84).
 Of the 44 `clyote` sets, 5 are built and tested and 39 are type-checked. The groups `profiles`, `databases`,
 `adapters` and `single-adapters` run mostly `clyote` and lose most of their build and test time; `every-feature`
-is unchanged; `transform` and `enrich-runtime-core` gain three and two `--all-features` full runs of packages that
+is unchanged; the transform, enrich, runtime and core groups gain `--all-features` full runs of packages that
 link DuckDB and the destination crates. No run of the changed script has been timed.
 
 ### Feature groups
 
 | Group | Checks |
 |---|---|
-| `profiles` | The cloud-free `local` profile, then every combination of `http`, `gcs` and `bigquery`, then the tested profiles `small` (`http,localfs`) and `default` of [Tested profiles](#tested-profiles). Full: `gcs`, `small`, `default`; the rest type-checked. |
+| `profiles` | The cloud-free `local` profile, then every combination of `http`, `gcs` and `bigquery`. Full: `gcs`; the rest type-checked. |
+| `tested-profiles` | The tested profiles `small` (`http,localfs`) and `default` of [Tested profiles](#tested-profiles), both full. |
 | `cloud-crates` | The `view`, `events`, telemetry, Sheets and `protobuf` builds of `clyote`; each Google Cloud crate and `clyote-iceberg`; the `s3` build with `iceberg-rest`; the dependency-tree proofs that a build lists only the Google Cloud crates it names, among them that `s3` with `iceberg-rest` lists none. Full: `http,otel` of `clyote`, the crates (default and, for those with features, all features); the other `clyote` sets are type-checked. |
 | `databases` | The PostgreSQL and MySQL builds of `clyote` (source, IAM, destination); `clyote-postgres`; `clyote-mysql`. Full: `clyote-postgres` and `clyote-mysql` (default and all features); the `clyote` sets are type-checked. |
 | `adapters` | The all-adapters build, the `gcp` and DuckDB builds of `clyote`, and `clyote-duckdb`. Full: `clyote-duckdb` (default and all features); the `clyote` sets are type-checked. |
 | `every-feature` | `clyote --all-features` (full). |
 | `single-adapters` | One build each of `clickhouse`, `snowflake`, `redshift`, `pubsub`, `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone. All type-checked: the group has no full profile and stays so that its name and the workflow stay as they are. |
-| `transform` | `clyote-transform`, `clyote-transform-cli` (alone, with `events`, with `iceberg-rest`, with `iceberg`, with `events` and `iceberg`) and `dev/scripts/check-transform-tree.sh`. Full: `clyote-transform`, and `clyote-transform-cli` with the defaults and with all features. |
-| `enrich-runtime-core` | `clyote-runtime`, `clyote-enrich-engine`, `clyote-enrich-cli` and `clyote-core` (also with `protobuf`). Full: each with its defaults and, where it has features, with all features; the sets in between are type-checked. |
+| `transform` | `clyote-transform`, `clyote-transform-cli` with the defaults (both full) and `dev/scripts/check-transform-tree.sh`. |
+| `transform-features` | `clyote-transform-cli` with `events`, `iceberg-rest`, `iceberg`, and `events` with `iceberg` (type-checked), and with all features (full). |
+| `enrich` | `clyote-enrich-engine` and `clyote-enrich-cli` (also with `events`). Full: the defaults and all features. |
+| `runtime-core` | `clyote-runtime` and `clyote-core` (also with `protobuf`). Full: each with its defaults and with all features; the sets in between are type-checked. |
+| `product-binary` | The `clyote` executable with every surface and the slim build without them (full), each surface alone and every feature at once (type-checked). |
 
 Every group first states the two proofs that stop the script (the post-quantum preference of each
 shipped binary and the cloud-free `local` tree), so a group job does not depend on another. A test of
@@ -594,12 +598,15 @@ Its log gives the start of each section up to `clyote --all-features`, which sta
 the run began. From those sections the measured work is: `profiles` about 25 minutes (the cold
 `local` build alone took 7), `cloud-crates` about 20, the `clyote` builds of `databases` about 12 and
 those of `adapters` about 21. The log used for this page ends at `--all-features`, so there is no
-measurement of `every-feature`, `single-adapters`, `transform`, `enrich-runtime-core`, nor of the
+measurement of `every-feature`, `single-adapters`, the transform and enrich groups, nor of the
 crates `clyote-postgres`, `clyote-mysql` and `clyote-duckdb`; the remaining time of the run was about
 100 minutes for all of them together. The 60-minute limit is an estimate from that total and from
 the fact that each group job starts with an empty build cache and so pays the cold build once. It has
 not been observed on a split run. After the first split run, read the duration of each group job and
 re-split any group that is near the limit.
+
+The split run of 2026-12-21 (Gate run 50887952264) took 36 minutes for the `transform` group, 26 for
+`profiles` and 26 for the group of enrich, runtime and core, so each of the three is now two groups.
 
 Tests that need an adapter compile only with its feature. The missing-feature tests
 (`cli/extract/tests/features.rs` and the `cfg(not(feature = ...))` tests in

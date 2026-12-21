@@ -30,8 +30,8 @@
 #
 # Groups, in the order `all` runs them:
 #   profiles         the cloud-free `local` profile, then every combination of `http`, `gcs` and
-#                    `bigquery`, then the tested profiles `small` and `default` (full: `gcs`,
-#                    `small` and `default`; the rest type-checked)
+#                    `bigquery` (full: `gcs`; the rest type-checked)
+#   tested-profiles  the tested profiles `small` and `default` of `clyote-extract` (full)
 #   cloud-crates     the `view`, `events`, telemetry and Sheets builds; each Google Cloud crate and
 #                    `clyote-iceberg`; the `s3` build with the Iceberg REST catalog; the
 #                    dependency-tree proofs that a build lists only the Google Cloud crates it
@@ -43,12 +43,12 @@
 #   single-adapters  one build of each of `clickhouse`, `snowflake`, `redshift`, `pubsub`,
 #                    `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone (all of them
 #                    type-checked only: the group has no full profile)
-#   transform        `clyote-transform`, `clyote-transform-cli` with and without `events`,
-#                    `iceberg-rest` and `iceberg`, and the dependency tree of the transform tool
-#                    (`dev/scripts/check-transform-tree.sh`)
-#   enrich-runtime-core
-#                    `clyote-enrich-engine`, `clyote-enrich-cli`, `clyote-runtime` and
-#                    `clyote-core`
+#   transform        `clyote-transform`, `clyote-transform-cli` with its defaults, and the
+#                    dependency tree of the transform tool (`dev/scripts/check-transform-tree.sh`)
+#   transform-features
+#                    `clyote-transform-cli` with `events`, `iceberg-rest`, `iceberg` and all features
+#   enrich           `clyote-enrich-engine` and `clyote-enrich-cli`
+#   runtime-core     `clyote-runtime` and `clyote-core`
 #   product-binary   the `clyote` package: the binary with every surface and the slim build without
 #                    them (full), each surface alone and every feature at once (type-checked)
 #
@@ -245,6 +245,9 @@ group_profiles() {
     fi
   done
 
+}
+
+group_tested_profiles() {
   echo "== clyote-extract tested profiles of docs/operations/build-features.md: small host and default (full)" >&2
   check_full clyote-extract --no-default-features --features http,localfs
   check_full clyote-extract
@@ -355,29 +358,34 @@ group_transform() {
 
   echo "== clyote-transform-cli (default and all features in full; GCS only, events, iceberg-rest, iceberg, and events+iceberg type-checked)" >&2
   check_full clyote-transform-cli
+  echo "== clyote-transform-cli and clyote-runtime stay off forbidden crates and gate HTTP" >&2
+  run dev/scripts/check-transform-tree.sh || fail "check-transform-tree.sh failed"
+}
+
+group_transform_features() {
+  echo "== clyote-transform-cli with events, the Iceberg features and all features" >&2
   check_types clyote-transform-cli --features events
   check_types clyote-transform-cli --features iceberg-rest
   check_types clyote-transform-cli --features iceberg
   check_types clyote-transform-cli --features events,iceberg
   check_full clyote-transform-cli --all-features
-
-  echo "== clyote-transform-cli and clyote-runtime stay off forbidden crates and gate HTTP" >&2
-  run dev/scripts/check-transform-tree.sh || fail "check-transform-tree.sh failed"
 }
 
-group_enrich_runtime_core() {
+group_enrich() {
+  echo "== clyote-enrich engine and CLI (offline enrichment tool)" >&2
+  check_full clyote-enrich-engine
+  check_full clyote-enrich-cli
+  check_types clyote-enrich-cli --features events
+  check_full clyote-enrich-cli --all-features
+}
+
+group_runtime_core() {
   echo "== clyote-runtime (default and all features in full; gcs, localfs and iceberg-rest type-checked)" >&2
   check_full clyote-runtime --no-default-features
   check_types clyote-runtime --no-default-features --features gcs
   check_types clyote-runtime --no-default-features --features localfs
   check_types clyote-runtime --no-default-features --features iceberg-rest
   check_full clyote-runtime --all-features
-
-  echo "== clyote-enrich engine and CLI (offline enrichment tool)" >&2
-  check_full clyote-enrich-engine
-  check_full clyote-enrich-cli
-  check_types clyote-enrich-cli --features events
-  check_full clyote-enrich-cli --all-features
 
   echo "== clyote-core (default and all features in full; protobuf type-checked)" >&2
   check_full clyote-core
@@ -403,7 +411,8 @@ group_product_binary() {
 # The group names, in the order `all` runs them. A group's function is `group_` and its name with
 # `-` written as `_`. .github/workflows/gate.yml lists the same names; workflow_policy.rs fails
 # when the two differ.
-group_names=(profiles cloud-crates databases adapters every-feature single-adapters transform enrich-runtime-core product-binary)
+group_names=(profiles tested-profiles cloud-crates databases adapters every-feature single-adapters transform transform-features
+  enrich runtime-core product-binary)
 
 usage() {
   local IFS='|'

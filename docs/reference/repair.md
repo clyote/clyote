@@ -40,7 +40,7 @@ together: no destination plans a repair that it cannot run.
 | `gcs` | supported | supported | supported | supported | supported | `repair-emulators` |
 | `s3` | supported | supported | supported | supported | supported | `repair-emulators` |
 | `azure_blob` | supported | supported | supported | supported | supported | `repair-emulators` |
-| `duckdb` | supported | supported | supported | supported | supported | `gate` |
+| `duckdb` | supported | supported | supported | supported | supported | `gate-test` |
 | `postgres` | supported | supported | supported | supported | supported | `postgres` |
 | `mysql` | supported | supported | supported | supported | supported | `mysql` |
 | `mssql` | supported | supported | supported | supported | supported | `mssql` |
@@ -61,9 +61,9 @@ together: no destination plans a repair that it cannot run.
   disposable server; no managed cloud service has run it.
 - **experimental (unproven)**: the repair is declared or reachable, and nothing has run it against a service or an
   emulator. `snowflake` and `redshift` have unit tests of the statements they send and of the type and unit of the
-  cursor column (`adapters/snowflake/src/repair.rs`, `adapters/redshift/src/repair.rs`, run by `gate`), a
+  cursor column (`adapters/snowflake/src/repair.rs`, `adapters/redshift/src/repair.rs`, run by `gate-test`), a
   manifest-level test that they declare a repair, and run-level tests against an in-repository stand-in for the
-  service's API (`adapters/snowflake/tests/integration.rs`, `adapters/redshift/tests/runs.rs`, run by `gate`): the
+  service's API (`adapters/snowflake/tests/integration.rs`, `adapters/redshift/tests/runs.rs`, run by `gate-test`): the
   statements of each window of a `replace`, `skip_existing` and `when_changed` repair in the order the adapter sends
   them, the pointer fence, a lost answer that landed and one that did not (the re-run reaches the same table), the
   counts of the plan, and the refusal of an unrepresentable bound. The stand-in keeps the tables in memory and
@@ -769,15 +769,15 @@ against a loopback source whose rows the test changes between runs:
 | `gcs`, `flat_parts` layout | the floci-gcp 0.14.0 emulator | the same file, `gcs_emulator_repair_flat_parts_proof`: cells 1, 5, 8 and 9, and the raw parts after a replace | `repair-emulators` | stable |
 | `s3` | the floci 2.6.0 emulator | the same file, `s3_emulator_repair_proof::cell_1` to `cell_8`, and `s3_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
 | `azure_blob` | the floci-az 0.18.0 emulator | the same file, `azure_blob_emulator_repair_proof::cell_1` to `cell_8`, and `azure_blob_emulator_repair_replace_crash_before_delete` | `repair-emulators` | stable |
-| `local` | a directory | the same file, `local_repair_proof::cell_1` to `cell_9` (ignored in `gate`, run with `--include-ignored` by the job); `cli/extract/tests/audit_regression/repair.rs` also repairs a directory, in `gate` | `repair-emulators` | stable |
-| `duckdb` | a DuckDB file | `cli/extract/tests/table_repair.rs`, `duckdb_repair_proof::cell_1` to `cell_8` | `gate` | stable |
+| `local` | a directory | the same file, `local_repair_proof::cell_1` to `cell_9` (ignored in `gate-test`, run with `--include-ignored` by the job); `cli/extract/tests/audit_regression/repair.rs` also repairs a directory, in `gate-test` | `repair-emulators` | stable |
+| `duckdb` | a DuckDB file | `cli/extract/tests/table_repair.rs`, `duckdb_repair_proof::cell_1` to `cell_8` | `gate-test` | stable |
 | `postgres` | a PostgreSQL 17 container | the same file, `postgres_repair_proof::cell_1` to `cell_8` | `postgres` | stable |
 | `mysql` | a MySQL 8.4 container | the same file, `mysql_repair_proof::cell_1` to `cell_8` | `mysql` | stable |
 | `mssql` | a SQL Server 2022 container | the same file, `mssql_repair_proof::cell_1` to `cell_8` | `mssql` | stable |
-| `snowflake` | an in-repository stand-in for the SQL API | the unit tests of `adapters/snowflake/src/repair.rs` (statements, the composition of a window and the unit of the cursor column) and the run-level repair tests of `adapters/snowflake/tests/integration.rs`; no run through the binary, no resume, `abandon` or telemetry test | `gate` | experimental |
-| `redshift` | an in-repository stand-in for the Data API | the unit tests of `adapters/redshift/src/repair.rs` and the run-level repair tests of `adapters/redshift/tests/runs.rs` (the same) | `gate` | experimental |
+| `snowflake` | an in-repository stand-in for the SQL API | the unit tests of `adapters/snowflake/src/repair.rs` (statements, the composition of a window and the unit of the cursor column) and the run-level repair tests of `adapters/snowflake/tests/integration.rs`; no run through the binary, no resume, `abandon` or telemetry test | `gate-test` | experimental |
+| `redshift` | an in-repository stand-in for the Data API | the unit tests of `adapters/redshift/src/repair.rs` and the run-level repair tests of `adapters/redshift/tests/runs.rs` (the same) | `gate-test` | experimental |
 
-Beside the eight cases, the Gate runs these proofs, through the `clyote` binary against a loopback source (job `gate`):
+Beside the eight cases, the Gate runs these proofs, through the `clyote` binary against a loopback source (job `gate-test`):
 
 - **A child of parent records and `--client-side-range`**, on `local` and `duckdb`
   (`cli/extract/tests/repair_stream_shapes.rs`): a child read once for each record of its parent
