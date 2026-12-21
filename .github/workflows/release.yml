@@ -230,12 +230,22 @@ jobs:
               for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "$file"; done
             '
           done
-          while read -r package_name binary; do
+          while read -r package_name binary names; do
             case "$package_name" in ''|'#'*) continue ;; esac
             docker cp "$container:/usr/local/bin/$binary" "package/$binary"
             dev/scripts/check-default-binary-vocabulary.sh "package/$binary"
+            # Each further name is a link to the executable: both images must answer to it, and
+            # the archive carries it.
+            read -r -a links <<<"$names"
+            for name in "${links[@]}"; do
+              ln -sfn "$binary" "package/$name"
+              for image in "$IMAGE" "$IMAGE-ops"; do
+                answer=$(docker run --rm --entrypoint "/usr/local/bin/$name" "$image" --version)
+                [[ $answer == "$name "* ]]
+              done
+            done
             archive="assets/$binary-$VERSION-linux-$ARCH.tar.gz"
-            tar -czf "$archive" -C package "$binary" LICENSE NOTICE THIRD_PARTY_NOTICES
+            tar -czf "$archive" -C package "$binary" "${links[@]}" LICENSE NOTICE THIRD_PARTY_NOTICES
             for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do
               tar -xOzf "$archive" "$file" | cmp - "package/$file"
             done

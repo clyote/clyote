@@ -5,7 +5,6 @@ RUN apt-get update && apt-get install --yes --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
 COPY . .
 ARG CLYOTE_FEATURES=
-ARG CLYOTE_OPS_FEATURES=
 RUN sha256sum --check sources/image-manifest-allowlist.sha256 \
     && deploy/build-binaries.sh /out/bin
 RUN mkdir -p /out/docs /out/manifests \

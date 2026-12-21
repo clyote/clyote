@@ -267,8 +267,8 @@ fn the_ops_stage_ships_the_clyote_ops_binary() {
     assert!(
         dockerfile
             .lines()
-            .any(|line| line.trim() == "ARG CLYOTE_OPS_FEATURES="),
-        "the Dockerfile must declare the CLYOTE_OPS_FEATURES build argument"
+            .any(|line| line.trim() == "ARG CLYOTE_FEATURES="),
+        "the Dockerfile must declare the CLYOTE_FEATURES build argument"
     );
     assert!(dockerfile.contains("deploy/build-binaries.sh /out/bin"));
     assert!(dockerfile.contains("COPY --from=builder /out/bin/ /usr/local/bin/"));

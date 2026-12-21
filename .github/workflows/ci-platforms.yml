@@ -76,13 +76,21 @@ jobs:
         run: dev/scripts/install-libduckdb.sh
       - name: Build every shipped binary
         # One build per package, as deploy/build-binaries.sh does, so no package borrows a feature
-        # another one enables.
+        # another one enables. Each further name of a line is a link that must answer to it.
         run: |
-          while read -r package binary; do
+          mkdir -p target/names
+          while read -r package binary names; do
             [[ -z ${package:-} || $package == \#* ]] && continue
             cargo build --locked --package "$package"
             test -x "target/debug/$binary"
+            for name in $names; do
+              ln -sfn "$PWD/target/debug/$binary" "target/names/$name"
+              "target/names/$name" --version
+            done
           done < deploy/release-binaries.txt
+      - name: Build the slim binary, without the other command surfaces
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p clyote --no-default-features --features http,gcs,localfs,secrets,otel-otlp
       - name: Test clyote-core
         if: ${{ !cancelled() }}
         run: cargo test --locked -p clyote-core --lib
