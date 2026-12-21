@@ -2,7 +2,7 @@
 //! executable when that holds them, or in an executable beside it. It verifies the product and
 //! release before any tool can run them.
 //!
-//! `clyote enrich` calls a paid model service. The server runs `clyote enrich run` only for a pipeline that caps
+//! `clyote enrich` calls a paid model service. The server runs an enrich stage only for a pipeline that caps
 //! its spend, names no endpoint but Google's Vertex origin, and has no `audio` block: see
 //! [`check_enrich`].
 use clyote_runtime::companion::Located;
@@ -110,7 +110,7 @@ pub(crate) fn reports_this_release(companion: Companion, output: &[u8]) -> bool 
 /// file.
 ///
 /// Spending is not checked here: `clyote enrich` enforces its token limits for every caller (the stage's
-/// `budget.max_tokens`, refused by `clyote enrich validate` when missing, and the installation's
+/// `budget.max_tokens`, refused by `validate` when missing, and the installation's
 /// `CLYOTE_TOKEN_LIMIT`), so this server has no limit of its own to keep in step with them. Its
 /// `audio` block, when it has one, is refused: audio files are read from the URIs of the rows,
 /// which the document does not name. The model endpoint, when the document names one, must be the
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn spending_is_left_to_enrich_whatever_the_block_sets() {
-        // The token limits are `clyote enrich`'s: a block with no total is refused by `clyote enrich validate`, not here.
+        // The token limits are `clyote enrich`'s: a block with no total is refused by `validate`, not here.
         for pipeline in [
             json!({}),
             json!({"enrich": {"a-enrich": {"budget": {"max_calls_per_run": 5}}}}),

@@ -52,7 +52,7 @@ pub(super) fn nullable_text() -> Value {
     json!({"type": ["string", "null"]})
 }
 
-/// The arguments of `repair run` that a plan or a run prints, to be given back unchanged.
+/// The arguments of `repair` that a plan or a repair prints, to be given back unchanged.
 fn run_arguments() -> Value {
     object(
         props([
@@ -411,7 +411,7 @@ fn run() -> Value {
     )
 }
 
-/// One repair of `repair list --json`.
+/// One repair of `list repairs --json`.
 fn entry() -> Value {
     let counts = object(
         props([
@@ -482,7 +482,7 @@ fn entry() -> Value {
     )
 }
 
-/// What `repair list --json` prints.
+/// What `list repairs --json` prints.
 fn list() -> Value {
     note(
         object(
@@ -500,7 +500,7 @@ fn list() -> Value {
     )
 }
 
-/// What `repair abandon --json` prints.
+/// What `repair --abandon --json` prints.
 fn abandon() -> Value {
     note(
         object(

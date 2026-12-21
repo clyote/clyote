@@ -162,7 +162,7 @@ fn sync() -> Value {
     )
 }
 
-/// `clyote ops export --jsonl`: one record on each line of standard output. The tool returns a
+/// `clyote export --jsonl`: one record on each line of standard output. The tool returns a
 /// text of several lines as a string, one line as the record's object, and no line as no `output`.
 fn export() -> Value {
     json!({
