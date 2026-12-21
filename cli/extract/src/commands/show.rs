@@ -71,7 +71,8 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
         ShowCommand::Pipeline { name } => {
             let mut pipeline = None;
             const COMMAND: &str = "show pipeline";
-            match PipelineName { name }
+            let name = PipelineName { name };
+            match name
                 .select_into(&mut pipeline, COMMAND, json)
                 .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
             {
