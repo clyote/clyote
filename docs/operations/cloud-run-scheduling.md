@@ -63,7 +63,7 @@ repository has not confirmed otherwise. The consequences are:
 Rotate without downtime: set the new token as `CLYOTE_SERVE_AUTH_TOKEN`, move the old one to
 `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, update the callers, then remove the previous variable. When a
 caller can read Secret Manager at call time (Workflows, Composer, a CronJob), prefer that to a stored
-header. To keep the token out of the service, give its digest from `clyote serve-token-digest` in `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
+header. To keep the token out of the service, give its digest from `clyote serve token-digest` in `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` instead; rotation is the same and callers still send the token ([deployment contract](deployment-contract.md)).
 
 The token is at least 32 bytes of printable ASCII with no space or newline. Generate it with
 `openssl rand -base64 32 | tr -d '\n'`. Strip the newline: a token with a trailing newline, a space or a control byte

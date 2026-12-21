@@ -271,7 +271,7 @@ pub struct ServeArgs {
     pub rules: PathBuf,
     /// HTTP socket. Non-loopback addresses require CLYOTE_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent
     /// as `X-Clyote-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in
-    /// CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve-token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN
+    /// CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN
     /// or CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation;
     /// CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The
     /// `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it

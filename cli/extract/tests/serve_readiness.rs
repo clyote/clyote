@@ -382,11 +382,11 @@ fn a_renamed_token_header_replaces_the_default() {
     assert_eq!(status, 404);
 }
 
-/// The digest `clyote serve-token-digest` prints for `token`, read on standard input.
+/// The digest `clyote serve token-digest` prints for `token`, read on standard input.
 fn digest_of(token: &str) -> String {
     use std::io::Write as _;
     let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .arg("serve-token-digest")
+        .args(["serve", "token-digest"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

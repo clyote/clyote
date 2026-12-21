@@ -166,16 +166,33 @@ pub fn help_pages(binary: &Path) -> Vec<(String, String)> {
     pages
 }
 
-/// The subcommand names a clap help page lists under `Commands:`.
+/// The headings a help page lists commands under: clap's, and the groups of `clyote --help`.
+const COMMAND_HEADINGS: &[&str] = &[
+    "Commands:",
+    "Start:",
+    "Check:",
+    "Run:",
+    "Look:",
+    "Operate:",
+    "Agents:",
+    "More:",
+];
+
+/// The subcommand names a help page lists.
 fn subcommands(help: &str) -> Vec<String> {
-    help.lines()
-        .skip_while(|line| *line != "Commands:")
-        .skip(1)
-        .take_while(|line| line.starts_with("  "))
-        .filter_map(|line| line.split_whitespace().next())
-        .filter(|name| *name != "help")
-        .map(str::to_owned)
-        .collect()
+    let mut listing = false;
+    let mut names = Vec::new();
+    for line in help.lines() {
+        if !line.starts_with("  ") {
+            listing = COMMAND_HEADINGS.contains(&line);
+        } else if listing
+            && let Some(name) = line.split_whitespace().next()
+            && name != "help"
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 /// Every violation in the help of `binary`. The restricted name may not appear.

@@ -98,7 +98,23 @@ pub struct ArgumentHelp {
     pub maximum: Option<i64>,
 }
 
-/// One non-hidden leaf command walked from a Clap `Command`.
+/// The commands that are experimental, as the words after `clyote`: the command and every one
+/// under it.
+const EXPERIMENTAL: &[&[&str]] = &[&["enrich"]];
+
+/// Whether `path`, the words after the program name of `binary` (`clyote` or `clyote <surface>`),
+/// is experimental.
+#[must_use]
+pub fn is_experimental<W: AsRef<str>>(binary: &str, path: &[W]) -> bool {
+    let words: Vec<&str> = binary
+        .split_whitespace()
+        .skip(1)
+        .chain(path.iter().map(AsRef::as_ref))
+        .collect();
+    EXPERIMENTAL.iter().any(|prefix| words.starts_with(prefix))
+}
+
+/// One non-hidden command that runs, walked from a Clap `Command`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandHelp {
     pub path: Vec<String>,
@@ -116,6 +132,9 @@ pub struct CommandHelp {
     pub arguments: Vec<ArgumentHelp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Vec<String>>,
+    /// The command may change or go away in a later release.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub experimental: bool,
 }
 
 /// The complete (or subtree-filtered) help JSON document for a binary.
@@ -219,6 +238,9 @@ pub fn build_tree(
 
     if !errors.is_empty() {
         return Err(errors);
+    }
+    for entry in &mut commands {
+        entry.experimental = is_experimental(built.get_name(), &entry.path);
     }
 
     Ok(HelpTree {
@@ -472,6 +494,11 @@ fn collect_local_arg_ids(
     }
 }
 
+/// Whether a command with subcommands also runs on its own, as `serve` does.
+fn runs_without_a_subcommand(cmd: &Command) -> bool {
+    !cmd.is_subcommand_required_set() && !cmd.is_arg_required_else_help_set()
+}
+
 fn walk_leaves(
     cmd: &Command,
     path: &mut Vec<String>,
@@ -483,7 +510,8 @@ fn walk_leaves(
 ) {
     for sub in visible_subcommands(cmd) {
         path.push(sub.get_name().to_owned());
-        if visible_subcommands(sub).is_empty() {
+        let group = !visible_subcommands(sub).is_empty();
+        if !group || runs_without_a_subcommand(sub) {
             seen_paths.insert(path.clone());
             match annotations.get(path) {
                 Some(annotation) => {
@@ -502,7 +530,8 @@ fn walk_leaves(
                     path.join(" ")
                 )),
             }
-        } else {
+        }
+        if group {
             walk_leaves(
                 sub,
                 path,
@@ -594,6 +623,7 @@ fn build_leaf_entry(
         feature,
         arguments,
         conflicts,
+        experimental: false,
     }
 }
 
@@ -856,7 +886,10 @@ fn verify_groups_and_abouts(cmd: &Command, path: &mut Vec<String>, errors: &mut 
             path.join(" ")
         ));
     }
-    if !visible.is_empty() && !cmd.is_arg_required_else_help_set() {
+    if !visible.is_empty()
+        && cmd.is_subcommand_required_set()
+        && !cmd.is_arg_required_else_help_set()
+    {
         let root_has_local_args = path.is_empty()
             && cmd
                 .get_arguments()
@@ -896,7 +929,7 @@ fn collect_clap_leaf_arg_keys(
             out.insert(Vec::new(), root_local_keys);
         }
     }
-    if visible.is_empty() {
+    if visible.is_empty() || runs_without_a_subcommand(cmd) {
         if !path.is_empty() {
             let local_ids = local_ids_by_path.get(path);
             let keys: Vec<String> = cmd
@@ -909,7 +942,8 @@ fn collect_clap_leaf_arg_keys(
                 .collect();
             out.insert(path.clone(), keys);
         }
-    } else {
+    }
+    if !visible.is_empty() {
         for sub in visible {
             path.push(sub.get_name().to_owned());
             collect_clap_leaf_arg_keys(sub, path, local_ids_by_path, out);

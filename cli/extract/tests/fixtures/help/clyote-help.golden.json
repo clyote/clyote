@@ -536,7 +536,7 @@
       "path": [
         "inspect"
       ],
-      "about": "Inspect a manifest, pipeline, or run record file",
+      "about": "Describe a manifest, pipeline or run record file",
       "takes_documents": [
         "manifest:reads",
         "pipeline:reads",
@@ -886,7 +886,7 @@
       "path": [
         "discover"
       ],
-      "about": "List the streams the source of a pipeline offers, with their schemas",
+      "about": "List the streams a pipeline's source offers, with their schemas",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -923,7 +923,7 @@
       "path": [
         "sample"
       ],
-      "about": "Read a few pages from the source and check them against the schema, writing nothing",
+      "about": "Check a few pages against the schema, writing nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1002,7 +1002,7 @@
       "path": [
         "check"
       ],
-      "about": "Run the check the manifest declares and discard the records it returns",
+      "about": "Run the check the manifest declares, writing nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1064,7 +1064,7 @@
       "path": [
         "read"
       ],
-      "about": "Read the selected streams and print their records and the state the read reached",
+      "about": "Print the records read and the state reached, writing nothing",
       "takes_documents": [
         "pipeline:reads",
         "source_manifest:reads"
@@ -1104,7 +1104,7 @@
       "path": [
         "run"
       ],
-      "about": "Run a pipeline: read its selected streams and commit them to its destination",
+      "about": "Read a pipeline's streams and commit them to its destination",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1495,7 +1495,7 @@
       "path": [
         "completions"
       ],
-      "about": "Generate shell completions (`bash`, `zsh`, `fish`)",
+      "about": "Print shell completions (`bash`, `zsh`, `fish`)",
       "takes_documents": [],
       "effect": "none",
       "arguments": [
@@ -1513,7 +1513,7 @@
       "path": [
         "status"
       ],
-      "about": "Inspect one logical run through its pipeline-scoped commit pointer, or list the newest runs",
+      "about": "Show one run of a pipeline, or its newest runs",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1687,7 +1687,7 @@
       "path": [
         "serve"
       ],
-      "about": "Serve authenticated on-demand HTTP run requests for a Cloud Run Service",
+      "about": "Run pipelines on their schedule, or when a request asks",
       "takes_documents": [
         "pipeline:reads",
         "serve_project:reads"
@@ -1720,7 +1720,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Bind address. Defaults to `0.0.0.0` in Cloud Run (`K_SERVICE` set) and `127.0.0.1` locally. Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve-token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`"
+          "help": "Bind address. Defaults to `0.0.0.0` in Cloud Run (`K_SERVICE` set) and `127.0.0.1` locally. Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`"
         },
         {
           "long": "--port",
@@ -1775,9 +1775,10 @@
     },
     {
       "path": [
-        "serve-token-digest"
+        "serve",
+        "token-digest"
       ],
-      "about": "Print the SHA-256 digest of a serve token read from standard input, for the serve token digest variables",
+      "about": "Print the digest form of a serve token read from standard input, for the serve token digest variables",
       "takes_documents": [],
       "effect": "none",
       "arguments": []
@@ -1786,7 +1787,7 @@
       "path": [
         "transform"
       ],
-      "about": "Transform what Clyote committed, as `clyote transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file",
+      "about": "Run SQL over what a pipeline committed",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1809,7 +1810,7 @@
       "path": [
         "enrich"
       ],
-      "about": "Enrich what Clyote committed, as `clyote enrich`: transcribe, summarize, score and classify each row with a model",
+      "about": "Call a model for each committed row",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1827,13 +1828,14 @@
           "repeatable": true,
           "help": "Arguments of `clyote enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
         "ops"
       ],
-      "about": "Operator commands of `clyote ops`: staged-object collection, flat parts, archive audit, run index repair and migration",
+      "about": "Clean up, export, audit and migrate committed data",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1856,7 +1858,7 @@
       "path": [
         "mcp"
       ],
-      "about": "Serve Clyote commands to an AI agent over MCP on stdio, as `clyote mcp`",
+      "about": "Serve Clyote to an AI agent over MCP on stdio",
       "takes_documents": [],
       "effect": "none",
       "arguments": [
@@ -1874,7 +1876,7 @@
       "path": [
         "validate"
       ],
-      "about": "Validate a Pipeline document, with the Source and Destination documents it links, without network or cloud access",
+      "about": "Check a pipeline's documents offline",
       "takes_documents": [
         "pipeline:reads",
         "serve_project:reads"
@@ -1924,7 +1926,7 @@
       "path": [
         "help"
       ],
-      "about": "Print help for a command, or emit the command tree as JSON",
+      "about": "Print help for a command, or the command tree as JSON",
       "takes_documents": [],
       "effect": "none",
       "arguments": [

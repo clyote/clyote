@@ -544,7 +544,7 @@ A migration records the span `clyote-ops.migrate` with the child `clyote.migrate
 | Variable | Meaning |
 | --- | --- |
 | `CLYOTE_SERVE_AUTH_TOKEN`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN` | The current and the previous token of `clyote serve`, each at least 32 bytes. |
-| `CLYOTE_SERVE_AUTH_TOKEN_SHA256`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote serve` as `sha256:` and 64 lowercase hex digits, from `clyote serve-token-digest`, in place of the token of the same slot. |
+| `CLYOTE_SERVE_AUTH_TOKEN_SHA256`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote serve` as `sha256:` and 64 lowercase hex digits, from `clyote serve token-digest`, in place of the token of the same slot. |
 | `CLYOTE_SERVE_AUTH_HEADER` | The header that carries the raw token. Default `X-Clyote-Token`. |
 | `CLYOTE_TRANSFORM_SERVE_TOKEN`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN` | The current and the previous token of `clyote transform serve`, each at least 32 bytes. |
 | `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote transform serve` as a digest, in place of the token of the same slot. |
@@ -552,10 +552,10 @@ A migration records the span `clyote-ops.migrate` with the child `clyote.migrate
 
 A request passes when `Authorization: Bearer <token>` or the token header holds a current or previous token. A slot takes the token or its digest, not both (`CLY-SERVE-AUTH-TOKEN-AND-DIGEST`), and a digest that is not `sha256:` and 64 lowercase hex digits stops the start with `CLY-SERVE-AUTH-DIGEST-MALFORMED` (exit code 2). With a digest the service never holds the plaintext token: it hashes the presented token and compares digests in constant time, and the digest string itself is not accepted as a token. The digest is SHA-256 of a high-entropy token (32 or more random bytes); it is not a password hash and is not meant for human-chosen passwords. A token under 32 bytes stops the start with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT`, and one with a space, newline or control byte with `CLY-SERVE-AUTH-TOKEN-MALFORMED` (both exit code 2); generate it with `openssl rand -base64 32 | tr -d '\n'`. The header name may not be `Authorization`, `Host`, `Content-Length`, `Transfer-Encoding`, `Pipeline`, `Cookie`, `Proxy-Authorization` or `X-Serverless-Authorization`. A refused request logs at most 5 warnings per second, with a `suppressed` count on the next line. A document cannot read the eight token and digest variables through a secret given as `env:`: a Pipeline's `secrets` map and an Iceberg catalog `credentials_ref` are refused with `CLY-SECRET-ENV-RESERVED`, and any other place that resolves a reference fails as a secret error. `clyote serve` and the companion launchers start their children without the serve token and header variables. See [Cloud Run scheduling](../operations/cloud-run-scheduling.md#who-sends-what).
 
-### `clyote serve-token-digest`
+### `clyote serve token-digest`
 
 ```sh
-clyote serve-token-digest < token-file    # prints sha256:<64 lowercase hex digits>
+clyote serve token-digest < token-file    # prints sha256:<64 lowercase hex digits>
 ```
 
 Prints the digest of a serve token for `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and its three siblings. It works offline, reads the token on standard input only, and drops one trailing newline. It refuses a token under 32 bytes (`CLY-SERVE-AUTH-TOKEN-TOO-SHORT`) or with a space, control byte or non-ASCII character (`CLY-SERVE-AUTH-TOKEN-MALFORMED`) with exit code 2, and a token given as an argument or typed at a terminal with exit code 64. It never prints the token. The digest is the SHA-256 of a high-entropy token, not a password hash.

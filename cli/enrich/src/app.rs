@@ -30,7 +30,7 @@ use clyote_runtime::telemetry::{CommandTelemetry, observed};
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Enrich what Clyote committed: transcribe, summarize, score and classify each row with a model"
+    about = "Enrich what Clyote committed: transcribe, summarize, score and classify each row with a model (experimental)"
 )]
 struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or

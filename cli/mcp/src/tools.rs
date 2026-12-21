@@ -1445,7 +1445,7 @@ mod tests {
             "This is a long-lived HTTP service with its own clients.",
         ),
         (
-            "clyote serve-token-digest",
+            "clyote serve token-digest",
             "This is an offline helper that reads a token from standard input, and the token must not pass through the agent.",
         ),
         (

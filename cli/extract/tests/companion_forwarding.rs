@@ -391,20 +391,15 @@ fn the_four_commands_are_listed_in_the_help_without_a_sibling() {
     let stdout = text(&top.stdout);
     let commands: Vec<&str> = stdout
         .lines()
-        .skip_while(|line| *line != "Commands:")
-        .skip(1)
-        .take_while(|line| line.starts_with("  "))
+        .take_while(|line| *line != "Options:")
+        .filter(|line| line.starts_with("  "))
         .collect();
-    for (word, binary, _) in WORDS {
+    for (word, _, _) in WORDS {
         assert!(
             commands
                 .iter()
                 .any(|line| line.split_whitespace().next() == Some(word)),
             "`{word}` is not listed:\n{stdout}"
-        );
-        assert!(
-            stdout.contains(&format!("`{binary}`")),
-            "{binary}:\n{stdout}"
         );
     }
     // `help <word>` describes the forwarding command itself, and needs no sibling.

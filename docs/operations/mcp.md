@@ -111,7 +111,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote repair abandon` | `repair_abandon` |
 | `clyote iceberg maintain` | `iceberg_maintain` |
 | `clyote serve` | None. This is a long-lived HTTP service with its own clients. |
-| `clyote serve-token-digest` | None. This is an offline helper that reads a token from standard input, and the token must not pass through the agent. |
+| `clyote serve token-digest` | None. This is an offline helper that reads a token from standard input, and the token must not pass through the agent. |
 | `clyote transform` | None. It starts the `clyote transform` executable, and the transform_ tools below run its commands. |
 | `clyote enrich` | None. It starts the `clyote enrich` executable, and the enrich_ tools below run its commands. |
 | `clyote ops` | None. It starts the `clyote ops` executable, and the ops_ tools below run its commands. |

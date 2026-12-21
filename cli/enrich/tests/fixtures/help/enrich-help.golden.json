@@ -106,7 +106,8 @@
           "repeatable": true,
           "help": "Backfill these analysis fields (comma-separated): the input is read from its start, and each row that lacks one of them asks the model once, for the missing fields only. The cursor of the pipeline is not moved, and rows that need nothing make no call"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -167,7 +168,8 @@
           "repeatable": false,
           "help": "Unsupported: planning never makes provider calls"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -205,7 +207,8 @@
           "repeatable": false,
           "help": "Print the status as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -248,7 +251,8 @@
           "repeatable": false,
           "help": "Print the report, or the diagnostics, as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -301,7 +305,8 @@
           "repeatable": false,
           "help": "Print the description as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -380,7 +385,8 @@
           "repeatable": false,
           "help": "Print the report as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -430,7 +436,8 @@
           "repeatable": false,
           "help": "Print the plan as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -456,7 +463,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -567,7 +575,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -638,7 +647,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -730,7 +740,8 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -748,7 +759,8 @@
           "repeatable": false,
           "help": "Target shell (`bash`, `zsh`, `fish`)"
         }
-      ]
+      ],
+      "experimental": true
     },
     {
       "path": [
@@ -766,7 +778,8 @@
           "repeatable": true,
           "help": "Command path to describe, e.g. `taxonomy propose`"
         }
-      ]
+      ],
+      "experimental": true
     }
   ]
 }

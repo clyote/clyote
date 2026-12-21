@@ -13,6 +13,7 @@ use clyote_runtime::cli::{
     REASON_CONTROL_STORE, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag,
 };
 use clyote_runtime::exit::EXIT_NOT_STARTED;
+use clyote_runtime::help::is_experimental;
 use clyote_runtime::pipeline_arg::PipelineName;
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
@@ -32,13 +33,52 @@ use commands::source::SourceArgs;
 use commands::state::{StateArgs, StateCommand};
 use commands::status::StatusArgs;
 
+/// The headings of `clyote --help` and the commands under each, in order.
+pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
+    ("Start", &["pipeline", "source", "destination", "manifest"]),
+    (
+        "Check",
+        &["validate", "sample", "check", "discover", "explain"],
+    ),
+    ("Run", &["run", "transform", "enrich", "serve"]),
+    ("Look", &["status", "state", "inspect", "read"]),
+    ("Operate", &["repair", "ops", "iceberg"]),
+    ("Agents", &["mcp"]),
+    ("More", &["completions", "help"]),
+];
+
+/// `clyote --help`: the commands under their headings, one line each.
+fn help_template() -> String {
+    let commands = Command::augment_subcommands(clap::Command::new("commands"));
+    let mut text = String::from("{about-with-newline}\n{usage-heading} {usage}\n");
+    for (heading, names) in HELP_GROUPS {
+        text.push_str(&format!("\n{heading}:\n"));
+        for name in *names {
+            let about = commands
+                .find_subcommand(name)
+                .and_then(clap::Command::get_about)
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            let label = if is_experimental(clyote_core::product::binary::CLI, &[name]) {
+                " (experimental)"
+            } else {
+                ""
+            };
+            text.push_str(&format!("  {name:<12} {about}{label}\n"));
+        }
+    }
+    text.push_str("\nOptions:\n{options}{after-help}");
+    text
+}
+
 #[derive(Parser)]
 #[command(
     name = clyote_core::product::binary::CLI,
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Extract data from APIs described by manifests and commit it to a destination"
+    about = "Extract data from APIs described by manifests and commit it to a destination",
+    help_template = help_template()
 )]
 pub(crate) struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
@@ -57,11 +97,11 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// List and describe the destinations this binary compiles in, or check access to one.
+    /// List, describe and check destinations.
     Destination(DestinationArgs),
-    /// List and describe the source manifests: the ones this binary ships and the ones of a bundle.
+    /// List, describe and download source manifests.
     Source(SourceArgs),
-    /// List the Pipeline files of a bundle, or write one Pipeline from flags and from what each manifest asks for.
+    /// Write, extend and list Pipeline files.
     Pipeline(PipelineArgs),
     // Removed: `clyote pipeline create` replaces it, `source list` its listing and `manifest import`
     // its manifest flags. The hidden stub refuses with exit code 2 and names the new path.
@@ -70,18 +110,18 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Inspect a manifest, pipeline, or run record file.
+    /// Describe a manifest, pipeline or run record file.
     Inspect(InspectArgs),
-    /// Import a manifest, print its config schema, and bootstrap its schemas and pagination.
+    /// Import a manifest and derive its schemas and pagination.
     Manifest(ManifestArgs),
-    /// List the streams the source of a pipeline offers, with their schemas.
+    /// List the streams a pipeline's source offers, with their schemas.
     Discover {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
         args: DiscoverArgs,
     },
-    /// Read a few pages from the source and check them against the schema, writing nothing.
+    /// Check a few pages against the schema, writing nothing.
     Sample {
         #[command(flatten)]
         name: PipelineName,
@@ -94,41 +134,41 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Run the check the manifest declares and discard the records it returns.
+    /// Run the check the manifest declares, writing nothing.
     Check {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
         args: ExecutionArgs,
     },
-    /// Read the selected streams and print their records and the state the read reached.
+    /// Print the records read and the state reached, writing nothing.
     Read {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
         args: ReadArgs,
     },
-    /// Run a pipeline: read its selected streams and commit them to its destination.
+    /// Read a pipeline's streams and commit them to its destination.
     Run {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
         args: RunArgs,
     },
-    /// Extract a named period of one stream again, behind the live cursor, without moving it.
+    /// Extract a past period of a stream again.
     Repair(RepairArgs),
     /// Explain a diagnostic code and how to resolve it.
     Explain {
         #[arg(value_name = "CODE")]
         code: String,
     },
-    /// Generate shell completions (`bash`, `zsh`, `fish`).
+    /// Print shell completions (`bash`, `zsh`, `fish`).
     Completions {
         /// Target shell (`bash`, `zsh`, `fish`).
         #[arg(value_name = "SHELL")]
         shell: String,
     },
-    /// Inspect one logical run through its pipeline-scoped commit pointer, or list the newest runs.
+    /// Show one run of a pipeline, or its newest runs.
     Status {
         #[command(flatten)]
         name: PipelineName,
@@ -156,20 +196,24 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Show the committed state of a pipeline or reset the state of one stream.
+    /// Show a pipeline's committed state, or reset one stream's.
     State(StateArgs),
     /// Maintain the Iceberg tables a destination publishes.
     Iceberg(commands::iceberg_maintenance::IcebergArgs),
-    /// Serve authenticated on-demand HTTP run requests for a Cloud Run Service.
-    Serve(ServeArgs),
-    /// Print the SHA-256 digest of a serve token read from standard input, for the serve token digest variables.
-    ServeTokenDigest(commands::serve_token_digest::ServeTokenDigestArgs),
+    /// Run pipelines on their schedule, or when a request asks.
+    #[command(args_conflicts_with_subcommands = true)]
+    Serve {
+        #[command(subcommand)]
+        command: Option<ServeCommand>,
+        #[command(flatten)]
+        args: Box<ServeArgs>,
+    },
     // The four other command surfaces. The product binary runs a surface it holds before anything
     // here reads the arguments; this `run` hands the process to the executable beside it when the word
     // is the first argument and the surface is not held. The variants exist for the listing in `--help`
     // and `help --json`, and for the refusal of an option written before the word
     // (`CommandTelemetry::Skipped`: nothing of them is observed here).
-    /// Transform what Clyote committed, as `clyote transform`: run a pipeline's SQL outputs, or develop SQL against a local Parquet file
+    /// Run SQL over what a pipeline committed.
     Transform {
         /// Arguments of `clyote transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`
         #[arg(
@@ -179,7 +223,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Enrich what Clyote committed, as `clyote enrich`: transcribe, summarize, score and classify each row with a model
+    /// Call a model for each committed row.
     Enrich {
         /// Arguments of `clyote enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`
         #[arg(
@@ -189,7 +233,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Operator commands of `clyote ops`: staged-object collection, flat parts, archive audit, run index repair and migration
+    /// Clean up, export, audit and migrate committed data.
     Ops {
         /// Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`
         #[arg(
@@ -199,7 +243,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Serve Clyote commands to an AI agent over MCP on stdio, as `clyote mcp`
+    /// Serve Clyote to an AI agent over MCP on stdio.
     Mcp {
         /// Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
         #[arg(
@@ -209,8 +253,9 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Validate a Pipeline document, with the Source and Destination documents it links,
-    /// without network or cloud access.
+    /// Check a pipeline's documents offline.
+    ///
+    /// Reads the Source and Destination documents the Pipeline links, without network or cloud access.
     Validate {
         #[command(flatten)]
         name: PipelineName,
@@ -224,8 +269,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Print help for a command, or emit the command tree as JSON.
+    /// Print help for a command, or the command tree as JSON.
     Help(HelpArgs),
+}
+
+#[derive(Subcommand)]
+enum ServeCommand {
+    /// Print the digest form of a serve token read from standard input, for the serve token digest
+    /// variables.
+    TokenDigest(commands::serve_token_digest::ServeTokenDigestArgs),
 }
 
 /// Effect and document annotations for every visible leaf command of `clyote`.
@@ -498,7 +550,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
-            path: &["serve-token-digest"],
+            path: &["serve", "token-digest"],
             takes_documents: &[],
             effect: Effect::None,
             effect_flags: &[],
@@ -615,8 +667,8 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     ),
     (&["serve"], CommandTelemetry::Own),
     (
-        &["serve-token-digest"],
-        observed("clyote.serve_token_digest"),
+        &["serve", "token-digest"],
+        observed("clyote.serve.token_digest"),
     ),
     (
         &["validate"],
@@ -828,7 +880,11 @@ fn dispatch(cli: Cli) -> ExitCode {
     if let Command::Help(args) = &cli.command {
         return commands::help::run(args, cli.json);
     }
-    if let Command::ServeTokenDigest(args) = &cli.command {
+    if let Command::Serve {
+        command: Some(ServeCommand::TokenDigest(args)),
+        ..
+    } = &cli.command
+    {
         return commands::serve_token_digest::run(args);
     }
     if let Err(message) = register_destinations() {
@@ -909,7 +965,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                 )
             }
         }
-        Command::Serve(args) => commands::serve::serve(args),
+        Command::Serve { args, .. } => commands::serve::serve(*args),
         Command::Transform { .. }
         | Command::Enrich { .. }
         | Command::Ops { .. }
@@ -918,9 +974,6 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Explain { .. } => unreachable!("`explain` returns before the adapters register"),
         Command::Help(_) => unreachable!("`help` returns before the adapters register"),
-        Command::ServeTokenDigest(_) => {
-            unreachable!("`serve-token-digest` returns before the adapters register")
-        }
         Command::Completions { shell } => {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();
