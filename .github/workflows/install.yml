@@ -1,0 +1,105 @@
+name: Install script
+# install.sh on the systems it names: its tests against a loopback server, a real install of the last
+# release on each Linux distribution, and the refusal on a system with musl. release.yml also
+# installs the macOS archive it builds.
+on:
+  push:
+    paths:
+      - install.sh
+      - dev/scripts/test-install.sh
+      - dev/scripts/stamp-install-script.sh
+      - .github/workflows/install.yml
+  pull_request:
+    paths:
+      - install.sh
+      - dev/scripts/test-install.sh
+      - dev/scripts/stamp-install-script.sh
+      - .github/workflows/install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # A published release with Linux archives.
+  RELEASED_VERSION: 0.2.0
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check the shell scripts
+        run: |
+          shellcheck --version
+          shellcheck -s sh install.sh dev/scripts/test-install.sh
+          shellcheck dev/scripts/stamp-install-script.sh dev/scripts/check-glibc-floor.sh \
+            dev/scripts/check-macos-download.sh dev/scripts/find-dry-run.sh \
+            dev/scripts/release-manifest.sh dev/scripts/push-release-images.sh \
+            dev/scripts/rehearse-release-images.sh dev/scripts/prune-dependency-cache.sh
+
+  linux:
+    name: linux (${{ matrix.distribution }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distribution: Ubuntu 22.04
+            image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+          - distribution: Ubuntu 24.04
+            image: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          - distribution: Debian 12
+            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Test install.sh and install the last release
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm --volume "$PWD:/src:ro" --env RELEASED_VERSION "$IMAGE" sh -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -qq -y --no-install-recommends ca-certificates curl wget python3 >/dev/null
+            useradd --create-home tester
+            # Not as root, so that the case without write permission runs.
+            su tester -c "sh /src/dev/scripts/test-install.sh"
+            su tester -c "CLYOTE_VERSION=$RELEASED_VERSION sh /src/install.sh"
+            su tester -c "/home/tester/.local/bin/clyote --version"
+            su tester -c "sh /src/install.sh --uninstall"
+            test ! -e /home/tester/.local/bin/clyote
+          '
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Test install.sh
+        run: dev/scripts/test-install.sh
+
+  alpine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check that a system with musl is refused
+        env:
+          IMAGE: alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+        run: |
+          docker run --rm --volume "$PWD:/src:ro" --env RELEASED_VERSION "$IMAGE" sh -ec '
+            if CLYOTE_VERSION=$RELEASED_VERSION sh /src/install.sh >/tmp/out 2>&1; then
+              cat /tmp/out
+              echo "install.sh installed on a system with musl" >&2
+              exit 1
+            fi
+            cat /tmp/out
+            grep -q musl /tmp/out
+            test ! -e "$HOME/.local/bin"
+          '

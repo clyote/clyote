@@ -4,6 +4,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Run
 
+- [Install](operations/install.md): `install.sh`, the systems it covers and what to do on the others.
 - [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a Clyote Transform stage over it, and `clyote-ops export`. The [CLI reference](reference/cli.md#clyote-pipeline-create) has the flags of `pipeline create`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.0/manifest.yaml) is the manifest it uses.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
 - [Create a connector from documentation](operations/connector-from-documentation.md)
