@@ -208,7 +208,7 @@ fn run_source_command(name: &str, args: &[&str]) -> (otlp::Receiver, std::proces
 
 #[test]
 fn the_commands_that_read_a_source_export_its_request_metrics() {
-    for name in ["dry-run", "check", "read"] {
+    for name in ["sample", "check", "read"] {
         let (receiver, output) = run_source_command(name, &[name]);
         assert!(
             output.status.success(),

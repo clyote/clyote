@@ -2,7 +2,7 @@
 //! executable when that holds them, or in an executable beside it. It verifies the product and
 //! release before any tool can run them.
 //!
-//! Clyote Enrich calls a paid model service. The server runs `clyote-enrich run` only for a pipeline that caps
+//! `clyote enrich` calls a paid model service. The server runs `clyote enrich run` only for a pipeline that caps
 //! its spend, names no endpoint but Google's Vertex origin, and has no `audio` block: see
 //! [`check_enrich`].
 use clyote_runtime::companion::Located;
@@ -16,7 +16,7 @@ pub(crate) const UNAVAILABLE: &str = "CLY-MCP-COMPANION-UNAVAILABLE";
 /// A pipeline given to `enrich_run` names a model endpoint other than Google's Vertex origin, or
 /// allows a custom endpoint.
 pub(crate) const ENDPOINT_REFUSED: &str = "CLY-MCP-ENDPOINT-REFUSED";
-/// A pipeline given to `enrich_run` has an `audio` block. Clyote Enrich would then read the audio files
+/// A pipeline given to `enrich_run` has an `audio` block. `clyote enrich` would then read the audio files
 /// that the rows name, from places the Pipeline document does not name.
 pub(crate) const AUDIO_REFUSED: &str = "CLY-MCP-AUDIO-REFUSED";
 
@@ -40,8 +40,8 @@ impl Companion {
         }
     }
 
-    pub(crate) fn name(self) -> &'static str {
-        self.identity().name
+    pub(crate) fn command(self) -> &'static str {
+        self.identity().command
     }
 }
 
@@ -79,7 +79,7 @@ pub(crate) fn install_hint(companion: Companion) -> String {
         "Use a {} built with that command, or set {} to a `{}` of the same release.",
         clyote_core::product::binary::CLI,
         companion.identity().bin_env,
-        companion.name()
+        companion.command()
     )
 }
 
@@ -103,26 +103,26 @@ pub(crate) fn reports_this_release(companion: Companion, output: &[u8]) -> bool 
     let Ok(identity) = serde_json::from_slice::<Value>(output) else {
         return false;
     };
-    identity["product"] == companion.name() && identity["version"] == env!("CARGO_PKG_VERSION")
+    identity["product"] == companion.command() && identity["version"] == env!("CARGO_PKG_VERSION")
 }
 
 /// Refuses an `enrich_run` that could send anything outside Google's Vertex origin or read a local
 /// file.
 ///
-/// Spending is not checked here: `clyote-enrich` enforces its token limits for every caller (the stage's
-/// `budget.max_tokens`, refused by `clyote-enrich validate` when missing, and the installation's
+/// Spending is not checked here: `clyote enrich` enforces its token limits for every caller (the stage's
+/// `budget.max_tokens`, refused by `clyote enrich validate` when missing, and the installation's
 /// `CLYOTE_TOKEN_LIMIT`), so this server has no limit of its own to keep in step with them. Its
 /// `audio` block, when it has one, is refused: audio files are read from the URIs of the rows,
 /// which the document does not name. The model endpoint, when the document names one, must be the
-/// Vertex origin of Google. A loopback endpoint is refused too: Clyote Enrich reads local files for a
+/// Vertex origin of Google. A loopback endpoint is refused too: `clyote enrich` reads local files for a
 /// loopback model, and a custom endpoint is refused even with `allow_custom_endpoint`. Without an
-/// `endpoint` the model is the Vertex origin of the block's `location`, whose host Clyote Enrich builds
+/// `endpoint` the model is the Vertex origin of the block's `location`, whose host `clyote enrich` builds
 /// under `googleapis.com`.
 ///
 /// `pipeline` is the document read with the parser `clyote` uses, and `argument` is the JSON
 /// Pointer of the pipeline argument that the refusal names.
 pub(crate) fn check_enrich(pipeline: &Value, argument: &str) -> Result<(), Refusal> {
-    // Every Clyote Enrich stage of the document is checked, whichever one the call runs: a document that
+    // Every `clyote enrich` stage of the document is checked, whichever one the call runs: a document that
     // holds one stage this server would not run is not run here at all.
     for stage in clyote_core::transform::stages(pipeline, clyote_core::transform::Tool::Enrich) {
         check_enrich_block(stage.id, stage.value, argument)?;
@@ -137,7 +137,7 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
             AUDIO_REFUSED,
             argument,
             format!(
-                "The stage `enrich.{id}` has an `audio` block. This server runs no pipeline with one: Clyote Enrich would read the audio files that the rows name, from places the Pipeline document does not name."
+                "The stage `enrich.{id}` has an `audio` block. This server runs no pipeline with one: `clyote enrich` would read the audio files that the rows name, from places the Pipeline document does not name."
             ),
         ));
     }
@@ -202,14 +202,14 @@ mod tests {
     #[test]
     fn an_executable_must_report_its_product_and_this_version() {
         let good = format!(
-            "{{\"product\":\"clyote-transform\",\"version\":\"{}\"}}\n",
+            "{{\"product\":\"clyote transform\",\"version\":\"{}\"}}\n",
             env!("CARGO_PKG_VERSION")
         );
         assert!(reports_this_release(Companion::Transform, good.as_bytes()));
         assert!(!reports_this_release(Companion::Enrich, good.as_bytes()));
         assert!(!reports_this_release(
             Companion::Transform,
-            b"clyote-transform 0.0.0\n"
+            b"clyote transform 0.0.0\n"
         ));
         assert!(!reports_this_release(
             Companion::Transform,
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn spending_is_left_to_enrich_whatever_the_block_sets() {
-        // The token limits are Clyote Enrich's: a block with no total is refused by `clyote-enrich validate`, not here.
+        // The token limits are `clyote enrich`'s: a block with no total is refused by `clyote enrich validate`, not here.
         for pipeline in [
             json!({}),
             json!({"enrich": {"a-enrich": {"budget": {"max_calls_per_run": 5}}}}),

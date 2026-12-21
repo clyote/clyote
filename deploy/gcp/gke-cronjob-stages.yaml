@@ -1,21 +1,21 @@
-# Example GKE CronJobs for periodic `clyote-transform run` and `clyote-enrich run`. Example only, not run:
+# Example GKE CronJobs for periodic `clyote transform run` and `clyote enrich run`. Example only, not run:
 # not applied to a cluster, and the two binaries were not started from these manifests.
 # Modelled on gke-cronjob.yaml, which runs `clyote run`; read its comments for the shared choices
 # (backoffLimit 0, the idempotency key from the Job name, UID 65532, a read-only root with a writable /tmp).
 #
-# The release image holds every command, under each of its names. Its entrypoint is `tini -- clyote`, and a Kubernetes
+# The release image holds every command in one executable. Its entrypoint is `tini -- clyote`, and a Kubernetes
 # `command` replaces the entrypoint, so each container names tini, the binary and nothing else in `command`;
-# `args` carries the subcommand. Replace `<version>@sha256:<image-digest>` as in gke-cronjob.yaml, or
+# `args` carries the command. Replace `<version>@sha256:<image-digest>` as in gke-cronjob.yaml, or
 # print the pinned reference with `deploy/resolve-image.sh <version>`.
 #
 # The schedules below are an example only: the extractor of gke-cronjob.yaml runs every 15 minutes, and
 # these start at minute 5 and minute 10 of each quarter hour. Choose the offsets for your own pipelines.
 # The NetworkPolicy of gke-networkpolicy.yaml selects pods by their `app` label; these pods use other
-# labels (`clyote-transform`, `clyote-enrich`), so that policy does not cover them until you add them.
+# labels (`clyote-stage-transform`, `clyote-stage-enrich`), so that policy does not cover them until you add them.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: clyote-transform
+  name: clyote-stage-transform
 spec:
   schedule: "5,20,35,50 * * * *"
   concurrencyPolicy: Forbid
@@ -28,7 +28,7 @@ spec:
       template:
         metadata:
           labels:
-            app: clyote-transform
+            app: clyote-stage-transform
         spec:
           serviceAccountName: clyote-workload-identity
           restartPolicy: Never
@@ -41,10 +41,11 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           containers:
-            - name: clyote-transform
+            - name: clyote-stage-transform
               image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-transform"]
+              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
               args:
+                - "transform"
                 - "run"
                 - "--pipeline"
                 - "/etc/clyote/config/pipelines/example-derived/pipeline.yaml"
@@ -62,7 +63,7 @@ spec:
                 - name: CLYOTE_INSTANCE_MEMORY_BYTES
                   valueFrom:
                     resourceFieldRef:
-                      containerName: clyote-transform
+                      containerName: clyote-stage-transform
                       resource: limits.memory
                       divisor: "1"
               resources:
@@ -99,7 +100,7 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: clyote-enrich
+  name: clyote-stage-enrich
 spec:
   schedule: "10,25,40,55 * * * *"
   concurrencyPolicy: Forbid
@@ -111,7 +112,7 @@ spec:
       template:
         metadata:
           labels:
-            app: clyote-enrich
+            app: clyote-stage-enrich
         spec:
           # Enrich calls Vertex AI with Application Default Credentials. With Workload Identity the
           # Google service account behind this Kubernetes ServiceAccount needs the Vertex AI access the
@@ -127,10 +128,11 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           containers:
-            - name: clyote-enrich
+            - name: clyote-stage-enrich
               image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-enrich"]
+              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
               args:
+                - "enrich"
                 - "run"
                 - "--pipeline"
                 - "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml"
@@ -148,7 +150,7 @@ spec:
                 - name: CLYOTE_INSTANCE_MEMORY_BYTES
                   valueFrom:
                     resourceFieldRef:
-                      containerName: clyote-enrich
+                      containerName: clyote-stage-enrich
                       resource: limits.memory
                       divisor: "1"
                 # An installation-wide token limit is optional. When CLYOTE_TOKEN_LIMIT is set,

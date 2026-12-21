@@ -1,5 +1,5 @@
 #![cfg(feature = "local")]
-//! End-to-end tests for `clyote-ops export` against a real local object store.
+//! End-to-end tests for `clyote ops export` against a real local object store.
 //!
 //! Each fixture commits through `clyote_core::commit::run_object_with_ports` and
 //! `clyote_formats::ConfiguredRecordSink`, so the store holds real commit pointers,
@@ -189,7 +189,7 @@ impl Fixture {
             .arg(self.pipeline_path())
             .args(args)
             .output()
-            .expect("run clyote-ops export")
+            .expect("run clyote ops export")
     }
 
     /// Decode one exported part. An ORC part carries no Clyote metadata, so its reader takes the
@@ -703,7 +703,7 @@ fn mode_conflicts_and_missing_flags_exit_with_usage_code() {
 
 /// Whether this build has a writer for the `duckdb` destination. The feature of this package is not the
 /// only way to it: a workspace build can turn on `duckdb` of `clyote-destinations` for another package.
-/// The `clyote-ops` binary of this package is built in the same Cargo invocation as this test
+/// The `clyote ops` binary of this package is built in the same Cargo invocation as this test
 /// executable, so both have the same answer, provided no test replaces the binary (the nested builds of
 /// the tests of other packages go to a target directory of their own).
 fn duckdb_compiled() -> bool {

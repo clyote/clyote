@@ -1,4 +1,4 @@
-//! The Clyote Transform stage `pipeline add --with transform` writes: the streams it reads, one output table
+//! The `clyote transform` stage `pipeline add --with transform` writes: the streams it reads, one output table
 //! for each with a starter SQL file, the primary key, and the table's schema.
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 /// The most characters of a table name a starter SQL file is written for.
 const MAX_TABLE_NAME: usize = 64;
 
-/// The flags of the Clyote Transform stage.
+/// The flags of the `clyote transform` stage.
 #[derive(Default)]
 pub(super) struct Flags {
     pub(super) stage: Option<String>,
@@ -93,7 +93,7 @@ fn starter_sql(relation: &str, columns: &[String]) -> String {
         .map(|column| format!("  {}", quoted(column)))
         .collect();
     format!(
-        "-- Clyote Transform starter for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
+        "-- `clyote transform` starter for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
          -- `{relation}` is the raw relation: the rows the raw pipeline committed.\n\
          SELECT\n{}\nFROM {relation}\n",
         list.join(",\n")
@@ -189,7 +189,7 @@ pub(super) fn build(
     for (table, relation) in &tables {
         if !valid_table(table) {
             return Err(Problem::refused(format!(
-                "{table:?} cannot name a Clyote Transform table: use lower-case letters, digits and '_' (at most {MAX_TABLE_NAME} characters, not starting with a digit)"
+                "{table:?} cannot name a `clyote transform` table: use lower-case letters, digits and '_' (at most {MAX_TABLE_NAME} characters, not starting with a digit)"
             )));
         }
         let input = inputs
@@ -211,7 +211,7 @@ pub(super) fn build(
         let columns = property_names(&schema);
         if columns.is_empty() {
             return Err(Problem::refused(format!(
-                "stream {relation:?} declares no columns, so there is nothing to select for its Clyote Transform table"
+                "stream {relation:?} declares no columns, so there is nothing to select for its `clyote transform` table"
             )));
         }
         let key = match keys.get(table) {

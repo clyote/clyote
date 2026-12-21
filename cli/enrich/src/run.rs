@@ -1,7 +1,7 @@
-//! `clyote-enrich run`: enrich what Clyote committed, and write each output table to the pipeline's GCS or
+//! `clyote enrich run`: enrich what Clyote committed, and write each output table to the pipeline's GCS or
 //! local destination.
 //!
-//! The command does what `clyote-transform run` does for a transform pipeline, step for step: read the limits
+//! The command does what `clyote transform run` does for a transform pipeline, step for step: read the limits
 //! and the transport pin, load the documents offline and check the `enrich` stage ([`crate::validate`]),
 //! load them again with the run's ports, then run the logical run the idempotency key names. The run is
 //! the input run of the shared derived-output runner (`clyote_runtime::derived`). It reads its source
@@ -11,7 +11,7 @@
 //! nested run of the output pipeline `<pipeline>--<table>`, then commits the source cursor.
 //! Commit protocol, lease, run record and idempotency-key reuse are the core's.
 //!
-//! The JSON result and the exit codes are `clyote-transform run`'s: `2` for a run that could not start, `3` for
+//! The JSON result and the exit codes are `clyote transform run`'s: `2` for a run that could not start, `3` for
 //! a failed run (a calls stop, the breaker, a model that refuses the credentials), `4` for a
 //! cancelled one. A run that would pass a token total (`budget.max_tokens`, or the installation's
 //! `CLYOTE_TOKEN_LIMIT`) makes no further call, publishes nothing of its window and exits `0` with
@@ -110,7 +110,7 @@ pub struct RunArgs {
 }
 
 impl RunArgs {
-    /// The same documents, as the arguments of `clyote-enrich validate`.
+    /// The same documents, as the arguments of `clyote enrich validate`.
     pub fn validate_args(&self) -> ValidateArgs {
         ValidateArgs {
             pipeline: self.pipeline.clone(),
@@ -120,7 +120,7 @@ impl RunArgs {
     }
 }
 
-/// The process entry of `clyote-enrich run`.
+/// The process entry of `clyote enrich run`.
 pub fn run(args: &RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading cancels it instead of
     // killing it.
@@ -402,7 +402,7 @@ fn lock_taxonomies(
 /// Records what a committed run did, and runs the drift check of each classification that sets it.
 /// The run has committed, so a failure here is reported on stderr and changes nothing: the stats of
 /// that run are missing from the drift window, and the drift check is made by the
-/// next run or by `clyote-enrich taxonomy drift`.
+/// next run or by `clyote enrich taxonomy drift`.
 fn record_run(
     valid: &Valid,
     pipeline_id: &str,

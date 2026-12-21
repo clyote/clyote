@@ -121,11 +121,11 @@ fn validates(bundle: &Bundle) {
         .arg(bundle.pipeline())
         .env(
             "CLYOTE_TRANSFORM_BIN",
-            accepting(bundle, clyote_core::product::binary::TRANSFORM),
+            accepting(bundle, clyote_core::product::command::TRANSFORM),
         )
         .env(
             "CLYOTE_ENRICH_BIN",
-            accepting(bundle, clyote_core::product::binary::ENRICH),
+            accepting(bundle, clyote_core::product::command::ENRICH),
         )
         .output()
         .unwrap();

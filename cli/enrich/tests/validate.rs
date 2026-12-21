@@ -1,4 +1,4 @@
-//! `clyote-enrich validate`: the offline check of an enrich pipeline. The tests run the real `clyote-enrich`
+//! `clyote enrich validate`: the offline check of an enrich pipeline. The tests run the real `clyote enrich`
 //! binary over a copy of the example project (`cli/enrich/examples/herbarium-memos`) and read its exit
 //! code, its standard output and its standard error.
 
@@ -61,7 +61,7 @@ impl Project {
             .current_dir(&self.dir)
             .stdin(Stdio::null())
             .output()
-            .expect("run clyote-enrich")
+            .expect("run clyote enrich")
     }
 
     fn validate_json(&self) -> Output {
@@ -378,7 +378,7 @@ fn validation_takes_no_network_and_no_store() {
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-enrich");
+        .expect("run clyote enrich");
     succeeded(&output);
 }
 
@@ -400,7 +400,7 @@ fn memo_skip_example_with_files_source_validates() {
         .current_dir(&project.dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-enrich");
+        .expect("run clyote enrich");
     let report = succeeded(&output);
     assert_eq!(report["source_type"], "files");
     assert!(report.get("warnings").is_none(), "{report}");
@@ -421,7 +421,7 @@ fn the_population_examples_validate_with_their_lists_recency_media_floor_and_run
             .current_dir(&project.dir)
             .stdin(Stdio::null())
             .output()
-            .expect("run clyote-enrich");
+            .expect("run clyote enrich");
         let report = succeeded(&output);
         assert_eq!(report["source_type"], adapter, "{file}: {report}");
         assert!(report.get("warnings").is_none(), "{file}: {report}");

@@ -180,7 +180,7 @@ fn assert_destination_not_compiled(kind: &str, feature: &str, destination: &str)
         "Destination type {kind} is not compiled into this build; rebuild with the Cargo feature `{feature}`."
     );
 
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let output = clyote(&[command, "--json"], &project);
         assert_eq!(output.status.code(), Some(2), "{command}");
         assert!(output.stdout.is_empty(), "{command}");
@@ -264,7 +264,7 @@ fn declarative_source_without_http_fails_validation_before_any_effect() {
     let entries = dir.entries();
     let message = "The api source type is not compiled into this build; rebuild with the Cargo feature `http`.";
 
-    for command in ["validate", "dry-run", "check"] {
+    for command in ["validate", "sample", "check"] {
         let output = clyote(&[command, "--json"], &project);
         assert_eq!(output.status.code(), Some(2), "{command}");
         assert!(output.stdout.is_empty(), "{command}");

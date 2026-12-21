@@ -513,7 +513,7 @@ fn execute(
 }
 
 /// Refuses an origin written under an older output contract version, which names its columns
-/// differently, as a run is refused: `clyote-ops migrate` moves it first. The code is noted as the
+/// differently, as a run is refused: `clyote ops migrate` moves it first. The code is noted as the
 /// failure of the step, where the run reports it.
 fn require_current_origins<'a, S: CommitControlPort + ?Sized>(
     store: &mut S,

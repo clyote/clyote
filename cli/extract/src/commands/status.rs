@@ -9,7 +9,7 @@ use uuid::Uuid;
 pub(crate) struct StatusArgs {
     /// Pipeline document whose destination stores the commit pointer.
     #[arg(long)]
-    pipeline: PathBuf,
+    pub(crate) pipeline: Option<PathBuf>,
     /// The run to inspect, a UUID. Without it, the newest runs of the pipeline are listed.
     #[arg(long)]
     run_id: Option<String>,
@@ -17,7 +17,7 @@ pub(crate) struct StatusArgs {
     #[arg(long, default_value_t = 10, conflicts_with = "run_id")]
     limit: u64,
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
 }
 
 pub(crate) fn status(args: StatusArgs) -> ExitCode {
@@ -40,7 +40,7 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_STARTED);
     }
     let cancellation = super::cancellation::HistoryCancellation;
-    let (exit_code, value) = match open_read_only(&args.pipeline) {
+    let (exit_code, value) = match open_read_only(args.pipeline.as_deref()) {
         Err(refusal) => refusal,
         Ok((loaded, mut control)) => {
             let location = control.location().to_owned();
@@ -208,7 +208,7 @@ const MAX_LISTED_RUNS: u64 = clyote_core::commit::MAX_RECENT_RUNS as u64;
 /// pipeline, or the refusal as an exit code and the value that names it. Shared by every
 /// read-only inspection of the commit pointer: `status` and `state show`.
 pub(super) fn open_read_only(
-    path: &std::path::Path,
+    path: Option<&std::path::Path>,
 ) -> Result<
     (
         clyote_core::ValidatedConfiguration,
@@ -216,7 +216,7 @@ pub(super) fn open_read_only(
     ),
     (u8, serde_json::Value),
 > {
-    let loaded = super::load_pipeline(Some(path)).map_err(|failure| {
+    let loaded = super::load_pipeline(path).map_err(|failure| {
         (
             EXIT_NOT_STARTED,
             clyote_runtime::load::operator_configuration_refusal(&failure),

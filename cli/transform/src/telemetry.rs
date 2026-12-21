@@ -1,5 +1,5 @@
-//! The metrics `clyote-transform` adds to the shared command span and counter: what each run
-//! committed and how long it took, and what `clyote-transform serve` refused.
+//! The metrics `clyote transform` adds to the shared command span and counter: what each run
+//! committed and how long it took, and what `clyote transform serve` refused.
 //!
 //! Every label value comes from a closed set defined here. A pipeline identifier is the one open
 //! label, and the pipeline's own document names it. No request body, row value, file path, token
@@ -26,7 +26,7 @@ pub const RUN_OUTCOMES: [&str; 6] = [
     "unknown",
 ];
 
-/// The reasons `clyote-transform serve` refuses a request it counts: a `401` and the three `400`
+/// The reasons `clyote transform serve` refuses a request it counts: a `401` and the three `400`
 /// answers.
 pub const REJECTION_REASONS: [&str; 4] = [
     "token_rejected",
@@ -56,7 +56,7 @@ pub(crate) fn run_finished(pipeline_id: &str, outcome: &str, records: u64, elaps
     let _ = (pipeline_id, outcome, records, elapsed);
 }
 
-/// Counts one request `clyote-transform serve` refused. `reason` is a member of
+/// Counts one request `clyote transform serve` refused. `reason` is a member of
 /// [`REJECTION_REASONS`].
 pub(crate) fn rejected(reason: &'static str) {
     #[cfg(feature = "otel-otlp")]
@@ -67,7 +67,7 @@ pub(crate) fn rejected(reason: &'static str) {
     let _ = reason;
 }
 
-/// Counts the failure of the listener's receive, which stops `clyote-transform serve`.
+/// Counts the failure of the listener's receive, which stops `clyote transform serve`.
 pub(crate) fn receive_failed() {
     #[cfg(feature = "otel-otlp")]
     if let Some(meter) = meter() {
@@ -111,7 +111,7 @@ fn record_rejection(meter: &Meter, reason: &'static str) {
         .u64_counter("transform.serve.rejections")
         .with_unit("{request}")
         .with_description(
-            "Requests clyote-transform serve refused, by closed reason (token_rejected, invalid_body, invalid_commit_event, invalid_trigger) ({request})",
+            "Requests clyote transform serve refused, by closed reason (token_rejected, invalid_body, invalid_commit_event, invalid_trigger) ({request})",
         )
         .build()
         .add(1, &[KeyValue::new("reason", reason)]);
@@ -123,7 +123,7 @@ fn record_receive_failure(meter: &Meter) {
         .u64_counter("transform.serve.receive_failures")
         .with_unit("{failure}")
         .with_description(
-            "Times the listener of clyote-transform serve failed to receive, which stops the service ({failure})",
+            "Times the listener of clyote transform serve failed to receive, which stops the service ({failure})",
         )
         .build()
         .add(1, &[]);

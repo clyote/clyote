@@ -1,4 +1,4 @@
-//! Collecting the run-index objects no pointer reaches (`clyote-ops history index --collect`).
+//! Collecting the run-index objects no pointer reaches (`clyote ops history index --collect`).
 //!
 //! Every archive batch writes a new root, new pages and new directory chunks and leaves the
 //! previous ones unreachable. The writer deletes the generation two back as it goes (`auto.rs`);

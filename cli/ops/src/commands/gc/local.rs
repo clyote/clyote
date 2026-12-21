@@ -1,4 +1,4 @@
-//! `clyote-ops gc` for a local destination. It collects the staged objects under
+//! `clyote ops gc` for a local destination. It collects the staged objects under
 //! `_clyote/staging/<pipeline>/` that no committed view or history references and that no live
 //! run owns (`LocalObjectStore::collect_staging_garbage`), and with `--files` also the landed raw
 //! files under `<path>/raw/<raw_path>/_files/<raw_name>/` that no committed row references

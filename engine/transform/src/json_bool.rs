@@ -1,4 +1,4 @@
-//! Strict JSON boolean lookup for Clyote Transform transforms.
+//! Strict JSON boolean lookup for `clyote transform` transforms.
 
 use std::sync::Arc;
 

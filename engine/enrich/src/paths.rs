@@ -1,4 +1,4 @@
-//! The logical names of Clyote Enrich's records inside a destination.
+//! The logical names of `clyote enrich`'s records inside a destination.
 //!
 //! Every record lies under `enrich/<pipeline>/` (or `enrich/shared/` for the cross-pipeline
 //! result cache). A control store maps that logical root to `<hidden>/control/enrich/`; see

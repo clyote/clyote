@@ -1,4 +1,4 @@
-//! `clyote-enrich taxonomy propose`: a draft taxonomy from a sample of the texts a classification reads.
+//! `clyote enrich taxonomy propose`: a draft taxonomy from a sample of the texts a classification reads.
 //!
 //! In order: the pipeline is checked offline; the classification is selected; the name and the
 //! version of the draft are settled (the next one after the approved file, or 1); the draft's object

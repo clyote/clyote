@@ -14,7 +14,7 @@
 //! grow with the number of rows.
 //!
 //! The commit protocol (output pipelines `<pipeline>--<table>`, keys, lease, replay) is the
-//! shared derived-output runner's, `clyote_runtime::derived`. This module keeps what is Clyote Transform's:
+//! shared derived-output runner's, `clyote_runtime::derived`. This module keeps what is `clyote transform`'s:
 //! the `transform` block read as a [`TransformPlan`], and the stage as a closure over DataFusion,
 //! [`SqlProducer`].
 
@@ -77,7 +77,7 @@ pub struct Stage<C> {
 }
 
 impl<C> Stage<C> {
-    /// The shared runner's stage, with Clyote Transform's SQL as the producer of each output's rows.
+    /// The shared runner's stage, with `clyote transform`'s SQL as the producer of each output's rows.
     fn into_derived(self) -> derived::Stage<C> {
         derived::Stage {
             block: Block::TRANSFORM,
@@ -208,7 +208,7 @@ impl OutputProducer for SqlProducer {
     }
 
     /// The output's SQL over the spooled input, read batch by batch, with each result batch
-    /// checked and handed to `emit` as the query makes it. The input's size has Clyote Transform's own
+    /// checked and handed to `emit` as the query makes it. The input's size has `clyote transform`'s own
     /// limits, in rows and bytes of tables; the memory budget bounds the query's working memory.
     fn produce_streaming(
         &mut self,

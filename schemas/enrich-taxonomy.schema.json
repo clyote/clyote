@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Clyote Enrich taxonomy document",
-  "description": "A versioned label set (`kind: taxonomy`). `clyote-enrich taxonomy propose` writes a draft, a person edits it, and `clyote-enrich taxonomy approve` writes the approved file into the configuration repository. Clyote Enrich classifies only with an approved taxonomy.",
+  "title": "`clyote enrich` taxonomy document",
+  "description": "A versioned label set (`kind: taxonomy`). `clyote enrich taxonomy propose` writes a draft, a person edits it, and `clyote enrich taxonomy approve` writes the approved file into the configuration repository. `clyote enrich` classifies only with an approved taxonomy.",
   "type": "object",
   "additionalProperties": false,
   "required": [

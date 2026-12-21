@@ -2,7 +2,7 @@
 //! tokens used in the current period, and the installation total with the ledger's use.
 //!
 //! [`View`] is plain data: [`View::to_json`] gives the `limits` object (`call`, `pipeline`,
-//! `global`) that `clyote-enrich describe --json` and `status` carry, and [`View::lines`] the text. Reading
+//! `global`) that `clyote enrich describe --json` and `status` carry, and [`View::lines`] the text. Reading
 //! the use is separate ([`stage_usage`], [`crate::ledger::usage`]), so a command that stays offline
 //! builds the view without it and prints the limits only.
 

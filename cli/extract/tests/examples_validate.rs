@@ -132,7 +132,11 @@ pipelines:
   - pipeline: pipeline.yaml
 "#,
     );
-    let output = validate("--serve-project", &serve, true);
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "--json"])
+        .arg(&serve)
+        .output()
+        .expect("run the Clyote CLI");
     assert_valid(&output);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let entries: Vec<ServeEntry<'_>> = report["pipelines"]

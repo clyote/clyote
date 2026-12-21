@@ -1,6 +1,6 @@
 //! Rate control: token buckets for requests and tokens per minute, and the concurrency limit that
 //! halves on a 429 and recovers on success (AIMD).
-//! Each output-table execution creates its own buckets in the Clyote Enrich process.
+//! Each output-table execution creates its own buckets in the `clyote enrich` process.
 
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;

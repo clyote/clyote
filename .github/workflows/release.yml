@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # The one place that names the registry and the image. The image is <REGISTRY>/<IMAGE_REPOSITORY>, pinned here and
-  # not derived from the name of the source repository: the tags are `X.Y.Z` and `X.Y.Z-ops`.
+  # not derived from the name of the source repository: the tags are `X.Y.Z`.
   REGISTRY: ghcr.io
   IMAGE_REPOSITORY: clyote/clyote
   # cosign v2.6.5, released 2026-08-06. Installed from the Go module proxy, which pins the code
@@ -187,22 +187,6 @@ jobs:
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$IMAGE:$VERSION-$ARCH" .
-      - name: Build the operator image for this architecture (push on a tag)
-        run: |
-          set -euo pipefail
-          VERSION="${RELEASE_TAG#v}"
-          IMAGE="$REGISTRY/${IMAGE_REPOSITORY}"
-          if [ "$PUBLISH" = true ]; then
-            output=(--sbom=true --provenance=mode=max --push)
-          else
-            output=(--load)
-          fi
-          docker buildx build --file deploy/Dockerfile --target ops --platform "linux/$ARCH" \
-            "${output[@]}" \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.version=$VERSION" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE:$VERSION-$ARCH-ops" .
       - name: Read the size of the shipped binary
         run: |
           set -euo pipefail
@@ -224,28 +208,16 @@ jobs:
           for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "package/$file"; done
           cmp LICENSE package/LICENSE
           cmp NOTICE package/NOTICE
-          for image in "$IMAGE" "$IMAGE-ops"; do
-            docker run --rm --entrypoint /bin/sh "$image" -ec '
-              cd /usr/share/doc/clyote
-              for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "$file"; done
-            '
-          done
-          while read -r package_name binary names; do
+          docker run --rm --entrypoint /bin/sh "$IMAGE" -ec '
+            cd /usr/share/doc/clyote
+            for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "$file"; done
+          '
+          while read -r package_name binary _; do
             case "$package_name" in ''|'#'*) continue ;; esac
             docker cp "$container:/usr/local/bin/$binary" "package/$binary"
             dev/scripts/check-default-binary-vocabulary.sh "package/$binary"
-            # Each further name is a link to the executable: both images must answer to it, and
-            # the archive carries it.
-            read -r -a links <<<"$names"
-            for name in "${links[@]}"; do
-              ln -sfn "$binary" "package/$name"
-              for image in "$IMAGE" "$IMAGE-ops"; do
-                answer=$(docker run --rm --entrypoint "/usr/local/bin/$name" "$image" --version)
-                [[ $answer == "$name "* ]]
-              done
-            done
             archive="assets/$binary-$VERSION-linux-$ARCH.tar.gz"
-            tar -czf "$archive" -C package "$binary" "${links[@]}" LICENSE NOTICE THIRD_PARTY_NOTICES
+            tar -czf "$archive" -C package "$binary" LICENSE NOTICE THIRD_PARTY_NOTICES
             for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do
               tar -xOzf "$archive" "$file" | cmp - "package/$file"
             done
@@ -294,12 +266,6 @@ jobs:
           printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'
           echo "$IMAGE@$DIGEST" > image-digest.txt
           cat image-digest.txt
-          docker buildx imagetools create --tag "$IMAGE:$VERSION-ops" \
-            "$IMAGE:$VERSION-amd64-ops" "$IMAGE:$VERSION-arm64-ops"
-          OPS_DIGEST=$(docker buildx imagetools inspect "$IMAGE:$VERSION-ops" --format '{{json .Manifest.Digest}}' | tr -d '"')
-          printf '%s' "$OPS_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'
-          echo "$IMAGE@$OPS_DIGEST" > ops-digest.txt
-          cat ops-digest.txt
       - name: Install cosign
         run: |
           set -euo pipefail
@@ -310,14 +276,10 @@ jobs:
           set -euo pipefail
           export PATH="$RUNNER_TEMP/bin:$PATH"
           REF=$(cat image-digest.txt)
-          OPS_REF=$(cat ops-digest.txt)
           cosign sign --yes "$REF"
-          cosign sign --yes "$OPS_REF"
-          for signed in "$REF" "$OPS_REF"; do
-            cosign verify "$signed" \
-              --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/v" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com
-          done
+          cosign verify "$REF" \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/v" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
       - name: Extract the SBOM of each platform
         run: |
           set -euo pipefail
@@ -332,7 +294,6 @@ jobs:
           name: release-publish
           path: |
             image-digest.txt
-            ops-digest.txt
             sbom-*.spdx.json
           if-no-files-found: error
   release:
@@ -394,8 +355,7 @@ jobs:
           VERSION="${RELEASE_TAG#v}"
           {
             cat published/release-notes.md
-            printf '\n## Images\n\nRuntime: `%s`\n\nOperations: `%s`\n\n' \
-              "$(cat published/image-digest.txt)" "$(cat published/ops-digest.txt)"
+            printf '\n## Image\n\n`%s`\n\n' "$(cat published/image-digest.txt)"
             cat "release-numbers-$RELEASE_TAG.md"
           } > release-body.md
           # A release candidate is a pre-release and never the latest release.
@@ -408,7 +368,7 @@ jobs:
             "published/sbom-$VERSION.spdx.json" \
             "release-numbers-$RELEASE_TAG.md" \
             sizes/binary-size-amd64.txt sizes/binary-size-arm64.txt \
-            published/image-digest.txt published/ops-digest.txt \
+            published/image-digest.txt \
             published/LICENSE published/NOTICE published/THIRD_PARTY_NOTICES \
             published/*.tar.gz published/*.tar.gz.sha256 \
             schemas/*.json

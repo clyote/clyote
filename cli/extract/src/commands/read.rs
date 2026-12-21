@@ -29,6 +29,13 @@ pub(crate) struct ReadArgs {
     source_config: Option<PathBuf>,
 }
 
+impl ReadArgs {
+    /// Whether an old invocation gave a flag that moved, which `read` refuses.
+    pub(crate) fn names_a_removed_flag(&self) -> bool {
+        self.source.is_some() || !self.stream.is_empty() || self.source_config.is_some()
+    }
+}
+
 pub(crate) struct ReadResult {
     pub(crate) records: Vec<(String, Value)>,
     pub(crate) state: BTreeMap<String, Value>,
@@ -38,7 +45,7 @@ pub(crate) struct ReadResult {
 }
 
 pub(crate) fn read(args: ReadArgs) -> ExitCode {
-    if args.source.is_some() || !args.stream.is_empty() || args.source_config.is_some() {
+    if args.names_a_removed_flag() {
         return super::moved(
             "read --source",
             "clyote pipeline create, then clyote read --pipeline <file>",

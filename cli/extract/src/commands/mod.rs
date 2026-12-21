@@ -166,7 +166,7 @@ pub(crate) fn load_executable_stream_with_ports(
 }
 
 /// [`load_executable_stream_with_ports`] for source-only commands (`read`, `discover`,
-/// `check`, `dry-run`): a Pipeline without a `destination` block loads its source side alone.
+/// `check`, `sample`): a Pipeline without a `destination` block loads its source side alone.
 pub(crate) fn load_executable_source_pipeline_with_ports(
     pipeline: Option<&Path>,
     scope: clyote_core::LoadScope,

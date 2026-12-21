@@ -44,7 +44,7 @@ evidence exists and the checks below pass.
 
 1. Obtain approval for the live development proof. Inventory the locked
    `google-cloud-*` family and its direct users in the workspace manifest,
-   GCS provider manifests, memory benchmark and Clyote Enrich. Record a baseline from
+   GCS provider manifests, memory benchmark and `clyote enrich`. Record a baseline from
    the current revisions and pins.
 2. Update the SDK family and lockfile as a compatible set. Move
    `google-cloud-secretmanager-v1` from the declared 1.10.0 line to the

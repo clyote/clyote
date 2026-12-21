@@ -1,7 +1,7 @@
-//! The `clyote-transform develop` command: the golden table, the Parquet output and the input errors.
+//! The `clyote transform develop` command: the golden table, the Parquet output and the input errors.
 //! Set `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1` to rewrite `tests/golden/survey_readings.txt` after a reviewed change.
 
-// The synthetic raw fixture of the `clyote-transform` library tests.
+// The synthetic raw fixture of the `clyote transform` library tests.
 #[path = "../../../engine/transform/tests/common/mod.rs"]
 mod common;
 
@@ -75,7 +75,7 @@ fn develop_reads_a_brotli_compressed_parquet_input_to_the_same_golden_table() {
         .arg("--sql")
         .arg(sql_path("survey_readings.sql"))
         .output()
-        .expect("clyote-transform runs");
+        .expect("clyote transform runs");
 
     assert!(
         output.status.success(),
@@ -114,7 +114,7 @@ fn develop_prints_the_survey_readings_table_that_matches_the_golden_file() {
         .arg("--sql")
         .arg(sql_path("survey_readings.sql"))
         .output()
-        .expect("clyote-transform runs");
+        .expect("clyote transform runs");
 
     assert!(
         output.status.success(),
@@ -145,7 +145,7 @@ fn develop_with_output_writes_parquet_with_the_declared_schema() {
         .arg("--output")
         .arg(&out)
         .status()
-        .expect("clyote-transform runs");
+        .expect("clyote transform runs");
 
     assert!(status.success());
     let reader = ParquetRecordBatchReaderBuilder::try_new(File::open(&out).expect("output exists"))
@@ -184,7 +184,7 @@ fn develop_fails_with_a_message_when_the_input_file_is_missing() {
         .arg("--sql")
         .arg(sql_path("survey_readings.sql"))
         .output()
-        .expect("clyote-transform runs");
+        .expect("clyote transform runs");
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -203,7 +203,7 @@ fn develop_reports_a_sql_error_and_exits_with_failure() {
         .arg("--sql")
         .arg(&sql)
         .output()
-        .expect("clyote-transform runs");
+        .expect("clyote transform runs");
 
     assert!(!output.status.success());
     assert!(!output.stderr.is_empty());

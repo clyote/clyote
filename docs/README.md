@@ -4,11 +4,11 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Run
 
-- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a Clyote Transform stage over it, and `clyote-ops export`. The [CLI reference](reference/cli.md#clyote-pipeline-create) has the flags of `pipeline create`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.0/manifest.yaml) is the manifest it uses.
+- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `clyote transform` stage over it, and `clyote ops export`. The [CLI reference](reference/cli.md#clyote-pipeline-create) has the flags of `pipeline create`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.0/manifest.yaml) is the manifest it uses.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
 - [Create a connector from documentation](operations/connector-from-documentation.md)
 - [Run status and Cloud Run logs](operations/run-status-and-logs.md)
-- [Clyote Transform](operations/transform.md) and [Clyote Enrich](operations/enrich.md): the companion tools that read what Clyote committed.
+- [`clyote transform`](operations/transform.md) and [`clyote enrich`](operations/enrich.md): the companion tools that read what Clyote committed.
 - [Windows operator commands](reference/windows-ops.md) for native PowerShell.
 
 ## Deploy
@@ -83,12 +83,12 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Date partitioning](architecture/date-partitioning.md) and [checkpointing partitioned streams](architecture/checkpoint-partitioned-streams-2026-11-23.md)
 - [Sub-minute pulls with `interval_seconds`](architecture/interval-loop-note.md) and [multi-pipeline hosting (`--serve-project`)](architecture/multi-pipeline-serve-2026-11-21.md)
 - [Event publication for `append_deduped` and mid-run resume](architecture/events-delta-and-resume-note.md) and [retrying unready child partitions (`partition_retry`)](architecture/survey-memos-retry-2026-11-21.md)
-- [The idle run](architecture/idle-run-note.md), [incremental append-deduped](architecture/incremental-append-deduped-2026-11-21.md), [the run index](architecture/run-index-note.md), [window bounds in identity](architecture/window-bounds-in-identity-2026-11-24.md), [conditional requests for a stream that polls](architecture/conditional-get-note.md), [BigQuery-readable raw layout](architecture/bigquery-readable-raw-layout-2026-11-20.md), [the Clyote Enrich analysis operation](architecture/enrich-analysis-operation-2026-11-21.md) and the [history repair design](architecture/repair-design-2026-12-05.md)
+- [The idle run](architecture/idle-run-note.md), [incremental append-deduped](architecture/incremental-append-deduped-2026-11-21.md), [the run index](architecture/run-index-note.md), [window bounds in identity](architecture/window-bounds-in-identity-2026-11-24.md), [conditional requests for a stream that polls](architecture/conditional-get-note.md), [BigQuery-readable raw layout](architecture/bigquery-readable-raw-layout-2026-11-20.md), [the `clyote enrich` analysis operation](architecture/enrich-analysis-operation-2026-11-21.md) and the [history repair design](architecture/repair-design-2026-12-05.md)
 
 ## Architecture Decision Records
 
 - [ADR-11-20-34](decisions/ADR-11-20-34-packaging-and-protocol.md): manifest scope, output evidence and multi-arch packaging
-- [ADR-24-6](decisions/ADR-24-6-transform-sql-engine.md): Apache DataFusion as Clyote Transform's SQL engine (**Accepted**)
+- [ADR-24-6](decisions/ADR-24-6-transform-sql-engine.md): Apache DataFusion as `clyote transform`'s SQL engine (**Accepted**)
 - [ADR-34](decisions/ADR-34-platform-tiers.md): platform tiers
 - [ADR-36](decisions/ADR-36-native-compiler-and-layout.md): native manifest compiler seam and sources layout (**Accepted**)
 - [ADR-44-49](decisions/ADR-44-49-workspace-and-packaging.md): workspace and packaging (**Accepted**)

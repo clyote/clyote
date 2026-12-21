@@ -1,6 +1,6 @@
-//! Clyote Enrich's enrichment contract.
+//! `clyote enrich`'s enrichment contract.
 //!
-//! Clyote Enrich is to enrichment what Clyote Transform is to transform. A Pipeline document with an `enrich` stage
+//! `clyote enrich` is to enrichment what `clyote transform` is to transform. A Pipeline document with an `enrich` stage
 //! says which operations (transcription, summary, sentiment, classification) run over each input row
 //! and which columns the output tables hold. This library holds the part that needs no file, no
 //! network and no store:

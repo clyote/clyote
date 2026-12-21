@@ -26,9 +26,9 @@ fn the_command_trees_match_their_output_schema() {
     let shapes = Shapes::of(&mut session);
     for (tool, binary) in [
         ("help", "clyote"),
-        ("transform_help", "clyote-transform"),
-        ("enrich_help", "clyote-enrich"),
-        ("ops_help", "clyote-ops"),
+        ("transform_help", "clyote transform"),
+        ("enrich_help", "clyote enrich"),
+        ("ops_help", "clyote ops"),
     ] {
         let tree = session.call(tool, json!({}));
         shapes.assert_success(CHECKED, tool, &tree);

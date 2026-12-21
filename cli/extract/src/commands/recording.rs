@@ -1,4 +1,4 @@
-//! The folder of a recording, for `--record` and `--replay` of `clyote dry-run` and
+//! The folder of a recording, for `--record` and `--replay` of `clyote sample` and
 //! `clyote check`. What a recording holds, and why it holds no credential, is in
 //! `clyote_core::recording`; this module only reads and writes its files and names its
 //! diagnostics.

@@ -1,12 +1,11 @@
 //! The `clyote` executable: every command of Clyote in one binary.
 //!
-//! The command surface is chosen before anything reads the arguments:
+//! The command surface is chosen before anything reads the arguments, by the first argument alone:
+//! the name the program is run under selects nothing.
 //!
-//! 1. The name the program is run under. `clyote-transform`, `clyote-enrich`, `clyote-ops` and
-//!    `clyote-mcp`, a link or a copy of this file, are those surfaces.
-//! 2. The first argument. `clyote transform|enrich|ops|mcp ...` runs that surface in this process,
-//!    unless `CLYOTE_<TOOL>_BIN` names another executable for it.
-//! 3. Otherwise extract and load. It also hands over a word whose surface this build leaves out, or
+//! 1. `clyote transform|enrich|ops|mcp ...` runs that surface in this process, unless
+//!    `CLYOTE_<TOOL>_BIN` names another executable for it.
+//! 2. Otherwise extract and load. It also hands over a word whose surface this build leaves out, or
 //!    that a variable overrides, to the executable the companion lookup finds.
 //!
 //! One process runs one surface: the panic hook, the log level and the telemetry providers are
@@ -15,8 +14,7 @@
 #[path = "../tests/unit/dispatch.rs"]
 mod tests;
 
-use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::ffi::OsString;
 use std::process::ExitCode;
 
 use clyote_core::product::binary;
@@ -68,18 +66,6 @@ enum Route {
     Extract(Vec<OsString>),
 }
 
-/// The word of the surface that `program`, the name the executable was run under, names.
-fn alias_word(program: &OsStr) -> Option<&'static str> {
-    let name = Path::new(program).file_name()?.to_str()?;
-    let name = name
-        .strip_suffix(std::env::consts::EXE_SUFFIX)
-        .unwrap_or(name);
-    forward::FORWARDED
-        .iter()
-        .find(|(_, tool)| tool.name == name)
-        .map(|&(word, _)| word)
-}
-
 /// The route of `args`, the program name first. `holds` says whether this build holds the surface of
 /// a word, and `overridden` whether a variable names another executable for a tool.
 fn route(
@@ -87,9 +73,6 @@ fn route(
     holds: impl Fn(&str) -> bool,
     overridden: impl Fn(&Tool) -> bool,
 ) -> Route {
-    if let Some(word) = args.first().and_then(|program| alias_word(program)) {
-        return Route::Surface(word, args);
-    }
     let selected = args
         .get(1)
         .and_then(|word| forward::tool_for(word))
@@ -118,7 +101,7 @@ fn main() -> ExitCode {
     match route(args, |word| entry(word).is_some(), overridden) {
         Route::Surface(word, args) => match entry(word) {
             Some(run) => run(args),
-            // A link of a surface's name to a build that leaves the surface out.
+            // `route` selects only a surface this build holds.
             None => clyote_runtime::exit::command_not_compiled(binary::CLI, word, word, false),
         },
         Route::Extract(args) => clyote_extract::run(args),

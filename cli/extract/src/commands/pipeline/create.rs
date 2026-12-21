@@ -37,7 +37,7 @@ pub(super) struct CreateArgs {
     #[arg(long)]
     source: String,
     /// A destination id `destination list` shows as available. Optional for a Pipeline used only
-    /// with `validate`, `read`, `discover`, `check` and `dry-run`.
+    /// with `validate`, `read`, `discover`, `check` and `sample`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.

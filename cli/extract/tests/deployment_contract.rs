@@ -262,7 +262,7 @@ fn dockerfile_stage<'a>(dockerfile: &'a str, name: &str) -> &'a str {
 }
 
 #[test]
-fn the_ops_stage_ships_the_clyote_ops_binary() {
+fn the_image_holds_one_executable_and_ops_is_an_argument_of_it() {
     let dockerfile = read(&repository_root().join("deploy/Dockerfile"));
     assert!(
         dockerfile
@@ -272,10 +272,14 @@ fn the_ops_stage_ships_the_clyote_ops_binary() {
     );
     assert!(dockerfile.contains("deploy/build-binaries.sh /out/bin"));
     assert!(dockerfile.contains("COPY --from=builder /out/bin/ /usr/local/bin/"));
-    let stage = dockerfile_stage(&dockerfile, "ops");
+    let stage = dockerfile_stage(&dockerfile, "runtime");
     assert!(
-        stage.contains("ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/clyote-ops\"]"),
-        "the ops stage must run clyote-ops under tini"
+        stage.contains("ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/clyote\"]"),
+        "the runtime stage must run clyote under tini"
+    );
+    assert!(
+        !dockerfile.contains("FROM base AS ops"),
+        "there is no second image for the operator commands"
     );
 }
 

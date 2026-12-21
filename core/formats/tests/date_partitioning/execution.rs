@@ -63,6 +63,7 @@ impl Project {
     pub fn load(
         &self,
     ) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
+        Store::register_destination();
         for (name, value) in [
             ("source", &self.source),
             ("pipeline", &self.pipeline),

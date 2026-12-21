@@ -1,4 +1,4 @@
-//! `clyote-ops flat-parts`: finish the flat parts publication of a pipeline whose destination has
+//! `clyote ops flat-parts`: finish the flat parts publication of a pipeline whose destination has
 //! `layout: flat_parts`, as its next run would, without running it. With `--prune`, it also deletes
 //! published names outside each stream's current list, which only a publisher that crashed or lost
 //! to another one between two lists can leave. With `--compact`, it merges each closed day of each

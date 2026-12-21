@@ -85,7 +85,7 @@ Because an identifier comes from a document, a schema or a stream name, every id
 when it enters SQL. A double quote is doubled and every other character, a semicolon or a space
 included, is part of the name. Every value is a bind parameter or `COPY` data. An empty name, a
 name with NUL and a name over 63 bytes are refused when the document is validated. Column names
-that start with `_clyote_` and the name `_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a Clyote Enrich stage.
+that start with `_clyote_` and the name `_clyote_record_json` are reserved, except the `_clyote_enrich_*` row columns of a `clyote enrich` stage.
 
 ## Types
 

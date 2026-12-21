@@ -5,13 +5,13 @@
 # Auth & secret handling:
 # - Behind Cloud Run IAM, the Google OIDC identity token travels in `Authorization: Bearer <id_token>`
 #   and Cloud Run strips its signature before reaching the container. Therefore, send the Clyote serve
-#   token in `X-Clyote-Token` (or `CLYOTE_SERVE_AUTH_HEADER`; `clyote-transform serve` uses `X-Clyote-Transform-Token`).
+#   token in `X-Clyote-Token` (or `CLYOTE_SERVE_AUTH_HEADER`; `clyote transform serve` uses `X-Clyote-Transform-Token`).
 # - Read the serve token (>= 32 bytes of printable ASCII, no space or newline, generated with `openssl rand -base64 32 | tr -d '\n'`)
 #   from an Airflow Connection password or Variable/Secrets backend, never hardcoded in DAG code.
 #   Write it without a trailing newline (for
 #   example `airflow variables set clyote_serve_auth_token "$(openssl rand -base64 32 | tr -d '\n')"`
 #   or `printf '%s' "$TOKEN"` when seeding a secrets backend).
-# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote-transform serve`
+# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote transform serve`
 #   `POST /commit`) cannot be reached by push subscriptions while the token is enabled.
 #
 # Answers of `POST /run` and what this task does (docs/operations/orchestrators.md, "Keys and

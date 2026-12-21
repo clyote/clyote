@@ -302,7 +302,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         1
     );
 
-    // A span nested in a command that is counted once elsewhere (`clyote-ops migrate`): it keeps
+    // A span nested in a command that is counted once elsewhere (`clyote ops migrate`): it keeps
     // its outcome and detail as attributes and its Error status, and adds no count and no series.
     let migrated = super::observed_command("clyote-ops.migrate", "other", || {
         let nested = Operation::start("clyote.migrate", &[]);

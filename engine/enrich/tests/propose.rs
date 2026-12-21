@@ -356,7 +356,7 @@ fn approval_stamps_the_draft_and_keeps_its_labels_and_provenance() {
     );
     assert_eq!(approved.labels, draft.labels);
     assert_eq!(approved.proposed, draft.proposed);
-    // The approved text is a valid taxonomy that Clyote Enrich may classify with.
+    // The approved text is a valid taxonomy that `clyote enrich` may classify with.
     let value: Value = serde_saphyr::from_str(&approved.to_yaml()).unwrap();
     assert_eq!(parse_taxonomy(&value).expect("valid"), approved);
 }

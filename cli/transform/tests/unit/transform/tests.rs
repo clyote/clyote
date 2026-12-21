@@ -28,7 +28,7 @@ const REFUSED_NAMES: &[&str] = &[
     "", "A", "Surveys", "1a", "-", "a-b", "a b", "a.b", "a/b", " a", "a\n", "é",
 ];
 
-/// Whether Clyote Transform takes `name` as an input relation. Only its request check refuses a name, so a name that
+/// Whether `clyote transform` takes `name` as an input relation. Only its request check refuses a name, so a name that
 /// passes it runs the query, which reads no relation and completes.
 fn transform_takes_relation(name: &str) -> bool {
     let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)]));
@@ -40,7 +40,7 @@ fn transform_takes_relation(name: &str) -> bool {
         {
             false
         }
-        Err(error) => panic!("clyote-transform refused {name:?} for another reason: {error:?}"),
+        Err(error) => panic!("clyote transform refused {name:?} for another reason: {error:?}"),
     }
 }
 
@@ -57,8 +57,8 @@ fn core_takes_stream_name(name: &str) -> bool {
     }
 }
 
-/// Clyote Transform and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
-/// also caps a name at 64 bytes, so every name the core takes, Clyote Transform takes too.
+/// `clyote transform` and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
+/// also caps a name at 64 bytes, so every name the core takes, `clyote transform` takes too.
 #[test]
 fn transform_and_the_core_agree_on_relation_names() {
     for name in ACCEPTED_NAMES {
@@ -76,12 +76,12 @@ fn transform_and_the_core_agree_on_relation_names() {
     let longest = "a".repeat(64);
     assert!(
         transform_takes_relation(&longest) && core_takes_stream_name(&longest),
-        "64 bytes is the core's limit, and Clyote Transform takes it"
+        "64 bytes is the core's limit, and `clyote transform` takes it"
     );
     let too_long = "a".repeat(65);
     assert!(
         transform_takes_relation(&too_long) && !core_takes_stream_name(&too_long),
-        "the core refuses 65 bytes, and Clyote Transform has no length limit"
+        "the core refuses 65 bytes, and `clyote transform` has no length limit"
     );
 }
 
@@ -655,7 +655,8 @@ fn file_metadata_columns_can_pass_through_a_transform() {
             &format!("SELECT 'fixture' AS {column} FROM pokemon"),
             target(&[(column, DataType::Utf8, false, Some(1))]),
         );
-        run_outputs(&sql, &pokemon(), &targets).expect("file metadata is carried to Clyote Enrich");
+        run_outputs(&sql, &pokemon(), &targets)
+            .expect("file metadata is carried to `clyote enrich`");
     }
     for column in [
         "_clyote_file_unknown",

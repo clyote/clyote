@@ -1,4 +1,4 @@
-//! `clyote pipeline add`: one stage of Clyote Transform or Clyote Enrich added to a Pipeline file that exists.
+//! `clyote pipeline add`: one stage of `clyote transform` or `clyote enrich` added to a Pipeline file that exists.
 //!
 //! The file is never reformatted: the stage's lines are inserted, the result is written to a temporary
 //! file beside the Pipeline, checked as `validate` checks it (the Pipeline itself, then the tool's
@@ -233,7 +233,7 @@ fn child_args(temporary: &Path, stage: &str) -> Vec<OsString> {
     ]
 }
 
-/// The output schema Clyote Enrich computes for the stage's table, or why it could not be read.
+/// The output schema `clyote enrich` computes for the stage's table, or why it could not be read.
 fn computed_schema(temporary: &Path, stage: &str, table: &str) -> Result<Option<Value>, Problem> {
     let Ok(enrich) = companion::installed(&companion::ENRICH) else {
         return Ok(None);
@@ -250,13 +250,13 @@ fn computed_schema(temporary: &Path, stage: &str, table: &str) -> Result<Option<
         let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
         text.push_str(&String::from_utf8_lossy(&output.stderr));
         return Err(Problem::refused(format!(
-            "clyote-enrich refused the stage: {}",
+            "clyote enrich refused the stage: {}",
             text.trim()
         )));
     }
     serde_json::from_slice(&output.stdout)
         .map(Some)
-        .map_err(|_| Problem::refused("clyote-enrich did not print a table schema"))
+        .map_err(|_| Problem::refused("clyote enrich did not print a table schema"))
 }
 
 fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
@@ -366,7 +366,7 @@ fn add(args: &AddArgs) -> Result<Done, Vec<Problem>> {
             }
             None => {
                 warning = Some(
-                    "clyote-enrich is not installed: the output schema of the stage is the placeholder {type: object}; run `clyote-enrich validate --print-schema` and write the schema in".to_owned(),
+                    "clyote enrich is not installed: the output schema of the stage is the placeholder {type: object}; run `clyote enrich validate --print-schema` and write the schema in".to_owned(),
                 );
             }
         }

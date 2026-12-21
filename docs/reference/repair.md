@@ -660,7 +660,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 
 ## What readers see
 
-- **Through the commit pointer** (`clyote-view`, Clyote Transform, Clyote Enrich): a repair window's files appear with the commit
+- **Through the commit pointer** (`clyote-view`, `clyote transform`, `clyote enrich`): a repair window's files appear with the commit
   that adds them, after every file committed before. A `clyote-view` cursor reads them as new objects of a view
   that only grew, so the derived tables receive the repaired rows on their next run.
 - **The raw folder** (`raw/<raw_path>/<raw_name>/[dt=D/]part-<n>.parquet`): the files arrive after the commit,
@@ -668,7 +668,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
   window's files and not the rest. A file never replaces another, and a name never changes its bytes.
 - **An external table over the raw folder**: the repaired rows appear in their days when the copy completes. A
   table that caches its file list shows them after its next refresh.
-- **Compaction**: `clyote-ops flat-parts --compact` merges a closed day's files, the repair's files included,
+- **Compaction**: `clyote ops flat-parts --compact` merges a closed day's files, the repair's files included,
   into one file. During the merge, a reader that lists the folder can count the merged rows twice, never fewer.
 - **Events**: a repair commit announces its rows like any commit. Each written row has an event, and a skipped
   row has none. With `commit_notifications`, the `run.committed` event names the repair in its `repair` field.
@@ -676,7 +676,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 
 ## Adopting files produced elsewhere (planned, not in this release)
 
-`clyote-ops flat-parts --adopt` is specified below and is not implemented in this release. When built, it adds Parquet files that were made outside Clyote to a stream, through the same commit. Put the files under the stream's inbox, not in its raw folder:
+`clyote ops flat-parts --adopt` is specified below and is not implemented in this release. When built, it adds Parquet files that were made outside Clyote to a stream, through the same commit. Put the files under the stream's inbox, not in its raw folder:
 
 ```text
 raw/<raw_path>/_adopt/<raw_name>/[dt=YYYY-MM-DD/]<any name>.parquet
@@ -686,8 +686,8 @@ A file placed directly in the raw folder under a `part-…` name is deleted by `
 maintenance tick, because it is not in the stream's list.
 
 ```sh
-clyote-ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt
-clyote-ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt --apply
+clyote ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt
+clyote ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt --apply
 ```
 
 Without `--apply`, adoption checks each file and prints the result; it writes nothing. With `--apply`, it takes
@@ -792,7 +792,7 @@ Beside the eight cases, the Gate runs these proofs, through the `clyote` binary 
   the period of each of the three, `skip_existing` and `when_changed` are refused for each with
   `CLY-REPAIR-DEDUP-FORMAT-UNSUPPORTED`, and an Avro `append_deduped` stream is merged by key. `duckdb` writes no file
   format. The `gcs`, `s3` and `azure_blob` stores have no repair test with another format than Parquet.
-- **A view migrated by `clyote-ops migrate`**, in the in-memory harness of the core tests
+- **A view migrated by `clyote ops migrate`**, in the in-memory harness of the core tests
   (`core/core/tests/unit/execution/tests/repair_run.rs`): a `replace` repair of a period that cuts through migrated
   parts replaces it, removes the superseded parts from the view and deletes them at their migrated names, and a repair
   of an `append_deduped` stream merges into the migrated view by key. A repair never reads the moved-part records.
@@ -812,7 +812,7 @@ defined in `.github/workflows/gate.yml`.
 - Asynchronous job streams whose creation request sends the window.
 - `skip_existing` and `when_changed` on Parquet output only (an object store); a table destination takes them whatever its columns, with a primary key of top-level columns.
 - Windows are read one after the other, never in parallel.
-- `run.committed` event `repair` metadata, `clyote-ops flat-parts --adopt`, and `clyote serve`-scheduled repairs are not in this release.
+- `run.committed` event `repair` metadata, `clyote ops flat-parts --adopt`, and `clyote serve`-scheduled repairs are not in this release.
 - At most 64 open or complete repairs per pipeline.
 
 ## JSON output
@@ -884,7 +884,7 @@ always `null`: an abandon is not a run.
 
 ## MCP tools
 
-`clyote-mcp` offers one tool per command, with the command's arguments as the tool's arguments:
+`clyote mcp` offers one tool per command, with the command's arguments as the tool's arguments:
 
 | Tool | Command | Kind | Needs `--allow-effects` |
 | --- | --- | --- | --- |
@@ -895,7 +895,7 @@ always `null`: an abandon is not a run.
 
 For `dedup: replace` and `dedup: when_changed`, `repair_run` also requires the MCP confirmation `<pipeline id>:repair_replace:<stream>` and uses one destructive call. See [the MCP guard](../operations/mcp.md#the-guard).
 
-`clyote-ops flat-parts --adopt` has no MCP tool, like every `clyote-ops` command.
+`clyote ops flat-parts --adopt` has no MCP tool, like every `clyote ops` command.
 
 ## Diagnostics
 

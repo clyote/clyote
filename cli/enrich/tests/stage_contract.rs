@@ -1,4 +1,4 @@
-//! The output contract through `clyote-enrich run`, on a local destination: a destination still on
+//! The output contract through `clyote enrich run`, on a local destination: a destination still on
 //! contract version 2 is refused before anything is written, and an enrich output carries the six
 //! `_clyote_*` columns of the contract with its names and types and records the contract version as
 //! an extractor destination does.
@@ -189,7 +189,7 @@ fn enrich_run_refuses_a_destination_on_contract_version_2_and_writes_nothing() {
     assert!(
         refused["hint"]
             .as_str()
-            .is_some_and(|hint| hint.contains("clyote-ops migrate")),
+            .is_some_and(|hint| hint.contains("clyote ops migrate")),
         "the refusal names the command: {refused}"
     );
     assert_eq!(fake.seen().len(), calls, "a refused run called the model");
@@ -261,7 +261,7 @@ fn enrich_outputs_carry_the_six_control_columns_and_record_the_contract_version(
             type_of(name);
         }
         // The writer adds these six under the prefix. The only other names under it are the row
-        // columns of Clyote Enrich, which the table's own schema declares.
+        // columns of `clyote enrich`, which the table's own schema declares.
         let (enrich, mut writer): (Vec<&str>, Vec<&str>) = columns
             .iter()
             .map(|(name, _)| name.as_str())
@@ -273,7 +273,7 @@ fn enrich_outputs_carry_the_six_control_columns_and_record_the_contract_version(
         for name in enrich {
             assert!(
                 clyote_enrich::row_columns().contains(&name),
-                "{name} is not a row column of Clyote Enrich"
+                "{name} is not a row column of `clyote enrich`"
             );
         }
     }

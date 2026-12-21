@@ -1,5 +1,5 @@
-//! The `clyote-enrich` command line: its arguments, its help annotations, its telemetry table and its
-//! dispatch. The `clyote-enrich` executable and `clyote enrich` both call [`run`].
+//! The `clyote enrich` command line: its arguments, its help annotations, its telemetry table and its
+//! dispatch. The `clyote enrich` executable and `clyote enrich` both call [`run`].
 
 #[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]
@@ -21,15 +21,16 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
 use clyote_runtime::cli as bootstrap;
 use clyote_runtime::panic_hook;
+use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 #[derive(Parser)]
 #[command(
-    name = product::binary::ENRICH,
+    name = product::command::ENRICH,
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Enrich what Clyote committed: transcribe, summarize, score and classify each row with a model"
+    about = "Enrich what Clyote committed: transcribe, summarize, score and classify each row with a model (experimental)"
 )]
 struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
@@ -51,17 +52,32 @@ enum Command {
     /// Enrich what Clyote committed: call the model for each input row and write each output table
     /// to the pipeline's GCS or local destination. Exit codes: 0 succeeded, 2 could not start, 3
     /// failed (budget, breaker, credentials), 4 cancelled.
-    Run(Box<RunArgs>),
+    Run {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<RunArgs>,
+    },
     /// Print what a run would call and cost: items, model calls, cache hits, tokens and USD. Nothing
     /// is paid and nothing is written.
-    Plan(Box<PlanArgs>),
+    Plan {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<PlanArgs>,
+    },
     /// Print what a stage holds in its control area, read only: its batch jobs and their phase, the
     /// installation ledger's holds for batch jobs and running runs, and the tokens used in
     /// the period at each level. No model is called and nothing is written or released.
     Status(StatusArgs),
     /// Check a pipeline's enrich stage, its taxonomy and prompt files and its output table
     /// schemas without network, store or lease: exit code 0 when valid, 2 when not.
-    Validate(ValidateArgs),
+    Validate {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: ValidateArgs,
+    },
     /// Print what a pipeline's enrich stage reads, calls and writes, offline: the input stream,
     /// what each operation reads, the model, the three token limits and, per output table, its complete
     /// schema and output pipeline id.
@@ -105,7 +121,7 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for every visible leaf command of `clyote-enrich`.
+/// Effect and document annotations for every visible leaf command of `clyote enrich`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
@@ -216,7 +232,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `clyote-enrich`, by its path, beside
+/// The telemetry of every visible leaf command of `clyote enrich`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `enrich.` and its path with dots and `_`
 /// for `-`; `run`, `plan` and `eval` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
@@ -248,14 +264,14 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["help"], CommandTelemetry::Skipped),
 ];
 
-/// Run `clyote-enrich` with `args`, the program name first. It is the whole of a process: it installs
+/// Run `clyote enrich` with `args`, the program name first. It is the whole of a process: it installs
 /// the panic hook, settles the log level and starts the telemetry, each of which a process has once.
 pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     panic_hook::install();
-    let args = bootstrap::named(args, product::binary::ENRICH);
+    let args = bootstrap::named(args, product::command::ENRICH);
     if let Some(code) =
-        bootstrap::answer_version_json(product::binary::ENRICH, env!("CARGO_PKG_VERSION"), &args)
+        bootstrap::answer_version_json(product::command::ENRICH, env!("CARGO_PKG_VERSION"), &args)
     {
         return code;
     }
@@ -279,13 +295,31 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 /// `run`, `plan` and `eval` open their own spans here.
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
-        Command::Run(args) => {
-            clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
+        Command::Run { name, mut args } => {
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, "enrich run", quiet) {
+                Ok(()) => {
+                    clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
+                }
+                Err(code) => code,
+            }
         }
-        Command::Plan(args) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
+        Command::Plan { name, mut args } => {
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, "enrich plan", quiet) {
+                Ok(()) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
+                Err(code) => code,
+            }
+        }
         Command::Eval(args) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
         Command::Status(args) => status(&args),
-        Command::Validate(args) => validate(&args),
+        Command::Validate { name, mut args } => {
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, "enrich validate", quiet) {
+                Ok(()) => validate(&args),
+                Err(code) => code,
+            }
+        }
         Command::Describe(args) => describe(&args),
         Command::Taxonomy { command } => taxonomy(&command),
         Command::Cache { command } => cache(&command),
@@ -293,7 +327,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Completions { shell } => {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();
-            clyote_runtime::exit::print_shell_completions(product::binary::ENRICH, &shell, &names)
+            clyote_runtime::exit::print_shell_completions(product::command::ENRICH, &shell, &names)
         }
         Command::Help { path } => clyote_runtime::help::run_help_command(
             &Cli::command(),
@@ -314,6 +348,6 @@ mod help_drift_tests {
     #[test]
     fn u14_t24_enrich_help_tree_has_no_drift() {
         verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
-            .unwrap_or_else(|errors| panic!("clyote-enrich help drifted:\n{}", errors.join("\n")));
+            .unwrap_or_else(|errors| panic!("clyote enrich help drifted:\n{}", errors.join("\n")));
     }
 }

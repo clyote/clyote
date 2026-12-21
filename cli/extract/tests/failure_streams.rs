@@ -27,7 +27,7 @@ const ROWS: &[Row] = &[
         code: "CLY-FILE-READ",
     },
     Row {
-        args: &["dry-run", "--pipeline", "missing.yaml"],
+        args: &["sample", "--pipeline", "missing.yaml"],
         exit: 2,
         code: "CLY-FILE-READ",
     },

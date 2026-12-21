@@ -104,7 +104,7 @@ fn run_in(name: &str, args: &[&str], files: &[(&str, &str)]) -> Output {
         .current_dir(&dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run clyote-ops");
+        .expect("run clyote ops");
     let _ = std::fs::remove_dir_all(&dir);
     output
 }
@@ -166,7 +166,7 @@ fn a_malformed_repartition_plan_file_keeps_its_exit_code_and_output() {
         args,
         &output,
         2,
-        "{\"code\":\"repartition_plan_invalid\",\"hint\":\"Generate a fresh plan with clyote-ops repartition plan.\"}\n",
+        "{\"code\":\"repartition_plan_invalid\",\"hint\":\"Generate a fresh plan with clyote ops repartition plan.\"}\n",
         "Repartition failed: repartition_plan_invalid\n",
     );
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));

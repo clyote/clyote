@@ -6,7 +6,7 @@
 //! against the `config_schema` of its destination type, which every build can read.
 //! `cli/extract/tests/documentation_blocks.rs` runs `clyote validate` over each Pipeline block, on
 //! the features the build has, and `cli/transform/tests/documentation_blocks.rs` checks the bundle of
-//! the Clyote Transform page.
+//! the `clyote transform` page.
 mod common;
 
 use serde_json::Value;

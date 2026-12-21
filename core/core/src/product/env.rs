@@ -27,17 +27,17 @@ pub const ENRICH_BIN: &str = "CLYOTE_ENRICH_BIN";
 
 // --- Logging, per executable. ---
 
-/// The level of the structured events of `clyote` and `clyote-ops`.
+/// The level of the structured events of `clyote` and `clyote ops`.
 pub const LOG_LEVEL: &str = "CLYOTE_LOG_LEVEL";
-/// `1` to suppress progress and info events of `clyote` and `clyote-ops`.
+/// `1` to suppress progress and info events of `clyote` and `clyote ops`.
 pub const QUIET: &str = "CLYOTE_QUIET";
-/// The level of the structured events of `clyote-transform`.
+/// The level of the structured events of `clyote transform`.
 pub const TRANSFORM_LOG_LEVEL: &str = "CLYOTE_TRANSFORM_LOG_LEVEL";
-/// `1` to suppress progress and info events of `clyote-transform`.
+/// `1` to suppress progress and info events of `clyote transform`.
 pub const TRANSFORM_QUIET: &str = "CLYOTE_TRANSFORM_QUIET";
-/// The level of the structured events of `clyote-enrich`.
+/// The level of the structured events of `clyote enrich`.
 pub const ENRICH_LOG_LEVEL: &str = "CLYOTE_ENRICH_LOG_LEVEL";
-/// `1` to suppress progress and info events of `clyote-enrich`.
+/// `1` to suppress progress and info events of `clyote enrich`.
 pub const ENRICH_QUIET: &str = "CLYOTE_ENRICH_QUIET";
 
 // --- Where state and configuration live. ---
@@ -99,16 +99,16 @@ pub const SERVE_AUTH_PREVIOUS_TOKEN: &str = "CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN";
 pub const SERVE_AUTH_PREVIOUS_TOKEN_SHA256: &str = "CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256";
 /// The name of the header that carries the bearer token of `clyote serve`.
 pub const SERVE_AUTH_HEADER: &str = "CLYOTE_SERVE_AUTH_HEADER";
-/// The bearer token of `clyote-transform serve`.
+/// The bearer token of `clyote transform serve`.
 pub const TRANSFORM_SERVE_TOKEN: &str = "CLYOTE_TRANSFORM_SERVE_TOKEN";
-/// The SHA-256 digest of the bearer token of `clyote-transform serve`.
+/// The SHA-256 digest of the bearer token of `clyote transform serve`.
 pub const TRANSFORM_SERVE_TOKEN_SHA256: &str = "CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256";
-/// The previous bearer token of `clyote-transform serve`.
+/// The previous bearer token of `clyote transform serve`.
 pub const TRANSFORM_SERVE_PREVIOUS_TOKEN: &str = "CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN";
-/// The digest of the previous bearer token of `clyote-transform serve`.
+/// The digest of the previous bearer token of `clyote transform serve`.
 pub const TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256: &str =
     "CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256";
-/// The name of the header that carries the bearer token of `clyote-transform serve`.
+/// The name of the header that carries the bearer token of `clyote transform serve`.
 pub const TRANSFORM_SERVE_TOKEN_HEADER: &str = "CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER";
 /// The longest wait, in seconds, after a failed timed run.
 pub const SERVE_FAILURE_BACKOFF_MAX_SECONDS: &str = "CLYOTE_SERVE_FAILURE_BACKOFF_MAX_SECONDS";

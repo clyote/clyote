@@ -61,7 +61,7 @@ fn accepting(pipeline: &Path, product: &str) -> PathBuf {
 
 #[cfg(unix)]
 fn validate(pipeline: &Path) -> (Option<i32>, Vec<Value>) {
-    let companion = accepting(pipeline, clyote_core::product::binary::TRANSFORM);
+    let companion = accepting(pipeline, clyote_core::product::command::TRANSFORM);
     let output: Output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--json", "--pipeline"])
         .arg(pipeline)
@@ -267,7 +267,7 @@ fn a_stage_that_its_companion_accepts_leaves_standard_output_one_json_document()
         .arg(&pipeline)
         .env(
             clyote_core::product::env::TRANSFORM_BIN,
-            accepting(&pipeline, clyote_core::product::binary::TRANSFORM),
+            accepting(&pipeline, clyote_core::product::command::TRANSFORM),
         )
         .output()
         .expect("run the Clyote CLI");

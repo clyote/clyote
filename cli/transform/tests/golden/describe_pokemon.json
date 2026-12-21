@@ -40,5 +40,5 @@
       ]
     }
   ],
-  "tool": "clyote-transform"
+  "tool": "clyote transform"
 }

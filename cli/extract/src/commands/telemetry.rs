@@ -27,7 +27,7 @@ use super::resources;
 
 /// A stream's retry summary. The stream digest joins lifecycle logs; partition values and media
 /// URLs never enter the event. The caller emits it once for fresh work, not a replayed outcome.
-/// It lives in the `clyote` binary because the Clyote Transform chain links `core/runtime` and may not
+/// It lives in the `clyote` binary because the `clyote transform` chain links `core/runtime` and may not
 /// name `clyote_core::partition_retry`.
 pub(crate) fn partition_retry_event(
     run_id: &str,
@@ -309,7 +309,7 @@ impl Timeline {
     }
 }
 
-/// The request observer of a command that only the process telemetry covers (`read`, `dry-run`,
+/// The request observer of a command that only the process telemetry covers (`read`, `sample`,
 /// `check` and `discover`; [`clyote_runtime::telemetry::observed_command`] started it): the same
 /// `clyote.http.*` series as a run reports, on the meter of that telemetry, scoped to `pipeline_id`
 /// (an empty id reports none). `None` without an exporter, so a command that no endpoint observes

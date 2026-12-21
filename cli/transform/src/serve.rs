@@ -1,4 +1,4 @@
-//! HTTP delivery of commit notifications to one configured Clyote Transform pipeline.
+//! HTTP delivery of commit notifications to one configured `clyote transform` pipeline.
 
 use std::io::Read;
 use std::net::SocketAddr;
@@ -32,7 +32,7 @@ const TOKEN_HEADER_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN_
 /// The header that carries the raw token unless `CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER` renames it.
 const DEFAULT_TOKEN_HEADER: &str = clyote_core::product::header::TRANSFORM_SERVE_TOKEN;
 
-/// Authentication of `clyote-transform serve`: the current and the previous token, accepted from
+/// Authentication of `clyote transform serve`: the current and the previous token, accepted from
 /// `Authorization: Bearer <token>` or raw from the token header. Behind Cloud Run IAM the
 /// `Authorization` header holds a Google identity token, so callers there use the token header.
 struct ServeAuth {
@@ -41,7 +41,7 @@ struct ServeAuth {
     header: String,
 }
 
-/// The four token variables of `clyote-transform serve`, as read.
+/// The four token variables of `clyote transform serve`, as read.
 #[derive(Clone, Copy, Default)]
 struct TokenValues<'a> {
     token: Option<&'a str>,
@@ -114,7 +114,7 @@ impl ServeAuth {
     }
 }
 
-/// The component every event of `clyote-transform serve` names.
+/// The component every event of `clyote transform serve` names.
 const COMPONENT: &str = "serve";
 
 const UNAUTHORIZED_EVENT: &str = "clyote_transform_serve_unauthorized";
@@ -271,7 +271,7 @@ pub struct ServeArgs {
     pub rules: PathBuf,
     /// HTTP socket. Non-loopback addresses require CLYOTE_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent
     /// as `X-Clyote-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in
-    /// CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve-token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN
+    /// CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN
     /// or CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation;
     /// CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The
     /// `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it

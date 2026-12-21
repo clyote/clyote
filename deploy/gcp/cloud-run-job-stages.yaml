@@ -1,9 +1,9 @@
-# Example Cloud Run Jobs for `clyote-transform run` and `clyote-enrich run`, in the style of
+# Example Cloud Run Jobs for `clyote transform run` and `clyote enrich run`, in the style of
 # cloud-run-job.yaml. Example only, not run: not deployed, and the two binaries were not started from
 # these definitions.
 #
-# The release image holds every command, under each of its names. Its entrypoint is `tini -- clyote`, and `command`
-# replaces the entrypoint, so each container names tini and the binary; `args` carries the subcommand.
+# The release image holds every command in one executable. Its entrypoint is `tini -- clyote`, and `command`
+# replaces the entrypoint, so each container names tini and the binary; `args` carries the command.
 # Cloud Run reads Artifact Registry and not ghcr.io: copy the release image there first. The script
 # `deploy/resolve-image.sh --mirror <registry/path> <version>` verifies the signature and prints the
 # pinned reference to put in `image`.
@@ -12,7 +12,7 @@
 # so a run started again is a new run. `maxRetries: 0` keeps Cloud Run from retrying a failed task. To name a
 # run, pass the key in `args` when you start the execution (the override is not shown here and not run).
 #
-# `clyote-transform` and `clyote-enrich` take `--pipeline` as a file path, not a `gs://` address (the
+# `clyote transform` and `clyote enrich` take `--pipeline` as a file path, not a `gs://` address (the
 # `gs://` form of cloud-run-job.yaml belongs to `clyote run`; checked in the argument types, not run).
 # The Pipeline documents here are therefore files inside the image: build a derived image that copies the
 # bundle to /etc/clyote/config (see "What the released image does not give an AWS deployment" in
@@ -22,7 +22,7 @@
 apiVersion: run.googleapis.com/v1
 kind: Job
 metadata:
-  name: clyote-transform
+  name: clyote-stage-transform
 spec:
   template:
     spec:
@@ -34,10 +34,10 @@ spec:
           maxRetries: 0
           timeoutSeconds: "3600"
           containers:
-            - name: clyote-transform
+            - name: clyote-stage-transform
               image: "<artifact-registry-image>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-transform"]
-              args: ["run", "--pipeline", "/etc/clyote/config/pipelines/example-derived/pipeline.yaml", "--json"]
+              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
+              args: ["transform", "run", "--pipeline", "/etc/clyote/config/pipelines/example-derived/pipeline.yaml", "--json"]
               # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
               # (see cloud-run-job.yaml).
               resources:
@@ -48,7 +48,7 @@ spec:
 apiVersion: run.googleapis.com/v1
 kind: Job
 metadata:
-  name: clyote-enrich
+  name: clyote-stage-enrich
 spec:
   template:
     spec:
@@ -60,10 +60,10 @@ spec:
           maxRetries: 0
           timeoutSeconds: "3600"
           containers:
-            - name: clyote-enrich
+            - name: clyote-stage-enrich
               image: "<artifact-registry-image>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-enrich"]
-              args: ["run", "--pipeline", "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml", "--json"]
+              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
+              args: ["enrich", "run", "--pipeline", "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml", "--json"]
               # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
               # (see cloud-run-job.yaml).
               # Set CLYOTE_TOKEN_LEDGER in `env` when CLYOTE_TOKEN_LIMIT is set (docs/operations/enrich.md).

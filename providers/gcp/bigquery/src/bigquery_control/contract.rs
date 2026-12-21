@@ -79,7 +79,7 @@ pub fn destination_config(
 
 /// Verify BigQuery query-job creation and table metadata access without
 /// executing the query. This opt-in destination preflight is separate from
-/// source-only `check` and `dry-run` operations.
+/// source-only `check` and `sample` operations.
 pub fn preflight_destination_permissions(
     loaded: &clyote_core::ValidatedConfiguration,
     timeout: std::time::Duration,

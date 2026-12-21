@@ -41,3 +41,30 @@ fn u12_t19_missing_annotation_fails_drift_check() {
         "{err:?}"
     );
 }
+
+#[test]
+fn every_visible_command_has_one_group_and_a_line_of_at_most_80_columns() {
+    let command = crate::Cli::command();
+    let grouped: Vec<&str> = crate::HELP_GROUPS
+        .iter()
+        .flat_map(|(_, names)| names.iter().copied())
+        .collect();
+    let mut sorted = grouped.clone();
+    sorted.sort_unstable();
+    let mut visible: Vec<&str> = command
+        .get_subcommands()
+        .filter(|sub| !sub.is_hide_set())
+        .map(clap::Command::get_name)
+        .collect();
+    visible.sort_unstable();
+    assert_eq!(sorted, visible);
+
+    let printed = command.clone().render_help().to_string();
+    for name in grouped {
+        let line = printed
+            .lines()
+            .find(|line| line.split_whitespace().next() == Some(name))
+            .unwrap_or_else(|| panic!("{name} is not listed:\n{printed}"));
+        assert!(line.chars().count() <= 80, "{line}");
+    }
+}

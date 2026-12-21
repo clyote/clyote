@@ -2,9 +2,10 @@
 #![cfg(all(feature = "http", any(feature = "gcs", feature = "bigquery")))]
 use super::*;
 use crate::tests::*;
+use clyote_core::execution::DiscardSink;
 
 #[test]
-fn dry_run_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
+fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
     let fixture = FixtureDir::new();
     let source = fixture.write(
         "manifest.json",
@@ -31,6 +32,7 @@ fn dry_run_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         &Limits::default(),
         mode(false, 1),
         &Default::default(),
+        &mut DiscardSink,
     )
     .unwrap();
     assert_eq!(
@@ -44,7 +46,17 @@ fn dry_run_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
     );
     assert!(sample.incomplete_sampling);
     assert_eq!(http.calls, 1);
-    let json = format_execution_report(&sample, true, false);
+    let mut outcome = Exercised {
+        report: sample,
+        shown: Vec::new(),
+        streams: [(0, "items".to_owned())].into(),
+    };
+    assert_eq!(
+        format_sample_report(&outcome, false, None),
+        "Read 1 record from 1 page. It matches the schema.\nNothing was written. The destination was not checked."
+    );
+    let json = format_sample_report(&outcome, true, None);
+    assert!(!json.contains("shown_records"), "{json}");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&json).unwrap()["incomplete_sampling"],
         true
@@ -72,6 +84,7 @@ fn dry_run_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         &Limits::default(),
         mode(true, 1),
         &Default::default(),
+        &mut DiscardSink,
     )
     .unwrap();
     assert_eq!(
@@ -84,7 +97,30 @@ fn dry_run_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         (1, 1, 1, 1)
     );
     assert_eq!(http.calls, 1);
-    let check_output = format_execution_report(&checked, false, true);
+    // `--show` prints the records it kept, before the answer.
+    outcome.shown = vec![(0, serde_json::json!({"id": 7}))];
+    assert!(
+        format_sample_report(&outcome, false, Some(1))
+            .starts_with("{\"record\":{\"id\":7},\"stream\":\"items\"}\nRead 1 record"),
+    );
+    outcome.shown.clear();
+    outcome.report.records = 200;
+    outcome.report.pages = 2;
+    let observation = outcome
+        .report
+        .source_schema_observations
+        .get_mut(&0)
+        .unwrap();
+    observation.examined = 200;
+    observation.matching = 197;
+    observation.mismatching = 3;
+    assert!(
+        format_sample_report(&outcome, false, None).starts_with(
+            "Read 200 records from 2 pages. 3 of 200 compared did not match the schema: 3 in stream `items`."
+        )
+    );
+
+    let check_output = format_check_report(&checked, false);
     assert!(check_output.starts_with("Source check passed:"));
     assert!(check_output.contains("No data persisted."));
     assert!(check_output.contains("Source schema observations by source index:"));

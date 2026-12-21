@@ -172,7 +172,7 @@ pub struct IndexEntry {
 #[serde(deny_unknown_fields)]
 pub struct Index {
     pub format: String,
-    /// `dry-run` or `check`: the command that made the recording.
+    /// `sample` or `check`: the command that made the recording.
     pub command: String,
     pub sample_pages: usize,
     /// Where the recording came from, when it was not made by `--record` against a live source.
@@ -225,7 +225,7 @@ impl<H: HttpPort> Recorder<H> {
         let refused = |text: &str| RecordingError::Refused(text.to_owned());
         if self.overflowed || self.captured.len() > MAX_EXCHANGES {
             return Err(RecordingError::Refused(format!(
-                "the run sent more than {MAX_EXCHANGES} requests; lower --sample-pages or the page size"
+                "the run sent more than {MAX_EXCHANGES} requests; lower --pages or the page size"
             )));
         }
         if self.captured.is_empty() {

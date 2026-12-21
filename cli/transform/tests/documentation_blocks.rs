@@ -1,4 +1,4 @@
-//! Runs `clyote-transform validate` over the bundle that `docs/operations/transform.md` shows for Clyote Transform alone:
+//! Runs `clyote transform validate` over the bundle that `docs/operations/transform.md` shows for `clyote transform` alone:
 //! the `files` manifest, the Pipeline that holds the destination and the `transform` block, and the
 //! SQL file. Each block names its own path in its first line, and the test writes the blocks to
 //! those paths and checks the Pipeline offline, as the page says to.
@@ -86,7 +86,7 @@ fn the_bundle_of_transform_alone_validates_offline() {
     );
     assert!(
         output.status.success(),
-        "clyote-transform validate refused the bundle of the page:\n{}\n{}",
+        "clyote transform validate refused the bundle of the page:\n{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );

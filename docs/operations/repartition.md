@@ -1,6 +1,6 @@
 # Repartitioning committed objects
 
-`clyote-ops repartition` rewrites one committed stream without requesting its records again from the source. It ships in the separate `clyote-ops` binary, which the `ops` image target builds; `clyote` refuses the command with `CLY-COMMAND-MOVED`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
+`clyote ops repartition` rewrites one committed stream without requesting its records again from the source. It is an operator command: `clyote repartition` without `ops` is refused with `CLY-COMMAND-MOVED`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
 
 The initial implementation supports the existing GCS destination with Avro or Parquet output, which always carries the `_clyote_*` control columns. A CSV, ORC or JSON Lines destination is refused with `repartition_target_unsupported`. Source and target must use the same format, append/overwrite mode, schema apart from the owned partition column, and destination namespace/prefix. The target configuration must specify `date_partitioning`. Empty views, format conversion, dynamic sources and ambiguous transformed/compacted history are outside this release.
 
@@ -9,12 +9,12 @@ The initial implementation supports the existing GCS destination with Avro or Pa
 Prepare a Pipeline document whose `output` block holds the desired `date_partitioning`, retaining the original `source` and `destination` blocks and the rest of the pipeline. The commands use offline configuration loading; they do not resolve source secrets or call the source API. They do read GCS control records, and apply writes GCS objects. Use the normal destination credentials for those storage operations.
 
 ```sh
-clyote-ops repartition plan \
+clyote ops repartition plan \
   --pipeline pipeline-with-date-policy.yaml \
   --stream vehicles \
   --plan repartition.json --json
 
-clyote-ops repartition apply \
+clyote ops repartition apply \
   --pipeline pipeline-with-date-policy.yaml \
   --plan repartition.json --json
 ```
@@ -37,7 +37,7 @@ Rows are processed in committed order. A date switch can flush a file, so altern
 
 ## Bounds, failures and compatibility
 
-Plan limits cover input object count, encoded bytes per object and in total, record count, memory, output objects and elapsed time. Apply checks physical schemas and compressed block/page sizes before decoding, and shares the regular writer's partition and buffer limits. It reads one encoded object at a time; it is not an unbounded streaming reader. An oversized historical object can be refused even when the total view fits. Use `clyote-ops repartition plan --help` for the exact limits.
+Plan limits cover input object count, encoded bytes per object and in total, record count, memory, output objects and elapsed time. Apply checks physical schemas and compressed block/page sizes before decoding, and shares the regular writer's partition and buffer limits. It reads one encoded object at a time; it is not an unbounded streaming reader. An oversized historical object can be refused even when the total view fits. Use `clyote ops repartition plan --help` for the exact limits.
 
 The memory limit is a conservative retained-buffer estimate, not a hard process-RSS ceiling. Accounting includes encoded input/copies, decoded blocks/pages/rows, Arrow batches, payload parsing allowance, writer buffers and output references. Existing encoder conversion and codec scratch can temporarily exceed their retained-buffer share. Size the process with headroom; neither the configured encoded-byte ceiling nor the total-view ceiling guarantees that an individual object fits its decoding budget.
 

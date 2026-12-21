@@ -20,8 +20,8 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **run record** | The JSON record of a run, written in the destination. | run manifest |
 | **config** | The values a source gives to its manifest, validated by the manifest's `config_schema`. | spec, connection specification; `--config` as another name for `--pipeline` |
 | **secret** | A sensitive value, always given by reference: `secrets` in the source, `secret: true` in the `config_schema`. | secret reference as the name of the field or of the concept, `secret_references` |
-| **transform stage** | One entry of the `transform` key of a `kind: pipeline` document, a map from stage id to stage: the streams it reads and the SQL files that Clyote Transform runs over the pipeline's committed rows, one output table each. The stage id names its state. | |
-| **enrich stage** | One entry of the `enrich` key of a `kind: pipeline` document, a map from stage id to stage: the stream it reads, the operations that Clyote Enrich runs over each input row and the output tables that hold the results. The stage id names its state. | |
+| **transform stage** | One entry of the `transform` key of a `kind: pipeline` document, a map from stage id to stage: the streams it reads and the SQL files that `clyote transform` runs over the pipeline's committed rows, one output table each. The stage id names its state. | |
+| **enrich stage** | One entry of the `enrich` key of a `kind: pipeline` document, a map from stage id to stage: the stream it reads, the operations that `clyote enrich` runs over each input row and the output tables that hold the results. The stage id names its state. | |
 | **import** | To derive a draft manifest from an external description (`clyote manifest import --from openapi`). | lower, overlay, adaptation, `manifest_policy`, legacy |
 
 "Connection" is not a name for this document. It means a network or database connection (a TCP, TLS or HTTP connection, a database session) and nothing else: a source can have a connection to its API, a destination one to its database, and neither is the pipeline. The review rule here is the reverse of the old one, so no test bans the word; a use of "connection" for the document is a defect.
@@ -32,7 +32,7 @@ The adjective "native" is not used. There is one manifest format, so the word di
 
 ## What the tests check
 
-`cli/extract/tests/support/vocabulary.rs` holds the rule as code, and the `vocabulary` test of each command-line crate (`clyote`, `clyote-transform`, `clyote-enrich`, `clyote-ops`) reads the help of every command of its binary. `cli/extract/tests/vocabulary.rs` also reads every file in `schemas/` and the summary and action of every registered diagnostic, the text `clyote explain` prints. A test fails when one of them uses a term of the last column that a program can tell apart from ordinary English. The exact list is in the first file.
+`cli/extract/tests/support/vocabulary.rs` holds the rule as code, and the `vocabulary` test of each command-line crate (`clyote`, `clyote transform`, `clyote enrich`, `clyote ops`) reads the help of every command of its binary. `cli/extract/tests/vocabulary.rs` also reads every file in `schemas/` and the summary and action of every registered diagnostic, the text `clyote explain` prints. A test fails when one of them uses a term of the last column that a program can tell apart from ordinary English. The exact list is in the first file.
 
 Left to review: words that are also everyday words (`project`, `configuration`, `spec`, `checkpoint`, `execution`), the names of diagnostic codes, the messages a command prints beside a code, and the pages under `docs/`.
 

@@ -10,7 +10,7 @@
 //!   just before the child starts, so a link that is swapped in between is noticed.
 //!
 //! The lists and the bound are options of the server, never arguments of a tool. A tool that
-//! spends has no check of its own here: Clyote Enrich enforces its token limits for every caller.
+//! spends has no check of its own here: `clyote enrich` enforces its token limits for every caller.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -32,7 +32,7 @@ pub(crate) enum Class {
     Read,
     /// Writes, and keeps what was committed. The effect is named in the audit record.
     Writes(&'static str),
-    /// Calls a paid model. Clyote Enrich's token limits bound it.
+    /// Calls a paid model. `clyote enrich`'s token limits bound it.
     Spends,
     /// Deletes, or resets state that cannot be recovered. `effect` is the word of `confirm`;
     /// `scope`, when there is one, names the argument that narrows it (the stream).
@@ -765,7 +765,7 @@ pub(crate) fn admit(
                             Refusal::new(
                                 ARGUMENT_INVALID,
                                 &argument,
-                                "The Clyote Enrich Pipeline could not be read.",
+                                "The `clyote enrich` Pipeline could not be read.",
                             )
                         })?;
                     crate::companion::check_enrich(&document, &argument)?;

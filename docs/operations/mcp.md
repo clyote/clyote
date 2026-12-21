@@ -1,19 +1,19 @@
-# MCP server (`clyote-mcp`)
+# MCP server (`clyote mcp`)
 
-`clyote-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. An AI agent connects to it and gets the read and validation commands of `clyote` as tools, so the agent can write a manifest and a Pipeline (its source and destination blocks inline), validate them, and test them against the API, without a person writing code.
+`clyote mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. An AI agent connects to it and gets the read and validation commands of `clyote` as tools, so the agent can write a manifest and a Pipeline (its source and destination blocks inline), validate them, and test them against the API, without a person writing code.
 
 Each tool invokes its CLI command and returns the result. The explain tool uses the same diagnostic registry in-process.
 
-A client starts the server with `clyote mcp --workdir DIR`, or with `clyote-mcp --workdir DIR`: both are the same server. The `clyote` executable holds the server, and `clyote-mcp` is a link to it. The server runs every tool as a child process of `clyote`, with a closed environment; it is not run inside the server's own process. A `clyote` built without the `mcp` feature runs the `clyote-mcp` that `CLYOTE_MCP_BIN` names, or the file beside it.
+A client starts the server with `clyote mcp --workdir DIR`. The `clyote` executable holds the server. The server runs every tool as a child process of `clyote`, with a closed environment; it is not run inside the server's own process. A `clyote` built without the `mcp` feature runs the executable that `CLYOTE_MCP_BIN` names, or one beside it.
 
 For the configuration of Claude Code, Codex CLI, Antigravity and OpenCode, read [Connect an AI client](mcp-clients.md).
 
 ## Build and install
 
-`clyote-mcp` is one of the names listed in [`deploy/release-binaries.txt`](../../deploy/release-binaries.txt), so the release workflow (`.github/workflows/release.yml`) ships it in both:
+`clyote mcp` is part of the one executable listed in [`deploy/release-binaries.txt`](../../deploy/release-binaries.txt), so the release workflow (`.github/workflows/release.yml`) ships it in both:
 
 - the GitHub Release tarballs for Linux `amd64` and Linux `arm64` (`clyote-<version>-linux-<arch>.tar.gz`), and
-- the container images built from `deploy/Dockerfile` (`/usr/local/bin/clyote-mcp` in both the `runtime` and `ops` targets).
+- the container image built from `deploy/Dockerfile` (`/usr/local/bin/clyote`, started with the argument `mcp`).
 
 On macOS, or to build from source on any platform:
 
@@ -21,11 +21,11 @@ On macOS, or to build from source on any platform:
 cargo build --release --locked -p clyote
 ```
 
-That executable is the server too: `clyote mcp --workdir DIR`. To start it under the name `clyote-mcp`, add the link (`ln -s clyote clyote-mcp`).
+That executable is the server too: `clyote mcp --workdir DIR`.
 
 On a laptop or small machine, substitute `--profile release-dev` for `--release` (see [CONTRIBUTING.md](../../CONTRIBUTING.md#building-on-small-machines)).
 
-The server runs `clyote` and the other commands from the executable that holds it, so a default build needs no other file. It resolves each from the absolute path in `CLYOTE_BIN`, `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN` or `CLYOTE_OPS_BIN` when that variable is set, then itself when it holds the command, then the file beside itself (a separately built `clyote-mcp` needs `clyote` there). `PATH` is never searched. An explicit path is the only candidate. The server verifies each executable's product and version at start-up; one it cannot find leaves its tools out.
+The server runs `clyote` and the other commands from the executable that holds it, so a default build needs no other file. It resolves each from the absolute path in `CLYOTE_BIN`, `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN` or `CLYOTE_OPS_BIN` when that variable is set, then itself when it holds the command, then the file beside itself (a separately built `clyote mcp` needs `clyote` there). `PATH` is never searched. An explicit path is the only candidate. The server verifies each executable's product and version at start-up; one it cannot find leaves its tools out.
 
 The tools that reach a source or destination need the same build features as the `clyote` command they run. A `clyote` built with the defaults reads HTTP APIs and writes `gcs` and `local` destinations. The local database form of `status` requires a `clyote` built with the `duckdb` feature. See [build features](build-features.md).
 
@@ -77,7 +77,7 @@ Requests are served one at a time, in the order they arrive. A request other tha
 
 ## Tools
 
-The table lists the leaf commands from the published help trees: every visible leaf command of `clyote`, `clyote-transform`, `clyote-enrich` and `clyote-ops` has a row, and a row is either a tool or `None.` with the reason. A test (`every_golden_command_has_one_tool_or_an_exclusion`, `cli/mcp/src/tools.rs`) compares the table with the four help goldens and with the tool catalog, in both directions, and holds the list of the commands without a tool and their reasons: a command added without a tool or an entry in that list fails it. Tools for Clyote Transform, Clyote Enrich and clyote-ops require the corresponding executable from the same release. Tools for Iceberg maintenance and attachment sync require the corresponding build feature. Calling a compiled-out tool returns CLY-COMMAND-NOT-COMPILED and names the feature.
+The table lists the leaf commands from the published help trees: every visible leaf command of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` has a row, and a row is either a tool or `None.` with the reason. A test (`every_golden_command_has_one_tool_or_an_exclusion`, `cli/mcp/src/tools.rs`) compares the table with the four help goldens and with the tool catalog, in both directions, and holds the list of the commands without a tool and their reasons: a command added without a tool or an entry in that list fails it. Tools for `clyote transform`, `clyote enrich` and `clyote ops` require the corresponding executable from the same release. Tools for Iceberg maintenance and attachment sync require the corresponding build feature. Calling a compiled-out tool returns CLY-COMMAND-NOT-COMPILED and names the feature.
 
 | Command path | MCP tool or reason |
 |---|---|
@@ -96,7 +96,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote manifest infer-schema` | `manifest_infer_schema` |
 | `clyote manifest detect-pagination` | `manifest_detect_pagination` |
 | `clyote discover` | `discover` |
-| `clyote dry-run` | `dry_run` |
+| `clyote sample` | `sample` |
 | `clyote check` | `check` |
 | `clyote read` | `read` |
 | `clyote run` | `run` |
@@ -111,45 +111,45 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote repair abandon` | `repair_abandon` |
 | `clyote iceberg maintain` | `iceberg_maintain` |
 | `clyote serve` | None. This is a long-lived HTTP service with its own clients. |
-| `clyote serve-token-digest` | None. This is an offline helper that reads a token from standard input, and the token must not pass through the agent. |
-| `clyote transform` | None. It starts the clyote-transform executable, and the transform_ tools below run its commands. |
-| `clyote enrich` | None. It starts the clyote-enrich executable, and the enrich_ tools below run its commands. |
-| `clyote ops` | None. It starts the clyote-ops executable, and the ops_ tools below run its commands. |
+| `clyote serve token-digest` | None. This is an offline helper that reads a token from standard input, and the token must not pass through the agent. |
+| `clyote transform` | None. It starts the `clyote transform` executable, and the transform_ tools below run its commands. |
+| `clyote enrich` | None. It starts the `clyote enrich` executable, and the enrich_ tools below run its commands. |
+| `clyote ops` | None. It starts the `clyote ops` executable, and the ops_ tools below run its commands. |
 | `clyote mcp` | None. It starts this server, which no tool can start. |
 | `clyote validate` | `validate` |
 | `clyote help` | `help` |
-| `clyote-transform run` | `transform_run` |
-| `clyote-transform serve` | None. This is a long-lived service triggered by upstream commits. |
-| `clyote-transform develop` | `transform_develop` |
-| `clyote-transform validate` | `transform_validate` |
-| `clyote-transform describe` | `transform_describe` |
-| `clyote-transform completions` | None. Shell setup is performed outside MCP. |
-| `clyote-transform help` | `transform_help` |
-| `clyote-enrich run` | `enrich_run` |
-| `clyote-enrich plan` | `enrich_plan` |
-| `clyote-enrich status` | `enrich_status` |
-| `clyote-enrich eval` | None. It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell. |
-| `clyote-enrich validate` | `enrich_validate` |
-| `clyote-enrich describe` | `enrich_describe` |
-| `clyote-enrich cache prune` | `enrich_cache_prune` |
-| `clyote-enrich ledger release` | None. The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell. |
-| `clyote-enrich taxonomy propose` | `enrich_taxonomy_propose` |
-| `clyote-enrich taxonomy approve` | `enrich_taxonomy_approve` |
-| `clyote-enrich taxonomy drift` | `enrich_taxonomy_drift` |
-| `clyote-enrich completions` | None. Shell setup is performed outside MCP. |
-| `clyote-enrich help` | `enrich_help` |
-| `clyote-ops attachments inventory` | `ops_attachments_inventory` |
-| `clyote-ops attachments sync` | `ops_attachments_sync` |
-| `clyote-ops export` | `ops_export` |
-| `clyote-ops flat-parts` | `ops_flat_parts` |
-| `clyote-ops gc` | `ops_gc` |
-| `clyote-ops history audit` | `ops_history_audit` |
-| `clyote-ops history index` | `ops_history_index` |
-| `clyote-ops migrate` | `ops_migrate` |
-| `clyote-ops repartition plan` | `ops_repartition_plan` |
-| `clyote-ops repartition apply` | `ops_repartition_apply` |
-| `clyote-ops completions` | None. Shell setup is performed outside MCP. |
-| `clyote-ops help` | `ops_help` |
+| `clyote transform run` | `transform_run` |
+| `clyote transform serve` | None. This is a long-lived service triggered by upstream commits. |
+| `clyote transform develop` | `transform_develop` |
+| `clyote transform validate` | `transform_validate` |
+| `clyote transform describe` | `transform_describe` |
+| `clyote transform completions` | None. Shell setup is performed outside MCP. |
+| `clyote transform help` | `transform_help` |
+| `clyote enrich run` | `enrich_run` |
+| `clyote enrich plan` | `enrich_plan` |
+| `clyote enrich status` | `enrich_status` |
+| `clyote enrich eval` | None. It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell. |
+| `clyote enrich validate` | `enrich_validate` |
+| `clyote enrich describe` | `enrich_describe` |
+| `clyote enrich cache prune` | `enrich_cache_prune` |
+| `clyote enrich ledger release` | None. The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell. |
+| `clyote enrich taxonomy propose` | `enrich_taxonomy_propose` |
+| `clyote enrich taxonomy approve` | `enrich_taxonomy_approve` |
+| `clyote enrich taxonomy drift` | `enrich_taxonomy_drift` |
+| `clyote enrich completions` | None. Shell setup is performed outside MCP. |
+| `clyote enrich help` | `enrich_help` |
+| `clyote ops attachments inventory` | `ops_attachments_inventory` |
+| `clyote ops attachments sync` | `ops_attachments_sync` |
+| `clyote ops export` | `ops_export` |
+| `clyote ops flat-parts` | `ops_flat_parts` |
+| `clyote ops gc` | `ops_gc` |
+| `clyote ops history audit` | `ops_history_audit` |
+| `clyote ops history index` | `ops_history_index` |
+| `clyote ops migrate` | `ops_migrate` |
+| `clyote ops repartition plan` | `ops_repartition_plan` |
+| `clyote ops repartition apply` | `ops_repartition_apply` |
+| `clyote ops completions` | None. Shell setup is performed outside MCP. |
+| `clyote ops help` | `ops_help` |
 
 `repair_plan` and `repair_run` take `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the plan's `run_arguments` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same two tools and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests.
 
@@ -159,9 +159,9 @@ The tools accept named arguments in closed JSON schemas. Each tool's schema desc
 
 `pipeline_create` accepts lists such as `source_value` and `destination_value` for `NAME=VALUE` entries, and `source_secret` and `destination_secret` for `NAME=REFERENCE` entries. References use `env:VARIABLE` or `projects/PROJECT/secrets/NAME/versions/VERSION`. Creation runs without a prompt, writes only inside the working directory, and requires `force` to replace generated files or update an existing `product.lock`. A Pipeline allow-list applies to the new Pipeline path, and a destination allow-list requires the creation values to specify an allowed location.
 
-destination_check requires effects because the CLI probes write access and can create local store files or write probe objects. enrich_cache_prune also requires effects because opening a local cache can create its store. `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote-ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `dry_run` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `dry_run` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. The tool takes the arguments of the command and validates them as it does: the Pipeline document, a deadline in seconds and the boolean. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. ops_history_index normally rebuilds an index. Its collect mode lists candidates and its apply flag deletes them. Deletion or reset flags require typed confirm in addition to the flag. `transform_run` and `enrich_run` take `stage` when the Pipeline holds more than one stage of the tool, and `pipeline_add` inserts a Clyote Transform or Clyote Enrich stage into an existing Pipeline without contacting a source, destination or model.
+destination_check requires effects because the CLI probes write access and can create local store files or write probe objects. enrich_cache_prune also requires effects because opening a local cache can create its store. `ops_migrate` moves the data of a Pipeline's destination to the current output contract version, in place (`clyote ops migrate`): it rewrites committed data, so it is of the delete class and takes the typed `confirm` `<pipeline id>:migrate`. `dry_run` reports what would be rewritten or renamed and writes, renames and deletes nothing; a call with `dry_run` true needs no `confirm`, is the read class and does not count against `--max-destructive-calls`. `timeout_seconds` is 1 to 900 (the server stops any tool after 900 seconds, while the command's own bound is longer); a migration that stopped halfway is finished by calling the tool again. The tool takes the arguments of the command and validates them as it does: the Pipeline document, a deadline in seconds and the boolean. A destination that cannot be migrated, or a Pipeline whose run is active, is refused by the command, with its own code. `run` takes `max_runs` (1 to 1000, default 1, as the command's `--max-runs`): it runs again while each run succeeds leaving windows for the next, and a streaming source ignores it. ops_history_index normally rebuilds an index. Its collect mode lists candidates and its apply flag deletes them. Deletion or reset flags require typed confirm in addition to the flag. `transform_run` and `enrich_run` take `stage` when the Pipeline holds more than one stage of the tool, and `pipeline_add` inserts a `clyote transform` or `clyote enrich` stage into an existing Pipeline without contacting a source, destination or model.
 
-validate accepts either pipeline or serve_project. Every Pipeline named in a serve project goes through confinement and allow-list checks. Network and paid operations use credentials configured by the operator. Clyote Enrich plan makes no model calls. Clyote Enrich taxonomy proposal uses the same approval digest and model restrictions as enrich_run.
+validate accepts either pipeline or serve_project. Every Pipeline named in a serve project goes through confinement and allow-list checks. Network and paid operations use credentials configured by the operator. `clyote enrich` plan makes no model calls. `clyote enrich` taxonomy proposal uses the same approval digest and model restrictions as enrich_run.
 
 ### The guard
 
@@ -170,7 +170,7 @@ One rule applies to every tool, from the class of its effect. The server checks 
 | Class | Offered without --allow-effects | Call requirements |
 |---|---|---|
 | Read | Yes | Tool arguments. |
-| Write or spend | No | Tool arguments. Clyote Enrich enforces its token limits. |
+| Write or spend | No | Tool arguments. `clyote enrich` enforces its token limits. |
 | Delete or reset | No | Typed confirmation and the tool's other arguments. |
 
 **Read-only mode.** A server without `--allow-effects` is the read-only mode. It lists only the read class, and a call by name to any other tool is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch.
@@ -196,7 +196,7 @@ One rule applies to every tool, from the class of its effect. The server checks 
 
 The file is opened for append at start-up, so a start that cannot write it fails there. A line that cannot be written later, the intent line of a call included, makes the server refuse that call and every later tool with an effect (`CLY-MCP-AUDIT-LOG-FAILED`): a call that cannot be recorded does not run. The server will not start with a log where a tool could read or change it: a path inside `--workdir`, or inside a path an allow-list names, is refused with `CLY-MCP-AUDIT-LOG-EXPOSED`, with every symbolic link followed. A tool that is given the resolved path of the log, by any name or link that reaches it, is refused with the same code before anything runs. Keep the log in a directory only the operator can change.
 
-**Token limits.** A limit stop of Clyote Enrich is not a failure. The tool returns `isError` false and Clyote Enrich's own result, with `status` `limit_reached` and the `limit` object (`level`, `key`, `used`, `limit`, `remaining`, `needed`, `period`, `items_done`, `items_remaining`). A refusal of Clyote Enrich by a limit, such as an unreachable ledger (`ENR-TOKEN-LEDGER-UNREACHABLE`, exit code 3), arrives as a result with `isError` true, the `exit_code` and the `diagnostics`.
+**Token limits.** A limit stop of `clyote enrich` is not a failure. The tool returns `isError` false and `clyote enrich`'s own result, with `status` `limit_reached` and the `limit` object (`level`, `key`, `used`, `limit`, `remaining`, `needed`, `period`, `items_done`, `items_remaining`). A refusal of `clyote enrich` by a limit, such as an unreachable ledger (`ENR-TOKEN-LEDGER-UNREACHABLE`, exit code 3), arrives as a result with `isError` true, the `exit_code` and the `diagnostics`.
 
 **Symbolic links between the check and the child.** The server resolves every path of a call once, with the links of the Pipeline, its Source, Destination and manifest, and keeps the digest of each file. Just before it starts the child it resolves them again, compares the paths and the digests, and runs the confinement check a second time. A change refuses the call with `CLY-MCP-DOCUMENT-CHANGED`.
 
@@ -231,8 +231,8 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `validate` | The report of the Pipeline: the digests of its documents, `selected_streams`, `ignored_streams`, and the notices that apply. With `serve_project`: the report of the project. The line `clyote validate --json` prints for each valid stage goes to standard error, so `output` is always the document. | real result and a recorded one |
 | `explain` | `code`, `summary`, `action` of the registered diagnostic. No `exit_code`: the server answers itself. | real result and a recorded one |
 | `discover` | `streams`: each stream with `name`, `namespace`, `json_schema`, `supported_sync_modes`, `source_mode`, `primary_key`, `cursor_field`. | real result and a recorded one |
-| `dry_run` | The execution report: `requests`, `pages`, `records`, `response_bytes`, `partitions`, `retries`, `schemas_validated`, the schema observations and the memory estimate. | real result and a recorded one |
-| `check` | The same execution report as `dry_run`, with `checked_streams`. | real result and a recorded one |
+| `sample` | The execution report: `requests`, `pages`, `records`, `response_bytes`, `partitions`, `retries`, `schemas_validated`, the schema observations and the memory estimate. | real result and a recorded one |
+| `check` | The same execution report as `sample`, with `checked_streams`. | real result and a recorded one |
 | `read` | No `output`: `records_read`, `records` (each `stream`, `namespace`, `data`) and `state`. | real result and a recorded one |
 | `status` | With `run_id`: the status of that run. Without it: `pointer_generation`, `active_run`, `runs` (each `run_id`, `state`, `started_at`, `finished_at`, `rows`, `error_code`, `exit_code`), `more`. | recorded result |
 | `state_show` | `pointer_generation`, `active_run` and `streams`: for each stream its output identity, its cursor (kind, sync mode, manifest version, `redacted` true, no value) and its last commit. | recorded result |
@@ -298,7 +298,7 @@ A call the server refuses by itself has only `diagnostics`, with one of these co
 | `CLY-MCP-AUDIT-LOG-EXPOSED` | A tool was given the path of the audit log, by any name or link that reaches it. |
 | `CLY-MCP-AUDIT-LOG-FAILED` | The audit log could not be written, so no tool with an effect runs. |
 | `CLY-MCP-CLYOTE-UNAVAILABLE` | The `clyote` executable did not start. |
-| `CLY-MCP-COMPANION-UNAVAILABLE` | A Clyote Transform, Clyote Enrich or clyote-ops executable is missing or could not start. |
+| `CLY-MCP-COMPANION-UNAVAILABLE` | A `clyote transform`, `clyote enrich` or `clyote ops` executable is missing or could not start. |
 | `CLY-MCP-COMMAND-FAILED` | The command failed without reporting a registered CLY diagnostic, on standard error or in the error object of standard output. Its details remain in the result. |
 | `CLY-COMMAND-NOT-COMPILED` | The installed executable omitted the feature that implements this command. |
 | `CLY-MCP-ENDPOINT-REFUSED` | `enrich_run` was given a pipeline whose model endpoint is not Google's Vertex origin, or that allows a custom endpoint. |
@@ -306,18 +306,18 @@ A call the server refuses by itself has only `diagnostics`, with one of these co
 
 `clyote explain` and the `explain` tool describe each.
 
-## Clyote Enrich and its budget
+## `clyote enrich` and its budget
 
-`enrich_run` calls a paid model service, so the server runs Clyote Enrich only for a call that is bounded. Each check below is made before Clyote Enrich starts, and a pipeline that fails one is refused:
+`enrich_run` calls a paid model service, so the server runs `clyote enrich` only for a call that is bounded. Each check below is made before `clyote enrich` starts, and a pipeline that fails one is refused:
 
 - The caller gives `max_runs`, from 1 to 1000. The server gives it no default.
 - A Pipeline document that the server cannot read is refused before any of this, as an unreadable document (`CLY-MCP-ARGUMENT-INVALID`).
-- No `enrich` stage has an `audio` key (`CLY-MCP-AUDIO-REFUSED`). Clyote Enrich would read the audio files that the rows name, from places the document does not name.
-- The model endpoint, when the document names one, is Google's Vertex origin: `https://aiplatform.googleapis.com` or `https://<region>-aiplatform.googleapis.com`, with no path, no user information, and no port but 443. A custom endpoint (`allow_custom_endpoint`) and a loopback origin are refused (`CLY-MCP-ENDPOINT-REFUSED`). Without an endpoint, the model is the Vertex origin of the block's `location`, and Clyote Enrich builds that host under `googleapis.com`.
+- No `enrich` stage has an `audio` key (`CLY-MCP-AUDIO-REFUSED`). `clyote enrich` would read the audio files that the rows name, from places the document does not name.
+- The model endpoint, when the document names one, is Google's Vertex origin: `https://aiplatform.googleapis.com` or `https://<region>-aiplatform.googleapis.com`, with no path, no user information, and no port but 443. A custom endpoint (`allow_custom_endpoint`) and a loopback origin are refused (`CLY-MCP-ENDPOINT-REFUSED`). Without an endpoint, the model is the Vertex origin of the block's `location`, and `clyote enrich` builds that host under `googleapis.com`.
 
-The operator reviews the Clyote Enrich Pipeline and sets its SHA-256 digest in `CLYOTE_ENRICH_MCP_PIPELINE_SHA256`, then starts MCP with `--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`. Clyote Enrich reports USD cost using the prices in those approved bytes; its limits are in tokens, not in USD. Reapprove the digest whenever the Pipeline changes.
+The operator reviews the `clyote enrich` Pipeline and sets its SHA-256 digest in `CLYOTE_ENRICH_MCP_PIPELINE_SHA256`, then starts MCP with `--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`. `clyote enrich` reports USD cost using the prices in those approved bytes; its limits are in tokens, not in USD. Reapprove the digest whenever the Pipeline changes.
 
-Clyote Enrich authenticates with the Application Default Credentials of the environment the server was started with, for example through `--pass-env GOOGLE_APPLICATION_CREDENTIALS`.
+`clyote enrich` authenticates with the Application Default Credentials of the environment the server was started with, for example through `--pass-env GOOGLE_APPLICATION_CREDENTIALS`.
 
 ## Resources
 
@@ -333,7 +333,7 @@ Read-only documents, compiled into the server, so the agent reads the contract o
 
 ## Prompts
 
-The server offers three prompts: `create_connector`, which starts the work of writing a connector from documentation of its API; `diagnose_run`, which triages a failed run; and `draft_transform`, which drafts a Clyote Transform stage for a declared schema. A prompt is text for the agent: it reads nothing, runs nothing and calls no tool.
+The server offers three prompts: `create_connector`, which starts the work of writing a connector from documentation of its API; `diagnose_run`, which triages a failed run; and `draft_transform`, which drafts a `clyote transform` stage for a declared schema. A prompt is text for the agent: it reads nothing, runs nothing and calls no tool.
 
 ### `create_connector`
 
@@ -358,7 +358,7 @@ The arguments are untrusted. A `documentation` entry that is not an `https://` U
 | `run_id` | Optional. The id of the run, a UUID. |
 | `pointer` | Optional. The JSON Pointer or path the diagnostic named, at most 2000 bytes. |
 
-The message gives the agent the order of work: call `explain` with the code, because the registered summary and action are the authority on what it means; say what the action asks the person to change and where, and change nothing itself; call `status` (or `enrich_status` for a Clyote Enrich stage) only when the person agrees; name the commit outcome as committed, not committed or unknown; **when it is unknown, suggest no replay, call neither `run` nor `repair_run`, ask the person to reconcile the destination first, and offer `repair_plan`**, which reads and plans; and end with a short report that quotes a log line only as far as the diagnosis needs and repeats no credential or row value. A bad `code`, `exit_code` or `run_id` is refused as for `create_connector`. The values are written into the message as JSON strings and described as data.
+The message gives the agent the order of work: call `explain` with the code, because the registered summary and action are the authority on what it means; say what the action asks the person to change and where, and change nothing itself; call `status` (or `enrich_status` for a `clyote enrich` stage) only when the person agrees; name the commit outcome as committed, not committed or unknown; **when it is unknown, suggest no replay, call neither `run` nor `repair_run`, ask the person to reconcile the destination first, and offer `repair_plan`**, which reads and plans; and end with a short report that quotes a log line only as far as the diagnosis needs and repeats no credential or row value. A bad `code`, `exit_code` or `run_id` is refused as for `create_connector`. The values are written into the message as JSON strings and described as data.
 
 ### `draft_transform`
 
@@ -380,17 +380,17 @@ An agent writes the documents the server then reads, so the server treats every 
 
 **No secret in a result (but outbound hosts are chosen by the source block).** `clyote` prints no credential in an output, a log, or an error; the audit regression battery checks that. The server adds a second line that does not depend on it: the value of every `--secret-env` variable is replaced by `[REDACTED]` in every message the server sends and in its start-up line, as text, as base64 (without padding), and as the base64 of `Bearer <value>`. The output of `transform_run` and `enrich_run` is masked in the same way. A value shorter than 6 bytes or not valid UTF-8 is refused at start-up (`CLY-MCP-SECRET-UNMASKABLE`). The server logs no message, no argument, and no result. However, because the agent writes the source block (including `base_url` and `network.allow_hosts`), any `--secret-env` value can be sent to any public host that document names; masking protects responses, not outbound requests. Pass only credentials scoped to the API under test, and never production credentials.
 
-**A closed environment.** A `clyote` child does not inherit the environment of the server. It receives `PATH`, the temporary directory (`TMPDIR`, `TMP`, `TEMP`), the locale (`LANG`, `LC_ALL`, `TZ`), the shared-library path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `DYLD_FALLBACK_LIBRARY_PATH`), the certificate-authority variables (`SSL_CERT_FILE`, `SSL_CERT_DIR`), and `SYSTEMROOT`, plus the variables named with `--secret-env` and `--pass-env`, and nothing else. `clyote-transform` and `clyote-enrich` receive the base environment, explicitly passed Google ADC settings, and explicitly passed Clyote configuration pin and memory or spill limits. Cloud `status` receives the base environment and explicitly passed ADC settings and control bucket. DuckDB `status` and executable version probes receive only the base environment. A Pipeline names a secret in `source.secrets` or `destination.secrets` as `env:NAME`; with the closed environment a document reaches only the variables a person named at start-up. `HOME` is not passed either, so a `clyote` child finds no cloud credential file; a secret in Secret Manager, a `gcs` destination, or `state_reset` need `--pass-env HOME` or `--pass-env GOOGLE_APPLICATION_CREDENTIALS`. On a Compute Engine or Cloud Run machine the metadata server still answers: do not run the server there with documents you have not read.
+**A closed environment.** A `clyote` child does not inherit the environment of the server. It receives `PATH`, the temporary directory (`TMPDIR`, `TMP`, `TEMP`), the locale (`LANG`, `LC_ALL`, `TZ`), the shared-library path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `DYLD_FALLBACK_LIBRARY_PATH`), the certificate-authority variables (`SSL_CERT_FILE`, `SSL_CERT_DIR`), and `SYSTEMROOT`, plus the variables named with `--secret-env` and `--pass-env`, and nothing else. `clyote transform` and `clyote enrich` receive the base environment, explicitly passed Google ADC settings, and explicitly passed Clyote configuration pin and memory or spill limits. Cloud `status` receives the base environment and explicitly passed ADC settings and control bucket. DuckDB `status` and executable version probes receive only the base environment. A Pipeline names a secret in `source.secrets` or `destination.secrets` as `env:NAME`; with the closed environment a document reaches only the variables a person named at start-up. `HOME` is not passed either, so a `clyote` child finds no cloud credential file; a secret in Secret Manager, a `gcs` destination, or `state_reset` need `--pass-env HOME` or `--pass-env GOOGLE_APPLICATION_CREDENTIALS`. On a Compute Engine or Cloud Run machine the metadata server still answers: do not run the server there with documents you have not read.
 
-**Paths stay in the working directory.** A path argument is resolved from `--workdir`, symbolic links are followed component by component, and the result must be inside the working directory; otherwise the call is refused with `CLY-MCP-PATH-OUTSIDE-WORKDIR`. A storage or web address (`gs://...`) is refused the same way. The rule also covers what a pipeline names: the manifest of its source, the `network.extra_ca_file` of its `source` block, and, for a tool that writes, the `path` in its `destination` block. For `transform_run` and `enrich_run`, every file that a Pipeline or the manifest of its source names is judged the same way: its `path`, `file`, `prompt`, and `sql` values, and each name in the `instructions` list of a Clyote Enrich operation, which Clyote Enrich reads relative to the document. Examples are the origin directory of a `view` source and the skip list of a Clyote Enrich run. A `gs://` address is accepted for a `files` source path, and no other address is: an `s3://` or `az://` path of a `files` source is refused with `CLY-MCP-PATH-OUTSIDE-WORKDIR`, like a `file://` or web address. A companion child receives the Google credential settings and no AWS or Azure variable (see the closed environment above), and the source `config` of a `files` stream with an `s3://` or `az://` path names the `endpoint` that its requests go to, which a document written by the agent could point at any host; `gs://` has one fixed public endpoint. Extending the rule needs a decision on which variables a companion receives, so it is not done yet. Local companion stores also check their internal paths for symbolic links. `clyote` is given the resolved absolute path, so a bare name is never looked up in the configuration directory.
+**Paths stay in the working directory.** A path argument is resolved from `--workdir`, symbolic links are followed component by component, and the result must be inside the working directory; otherwise the call is refused with `CLY-MCP-PATH-OUTSIDE-WORKDIR`. A storage or web address (`gs://...`) is refused the same way. The rule also covers what a pipeline names: the manifest of its source, the `network.extra_ca_file` of its `source` block, and, for a tool that writes, the `path` in its `destination` block. For `transform_run` and `enrich_run`, every file that a Pipeline or the manifest of its source names is judged the same way: its `path`, `file`, `prompt`, and `sql` values, and each name in the `instructions` list of a `clyote enrich` operation, which `clyote enrich` reads relative to the document. Examples are the origin directory of a `view` source and the skip list of a `clyote enrich` run. A `gs://` address is accepted for a `files` source path, and no other address is: an `s3://` or `az://` path of a `files` source is refused with `CLY-MCP-PATH-OUTSIDE-WORKDIR`, like a `file://` or web address. A companion child receives the Google credential settings and no AWS or Azure variable (see the closed environment above), and the source `config` of a `files` stream with an `s3://` or `az://` path names the `endpoint` that its requests go to, which a document written by the agent could point at any host; `gs://` has one fixed public endpoint. Extending the rule needs a decision on which variables a companion receives, so it is not done yet. Local companion stores also check their internal paths for symbolic links. `clyote` is given the resolved absolute path, so a bare name is never looked up in the configuration directory.
 
 **Only `api` sources are read or run.** A tool that reads from or runs a source refuses a Source whose `type` is not `api` (`CLY-MCP-SOURCE-TYPE-REFUSED`), because the other types read a database, a spreadsheet, or files that the working directory does not hold. `transform_run` and `enrich_run` take a `view`, `files`, or `derived` source and refuse the rest with the same code. `validate` accepts every type: it is offline.
 
-**The network rules and the limits of the pipeline apply.** The server passes no limit flag and no network option to any command. `transform_run` and `enrich_run` add only the flags in their table, so the limits of the Pipeline document apply to them as they do to `run`. The hosts a source may reach are the ones its `source.network` allows (see [egress](egress.md)); the requests, pages, records, bytes, and the deadline are the `limits` of the Pipeline document or the defaults of the command. `dry_run` accepts `sample_pages` from 1 to 10, and the two manifest helpers their own bounds, which the commands cap. The output kept from one command is capped as the table above says.
+**The network rules and the limits of the pipeline apply.** The server passes no limit flag and no network option to any command. `transform_run` and `enrich_run` add only the flags in their table, so the limits of the Pipeline document apply to them as they do to `run`. The hosts a source may reach are the ones its `source.network` allows (see [egress](egress.md)); the requests, pages, records, bytes, and the deadline are the `limits` of the Pipeline document or the defaults of the command. `sample` accepts `pages` from 1 to 10, and the two manifest helpers their own bounds, which the commands cap. The output kept from one command is capped as the table above says.
 
-**Clyote Enrich spends only within its token limits, and enforces them for every caller.** `enrich_run` calls a paid model service. It runs only when the caller gives `max_runs`, the block has no `audio` block, and the model endpoint is Google's Vertex origin; the token limits are Clyote Enrich's own, so a call from this server meets the same ones as a call from a shell: the stage's `budget.max_tokens` (`clyote-enrich validate` refuses a stage without it) and the installation's `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, which the server passes to every `clyote-enrich` it starts when they are set in its own environment (see [Clyote Enrich and its budget](#clyote-enrich-and-its-budget)).
+**`clyote enrich` spends only within its token limits, and enforces them for every caller.** `enrich_run` calls a paid model service. It runs only when the caller gives `max_runs`, the block has no `audio` block, and the model endpoint is Google's Vertex origin; the token limits are `clyote enrich`'s own, so a call from this server meets the same ones as a call from a shell: the stage's `budget.max_tokens` (`clyote enrich validate` refuses a stage without it) and the installation's `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, which the server passes to every `clyote enrich` it starts when they are set in its own environment (see [`clyote enrich` and its budget](#clyote-enrich-and-its-budget)).
 
-**One child at a time, and it can be stopped.** The server runs one child process at a time: a `clyote`, `clyote-transform`, or `clyote-enrich` process. Tool execution has a 15-minute deadline and startup version checks have a 10-second deadline. A cancellation or deadline stops the process group on Unix and the direct child on other platforms.
+**One child at a time, and it can be stopped.** The server runs one child process at a time: a `clyote`, `clyote transform`, or `clyote enrich` process. Tool execution has a 15-minute deadline and startup version checks have a 10-second deadline. A cancellation or deadline stops the process group on Unix and the direct child on other platforms.
 
 ### What the server does not protect against
 
@@ -400,7 +400,7 @@ The guard narrows what a client can do. It does not close these four paths.
 | --- | --- |
 | Cause a `--secret-env` value to be sent to a host that its source block names. The client writes `base_url` and `network.allow_hosts`, and masking covers responses, not outbound requests. | Restrict egress of the server's process to the hosts you expect. Pass only credentials scoped to the API under test, never production credentials. |
 | Change a document, a link or a local store in the window between the server's path check and the command's open. The server narrows this window (see [The guard](#the-guard)) and cannot close it. | Run the server under a dedicated user with a dedicated working directory that no other process writes, and give that user access to nothing else. |
-| Reach the network with read-only tools. `discover`, `dry_run`, `check`, `read`, `status`, `state_show` and the manifest helpers send requests without `--allow-effects`. | Restrict egress, and on a cloud machine block the metadata server for the dedicated user. |
+| Reach the network with read-only tools. `discover`, `sample`, `check`, `read`, `status`, `state_show` and the manifest helpers send requests without `--allow-effects`. | Restrict egress, and on a cloud machine block the metadata server for the dedicated user. |
 | With `--allow-effects`, write to any destination that its confined documents allow, with the credentials of the environment. A companion also reads and writes the buckets its documents name. | Leave `--allow-effects` off unless the session needs it. When it is on, list the Pipelines and places with `--allow-pipeline` and `--allow-destination-location`, and read the audit log. |
 
 A client that also has file tools reads and writes the working directory itself, outside this server. Review the documents before a run that matters.
@@ -408,8 +408,8 @@ A client that also has file tools reads and writes the working directory itself,
 ## Limits of this version
 
 - `status` and `state_show` read the commit pointer of a `gcs` or `bigquery` destination, or a local DuckDB database. `clyote status` and `clyote state show` themselves read a `local` store; the limit is the MCP server's: these tools take only `gcs`, `bigquery` and `duckdb` destinations. `status` without a `run_id` lists the newest runs (`limit`, default 10, at most 100); `state_show` always hides cursor values. The result of `run` carries the status of that run.
-- `read` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `dry_run` then gives a sample count, and it returns counts, not records.
+- `read` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` then gives a sample count, and it returns counts, not records.
 - The server validates a document only through a pipeline: `clyote` has no command that validates one manifest alone.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.
-- Some tests run the real `clyote-transform` and `clyote-enrich` executables, without a live Google Cloud service or model call: `transform_run` runs over a local directory, and `enrich_run` is refused by Clyote Enrich's own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, clyote-transform, clyote-enrich and clyote-ops in the same profile before running the MCP tests.
+- Some tests run the real `clyote transform` and `clyote enrich` executables, without a live Google Cloud service or model call: `transform_run` runs over a local directory, and `enrich_run` is refused by `clyote enrich`'s own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, `clyote transform`, `clyote enrich` and `clyote ops` in the same profile before running the MCP tests.
 - A batch pipeline (`mode: batch`) is run through `enrich_run` like any other; the server adds no separate tool for its jobs.

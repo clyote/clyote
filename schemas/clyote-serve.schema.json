@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote serve project",
-  "description": "A serve project (kind: serve) for clyote serve --serve-project: the Pipeline documents one process hosts, each on its own cadence (interval_seconds, else the uniform period of its schedule) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a clyote-transform run child. Keys not listed here are rejected. This schema checks shape only; clyote validate --serve-project stays authoritative.",
+  "description": "A serve project (kind: serve) for clyote serve --serve-project: the Pipeline documents one process hosts, each on its own cadence (interval_seconds, else the uniform period of its schedule) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a clyote transform run child. Keys not listed here are rejected. This schema checks shape only; clyote validate --serve-project stays authoritative.",
   "type": "object",
   "required": ["api_version", "kind", "limits", "pipelines"],
   "additionalProperties": false,
@@ -27,7 +27,7 @@
           "maximum": 64
         },
         "memory_bytes": {
-          "description": "The total estimated run memory of the process, in bytes, in place of --memory-limit-bytes. Each run gets memory_bytes / max_concurrent_runs, which must be at least 8 times the batch and record sizes together. A clyote-transform run child gets the same share, as its --memory-limit-bytes and its CLYOTE_INSTANCE_MEMORY_BYTES.",
+          "description": "The total estimated run memory of the process, in bytes, in place of --memory-limit-bytes. Each run gets memory_bytes / max_concurrent_runs, which must be at least 8 times the batch and record sizes together. A clyote transform run child gets the same share, as its --memory-limit-bytes and its CLYOTE_INSTANCE_MEMORY_BYTES.",
           "type": "integer",
           "minimum": 1
         },
@@ -71,7 +71,7 @@
         "additionalProperties": false,
         "properties": {
           "pipeline": {
-            "description": "Path to a Pipeline document (it names its source and destination). Relative paths resolve from the serve project. An entry with a stage runs that stage as a clyote-transform run child, checked by clyote-transform validate.",
+            "description": "Path to a Pipeline document (it names its source and destination). Relative paths resolve from the serve project. An entry with a stage runs that stage as a clyote transform run child, checked by clyote transform validate.",
             "type": "string",
             "minLength": 1
           },
@@ -91,7 +91,7 @@
             "pattern": "^[a-z][a-z0-9_-]{0,63}$"
           },
           "stage": {
-            "description": "A stage of the Pipeline's transform key (a map of stage ids). The entry then runs clyote-transform run --stage <id> in place of the Pipeline's extraction, and its id in the project, in after links and in the state is the stage id. Usually combined with after: <the Pipeline id>, so the stage runs once after each extraction that committed.",
+            "description": "A stage of the Pipeline's transform key (a map of stage ids). The entry then runs clyote transform run --stage <id> in place of the Pipeline's extraction, and its id in the project, in after links and in the state is the stage id. Usually combined with after: <the Pipeline id>, so the stage runs once after each extraction that committed.",
             "type": "string",
             "pattern": "^[a-z][a-z0-9_-]{0,63}$"
           }

@@ -1,4 +1,4 @@
-//! The `clyote-mcp` executable: [`clyote_mcp::run`] as a process.
+//! The `clyote mcp` executable: [`clyote_mcp::run`] as a process.
 use std::process::ExitCode;
 
 fn main() -> ExitCode {

@@ -40,7 +40,10 @@ struct State {
 }
 
 impl Store {
-    pub fn new(label: &str) -> Self {
+    /// Registers the destination type the fixture documents name, once for the test executable.
+    /// Loading a project needs it, so it cannot wait for the first store: the tests of one
+    /// executable run in any order.
+    pub fn register_destination() {
         static REGISTER: Once = Once::new();
         REGISTER.call_once(|| {
             register(DestinationRegistration {
@@ -54,6 +57,10 @@ impl Store {
             })
             .unwrap();
         });
+    }
+
+    pub fn new(label: &str) -> Self {
+        Self::register_destination();
         Self(Arc::new(Mutex::new(State {
             objects: BTreeMap::new(),
             generation: 0,

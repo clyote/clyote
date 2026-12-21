@@ -17,28 +17,11 @@
 //! working.
 use std::path::{Path, PathBuf};
 
-/// The environment variable that overrides the root (the local `_clyote/`).
-pub(crate) const ENV: &str = clyote_core::product::env::CONFIG_DIR;
+pub(crate) use clyote_runtime::pipeline_arg::config_root as root;
 
 /// The folder of the Pipeline documents inside a configuration bundle: the one name both the
 /// local resolver and the bucket snapshot read. `clyote pipeline create` writes the same name.
-pub(crate) const PIPELINES: &str = "pipelines";
-
-/// The local root, the analog of `[<prefix>/]_clyote/`, highest precedence first.
-pub(crate) fn root() -> PathBuf {
-    if let Some(dir) = std::env::var_os(ENV).filter(|value| !value.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
-        return PathBuf::from(dir).join(clyote_core::product::CONFIG_DIRECTORY_NAME);
-    }
-    let home = std::env::var_os("HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join(".config")
-        .join(clyote_core::product::CONFIG_DIRECTORY_NAME)
-}
+pub(crate) const PIPELINES: &str = clyote_runtime::pipeline_arg::PIPELINES;
 
 /// Resolve a pipeline selector: a bare name is looked up in `<root>/config/pipelines/`, and
 /// anything that already names a path is returned unchanged.
@@ -52,9 +35,7 @@ pub(crate) fn resolve_in(root: &Path, selector: &Path) -> PathBuf {
     if selector.components().count() != 1 {
         return selector.to_path_buf();
     }
-    let directory = root
-        .join(clyote_core::commit::hidden_area::CONFIG_DIR)
-        .join(PIPELINES);
+    let directory = clyote_runtime::pipeline_arg::bundle_pipelines(root);
     let direct = directory.join(selector);
     if direct.is_file() {
         return direct;

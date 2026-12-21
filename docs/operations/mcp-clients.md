@@ -1,8 +1,8 @@
 # Connect an AI client to `clyote mcp`: recipes
 
-This page gives one recipe each for four clients: Claude Code, Codex CLI, Antigravity and OpenCode. Each starts the server as a stdio server with `clyote mcp` (`clyote` becomes `clyote-mcp`, which does all the work), in the read-only mode it has by default, and shows the extra flags for a session that may write. The server, its tools and its guard are described in [MCP server](mcp.md); read [The guard](mcp.md#the-guard) before you start a server with `--allow-effects`.
+This page gives one recipe each for four clients: Claude Code, Codex CLI, Antigravity and OpenCode. Each starts the server as a stdio server with `clyote mcp` (`clyote` becomes `clyote mcp`, which does all the work), in the read-only mode it has by default, and shows the extra flags for a session that may write. The server, its tools and its guard are described in [MCP server](mcp.md); read [The guard](mcp.md#the-guard) before you start a server with `--allow-effects`.
 
-> **None of these recipes has been run with its client.** Each was written from the `clyote-mcp` documents and from the configuration format the client documents, and it is marked *not yet run with the client*. Under each recipe two lines, *Client version* and *Date tested*, stay empty until a person has run the recipe and filled them in. The shape of a client's configuration file can change between versions of the client: if a snippet is refused, trust the client's own documentation and keep the arguments after the command.
+> **None of these recipes has been run with its client.** Each was written from the `clyote mcp` documents and from the configuration format the client documents, and it is marked *not yet run with the client*. Under each recipe two lines, *Client version* and *Date tested*, stay empty until a person has run the recipe and filled them in. The shape of a client's configuration file can change between versions of the client: if a snippet is refused, trust the client's own documentation and keep the arguments after the command.
 
 ## What every recipe shares
 
@@ -11,7 +11,7 @@ All four recipes start the same program with the same arguments. Only the file o
 | Part | Value in the recipes | Meaning |
 |---|---|---|
 | Command | `clyote` | The `clyote` executable. A bare name is found by the client through its own `PATH`; for a client that does not search `PATH` the way you expect, write the absolute path, `/opt/clyote/clyote`. The default build holds the server and every command it offers ([Build and install](mcp.md#build-and-install)). |
-| First argument | `mcp` | The word that selects the server. Every argument after it is the server's. Start the link `clyote-mcp` directly (`/opt/clyote/clyote-mcp --workdir ...`, with no `mcp`) and it is the same server. |
+| First argument | `mcp` | The word that selects the server. Every argument after it is the server's. |
 | `--workdir` | `/srv/clyote/work` | Required. Every path a tool receives, and every document a pipeline links, must be inside it. Use a directory made for the session, not your home directory. |
 
 A server started with only these two arguments is read-only: it lists only the read class of tools, and a call by name to any other tool is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch ([Read-only mode](mcp.md#the-guard)).
@@ -23,7 +23,7 @@ To let a session create a Pipeline, add a stage, run, or reset state, add these 
 | Argument | In the recipes | Notes |
 |---|---|---|
 | `--allow-effects` | no value | Offers the tools with effects. The server refuses to start without `--audit-log` (`CLY-MCP-AUDIT-LOG-REQUIRED`). |
-| `--audit-log FILE` | `/var/log/clyote-mcp/audit.jsonl` | One JSON line per tool call, refused calls included. Give an absolute path in a directory only the operator can change. A file inside `--workdir`, or inside a path an allow-list names, is refused at start-up (`CLY-MCP-AUDIT-LOG-EXPOSED`). |
+| `--audit-log FILE` | `/var/log/clyote/audit.jsonl` | One JSON line per tool call, refused calls included. Give an absolute path in a directory only the operator can change. A file inside `--workdir`, or inside a path an allow-list names, is refused at start-up (`CLY-MCP-AUDIT-LOG-EXPOSED`). |
 | `--allow-pipeline PATH` | `pipelines/orders.yaml` | A tool may load only this Pipeline document. A path from `--workdir`. Repeatable. Without one, any Pipeline inside `--workdir`. |
 | `--allow-destination-location TEXT` | `example-bucket/orders` | A tool may use only a destination at this place: a bucket, a directory, or `host/schema` for a database. Repeatable. Without one, any destination. |
 | `--max-destructive-calls N` | not set | The calls of tools that delete or reset that one process allows. Default 10. |
@@ -32,13 +32,13 @@ Set both allow-lists whenever you set `--allow-effects`: without them any Pipeli
 
 ### Credentials and the environment
 
-`clyote-mcp` hands its child commands a closed environment: only the variables you name with `--secret-env NAME` (a secret, masked in everything the server sends) and `--pass-env NAME` (no secret), plus a short fixed list ([A closed environment](mcp.md#safety)). A variable can reach the server only if the client starts the server with it. Whether and how a client forwards a variable from your shell to a stdio server is **not verified for any of the four clients**: test it with a harmless variable and `--pass-env` before you rely on it, and read the warning on [`--secret-env`](mcp.md#start-up-options) first. Do not write a secret value into a client's configuration file or a command line that a shell history keeps; pass credentials scoped to the API under test only.
+`clyote mcp` hands its child commands a closed environment: only the variables you name with `--secret-env NAME` (a secret, masked in everything the server sends) and `--pass-env NAME` (no secret), plus a short fixed list ([A closed environment](mcp.md#safety)). A variable can reach the server only if the client starts the server with it. Whether and how a client forwards a variable from your shell to a stdio server is **not verified for any of the four clients**: test it with a harmless variable and `--pass-env` before you rely on it, and read the warning on [`--secret-env`](mcp.md#start-up-options) first. Do not write a secret value into a client's configuration file or a command line that a shell history keeps; pass credentials scoped to the API under test only.
 
 ### Checks to run in each client
 
 After you register the server, check these in order, and write what you saw under *Client version* and *Date tested*:
 
-1. The client starts one process and shows its tools. `ps` shows `clyote-mcp`, not `clyote`: the process was replaced.
+1. The client starts one process and shows its tools. `ps` shows `clyote mcp`, not `clyote`: the process was replaced.
 2. A read-only server shows no `run`, `pipeline_create`, `state_reset` or `destination_check` tool. Ask the client to list its tools, or read `tools/list`.
 3. An offline tool works: ask for `help`, or for `explain` of a diagnostic code. Neither needs a network.
 4. The resources (`clyote://schemas/...`, `clyote://docs/...`) and the prompt `create_connector` are listed. A client may show tools and not prompts or resources: check each on its own.
@@ -83,7 +83,7 @@ With effects, remove the read-only entry first (`claude mcp remove clyote`), or 
 ```sh
 claude mcp add --transport stdio clyote -- \
   clyote mcp --workdir /srv/clyote/work \
-  --allow-effects --audit-log /var/log/clyote-mcp/audit.jsonl \
+  --allow-effects --audit-log /var/log/clyote/audit.jsonl \
   --allow-pipeline pipelines/orders.yaml \
   --allow-destination-location example-bucket/orders
 ```
@@ -121,7 +121,7 @@ args = [
   "mcp",
   "--workdir", "/srv/clyote/work",
   "--allow-effects",
-  "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
+  "--audit-log", "/var/log/clyote/audit.jsonl",
   "--allow-pipeline", "pipelines/orders.yaml",
   "--allow-destination-location", "example-bucket/orders",
 ]
@@ -161,7 +161,7 @@ With effects:
         "mcp",
         "--workdir", "/srv/clyote/work",
         "--allow-effects",
-        "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
+        "--audit-log", "/var/log/clyote/audit.jsonl",
         "--allow-pipeline", "pipelines/orders.yaml",
         "--allow-destination-location", "example-bucket/orders"
       ]
@@ -207,7 +207,7 @@ With effects:
           "mcp",
           "--workdir", "/srv/clyote/work",
           "--allow-effects",
-          "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
+          "--audit-log", "/var/log/clyote/audit.jsonl",
           "--allow-pipeline", "pipelines/orders.yaml",
           "--allow-destination-location", "example-bucket/orders"
         ]
@@ -222,5 +222,5 @@ If the client reports that it cannot negotiate the protocol with the server, the
 ## What these recipes do not cover
 
 - Clients not listed. Any client that starts a stdio server from a command and arguments can use the arguments above.
-- A remote server. `clyote-mcp` has only the stdio transport ([Limits of this version](mcp.md#limits-of-this-version)).
+- A remote server. `clyote mcp` has only the stdio transport ([Limits of this version](mcp.md#limits-of-this-version)).
 - Whether a client forwards environment variables, shows prompts or resources, or shortens a call. Each is a line of the checklist above, to be filled in after a real test.

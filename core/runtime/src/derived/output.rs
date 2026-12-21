@@ -1,6 +1,6 @@
 //! The output pipelines of a derived output: one synthetic pipeline per output table.
 //!
-//! A tool that derives tables from another pipeline's committed rows (Clyote Transform with SQL, Clyote Enrich with
+//! A tool that derives tables from another pipeline's committed rows (`clyote transform` with SQL, `clyote enrich` with
 //! enrichment) writes each output table through a nested run of its own, under the pipeline ID
 //! `<pipeline>--<table>`. This module reads the output definition ([`OutputSpec`]), builds the
 //! one Pipeline of each nested run, with the document of its source family attached, and names the
@@ -22,7 +22,7 @@ const OUTPUT_ID_JOINER: &str = "--";
 /// The pipeline-owned destination fields, from the one list the document model owns.
 const OUTPUT_FIELDS: &[&str] = clyote_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS;
 
-/// One output table of a derived output, read: the text that defines its rows (the SQL of a Clyote Transform
+/// One output table of a derived output, read: the text that defines its rows (the SQL of a `clyote transform`
 /// block) and the destination schema its rows are checked against.
 #[derive(Clone)]
 pub struct OutputSpec {

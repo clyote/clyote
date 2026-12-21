@@ -1,5 +1,5 @@
 //! The forms a credential is searched in. The `secrets` module of this battery and the stdio test
-//! of `clyote-mcp` (`cli/mcp/tests/stdio.rs`) include this file, so both apply one criterion.
+//! of `clyote mcp` (`cli/mcp/tests/stdio.rs`) include this file, so both apply one criterion.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;

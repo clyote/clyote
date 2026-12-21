@@ -1,4 +1,4 @@
-//! Loading the three documents of a pipeline, offline, with the registrations `clyote-enrich` needs.
+//! Loading the three documents of a pipeline, offline, with the registrations `clyote enrich` needs.
 
 use std::path::Path;
 

@@ -1,5 +1,5 @@
-//! The command tree that `help --json` prints, for the four binaries: `clyote`, `clyote-transform`,
-//! `clyote-enrich` and `clyote-ops`. The shape is `clyote_runtime::help::HelpTree`.
+//! The command tree that `help --json` prints, for the four binaries: `clyote`, `clyote transform`,
+//! `clyote enrich` and `clyote ops`. The shape is `clyote_runtime::help::HelpTree`.
 use serde_json::json;
 
 use super::{Success, counter, document, object};

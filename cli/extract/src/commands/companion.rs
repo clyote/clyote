@@ -17,12 +17,12 @@ pub(crate) use clyote_runtime::companion::{
 /// The refusal of `clyote --json transform ...`: an option written before the word is parsed by
 /// `clyote` and not passed on, so the sibling would never see it.
 fn options_before_message(word: &str) -> String {
-    let binary = FORWARDED
+    let command = FORWARDED
         .iter()
         .find(|(name, _)| *name == word)
-        .map_or("the executable", |(_, tool)| tool.name);
+        .map_or("the command", |(_, tool)| tool.command);
     format!(
-        "options written before `{word}` are not passed to {binary}; write them after the word, as in `clyote {word} --json`"
+        "options written before `{word}` are not passed to {command}; write them after the word, as in `clyote {word} --json`"
     )
 }
 

@@ -3757,7 +3757,7 @@ fn the_plan_counts_the_table_by_day_and_gives_only_the_total_for_a_key_repair_on
 
 const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
 
-/// `rename_contract_columns` over the tables `names`, as `clyote-ops migrate` asks for them.
+/// `rename_contract_columns` over the tables `names`, as `clyote ops migrate` asks for them.
 fn migrate(
     world: &World,
     loaded: &clyote_core::ValidatedConfiguration,
