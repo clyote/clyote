@@ -666,8 +666,10 @@ When the source has read everything, the sink's finish runs the stage. Nothing h
 failure the stage can find is found here, before the first output commits, and each one stops the run with a
 registered code and a pointer that names the output (and column):
 
-- Each output's SQL runs on its own, and its result is checked against the table's declared schema: names, types and
-  nullability (`CLY-TRANSFORM-SCHEMA-MISMATCH`). A SQL error is `CLY-TRANSFORM-SQL-INVALID`, followed on standard error by a line with the
+- Each output's SQL runs on its own, and its result is checked against the table's declared schema: names and types,
+  and no null in a column the schema requires (`CLY-TRANSFORM-SCHEMA-MISMATCH`). The values are what count, not what
+  the query could return: a line on standard error names the column and the primary key of the first row that holds a
+  null. A SQL error is `CLY-TRANSFORM-SQL-INVALID`, followed on standard error by a line with the
   engine's planning message (columns, functions and SQL fragments; printable, at most 512 bytes), or, when the error was
   raised while the query ran over the input, only its class (`cast error`, `parse error`, ...): the engine's own text can
   quote a cell, so no value of the input reaches the diagnostic, standard error, the structured log or the run outcome.

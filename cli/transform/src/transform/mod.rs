@@ -158,6 +158,7 @@ pub fn stream_output<E>(
     sql: &str,
     inputs: &BTreeMap<String, std::sync::Arc<dyn clyote_transform::Relation>>,
     target: &SchemaRef,
+    primary_key: &[String],
     kind: TargetKind,
     limits: &Limits,
     max_query: Option<std::time::Duration>,
@@ -172,7 +173,7 @@ pub fn stream_output<E>(
         max_query,
         cancel,
         |_, batch| {
-            let batch = conform_batch(table, batch, target)
+            let batch = conform_batch(table, batch, target, primary_key)
                 .map_err(|refusal| Streamed::Stop(StreamStop::Refused(refusal)))?;
             emit(batch).map_err(|error| Streamed::Stop(StreamStop::Emit(error)))
         },
@@ -193,15 +194,18 @@ fn conform(
 ) -> Result<Vec<RecordBatch>, Diagnostic> {
     batches
         .into_iter()
-        .map(|batch| conform_batch(table, batch, target))
+        .map(|batch| conform_batch(table, batch, target, &[]))
         .collect()
 }
 
-/// Checks one batch of an output against its target and returns it in the target's column order.
+/// Checks one batch of an output against its target and returns it in the target's column order. A
+/// column the table requires is judged by its values: a query result that may hold a null is taken
+/// while it holds none. The first null is named with its column and the primary key of its row.
 fn conform_batch(
     table: &str,
     batch: RecordBatch,
     target: &SchemaRef,
+    primary_key: &[String],
 ) -> Result<RecordBatch, Diagnostic> {
     check_output(table, &batch.schema(), target)?;
     let columns = target
@@ -210,8 +214,43 @@ fn conform_batch(
         .map(|field| batch.column_by_name(field.name()).cloned())
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| mismatch(table, "the output lacks a column the table declares."))?;
+    for (field, column) in target.fields().iter().zip(&columns) {
+        if field.is_nullable() || column.null_count() == 0 {
+            continue;
+        }
+        let row = (0..column.len()).find(|row| column.is_null(*row));
+        emit_detail(format!(
+            "transform output {table}: column `{}` is required, and {} holds a null",
+            field.name(),
+            row.map_or_else(|| "a row".to_owned(), |row| named(&batch, row, primary_key)),
+        ));
+        return Err(mismatch(table, "a column the table requires holds a null."));
+    }
     RecordBatch::try_new(target.clone(), columns)
         .map_err(|_| mismatch(table, "a column the table requires holds a null."))
+}
+
+/// The row `row` of `batch` as a person finds it: by its primary key.
+fn named(batch: &RecordBatch, row: usize, primary_key: &[String]) -> String {
+    let key: Vec<String> = primary_key
+        .iter()
+        .filter_map(|name| {
+            let column = batch.column_by_name(name)?;
+            if column.is_null(row) {
+                return Some(format!("{name}=null"));
+            }
+            let value = arrow::util::display::array_value_to_string(column, row).ok()?;
+            Some(format!(
+                "{name}={}",
+                value.chars().take(64).collect::<String>()
+            ))
+        })
+        .collect();
+    if key.is_empty() {
+        "a row".to_owned()
+    } else {
+        format!("the row with {}", key.join(", "))
+    }
 }
 
 fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Diagnostic> {
@@ -233,12 +272,6 @@ fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Dia
             return Err(mismatch(
                 table,
                 "a column has another type than the table declares.",
-            ));
-        }
-        if !declared.is_nullable() && field.is_nullable() {
-            return Err(mismatch(
-                table,
-                "a column the table requires may be null in the output.",
             ));
         }
     }
