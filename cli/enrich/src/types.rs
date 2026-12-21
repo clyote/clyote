@@ -71,7 +71,7 @@ fn written_by_a_stage(path: &Path, named: &str) -> Option<Value> {
     let (stage, table) = named.split_once("--")?;
     let (valid, _) = crate::validate::check_block(Some(path), Some(stage)).ok()?;
     let destination =
-        clyote_core::destinations::destination_document(&valid.loaded.destination_bytes).ok()?;
+        clyote_core::destinations::destination_document(&valid.loaded.destination_bytes)?;
     let schema = destination.get("stream_schemas")?.get(table)?;
     clyote_core::mapping::Mapper::compile_with_metadata(schema, "parquet")
         .ok()

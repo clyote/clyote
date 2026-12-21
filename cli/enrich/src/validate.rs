@@ -210,7 +210,7 @@ fn derive_schemas(
     inputs: Option<&crate::types::InputColumns>,
 ) {
     let declared = pipeline_value(loaded);
-    let Ok(Value::Object(mut destination)) =
+    let Some(Value::Object(mut destination)) =
         clyote_core::destinations::destination_document(&loaded.destination_bytes)
     else {
         return;
