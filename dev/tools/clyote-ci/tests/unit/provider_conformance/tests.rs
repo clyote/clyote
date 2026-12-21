@@ -14,15 +14,15 @@ impl Temp {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir_all(p.join("clyote/example/src")).unwrap();
-        fs::write(p.join("clyote/example/Cargo.toml"), "[package]").unwrap();
-        for area in ["transform", "common", "sources", "destinations"] {
+        fs::create_dir_all(p.join("cli/example/src")).unwrap();
+        fs::write(p.join("cli/example/Cargo.toml"), "[package]").unwrap();
+        for area in ["engine", "core", "sources", "destinations"] {
             fs::create_dir_all(p.join(area)).unwrap();
         }
         fs::create_dir_all(p.join("dev/tools/clyote-ci/src")).unwrap();
         fs::write(p.join("Cargo.toml"), "workspace").unwrap();
         fs::write(p.join("Cargo.lock"), "lock").unwrap();
-        fs::write(p.join("clyote/example/src/lib.rs"), "original").unwrap();
+        fs::write(p.join("cli/example/src/lib.rs"), "original").unwrap();
         fs::write(p.join("dev/tools/clyote-ci/src/lib.rs"), "ci").unwrap();
         Self(p)
     }
@@ -1140,7 +1140,7 @@ fn host_runner_requires_actual_single_test_pass() {
             &path2,
             SPACE,
             |root, _| {
-                fs::write(root.join("clyote/example/src/lib.rs"), "changed").unwrap();
+                fs::write(root.join("cli/example/src/lib.rs"), "changed").unwrap();
                 Ok((Some(0), PASS.into(), "completed"))
             }
         )
@@ -1160,12 +1160,12 @@ fn host_runner_requires_actual_single_test_pass() {
 #[test]
 fn snapshot_rejects_symlinked_files_directories_and_root_manifests() {
     let t = Temp::new();
-    let file = t.0.join("clyote/example/src/linked.rs");
-    symlink(t.0.join("clyote/example/src/lib.rs"), &file).unwrap();
+    let file = t.0.join("cli/example/src/linked.rs");
+    symlink(t.0.join("cli/example/src/lib.rs"), &file).unwrap();
     assert!(snapshot(&t.0).unwrap_err().contains("symlink"));
     fs::remove_file(file).unwrap();
-    let directory = t.0.join("clyote/linked-dir");
-    symlink(t.0.join("clyote/example"), &directory).unwrap();
+    let directory = t.0.join("cli/linked-dir");
+    symlink(t.0.join("cli/example"), &directory).unwrap();
     assert!(snapshot(&t.0).unwrap_err().contains("symlink"));
     fs::remove_file(directory).unwrap();
     fs::remove_file(t.0.join("Cargo.lock")).unwrap();

@@ -10,13 +10,11 @@ const HEADER: &str = "code\tfamily\tcrate\tsummary\taction";
 const MAX_TEXT_CHARS: usize = 160;
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn source_files(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
+    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
     for entry in entries {
         let path = entry.unwrap().path();
         if path.is_dir() {
@@ -30,8 +28,8 @@ fn source_files(dir: &Path, found: &mut Vec<PathBuf>) {
 /// The `ENR-` codes the non-test source spells in string literals.
 fn codes_in_source() -> BTreeSet<String> {
     let mut files = Vec::new();
-    source_files(&root().join("engine/src"), &mut files);
-    source_files(&root().join("cli/src"), &mut files);
+    source_files(&root().join("engine/enrich/src"), &mut files);
+    source_files(&root().join("cli/enrich/src"), &mut files);
     let mut codes = BTreeSet::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
@@ -49,7 +47,8 @@ fn codes_in_source() -> BTreeSet<String> {
 
 #[test]
 fn the_file_is_well_formed_and_sorted() {
-    let text = std::fs::read_to_string(root().join("engine/registry/diagnostics.tsv")).unwrap();
+    let text =
+        std::fs::read_to_string(root().join("engine/enrich/registry/diagnostics.tsv")).unwrap();
     assert!(
         text.lines().any(|line| line == HEADER),
         "the header row is missing"

@@ -30,14 +30,13 @@ impl Drop for Scratch {
 /// deployment templates and shipped sources. Dated design notes are history and are not read.
 const DOCUMENT_ROOTS: &[&str] = &[
     "adapters",
-    "common",
+    "cli",
+    "core",
     "deploy",
     "destinations",
     "dev",
-    "enrich",
+    "engine",
     "providers",
-    "clyote",
-    "transform",
     "sources",
 ];
 

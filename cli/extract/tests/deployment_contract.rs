@@ -58,14 +58,7 @@ fn documented_variables(section: &str) -> Vec<String> {
 
 /// The directories that hold product crates. `dev/` holds tools and benchmarks; `sources/` and
 /// `destinations/` hold manifests and catalog entries, not Rust code.
-const PRODUCT_AREAS: [&str; 6] = [
-    "clyote",
-    "transform",
-    "enrich",
-    "common",
-    "providers",
-    "adapters",
-];
+const PRODUCT_AREAS: [&str; 5] = ["cli", "engine", "core", "providers", "adapters"];
 
 /// Non-test Rust sources of every product crate, as repository-relative path and text. A crate is
 /// a directory with a `Cargo.toml` at any depth under a product area, so `providers/gcp/gcs` is
