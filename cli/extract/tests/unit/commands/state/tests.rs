@@ -2,23 +2,22 @@
 use super::*;
 
 #[test]
-fn state_reset_handler_rejects_missing_or_mismatched_confirmation_before_operation() {
-    for confirmation in [None, Some("wrong")] {
-        let args = ResetStateArgs {
-            pipeline: "approved.yaml".into(),
-            stream_key: "items".into(),
-            confirm: confirmation.map(str::to_owned),
-        };
-        let called = std::cell::Cell::new(false);
-        assert_eq!(
-            reset_state_with(&args, || {
-                called.set(true);
-                Err("unexpected_reset".into())
-            }),
-            Err("CLY-STATE-RESET-CONFIRMATION-REQUIRED".into())
-        );
-        assert!(!called.get());
-    }
+fn state_reset_handler_rejects_a_reset_nobody_confirmed_before_operation() {
+    let args = ResetStateArgs {
+        pipeline: Some("approved.yaml".into()),
+        stream: "items".into(),
+        plan: false,
+        yes: false,
+    };
+    let called = std::cell::Cell::new(false);
+    assert_eq!(
+        reset_state_with(&args, false, || {
+            called.set(true);
+            Err("unexpected_reset".into())
+        }),
+        Err("CLY-STATE-RESET-CONFIRMATION-REQUIRED".into())
+    );
+    assert!(!called.get());
 }
 
 #[test]

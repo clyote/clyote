@@ -1,4 +1,4 @@
-//! `clyote repair list`: the open and complete repairs of a pipeline, with their progress.
+//! `clyote list repairs`: the open and complete repairs of a pipeline, with their progress.
 use std::process::ExitCode;
 
 use clyote_core::commit::{
@@ -21,6 +21,13 @@ pub(crate) struct ListArgs {
     target: PipelineArgs,
     #[arg(long)]
     json: bool,
+}
+
+impl ListArgs {
+    /// The `--pipeline` of the command, for the `[PIPELINE]` argument to settle.
+    pub(crate) fn pipeline_mut(&mut self) -> &mut Option<std::path::PathBuf> {
+        &mut self.target.pipeline
+    }
 }
 
 pub(crate) fn run(args: ListArgs) -> ExitCode {

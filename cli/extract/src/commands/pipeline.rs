@@ -1,48 +1,22 @@
-//! `clyote pipeline list`, `clyote pipeline create` and `clyote pipeline add`: read the
+//! `clyote list pipelines`, `clyote create pipeline` and `clyote create stage`: read the
 //! Pipeline files of a bundle, write one Pipeline from flags and from what each manifest's
 //! `config_schema` says must be filled, and add one stage of a companion tool (`clyote transform` or `clyote enrich`) to a
 //! Pipeline file that exists, checked against the schemas before the file is touched.
-mod add;
-mod create;
+pub(crate) mod add;
+pub(crate) mod create;
 mod enrich_stage;
 mod insert;
 mod install;
 pub(super) mod interactive;
-mod list;
+pub(crate) mod list;
 pub(super) mod selection;
 mod transform_stage;
 
-use clap::Subcommand;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
+use std::{collections::BTreeMap, path::PathBuf};
 
 /// The files one creation writes, by path relative to the bundle.
 type Files = BTreeMap<PathBuf, Vec<u8>>;
-
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct PipelineArgs {
-    #[command(subcommand)]
-    command: PipelineCommand,
-}
-
-#[derive(Subcommand)]
-enum PipelineCommand {
-    /// List the Pipeline files under the bundle's pipelines folder, without contacting anything.
-    List(list::ListArgs),
-    /// Write one Pipeline from flags and from what each manifest asks for; secrets only as references.
-    Create(Box<create::CreateArgs>),
-    /// Add one `clyote transform` or `clyote enrich` stage to a Pipeline file, inserting its lines without reformatting the rest.
-    Add(Box<add::AddArgs>),
-}
-
-pub(crate) fn run(args: PipelineArgs, json: bool) -> ExitCode {
-    match args.command {
-        PipelineCommand::List(inner) => list::run(&inner, json),
-        PipelineCommand::Create(inner) => create::run(*inner, json),
-        PipelineCommand::Add(inner) => add::run(*inner, json),
-    }
-}
 
 /// One selected stream of the Pipeline's source, as a stage needs it.
 pub(crate) struct StreamInfo {

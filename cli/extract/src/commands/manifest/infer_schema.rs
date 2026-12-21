@@ -33,7 +33,7 @@ pub(crate) struct InferSchemaArgs {
     output: Option<PathBuf>,
 }
 
-pub(super) fn run(args: InferSchemaArgs) -> Result<(), String> {
+pub(crate) fn run(args: InferSchemaArgs) -> Result<(), String> {
     if args.max_pages == 0 || args.max_pages > MAX_PAGES_CAP {
         return Err(format!(
             "CLY-MANIFEST-INFER-LIMIT: --max-pages must be between 1 and {MAX_PAGES_CAP}."

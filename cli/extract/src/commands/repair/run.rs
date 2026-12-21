@@ -1,4 +1,4 @@
-//! `clyote repair run`: extract the range of one repair and commit it window by window.
+//! `clyote repair`: extract the range of one repair and commit it window by window.
 //!
 //! The arguments are explicit: copy them from `repair plan`. The same arguments name the same
 //! repair, so the same command continues it. A repair is a run of the pipeline (it takes the
@@ -32,40 +32,28 @@ use super::{DedupArg, PipelineArgs};
 use crate::commands::open::{Open, Opened, open_pipeline};
 use clyote_core::destinations::ControlAccess;
 
-#[derive(clap::Args)]
 pub(crate) struct RunArgs {
-    #[command(flatten)]
-    target: PipelineArgs,
+    pub(super) target: PipelineArgs,
     /// The stream: its name, or `namespace/name`.
-    #[arg(long)]
-    stream: String,
+    pub(super) stream: String,
     /// First instant of the range, included.
-    #[arg(long)]
-    from: String,
+    pub(super) from: String,
     /// Instant the range ends before, excluded.
-    #[arg(long)]
-    to: String,
+    pub(super) to: String,
     /// Which rows of a window are written [default `skip_existing` with a primary key, else `replace`; an append_deduped stream takes no value, and its own rule decides]
-    #[arg(long, value_enum)]
-    dedup: Option<DedupArg>,
+    pub(super) dedup: Option<DedupArg>,
     /// Length of one window, an ISO 8601 duration; it may change between runs of one repair.
-    #[arg(long)]
-    step: String,
+    pub(super) step: String,
     /// Allow a range that starts before the stream's start date.
-    #[arg(long)]
-    allow_before_start_date: bool,
+    pub(super) allow_before_start_date: bool,
     /// For an API that takes no window start or end: read each partition to the present in one
     /// window and keep only the rows of the range.
-    #[arg(long)]
-    client_side_range: bool,
+    pub(super) client_side_range: bool,
     /// Run again, up to this many runs in all (1 to 1000), while each run succeeds and windows
     /// remain. Each run has its own deadline and limits.
-    #[arg(long, default_value_t = 1)]
-    max_runs: u32,
-    #[arg(long)]
-    json: bool,
-    #[command(flatten)]
-    resources: ResourceArgs,
+    pub(super) max_runs: u32,
+    pub(super) json: bool,
+    pub(super) resources: ResourceArgs,
 }
 
 pub(crate) fn run(args: RunArgs) -> ExitCode {

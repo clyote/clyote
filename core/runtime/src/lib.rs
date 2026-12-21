@@ -37,6 +37,7 @@ pub mod object;
 pub mod panic_hook;
 pub mod pipeline_arg;
 pub mod progress;
+pub mod renamed;
 pub mod resources;
 pub mod result;
 pub mod telemetry;

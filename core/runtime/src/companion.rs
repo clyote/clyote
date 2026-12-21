@@ -147,7 +147,8 @@ pub fn is_own(tool: &Tool) -> bool {
 pub enum LocationSource {
     /// Explicit absolute path from `Tool::bin_env`.
     Env,
-    /// This executable, with the word that selects the surface; `None` for `clyote` itself.
+    /// This executable, with the word that selects the surface; `None` for `clyote` itself. Its
+    /// command puts [`forward::CHILD`] before the word.
     Own(Option<&'static str>),
     /// Sibling file in the directory of the calling executable.
     Beside,
@@ -168,7 +169,7 @@ impl Located {
             LocationSource::Own(word) => {
                 let mut command = own_command(&self.path);
                 if let Some(word) = word {
-                    command.arg(word);
+                    command.arg(forward::CHILD).arg(word);
                 }
                 command
             }

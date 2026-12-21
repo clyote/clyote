@@ -1,30 +1,32 @@
-//! `clyote manifest import`: derive a draft Clyote manifest from an OpenAPI 3 document.
+//! `clyote create manifest NAME --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
 use std::path::PathBuf;
 
-#[derive(Clone, clap::ValueEnum)]
-enum ImportFormat {
-    // An OpenAPI 3 document: a draft manifest of its GET operations, derived offline.
-    Openapi,
-}
-
-#[derive(clap::Args)]
+/// What `create manifest --from-openapi` asks of the import.
 pub(crate) struct ImportArgs {
-    /// Format of the input.
-    #[arg(long, value_enum)]
-    from: ImportFormat,
     /// Path to the file to convert.
     input: PathBuf,
-    /// The `id` of the manifest written: a lowercase letter, then lowercase letters, digits,
-    /// hyphens or underscores, at most 64 characters. Defaults to the name of the input file, or
-    /// to the name of its directory when the file is named `manifest`.
-    #[arg(long, value_parser = manifest_id)]
+    /// The `id` of the manifest written.
     id: Option<String>,
     /// Write the manifest YAML to this path instead of stdout.
-    #[arg(short = 'o', long, visible_alias = "output")]
     out: Option<PathBuf>,
     /// Emit a JSON report to stderr, keeping stdout available for YAML.
-    #[arg(long)]
     report_json: bool,
+}
+
+impl ImportArgs {
+    pub(crate) fn openapi(
+        input: PathBuf,
+        id: String,
+        out: Option<PathBuf>,
+        report_json: bool,
+    ) -> Self {
+        Self {
+            input,
+            id: Some(id),
+            out,
+            report_json,
+        }
+    }
 }
 
 /// Accepts a manifest `id` as the manifest schema defines it.
@@ -41,11 +43,11 @@ fn manifest_id(value: &str) -> Result<String, String> {
     }
 }
 
-pub(super) fn run(args: ImportArgs) -> Result<(), String> {
-    let report = |message: String| report_error(&args, message);
-    match args.from {
-        ImportFormat::Openapi => import_openapi(&args).map_err(report),
+pub(crate) fn run(args: ImportArgs) -> Result<(), String> {
+    if let Some(id) = &args.id {
+        manifest_id(id).map_err(|message| report_error(&args, message))?;
     }
+    import_openapi(&args).map_err(|message| report_error(&args, message))
 }
 
 fn report_error(args: &ImportArgs, message: String) -> String {

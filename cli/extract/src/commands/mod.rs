@@ -2,22 +2,29 @@
 //! constructors several commands share.
 pub(crate) mod assets;
 pub(crate) mod cancellation;
+pub(crate) mod check;
 pub(crate) mod companion;
 pub(crate) mod composition;
 mod config_dir;
 mod config_snapshot;
+pub(crate) mod create;
 mod credential_log;
 pub(crate) mod destination;
+pub(crate) mod detect;
 pub(crate) mod discover;
 pub(crate) mod execute;
 pub(crate) mod explain;
+pub(crate) mod export;
 pub(crate) mod help;
-pub(crate) mod iceberg_maintenance;
+pub(crate) mod infer;
 mod insecure_transport;
 pub(crate) mod inspect;
+pub(crate) mod list;
 pub(crate) mod manifest;
 pub(crate) mod open;
 pub(crate) mod pipeline;
+pub(crate) mod reset;
+pub(crate) mod show;
 pub(crate) use clyote_runtime::{limits, log, panic_hook, resources};
 #[cfg(all(test, feature = "gcs"))]
 #[path = "../../tests/unit/commands/parent_snapshot.rs"]
@@ -50,13 +57,6 @@ pub(crate) mod webhook;
 mod tests;
 
 use std::path::Path;
-
-/// Refuses a removed command: the arguments are not read, the exit code is 2, and the line names
-/// the command that replaces it.
-pub(crate) fn moved(name: &str, replacement: &str) -> std::process::ExitCode {
-    eprintln!("CLY-COMMAND-MOVED: {name} moved to {replacement}");
-    std::process::ExitCode::from(clyote_runtime::exit::EXIT_NOT_STARTED)
-}
 
 use clyote_core::execution::ExecutionError;
 pub(crate) use clyote_runtime::invocation::{
@@ -141,19 +141,6 @@ const ENRICH_NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not enrich. A pipeline w
 
 /// The message of `CLY-TRANSFORM-NOT-IN-CLYOTE`.
 const NOT_IN_CLYOTE_MESSAGE: &str = "Clyote does not transform. A pipeline with a transform stage on a view or files source is run by `clyote transform run --stage`, and the origin pipeline it reads is run by `clyote run`.";
-
-/// Load the full configuration and check linked adapters for maintenance.
-#[cfg(feature = "iceberg-rest")]
-pub(crate) fn load_executable_pipeline(
-    pipeline: Option<&Path>,
-) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
-    let loaded = load_pipeline(pipeline)?;
-    clyote_runtime::load::require_compiled_adapters_for_source(
-        loaded.plan.source_type(),
-        &loaded.destination_type,
-    )?;
-    Ok(loaded)
-}
 
 /// Load the execution preflight: offline, the selected streams compiled.
 pub(crate) fn load_selected_pipeline(
