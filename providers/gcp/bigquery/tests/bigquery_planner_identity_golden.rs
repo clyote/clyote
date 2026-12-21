@@ -32,10 +32,10 @@ fn names(table: &TableRef) -> (&str, &str, &str) {
 fn pin<A: std::fmt::Debug + PartialEq<B>, B: std::fmt::Debug>(
     moved: &mut Vec<String>,
     what: &str,
-    actual: A,
-    pinned: B,
+    actual: &A,
+    pinned: &B,
 ) {
-    if actual != pinned {
+    if *actual != *pinned {
         moved.push(format!("{what}: actual {actual:?}, pinned {pinned:?}"));
     }
 }
