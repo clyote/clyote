@@ -7,6 +7,30 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+Runnel is now Clyote. This is the first release under the new name, from the repository `clyote/clyote-cli`. The change is a hard cut: there are no aliases, no fallback reads of an old name and no migration of data. [Upgrading](docs/operations/upgrading.md#coming-from-runnel-01x) has the old and new names side by side. It was written without a build or a test run on the machine that wrote it; the hosted gate compiles and runs everything below for the first time.
+
+### Changed (breaking)
+
+- **Executables and packages.** `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich` and `runnel-mcp` are `clyote`, `clyote-ops`, `clyote-transform`, `clyote-enrich` and `clyote-mcp`, and the Cargo packages `runnel-*` are `clyote-*`.
+- **Environment variables** have the prefix `CLYOTE_` in place of `RUNNEL_`. The rest of each name is unchanged.
+- **Diagnostic codes** have the prefix `CLY-` in place of `RNL-`. Codes without a prefix, such as `commit_failed`, keep their names.
+- **Documents.** The only `api_version` is `clyote/v1`; `runnel/v1` is refused. The generated view kind is `clyote-view`, the published schemas are `schemas/clyote-*.schema.json`, and an entry of `sources/index.json` names its `min_clyote`. The shipped sources need 0.2.0, the first release that reads `clyote/v1`.
+- **Stored names.** The hidden area of a destination is `_clyote/`, the control columns are `_clyote_*` (the record is in `_clyote_record_json`), control tables are `clyote_*`, the default table prefix is `clyote` and the metadata keys written into data files start with `clyote.`. The text that identity values are hashed from carries the new name, so run ids, event ids, ownership labels and the names of staged objects and warehouse jobs differ from those of 0.1.x for the same input. The output contract version stays 3.
+- **Interfaces.** The request headers `X-Runnel-*` are `X-Clyote-*`, the schema annotations `x-runnel-precision` and `x-runnel-scale` are `x-clyote-precision` and `x-clyote-scale`, the MCP server is `clyote-mcp` with resources under `clyote://`, and the configuration directory and the project directory are `clyote` and `.clyote`.
+- **Telemetry names.** Instruments and spans are `clyote.*`, events are `clyote_*`, and `service.name` is the executable's new name. Dashboards and alerts need the new names.
+- **Container image and deployment files.** The image is `ghcr.io/clyote/clyote` (tags `X.Y.Z` and `X.Y.Z-ops`) in place of `ghcr.io/juniorverli/runnel`. The paths, resource names and file names of the files under `deploy/` carry the new name.
+
+### Added
+
+- **A destination that a 0.1.x release wrote is refused with `CLY-CONTRACT-FORMER-NAME-STORE`.** A run, a repair, a `clyote-transform` or `clyote-enrich` run, a view read and `clyote-ops migrate` refuse a destination that holds the control state Runnel kept for the pipeline and none written by Clyote, and write nothing there. Object stores are asked for the former commit pointer, PostgreSQL, MySQL, SQL Server, DuckDB, Snowflake and Redshift for the former control table, and ClickHouse for a former control column ([output contract](docs/reference/output-contract.md#existing-data)). The check runs only when the destination holds no control state of this release. A local directory destination is not checked.
+- **`clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` start the executable of the same release beside `clyote`,** with the arguments that follow the word, the same standard streams and environment, and its exit code and signals. The override variables are `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN`, `CLYOTE_OPS_BIN` and the new `CLYOTE_MCP_BIN`; `PATH` is not searched. The new codes are `CLY-COMPANION-NOT-FOUND` and `CLY-COMPANION-START-FAILED`. An option written before the word is a usage error (exit code 64). `clyote transform` and `clyote enrich` no longer refuse with `CLY-COMMAND-MOVED`, and the four executables keep working under their own names.
+
+### Documentation
+
+- **The files of an open-source project.** The README, `CONTRIBUTING.md` (with the Developer Certificate of Origin sign-off), `SECURITY.md`, `GOVERNANCE.md`, the issue forms, the pull request template and the SVG banners.
+
 ## [0.1.11] - 2026-12-21
 
 A small release: the `gcs` destination only, plus the snapshot of the schemas of 0.1.10. It was written without a build or a test run on the machine that wrote it; the hosted gate compiles and runs everything below for the first time.
