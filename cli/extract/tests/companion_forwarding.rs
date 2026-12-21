@@ -64,7 +64,7 @@ impl Install {
         // `current_exe` is the path with every link resolved, and a test compares paths with it.
         let dir = fs::canonicalize(dir).unwrap();
         let copy = dir.join("bin/clyote");
-        let binary = env!("CARGO_BIN_EXE_clyote");
+        let binary = env!("CARGO_BIN_EXE_clyote-extract");
         // A hard link costs nothing and still runs as `bin/clyote`; a folder on another device copies.
         if fs::hard_link(binary, &copy).is_err() {
             let mut cp = Command::new("cp");

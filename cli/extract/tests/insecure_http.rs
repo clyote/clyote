@@ -104,7 +104,7 @@ fn clyote(workspace: &Workspace, args: &[&str], source: &str, pipeline: &str) ->
     ]);
     expanded.push("--destination".to_owned());
     expanded.push(destination.to_string_lossy().into_owned());
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(document_args::expand(&expanded));
     command
         .env_remove("CLYOTE_TEST_CA_CERT")
@@ -352,7 +352,7 @@ fn a_wrong_pipeline_pin_stops_a_run_before_the_load_sends_any_request() {
         ),
     );
     let destination = workspace.write("destination.yaml", DESTINATION);
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&[
             "run".to_owned(),
             "--json".to_owned(),
@@ -389,7 +389,7 @@ fn a_listed_private_host_still_needs_allow_hosts() {
             "pipeline.yaml",
             &format!("{}limits:\n  max_retries: 0\n", pipeline(extra, false)),
         );
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(document_args::expand(&[
                 "dry-run".to_owned(),
                 "--json".to_owned(),

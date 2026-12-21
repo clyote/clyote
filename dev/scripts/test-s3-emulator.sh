@@ -48,14 +48,14 @@ trap 'rm -f "$test_log"; cleanup' EXIT
 {
   cargo test --locked -p clyote-s3-client --test emulator_s3 -- --ignored --nocapture
   cargo test --locked -p clyote-s3 --test emulator_conformance -- --ignored --nocapture
-  cargo test --locked -p clyote --features s3 --test object_store_emulators -- --ignored s3_proof:: --nocapture
-  cargo test --locked -p clyote --features s3 --test emulator_repair -- --ignored s3_emulator_repair --nocapture
-  cargo test --locked -p clyote --features s3 --test object_store_emulators -- --ignored drift::s3 --nocapture
-  cargo test --locked -p clyote --features s3 --test object_store_emulators -- --ignored migration::s3 --nocapture
+  cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored s3_proof:: --nocapture
+  cargo test --locked -p clyote-extract --features s3 --test emulator_repair -- --ignored s3_emulator_repair --nocapture
+  cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored drift::s3 --nocapture
+  cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored migration::s3 --nocapture
   cargo test --locked -p clyote-ops --features gcs,s3 --test emulator_object_stores -- --ignored s3:: --nocapture
   cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
   cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_files_source --nocapture
-  cargo test --locked -p clyote --features s3,files --test emulator_files_source -- --ignored s3_emulator_run --nocapture
+  cargo test --locked -p clyote-extract --features s3,files --test emulator_files_source -- --ignored s3_emulator_run --nocapture
   cargo test --locked -p clyote-enrich-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
 } 2>&1 | tee "$test_log"
 # A test that finds no emulator returns early and counts as passed: a skip, or a run of no test, fails the script.

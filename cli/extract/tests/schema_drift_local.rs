@@ -281,7 +281,7 @@ impl Flow {
             ],
             &self.workspace.0,
         );
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(args)
             .env_remove("CLYOTE_CONTROL_BUCKET")
             .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -633,7 +633,7 @@ fn validate(flow: &mut Flow, destination: &str, stream_drift: &str) -> (Option<i
         ],
         &flow.workspace.0,
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .current_dir(&flow.workspace.0)
         .output()

@@ -459,7 +459,7 @@ impl Fixture {
             self.dir.join("source.json").to_string_lossy().into_owned(),
         ]);
         command_args.extend(extra_args);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .args(document_args::expand(&command_args))
             .env("CLYOTE_TEST_CA_CERT", self.dir.join("ca.pem"));
@@ -504,7 +504,7 @@ impl Fixture {
             std::fs::write(self.dir.join(name), serde_json::to_vec(&document).unwrap()).unwrap();
         }
         bounded_output(
-            Command::new(env!("CARGO_BIN_EXE_clyote"))
+            Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
                 .args(document_args::expand(&[
                     "run".to_owned(),
                     "--source".to_owned(),

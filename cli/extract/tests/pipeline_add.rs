@@ -59,7 +59,7 @@ impl Bundle {
     }
 
     fn add(&self, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["--json", "pipeline", "add", "--pipeline"])
             .arg(self.pipeline())
             .args(extra)
@@ -115,7 +115,7 @@ fn refusals(output: &Output) -> Vec<String> {
 
 /// `clyote validate` accepts the Pipeline with its new stage.
 fn validates(bundle: &Bundle) {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline"])
         .arg(bundle.pipeline())
         .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")

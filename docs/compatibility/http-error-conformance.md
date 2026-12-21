@@ -9,7 +9,7 @@ The workspace CI test command discovers this suite automatically.
 Run it independently with:
 
 ```sh
-cargo test --locked -p clyote --no-default-features --features http --test http_error_conformance
+cargo test --locked -p clyote-extract --no-default-features --features http --test http_error_conformance
 ```
 
 The fixture generates a temporary localhost certificate, supplies it through

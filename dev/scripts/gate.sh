@@ -40,7 +40,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # The one feature list of the gate. A change that renames a feature updates it here.
-FEATURES=clyote/duckdb,clyote/bigquery,clyote/postgres,clyote/iceberg
+FEATURES=clyote-extract/duckdb,clyote-extract/bigquery,clyote-extract/postgres,clyote-extract/iceberg
 ALL_STEPS=(fmt clippy test deny)
 # Steps that run only when named.
 EXTRA_STEPS=(unit battery)
@@ -76,6 +76,8 @@ step_fmt() {
 
 step_clippy() {
   if [[ -n $PROFILE ]]; then
+    run cargo clippy --locked -p clyote-extract --all-targets ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} -- -D warnings
+    # The same features on the product binary, which holds the surfaces they leave in.
     run cargo clippy --locked -p clyote --all-targets ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} -- -D warnings
   else
     run cargo clippy --workspace --all-targets --locked --features "$FEATURES" -- -D warnings
@@ -84,7 +86,7 @@ step_clippy() {
 
 step_test() {
   if [[ -n $PROFILE ]]; then
-    run cargo test --locked --no-fail-fast -p clyote ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
+    run cargo test --locked --no-fail-fast -p clyote-extract ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
   else
     run cargo test --workspace --locked --no-fail-fast --features "$FEATURES"
   fi
@@ -101,7 +103,7 @@ step_deny() {
 }
 
 step_battery() {
-  run cargo test --locked -p clyote --features "$FEATURES" --test audit_regression -- --ignored full_
+  run cargo test --locked -p clyote-extract --features "$FEATURES" --test audit_regression -- --ignored full_
 }
 
 if [[ ${1:-} == --profile ]]; then

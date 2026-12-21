@@ -7,7 +7,7 @@
 //! `pokeapi.co`, so the test runs none of them, and the ignored test runs every step:
 //!
 //! ```sh
-//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote --test readme_default_quickstart -- --ignored
+//! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --test readme_default_quickstart -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
 
@@ -50,7 +50,11 @@ impl Scratch {
             uuid::Uuid::new_v4()
         ));
         fs::create_dir_all(root.join("bin")).unwrap();
-        symlink(env!("CARGO_BIN_EXE_clyote"), root.join("bin/clyote")).unwrap();
+        symlink(
+            env!("CARGO_BIN_EXE_clyote-extract"),
+            root.join("bin/clyote"),
+        )
+        .unwrap();
         Self(root)
     }
 

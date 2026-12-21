@@ -75,7 +75,7 @@ streams:
             "kind: manifest\nstreams: 1\n  - items",
         ),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .current_dir(&workspace.0)
             .args(args)
             .output()

@@ -51,14 +51,14 @@ trap 'rm -f "$test_log"; cleanup' EXIT
 {
   cargo test --locked -p clyote-azure-blob-client --test emulator_blob -- --ignored --skip a_block_upload_refuses_to_replace_an_existing_blob --nocapture
   cargo test --locked -p clyote-azure-blob --test emulator_conformance -- --ignored --nocapture
-  cargo test --locked -p clyote --features azure --test object_store_emulators -- --ignored azure_proof:: --nocapture
-  cargo test --locked -p clyote --features azure --test emulator_repair -- --ignored azure_blob_emulator_repair --nocapture
-  cargo test --locked -p clyote --features azure --test object_store_emulators -- --ignored drift::azure --nocapture
-  cargo test --locked -p clyote --features azure --test object_store_emulators -- --ignored migration::azure --nocapture
+  cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored azure_proof:: --nocapture
+  cargo test --locked -p clyote-extract --features azure --test emulator_repair -- --ignored azure_blob_emulator_repair --nocapture
+  cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored drift::azure --nocapture
+  cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored migration::azure --nocapture
   cargo test --locked -p clyote-ops --features gcs,azure --test emulator_object_stores -- --ignored azure:: --nocapture
   cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_stage --nocapture
   cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_files_source --nocapture
-  cargo test --locked -p clyote --features azure,files --test emulator_files_source -- --ignored azure_emulator_run --nocapture
+  cargo test --locked -p clyote-extract --features azure,files --test emulator_files_source -- --ignored azure_emulator_run --nocapture
   cargo test --locked -p clyote-enrich-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_stage --nocapture
 } 2>&1 | tee "$test_log"
 # A test that finds no emulator returns early and counts as passed: a skip, or a run of no test, fails the script.

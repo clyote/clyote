@@ -64,7 +64,7 @@ impl Drop for Workspace {
 }
 
 fn clyote(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .output()
         .expect("clyote executes")

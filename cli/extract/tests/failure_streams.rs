@@ -78,7 +78,7 @@ const ROWS: &[Row] = &[
 fn run(args: &[&str]) -> (Option<i32>, String, String) {
     let dir = std::env::temp_dir().join(format!("clyote-failure-streams-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
         .current_dir(&dir)

@@ -50,7 +50,7 @@ fn exercise(receiver: Option<&otlp::Receiver>) {
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(target, text).unwrap();
     }
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     otlp::clean_environment(&mut command);
     command
         .current_dir(&directory.0)
@@ -91,7 +91,7 @@ fn run_command(receiver: &otlp::Receiver, name: &str, args: &[&str]) -> std::pro
     let directory =
         Project(std::env::temp_dir().join(format!("clyote-otlp-{name}-{}", std::process::id())));
     std::fs::create_dir_all(&directory.0).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     otlp::clean_environment(&mut command);
     command
         .current_dir(&directory.0)
@@ -195,7 +195,7 @@ fn run_source_command(name: &str, args: &[&str]) -> (otlp::Receiver, std::proces
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(target, text).unwrap();
     }
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     otlp::clean_environment(&mut command);
     command
         .current_dir(&directory.0)

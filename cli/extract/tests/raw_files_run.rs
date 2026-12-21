@@ -266,7 +266,7 @@ fn clyote_run(workspace: &Workspace, key: &str) -> Output {
         ],
         &workspace.0,
     );
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -541,7 +541,7 @@ fn a_not_ready_memo_reports_owed_then_landed_late_without_an_otel_exporter() {
 
     let run = |key| {
         // Explicitly disable the SDK even in an all-features build. Logs must still arrive.
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args([
                 "run",
                 "--json",

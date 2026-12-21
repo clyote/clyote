@@ -70,7 +70,7 @@ impl Fixture {
     }
 
     fn validate(&self) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["validate", "--json", "--pipeline"])
             .arg(self.0.join("pipelines/pipeline.yaml"))
             .env_remove("CLYOTE_CONTROL_BUCKET")

@@ -50,7 +50,7 @@ impl Drop for FixtureDir {
 }
 
 fn validate(flag: &str, path: &Path, json: bool) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(["validate", flag]).arg(path);
     if json {
         command.arg("--json");
@@ -277,7 +277,7 @@ paths:
                     nullable: true
 "##,
     );
-    let import_output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let import_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["manifest", "import", "--from", "openapi"])
         .arg(&spec_path)
         .arg("-o")
@@ -289,7 +289,7 @@ paths:
         "clyote manifest import --from openapi failed: {}",
         String::from_utf8_lossy(&import_output.stderr)
     );
-    let init_output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let init_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
             "pipeline",
             "create",
@@ -315,7 +315,7 @@ paths:
         String::from_utf8_lossy(&init_output.stderr)
     );
     let pipeline = out_dir.join("pipelines/openapi/pipeline.yaml");
-    let validate_output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let validate_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline", pipeline.to_str().unwrap()])
         .output()
         .unwrap();

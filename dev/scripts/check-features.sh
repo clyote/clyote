@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Feature-matrix check for the adapters the `clyote` binary can leave out.
+# Feature-matrix check for the adapters and command surfaces the `clyote` binary can leave out.
 #
 #   dev/scripts/check-features.sh            # every group, in the order below (same as `all`)
 #   dev/scripts/check-features.sh all
@@ -17,7 +17,7 @@
 # profiles, which are built, tested and linted (`check_full`: `cargo build`, `cargo test`, `cargo
 # clippy`). The full profiles are chosen so that every feature-gated test runs in at least one of
 # them. Per package:
-#   clyote            small host (`http,localfs`), default, every feature (`--all-features`), and
+#   clyote-extract    small host (`http,localfs`), default, every feature (`--all-features`), and
 #                     two sets that only a build with the feature OFF runs: `gcs` without `http`
 #                     (the `not(http)` tests) and `http,otel` (the `otel` without `otel-otlp` test)
 #   clyote-runtime, clyote-core, clyote-transform-cli, clyote-enrich-cli, clyote-iceberg,
@@ -26,7 +26,7 @@
 #   the other packages  once (they have no features)
 # A test gated on a feature (`required-features`, an inner `#![cfg(feature = ...)]`) runs under
 # `--all-features`; a test gated on the absence of a feature runs under the default features or one
-# of the two extra `clyote` sets. docs/operations/build-features.md lists both and the reason.
+# of the two extra `clyote-extract` sets. docs/operations/build-features.md lists both and the reason.
 #
 # Groups, in the order `all` runs them:
 #   profiles         the cloud-free `local` profile, then every combination of `http`, `gcs` and
@@ -36,10 +36,10 @@
 #                    `clyote-iceberg`; the `s3` build with the Iceberg REST catalog; the
 #                    dependency-tree proofs that a build lists only the Google Cloud crates it
 #                    names, among them that `s3` with `iceberg-rest` lists none
-#   databases        the PostgreSQL and MySQL builds of `clyote` (source, IAM, destination), and
+#   databases        the PostgreSQL and MySQL builds of `clyote-extract` (source, IAM, destination), and
 #                    `clyote-postgres` and `clyote-mysql`
 #   adapters         the all-adapters build, the `gcp` and DuckDB builds, and `clyote-duckdb`
-#   every-feature    `clyote --all-features`
+#   every-feature    `clyote-extract --all-features`
 #   single-adapters  one build of each of `clickhouse`, `snowflake`, `redshift`, `pubsub`,
 #                    `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone (all of them
 #                    type-checked only: the group has no full profile)
@@ -49,6 +49,8 @@
 #   enrich-runtime-core
 #                    `clyote-enrich-engine`, `clyote-enrich-cli`, `clyote-runtime` and
 #                    `clyote-core`
+#   product-binary   the `clyote` package: the binary with every surface and the slim build without
+#                    them (full), each surface alone and every feature at once (type-checked)
 #
 # Two proofs run before the checks of any group, so each group job states them again, and stop the
 # script when they fail, because the builds that follow would say nothing useful: every shipped
@@ -133,7 +135,7 @@ check_full() {
 # crate. The caller decides whether that stops the script.
 check_cloud_free_tree() {
   local feature_set=$1 tree
-  tree=$(cargo tree --locked -p clyote --no-default-features --features "$feature_set" --prefix none) ||
+  tree=$(cargo tree --locked -p clyote-extract --no-default-features --features "$feature_set" --prefix none) ||
     return 1
   if grep -E '(^|[[:space:]])(clyote-gcp-auth|clyote-gcs|clyote-gcs-client|clyote-secret-manager|clyote-pubsub|clyote-bigquery|clyote-sheets) v|google-cloud-' <<<"$tree" >/dev/null; then
     echo "$feature_set profile unexpectedly includes GCP dependencies" >&2
@@ -217,17 +219,17 @@ proofs() {
   check_cloud_free_tree local || exit 1
 }
 
-# Type-checks `clyote` with no default features and each feature set named, one set per argument.
+# Type-checks `clyote-extract` with no default features and each feature set named, one set per argument.
 check_clyote_types() {
   local features
   for features in "$@"; do
-    echo "== clyote --no-default-features --features '${features}' (type-check)" >&2
-    check_types clyote --no-default-features --features "$features"
+    echo "== clyote-extract --no-default-features --features '${features}' (type-check)" >&2
+    check_types clyote-extract --no-default-features --features "$features"
   done
 }
 
 group_profiles() {
-  check_types clyote --no-default-features --features local
+  check_types clyote-extract --no-default-features --features local
 
   # Every combination is type-checked. One is also built and tested: `gcs` alone, the only
   # combination that has `gcs` and no `http`, so the only one that runs the tests of a build
@@ -235,39 +237,39 @@ group_profiles() {
   # does not run.
   for features in "${combinations[@]}"; do
     if [[ $features == gcs ]]; then
-      echo "== clyote --no-default-features --features '${features}' (full: the build without http)" >&2
-      check_full clyote --no-default-features --features "$features"
+      echo "== clyote-extract --no-default-features --features '${features}' (full: the build without http)" >&2
+      check_full clyote-extract --no-default-features --features "$features"
     else
-      echo "== clyote --no-default-features --features '${features}' (type-check)" >&2
-      check_types clyote --no-default-features --features "$features"
+      echo "== clyote-extract --no-default-features --features '${features}' (type-check)" >&2
+      check_types clyote-extract --no-default-features --features "$features"
     fi
   done
 
-  echo "== clyote tested profiles of docs/operations/build-features.md: small host and default (full)" >&2
-  check_full clyote --no-default-features --features http,localfs
-  check_full clyote
+  echo "== clyote-extract tested profiles of docs/operations/build-features.md: small host and default (full)" >&2
+  check_full clyote-extract --no-default-features --features http,localfs
+  check_full clyote-extract
 }
 
 group_cloud_crates() {
-  echo "== clyote view source (clyote-view over the GCS control store)" >&2
-  check_types clyote --no-default-features --features http,gcs,view
+  echo "== clyote-extract view source (clyote-view over the GCS control store)" >&2
+  check_types clyote-extract --no-default-features --features http,gcs,view
 
-  echo "== clyote local directory destination with the view source, with no cloud adapter" >&2
+  echo "== clyote-extract local directory destination with the view source, with no cloud adapter" >&2
   check_cloud_free_tree http,localfs,view ||
     failures+=("http,localfs,view profile unexpectedly includes GCP dependencies")
-  check_types clyote --no-default-features --features http,localfs,view
+  check_types clyote-extract --no-default-features --features http,localfs,view
 
-  echo "== clyote events (domain events to Pub/Sub after a committed GCS run)" >&2
-  check_types clyote --no-default-features --features http,events
+  echo "== clyote-extract events (domain events to Pub/Sub after a committed GCS run)" >&2
+  check_types clyote-extract --no-default-features --features http,events
 
-  echo "== clyote opt-in telemetry and the Sheets source, each alone" >&2
+  echo "== clyote-extract opt-in telemetry and the Sheets source, each alone" >&2
   # `http,otel` is built and tested: it is the one build with `otel` and without `otel-otlp`.
-  check_full clyote --no-default-features --features http,otel
-  check_types clyote --no-default-features --features http,otel-otlp
-  check_types clyote --no-default-features --features http,secrets,sheets
+  check_full clyote-extract --no-default-features --features http,otel
+  check_types clyote-extract --no-default-features --features http,otel-otlp
+  check_types clyote-extract --no-default-features --features http,secrets,sheets
 
-  echo "== clyote protobuf response decoder, without the gRPC transport" >&2
-  check_types clyote --no-default-features --features http,localfs,protobuf
+  echo "== clyote-extract protobuf response decoder, without the gRPC transport" >&2
+  check_types clyote-extract --no-default-features --features http,localfs,protobuf
 
   echo "== the Google Cloud crates, one thing each (default features and all features)" >&2
   check_full clyote-gcp-auth
@@ -285,21 +287,21 @@ group_cloud_crates() {
   check_types clyote-iceberg --features biglake,publish
   check_types clyote-iceberg --features rest,publish,sigv4
 
-  echo "== clyote with the Iceberg REST catalog and no Google Cloud crate (Amazon S3 destination)" >&2
-  check_types clyote --no-default-features --features s3,iceberg-rest
+  echo "== clyote-extract with the Iceberg REST catalog and no Google Cloud crate (Amazon S3 destination)" >&2
+  check_types clyote-extract --no-default-features --features s3,iceberg-rest
 
   echo "== dependency-tree proofs: a build lists only the Google Cloud crates it names" >&2
   TREE_ARGS=(-p clyote-gcs)
   check_tree "clyote-gcs" clyote-gcs clyote-gcs-client -- clyote-bigquery clyote-pubsub clyote-sheets clyote-iceberg
-  TREE_ARGS=(-p clyote)
+  TREE_ARGS=(-p clyote-extract)
   check_tree "clyote default build (GCS only)" clyote-gcs clyote-gcs-client clyote-secret-manager -- clyote-bigquery clyote-pubsub clyote-sheets
-  TREE_ARGS=(-p clyote --no-default-features --features http,events)
+  TREE_ARGS=(-p clyote-extract --no-default-features --features http,events)
   check_tree "clyote with events" clyote-gcs clyote-pubsub -- clyote-bigquery clyote-sheets
-  TREE_ARGS=(-p clyote --no-default-features --features http,gcs,bigquery)
+  TREE_ARGS=(-p clyote-extract --no-default-features --features http,gcs,bigquery)
   check_tree "clyote with bigquery" clyote-gcs clyote-bigquery -- clyote-pubsub clyote-sheets
-  TREE_ARGS=(-p clyote --no-default-features --features http,gcs,sheets)
+  TREE_ARGS=(-p clyote-extract --no-default-features --features http,gcs,sheets)
   check_tree "clyote with sheets" clyote-gcs clyote-sheets -- clyote-bigquery clyote-pubsub
-  TREE_ARGS=(-p clyote --no-default-features --features s3,iceberg-rest)
+  TREE_ARGS=(-p clyote-extract --no-default-features --features s3,iceberg-rest)
   check_tree "clyote with s3 and iceberg-rest" clyote-s3 clyote-iceberg -- clyote-gcs clyote-gcs-client clyote-gcp-auth clyote-secret-manager clyote-pubsub clyote-bigquery clyote-sheets
   TREE_ARGS=(-p clyote-iceberg --features rest,publish,sigv4)
   check_tree "clyote-iceberg without biglake" clyote-iceberg -- clyote-gcs clyote-gcs-client clyote-gcp-auth
@@ -308,11 +310,11 @@ group_cloud_crates() {
 }
 
 group_databases() {
-  echo "== clyote --no-default-features --features postgres (type-check)" >&2
-  check_types clyote --no-default-features --features postgres
+  echo "== clyote-extract --no-default-features --features postgres (type-check)" >&2
+  check_types clyote-extract --no-default-features --features postgres
 
-  echo "== clyote --no-default-features --features postgres-iam (type-check)" >&2
-  check_types clyote --no-default-features --features postgres-iam
+  echo "== clyote-extract --no-default-features --features postgres-iam (type-check)" >&2
+  check_types clyote-extract --no-default-features --features postgres-iam
 
   check_clyote_types postgres-destination http,postgres-destination http,gcs,postgres,postgres-destination mysql http,mysql
 
@@ -327,8 +329,8 @@ group_databases() {
 }
 
 group_adapters() {
-  echo "== clyote (all adapters: the former default feature set)" >&2
-  check_types clyote --no-default-features --features http,gcs,bigquery,postgres,iceberg
+  echo "== clyote-extract (all adapters: the former default feature set)" >&2
+  check_types clyote-extract --no-default-features --features http,gcs,bigquery,postgres,iceberg
 
   check_clyote_types gcp http,gcp,duckdb duckdb http,duckdb postgres,duckdb http,gcs,bigquery,postgres,duckdb
 
@@ -338,12 +340,12 @@ group_adapters() {
 }
 
 group_every_feature() {
-  echo "== clyote with every feature at once (full)" >&2
-  check_full clyote --all-features
+  echo "== clyote-extract with every feature at once (full)" >&2
+  check_full clyote-extract --all-features
 }
 
 group_single_adapters() {
-  echo "== clyote with the destination and source features that the matrix did not build alone (type-check)" >&2
+  echo "== clyote-extract with the destination and source features that the matrix did not build alone (type-check)" >&2
   check_clyote_types clickhouse snowflake redshift pubsub kafka sheets files mssql s3 azure
 }
 
@@ -383,10 +385,25 @@ group_enrich_runtime_core() {
   check_full clyote-core --all-features
 }
 
+group_product_binary() {
+  echo "== clyote: the default binary, every surface in it, and the slim build without them (full)" >&2
+  check_full clyote
+  check_full clyote --no-default-features --features http,gcs,localfs,secrets,otel-otlp
+
+  echo "== clyote with one surface beside extract and load (type-check)" >&2
+  check_types clyote --no-default-features --features transform
+  check_types clyote --no-default-features --features enrich
+  check_types clyote --no-default-features --features ops,gcs,localfs,secrets
+  check_types clyote --no-default-features --features mcp
+
+  echo "== clyote with every feature at once (type-check)" >&2
+  check_types clyote --all-features
+}
+
 # The group names, in the order `all` runs them. A group's function is `group_` and its name with
 # `-` written as `_`. .github/workflows/gate.yml lists the same names; workflow_policy.rs fails
 # when the two differ.
-group_names=(profiles cloud-crates databases adapters every-feature single-adapters transform enrich-runtime-core)
+group_names=(profiles cloud-crates databases adapters every-feature single-adapters transform enrich-runtime-core product-binary)
 
 usage() {
   local IFS='|'

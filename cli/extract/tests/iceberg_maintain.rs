@@ -47,7 +47,7 @@ const SCHEMA: &str = r#""schema":{"type":"object","properties":{"id":{"type":"in
 fn maintain(args: &[&str]) -> Output {
     let mut full = vec!["iceberg".to_owned(), "maintain".to_owned()];
     full.extend(args.iter().map(|argument| (*argument).to_owned()));
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&full))
         .output()
         .expect("the binary runs")

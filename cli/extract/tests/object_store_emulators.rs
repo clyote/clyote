@@ -317,7 +317,7 @@ output:
 }
 
 fn clyote_cmd(workspace: &Workspace, args: &[&str], envs: &[(&str, &str)]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.current_dir(workspace.path())
         .args(args)
         .stdin(Stdio::null())

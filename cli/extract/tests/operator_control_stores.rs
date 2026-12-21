@@ -176,7 +176,7 @@ fn finish_run(store: &mut impl CommitControlPort, fence: u64) {
 }
 
 fn clyote_status(pipeline: &Path, envs: &[(&str, &str)]) -> (Output, Value) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.args([
         "status",
         "--pipeline",
@@ -458,7 +458,7 @@ streams:
 
 #[allow(dead_code)]
 fn clyote_state_reset(pipeline: &Path, stream_key: &str, envs: &[(&str, &str)]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.args([
         "state",
         "reset",

@@ -145,7 +145,7 @@ The explicit local profile is:
 ```sh
 DUCKDB_LIB_DIR=/opt/homebrew/lib DYLD_LIBRARY_PATH=/opt/homebrew/lib \
 cargo build --locked -p clyote --no-default-features --features local
-cargo tree --locked -p clyote --no-default-features --features local
+cargo tree --locked -p clyote-extract --no-default-features --features local
 ```
 
 That tree contains no Google Cloud crate (`clyote-gcs`, `clyote-gcs-client`, `clyote-gcp-auth`, `clyote-secret-manager`, `clyote-pubsub`, `clyote-bigquery`, `clyote-sheets`) and no Google Cloud SDK. `local` is an additive
@@ -421,7 +421,7 @@ cargo build --locked --release -p clyote-transform-cli --features events,iceberg
 
 Release binaries are built with separate `-p` invocations, because one invocation that builds both
 merges their features: Cargo unifies features across packages in a single build graph, so enabling
-`clyote/iceberg-rest`, `clyote/iceberg` or `clyote/events` in the same command as `-p clyote-transform-cli` turns those features on in
+`clyote-extract/iceberg-rest`, `clyote-extract/iceberg` or `clyote-extract/events` in the same command as `-p clyote-transform-cli` turns those features on in
 `clyote-runtime` for `clyote-transform` too. Runtime refusal decisions and feature-dependent tests therefore
 read `clyote_runtime::EVENTS_COMPILED` and `clyote_runtime::ICEBERG_COMPILED` (on with `iceberg-rest`) rather than the
 dependent crate's own `cfg!(feature = ...)`.

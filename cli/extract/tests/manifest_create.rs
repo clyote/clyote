@@ -168,7 +168,7 @@ fn answer(target: &str, authorization: Option<&str>) -> (u16, String) {
 fn clyote(workspace: &Workspace, args: &[&str]) -> Output {
     let out = workspace.path(&format!(".out-{}", uuid::Uuid::new_v4()));
     let err = workspace.path(&format!(".err-{}", uuid::Uuid::new_v4()));
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .current_dir(&workspace.0)
         .env("ORDERS_API_TOKEN", TOKEN)

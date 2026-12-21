@@ -8,7 +8,7 @@ The workflow is `.github/workflows/release.yml`. Its header records that it has 
 
 1. Move `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and leave a new empty `## [Unreleased]` above it. The section must not be empty.
 2. Set `version = "X.Y.Z"` (or `"X.Y.Z-rc.N"` for a candidate) in the `[workspace.package]` table of `Cargo.toml`, and let `Cargo.lock` follow. A candidate's section in `CHANGELOG.md` is then `## [X.Y.Z-rc.N]`.
-3. Run the toolchain and pin tests: `cargo test -p clyote --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy::` and `cargo test -p clyote --test release_workflow`.
+3. Run the toolchain and pin tests: `cargo test -p clyote-extract --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy::` and `cargo test -p clyote-extract --test release_workflow`.
 4. Optionally run the [release sweep](release-sweep.md) by hand on the commit to tag. The tag workflow does not call it.
 5. Start the workflow by hand first (Actions, Release, Run workflow). A manual run is always a dry run, see [Dry run](#dry-run). Then push `vX.Y.Z-rc.1` when you want a candidate first. That run publishes a GitHub pre-release and a signed image tagged `X.Y.Z-rc.1`, and nothing under a floating tag.
 6. Push `vX.Y.Z` from the commit that passed the dry run (and the Gate).
@@ -117,7 +117,7 @@ The digests were read from the local image store, which records the digest a tag
 
 1. Read the new digest with `docker buildx imagetools inspect <tag> --format '{{json .Manifest.Digest}}'`.
 2. Edit three places for that image: the `FROM` line in `deploy/Dockerfile`, the digest date in this table, and the matching default in `dev/scripts/memory-cgroup-gate.sh`.
-3. Run `cargo test -p clyote --test integration dockerfile_pins::`. The test fails when a `FROM` names an external image without a digest, when a digest is not 64 lowercase hex digits, or when the gate defaults differ from the Dockerfile's references.
+3. Run `cargo test -p clyote-extract --test integration dockerfile_pins::`. The test fails when a `FROM` names an external image without a digest, when a digest is not 64 lowercase hex digits, or when the gate defaults differ from the Dockerfile's references.
 4. When a tag is raised, change the digest with it; a tag change that keeps the old digest pins the old image.
 
 The test checks the shape of the digest, not its value. It cannot tell whether a digest is correct or still exists in the registry.

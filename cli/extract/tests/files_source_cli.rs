@@ -49,7 +49,7 @@ fn rendered(output: &Output) -> String {
 }
 
 fn run_cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .output()
         .expect("clyote binary")

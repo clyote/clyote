@@ -25,7 +25,7 @@ impl Workspace {
 
     /// `pipeline create` in this workspace's `repo` bundle; a closed port is the only proxy.
     fn create(&self, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["pipeline", "create", "--dir"])
             .arg(self.repo())
             .args(extra)
@@ -121,7 +121,7 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 fn validate(pipeline: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["validate", "--pipeline"])
         .arg(pipeline)
         .output()
@@ -949,7 +949,7 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
 
 #[test]
 fn every_shipped_source_and_every_available_destination_create_and_validate() {
-    let binary = env!("CARGO_BIN_EXE_clyote");
+    let binary = env!("CARGO_BIN_EXE_clyote-extract");
     let run = |args: &[&str]| Command::new(binary).args(args).output().unwrap();
     let listed = run(&["destination", "list", "--json"]);
     success(&listed);
@@ -1024,7 +1024,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
 #[test]
 fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_write_commands() {
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(args)
             .output()
             .expect("run clyote")
@@ -1109,7 +1109,7 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
     )
     .unwrap();
     workspace.manifest("local-postgres", &postgres);
-    let described = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["--json", "source", "describe", "local-postgres", "--dir"])
         .arg(workspace.repo())
         .env_remove("CLYOTE_CONFIG_DIR")

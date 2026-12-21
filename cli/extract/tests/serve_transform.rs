@@ -266,7 +266,7 @@ fn transform_binary() -> PathBuf {
 }
 
 fn clyote(transform: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
         .env("CLYOTE_TRANSFORM_BIN", transform)
         .env_remove("CLYOTE_CONTROL_BUCKET")

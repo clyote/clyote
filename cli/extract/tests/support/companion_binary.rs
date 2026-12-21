@@ -4,7 +4,7 @@
 //! `clyote-ops` and `clyote-transform-cli` cannot be dependencies of this package, so a test that
 //! runs one of their binaries builds it with a nested `cargo build`. That build must not write
 //! into the target directory of the test run. A workspace run unifies the features of the shared
-//! crates (`cargo test --workspace --features clyote/duckdb,...` turns `duckdb` on for
+//! crates (`cargo test --workspace --features clyote-extract/duckdb,...` turns `duckdb` on for
 //! `clyote-destinations` in every binary), and a nested build with the default features of the
 //! package would replace `target/<profile>/<binary>` with a build that has a different set of
 //! destinations. Every later test that runs `CARGO_BIN_EXE_<binary>` of that package would then run
@@ -34,7 +34,7 @@ pub fn companion_binary(package: &str, bin: &str) -> PathBuf {
 /// The same binary built with the default features and `features` besides. Each feature set has
 /// its own directory, so builds of different sets never replace each other's file.
 pub fn companion_binary_with(package: &str, bin: &str, features: &[&str]) -> PathBuf {
-    let clyote = Path::new(env!("CARGO_BIN_EXE_clyote"));
+    let clyote = Path::new(env!("CARGO_BIN_EXE_clyote-extract"));
     let profile_dir = clyote.parent().expect("the binary has a directory");
     let profile = profile_dir
         .file_name()

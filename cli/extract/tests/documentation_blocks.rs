@@ -174,7 +174,7 @@ fn check(page: &str, line: usize, pipeline: &Value, outcome: &mut Outcome) {
         serde_json::to_vec(&stand_in_manifest(pipeline)).unwrap(),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .current_dir(&bundle)
         .args(["validate", "--pipeline"])
         .arg(format!("pipelines/{id}/pipeline.yaml"))

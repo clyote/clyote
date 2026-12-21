@@ -133,7 +133,7 @@ fn run_against(
             .to_string_lossy()
             .into_owned(),
     ]);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
         .args(super::document_args::expand(&command_args))
         .env("CLYOTE_TEST_CA_CERT", fixture.dir.join("ca.pem"))

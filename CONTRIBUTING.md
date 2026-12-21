@@ -49,7 +49,7 @@ git commit -s -m "Refuse a pipeline whose stream names repeat"
 
 **Rust versions.** `rust-version` in `Cargo.toml` is the minimum supported version. `rust-toolchain.toml`, the `deploy/Dockerfile` and `dev/scripts/memory-cgroup-gate.sh` use the pinned toolchain.
 The minimum may be older than the pinned toolchain, never newer. Today the two are equal, so the gate already builds with the minimum and no separate workflow does.
-`cargo test -p clyote --test integration toolchain_agreement::` checks these rules, and fails when the two differ and no job builds with the minimum.
+`cargo test -p clyote-extract --test integration toolchain_agreement::` checks these rules, and fails when the two differ and no job builds with the minimum.
 
 ## DuckDB needs a native library
 
@@ -80,9 +80,9 @@ It runs these steps in order. Name one or more to run only those, for example `d
 
 To check one feature profile only, pass its name first: `dev/scripts/gate.sh --profile small` runs `fmt`, `clippy` and `test` of the `clyote` package with the features of that profile. The profiles (`small`, `default`, `sql`, `everything`) and their commands are in [build features](docs/operations/build-features.md#tested-profiles). Only `fmt`, `clippy` and `test` take a profile, and CI does not use the flag.
 
-While you work, run only what you touch: `cargo test --locked -p clyote-core` runs one package, and `cargo test --locked -p clyote --test architecture` runs one test file (most files are merged into the `integration` target: `cargo test --locked -p clyote --test integration toolchain_agreement::` runs one of them). The whole `gate.sh test` step takes a long time on a small machine, and the hosted Gate runs it for your pull request in any case.
+While you work, run only what you touch: `cargo test --locked -p clyote-core` runs one package, and `cargo test --locked -p clyote-extract --test architecture` runs one test file (most files are merged into the `integration` target: `cargo test --locked -p clyote-extract --test integration toolchain_agreement::` runs one of them). The whole `gate.sh test` step takes a long time on a small machine, and the hosted Gate runs it for your pull request in any case.
 
-The `clippy` and `test` steps use the features `clyote/duckdb,clyote/bigquery,clyote/postgres,clyote/iceberg`. The script holds that list in one place.
+The `clippy` and `test` steps use the features `clyote-extract/duckdb,clyote-extract/bigquery,clyote-extract/postgres,clyote-extract/iceberg`. The script holds that list in one place.
 
 The `test` step includes `repository_hygiene`, which fails on a tracked file that names
 a real account, a project number, a home directory or a private address. See [Placeholders](#placeholders).

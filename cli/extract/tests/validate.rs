@@ -85,7 +85,7 @@ fn inputs(
 }
 
 fn command_with_documents(args: Vec<String>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(document_args::expand(&args));
     command
 }
@@ -120,7 +120,7 @@ fn run_cli(paths: &(PathBuf, PathBuf, PathBuf)) -> std::process::Output {
         paths.2.to_string_lossy().into_owned(),
         "--json".to_owned(),
     ];
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&args))
         .output()
         .expect("run the Clyote CLI")
@@ -142,7 +142,7 @@ fn source_describe_names_the_values_of_a_manifest_without_pipeline_or_destinatio
         let (name, text) = ("native", manifest);
         let dir = FixtureDir::new();
         let bundle = bundle_with(&dir, name, text.as_bytes());
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["source", "describe", name, "--json", "--dir"])
             .arg(&bundle)
             .output()
@@ -167,7 +167,7 @@ fn source_describe_names_the_values_of_a_manifest_without_pipeline_or_destinatio
 #[cfg(not(feature = "gcs"))]
 #[test]
 fn destination_describe_reports_a_gcs_destination_the_build_leaves_out() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["destination", "describe", "gcs", "--json"])
         .output()
         .unwrap();
@@ -180,7 +180,7 @@ fn destination_describe_reports_a_gcs_destination_the_build_leaves_out() {
 #[cfg(feature = "gcs")]
 #[test]
 fn destination_specification_declares_the_gcs_fields_and_every_native_write_mode() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["destination", "describe", "gcs", "--json"])
         .output()
         .unwrap();
@@ -236,7 +236,7 @@ fn run_cli_run(paths: &(PathBuf, PathBuf, PathBuf)) -> std::process::Output {
         paths.2.to_string_lossy().into_owned(),
         "--json".to_owned(),
     ];
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&args))
         .output()
         .expect("run the Clyote CLI")
@@ -2315,7 +2315,7 @@ fn source_describe_failures_emit_no_partial_stdout_and_name_safe_diagnostics() {
     ] {
         let dir = FixtureDir::new();
         let bundle = bundle_with(&dir, id, bytes);
-        let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["source", "describe", id, "--dir"])
             .arg(&bundle)
             .output()

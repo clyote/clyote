@@ -710,7 +710,7 @@ impl Workspace {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .current_dir(&self.dir)
             .env_clear()

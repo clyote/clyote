@@ -408,7 +408,7 @@ impl Drop for Fixture {
 }
 
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")

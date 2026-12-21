@@ -107,7 +107,7 @@ impl Workspace {
             ],
             &self.dir,
         );
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
             .args(args)
             .env_remove("CLYOTE_CONTROL_BUCKET")

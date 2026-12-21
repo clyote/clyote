@@ -83,7 +83,7 @@ fn run_with_options(
     if let Some(key) = key {
         args.extend(["--idempotency-key".to_owned(), (*key).to_owned()]);
     }
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand_in(&args, dir))
         .output()
         .unwrap()
@@ -107,7 +107,7 @@ fn a_run_that_starts_and_fails_exits_3() {
 #[test]
 fn input_the_run_cannot_start_from_exits_2() {
     let workspace = Workspace::new("invalid");
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
             "run",
             "--pipeline",

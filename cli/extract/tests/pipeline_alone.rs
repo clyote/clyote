@@ -42,7 +42,7 @@ fn validate_accepts_a_pipeline_document_alone() {
 
 #[test]
 fn wrong_pin_is_refused_for_a_pipeline_document() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["run", "--pipeline"])
         .arg(pipeline_document())
         .arg("--json")

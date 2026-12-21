@@ -36,7 +36,7 @@ const OUTPUT_FIELDS: [&str; 7] = [
 const SOURCE_FIELDS: [&str; 4] = ["config", "secrets", "budget_group", "network"];
 
 pub(crate) fn command(args: &[&str]) -> std::process::Command {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_clyote"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command.args(expand_str(args));
     command
 }

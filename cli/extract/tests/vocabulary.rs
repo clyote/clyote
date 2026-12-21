@@ -19,7 +19,7 @@ fn repository_root() -> PathBuf {
 
 #[test]
 fn help_of_every_clyote_command_uses_the_glossary() {
-    let violations = help_violations(Path::new(env!("CARGO_BIN_EXE_clyote")));
+    let violations = help_violations(Path::new(env!("CARGO_BIN_EXE_clyote-extract")));
     assert_none("The help of `clyote`", &violations);
 }
 

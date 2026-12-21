@@ -122,7 +122,7 @@ available locally, run this from the repository root on any of the three
 systems:
 
 ```text
-cargo test --offline --locked -p clyote --no-default-features --features local --test http_error_conformance -- local_composition::local_cli_persists_output_reuses_run_and_inspects_control_without_cloud --exact
+cargo test --offline --locked -p clyote-extract --no-default-features --features local --test http_error_conformance -- local_composition::local_cli_persists_output_reuses_run_and_inspects_control_without_cloud --exact
 ```
 
 The fixture runs the real CLI against a loopback HTTPS API, writes a DuckDB

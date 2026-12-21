@@ -109,7 +109,7 @@ fn validate(workspace: &Workspace, destination: &str) -> (Option<i32>, Value) {
     let source = workspace.write("source.yaml", SOURCE_FOR_VALIDATION);
     let pipeline = workspace.write("pipeline.yaml", PIPELINE_FOR_VALIDATION);
     let destination = workspace.write("destination.yaml", destination);
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(document_args::expand(&[
             "validate".to_owned(),
             "--json".to_owned(),
@@ -245,7 +245,7 @@ fn validate_refuses_a_path_written_two_ways_a_bucket_and_the_cloud_fields() {
 /// origin unit tests of `clyote-view` in every build, and by `clyote-transform run` below.
 #[test]
 fn the_destination_description_is_the_local_one() {
-    let output = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["destination", "describe", "local", "--json"])
         .output()
         .expect("run clyote");
@@ -272,7 +272,7 @@ fn destination_check_creates_the_directory_and_refuses_one_it_cannot_use() {
             &destination_document(&format!("path: {}\n", path.display())),
         );
         // The command takes the Pipeline alone; the destination it names is the one checked.
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(document_args::expand(&[
                 "destination".to_owned(),
                 "check".to_owned(),
@@ -443,7 +443,7 @@ fn clyote_run(workspace: &Workspace, key: &str) -> Output {
         ],
         &workspace.0,
     );
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -742,7 +742,7 @@ fn a_csv_destination_runs_twice_through_the_binary() {
     assert_eq!(names, ["alpha", "alpha-renamed", "beta", "gamma"]);
 
     let (_, pipeline) = document_args::last_documents().expect("the Pipeline used for the run");
-    let status = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let status = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["status", "--pipeline"])
         .arg(&pipeline)
         .args(["--run-id", second["run_id"].as_str().unwrap(), "--json"])
@@ -753,7 +753,7 @@ fn a_csv_destination_runs_twice_through_the_binary() {
     assert_eq!(status["state"], "succeeded");
     assert_eq!(status["run_id"], second["run_id"]);
 
-    let reset = Command::new(env!("CARGO_BIN_EXE_clyote"))
+    let reset = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["state", "reset", "--pipeline"])
         .arg(&pipeline)
         .args(["--stream-key", "items", "--confirm", "items"])

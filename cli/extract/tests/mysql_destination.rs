@@ -216,7 +216,7 @@ fn run(workspace: &Workspace, source_port: u16, mysql_port: u16, database: &str)
         "--destination".to_owned(),
         destination.to_string_lossy().into_owned(),
     ]);
-    Command::new(env!("CARGO_BIN_EXE_clyote"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
         .env("CLYOTE_TEST_MYSQL_PASSWORD", password())
         .env_remove("CLYOTE_TEST_EGRESS_STRICT")
