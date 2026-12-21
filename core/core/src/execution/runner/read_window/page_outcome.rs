@@ -176,6 +176,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return Ok(PageFlow::Done);
         }
         let Some(p) = &stream.pagination else {
+            // The one request of a stream that does not paginate: say so if there was more.
+            if !parent
+                && stream.async_retriever.is_none()
+                && !self.report.more_pages_by_stream.contains_key(&window.index)
+                && let Some(evidence) =
+                    crate::more_pages::evidence(page.headers, page.json, page.items)
+            {
+                self.report
+                    .more_pages_by_stream
+                    .insert(window.index, evidence);
+            }
             return Ok(PageFlow::Done);
         };
         let context = Context {

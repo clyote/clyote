@@ -166,6 +166,26 @@ pub(crate) fn emit_schema_undeclared(
     }
 }
 
+/// The structured event of a stream that does not paginate and whose response said there is
+/// more: the stream and what a person can do, never a response value beyond a record count.
+pub(crate) fn emit_more_pages(
+    run_id: &str,
+    pipeline_id: &str,
+    pipeline: &str,
+    found: &[clyote_core::more_pages::MorePages],
+) {
+    for stream in found {
+        log::emit(&serde_json::json!({
+            "severity": "WARNING",
+            "message": clyote_core::product::event::MORE_PAGES,
+            "run_id": run_id,
+            "pipeline_id": pipeline_id,
+            "stream": stream.stream,
+            "warning": stream.message(pipeline),
+        }));
+    }
+}
+
 /// The structured event of the values a stream's normalization (`schema_normalization: default`)
 /// converted to their declared type in a run: the stream and a count, never a value. The raw
 /// payload column keeps the record as the source sent it.

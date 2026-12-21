@@ -1,5 +1,6 @@
 //! `clyote manifest import`: derive a draft Clyote manifest from an OpenAPI 3 document.
-use std::path::PathBuf;
+use clyote_core::product::binary::CLI;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, clap::ValueEnum)]
 enum ImportFormat {
@@ -70,6 +71,34 @@ fn import_openapi(args: &ImportArgs) -> Result<(), String> {
             "{}",
             serde_json::json!({"status": "ok", "id": id, "gaps": gaps.len()})
         );
+    } else {
+        eprintln!("{}", next_step(args.out.as_deref(), &id));
     }
     Ok(())
 }
+
+/// The last line of an import: the command that makes a Pipeline of the draft, and where the
+/// draft has to be for it. The draft reads one page, so the line also says how to find the rest.
+fn next_step(out: Option<&Path>, id: &str) -> String {
+    let home = Path::new("manifests").join(id).join("manifest.yaml");
+    let directory = out.filter(|path| path.ends_with(&home)).map(|path| {
+        path.ancestors()
+            .nth(3)
+            .filter(|dir| !dir.as_os_str().is_empty() && *dir != Path::new("."))
+    });
+    let (save, dir) = match directory {
+        Some(Some(dir)) => (String::new(), format!(" --dir {}", dir.display())),
+        Some(None) => (String::new(), String::new()),
+        None => (
+            format!("save the draft as {}, then ", home.display()),
+            String::new(),
+        ),
+    };
+    format!(
+        "Next: {save}run `{CLI} pipeline create --pipeline {id} --source {id}{dir} --interactive`. If the API answers in pages, then `{CLI} manifest detect-pagination --pipeline pipelines/{id}/pipeline.yaml --stream <stream> --write`."
+    )
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/manifest/import/tests.rs"]
+mod tests;

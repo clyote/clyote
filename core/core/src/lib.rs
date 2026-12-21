@@ -47,6 +47,7 @@ mod load;
 pub mod maintenance;
 mod manifest;
 pub mod mapping;
+pub mod more_pages;
 pub mod native_manifest;
 pub mod object_failure;
 pub mod output_contract;

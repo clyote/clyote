@@ -67,6 +67,12 @@ pub mod diagnostic {
     }
 }
 
+/// Names of structured events that more than one place spells.
+pub mod event {
+    /// A stream that does not paginate got a response that says there is more.
+    pub const MORE_PAGES: &str = "clyote_more_pages";
+}
+
 /// The telemetry names.
 pub mod telemetry {
     /// The namespace of the instruments, spans and attributes of the runtime executable and the

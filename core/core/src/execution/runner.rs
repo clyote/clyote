@@ -1220,6 +1220,12 @@ impl ExecutionPlan {
             for (index, beyond) in &report.cursor_beyond_by_stream {
                 sink.cursor_beyond_ceiling(*index, *beyond);
             }
+            for (&index, evidence) in &report.more_pages_by_stream {
+                crate::more_pages::note(crate::more_pages::MorePages {
+                    stream: self.streams[index].metric_stream.clone(),
+                    evidence: evidence.clone(),
+                });
+            }
             for (index, classes) in &report.ignored_responses_by_stream {
                 for (class, count) in classes {
                     sink.response_ignored(*index, class, true, *count);

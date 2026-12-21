@@ -461,6 +461,7 @@ pub(super) fn window_report_snapshot(report: &ExecutionReport) -> ExecutionRepor
         cursor_beyond_by_stream: report.cursor_beyond_by_stream.clone(),
         ignored_responses: report.ignored_responses,
         ignored_responses_by_stream: report.ignored_responses_by_stream.clone(),
+        more_pages_by_stream: report.more_pages_by_stream.clone(),
         ..ExecutionReport::default()
     }
 }
