@@ -142,8 +142,8 @@ done
 # database `clyote_test` (CLYOTE_TEST_MYSQL_DATABASE overrides it) and need it to exist: the service
 # container of the hosted jobs creates it (MYSQL_DATABASE), and --local-podman does the same.
 mysql_operator_tests=(
-  'clyote serve_reports_ready_for_live_mysql --no-default-features --features http,localfs,mysql --test serve_every_destination'
-  'clyote status_and_state_work_on_mysql_and_obey_lease --no-default-features --features http,localfs,mysql --test operator_control_stores'
+  'clyote-extract serve_reports_ready_for_live_mysql --no-default-features --features http,localfs,mysql --test serve_every_destination'
+  'clyote-extract status_and_state_work_on_mysql_and_obey_lease --no-default-features --features http,localfs,mysql --test operator_control_stores'
   'clyote-ops history_every_destination::history_audit_and_index_work_on_mysql --features mysql --test integration'
 )
 for operator in "${mysql_operator_tests[@]}"; do
