@@ -49,6 +49,14 @@ On 2026-12-21, on Linux `arm64`, each client was pointed at the server of releas
 | OpenCode 2.4.4 | yes, `opencode run --standalone` | prompts listed, resources not | variables reached the server; it started in the project |
 | VS Code 1.146.0 | not tested: only `code --add-mcp` was run, which wrote `User/mcp.json` | not tested | not tested |
 
+On 2026-12-22 the files in the shapes `clyote mcp install` writes were written by hand and read back, with the same server:
+
+| Client | Read back with | Not checked this way |
+|---|---|---|
+| Claude Code 2.1.354 | `claude mcp get`: the user file, and `.mcp.json` (waiting for approval) | |
+| Codex 0.179.0 | `codex mcp get`: `env_vars` and `tool_timeout_sec`; a session then started the server with the listed variable | `.codex/config.toml` of a project |
+| Antigravity CLI 1.6.1 | `agy mcp list`: the user file | `agy mcp list` does not show a project file; a session read it, above |
+
 - `claude mcp add` refuses a name that exists; `codex mcp add`, `agy mcp add`, `opencode mcp add` and `code --add-mcp` replace it.
 - `agy mcp add` stops on a configuration file that has comments, so the installer edits such a file itself.
 - Claude Code, Codex, Antigravity CLI and OpenCode each send a `server/discover` request first; the server refuses it and the client goes on with `initialize`.
