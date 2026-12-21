@@ -1,8 +1,8 @@
-//! `runnel-transform develop`: develop Runnel Transform SQL against a local Parquet file. One Parquet file in, one SQL
+//! `clyote-transform develop`: develop Clyote Transform SQL against a local Parquet file. One Parquet file in, one SQL
 //! file, a printed table or a Parquet file out. It reads no pipeline and touches no cloud
-//! storage: `runnel-transform run` is the production command.
+//! storage: `clyote-transform run` is the production command.
 
-use runnel_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs::File;
@@ -12,11 +12,11 @@ use std::process::ExitCode;
 use arrow::array::RecordBatch;
 use arrow::util::pretty::pretty_format_batches;
 use clap::Args;
+use clyote_transform::Limits;
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
-use runnel_transform::Limits;
 
 #[derive(Args)]
 pub struct DevelopArgs {
@@ -69,7 +69,7 @@ fn run_command(args: &DevelopArgs) -> Result<(), String> {
         max_input_rows: args.max_input_rows,
         max_input_bytes: args.max_memory_bytes,
     };
-    let mut result = runnel_transform::run(&inputs, &[(name.as_str(), sql.as_str())], &limits)
+    let mut result = clyote_transform::run(&inputs, &[(name.as_str(), sql.as_str())], &limits)
         .map_err(|e| e.to_string())?;
     let batches = result.remove(&name).unwrap_or_default();
 

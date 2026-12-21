@@ -27,7 +27,7 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> &'a str {
 /// The `get-vanilla` case of the AWS Signature Version 4 test suite: service `service`, region
 /// `us-east-1`, the example key, 2015-08-30T12:36:00Z, an empty body. The expected signature is
 /// written from memory of the published suite and is NOT verified against the AWS document: check it
-/// before it is trusted. The key derivation vector in `runnel-s3-client` is the verified one.
+/// before it is trusted. The key derivation vector in `clyote-s3-client` is the verified one.
 #[test]
 fn the_aws_get_vanilla_case_signs_as_published() {
     let headers = signer("service", None)

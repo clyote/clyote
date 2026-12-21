@@ -1,5 +1,5 @@
 [package]
-name = "runnel-postgres"
+name = "clyote-postgres"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -8,14 +8,14 @@ rust-version.workspace = true
 
 [features]
 # Google Cloud IAM database authentication through Application Default Credentials.
-gcp-iam = ["dep:runnel-gcp-auth"]
+gcp-iam = ["dep:clyote-gcp-auth"]
 # The write side: a `type: postgres` destination. It is separate from the source so that a build
 # that only reads from PostgreSQL does not link or register a writer.
 destination = ["dep:serde_json_canonicalizer", "dep:jsonschema"]
 
 [dependencies]
-runnel-core = { path = "../../runnel/core" }
-runnel-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
+clyote-core = { path = "../../clyote/core" }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 serde.workspace = true
 postgres = { version = "0.19.12", features = ["with-chrono-0_4", "with-uuid-1"] }
@@ -33,7 +33,7 @@ serde_json_canonicalizer = { workspace = true, optional = true }
 jsonschema = { workspace = true, optional = true }
 
 [dev-dependencies]
-runnel-formats = { path = "../../common/formats" }
+clyote-formats = { path = "../../common/formats" }
 sha2.workspace = true
 hex.workspace = true
 

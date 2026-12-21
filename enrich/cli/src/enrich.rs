@@ -22,16 +22,16 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use arrow::json::ReaderBuilder;
-use runnel_core::execution::{DeduplicationProgress, ExecutionError};
-use runnel_enrich::stats::{OperationRows, OperationRunStats};
-use runnel_enrich::{
+use clyote_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_enrich::stats::{OperationRows, OperationRunStats};
+use clyote_enrich::{
     Checkpoint, EnrichBlock, EnrichedRow, ExecItem, Executor, GlobalTokens, Level, LimitReached,
     Model, OperationStats, OutputSpec as EnrichOutput, Period, ResultCache, RetryReasons,
     RunContext, RunOptions, RunStats, StopReason, SystemClock,
 };
-use runnel_runtime::derived::convert::batches_to_rows;
-use runnel_runtime::derived::output::OutputSpec;
-use runnel_runtime::derived::run::{OutputProducer, Relations};
+use clyote_runtime::derived::convert::batches_to_rows;
+use clyote_runtime::derived::output::OutputSpec;
+use clyote_runtime::derived::run::{OutputProducer, Relations};
 use serde_json::{Map, Value};
 
 use crate::batch::replay::ReplayModel;
@@ -40,7 +40,7 @@ use crate::models::ModelFactory;
 use crate::notice::{self, Concern, Stop};
 use crate::plans::{BATCH_ROWS, Skips, TablePlan, Window, WindowFilter, input_count, item_limit};
 use crate::spend::Journal;
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 
 /// How often the stage renews the lease while the model calls run.
 const TICK: Duration = Duration::from_millis(50);
@@ -213,7 +213,7 @@ pub struct EnrichProducer {
     batch: Option<(Arc<BatchStage>, SharedWaiting)>,
     /// `--backfill`: the analysis fields to fill in. Only the rows that lack one of them are asked.
     pub backfill: Option<Vec<String>>,
-    /// The installation's total (`RUNNEL_TOKEN_LIMIT`), when one is set.
+    /// The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
     limit: SharedLimit,
@@ -444,7 +444,7 @@ impl EnrichProducer {
                 spend: self
                     .journal
                     .as_ref()
-                    .map(|journal| journal as &dyn runnel_enrich::SpendRecorder),
+                    .map(|journal| journal as &dyn clyote_enrich::SpendRecorder),
                 cancel,
             };
             let mut executor_session = executor.session(&context);
@@ -653,7 +653,7 @@ impl OutputProducer for EnrichProducer {
         self.targets.clear();
         for output in outputs {
             let target =
-                runnel_formats::declared_table_schema(&output.schema, false).inspect_err(|_| {
+                clyote_formats::declared_table_schema(&output.schema, false).inspect_err(|_| {
                     notice::stopped(Stop::REFUSED, None, Some("output_schema"));
                 })?;
             self.targets.insert(output.table.clone(), target);
@@ -774,7 +774,7 @@ pub fn limit_message(
     };
     let raise = match reached.level {
         Level::Pipeline => format!("Raise {}", reached.key),
-        Level::Global => format!("Raise RUNNEL_TOKEN_LIMIT (ledger {})", reached.ledger),
+        Level::Global => format!("Raise CLYOTE_TOKEN_LIMIT (ledger {})", reached.ledger),
     };
     let mut text = format!(
         "{} of {} tokens used{period_name}; the next call needs about {}. {raise}{}.",
@@ -816,7 +816,7 @@ fn grouped(value: u64) -> String {
 
 /// Whether every error recorded on `row` is retryable. `None` when the list does not read.
 fn retryable_errors(row: &EnrichedRow) -> Option<bool> {
-    let text = row.columns.get("_runnel_enrich_errors_json")?.as_str()?;
+    let text = row.columns.get("_clyote_enrich_errors_json")?.as_str()?;
     let errors: Vec<Value> = serde_json::from_str(text).ok()?;
     Some(
         !errors.is_empty()
@@ -830,7 +830,7 @@ fn retryable_errors(row: &EnrichedRow) -> Option<bool> {
 /// otherwise from the input row, otherwise absent (a null cell).
 fn output_rows(
     target: &SchemaRef,
-    items: &[runnel_enrich::ExecItem],
+    items: &[clyote_enrich::ExecItem],
     rows: &[EnrichedRow],
 ) -> Vec<Value> {
     let inputs: BTreeMap<&str, &Map<String, Value>> = items

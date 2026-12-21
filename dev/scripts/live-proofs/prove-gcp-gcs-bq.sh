@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 8-1, 8-2, 36-7. Requires GCP_PROJECT, ADC, gcloud, bq, jq, and a RUNNEL_BIN with GCS and BigQuery.
+# 8-1, 8-2, 36-7. Requires GCP_PROJECT, ADC, gcloud, bq, jq, and a CLYOTE_BIN with GCS and BigQuery.
 # PROOF_FIXTURE_BASE_URL is an approved HTTPS endpoint ending in / (no credentials or query).
 # Its GET /rows returns {"rows":[{"id":1,"day":"2025-01-01","payload":{"label":"one"}},...]}
 # with unique integer ids, the same date and nonempty payload labels. It accepts start/end
@@ -20,8 +20,8 @@ proof_init() {
     [[ "$GCP_PROJECT" =~ ^[a-z][a-z0-9-]+$ ]]
     GCP_LOCATION=${GCP_LOCATION:-us-central1}
     [[ "$GCP_LOCATION" =~ ^[A-Za-z0-9-]+$ ]]
-    RUNNEL_BIN=${RUNNEL_BIN:-runnel}
-    tag="rnl-proof-$(date +%s)-$(openssl rand -hex 4)"
+    CLYOTE_BIN=${CLYOTE_BIN:-clyote}
+    tag="cly-proof-$(date +%s)-$(openssl rand -hex 4)"
     bucket="$tag"
     out="${PROOF_OUTPUT_DIR:-$PWD}/$tag"
     mkdir -p -- "${PROOF_OUTPUT_DIR:-$PWD}"
@@ -31,7 +31,7 @@ proof_init() {
 }
 pointer_uri() {
     local prefix=$1 pipeline=$2
-    printf 'gs://%s/%s_runnel/control/pipelines/%s/commit-pointer.json\n' "$bucket" "${prefix:+$prefix/}" "$pipeline"
+    printf 'gs://%s/%s_clyote/control/pipelines/%s/commit-pointer.json\n' "$bucket" "${prefix:+$prefix/}" "$pipeline"
 }
 wait_until() {
     local seconds=$1
@@ -61,7 +61,7 @@ verify_gcs_outputs() {
 
 write_poke_manifest() {
     cat <<'YAML'
-api_version: runnel/v1
+api_version: clyote/v1
 kind: manifest
 id: proof-poke
 version: 1.0.0
@@ -85,7 +85,7 @@ YAML
 write_fixture() {
     mkdir -p -- "$out/manifests/proof-fixture"
     cat >"$out/manifests/proof-fixture/manifest.yaml" <<YAML
-api_version: runnel/v1
+api_version: clyote/v1
 kind: manifest
 id: proof-fixture
 version: 1.0.0
@@ -126,7 +126,7 @@ write_pipeline() {
     mkdir -p -- "$out/pipelines/$id"
     {
         cat <<YAML
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: $id
 source:
@@ -171,7 +171,7 @@ YAML
 
 run_fixture() {
     local id=$1 key=$2
-    "$RUNNEL_BIN" run --pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key "$key" --json \
+    "$CLYOTE_BIN" run --pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key "$key" --json \
         >"$out/$id-$key.json" 2>"$out/$id-$key.log"
     jq -e '.status == "succeeded"' "$out/$id-$key.json" >/dev/null
 }
@@ -216,7 +216,7 @@ check_bq() {
     run_fixture "$id" first
     run_fixture "$id" second
     # Reissue the exact invocation after a completed operation, preserving the original evidence.
-    "$RUNNEL_BIN" run --pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key first --json >"$out/$id-replay.json"
+    "$CLYOTE_BIN" run --pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key first --json >"$out/$id-replay.json"
     jq -e --arg run "$(jq -er '.run_id' "$out/$id-first.json")" \
         '.status == "succeeded" and .reused == true and .run_id == $run' "$out/$id-replay.json" >/dev/null
     gcp storage cat "$(pointer_uri '' "$id")" >"$out/$id-pointer.json"
@@ -226,7 +226,7 @@ check_bq() {
     table=${target##*.}
     [[ "$table" =~ ^[A-Za-z0-9_]+$ ]]
     bq_proof show --format=prettyjson "$GCP_PROJECT:$dataset.$table" >"$out/$id-table.json"
-    raw_id="_runnel_raw_id"
+    raw_id="_clyote_raw_id"
     valid_row="$raw_id IS NOT NULL AND id IS NOT NULL AND day = DATE '2025-01-01' AND JSON_VALUE(payload, '$.label') != ''"
     jq -e '(.schema.fields | map({key: .name, value: .type}) | from_entries) |
         (.id == "INTEGER" or .id == "INT64") and .day == "DATE" and .payload == "JSON"' \
@@ -251,7 +251,7 @@ main() {
     [[ ${PROOF_ROWS:-} =~ ^([1-9][0-9]?|100)$ ]]
     proof_init
     local command_name
-    for command_name in gcloud bq jq shasum "$RUNNEL_BIN"; do command -v "$command_name" >/dev/null; done
+    for command_name in gcloud bq jq shasum "$CLYOTE_BIN"; do command -v "$command_name" >/dev/null; done
     dataset=${tag//-/_}
     dataset_created=0 bucket_created=0
     trap gcp_cleanup EXIT
@@ -263,7 +263,7 @@ main() {
     gcp storage buckets update "gs://$bucket" --versioning
     bq_proof mk --dataset --default_table_expiration=3600 "$GCP_PROJECT:$dataset"
     dataset_created=1
-    export RUNNEL_CONTROL_BUCKET="$bucket"
+    export CLYOTE_CONTROL_BUCKET="$bucket"
 
     local sync mode format expected id
     while read -r sync mode; do

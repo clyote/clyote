@@ -1,8 +1,7 @@
 //! Destination compression codecs, through the public API. The default output (no `compression`)
 //! is pinned byte for byte; every other codec must round-trip, be named in its file's metadata,
 //! and be accepted by the readers that preflight committed objects.
-use parquet::file::reader::{FileReader, SerializedFileReader};
-use runnel_core::{
+use clyote_core::{
     destinations::{DestinationContract, LoadedDestination, ObjectDestinationContract},
     execution::{
         CompletingRecordSink, Compression, DeduplicationInput, DestinationConfig,
@@ -10,10 +9,11 @@ use runnel_core::{
     },
     output_contract::{CONTRACT_VERSION, PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN},
 };
-use runnel_formats::{
+use clyote_formats::{
     AvroRecordSink, BatchLimits, ConfiguredRecordSink, ParquetRecordSink, decode_avro_records,
     decode_committed_records, decode_parquet_records, rename_columns,
 };
+use parquet::file::reader::{FileReader, SerializedFileReader};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -68,22 +68,22 @@ fn write_pages(sink: &mut impl RecordSink) {
     sink.page(
         0,
         &[
-            json!({"id": 1, "name": "Ada", "active": true, "stamp": "2024-01-02T03:04:05Z", "_runnel_record_json": "{\"extra\":1}"}),
-            json!({"id": 2, "name": "Grace", "active": false, "stamp": null, "_runnel_record_json": "{}"}),
-            json!({"id": 3, "name": "Linus", "active": true, "stamp": "2024-02-03T04:05:06Z", "_runnel_record_json": "{\"n\":3}"}),
+            json!({"id": 1, "name": "Ada", "active": true, "stamp": "2024-01-02T03:04:05Z", "_clyote_record_json": "{\"extra\":1}"}),
+            json!({"id": 2, "name": "Grace", "active": false, "stamp": null, "_clyote_record_json": "{}"}),
+            json!({"id": 3, "name": "Linus", "active": true, "stamp": "2024-02-03T04:05:06Z", "_clyote_record_json": "{\"n\":3}"}),
         ],
     )
     .unwrap();
     sink.page(
         2,
         &[
-            json!({"id": 10, "name": "Edsger", "active": false, "stamp": "2024-03-04T05:06:07Z", "_runnel_record_json": "{\"x\":true}"}),
+            json!({"id": 10, "name": "Edsger", "active": false, "stamp": "2024-03-04T05:06:07Z", "_clyote_record_json": "{\"x\":true}"}),
         ],
     )
     .unwrap();
     sink.page(
         0,
-        &[json!({"id": 4, "name": "Ken", "active": true, "stamp": null, "_runnel_record_json": "{}"})],
+        &[json!({"id": 4, "name": "Ken", "active": true, "stamp": null, "_clyote_record_json": "{}"})],
     )
     .unwrap();
 }
@@ -223,6 +223,8 @@ fn avro_canonical(bytes: &[u8]) -> Vec<u8> {
 
 #[test]
 fn default_compression_bytes_are_unchanged() {
+    // Every digest is compared before the test fails, so one run shows all the values that moved.
+    let mut moved: Vec<String> = Vec::new();
     let avro = avro_default_objects();
     let canonical = avro
         .iter()
@@ -233,7 +235,11 @@ fn default_compression_bytes_are_unchanged() {
         assert_eq!(header[b"avro.codec".as_slice()], b"snappy");
     }
     println!("AVRO_CANONICAL {canonical:?}");
-    assert_eq!(canonical, AVRO_DEFAULT_CANONICAL_SHA256);
+    if canonical != AVRO_DEFAULT_CANONICAL_SHA256 {
+        moved.push(format!(
+            "AVRO_DEFAULT_CANONICAL_SHA256: actual {canonical:?}, pinned {AVRO_DEFAULT_CANONICAL_SHA256:?}"
+        ));
+    }
 
     let parquet = parquet_default_objects();
     let hashes = parquet
@@ -241,7 +247,11 @@ fn default_compression_bytes_are_unchanged() {
         .map(|(_, bytes)| sha256_hex(bytes))
         .collect::<Vec<_>>();
     println!("PARQUET_SHA256 {hashes:?}");
-    assert_eq!(hashes, PARQUET_DEFAULT_SHA256);
+    if hashes != PARQUET_DEFAULT_SHA256 {
+        moved.push(format!(
+            "PARQUET_DEFAULT_SHA256: actual {hashes:?}, pinned {PARQUET_DEFAULT_SHA256:?}"
+        ));
+    }
 
     // The configured path with the default codec (what a destination writes) is the same bytes.
     let configured_avro = configured_default_objects(DestinationFormat::Avro);
@@ -249,7 +259,12 @@ fn default_compression_bytes_are_unchanged() {
         .iter()
         .map(|(_, bytes)| sha256_hex(&avro_canonical(bytes)))
         .collect::<Vec<_>>();
-    assert_eq!(configured_canonical, AVRO_DEFAULT_CANONICAL_SHA256);
+    if configured_canonical != AVRO_DEFAULT_CANONICAL_SHA256 {
+        moved.push(format!(
+            "configured Avro: actual {configured_canonical:?}, pinned {AVRO_DEFAULT_CANONICAL_SHA256:?}"
+        ));
+    }
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
     assert_eq!(
         configured_default_objects(DestinationFormat::Parquet),
         parquet
@@ -290,15 +305,15 @@ fn configured_default_objects(format: DestinationFormat) -> StoredObjects {
 }
 
 const AVRO_DEFAULT_CANONICAL_SHA256: [&str; 3] = [
-    "61f0ab01709b5c140745556f12c181e58ad13aabd4aa77322e2f5873cf95502c",
-    "0b72783042a7279de63bf9e1c739e1954d40b5ac121b3b40a158c93c546ec8da",
-    "91b3a9cdbf30eb8720199888eb9fe086cbf78204507453cb8b7b11de96b0889b",
+    "69cc7dcb4c6f4f8903c184f470b2e21025f6ed4101783c43c28797ae5f2a097b",
+    "1adf04550945987f28c09be74a7e978a56f12d2585c50a823ec2f64588410dae",
+    "77c0b71e5d9cfcaa3ae28ea0e799872266b37d3d403694868399e5a3352b5b3a",
 ];
 // Parquet 59 writer output, verified against the decoded rows and writer properties.
 const PARQUET_DEFAULT_SHA256: [&str; 3] = [
-    "f1aae1af2340e29529935bb0b84fabc5418191dd085fe8779c53ff3dc5f76f85",
-    "36e0d613b024927161d7fcf1d5f1c64827137a06d1a5dc0ca09ac631e3990896",
-    "d2d4df46ccf1f6ab723727300f21c2cc8703477aec39b04fdef71a5024490b5f",
+    "ed2f36af643387e1b2eacc199dc623d5a20e7236b666dbea00191190b470ad48",
+    "84ca5e7e0993fae65374b65bacfa2e4480f4da7869dee3ba733d6c20dd638d5f",
+    "628c9f49ad9f1334f7f391bdb4591fcdf7470795ac443cb948dad5225cf93386",
 ];
 
 fn format_name(format: DestinationFormat) -> &'static str {
@@ -347,7 +362,7 @@ fn row(id: i64, name: &str) -> Value {
         } else {
             json!(format!("2024-01-02T03:04:{:02}Z", id % 60))
         },
-        "_runnel_record_json": "{}"
+        "_clyote_record_json": "{}"
     })
 }
 
@@ -378,7 +393,7 @@ fn fill(config: &DestinationConfig, mut record: Value) -> Value {
 
 /// The row's own columns: the metadata columns of the profile are not part of the test rows.
 fn own_columns(mut record: Value) -> Value {
-    let own = ["id", "name", "active", "stamp", "_runnel_record_json"];
+    let own = ["id", "name", "active", "stamp", "_clyote_record_json"];
     record
         .as_object_mut()
         .unwrap()
@@ -438,7 +453,7 @@ fn parquet_codecs(bytes: &[u8]) -> Vec<parquet::basic::Compression> {
 
 /// A destination loaded through the object contract, with the codec given in `options`.
 fn loaded(format: &str, options: Value) -> Arc<dyn LoadedDestination> {
-    // The runnel profile gives the identity document a column profile, which the committed
+    // The clyote profile gives the identity document a column profile, which the committed
     // reader requires; its metadata columns are filled by `fill`.
     let mut document = json!({
         "type": "gcs",
@@ -670,11 +685,11 @@ fn parquet_writer_properties_are_pinned() {
     use parquet::basic::{Compression as ParquetCodec, Encoding, Type as PhysicalType};
 
     // The columns that take no dictionary, and the ones that must.
-    let raw_columns = ["_runnel_raw_id", "_runnel_record_json"];
+    let raw_columns = ["_clyote_raw_id", "_clyote_record_json"];
     let dict_columns = [
-        "_runnel_extracted_at",
-        "_runnel_generation_id",
-        "_runnel_metadata_json",
+        "_clyote_extracted_at",
+        "_clyote_generation_id",
+        "_clyote_metadata_json",
         "id",
         "name",
         "stamp",
@@ -791,10 +806,10 @@ fn previous_snappy_default_parquet_files_still_decode() {
         .set_max_row_group_row_count(Some(64 * 1024))
         .set_compression(ParquetCodec::SNAPPY)
         .set_key_value_metadata(Some(vec![
-            KeyValue::new("runnel.pipeline_id".into(), "pipeline".to_owned()),
-            KeyValue::new("runnel.run_id".into(), "run".to_owned()),
-            KeyValue::new("runnel.attempt_id".into(), "attempt".to_owned()),
-            KeyValue::new("runnel.stream_index".into(), "0".to_owned()),
+            KeyValue::new("clyote.pipeline_id".into(), "pipeline".to_owned()),
+            KeyValue::new("clyote.run_id".into(), "run".to_owned()),
+            KeyValue::new("clyote.attempt_id".into(), "attempt".to_owned()),
+            KeyValue::new("clyote.stream_index".into(), "0".to_owned()),
         ]))
         .build();
     let mut snappy_bytes = Vec::new();
@@ -809,13 +824,13 @@ fn previous_snappy_default_parquet_files_still_decode() {
 
     assert_eq!(
         sha256_hex(&snappy_bytes),
-        "dcbfff5e43500988ea811b33b989cf0e62a5c427011bc732ae8f298576afbbac",
+        "803ab85204e206a14fe4c7d3f23ef296b92064ad6df28710825a1c5572d4d43f",
         "matches the exact bytes written by the previous Snappy default"
     );
-    // The file is a contract version 2 file: it names the payload column `_runnel_data_json`, and
+    // The file is a contract version 2 file: it names the payload column `_clyote_data_json`, and
     // that is how the library decoder returns it, since the decoder names columns as the file does.
-    // Runnel never continues a destination that holds such files (RNL-CONTRACT-MIGRATION-REQUIRED);
-    // `runnel-ops migrate` renames the column, and nothing else, with this same rewrite.
+    // Clyote never continues a destination that holds such files (CLY-CONTRACT-MIGRATION-REQUIRED);
+    // `clyote-ops migrate` renames the column, and nothing else, with this same rewrite.
     assert_eq!(
         decode_parquet_records(&snappy_bytes, snappy_bytes.len(), 10).unwrap(),
         vec![

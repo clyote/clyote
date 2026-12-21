@@ -2,11 +2,11 @@
 //!
 //! An origin pipeline publishes PokeAPI-shaped rows, nested `abilities` and `types` arrays
 //! included, with the real object writer. A derived pipeline with a `transform` block reads that
-//! view through `runnel-view`: its input run captures the rows, Runnel Transform runs one SQL file per output
+//! view through `clyote-view`: its input run captures the rows, Clyote Transform runs one SQL file per output
 //! table, and each output table is written by a nested run of its own. Origin, derived and every
 //! output share one in-memory control store, and every HTTP and object operation is in memory.
 //!
-//! The stage, the capture sink and the in-memory family are the `runnel-transform-cli` library's own source.
+//! The stage, the capture sink and the in-memory family are the `clyote-transform-cli` library's own source.
 //! The nested run's writer is the test's, built the way `runner.rs` builds it.
 
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
@@ -15,7 +15,7 @@ mod fixture_pipeline;
 mod run_path {
     use super::fixture_pipeline;
     use chrono::{DateTime, Utc};
-    use runnel_core::{
+    use clyote_core::{
         commit::{
             self, CasResult, CommitControlPort, CommitError, LeasePolicy, ObjectRef, RunFailure,
             RunManifest, TerminalStatus, VersionedObject,
@@ -26,8 +26,8 @@ mod run_path {
             NeverCancelled, ObjectPort,
         },
     };
-    use runnel_formats::{BatchLimits, ConfiguredRecordSink};
-    use runnel_transform_cli::transform;
+    use clyote_formats::{BatchLimits, ConfiguredRecordSink};
+    use clyote_transform_cli::transform;
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
     use std::{
@@ -135,7 +135,7 @@ mod run_path {
         }
     }
 
-    impl runnel_iceberg::TableObjectRead for Memory {
+    impl clyote_iceberg::TableObjectRead for Memory {
         fn read_table_object(
             &mut self,
             path: &str,
@@ -335,7 +335,7 @@ mod run_path {
 
     fn origin_source() -> Value {
         json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "manifest",
             "id": "pokemon-origin",
             "version": "0.1.0",
@@ -425,8 +425,8 @@ mod run_path {
                 terminal_records: None,
             })
             .unwrap();
-            runnel_view::register(Arc::new(
-                |origin: &runnel_view::OriginLocation| -> Result<Box<dyn CommitControlPort>, ExecutionError> {
+            clyote_view::register(Arc::new(
+                |origin: &clyote_view::OriginLocation| -> Result<Box<dyn CommitControlPort>, ExecutionError> {
                     STORES
                         .lock()
                         .unwrap()
@@ -464,7 +464,7 @@ mod run_path {
         // finds `manifests/<id>/manifest.yaml` beside it.
         let dir = std::env::temp_dir()
             .join(format!(
-                "runnel-transform-run-{name}-{}",
+                "clyote-transform-run-{name}-{}",
                 uuid::Uuid::new_v4()
             ))
             .join("pipelines");
@@ -476,11 +476,11 @@ mod run_path {
         }
     }
 
-    /// Writes the derived project: a `runnel-view` source, the pipeline with one stage over
+    /// Writes the derived project: a `clyote-view` source, the pipeline with one stage over
     /// `outputs`, and the destination that declares the two output tables.
     fn write_derived(world: &World, outputs: &Value, primary_type_schema: &Value) {
         let derived = json!({
-            "api_version": "runnel/v1", "kind": "runnel-view",
+            "api_version": "clyote/v1", "kind": "clyote-view",
             "origin": {"pipeline_id": world.origin_id(), "bucket": format!("bucket-{}", world.name), "format": "parquet"},
             "streams": [{"name": "pokemon"}]
         });
@@ -495,7 +495,7 @@ mod run_path {
             }
         }
         let pipeline = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "pipeline",
             "id": world.derived_id(),
             "source": {"manifest": "origin-view"},
@@ -521,7 +521,7 @@ mod run_path {
         );
     }
 
-    /// The `runnel-view` manifest of the derived project, from its `pipelines` folder. YAML reads
+    /// The `clyote-view` manifest of the derived project, from its `pipelines` folder. YAML reads
     /// the JSON text the tests write.
     const VIEW_MANIFEST: &str = "../manifests/origin-view/manifest.yaml";
 
@@ -540,10 +540,10 @@ mod run_path {
 
     fn load_derived(
         world: &World,
-    ) -> Result<runnel_core::ValidatedConfiguration, Vec<&'static str>> {
-        runnel_core::load_pipeline(
+    ) -> Result<clyote_core::ValidatedConfiguration, Vec<&'static str>> {
+        clyote_core::load_pipeline(
             &world.dir.join("pipeline.json"),
-            runnel_core::LoadScope::All,
+            clyote_core::LoadScope::All,
             None,
         )
         .map_err(|failure| {
@@ -683,7 +683,7 @@ mod run_path {
 
     fn stage_of(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         seen: &Invocations,
         faults: &Faults,
     ) -> Stage<Memory> {
@@ -703,7 +703,7 @@ mod run_path {
 
     fn run_derived_with(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         stage: Stage<Memory>,
         run_id: &str,
     ) -> Result<(RunManifest, bool), RunFailure> {
@@ -712,7 +712,7 @@ mod run_path {
 
     fn run_derived_limited(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         stage: Stage<Memory>,
         run_id: &str,
         limits: Limits,
@@ -735,7 +735,7 @@ mod run_path {
 
     fn run_derived(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         run_id: &str,
         seen: &Invocations,
         faults: &Faults,
@@ -778,7 +778,7 @@ mod run_path {
             .iter()
             .flat_map(|object| {
                 let bytes = store.read_output(object, MAX_BYTES, TIMEOUT).unwrap();
-                runnel_formats::decode_parquet_records(&bytes, MAX_BYTES, 64).unwrap()
+                clyote_formats::decode_parquet_records(&bytes, MAX_BYTES, 64).unwrap()
             })
             .collect()
     }
@@ -854,14 +854,14 @@ mod run_path {
             &[(
                 "pipeline.yaml",
                 format!(
-                    "api_version: runnel/v1\nkind: pipeline\nid: {id}\nsource:\n  manifest: origin-view\ndestination:\n  manifest: {DESTINATION_TYPE}\n  config:\n    bucket: memory\n    format: parquet\nstreams:\n  - name: pokemon\n    sync_mode: incremental\ntransform:\n  {id}:\n    inputs: [{{stream: pokemon}}]\n    output: {{prefix: derived}}\n    outputs:\n      pokemon_abilities:\n        sql: transform/pokemon_abilities.sql\n        primary_key: [pokemon_id, ability_name]\n        schema: {{type: object, properties: {{pokemon_id: {{type: integer}}, pokemon_name: {{type: string}}, ability_name: {{type: string}}, is_hidden: {{type: boolean}}, source_raw_id: {{type: string}}}}}}\n      pokemon_primary_type:\n        sql: transform/pokemon_primary_type.sql\n        primary_key: [pokemon_id]\n        schema: {{type: object, properties: {{pokemon_id: {{type: integer}}, primary_type: {{type: string}}, source_raw_id: {{type: string}}}}}}\n",
+                    "api_version: clyote/v1\nkind: pipeline\nid: {id}\nsource:\n  manifest: origin-view\ndestination:\n  manifest: {DESTINATION_TYPE}\n  config:\n    bucket: memory\n    format: parquet\nstreams:\n  - name: pokemon\n    sync_mode: incremental\ntransform:\n  {id}:\n    inputs: [{{stream: pokemon}}]\n    output: {{prefix: derived}}\n    outputs:\n      pokemon_abilities:\n        sql: transform/pokemon_abilities.sql\n        primary_key: [pokemon_id, ability_name]\n        schema: {{type: object, properties: {{pokemon_id: {{type: integer}}, pokemon_name: {{type: string}}, ability_name: {{type: string}}, is_hidden: {{type: boolean}}, source_raw_id: {{type: string}}}}}}\n      pokemon_primary_type:\n        sql: transform/pokemon_primary_type.sql\n        primary_key: [pokemon_id]\n        schema: {{type: object, properties: {{pokemon_id: {{type: integer}}, primary_type: {{type: string}}, source_raw_id: {{type: string}}}}}}\n",
                     id = world.derived_id()
                 ),
             )],
         );
-        let loaded = runnel_core::load_pipeline(
+        let loaded = clyote_core::load_pipeline(
             &world.dir.join("pipeline.yaml"),
-            runnel_core::LoadScope::All,
+            clyote_core::LoadScope::All,
             None,
         )
         .expect("the YAML block validates");
@@ -979,12 +979,12 @@ mod run_path {
     /// A derived project over streams `pokemon` and `kind` with one output, the join of the two.
     fn write_join_derived(world: &World) {
         let source = json!({
-            "api_version": "runnel/v1", "kind": "runnel-view",
+            "api_version": "clyote/v1", "kind": "clyote-view",
             "origin": {"pipeline_id": world.origin_id(), "bucket": format!("bucket-{}", world.name), "format": "parquet"},
             "streams": [{"name": "pokemon"}, {"name": "kind"}]
         });
         let pipeline = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "pipeline",
             "id": world.derived_id(),
             "source": {"manifest": "origin-view"},
@@ -1119,7 +1119,7 @@ mod run_path {
             &[(
                 "transform/pokemon_primary_type.sql",
                 "SELECT CAST(\"name\" AS BIGINT) AS pokemon_id, 'grass' AS primary_type, \
-                 _runnel_raw_id AS source_raw_id FROM pokemon"
+                 _clyote_raw_id AS source_raw_id FROM pokemon"
                     .to_owned(),
             )],
         );
@@ -1218,7 +1218,7 @@ mod run_path {
     /// again; the table must keep one row per key.
     fn grown_retry(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         stage: impl Fn() -> Stage<Memory>,
         faults: &Faults,
     ) {
@@ -1288,12 +1288,12 @@ mod run_path {
                 let documents = output_documents(&output.pipeline_id, &destination, spec);
                 let mut pipeline: Value = serde_json::from_slice(&documents.pipeline).unwrap();
                 pipeline["output"]["write_mode"] = json!("append");
-                output.loaded = runnel_core::load_pipeline_with_family(
+                output.loaded = clyote_core::load_pipeline_with_family(
                     &serde_json::to_vec(&pipeline).unwrap(),
                     std::path::Path::new("pipeline.json"),
                     &documents.family,
                     std::path::Path::new("source.json"),
-                    runnel_runtime::derived::family::SOURCE_TYPE,
+                    clyote_runtime::derived::family::SOURCE_TYPE,
                 )
                 .expect("the mutant output loads");
             }
@@ -1318,8 +1318,8 @@ mod run_path {
         assert_eq!(
             codes,
             [
-                "RNL-TRANSFORM-PRIMARY-KEY-REQUIRED",
-                "RNL-TRANSFORM-PRIMARY-KEY-REQUIRED"
+                "CLY-TRANSFORM-PRIMARY-KEY-REQUIRED",
+                "CLY-TRANSFORM-PRIMARY-KEY-REQUIRED"
             ]
         );
     }
@@ -1342,8 +1342,8 @@ mod run_path {
 
     #[test]
     fn an_iceberg_destination_accepts_several_outputs() {
-        runnel_gcs::register_gcs().expect("the GCS destination registers");
-        runnel_iceberg::register();
+        clyote_gcs::register_gcs().expect("the GCS destination registers");
+        clyote_iceberg::register();
 
         let many = world("iceberg-many");
         write_derived(&many, &stage_outputs(true), &primary_type_schema());
@@ -1366,8 +1366,8 @@ mod run_path {
 
     /// Output two keys its rows on `pokemon_id`, and its SQL gives NULL for one of them.
     const NULL_KEY_SQL: &str = r#"SELECT CASE WHEN "id" = 2 THEN NULL ELSE "id" END AS pokemon_id,
-       json_get_str(_runnel_record_json, 'types', 0, 'type', 'name') AS primary_type,
-       _runnel_raw_id AS source_raw_id
+       json_get_str(_clyote_record_json, 'types', 0, 'type', 'name') AS primary_type,
+       _clyote_raw_id AS source_raw_id
 FROM pokemon"#;
 
     /// Whether any run of one output pipeline ever started: its pointer exists.
@@ -1431,7 +1431,7 @@ FROM pokemon"#;
         publish_origin(&world, "origin-1", vec![bulbasaur()]);
         write_derived(&world, &stage_outputs(true), &primary_type_schema());
         // One Pokemon gives four rows here, and the run may write three.
-        let select = r#"SELECT "id" AS pokemon_id, json_get_str(_runnel_record_json, 'types', 0, 'type', 'name') AS primary_type, _runnel_raw_id AS source_raw_id FROM pokemon"#;
+        let select = r#"SELECT "id" AS pokemon_id, json_get_str(_clyote_record_json, 'types', 0, 'type', 'name') AS primary_type, _clyote_raw_id AS source_raw_id FROM pokemon"#;
         let four = format!("{select} UNION ALL {select} UNION ALL {select} UNION ALL {select}");
         write_files(&world.dir, &[("transform/pokemon_primary_type.sql", four)]);
         let loaded = load_derived(&world).expect("the block validates");
@@ -1464,7 +1464,7 @@ FROM pokemon"#;
         answer: Duration,
     }
 
-    impl runnel_core::execution::DeduplicationProgress for LeaseLog {
+    impl clyote_core::execution::DeduplicationProgress for LeaseLog {
         fn checkpoint(&mut self) -> Result<(), ExecutionError> {
             self.events.push("checkpoint".to_owned());
             Ok(())
@@ -1478,15 +1478,15 @@ FROM pokemon"#;
     }
 
     /// `rows` Pokemon as the origin view delivers them to the stage: the unmapped fields in
-    /// `_runnel_record_json`, with the control column.
+    /// `_clyote_record_json`, with the control column.
     fn captured_pokemon(rows: usize) -> transform::sink::Captured {
         use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
         use arrow::datatypes::{DataType, Field, Schema};
         let schema = Arc::new(Schema::new(vec![
-            Field::new("_runnel_raw_id", DataType::Utf8, false),
+            Field::new("_clyote_raw_id", DataType::Utf8, false),
             Field::new("id", DataType::Int64, true),
             Field::new("name", DataType::Utf8, true),
-            Field::new("_runnel_record_json", DataType::Utf8, true),
+            Field::new("_clyote_record_json", DataType::Utf8, true),
         ]));
         let payload = {
             let mut row = bulbasaur();
@@ -1520,7 +1520,7 @@ FROM pokemon"#;
     fn stage_for_direct_call(
         world: &World,
         seen: &Invocations,
-    ) -> (Stage<Memory>, runnel_core::ValidatedConfiguration) {
+    ) -> (Stage<Memory>, clyote_core::ValidatedConfiguration) {
         write_derived(world, &stage_outputs(true), &primary_type_schema());
         let loaded = load_derived(world).expect("the block validates");
         let stage = stage_of(world, &loaded, seen, &no_faults());
@@ -1531,7 +1531,7 @@ FROM pokemon"#;
         stage: Stage<Memory>,
         world: &World,
         captured: transform::sink::Captured,
-        progress: &mut dyn runnel_core::execution::DeduplicationProgress,
+        progress: &mut dyn clyote_core::execution::DeduplicationProgress,
         ttl: Duration,
     ) -> Result<(), ExecutionError> {
         transform::run::finish_stage(
@@ -1599,7 +1599,7 @@ FROM pokemon"#;
         let (stage, _loaded) = stage_for_direct_call(&world, &seen);
         // One row that fits the table, from a self join of 4000 rows: far over the few milliseconds
         // the lease leaves.
-        let slow = r#"SELECT max(a."id") AS pokemon_id, max(upper(a.name || b.name)) AS primary_type, max(a._runnel_raw_id) AS source_raw_id FROM pokemon a CROSS JOIN pokemon b"#;
+        let slow = r#"SELECT max(a."id") AS pokemon_id, max(upper(a.name || b.name)) AS primary_type, max(a._clyote_raw_id) AS source_raw_id FROM pokemon a CROSS JOIN pokemon b"#;
         write_files(
             &world.dir,
             &[("transform/pokemon_primary_type.sql", slow.to_owned())],
@@ -1690,23 +1690,23 @@ FROM pokemon"#;
         spent: Spent,
     }
 
-    impl runnel_transform_cli::runner::PublicationDriver for Unreachable {
-        fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+    impl clyote_transform_cli::runner::PublicationDriver for Unreachable {
+        fn prepare_catalog<S: clyote_core::execution::SecretPort>(
             &mut self,
-            _: &runnel_core::ValidatedConfiguration,
+            _: &clyote_core::ValidatedConfiguration,
             _: &mut S,
-        ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, RunFailure> {
+        ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, RunFailure> {
             Ok(None)
         }
 
         fn publish_after_run<C: CommitControlPort>(
             &mut self,
             _: &mut C,
-            _: &runnel_core::ValidatedConfiguration,
+            _: &clyote_core::ValidatedConfiguration,
             manifest: &mut RunManifest,
             _: &str,
-            _: runnel_runtime::object::EventsBefore,
-            budget: runnel_runtime::budget::AfterRunBudget,
+            _: clyote_runtime::object::EventsBefore,
+            budget: clyote_runtime::budget::AfterRunBudget,
         ) {
             let got = budget
                 .left()
@@ -1728,7 +1728,7 @@ FROM pokemon"#;
     /// The stage of `loaded` whose output runs publish through `driver`.
     fn publishing_stage(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         driver: Unreachable,
     ) -> Stage<Memory> {
         reporting_stage(world, loaded, driver, Arc::default())
@@ -1738,7 +1738,7 @@ FROM pokemon"#;
     /// production runner does.
     fn reporting_stage(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         driver: Unreachable,
         warnings: Arc<Mutex<Vec<String>>>,
     ) -> Stage<Memory> {
@@ -1750,9 +1750,9 @@ FROM pokemon"#;
         Stage {
             plan,
             outputs,
-            runner: runnel_runtime::derived::publication::output_runner_reporting(
+            runner: clyote_runtime::derived::publication::output_runner_reporting(
                 move || Ok(store.clone()),
-                Arc::new(Mutex::new(runnel_transform_cli::runner::Catalogs::new())),
+                Arc::new(Mutex::new(clyote_transform_cli::runner::Catalogs::new())),
                 driver,
                 warnings,
             ),
@@ -1768,7 +1768,7 @@ FROM pokemon"#;
         asked: usize,
     }
 
-    impl runnel_core::execution::DeduplicationProgress for Windowed {
+    impl clyote_core::execution::DeduplicationProgress for Windowed {
         fn checkpoint(&mut self) -> Result<(), ExecutionError> {
             Ok(())
         }
@@ -1940,7 +1940,7 @@ FROM pokemon"#;
             world.store.clone(),
             &mut Http { rows: Vec::new() },
             &mut NoSecrets,
-            &mut runnel_core::execution::SystemClock::default(),
+            &mut clyote_core::execution::SystemClock::default(),
             &NeverCancelled,
             lease_with_ttl(ttl),
         )
@@ -2086,7 +2086,7 @@ FROM pokemon"#;
     }
 
     fn stage_around(
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         runner: OutputRunner<Memory>,
     ) -> Stage<Memory> {
         let plan = plan_of(loaded)
@@ -2106,7 +2106,7 @@ FROM pokemon"#;
     /// Runs the input run with `clock` and `cancellation`, under the 300-second `lease_policy()`.
     fn run_with<K: CancellationPort>(
         world: &World,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         runner: OutputRunner<Memory>,
         clock: &mut impl Clock,
         cancellation: &K,
@@ -2128,7 +2128,7 @@ FROM pokemon"#;
     }
 
     /// Two outputs of an origin with two rows, over a block whose outputs are both written.
-    fn two_outputs(name: &str) -> (World, runnel_core::ValidatedConfiguration) {
+    fn two_outputs(name: &str) -> (World, clyote_core::ValidatedConfiguration) {
         let world = world(name);
         publish_origin(&world, "origin-1", vec![bulbasaur(), ivysaur()]);
         write_derived(&world, &stage_outputs(true), &primary_type_schema());
@@ -2153,7 +2153,7 @@ FROM pokemon"#;
             streams: [(
                 commit::stream_key(None, table),
                 commit::StreamView {
-                    identity: runnel_core::mapping::OutputIdentity {
+                    identity: clyote_core::mapping::OutputIdentity {
                         schema: "1".repeat(64),
                         format: "2".repeat(64),
                     },
@@ -2204,7 +2204,7 @@ FROM pokemon"#;
         );
         assert!(!output_has_a_pointer(&world, "pokemon_abilities"));
         // Nothing was recorded: the stage's own pipeline is still new and the output still reads
-        // as version 2, so `runnel-ops migrate` finds both as they were.
+        // as version 2, so `clyote-ops migrate` finds both as they were.
         let mut store = world.store.clone();
         assert_eq!(
             commit::read_data_version(&mut store, &loaded.pipeline_id, TIMEOUT).unwrap(),
@@ -2290,7 +2290,7 @@ FROM pokemon"#;
         let failure = run_with(&world, &loaded, runner, &mut NoForkClock, &NeverCancelled)
             .expect_err("the transform is refused");
 
-        assert_eq!(failure.safe_code(), "RNL-TRANSFORM-WORKER-UNAVAILABLE");
+        assert_eq!(failure.safe_code(), "CLY-TRANSFORM-WORKER-UNAVAILABLE");
         assert!(deadlines.lock().unwrap().is_empty(), "no output run starts");
         assert!(tables_written(&world).is_empty(), "no output commits");
     }
@@ -2307,7 +2307,7 @@ FROM pokemon"#;
         let failure = run_with(&world, &loaded, runner, &mut FixedTime, &NoForkCancellation)
             .expect_err("the transform is refused");
 
-        assert_eq!(failure.safe_code(), "RNL-TRANSFORM-WORKER-UNAVAILABLE");
+        assert_eq!(failure.safe_code(), "CLY-TRANSFORM-WORKER-UNAVAILABLE");
         assert!(deadlines.lock().unwrap().is_empty(), "no output run starts");
         assert!(tables_written(&world).is_empty(), "no output commits");
     }
@@ -2456,7 +2456,7 @@ FROM pokemon"#;
             "source_raw_id": {"type": "string"}, "ratio": {"type": "number"}
         }});
         write_derived(&world, &stage_outputs(true), &with_ratio);
-        let nan = r#"SELECT "id" AS pokemon_id, json_get_str(_runnel_record_json, 'types', 0, 'type', 'name') AS primary_type, _runnel_raw_id AS source_raw_id, CAST('NaN' AS DOUBLE) AS ratio FROM pokemon"#;
+        let nan = r#"SELECT "id" AS pokemon_id, json_get_str(_clyote_record_json, 'types', 0, 'type', 'name') AS primary_type, _clyote_raw_id AS source_raw_id, CAST('NaN' AS DOUBLE) AS ratio FROM pokemon"#;
         write_files(
             &world.dir,
             &[("transform/pokemon_primary_type.sql", nan.to_owned())],
@@ -2482,7 +2482,7 @@ FROM pokemon"#;
         let seen = invocations();
         // A budget no origin batch fits. The run keeps its rows in spool files, so the budget
         // bounds the working memory of a query and not the rows read: before the run streamed,
-        // this run stopped with `RNL-TRANSFORM-LIMIT-EXCEEDED` and wrote nothing.
+        // this run stopped with `CLY-TRANSFORM-LIMIT-EXCEEDED` and wrote nothing.
         let stage = Stage {
             memory_bytes: 1_000,
             ..stage_of(&world, &loaded, &seen, &no_faults())
@@ -2537,7 +2537,7 @@ FROM pokemon"#;
         write_derived(&world, &stage_outputs(true), &primary_type_schema());
         // The SQL file is a link to a file outside the project; another is a link inside it.
         let outside =
-            std::env::temp_dir().join(format!("runnel-outside-{}.sql", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("clyote-outside-{}.sql", uuid::Uuid::new_v4()));
         std::fs::write(&outside, ABILITIES_SQL).unwrap();
         let link = world.dir.join("transform/pokemon_abilities.sql");
         std::fs::remove_file(&link).unwrap();
@@ -2545,7 +2545,7 @@ FROM pokemon"#;
         let loaded = load_derived(&world).expect("the block validates");
 
         let refusal = plan_of(&loaded).err().expect("the link is refused");
-        assert_eq!(refusal.0[0].code, "RNL-TRANSFORM-SQL-UNREADABLE");
+        assert_eq!(refusal.0[0].code, "CLY-TRANSFORM-SQL-UNREADABLE");
         assert_eq!(
             refusal.0[0].path,
             "/transform/outputs/pokemon_abilities/sql"
@@ -2603,13 +2603,13 @@ FROM pokemon"#;
         );
     }
 
-    // ---- the `runnel-transform run` command, in process -----------------------------------------------------
+    // ---- the `clyote-transform run` command, in process -----------------------------------------------------
 
-    use runnel_transform_cli::command::{
+    use clyote_transform_cli::command::{
         self, Collect, RunArgs, StoreDestination, Stores, logical_run_id,
     };
 
-    /// The stores of `runnel-transform run` in memory: the control state and the objects of every pipeline
+    /// The stores of `clyote-transform run` in memory: the control state and the objects of every pipeline
     /// share the one store, as the tests above share it.
     struct MemoryStores(Memory);
 
@@ -2644,7 +2644,7 @@ FROM pokemon"#;
         }
     }
 
-    /// Points the derived project at a GCS destination, the one `runnel-transform run` runs.
+    /// Points the derived project at a GCS destination, the one `clyote-transform run` runs.
     fn use_gcs_destination(world: &World) {
         edit_destination(world, |destination| {
             destination["manifest"] = json!("gcs");
@@ -2655,7 +2655,7 @@ FROM pokemon"#;
     /// Adds `field` to the destination block of the derived Pipeline (or to the `output` of its
     /// stage when the Pipeline owns the field).
     fn add_to_destination(world: &World, field: &str, value: Value) {
-        if runnel_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS.contains(&field) {
+        if clyote_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS.contains(&field) {
             let path = world.dir.join("pipeline.json");
             let mut pipeline: Value =
                 serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -2677,7 +2677,7 @@ FROM pokemon"#;
         }
     }
 
-    /// Runs `runnel-transform run` for `world` and returns its exit code and what it printed.
+    /// Runs `clyote-transform run` for `world` and returns its exit code and what it printed.
     fn transform_run(world: &World, args: &RunArgs) -> (u8, Collect) {
         transform_run_with(world, args, &NeverCancelled)
     }
@@ -2702,7 +2702,7 @@ FROM pokemon"#;
         serde_json::from_str(text.trim()).unwrap_or_else(|error| panic!("{error}: {text:?}"))
     }
 
-    /// A project that is ready for `runnel-transform run`: the origin published two rows, the derived project
+    /// A project that is ready for `clyote-transform run`: the origin published two rows, the derived project
     /// has the two-output block, and its destination is GCS.
     fn transform_world(name: &str) -> World {
         let world = world(name);
@@ -2730,11 +2730,11 @@ FROM pokemon"#;
         assert_eq!(
             result["run_record"],
             format!(
-                "gs://derived-bucket/derived/_runnel/control/{}",
+                "gs://derived-bucket/derived/_clyote/control/{}",
                 commit::run_manifest_path(&world.derived_id(), result["run_id"].as_str().unwrap())
             )
         );
-        // The shape of `runnel run`'s result for a GCS destination.
+        // The shape of `clyote run`'s result for a GCS destination.
         assert_eq!(
             result["outputs"],
             json!([]),
@@ -2804,7 +2804,7 @@ FROM pokemon"#;
         assert!(third["run_record"].is_null(), "{third}");
         assert_ne!(third["run_id"], first["run_id"]);
         assert_eq!(table_rows(&world, "pokemon_abilities").len(), written);
-        // Idle outer `runnel-transform run` writes no terminal record, run record, or history entry.
+        // Idle outer `clyote-transform run` writes no terminal record, run record, or history entry.
         let idle_run_id = third["run_id"].as_str().unwrap();
         let derived_pointer = {
             let guard = world.store.0.lock().unwrap();
@@ -2845,14 +2845,14 @@ FROM pokemon"#;
         #[derive(Parser)]
         struct Probe {
             #[command(flatten)]
-            resources: runnel_runtime::resources::ResourceArgs,
+            resources: clyote_runtime::resources::ResourceArgs,
         }
 
         let world = transform_world("transform-256-mib");
         let resources = Probe::try_parse_from(["probe", "--memory-limit-bytes", "75497472"])
             .unwrap()
             .resources;
-        let mut loaded = runnel_runtime::load::load_pipeline(
+        let mut loaded = clyote_runtime::load::load_pipeline(
             Some(&world.dir.join("pipeline.json")),
             command::register,
         )
@@ -2866,12 +2866,12 @@ FROM pokemon"#;
             "output configuration must inherit the 72 MiB outer run budget"
         );
         assert_eq!(
-            runnel_formats::buffer_limit_for_run_budget(
+            clyote_formats::buffer_limit_for_run_budget(
                 outputs[0].loaded.plan.resources().memory_bytes
             ),
             36 * 1024 * 1024
         );
-        assert!(runnel_runtime::object::sink_buffer_limit(&outputs[0].loaded) <= 36 * 1024 * 1024);
+        assert!(clyote_runtime::object::sink_buffer_limit(&outputs[0].loaded) <= 36 * 1024 * 1024);
 
         let mut args = transform_args(&world, Some("key-256-mib"), true);
         args.resources = resources;
@@ -2882,8 +2882,8 @@ FROM pokemon"#;
     }
 
     #[test]
-    fn transform_run_refuses_a_pipeline_without_a_transform_block_and_points_to_runnel_run() {
-        // A plain Runnel pipeline, as `runnel run` would run it: a declarative source and a GCS
+    fn transform_run_refuses_a_pipeline_without_a_transform_block_and_points_to_clyote_run() {
+        // A plain Clyote pipeline, as `clyote run` would run it: a declarative source and a GCS
         // destination.
         let world = world("transform-no-block");
         write_files(
@@ -2896,7 +2896,7 @@ FROM pokemon"#;
                 (
                     "pipeline.json",
                     json_text(&json!({
-                        "api_version": "runnel/v1",
+                        "api_version": "clyote/v1",
                         "kind": "pipeline",
                         "id": world.origin_id(),
                         "source": {"manifest": "origin-source"},
@@ -2932,13 +2932,13 @@ FROM pokemon"#;
         let failure = json_of(&console.stdout);
         assert_eq!(failure["code"], "configuration_invalid");
         let diagnostic = &failure["diagnostics"][0];
-        assert_eq!(diagnostic["code"], "RNL-TRANSFORM-STAGE-REQUIRED");
+        assert_eq!(diagnostic["code"], "CLY-TRANSFORM-STAGE-REQUIRED");
         assert_eq!(diagnostic["path"], "/transform");
         assert!(
             diagnostic["message"]
                 .as_str()
                 .unwrap()
-                .contains("runnel run")
+                .contains("clyote run")
         );
         assert!(tables_written(&world).is_empty());
     }
@@ -2955,7 +2955,7 @@ FROM pokemon"#;
         assert!(
             console
                 .stderr
-                .contains("RNL-DESTINATION-OPERATION-UNSUPPORTED"),
+                .contains("CLY-DESTINATION-OPERATION-UNSUPPORTED"),
             "{}",
             console.stderr
         );
@@ -2964,14 +2964,14 @@ FROM pokemon"#;
 
     #[test]
     fn transform_run_refuses_domain_events_without_the_events_feature() {
-        if runnel_runtime::EVENTS_COMPILED {
+        if clyote_runtime::EVENTS_COMPILED {
             return;
         }
         let world = transform_world("transform-events");
         add_to_destination(
             &world,
             "events",
-            json!({"topic": "projects/example-project/topics/survey-events", "source": "urn:runnel:example-org:pipelines:example-pipeline", "key": "{{ record['pokemon_id'] }}"}),
+            json!({"topic": "projects/example-project/topics/survey-events", "source": "urn:clyote:example-org:pipelines:example-pipeline", "key": "{{ record['pokemon_id'] }}"}),
         );
 
         let (code, console) = transform_run(&world, &transform_args(&world, Some("key"), true));
@@ -2985,13 +2985,13 @@ FROM pokemon"#;
             .iter()
             .map(|diagnostic| diagnostic["code"].as_str().unwrap())
             .collect();
-        assert_eq!(codes, ["RNL-DESTINATION-EVENTS-NOT-COMPILED"], "{failure}");
+        assert_eq!(codes, ["CLY-DESTINATION-EVENTS-NOT-COMPILED"], "{failure}");
         assert!(tables_written(&world).is_empty(), "nothing ran");
     }
 
     #[test]
     fn transform_run_refuses_iceberg_catalogs_offline_without_the_iceberg_feature() {
-        if runnel_runtime::ICEBERG_COMPILED {
+        if clyote_runtime::ICEBERG_COMPILED {
             return;
         }
         for (name, catalog) in [
@@ -3044,17 +3044,17 @@ FROM pokemon"#;
                 .collect();
             assert_eq!(
                 codes,
-                ["RNL-DESTINATION-ICEBERG-NOT-COMPILED"],
+                ["CLY-DESTINATION-ICEBERG-NOT-COMPILED"],
                 "{name}: {failure}"
             );
             assert!(tables_written(&world).is_empty(), "{name}: nothing ran");
         }
     }
 
-    /// The exit codes `runnel run` gives, for the cases a transform has: `2` for a run that could not
+    /// The exit codes `clyote run` gives, for the cases a transform has: `2` for a run that could not
     /// start, `3` for one that failed, `4` for one that was cancelled, `0` otherwise.
     #[test]
-    fn transform_run_exits_with_the_codes_of_runnel_run() {
+    fn transform_run_exits_with_the_codes_of_clyote_run() {
         // A key the run refuses, and a deadline under the 20 seconds the core accepts: 2.
         let world = transform_world("transform-exit-start");
         let (code, console) =
@@ -3063,8 +3063,8 @@ FROM pokemon"#;
             (code, console.stdout.trim(), console.stderr.trim()),
             (
                 2,
-                r#"{"code":"RNL-RUN-IDEMPOTENCY-KEY-INVALID","hint":"Pass a key in that form, or leave it out to have one generated.","retry_class":"unknown","retryable":true}"#,
-                "RNL-RUN-IDEMPOTENCY-KEY-INVALID\nAction: Pass a key in that form, or leave it out to have one generated.\nRun `runnel explain RNL-RUN-IDEMPOTENCY-KEY-INVALID` for what this code means."
+                r#"{"code":"CLY-RUN-IDEMPOTENCY-KEY-INVALID","hint":"Pass a key in that form, or leave it out to have one generated.","retry_class":"unknown","retryable":true}"#,
+                "CLY-RUN-IDEMPOTENCY-KEY-INVALID\nAction: Pass a key in that form, or leave it out to have one generated.\nRun `clyote explain CLY-RUN-IDEMPOTENCY-KEY-INVALID` for what this code means."
             )
         );
         assert!(tables_written(&world).is_empty());
@@ -3111,9 +3111,9 @@ FROM pokemon"#;
     #[cfg(any(feature = "events", feature = "iceberg"))]
     mod publication_harness {
         use super::*;
+        use clyote_transform_cli::runner::PublicationDriver;
         #[cfg(feature = "iceberg")]
         use parquet::file::reader::{FileReader, SerializedFileReader};
-        use runnel_transform_cli::runner::PublicationDriver;
 
         #[cfg(feature = "events")]
         #[derive(Clone, Default)]
@@ -3143,27 +3143,27 @@ FROM pokemon"#;
         }
 
         #[cfg(feature = "events")]
-        impl runnel_core::events::EventPublisher for FakePublisher {
-            fn limits(&self) -> runnel_core::events::PublishLimits {
-                runnel_core::events::PublishLimits {
+        impl clyote_core::events::EventPublisher for FakePublisher {
+            fn limits(&self) -> clyote_core::events::PublishLimits {
+                clyote_core::events::PublishLimits {
                     max_messages: 1000,
                     max_bytes: 10 * 1024 * 1024,
                     request_overhead: 16,
                 }
             }
 
-            fn encoded_bytes(&self, message: &runnel_core::events::EventMessage) -> usize {
+            fn encoded_bytes(&self, message: &clyote_core::events::EventMessage) -> usize {
                 message.payload.len() + 32
             }
 
             fn publish(
                 &mut self,
                 topic: &str,
-                messages: &[runnel_core::events::EventMessage],
-            ) -> Result<(), runnel_core::events::PublishFailure> {
+                messages: &[clyote_core::events::EventMessage],
+            ) -> Result<(), clyote_core::events::PublishFailure> {
                 if *self.fail.lock().unwrap() {
                     self.order.lock().unwrap().push("events_publish_failed");
-                    return Err(runnel_core::events::PublishFailure::Unavailable);
+                    return Err(clyote_core::events::PublishFailure::Unavailable);
                 }
                 self.order.lock().unwrap().push("events_publish");
                 let mut recorded = self.messages.lock().unwrap();
@@ -3197,18 +3197,18 @@ FROM pokemon"#;
         }
 
         #[cfg(feature = "iceberg")]
-        impl runnel_iceberg::rest::CatalogHttpPort for FakeCatalog {
+        impl clyote_iceberg::rest::CatalogHttpPort for FakeCatalog {
             fn send(
                 &mut self,
-                method: runnel_iceberg::rest::CatalogMethod,
+                method: clyote_iceberg::rest::CatalogMethod,
                 url: &str,
-                _token: Option<&runnel_iceberg::rest::BearerToken>,
+                _token: Option<&clyote_iceberg::rest::BearerToken>,
                 body: Option<Vec<u8>>,
                 _content_type: &str,
                 _timeout: Duration,
-            ) -> Result<runnel_iceberg::rest::CatalogHttpResponse, runnel_iceberg::CatalogError>
+            ) -> Result<clyote_iceberg::rest::CatalogHttpResponse, clyote_iceberg::CatalogError>
             {
-                use runnel_iceberg::rest::{CatalogHttpResponse, CatalogMethod};
+                use clyote_iceberg::rest::{CatalogHttpResponse, CatalogMethod};
                 let body_value: Option<Value> = body
                     .as_ref()
                     .and_then(|bytes| serde_json::from_slice(bytes).ok());
@@ -3340,15 +3340,15 @@ FROM pokemon"#;
         }
 
         impl PublicationDriver for FakePublication {
-            fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+            fn prepare_catalog<S: clyote_core::execution::SecretPort>(
                 &mut self,
-                loaded: &runnel_core::ValidatedConfiguration,
+                loaded: &clyote_core::ValidatedConfiguration,
                 secrets: &mut S,
-            ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, RunFailure>
+            ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, RunFailure>
             {
                 #[cfg(feature = "iceberg")]
                 {
-                    runnel_runtime::object::prepare_iceberg_catalog_with(
+                    clyote_runtime::object::prepare_iceberg_catalog_with(
                         loaded,
                         secrets,
                         self.catalog.clone(),
@@ -3356,21 +3356,21 @@ FROM pokemon"#;
                 }
                 #[cfg(not(feature = "iceberg"))]
                 {
-                    runnel_runtime::object::prepare_iceberg_catalog(loaded, secrets)
+                    clyote_runtime::object::prepare_iceberg_catalog(loaded, secrets)
                 }
             }
 
             fn publish_after_run<C: CommitControlPort>(
                 &mut self,
                 control: &mut C,
-                loaded: &runnel_core::ValidatedConfiguration,
+                loaded: &clyote_core::ValidatedConfiguration,
                 manifest: &mut RunManifest,
                 run_id: &str,
-                events_before: runnel_runtime::object::EventsBefore,
-                _budget: runnel_runtime::budget::AfterRunBudget,
+                events_before: clyote_runtime::object::EventsBefore,
+                _budget: clyote_runtime::budget::AfterRunBudget,
             ) {
                 #[cfg(all(feature = "events", feature = "iceberg"))]
-                runnel_runtime::object::publish_after_run_with(
+                clyote_runtime::object::publish_after_run_with(
                     control,
                     loaded,
                     manifest,
@@ -3380,7 +3380,7 @@ FROM pokemon"#;
                     &mut self.publisher,
                 );
                 #[cfg(all(feature = "events", not(feature = "iceberg")))]
-                runnel_runtime::object::publish_after_run_with_publisher(
+                clyote_runtime::object::publish_after_run_with_publisher(
                     control,
                     loaded,
                     manifest,
@@ -3389,7 +3389,7 @@ FROM pokemon"#;
                     &mut self.publisher,
                 );
                 #[cfg(all(feature = "iceberg", not(feature = "events")))]
-                runnel_runtime::object::publish_after_run_with_iceberg_objects(
+                clyote_runtime::object::publish_after_run_with_iceberg_objects(
                     control,
                     loaded,
                     manifest,
@@ -3436,7 +3436,7 @@ FROM pokemon"#;
                 "events",
                 json!({
                     "topic": "projects/example-project/topics/ability-events",
-                    "source": "urn:runnel:example-org:pipelines:example-pipeline",
+                    "source": "urn:clyote:example-org:pipelines:example-pipeline",
                     "key": "{{ record['pokemon_id'] }}-{{ record['ability_name'] }}",
                 }),
             );
@@ -3589,7 +3589,7 @@ FROM pokemon"#;
         assert_eq!(code, 0, "{}", console.stderr);
         assert!(publisher.keys().is_empty());
         let cursor_path =
-            runnel_core::events::event_cursor_path(&world.output_id("pokemon_abilities"));
+            clyote_core::events::event_cursor_path(&world.output_id("pokemon_abilities"));
         let cursor_before = world
             .store
             .clone()
@@ -3850,10 +3850,10 @@ FROM pokemon"#;
     #[cfg(all(feature = "events", feature = "iceberg"))]
     #[test]
     fn transform_idle_run_does_not_publish_events_for_an_interleaved_uncovered_commit() {
-        use publication_harness::*;
-        use runnel_iceberg::rest::{
+        use clyote_iceberg::rest::{
             BearerToken, CatalogHttpPort, CatalogHttpResponse, CatalogMethod,
         };
+        use publication_harness::*;
         use std::sync::atomic::{AtomicBool, Ordering};
 
         #[derive(Clone)]
@@ -3872,7 +3872,7 @@ FROM pokemon"#;
                 body: Option<Vec<u8>>,
                 content_type: &str,
                 timeout: Duration,
-            ) -> Result<CatalogHttpResponse, runnel_iceberg::CatalogError> {
+            ) -> Result<CatalogHttpResponse, clyote_iceberg::CatalogError> {
                 let response = self
                     .inner
                     .send(method, url, token, body, content_type, timeout)?;
@@ -3950,7 +3950,7 @@ FROM pokemon"#;
             control: HookControl,
         }
 
-        impl runnel_transform_cli::command::Stores for HookStores {
+        impl clyote_transform_cli::command::Stores for HookStores {
             type Control = HookControl;
             type Objects = Memory;
             fn control(
@@ -3980,14 +3980,14 @@ FROM pokemon"#;
             publisher: FakePublisher,
         }
 
-        impl runnel_transform_cli::runner::PublicationDriver for HookDriver {
-            fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+        impl clyote_transform_cli::runner::PublicationDriver for HookDriver {
+            fn prepare_catalog<S: clyote_core::execution::SecretPort>(
                 &mut self,
-                loaded: &runnel_core::ValidatedConfiguration,
+                loaded: &clyote_core::ValidatedConfiguration,
                 secrets: &mut S,
-            ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, RunFailure>
+            ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, RunFailure>
             {
-                runnel_runtime::object::prepare_iceberg_catalog_with(
+                clyote_runtime::object::prepare_iceberg_catalog_with(
                     loaded,
                     secrets,
                     self.catalog.clone(),
@@ -3997,13 +3997,13 @@ FROM pokemon"#;
             fn publish_after_run<C: CommitControlPort>(
                 &mut self,
                 control: &mut C,
-                loaded: &runnel_core::ValidatedConfiguration,
+                loaded: &clyote_core::ValidatedConfiguration,
                 manifest: &mut RunManifest,
                 run_id: &str,
-                events_before: runnel_runtime::object::EventsBefore,
-                _budget: runnel_runtime::budget::AfterRunBudget,
+                events_before: clyote_runtime::object::EventsBefore,
+                _budget: clyote_runtime::budget::AfterRunBudget,
             ) {
-                runnel_runtime::object::publish_after_run_with(
+                clyote_runtime::object::publish_after_run_with(
                     control,
                     loaded,
                     manifest,
@@ -4084,7 +4084,7 @@ FROM pokemon"#;
             publisher: publisher.clone(),
         };
         let mut console_b = Collect::default();
-        let code = runnel_transform_cli::command::execute_with(
+        let code = clyote_transform_cli::command::execute_with(
             &transform_args(&world, Some("key-idle"), true),
             &stores,
             &NeverCancelled,
@@ -4168,7 +4168,7 @@ FROM pokemon"#;
             control: FailOuterCommitControl,
         }
 
-        impl runnel_transform_cli::command::Stores for FailOuterStores {
+        impl clyote_transform_cli::command::Stores for FailOuterStores {
             type Control = FailOuterCommitControl;
             type Objects = Memory;
             fn control(
@@ -4198,12 +4198,12 @@ FROM pokemon"#;
             fail_outer_cas: Arc<AtomicBool>,
         }
 
-        impl runnel_transform_cli::runner::PublicationDriver for SkipPublishOnceDriver {
-            fn prepare_catalog<S: runnel_core::execution::SecretPort>(
+        impl clyote_transform_cli::runner::PublicationDriver for SkipPublishOnceDriver {
+            fn prepare_catalog<S: clyote_core::execution::SecretPort>(
                 &mut self,
-                loaded: &runnel_core::ValidatedConfiguration,
+                loaded: &clyote_core::ValidatedConfiguration,
                 secrets: &mut S,
-            ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, RunFailure>
+            ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, RunFailure>
             {
                 self.inner.prepare_catalog(loaded, secrets)
             }
@@ -4211,11 +4211,11 @@ FROM pokemon"#;
             fn publish_after_run<C: CommitControlPort>(
                 &mut self,
                 control: &mut C,
-                loaded: &runnel_core::ValidatedConfiguration,
+                loaded: &clyote_core::ValidatedConfiguration,
                 manifest: &mut RunManifest,
                 run_id: &str,
-                events_before: runnel_runtime::object::EventsBefore,
-                budget: runnel_runtime::budget::AfterRunBudget,
+                events_before: clyote_runtime::object::EventsBefore,
+                budget: clyote_runtime::budget::AfterRunBudget,
             ) {
                 if self.skip_once.swap(false, Ordering::SeqCst) {
                     // Simulate crash right after output commits and before its publication or outer commit.
@@ -4264,7 +4264,7 @@ FROM pokemon"#;
             fail_outer_cas,
         };
         let mut console1 = Collect::default();
-        let code1 = runnel_transform_cli::command::execute_with(
+        let code1 = clyote_transform_cli::command::execute_with(
             &transform_args(&world, Some("key-1"), true),
             &stores,
             &NeverCancelled,
@@ -4423,7 +4423,7 @@ FROM pokemon"#;
             control: FailOutputReadControl,
         }
 
-        impl runnel_transform_cli::command::Stores for FailOutputStores {
+        impl clyote_transform_cli::command::Stores for FailOutputStores {
             type Control = FailOutputReadControl;
             type Objects = Memory;
             fn control(
@@ -4452,7 +4452,7 @@ FROM pokemon"#;
             "events",
             json!({
                 "topic": "projects/example-project/topics/derived-events",
-                "source": "urn:runnel:example-org:pipelines:example-pipeline",
+                "source": "urn:clyote:example-org:pipelines:example-pipeline",
                 "key": "{{ record['pokemon_id'] }}",
             }),
         );
@@ -4491,7 +4491,7 @@ FROM pokemon"#;
             },
         };
         let mut console_idle = Collect::default();
-        let code_idle = runnel_transform_cli::command::execute_with(
+        let code_idle = clyote_transform_cli::command::execute_with(
             &transform_args(&world, Some("key-idle"), true),
             &stores,
             &NeverCancelled,
@@ -4649,7 +4649,7 @@ FROM pokemon"#;
         assert!(publisher.keys().is_empty());
 
         *publisher.fail.lock().unwrap() = false;
-        runnel_transform_cli::command::register();
+        clyote_transform_cli::command::register();
         let loaded = load_derived(&world).expect("valid transform config");
         let limits = Limits::default();
         let out_pointer = format!(
@@ -4665,15 +4665,15 @@ FROM pokemon"#;
             flag: Arc::clone(&cancelled),
         };
         let store_cancel = world.store.clone();
-        let (manifest_cancel, _) = runnel_transform_cli::runner::run_transform_pipeline_with(
-            runnel_transform_cli::runner::Invocation {
+        let (manifest_cancel, _) = clyote_transform_cli::runner::run_transform_pipeline_with(
+            clyote_transform_cli::runner::Invocation {
                 loaded: &loaded,
                 run_id: "idle-cancel",
                 attempt_id: "a-cancel",
                 owner: "test",
                 limits: &limits,
                 deadline_seconds: 60,
-                memory_bytes: runnel_runtime::resources::transform_memory_bytes(),
+                memory_bytes: clyote_runtime::resources::transform_memory_bytes(),
             },
             control_cancel,
             move || Ok(store_cancel.clone()),
@@ -4686,7 +4686,7 @@ FROM pokemon"#;
         .expect("committed/idle result keeps exit 0");
         assert_eq!(manifest_cancel.status, TerminalStatus::Succeeded);
         let json_cancel =
-            runnel_runtime::result::run_result_value_with(&manifest_cancel, false, None, |_| None);
+            clyote_runtime::result::run_result_value_with(&manifest_cancel, false, None, |_| None);
         assert!(
             json_cancel["publication_warnings"]
                 .as_array()
@@ -4703,15 +4703,15 @@ FROM pokemon"#;
             flag: Arc::clone(&expired),
         };
         let store_deadline = world.store.clone();
-        let (manifest_deadline, _) = runnel_transform_cli::runner::run_transform_pipeline_with(
-            runnel_transform_cli::runner::Invocation {
+        let (manifest_deadline, _) = clyote_transform_cli::runner::run_transform_pipeline_with(
+            clyote_transform_cli::runner::Invocation {
                 loaded: &loaded,
                 run_id: "idle-deadline",
                 attempt_id: "a-deadline",
                 owner: "test",
                 limits: &limits,
                 deadline_seconds: 60,
-                memory_bytes: runnel_runtime::resources::transform_memory_bytes(),
+                memory_bytes: clyote_runtime::resources::transform_memory_bytes(),
             },
             control_deadline,
             move || Ok(store_deadline.clone()),
@@ -4727,7 +4727,7 @@ FROM pokemon"#;
         .expect("deadline-bounded retry keeps exit 0");
         assert_eq!(manifest_deadline.status, TerminalStatus::Succeeded);
         let json_deadline =
-            runnel_runtime::result::run_result_value_with(&manifest_deadline, false, None, |_| {
+            clyote_runtime::result::run_result_value_with(&manifest_deadline, false, None, |_| {
                 None
             });
         assert!(
@@ -4750,12 +4750,12 @@ FROM pokemon"#;
 
     // ---- the output contract of the stage's outputs ---------------------------------------------------
 
-    use runnel_core::output_contract::{
+    use clyote_core::output_contract::{
         COLUMN_PREFIX, CONTRACT_VERSION, CONTROL_COLUMNS, LogicalType, PAYLOAD,
         VERSION_METADATA_KEY,
     };
 
-    /// The pipelines `runnel-transform run` writes for `world`: the stage's own (the input run) and one
+    /// The pipelines `clyote-transform run` writes for `world`: the stage's own (the input run) and one
     /// per output table.
     fn stage_pipelines(world: &World) -> Vec<String> {
         vec![
@@ -4823,7 +4823,7 @@ FROM pokemon"#;
     fn part_footer(bytes: &[u8]) -> (Vec<(String, arrow::datatypes::DataType)>, Option<String>) {
         use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
         let path = std::env::temp_dir().join(format!(
-            "runnel-stage-contract-{}.parquet",
+            "clyote-stage-contract-{}.parquet",
             uuid::Uuid::new_v4()
         ));
         std::fs::write(&path, bytes).unwrap();
@@ -4878,7 +4878,7 @@ FROM pokemon"#;
         assert!(
             failure["hint"]
                 .as_str()
-                .is_some_and(|hint| hint.contains("runnel-ops migrate")),
+                .is_some_and(|hint| hint.contains("clyote-ops migrate")),
             "the refusal names the command: {failure}"
         );
         assert_eq!(snapshot(&world), before, "a refused run wrote");

@@ -13,8 +13,8 @@ use super::sql::{
     upsert_winners_sql,
 };
 use super::types::{Column, RowEncoder};
-use runnel_core::commit::SourceSyncMode;
-use runnel_core::execution::ExecutionError;
+use clyote_core::commit::SourceSyncMode;
+use clyote_core::execution::ExecutionError;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -61,13 +61,13 @@ pub struct PostgresRecordSink {
     encoder: RowEncoder,
     streams: BTreeMap<usize, StreamState>,
     deduplicates: bool,
-    required_cursors: BTreeMap<usize, (runnel_core::dedup::CursorColumn, bool)>,
+    required_cursors: BTreeMap<usize, (clyote_core::dedup::CursorColumn, bool)>,
     records: u64,
     windows_remaining: bool,
     partition_states_evicted: usize,
-    source_schema_observations: BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+    source_schema_observations: BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     /// The durable context of each stream, by stream key: the source of the contract columns.
-    contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+    contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     /// Set for a repair run: each window commits its rows and the repair's progress in one
     /// transaction.
     repair: Option<RepairCommit>,
@@ -86,7 +86,7 @@ struct RepairCommit {
 
 /// A completed extraction, staged in the session and waiting to be published.
 pub struct StagedRun {
-    pub(crate) memory_estimate: Option<runnel_core::execution::MemoryMetrics>,
+    pub(crate) memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     pub(crate) session: SharedSession,
     pub(crate) epoch: u64,
     pub(crate) columns: Vec<Column>,
@@ -95,7 +95,7 @@ pub struct StagedRun {
     pub(crate) windows_remaining: bool,
     pub(crate) partition_states_evicted: usize,
     pub(crate) source_schema_observations:
-        BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
 }
 
 impl PgControlStore {
@@ -176,16 +176,16 @@ impl PostgresRecordSink {
             for (index, state) in &states {
                 if let Some(field) = &state.cursor_field
                     && required.is_some_and(|required| required.iter().any(|name| name == field))
-                    && let Some(kind) = runnel_core::dedup::declared_cursor(&config.schema, field)
+                    && let Some(kind) = clyote_core::dedup::declared_cursor(&config.schema, field)
                 {
                     required_cursors.insert(
                         *index,
                         (
-                            runnel_core::dedup::CursorColumn {
+                            clyote_core::dedup::CursorColumn {
                                 field: field.clone(),
                                 kind,
                             },
-                            runnel_core::dedup::cursor_allows_null(&config.schema, field),
+                            clyote_core::dedup::cursor_allows_null(&config.schema, field),
                         ),
                     );
                 }
@@ -236,11 +236,11 @@ impl PostgresRecordSink {
     fn commit_repair(
         &mut self,
         index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<runnel_core::execution::RepairWindowCommitted, &'static str> {
-        use runnel_core::commit::{RepairDedup, WriteMode};
+    ) -> Result<clyote_core::execution::RepairWindowCommitted, &'static str> {
+        use clyote_core::commit::{RepairDedup, WriteMode};
         let expected_generation = expected_generation.ok_or("checkpoint_unsupported")?;
         let repair = self.repair.as_ref().ok_or("checkpoint_unsupported")?;
         let (config, pipeline_id) = (repair.config.clone(), repair.pipeline_id.clone());
@@ -272,7 +272,7 @@ impl PostgresRecordSink {
         }
         let target = qualified(&config.target_schema, &table);
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
-        let pointer_path = runnel_core::commit::pointer_path(&pipeline_id);
+        let pointer_path = clyote_core::commit::pointer_path(&pipeline_id);
         let mut session = lock(&self.session).map_err(|_| "database_lock_failed")?;
         session.client().map_err(|_| refusal::connection_failed())?;
         // The staging tables belong to the pipeline that built them.
@@ -325,7 +325,7 @@ impl PostgresRecordSink {
                 RepairDedup::Replace | RepairDedup::Merge if merges => {
                     let ranked = match cursor.as_deref() {
                         Some(field) => {
-                            runnel_core::dedup::declared_cursor(&config.schema, field)
+                            clyote_core::dedup::declared_cursor(&config.schema, field)
                                 .ok_or("cursor_type_invalid")?;
                             Some(field)
                         }
@@ -380,12 +380,12 @@ impl PostgresRecordSink {
                 &format!("DELETE FROM {}", super::sql::stage_qualified(index)),
             )?;
         }
-        let output = runnel_core::commit::ExternalCommittedOutput {
+        let output = clyote_core::commit::ExternalCommittedOutput {
             stream: stream.clone(),
             identity: config
                 .output_identity()
                 .map_err(|_| "destination_identity_invalid")?,
-            target: runnel_core::commit::ExternalTableRef {
+            target: clyote_core::commit::ExternalTableRef {
                 project: config.database.clone(),
                 dataset: config.target_schema.clone(),
                 table,
@@ -395,13 +395,13 @@ impl PostgresRecordSink {
             records: staged,
             evolution: None,
         };
-        let progress = runnel_core::commit::RepairProgress {
+        let progress = clyote_core::commit::RepairProgress {
             repair_id: window.repair_id.to_owned(),
             done_through: window.done_through,
             windows: window.windows,
             counts,
         };
-        let moved = runnel_core::commit::external_repair_window_pointer(
+        let moved = clyote_core::commit::external_repair_window_pointer(
             generation,
             &bytes,
             expected_generation,
@@ -410,14 +410,14 @@ impl PostgresRecordSink {
             now(),
         )
         .map_err(|error| match error {
-            runnel_core::commit::CommitError::ConcurrentModification => "pointer_conflict",
-            runnel_core::commit::CommitError::LeaseExpired => "lease_expired",
-            runnel_core::commit::CommitError::FencedOwner => "lease_lost",
+            clyote_core::commit::CommitError::ConcurrentModification => "pointer_conflict",
+            clyote_core::commit::CommitError::LeaseExpired => "lease_expired",
+            clyote_core::commit::CommitError::FencedOwner => "lease_lost",
             _ => "pointer_invalid",
         })?;
         let Some((pointer, next_bytes)) = moved else {
             // Nothing changed in the pointer: the transaction is dropped and rolls back.
-            return Ok(runnel_core::execution::RepairWindowCommitted {
+            return Ok(clyote_core::execution::RepairWindowCommitted {
                 generation: None,
                 counts,
             });
@@ -438,7 +438,7 @@ impl PostgresRecordSink {
             return Err("pointer_conflict");
         }
         let next_context = match pointer.active_run.as_ref() {
-            Some(active) if staged > 0 => runnel_core::commit::record_context_in(
+            Some(active) if staged > 0 => clyote_core::commit::record_context_in(
                 &pointer,
                 &pipeline_id,
                 &active.run_id,
@@ -483,14 +483,14 @@ impl PostgresRecordSink {
         if let Some(next) = next_context {
             self.contexts.insert(stream, next);
         }
-        Ok(runnel_core::execution::RepairWindowCommitted {
+        Ok(clyote_core::execution::RepairWindowCommitted {
             generation: Some(next_generation),
             counts,
         })
     }
 }
 
-impl runnel_core::execution::RecordSink for PostgresRecordSink {
+impl clyote_core::execution::RecordSink for PostgresRecordSink {
     /// The contract columns come from the run's durable context, which the core reserves on the
     /// commit pointer before the source is read.
     fn wants_record_contexts(&self) -> bool {
@@ -499,14 +499,14 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
 
     fn set_record_contexts(
         &mut self,
-        contexts: BTreeMap<String, runnel_core::mapping::RecordContext>,
+        contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     ) {
         self.contexts = contexts;
     }
 
     fn source_schema_observations(
         &mut self,
-        observations: &BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        observations: &BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     ) {
         self.source_schema_observations = observations
             .iter()
@@ -530,10 +530,10 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
     fn commit_repair_window(
         &mut self,
         stream_index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<runnel_core::execution::RepairWindowCommitted, ExecutionError> {
+    ) -> Result<clyote_core::execution::RepairWindowCommitted, ExecutionError> {
         self.commit_repair(stream_index, window, expected_generation, now)
             .map_err(|code| {
                 refusal::note(code);
@@ -556,11 +556,11 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
         if self.deduplicates || self.require_keys {
             for (offset, record) in records.iter().enumerate() {
                 if let Some(path) =
-                    runnel_core::dedup::missing_primary_key_path(record, &state.primary_key)
+                    clyote_core::dedup::missing_primary_key_path(record, &state.primary_key)
                 {
                     return Err(refusal::note_mapping(
                         "primary_key_missing",
-                        runnel_core::dedup::primary_key_missing_error(
+                        clyote_core::dedup::primary_key_missing_error(
                             stream_index,
                             first.saturating_add(offset),
                             path,
@@ -573,7 +573,7 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
             for (offset, record) in records.iter().enumerate() {
                 let value = record.get(&cursor.field);
                 let valid = value.is_some()
-                    && match runnel_core::dedup::cursor_value(cursor.kind, value) {
+                    && match clyote_core::dedup::cursor_value(cursor.kind, value) {
                         Ok(Some(_)) => true,
                         Ok(None) => *allows_null,
                         Err(_) => false,
@@ -581,7 +581,7 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
                 if !valid {
                     return Err(refusal::note_mapping(
                         "cursor_value_missing",
-                        runnel_core::dedup::required_cursor_error(
+                        clyote_core::dedup::required_cursor_error(
                             stream_index,
                             first.saturating_add(offset),
                             &cursor.field,
@@ -611,7 +611,7 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
             .map_err(|_| ExecutionError::Sink)?;
         let mut buffer: Vec<u8> = Vec::with_capacity(COPY_CHUNK_BYTES + 4096);
         for record in records {
-            let canonical = runnel_core::output_contract::canonical_json(record).map_err(|_| {
+            let canonical = clyote_core::output_contract::canonical_json(record).map_err(|_| {
                 refusal::note("json_invalid");
                 ExecutionError::Sink
             })?;
@@ -619,8 +619,8 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
                 .ok()
                 .and_then(|position| position.checked_add(offset))
                 .ok_or(ExecutionError::Sink)?;
-            let control = runnel_core::output_contract::ControlValues::derive(
-                &runnel_core::output_contract::RowInput {
+            let control = clyote_core::output_contract::ControlValues::derive(
+                &clyote_core::output_contract::RowInput {
                     context: Some(&context),
                     stream_index,
                     record_index,
@@ -660,12 +660,12 @@ impl runnel_core::execution::RecordSink for PostgresRecordSink {
     }
 }
 
-impl runnel_core::execution::DestinationRecordSink for PostgresRecordSink {
+impl clyote_core::execution::DestinationRecordSink for PostgresRecordSink {
     type Input = StagedRun;
 
     fn finish_selected(
         self,
-        _cursor_checkpoints: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
+        _cursor_checkpoints: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> Result<Self::Input, ExecutionError> {
         let streams = self
             .streams
@@ -698,7 +698,7 @@ impl StagedRun {
     /// Carry the source execution's observations into the terminal record.
     pub(crate) fn with_memory_estimate(
         mut self,
-        memory: runnel_core::execution::MemoryMetrics,
+        memory: clyote_core::execution::MemoryMetrics,
     ) -> Self {
         self.memory_estimate = Some(memory);
         self

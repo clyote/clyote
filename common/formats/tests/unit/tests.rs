@@ -5,8 +5,8 @@ use arrow_array::{
 };
 use arrow_schema::DataType;
 use bytes::Bytes;
+use clyote_core::mapping::Mapper;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use runnel_core::mapping::Mapper;
 use std::sync::{Arc, Mutex};
 
 #[test]
@@ -36,7 +36,7 @@ fn integer_null_union_and_nullable_flag_produce_identical_avro_schema_and_round_
 
     let parsed = avro_writer_schema(&union_schema).unwrap();
     let null_rec = json_to_avro(
-        &json!({"id": null, "count": 42, "tags": [1, null], "_runnel_record_json": "{}"}),
+        &json!({"id": null, "count": 42, "tags": [1, null], "_clyote_record_json": "{}"}),
         &parsed,
     );
     assert!(
@@ -158,7 +158,7 @@ fn date_time_values_are_typed_and_timezone_values_normalize_to_utc() {
     assert_eq!(decoded[0]["day"], "1970-01-01");
     assert_eq!(decoded[0]["clock"], "10:30:00");
     assert_eq!(decoded[0]["created_at"], "2026-09-29T08:00:00Z");
-    assert_eq!(decoded[0]["_runnel_extracted_at"], "2026-09-29T10:00:00Z");
+    assert_eq!(decoded[0]["_clyote_extracted_at"], "2026-09-29T10:00:00Z");
     let batch = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(stored.objects[0].1.clone()))
         .unwrap()
         .build()
@@ -169,8 +169,8 @@ fn date_time_values_are_typed_and_timezone_values_normalize_to_utc() {
     let day = batch.schema().index_of("day").unwrap();
     let clock = batch.schema().index_of("clock").unwrap();
     let created_at = batch.schema().index_of("created_at").unwrap();
-    let extracted_at = batch.schema().index_of("_runnel_extracted_at").unwrap();
-    let generation_id = batch.schema().index_of("_runnel_generation_id").unwrap();
+    let extracted_at = batch.schema().index_of("_clyote_extracted_at").unwrap();
+    let generation_id = batch.schema().index_of("_clyote_generation_id").unwrap();
     assert_eq!(batch.schema().field(day).data_type(), &DataType::Date32);
     assert_eq!(
         batch.schema().field(clock).data_type(),
@@ -249,7 +249,7 @@ fn date_time_values_are_typed_and_timezone_values_normalize_to_utc() {
     assert_eq!(decoded[0]["day"], "1970-01-01");
     assert_eq!(decoded[0]["clock"], "10:30:00");
     assert_eq!(decoded[0]["created_at"], "2026-09-29T08:00:00Z");
-    assert_eq!(decoded[0]["_runnel_extracted_at"], "2026-09-29T10:00:00Z");
+    assert_eq!(decoded[0]["_clyote_extracted_at"], "2026-09-29T10:00:00Z");
     let values = apache_avro::Reader::new(stored.objects[0].1.as_slice())
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
@@ -271,20 +271,20 @@ fn date_time_values_are_typed_and_timezone_values_normalize_to_utc() {
     ));
     assert!(matches!(field("created_at"), AvroValue::TimestampMicros(_)));
     assert!(matches!(
-        field("_runnel_generation_id"),
+        field("_clyote_generation_id"),
         AvroValue::Union(0, value) if **value == AvroValue::Null
     ));
     assert!(matches!(
-        field("_runnel_extracted_at"),
+        field("_clyote_extracted_at"),
         AvroValue::TimestampMicros(_)
     ));
 }
 
 #[test]
 fn durable_control_columns_round_trip_actual_avro_and_parquet() {
-    use runnel_core::mapping::RecordContext;
+    use clyote_core::mapping::RecordContext;
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../runnel/core/tests/fixtures/record-metadata-v1.json"
+        "../../../../clyote/core/tests/fixtures/record-metadata-v1.json"
     ))
     .unwrap();
     let source =
@@ -302,10 +302,10 @@ fn durable_control_columns_round_trip_actual_avro_and_parquet() {
             .map_record_with_context(0, 9, &record, &retry, &[])
             .unwrap();
         let (raw, generation, extraction, meta) = (
-            "_runnel_raw_id",
-            "_runnel_generation_id",
-            "_runnel_extracted_at",
-            "_runnel_metadata_json",
+            "_clyote_raw_id",
+            "_clyote_generation_id",
+            "_clyote_extracted_at",
+            "_clyote_metadata_json",
         );
         assert_eq!(mapped[raw], replay[raw]);
         assert_eq!(mapped[extraction], replay[extraction]);
@@ -360,7 +360,7 @@ fn durable_control_columns_round_trip_actual_avro_and_parquet() {
         assert_eq!(decoded[0][extraction], decoded[1][extraction]);
         let metadata: Value = serde_json::from_str(decoded[0][meta].as_str().unwrap()).unwrap();
         // The meta is the closed object of the contract; the bad `amount` is recorded as a change.
-        runnel_core::output_contract::conformance::check_meta_shape(&metadata).unwrap();
+        clyote_core::output_contract::conformance::check_meta_shape(&metadata).unwrap();
         assert_eq!(metadata["run_id"], "invocation");
         assert_eq!(metadata["origin_type"], "run");
         assert_eq!(
@@ -370,13 +370,13 @@ fn durable_control_columns_round_trip_actual_avro_and_parquet() {
         // A retry is another attempt of the same run: its rows carry the same meta.
         let replay_meta: Value = serde_json::from_str(decoded[1][meta].as_str().unwrap()).unwrap();
         assert_eq!(replay_meta, metadata);
-        assert_eq!(decoded[0]["_runnel_loaded_at"], "2026-10-01T10:00:07Z");
+        assert_eq!(decoded[0]["_clyote_loaded_at"], "2026-10-01T10:00:07Z");
         assert_eq!(
-            decoded[0]["_runnel_loaded_at"],
-            decoded[1]["_runnel_loaded_at"]
+            decoded[0]["_clyote_loaded_at"],
+            decoded[1]["_clyote_loaded_at"]
         );
         let payload: Value =
-            serde_json::from_str(decoded[0]["_runnel_record_json"].as_str().unwrap()).unwrap();
+            serde_json::from_str(decoded[0]["_clyote_record_json"].as_str().unwrap()).unwrap();
         assert_eq!(payload, record);
         if format == "parquet" {
             let reader =
@@ -678,7 +678,7 @@ fn encoded_output_merge_deduplicates_committed_and_new_rows_for_every_format() {
     ] {
         let store = Store::default();
         let inspect = store.clone();
-        let old = json!({"id":1,"active":true,"name":"old","_runnel_record_json":"{}"});
+        let old = json!({"id":1,"active":true,"name":"old","_clyote_record_json":"{}"});
         match format {
             DestinationFormat::Avro => {
                 let mut writer = sink(store, 10, 4096);
@@ -714,8 +714,8 @@ fn encoded_output_merge_deduplicates_committed_and_new_rows_for_every_format() {
             &schema(),
             &[committed],
             vec![
-                json!({"id":1,"active":true,"name":"new","_runnel_record_json":"{}"}),
-                json!({"id":2,"active":false,"name":"other","_runnel_record_json":"{}"}),
+                json!({"id":1,"active":true,"name":"new","_clyote_record_json":"{}"}),
+                json!({"id":2,"active":false,"name":"other","_clyote_record_json":"{}"}),
             ],
             &key,
             None,
@@ -750,8 +750,8 @@ fn encoded_output_merge_deduplicates_committed_and_new_rows_for_every_format() {
                 &schema(),
                 &[inspect.0.lock().unwrap().objects[0].1.clone()],
                 vec![
-                    json!({"id":1,"active":true,"name":"new","_runnel_record_json":"{}"}),
-                    json!({"id":2,"active":false,"name":"other","_runnel_record_json":"{}"}),
+                    json!({"id":1,"active":true,"name":"new","_clyote_record_json":"{}"}),
+                    json!({"id":2,"active":false,"name":"other","_clyote_record_json":"{}"}),
                 ],
                 &key,
                 None,
@@ -777,7 +777,7 @@ fn encoded_output_merge_rejects_corrupt_committed_objects_for_every_format() {
                 format,
                 &schema(),
                 &[b"corrupt committed object".to_vec()],
-                vec![json!({"id": 1, "_runnel_record_json": "{}"})],
+                vec![json!({"id": 1, "_clyote_record_json": "{}"})],
                 &[vec!["id".into()]],
                 None,
                 10,
@@ -791,14 +791,14 @@ fn encoded_output_merge_rejects_corrupt_committed_objects_for_every_format() {
 
 #[test]
 fn configured_dedup_sink_buffers_then_stages_only_compacted_rows() {
-    use runnel_core::execution::{CompletingRecordSink, DeduplicationInput, WriteMode};
+    use clyote_core::execution::{CompletingRecordSink, DeduplicationInput, WriteMode};
 
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         let store = Store::default();
         let inspect = store.clone();
         let destination = DestinationConfig {
             date_partitioning: None,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
             bucket: "example".into(),
             prefix: "base".into(),
@@ -825,8 +825,8 @@ fn configured_dedup_sink_buffers_then_stages_only_compacted_rows() {
         )
         .unwrap();
         let rows = [
-            json!({"id":1,"active":true,"name":"old","_runnel_record_json":"{}"}),
-            json!({"id":1,"active":true,"name":"new","_runnel_record_json":"{}"}),
+            json!({"id":1,"active":true,"name":"old","_clyote_record_json":"{}"}),
+            json!({"id":1,"active":true,"name":"new","_clyote_record_json":"{}"}),
         ];
         sink.page(0, &rows).unwrap();
         assert!(inspect.0.lock().unwrap().objects.is_empty());
@@ -857,7 +857,7 @@ fn configured_dedup_sink_buffers_then_stages_only_compacted_rows() {
 
 #[test]
 fn configured_dedup_sink_shares_one_record_budget_across_streams() {
-    use runnel_core::execution::{CompletingRecordSink, DeduplicationInput, WriteMode};
+    use clyote_core::execution::{CompletingRecordSink, DeduplicationInput, WriteMode};
 
     // (stream 0 ids, stream 1 ids, max_records, expected merged total or Budget)
     type BudgetCase = (&'static [i64], &'static [i64], usize, Option<u64>);
@@ -877,7 +877,7 @@ fn configured_dedup_sink_shares_one_record_budget_across_streams() {
         let inspect = store.clone();
         let destination = DestinationConfig {
             date_partitioning: None,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
             bucket: "example".into(),
             prefix: "base".into(),
@@ -906,7 +906,7 @@ fn configured_dedup_sink_shares_one_record_budget_across_streams() {
         for (stream_index, ids) in [(0, stream_0), (1, stream_1)] {
             let rows = ids
                 .iter()
-                .map(|id| json!({"id":id,"active":true,"name":"row","_runnel_record_json":"{}"}))
+                .map(|id| json!({"id":id,"active":true,"name":"row","_clyote_record_json":"{}"}))
                 .collect::<Vec<_>>();
             if !rows.is_empty() {
                 sink.page(stream_index, &rows).unwrap();
@@ -1003,8 +1003,8 @@ fn avro_output_reader_round_trips_mapped_records_and_enforces_limits() {
     let inspect = store.clone();
     let mut writer = sink(store, 10, 1024);
     let rows = [
-        json!({"id": 7, "active": true, "name": "Ada", "_runnel_record_json": "{\"extra\":1}"}),
-        json!({"id": 8, "active": false, "name": null, "_runnel_record_json": "{}"}),
+        json!({"id": 7, "active": true, "name": "Ada", "_clyote_record_json": "{\"extra\":1}"}),
+        json!({"id": 8, "active": false, "name": null, "_clyote_record_json": "{}"}),
     ];
     writer.page(0, &rows).unwrap();
     writer.finish().unwrap();
@@ -1028,8 +1028,8 @@ fn parquet_output_reader_round_trips_mapped_records_and_enforces_limits() {
     let inspect = store.clone();
     let mut writer = parquet_sink(store, 10, 1024);
     let rows = [
-        json!({"id": 7, "active": true, "name": "Ada", "_runnel_record_json": "{\"extra\":1}"}),
-        json!({"id": 8, "active": false, "name": null, "_runnel_record_json": "{}"}),
+        json!({"id": 7, "active": true, "name": "Ada", "_clyote_record_json": "{\"extra\":1}"}),
+        json!({"id": 8, "active": false, "name": null, "_clyote_record_json": "{}"}),
     ];
     writer.page(0, &rows).unwrap();
     writer.finish().unwrap();
@@ -1076,9 +1076,9 @@ fn primary_key_forms_are_normalized_without_losing_path_order() {
 fn deduplicator_merges_old_and_new_rows_by_composite_nested_key() {
     let key = vec![vec!["id".into()], vec!["tenant".into(), "id".into()]];
     let rows = vec![
-        json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"old","_runnel_record_json":"{}"}),
-        json!({"id":2,"value":"other","_runnel_record_json":"{\"tenant\":{\"id\":\"south\"}}"}),
-        json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"new","_runnel_record_json":"{}"}),
+        json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"old","_clyote_record_json":"{}"}),
+        json!({"id":2,"value":"other","_clyote_record_json":"{\"tenant\":{\"id\":\"south\"}}"}),
+        json!({"id":1,"tenant":"{\"id\":\"north\"}","value":"new","_clyote_record_json":"{}"}),
     ];
 
     let compacted = deduplicate_records(rows, &key, 3, 4096).unwrap();
@@ -1089,7 +1089,7 @@ fn deduplicator_merges_old_and_new_rows_by_composite_nested_key() {
 }
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 fn cursor_schema(field: &str, column: &Value) -> Value {
     let mut schema = json!({
@@ -1108,7 +1108,7 @@ fn fixture_rows(case: &Value, key: &str) -> Vec<Value> {
         .iter()
         .map(|row| {
             let mut row = row.clone();
-            row["_runnel_record_json"] = json!("{}");
+            row["_clyote_record_json"] = json!("{}");
             row
         })
         .collect()
@@ -1116,7 +1116,7 @@ fn fixture_rows(case: &Value, key: &str) -> Vec<Value> {
 
 #[test]
 fn compaction_preserves_each_winners_original_control_columns() {
-    use runnel_core::mapping::RecordContext;
+    use clyote_core::mapping::RecordContext;
     let source_schema =
         json!({"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}});
     let old_at = chrono::DateTime::parse_from_rfc3339("2026-10-01T10:00:00Z")
@@ -1162,13 +1162,13 @@ fn compaction_preserves_each_winners_original_control_columns() {
         .unwrap();
         assert_eq!(rows.len(), 2);
         let (raw, generation, extracted, meta) = (
-            "_runnel_raw_id",
-            "_runnel_generation_id",
-            "_runnel_extracted_at",
-            "_runnel_metadata_json",
+            "_clyote_raw_id",
+            "_clyote_generation_id",
+            "_clyote_extracted_at",
+            "_clyote_metadata_json",
         );
         for (row, expected) in rows.iter().zip([old_winner, new_winner]) {
-            for field in [raw, generation, meta, "_runnel_record_json"] {
+            for field in [raw, generation, meta, "_clyote_record_json"] {
                 assert_eq!(row[field], expected[field]);
             }
             assert_eq!(
@@ -1188,9 +1188,9 @@ fn compact_through_sink(
     schema: &Value,
     committed: &[Value],
     current: &[Value],
-    cursor: Option<runnel_core::dedup::CursorColumn>,
+    cursor: Option<clyote_core::dedup::CursorColumn>,
 ) -> Result<Vec<Value>, ExecutionError> {
-    use runnel_core::execution::{CompletingRecordSink, DeduplicationInput, WriteMode};
+    use clyote_core::execution::{CompletingRecordSink, DeduplicationInput, WriteMode};
     let limits = BatchLimits {
         records: 64,
         bytes: 1 << 20,
@@ -1238,7 +1238,7 @@ fn compact_through_sink(
     let inspect = store.clone();
     let destination = DestinationConfig {
         date_partitioning: None,
-        compression: runnel_core::execution::Compression::Default,
+        compression: clyote_core::execution::Compression::Default,
         reject_empty_overwrite: false,
         bucket: "example".into(),
         prefix: "base".into(),
@@ -1296,7 +1296,7 @@ fn compact_through_sink(
         row.get("id")
             .and_then(Value::as_i64)
             .or_else(|| {
-                row.get("_runnel_record_json")
+                row.get("_clyote_record_json")
                     .and_then(Value::as_str)
                     .and_then(|json| serde_json::from_str::<Value>(json).ok())
                     .and_then(|payload| payload.get("id").and_then(Value::as_i64))
@@ -1310,7 +1310,7 @@ fn compact_through_sink(
 /// its committed view through real Avro and Parquet objects.
 #[test]
 fn gcs_compaction_keeps_the_shared_parity_fixture_winners() {
-    use runnel_core::dedup::{CursorColumn, CursorType};
+    use clyote_core::dedup::{CursorColumn, CursorType};
     let fixture: Value = serde_json::from_str(WINNER_PARITY_FIXTURE).unwrap();
     for case in fixture["cases"].as_array().unwrap() {
         let field = case["cursor"]["field"].as_str().unwrap();
@@ -1364,17 +1364,17 @@ fn gcs_compaction_keeps_the_shared_parity_fixture_winners() {
 
 #[test]
 fn gcs_compaction_fails_before_staging_on_an_unparseable_cursor() {
-    let cursor = runnel_core::dedup::CursorColumn {
+    let cursor = clyote_core::dedup::CursorColumn {
         field: "updated_at".into(),
-        kind: runnel_core::dedup::CursorType::DateTime,
+        kind: clyote_core::dedup::CursorType::DateTime,
     };
     let schema = cursor_schema(
         "updated_at",
         &json!({"type": "string", "format": "date-time"}),
     );
     let current = [
-        json!({"id":1,"updated_at":"2024-01-01T00:00:00Z","name":"ok","_runnel_record_json":"{}"}),
-        json!({"id":2,"updated_at":"yesterday","name":"bad","_runnel_record_json":"{}"}),
+        json!({"id":1,"updated_at":"2024-01-01T00:00:00Z","name":"ok","_clyote_record_json":"{}"}),
+        json!({"id":2,"updated_at":"yesterday","name":"bad","_clyote_record_json":"{}"}),
     ];
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         assert_eq!(
@@ -1388,7 +1388,7 @@ fn gcs_compaction_fails_before_staging_on_an_unparseable_cursor() {
 #[test]
 fn deduplicator_rejects_missing_null_keys_and_budget_overruns() {
     let key = vec![vec!["id".into()]];
-    for row in [json!({"_runnel_record_json":"{}"}), json!({"id":null})] {
+    for row in [json!({"_clyote_record_json":"{}"}), json!({"id":null})] {
         assert_eq!(
             deduplicate_records(vec![row], &key, 1, 100),
             Err(ExecutionError::Response)
@@ -1413,13 +1413,13 @@ fn writes_decodable_typed_parquet_with_payload_and_deterministic_path() {
     writer
         .page(
             2,
-            &[json!({"id": 7, "active": true, "name": "Ada", "_runnel_record_json": "{\"extra\":1}"})],
+            &[json!({"id": 7, "active": true, "name": "Ada", "_clyote_record_json": "{\"extra\":1}"})],
         )
         .unwrap();
     let output = writer.finish().unwrap();
     assert_eq!(
         output.objects[0].path,
-        "base/_runnel/staging/pipeline/run/attempt/stream-00002/part-00000.parquet"
+        "base/_clyote/staging/pipeline/run/attempt/stream-00002/part-00000.parquet"
     );
     let state = inspect.0.lock().unwrap();
     let builder =
@@ -1481,9 +1481,9 @@ fn parquet_splits_by_record_and_byte_bounds_and_leaves_partial_staging_on_failur
         .page(
             0,
             &[
-                json!({"id": 1, "active": true, "_runnel_record_json": "{}"}),
-                json!({"id": 2, "active": true, "_runnel_record_json": "{}"}),
-                json!({"id": 3, "active": true, "_runnel_record_json": "{}"}),
+                json!({"id": 1, "active": true, "_clyote_record_json": "{}"}),
+                json!({"id": 2, "active": true, "_clyote_record_json": "{}"}),
+                json!({"id": 3, "active": true, "_clyote_record_json": "{}"}),
             ],
         )
         .unwrap();
@@ -1506,8 +1506,8 @@ fn parquet_splits_by_record_and_byte_bounds_and_leaves_partial_staging_on_failur
         writer.page(
             0,
             &[
-                json!({"id": 1, "active": true, "_runnel_record_json": "{}"}),
-                json!({"id": 2, "active": true, "_runnel_record_json": "{}"})
+                json!({"id": 1, "active": true, "_clyote_record_json": "{}"}),
+                json!({"id": 2, "active": true, "_clyote_record_json": "{}"})
             ]
         ),
         Err(ExecutionError::Sink)
@@ -1538,7 +1538,7 @@ fn parquet_rejects_unsupported_configuration_and_values_before_writing() {
     assert_eq!(
         writer.page(
             0,
-            &[json!({"id": "not-an-integer", "active": true, "_runnel_record_json": "{}"})]
+            &[json!({"id": "not-an-integer", "active": true, "_clyote_record_json": "{}"})]
         ),
         Err(ExecutionError::Sink)
     );
@@ -1564,7 +1564,7 @@ fn writers_accept_omitted_properties_and_reject_nested_projection() {
         limits,
     )
     .unwrap();
-    avro.page(0, &[json!({"_runnel_record_json":"{\"id\":1}"})])
+    avro.page(0, &[json!({"_clyote_record_json":"{\"id\":1}"})])
         .unwrap();
     assert_eq!(avro.finish().unwrap().objects.len(), 1);
     assert_eq!(avro_store.0.lock().unwrap().objects.len(), 1);
@@ -1581,7 +1581,7 @@ fn writers_accept_omitted_properties_and_reject_nested_projection() {
     )
     .unwrap();
     parquet
-        .page(0, &[json!({"_runnel_record_json":"{\"id\":1}"})])
+        .page(0, &[json!({"_clyote_record_json":"{\"id\":1}"})])
         .unwrap();
     assert_eq!(parquet.finish().unwrap().objects.len(), 1);
     assert_eq!(parquet_store.0.lock().unwrap().objects.len(), 1);
@@ -1682,7 +1682,7 @@ fn number_encoding_rejects_integers_that_lose_precision() {
         "-9.007199254740993e15",
     ] {
         let value: Value = serde_json::from_str(&format!(
-            r#"{{"value":{token},"_runnel_record_json":"{{}}"}}"#
+            r#"{{"value":{token},"_clyote_record_json":"{{}}"}}"#
         ))
         .unwrap();
         let avro_store = Store::default();
@@ -1745,7 +1745,7 @@ fn typed_number_round_trips_exact_large_integers_and_preserves_fractional_binary
         ("1.1e-9223372036854775808", "fractional"),
     ] {
         let value: Value = serde_json::from_str(&format!(
-            r#"{{"value":{token},"_runnel_record_json":"{{}}"}}"#
+            r#"{{"value":{token},"_clyote_record_json":"{{}}"}}"#
         ))
         .unwrap();
         for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
@@ -1882,17 +1882,17 @@ fn writes_decodable_typed_avro_with_metadata_and_deterministic_path() {
     writer
         .page(
             2,
-            &[json!({"id": 7, "active": true, "_runnel_record_json": "{}"})],
+            &[json!({"id": 7, "active": true, "_clyote_record_json": "{}"})],
         )
         .unwrap();
     let output = writer.finish().unwrap();
     assert_eq!(
         output.objects[0].path,
-        "base/_runnel/staging/pipeline/run/attempt/stream-00002/part-00000.avro"
+        "base/_clyote/staging/pipeline/run/attempt/stream-00002/part-00000.avro"
     );
     let state = inspect.0.lock().unwrap();
     let reader = apache_avro::Reader::new(state.objects[0].1.as_slice()).unwrap();
-    assert_eq!(reader.user_metadata().get("runnel.run_id").unwrap(), b"run");
+    assert_eq!(reader.user_metadata().get("clyote.run_id").unwrap(), b"run");
     let values = reader.collect::<Result<Vec<_>, _>>().unwrap();
     assert!(
         matches!(&values[0], AvroValue::Record(fields) if fields.contains(&("id".into(), AvroValue::Long(7))) && fields.contains(&("active".into(), AvroValue::Boolean(true))))
@@ -1908,9 +1908,9 @@ fn splits_by_record_and_byte_bounds() {
         .page(
             0,
             &[
-                json!({"id": 1, "active": true, "_runnel_record_json": "{}"}),
-                json!({"id": 2, "active": true, "_runnel_record_json": "{}"}),
-                json!({"id": 3, "active": true, "_runnel_record_json": "{}"}),
+                json!({"id": 1, "active": true, "_clyote_record_json": "{}"}),
+                json!({"id": 2, "active": true, "_clyote_record_json": "{}"}),
+                json!({"id": 3, "active": true, "_clyote_record_json": "{}"}),
             ],
         )
         .unwrap();
@@ -1935,8 +1935,8 @@ fn splits_by_byte_bound() {
         .page(
             0,
             &[
-                json!({"id": 1, "active": true, "_runnel_record_json": "{}"}),
-                json!({"id": 2, "active": true, "_runnel_record_json": "{}"}),
+                json!({"id": 1, "active": true, "_clyote_record_json": "{}"}),
+                json!({"id": 2, "active": true, "_clyote_record_json": "{}"}),
             ],
         )
         .unwrap();
@@ -2022,8 +2022,8 @@ fn failed_finish_leaves_staged_parts_without_complete_output() {
         .page(
             0,
             &[
-                json!({"id": 1, "active": true, "_runnel_record_json": "{}"}),
-                json!({"id": 2, "active": true, "_runnel_record_json": "{}"}),
+                json!({"id": 1, "active": true, "_clyote_record_json": "{}"}),
+                json!({"id": 2, "active": true, "_clyote_record_json": "{}"}),
             ],
         )
         .unwrap_err();
@@ -2033,12 +2033,12 @@ fn failed_finish_leaves_staged_parts_without_complete_output() {
 
 #[test]
 fn a_checkpointing_sink_hands_over_each_streams_objects_once_and_finishes_with_the_rest() {
-    use runnel_core::execution::WriteMode;
+    use clyote_core::execution::WriteMode;
 
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         let destination = DestinationConfig {
             date_partitioning: None,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
             bucket: "example".into(),
             prefix: "base".into(),
@@ -2071,7 +2071,7 @@ fn a_checkpointing_sink_hands_over_each_streams_objects_once_and_finishes_with_t
         };
         let rows = |ids: std::ops::Range<i64>| {
             ids.map(
-                |id| json!({"id": id, "active": true, "name": "n", "_runnel_record_json": "{}"}),
+                |id| json!({"id": id, "active": true, "name": "n", "_clyote_record_json": "{}"}),
             )
             .collect::<Vec<_>>()
         };
@@ -2108,12 +2108,12 @@ fn a_checkpointing_sink_hands_over_each_streams_objects_once_and_finishes_with_t
     // A deduplicated view is merged once per run, so it cannot checkpoint.
     let deduped = DestinationConfig {
         date_partitioning: None,
-        compression: runnel_core::execution::Compression::Default,
+        compression: clyote_core::execution::Compression::Default,
         reject_empty_overwrite: false,
         bucket: "example".into(),
         prefix: "base".into(),
         format: DestinationFormat::Avro,
-        write_mode: runnel_core::execution::WriteMode::AppendDeduped,
+        write_mode: clyote_core::execution::WriteMode::AppendDeduped,
         schema: schema(),
         stream_schemas: Default::default(),
         stream_overrides: Default::default(),
@@ -2135,14 +2135,14 @@ fn a_checkpointing_sink_hands_over_each_streams_objects_once_and_finishes_with_t
 
 #[test]
 fn pages_accumulate_into_one_part_written_as_they_arrive() {
-    use runnel_core::execution::WriteMode;
+    use clyote_core::execution::WriteMode;
 
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         let store = Store::default();
         let inspect = store.clone();
         let destination = DestinationConfig {
             date_partitioning: None,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
             bucket: "example".into(),
             prefix: "base".into(),
@@ -2169,7 +2169,7 @@ fn pages_accumulate_into_one_part_written_as_they_arrive() {
         )
         .unwrap();
         let rows = (0..900)
-            .map(|id| json!({"id": id, "active": id % 2 == 0, "name": format!("n{id}"), "_runnel_record_json": "{}"}))
+            .map(|id| json!({"id": id, "active": id % 2 == 0, "name": format!("n{id}"), "_clyote_record_json": "{}"}))
             .collect::<Vec<_>>();
         for page in rows.chunks(300) {
             sink.page(0, page).unwrap();
@@ -2200,7 +2200,7 @@ fn pages_accumulate_into_one_part_written_as_they_arrive() {
 
 #[test]
 fn every_part_is_a_whole_file_with_its_own_header_and_metadata() {
-    use runnel_core::execution::WriteMode;
+    use clyote_core::execution::WriteMode;
 
     // Avro parts cut mid-page, and a Parquet part of several row groups.
     for (format, records, rows) in [
@@ -2211,7 +2211,7 @@ fn every_part_is_a_whole_file_with_its_own_header_and_metadata() {
         let inspect = store.clone();
         let destination = DestinationConfig {
             date_partitioning: None,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
             bucket: "example".into(),
             prefix: "base".into(),
@@ -2238,7 +2238,7 @@ fn every_part_is_a_whole_file_with_its_own_header_and_metadata() {
         )
         .unwrap();
         let all = (0..rows)
-            .map(|id| json!({"id": id, "active": true, "name": "n", "_runnel_record_json": "{}"}))
+            .map(|id| json!({"id": id, "active": true, "name": "n", "_clyote_record_json": "{}"}))
             .collect::<Vec<_>>();
         for page in all.chunks(300) {
             sink.page(0, page).unwrap();
@@ -2257,7 +2257,7 @@ fn every_part_is_a_whole_file_with_its_own_header_and_metadata() {
                     assert_eq!(
                         reader
                             .user_metadata()
-                            .get("runnel.run_id")
+                            .get("clyote.run_id")
                             .map(Vec::as_slice),
                         Some(b"run".as_slice())
                     );
@@ -2274,7 +2274,7 @@ fn every_part_is_a_whole_file_with_its_own_header_and_metadata() {
                             .key_value_metadata()
                             .unwrap()
                             .iter()
-                            .any(|entry| entry.key == "runnel.run_id")
+                            .any(|entry| entry.key == "clyote.run_id")
                     );
                 }
             }
@@ -2295,11 +2295,11 @@ fn every_part_is_a_whole_file_with_its_own_header_and_metadata() {
 
 fn iceberg_test_destination(
     stream_schemas: &[(usize, Value)],
-    write_mode: runnel_core::execution::WriteMode,
+    write_mode: clyote_core::execution::WriteMode,
 ) -> DestinationConfig {
     DestinationConfig {
         date_partitioning: None,
-        compression: runnel_core::execution::Compression::Default,
+        compression: clyote_core::execution::Compression::Default,
         reject_empty_overwrite: false,
         bucket: "example-bucket".into(),
         prefix: "base".into(),
@@ -2367,7 +2367,7 @@ fn iceberg_single_stream_parquet_output_is_byte_identical() {
             {"id": 4, "name": "name"}, {"id": 9, "name": "id"}
         ]}]
     }));
-    table.assign("_runnel_record_json");
+    table.assign("_clyote_record_json");
     let mut sink = ConfiguredRecordSink::new(
         store.clone(),
         &iceberg_test_destination(
@@ -2375,7 +2375,7 @@ fn iceberg_single_stream_parquet_output_is_byte_identical() {
                 0,
                 json!({"type":"object","properties":{"id":{"type":"integer"},"extra":{"type":"string"}}}),
             )],
-            runnel_core::execution::WriteMode::Overwrite,
+            clyote_core::execution::WriteMode::Overwrite,
         ),
         "pipeline".into(),
         "run".into(),
@@ -2388,8 +2388,8 @@ fn iceberg_single_stream_parquet_output_is_byte_identical() {
     sink.page(
         0,
         &[
-            json!({"id": 1, "extra": "a", "_runnel_record_json": "{}"}),
-            json!({"id": 2, "extra": "b", "_runnel_record_json": "{}"}),
+            json!({"id": 1, "extra": "a", "_clyote_record_json": "{}"}),
+            json!({"id": 2, "extra": "b", "_clyote_record_json": "{}"}),
         ],
     )
     .unwrap();
@@ -2402,14 +2402,14 @@ fn iceberg_single_stream_parquet_output_is_byte_identical() {
         vec![
             ("extra".into(), 10),
             ("id".into(), 9),
-            ("_runnel_record_json".into(), 1_000_000_005)
+            ("_clyote_record_json".into(), 1_000_000_005)
         ]
     );
     assert_eq!(
         decode_parquet_records(bytes, bytes.len(), 10).unwrap(),
         vec![
-            json!({"id": 1, "extra": "a", "_runnel_record_json": "{}"}),
-            json!({"id": 2, "extra": "b", "_runnel_record_json": "{}"}),
+            json!({"id": 1, "extra": "a", "_clyote_record_json": "{}"}),
+            json!({"id": 2, "extra": "b", "_clyote_record_json": "{}"}),
         ]
     );
     let reader = ParquetRecordBatchReaderBuilder::try_new(Bytes::copy_from_slice(bytes)).unwrap();
@@ -2418,34 +2418,34 @@ fn iceberg_single_stream_parquet_output_is_byte_identical() {
             column.compression(),
             parquet::basic::Compression::ZSTD(_)
         ));
-        if column.column_descr().name() == "_runnel_record_json" {
+        if column.column_descr().name() == "_clyote_record_json" {
             assert!(column.dictionary_page_offset().is_none());
         }
     }
     let digest = Sha256::digest(&objects[0].1);
     assert_eq!(
         hex::encode(digest),
-        "c170333951a5354df6b004a7be42e4887e1b2b1b5c267f72c079036195365689",
+        "d34df1f7bcea8e35bc837a7308008b0b352c0cc90eb4946e766e54c6bbda2f51",
         "the one-stream Iceberg Parquet bytes moved"
     );
 }
 
-/// A runnel-view row keeps the origin's columns, `_runnel_record_json` included. The data file the sink writes
+/// A clyote-view row keeps the origin's columns, `_clyote_record_json` included. The data file the sink writes
 /// for it must hold exactly the columns the table declares, under the same field IDs: the table is
 /// created from `iceberg_schema_with_ids` over the same destination schema the sink writes.
 #[test]
-fn a_view_row_with_runnel_record_json_writes_exactly_the_declared_table_columns() {
+fn a_view_row_with_clyote_record_json_writes_exactly_the_declared_table_columns() {
     let store = Store::default();
     let stream = json!({
         "type": "object",
-        "required": ["name", "url", "_runnel_raw_id", "_runnel_extracted_at", "_runnel_metadata_json"],
+        "required": ["name", "url", "_clyote_raw_id", "_clyote_extracted_at", "_clyote_metadata_json"],
         "properties": {
             "name": {"type": "string"},
             "url": {"type": "string", "format": "uri"},
-            "_runnel_raw_id": {"type": "string"},
-            "_runnel_generation_id": {"type": "integer"},
-            "_runnel_extracted_at": {"type": "string", "format": "date-time"},
-            "_runnel_metadata_json": {"type": "string"}
+            "_clyote_raw_id": {"type": "string"},
+            "_clyote_generation_id": {"type": "integer"},
+            "_clyote_extracted_at": {"type": "string", "format": "date-time"},
+            "_clyote_metadata_json": {"type": "string"}
         }
     });
     let declared =
@@ -2463,7 +2463,7 @@ fn a_view_row_with_runnel_record_json_writes_exactly_the_declared_table_columns(
         .collect();
     let mut sink = ConfiguredRecordSink::new(
         store.clone(),
-        &iceberg_test_destination(&[(0, stream)], runnel_core::execution::WriteMode::Append),
+        &iceberg_test_destination(&[(0, stream)], clyote_core::execution::WriteMode::Append),
         "pipeline".into(),
         "run".into(),
         "attempt".into(),
@@ -2477,11 +2477,11 @@ fn a_view_row_with_runnel_record_json_writes_exactly_the_declared_table_columns(
         &[json!({
             "name": "bulbasaur",
             "url": "https://pokeapi.co/api/v2/pokemon/1/",
-            "_runnel_raw_id": "origin-raw-1",
-            "_runnel_generation_id": 7,
-            "_runnel_extracted_at": "2026-11-17T00:00:00Z",
-            "_runnel_metadata_json": "{}",
-            "_runnel_record_json": "{\"id\":1,\"weight\":69}"
+            "_clyote_raw_id": "origin-raw-1",
+            "_clyote_generation_id": 7,
+            "_clyote_extracted_at": "2026-11-17T00:00:00Z",
+            "_clyote_metadata_json": "{}",
+            "_clyote_record_json": "{\"id\":1,\"weight\":69}"
         })],
     )
     .unwrap();
@@ -2491,13 +2491,13 @@ fn a_view_row_with_runnel_record_json_writes_exactly_the_declared_table_columns(
     assert_eq!(parquet_field_ids(&objects[0].1), declared);
 }
 
-/// `runnel-view` end to end inside the formats crate. An origin with the runnel profile writes its committed
-/// Parquet, carrying `_runnel_record_json`. The view decodes that object with the origin's identity, as runnel-view
+/// `clyote-view` end to end inside the formats crate. An origin with the clyote profile writes its committed
+/// Parquet, carrying `_clyote_record_json`. The view decodes that object with the origin's identity, as clyote-view
 /// does, and the rows go through an Iceberg sink whose table declares the view's schema. The data file must hold
-/// exactly the declared columns, under the declared IDs, and the origin's `_runnel_record_json` text must arrive unchanged.
+/// exactly the declared columns, under the declared IDs, and the origin's `_clyote_record_json` text must arrive unchanged.
 #[test]
-fn a_runnel_view_of_a_runnel_origin_keeps_runnel_record_json_in_the_declared_column() {
-    use runnel_core::mapping::Mapper;
+fn a_clyote_view_of_a_clyote_origin_keeps_clyote_record_json_in_the_declared_column() {
+    use clyote_core::mapping::Mapper;
     let base = json!({
         "type": "object",
         "required": ["name", "url"],
@@ -2506,27 +2506,27 @@ fn a_runnel_view_of_a_runnel_origin_keeps_runnel_record_json_in_the_declared_col
     let origin = Mapper::compile_with_metadata(&base, "parquet").unwrap();
     let mut profiled = base.clone();
     for (name, property) in [
-        ("_runnel_raw_id", json!({"type": "string"})),
-        ("_runnel_generation_id", json!({"type": "integer"})),
+        ("_clyote_raw_id", json!({"type": "string"})),
+        ("_clyote_generation_id", json!({"type": "integer"})),
         (
-            "_runnel_extracted_at",
+            "_clyote_extracted_at",
             json!({"type": "string", "format": "date-time"}),
         ),
         (
-            "_runnel_loaded_at",
+            "_clyote_loaded_at",
             json!({"type": "string", "format": "date-time"}),
         ),
-        ("_runnel_metadata_json", json!({"type": "string"})),
+        ("_clyote_metadata_json", json!({"type": "string"})),
     ] {
         profiled["properties"][name] = property;
     }
     profiled["required"] = json!([
         "name",
         "url",
-        "_runnel_raw_id",
-        "_runnel_extracted_at",
-        "_runnel_loaded_at",
-        "_runnel_metadata_json"
+        "_clyote_raw_id",
+        "_clyote_extracted_at",
+        "_clyote_loaded_at",
+        "_clyote_metadata_json"
     ]);
     // The origin's committed object: the rows its mapper produced, one of them with an unmapped field.
     let origin_bytes = crate::iceberg::encode_iceberg_parquet(
@@ -2534,12 +2534,12 @@ fn a_runnel_view_of_a_runnel_origin_keeps_runnel_record_json_in_the_declared_col
         &[json!({
             "name": "bulbasaur",
             "url": "https://pokeapi.co/api/v2/pokemon/1/",
-            "_runnel_raw_id": "origin-1",
-            "_runnel_generation_id": 3,
-            "_runnel_extracted_at": "2026-11-17T00:00:00Z",
-            "_runnel_loaded_at": "2026-11-17T00:00:00Z",
-            "_runnel_metadata_json": "{}",
-            "_runnel_record_json": "{\"weight\":69}"
+            "_clyote_raw_id": "origin-1",
+            "_clyote_generation_id": 3,
+            "_clyote_extracted_at": "2026-11-17T00:00:00Z",
+            "_clyote_loaded_at": "2026-11-17T00:00:00Z",
+            "_clyote_metadata_json": "{}",
+            "_clyote_record_json": "{\"weight\":69}"
         })],
     )
     .unwrap();
@@ -2553,7 +2553,7 @@ fn a_runnel_view_of_a_runnel_origin_keeps_runnel_record_json_in_the_declared_col
         1 << 30,
     )
     .unwrap();
-    assert_eq!(decoded[0]["_runnel_record_json"], "{\"weight\":69}");
+    assert_eq!(decoded[0]["_clyote_record_json"], "{\"weight\":69}");
     // The view's Iceberg sink writes the decoded rows; the table declares the same schema under the same IDs.
     let declared: Vec<(String, i64)> =
         crate::iceberg::iceberg_schema_with_ids(&profiled, &mut IcebergFieldIds::default())
@@ -2571,7 +2571,7 @@ fn a_runnel_view_of_a_runnel_origin_keeps_runnel_record_json_in_the_declared_col
     let store = Store::default();
     let mut sink = ConfiguredRecordSink::new(
         store.clone(),
-        &iceberg_test_destination(&[(0, profiled)], runnel_core::execution::WriteMode::Append),
+        &iceberg_test_destination(&[(0, profiled)], clyote_core::execution::WriteMode::Append),
         "pipeline".into(),
         "run".into(),
         "attempt".into(),
@@ -2594,7 +2594,7 @@ fn a_runnel_view_of_a_runnel_origin_keeps_runnel_record_json_in_the_declared_col
         .unwrap()
         .unwrap();
     let payload = batch
-        .column_by_name("_runnel_record_json")
+        .column_by_name("_clyote_record_json")
         .unwrap()
         .as_any()
         .downcast_ref::<arrow_array::StringArray>()
@@ -2631,7 +2631,7 @@ mod iceberg_per_stream {
                         json!({"type":"object","properties":{"code":{"type":"string"},"id":{"type":"integer"},"label":{"type":"string"}}}),
                     ),
                 ],
-                runnel_core::execution::WriteMode::Overwrite,
+                clyote_core::execution::WriteMode::Overwrite,
             ),
             "pipeline".into(),
             "run".into(),
@@ -2653,12 +2653,12 @@ mod iceberg_per_stream {
             .unwrap();
         sink.page(
             0,
-            &[json!({"id": 1, "name": "a", "_runnel_record_json": "{}"})],
+            &[json!({"id": 1, "name": "a", "_clyote_record_json": "{}"})],
         )
         .unwrap();
         sink.page(
             1,
-            &[json!({"id": 2, "code": "c", "label": "l", "_runnel_record_json": "{}"})],
+            &[json!({"id": 2, "code": "c", "label": "l", "_clyote_record_json": "{}"})],
         )
         .unwrap();
         sink.finish().unwrap();
@@ -2676,7 +2676,7 @@ mod iceberg_per_stream {
             named(&[
                 ("id", 5),
                 ("name", 6),
-                ("_runnel_record_json", 1_000_000_005)
+                ("_clyote_record_json", 1_000_000_005)
             ])
         );
         assert_eq!(
@@ -2685,7 +2685,7 @@ mod iceberg_per_stream {
                 ("code", 9),
                 ("id", 2),
                 ("label", 8),
-                ("_runnel_record_json", 1_000_000_005)
+                ("_clyote_record_json", 1_000_000_005)
             ])
         );
     }
@@ -2707,7 +2707,7 @@ mod iceberg_per_stream {
         let store = Store::default();
         let mut sink = ConfiguredRecordSink::new_for_selection(
             store.clone(),
-            &iceberg_test_destination(&[], runnel_core::execution::WriteMode::Overwrite),
+            &iceberg_test_destination(&[], clyote_core::execution::WriteMode::Overwrite),
             "pipeline".into(),
             "run".into(),
             "attempt".into(),
@@ -2722,12 +2722,12 @@ mod iceberg_per_stream {
         .unwrap();
         sink.page(
             0,
-            &[json!({"id": 1, "name": "a", "_runnel_record_json": "{}"})],
+            &[json!({"id": 1, "name": "a", "_clyote_record_json": "{}"})],
         )
         .unwrap();
         sink.page(
             1,
-            &[json!({"id": 2, "name": "b", "_runnel_record_json": "{}"})],
+            &[json!({"id": 2, "name": "b", "_clyote_record_json": "{}"})],
         )
         .unwrap();
         sink.finish().unwrap();
@@ -2738,7 +2738,7 @@ mod iceberg_per_stream {
             [
                 ("id".to_owned(), 4),
                 ("name".to_owned(), 3),
-                ("_runnel_record_json".to_owned(), 1_000_000_005)
+                ("_clyote_record_json".to_owned(), 1_000_000_005)
             ]
         );
         assert_eq!(
@@ -2746,7 +2746,7 @@ mod iceberg_per_stream {
             [
                 ("id".to_owned(), 3),
                 ("name".to_owned(), 4),
-                ("_runnel_record_json".to_owned(), 1_000_000_005)
+                ("_clyote_record_json".to_owned(), 1_000_000_005)
             ]
         );
     }
@@ -2754,7 +2754,7 @@ mod iceberg_per_stream {
 
 #[test]
 fn empty_parquet_has_exact_output_schema_zero_rows_and_is_readable() {
-    use runnel_core::mapping::Mapper;
+    use clyote_core::mapping::Mapper;
     let declared = json!({
         "type": "object",
         "required": ["id"],
@@ -2766,14 +2766,14 @@ fn empty_parquet_has_exact_output_schema_zero_rows_and_is_readable() {
     let mapper = Mapper::compile_with_metadata(&declared, "parquet").unwrap();
     let bytes = crate::encode_empty_parquet(
         mapper.format_schema(),
-        runnel_core::execution::Compression::Default,
+        clyote_core::execution::Compression::Default,
         "empty-conn",
         0,
     )
     .unwrap();
     let again = crate::encode_empty_parquet(
         mapper.format_schema(),
-        runnel_core::execution::Compression::Default,
+        clyote_core::execution::Compression::Default,
         "empty-conn",
         0,
     )
@@ -2799,7 +2799,7 @@ fn empty_parquet_has_exact_output_schema_zero_rows_and_is_readable() {
         .is_empty()
     );
     assert!(
-        crate::string_column_values("part-00000000.parquet", &bytes, "_runnel_file_path")
+        crate::string_column_values("part-00000000.parquet", &bytes, "_clyote_file_path")
             .unwrap()
             .is_empty()
     );
@@ -2817,14 +2817,14 @@ fn empty_parquet_has_exact_output_schema_zero_rows_and_is_readable() {
     assert_eq!(
         names,
         [
-            "_runnel_extracted_at",
-            "_runnel_generation_id",
-            "_runnel_loaded_at",
-            "_runnel_metadata_json",
-            "_runnel_raw_id",
+            "_clyote_extracted_at",
+            "_clyote_generation_id",
+            "_clyote_loaded_at",
+            "_clyote_metadata_json",
+            "_clyote_raw_id",
             "id",
             "name",
-            "_runnel_record_json"
+            "_clyote_record_json"
         ]
     );
 }
@@ -2832,12 +2832,12 @@ fn empty_parquet_has_exact_output_schema_zero_rows_and_is_readable() {
 #[test]
 fn dedup_modes_reject_records_without_a_primary_key_before_buffering_them() {
     for write_mode in [
-        runnel_core::execution::WriteMode::AppendDeduped,
-        runnel_core::execution::WriteMode::OverwriteDeduped,
+        clyote_core::execution::WriteMode::AppendDeduped,
+        clyote_core::execution::WriteMode::OverwriteDeduped,
     ] {
         let mut destination = DestinationConfig {
             date_partitioning: None,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
             bucket: "bucket".into(),
             prefix: "prefix/".into(),
@@ -2881,7 +2881,7 @@ fn dedup_modes_reject_records_without_a_primary_key_before_buffering_them() {
                 .unwrap_err();
             match err {
                 ExecutionError::Mapping(mapping) => {
-                    assert_eq!(mapping.code(), runnel_core::dedup::PRIMARY_KEY_MISSING_CODE);
+                    assert_eq!(mapping.code(), clyote_core::dedup::PRIMARY_KEY_MISSING_CODE);
                     assert_eq!(mapping.stream_index(), 0);
                     assert_eq!(mapping.record_index(), 1);
                     assert_eq!(mapping.path(), "/id");
@@ -2896,8 +2896,8 @@ fn dedup_modes_reject_records_without_a_primary_key_before_buffering_them() {
 
 #[test]
 fn a_present_cursor_that_does_not_parse_fails_the_ranking() {
-    use runnel_core::dedup::{CursorColumn, CursorType, WinnerRank};
-    use runnel_core::execution::ExecutionError;
+    use clyote_core::dedup::{CursorColumn, CursorType, WinnerRank};
+    use clyote_core::execution::ExecutionError;
     let cursor = CursorColumn {
         field: "date".to_owned(),
         kind: CursorType::Date,

@@ -1,16 +1,16 @@
 //! The count of secret reads by closed class, read back from an in-memory exporter.
 use super::*;
+use clyote_core::telemetry::{FeatureMetrics, with_feature_metrics};
 use opentelemetry::metrics::MeterProvider;
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, SdkMeterProvider,
     data::{AggregatedMetrics, MetricData},
 };
-use runnel_core::telemetry::{FeatureMetrics, with_feature_metrics};
 
 fn local(value: &serde_json::Value) -> LocalSecrets {
     // The reference rules are process-wide; a read of a pinned reference is refused without them.
     super::tests::register_rules();
-    let path = std::env::temp_dir().join(format!("runnel-secret-fetch-{}", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("clyote-secret-fetch-{}", uuid::Uuid::new_v4()));
     std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
     let result = LocalSecrets::read(&path).unwrap();
     std::fs::remove_file(path).unwrap();
@@ -23,7 +23,7 @@ fn each_read_counts_once_under_ok_or_the_class_of_its_failure() {
     let provider = SdkMeterProvider::builder()
         .with_periodic_exporter(exporter.clone())
         .build();
-    let metrics = FeatureMetrics::new(&provider.meter("runnel"));
+    let metrics = FeatureMetrics::new(&provider.meter("clyote"));
     let _guard =
         with_feature_metrics(opentelemetry::Context::new(), std::sync::Arc::new(metrics)).attach();
 
@@ -40,7 +40,7 @@ fn each_read_counts_once_under_ok_or_the_class_of_its_failure() {
     assert!(
         secrets
             .access(
-                "env:RUNNEL_ABSENT_VARIABLE_FOR_TESTS",
+                "env:CLYOTE_ABSENT_VARIABLE_FOR_TESTS",
                 Duration::from_secs(1)
             )
             .is_err()
@@ -52,7 +52,7 @@ fn each_read_counts_once_under_ok_or_the_class_of_its_failure() {
     let metric = batches[0]
         .scope_metrics()
         .flat_map(|scope| scope.metrics())
-        .find(|metric| metric.name() == "runnel.secret.fetches")
+        .find(|metric| metric.name() == "clyote.secret.fetches")
         .expect("the counter is exported");
     let AggregatedMetrics::U64(MetricData::Sum(data)) = metric.data() else {
         panic!("counter")

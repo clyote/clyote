@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_s3_client::credentials::{CredentialsProvider, S3Credentials};
-use runnel_s3_client::sigv4::{SigV4Input, sha256_hex, sign_request};
+use clyote_s3_client::credentials::{CredentialsProvider, S3Credentials};
+use clyote_s3_client::sigv4::{SigV4Input, sha256_hex, sign_request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -151,7 +151,7 @@ impl std::fmt::Display for DataApiError {
 
 impl std::error::Error for DataApiError {}
 
-/// Sign a Redshift Data API POST request using [`runnel_s3_client::sigv4::sign_request`].
+/// Sign a Redshift Data API POST request using [`clyote_s3_client::sigv4::sign_request`].
 pub fn sign_data_api_request(
     action: &str,
     endpoint_url: &str,

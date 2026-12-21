@@ -1,6 +1,6 @@
-//! ClickHouse HTTP destination adapter for Runnel.
+//! ClickHouse HTTP destination adapter for Clyote.
 //!
-//! Uses the ClickHouse HTTP interface over HTTPS via `runnel-http` (rustls).
+//! Uses the ClickHouse HTTP interface over HTTPS via `clyote-http` (rustls).
 //! Plain HTTP is refused except for explicit loopback configurations.
 
 pub mod client;

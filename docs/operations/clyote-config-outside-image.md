@@ -1,0 +1,95 @@
+# Supplying Clyote configuration outside the image
+
+The release image contains the binaries and the official manifests. A Pipeline names its
+manifest by id, and `clyote pipeline create --source pokeapi` copies the shipped manifest into
+`manifests/pokeapi/` of the bundle and pins it in `product.lock`. Publish a Pipeline
+outside the image and deploy a service with this command (all names are placeholders):
+
+```sh
+clyote serve --pipeline gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
+```
+
+The runtime service account needs permission to read the configuration objects. Each service
+reads its configuration at startup and keeps a private temporary snapshot for its run children;
+a bucket change takes effect when a new instance starts. A Pipeline holds its source and
+destination as blocks that name a manifest by id. The service fetches the Pipeline at
+`_clyote/config/pipelines/<name>.yaml` and its source manifest at
+`_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the bundle whose
+`pipelines/` folder holds the Pipeline. A destination is compiled into the binary, so nothing is
+fetched for it, and only a destination that keeps its control state in Cloud Storage is accepted. A
+Pipeline in the retired form, which linked Source and Destination documents, is refused. A link
+cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
+
+A source manifest, shipped or new, is an object of the bundle: upload it under
+`_clyote/config/manifests/<id>/manifest.yaml` (or `<root>/config/manifests/<id>/manifest.yaml` locally).
+`clyote pipeline create --source <id>` copies a shipped manifest into the bundle for you.
+
+The same bundle can live outside a bucket. `CLYOTE_CONFIG_DIR` names the local root, the analog of
+`_clyote/`; without it the CLI uses `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. The root
+mirrors the bucket's hidden area: `config/` holds the bundle (`pipelines/` and
+`manifests/`) and `control/` holds the runtime control area, so a bare
+selector resolves there:
+
+```sh
+clyote run --pipeline pokeapi        # ~/.config/clyote/config/pipelines/pokeapi.yaml
+```
+
+A `clyote pipeline create` repository is the `config/` bundle: place it at `<root>/config/` locally, or
+upload its contents to `_clyote/config/` in a bucket.
+
+A Pipeline document holds its source and destination blocks, the stream selection,
+limits, and output settings:
+
+```sh
+clyote run --pipeline <pipeline-document>
+```
+
+A selector with a path (an absolute or relative path, or a `gs://` URI) is used as written.
+
+Set `CLYOTE_PIPELINE_CONFIG_SHA256` to the hexadecimal SHA-256 of the exact Pipeline bytes.
+Set `CLYOTE_MANIFEST_SHA256` to the hexadecimal SHA-256 of the exact bytes of the source manifest.
+Either pin may be omitted; an invalid or mismatching pin stops startup. A multi-pipeline `--serve-project` refuses this single global manifest pin; it does not support per-entry manifest pins yet. The
+pipeline pin covers the Pipeline bytes, including its `source` and `destination` blocks, and not the manifest file;
+pin that with `CLYOTE_MANIFEST_SHA256`. Pin a Secret Manager version
+in the `secrets` of the `source` block rather than putting secret values in a Pipeline.
+
+To publish without a build, create the Pipeline and its manifest locally, upload them under
+`_clyote/config/pipelines/` and `_clyote/config/manifests/<id>/`, compute their SHA-256, and deploy a new Cloud Run revision with its URI and
+pin. Keep each prior pipeline object under a distinct name
+and rollback by deploying a revision that points to that previous URI and its matching pin. Use a
+new manifest id and pin for changes to a manifest. Do not overwrite a
+published object that another revision may need to fetch during a restart.
+
+The Pipeline `limits` block selects execution limits, and its `resources` block can set
+`batch_records`, `batch_bytes`, `record_bytes` and `parent_cache_bytes` (process memory is set with `--memory-limit-bytes`);
+explicit run or serve flags take precedence. When a destination supports window commits, a
+pipeline with one eligible incremental stream in `append` defaults to
+`commit_granularity: window`. It commits the output and cursor after each completed datetime
+window. Set `commit_granularity: run` to publish once after a successful run. Full refresh,
+overwrite, deduplicating writes, and pipelines with multiple streams default to run-level
+commits. `files.reuse_existing` is also a Pipeline setting. Log level remains a process setting via `--log-level` or
+`CLYOTE_LOG_LEVEL`, and structured logs are JSON lines. Independent backfill `--from` and `--to`
+arguments are not implemented yet; use only supported, validated window configuration.
+
+For the Herbarium example, upload your reviewed manifest under `_clyote/config/manifests/<id>/manifest.yaml` and name `<id>` in the `source` block of the Pipeline.
+
+Current command-only operational settings include `--max-active-runs`,
+`--max-runs`, `--bind`, `--port`, `--idempotency-key` and `--json`. They are not yet Pipeline
+fields. These include process, listener and per-invocation settings as well as the run-chain cap;
+there is no selectable text log format in the current CLI.
+
+## GCS control objects
+
+The hidden area of a destination has three reserved directories and nothing else at its root.
+The configured destination prefix, when present, precedes `_clyote/`:
+
+| Folder under `_clyote/` | Content |
+|---|---|
+| `config/` | The operator-published bundle: `pipelines/` and `manifests/` |
+| `control/` | Mutable run state: `pipelines/` (commit pointers, cursors), `runs/`, `commits/`, `outcomes/`, `maintenance/`, `owners/` (raw-folder ownership) and `enrich/` |
+| `staging/` | Staged output, `staging/<pipeline>/<run>/<attempt>/...` |
+
+One layout applies to every process that shares a control root: Clyote, Clyote Transform, Clyote Enrich and
+Clyote Ops. Grant those processes object access on `_clyote/control/`, read access on
+`_clyote/config/` where they read configuration from the bucket, and the staging grants the run
+needs. Staged and published data keep their paths; only control records moved under `control/`.

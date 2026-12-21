@@ -1,15 +1,15 @@
 //! The `table: iceberg` contract: the rules an object destination applies to an Iceberg table, the
 //! check that a document declares one, and the settings its snapshot publication reads. The core
-//! runs the rules through its table-format hook, so `runnel-core` names no Iceberg rule.
+//! runs the rules through its table-format hook, so `clyote-core` names no Iceberg rule.
 use crate::catalog::{ClientAuth, LocationScheme};
-use runnel_core::destinations::{TableFormat, destination_document, register_table_format};
-use runnel_core::mapping::MetadataNames;
-use runnel_core::{Diagnostic, diagnostic, execution};
+use clyote_core::destinations::{TableFormat, destination_document, register_table_format};
+use clyote_core::mapping::MetadataNames;
+use clyote_core::{Diagnostic, diagnostic, execution};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
-/// The table's JSON schema with the `_runnel_*` control columns, which the sink writes into every
-/// data file; the table takes them with the reserved field IDs of `runnel_formats::iceberg`.
+/// The table's JSON schema with the `_clyote_*` control columns, which the sink writes into every
+/// data file; the table takes them with the reserved field IDs of `clyote_formats::iceberg`.
 pub fn with_control_columns(json_schema: &Value) -> Value {
     let mut schema = json_schema.clone();
     let names = MetadataNames::new();
@@ -35,7 +35,7 @@ pub fn with_control_columns(json_schema: &Value) -> Value {
 
 /// The BigLake REST host. A BigLake document's uri must name it, so Google's token never goes elsewhere.
 const BIGLAKE_HOST: &str = "biglake.googleapis.com";
-const CATALOG_CODE: &str = "RNL-DESTINATION-ICEBERG-CATALOG-INVALID";
+const CATALOG_CODE: &str = "CLY-DESTINATION-ICEBERG-CATALOG-INVALID";
 const CATALOG_MESSAGE: &str =
     "The catalog must be biglake with an https uri and a non-empty warehouse.";
 const BIGLAKE_HOST_MESSAGE: &str = "A biglake catalog uri must be an https URL on biglake.googleapis.com, without userinfo, query or fragment.";
@@ -54,7 +54,7 @@ const TOKEN_URI_MESSAGE: &str =
 const CREDENTIALS_REQUIRED_MESSAGE: &str =
     "Bearer and oauth2 auth need credentials_ref, a valid secret reference.";
 const CREDENTIALS_FORBIDDEN_MESSAGE: &str = "Catalog auth none takes no credentials_ref.";
-const GLUE_CODE: &str = "RNL-DESTINATION-ICEBERG-GLUE-INVALID";
+const GLUE_CODE: &str = "CLY-DESTINATION-ICEBERG-GLUE-INVALID";
 const GLUE_WAREHOUSE_MESSAGE: &str =
     "A glue catalog needs a warehouse that is the 12-digit AWS account ID.";
 const GLUE_STORE_MESSAGE: &str =
@@ -113,7 +113,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
         Some("iceberg") => {}
         Some(_) => {
             errors.push(diagnostic(
-                "RNL-DESTINATION-TABLE-INVALID",
+                "CLY-DESTINATION-TABLE-INVALID",
                 "destination",
                 "/table",
                 "Destination table must be files or iceberg.",
@@ -128,7 +128,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
         .is_some_and(|table| split_template(table).is_some());
     if (templated && selected == 0) || (!templated && selected != 1) {
         errors.push(diagnostic(
-            "RNL-DESTINATION-ICEBERG-STREAM-COUNT",
+            "CLY-DESTINATION-ICEBERG-STREAM-COUNT",
             "destination",
             "/streams",
             "An Iceberg table publishes exactly one selected stream in this release.",
@@ -136,7 +136,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
     }
     if destination.get("format").and_then(Value::as_str) != Some("parquet") {
         errors.push(diagnostic(
-            "RNL-DESTINATION-ICEBERG-FORMAT-INVALID",
+            "CLY-DESTINATION-ICEBERG-FORMAT-INVALID",
             "destination",
             "/format",
             "An Iceberg table writes Parquet data files.",
@@ -148,7 +148,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
         .and_then(execution::WriteMode::parse);
     if write_mode.is_none() {
         errors.push(diagnostic(
-            "RNL-DESTINATION-ICEBERG-WRITE-MODE-INVALID",
+            "CLY-DESTINATION-ICEBERG-WRITE-MODE-INVALID",
             "destination",
             "/write_mode",
             "An Iceberg table supports append, append_deduped, overwrite and overwrite_deduped.",
@@ -164,7 +164,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
             != 1
     {
         errors.push(diagnostic(
-            "RNL-DESTINATION-ICEBERG-COMPACTION-INVALID",
+            "CLY-DESTINATION-ICEBERG-COMPACTION-INVALID",
             "destination",
             "/compact_every_runs",
             "append_deduped on an Iceberg table needs compact_every_runs 1, so each snapshot is duplicate-free.",
@@ -176,7 +176,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
     // one spec cannot take, so it is refused here.
     if stream_overrides_date_partitioning(destination) {
         errors.push(diagnostic(
-            "RNL-DESTINATION-ICEBERG-PARTITIONING-INVALID",
+            "CLY-DESTINATION-ICEBERG-PARTITIONING-INVALID",
             "destination",
             "/stream_overrides",
             "An Iceberg table takes date_partitioning in the output block only; remove it from the stream.",
@@ -184,7 +184,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
     }
     let Some(iceberg) = destination.get("iceberg").and_then(Value::as_object) else {
         errors.push(diagnostic(
-            "RNL-DESTINATION-ICEBERG-INVALID",
+            "CLY-DESTINATION-ICEBERG-INVALID",
             "destination",
             "/iceberg",
             "An Iceberg table requires iceberg.catalog, iceberg.namespace and iceberg.table.",
@@ -206,7 +206,7 @@ fn validate_iceberg(destination: &Value, selected: usize, errors: &mut Vec<Diagn
         };
         if !valid {
             errors.push(diagnostic(
-                "RNL-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
+                "CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
                 "destination",
                 if name == "namespace" {
                     "/iceberg/namespace"
@@ -397,7 +397,7 @@ fn validate_catalog(
             .is_some_and(|namespace| namespace.contains(NAMESPACE_SEPARATOR))
     {
         errors.push(diagnostic(
-            "RNL-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
+            "CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
             "destination",
             "/iceberg/namespace",
             S3TABLES_NAMESPACE_MESSAGE,
@@ -705,10 +705,10 @@ fn validate_credentials_ref(
     let reference = catalog.get("credentials_ref");
     if reference
         .and_then(Value::as_str)
-        .is_some_and(runnel_core::secrets::names_reserved_variable)
+        .is_some_and(clyote_core::secrets::names_reserved_variable)
     {
         errors.push(diagnostic(
-            "RNL-SECRET-ENV-RESERVED",
+            "CLY-SECRET-ENV-RESERVED",
             "destination",
             "/iceberg/catalog/credentials_ref",
             "A secret given as env: may not name a serve token variable.",
@@ -722,13 +722,13 @@ fn validate_credentials_ref(
         reference.and_then(|value| {
             let valid = value
                 .as_str()
-                .is_some_and(runnel_core::secrets::reference_is_valid);
+                .is_some_and(clyote_core::secrets::reference_is_valid);
             (!valid).then_some(CREDENTIALS_OPTIONAL_MESSAGE)
         })
     } else {
         let valid = reference
             .and_then(Value::as_str)
-            .is_some_and(runnel_core::secrets::reference_is_valid);
+            .is_some_and(clyote_core::secrets::reference_is_valid);
         (!valid).then_some(CREDENTIALS_REQUIRED_MESSAGE)
     };
     if let Some(message) = message {

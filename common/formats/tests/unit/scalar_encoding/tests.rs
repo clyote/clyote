@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn timestamp_and_time_results_are_unchanged() {
-    // (text, parse_timestamp, parse_time), captured before `runnel_core::time`.
+    // (text, parse_timestamp, parse_time), captured before `clyote_core::time`.
     const GOLDEN: &[(&str, Option<i64>, Option<i64>)] = &[
         ("2026-09-29T08:00:00Z", Some(1_790_668_800_000_000), None),
         (

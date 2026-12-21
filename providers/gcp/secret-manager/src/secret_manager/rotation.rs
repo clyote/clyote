@@ -1,8 +1,8 @@
 //! Credential-scoped CAS claims. There is deliberately no expiry/takeover: an OAuth provider
 //! cannot fence a suspended owner, and an unknown exchange may have spent its refresh token.
 use super::*;
-use runnel_core::commit::CasResult;
-use runnel_gcs_client::{GoogleStorageClient, StorageClient};
+use clyote_core::commit::CasResult;
+use clyote_gcs_client::{GoogleStorageClient, StorageClient};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::Instant;
@@ -156,8 +156,8 @@ impl<C: StorageClient> RotationCoordinator for GcsRotationCoordinator<C> {
 
 /// Configuration is independent of destination selection, including source-only CLI commands.
 pub(super) fn configured_bucket() -> Result<String, ExecutionError> {
-    let configured = std::env::var(runnel_core::product::env::OAUTH_COORDINATION_BUCKET)
-        .or_else(|_| std::env::var(runnel_core::product::env::CONTROL_BUCKET))
+    let configured = std::env::var(clyote_core::product::env::OAUTH_COORDINATION_BUCKET)
+        .or_else(|_| std::env::var(clyote_core::product::env::CONTROL_BUCKET))
         .map_err(|_| ExecutionError::Secret)?;
     if !(3..=222).contains(&configured.len())
         || !configured.bytes().all(|c| {

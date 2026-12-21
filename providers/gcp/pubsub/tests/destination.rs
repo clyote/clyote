@@ -3,15 +3,15 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use chrono::DateTime;
-use runnel_core::commit::WriteMode;
-use runnel_core::destinations::StreamSelection;
-use runnel_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{
+use clyote_core::commit::WriteMode;
+use clyote_core::destinations::StreamSelection;
+use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{
     EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, META_COLUMN, RAW_ID_COLUMN,
     RunLoad,
 };
-use runnel_pubsub::destination::{PubSubDestinationConfig, encode_pubsub_message, publish_batches};
+use clyote_pubsub::destination::{PubSubDestinationConfig, encode_pubsub_message, publish_batches};
 use serde_json::{Value, json};
 
 /// Confirms every batch with one message ID per message, except the batch whose position is
@@ -133,8 +133,8 @@ fn a_batch_without_one_message_id_per_message_is_not_confirmed() {
 /// nothing the document, the token or the service held.
 #[test]
 fn a_refused_batch_notes_its_step_and_reason_class_and_no_text() {
-    use runnel_core::destinations::signals::Reason;
-    use runnel_core::sources::failure::take_failure;
+    use clyote_core::destinations::signals::Reason;
+    use clyote_core::sources::failure::take_failure;
     let _ = take_failure();
     let mut http = RecordingHttp {
         fail_at: Some(1),
@@ -149,7 +149,7 @@ fn a_refused_batch_notes_its_step_and_reason_class_and_no_text() {
     assert_eq!(noted.component, "pubsub");
     assert_eq!(noted.step, "batch_publish");
     assert_eq!(noted.reason, Some("server"));
-    assert_eq!(noted.code, "RNL-EXECUTION-SINK");
+    assert_eq!(noted.code, "CLY-EXECUTION-SINK");
     assert!(Reason::of_label("server").is_some());
     let text = format!("{noted:?}");
     for value in ["acme-gcp", "raw-events", "ya29", "127.0.0.1", "messageIds"] {
@@ -160,7 +160,7 @@ fn a_refused_batch_notes_its_step_and_reason_class_and_no_text() {
 /// A batch the service did not confirm message by message is its own class, not a status class.
 #[test]
 fn an_unconfirmed_batch_notes_the_unconfirmed_class() {
-    use runnel_core::sources::failure::take_failure;
+    use clyote_core::sources::failure::take_failure;
     let _ = take_failure();
     let mut http = RecordingHttp {
         short_at: Some(0),
@@ -215,8 +215,8 @@ fn a_retry_resends_the_confirmed_batch_with_the_same_record_ids() {
 
 #[test]
 fn an_incremental_selection_without_a_control_location_is_refused_at_validation() {
-    let _ = runnel_pubsub::destination::register_destination();
-    let contract = &runnel_core::destinations::registered("pubsub")
+    let _ = clyote_pubsub::destination::register_destination();
+    let contract = &clyote_core::destinations::registered("pubsub")
         .expect("registered")
         .contract;
     let selection = |mode: &str| StreamSelection {
@@ -234,14 +234,14 @@ fn an_incremental_selection_without_a_control_location_is_refused_at_validation(
     );
     let refused = contract.validate(&destination, &[selection("incremental")]);
     assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(refused[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
 
     // With append, the refusal names the control location that is missing.
     let mut appending = destination.clone();
     appending["write_mode"] = json!("append");
     let refused = contract.validate(&appending, &[selection("incremental")]);
     assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(refused[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
     assert!(
         refused[0].message.contains("control"),
         "the message names the setting: {}",
@@ -334,7 +334,7 @@ fn the_offset_of_a_record_within_the_run_increases_and_is_part_of_its_identity()
     }
 }
 
-/// `_runnel_loaded_at` is the load instant of the run, not a copy of `_runnel_extracted_at`, and
+/// `_clyote_loaded_at` is the load instant of the run, not a copy of `_clyote_extracted_at`, and
 /// the attempt that writes is the real one.
 #[test]
 fn the_load_instant_is_not_the_extraction_instant_and_the_attempt_is_the_real_one() {

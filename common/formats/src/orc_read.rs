@@ -17,13 +17,13 @@ use arrow_array::{
     new_null_array,
 };
 use arrow_schema::{DataType, Schema, SchemaRef, TimeUnit};
+use clyote_core::execution::{DeduplicationProgress, ExecutionError, retained_value_bytes};
 use orc_rust::arrow_reader::ArrowReaderBuilder;
 use orc_rust::schema::TimestampPrecision;
-use runnel_core::execution::{DeduplicationProgress, ExecutionError, retained_value_bytes};
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Decode one Runnel ORC output object into mapped output records of the stream's `schema`.
+/// Decode one Clyote ORC output object into mapped output records of the stream's `schema`.
 pub fn decode_orc_records(
     bytes: &[u8],
     schema: &Value,

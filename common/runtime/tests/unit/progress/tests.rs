@@ -12,13 +12,13 @@ impl RecordSink for Staging {
     fn take_checkpoint_objects(
         &mut self,
         _: usize,
-    ) -> Result<Option<Vec<runnel_core::commit::ObjectRef>>, ExecutionError> {
+    ) -> Result<Option<Vec<clyote_core::commit::ObjectRef>>, ExecutionError> {
         Ok(Some(Vec::new()))
     }
 }
 
 impl CompletingRecordSink for Staging {
-    fn finish(self) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    fn finish(self) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         Ok(Vec::new())
     }
 }
@@ -32,8 +32,8 @@ fn a_dedup_refusal_is_an_error_event_with_the_registered_code() {
         fn page(&mut self, _: usize, _: &[Value]) -> Result<(), ExecutionError> {
             Err(self.0.clone())
         }
-        fn destination_buffer_metrics(&self) -> runnel_core::execution::DestinationBufferMetrics {
-            runnel_core::execution::DestinationBufferMetrics {
+        fn destination_buffer_metrics(&self) -> clyote_core::execution::DestinationBufferMetrics {
+            clyote_core::execution::DestinationBufferMetrics {
                 buffered_bytes: 0,
                 peak_buffered_bytes: 0,
                 limit_bytes: 67_108_864,
@@ -43,12 +43,12 @@ fn a_dedup_refusal_is_an_error_event_with_the_registered_code() {
     for (error, code, expected) in [
         (
             ExecutionError::DedupBufferExceeded,
-            "RNL-EXECUTION-DEDUP-BUFFER-EXCEEDED",
+            "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
             true,
         ),
         (
             ExecutionError::DedupSpillCapExceeded,
-            "RNL-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED",
+            "CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED",
             true,
         ),
         (ExecutionError::Sink, "", false),
@@ -72,16 +72,16 @@ fn a_dedup_refusal_is_an_error_event_with_the_registered_code() {
             panic!("one event: {events:?}");
         };
         assert_eq!(event["severity"], "ERROR");
-        assert_eq!(event["message"], "runnel_run_dedup_refused");
+        assert_eq!(event["message"], "clyote_run_dedup_refused");
         assert_eq!(event["code"], code);
         assert_eq!(event["dedup_buffer_limit_bytes"], 67_108_864);
         assert!(event["remedy"].as_str().unwrap().contains("DEDUP_SPILL_"));
-        if code == "RNL-EXECUTION-DEDUP-BUFFER-EXCEEDED" {
+        if code == "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED" {
             assert!(
                 event["remedy"]
                     .as_str()
                     .unwrap()
-                    .contains("RUNNEL_DEDUP_SPILL_DIR")
+                    .contains("CLYOTE_DEDUP_SPILL_DIR")
             );
         }
     }
@@ -89,7 +89,7 @@ fn a_dedup_refusal_is_an_error_event_with_the_registered_code() {
 
 #[test]
 fn progress_wrapper_preserves_consuming_normal_and_compaction_metrics() {
-    use runnel_core::execution::{DestinationBufferMetrics, SinkCompletion};
+    use clyote_core::execution::{DestinationBufferMetrics, SinkCompletion};
     struct Measured;
     impl RecordSink for Measured {
         fn page(&mut self, _: usize, _: &[Value]) -> Result<(), ExecutionError> {
@@ -97,7 +97,7 @@ fn progress_wrapper_preserves_consuming_normal_and_compaction_metrics() {
         }
     }
     impl CompletingRecordSink for Measured {
-        fn finish(self) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+        fn finish(self) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
             Ok(Vec::new())
         }
         fn finish_with_metrics(self) -> Result<SinkCompletion, ExecutionError> {
@@ -184,7 +184,7 @@ fn a_stream_reports_its_counts_at_each_checkpoint_and_at_the_end() {
     sink.finish().unwrap();
     let events = events.borrow();
     assert_eq!(events.len(), 2);
-    assert_eq!(events[0]["message"], "runnel_run_progress");
+    assert_eq!(events[0]["message"], "clyote_run_progress");
     assert_eq!(events[0]["run_id"], "run-1");
     assert_eq!(events[0]["records"], 3);
     assert_eq!(events[0]["pages"], 2);
@@ -203,7 +203,7 @@ fn a_stream_reports_its_counts_at_each_checkpoint_and_at_the_end() {
 
 #[test]
 fn an_admission_refusal_is_an_error_event_naming_destination_buffer() {
-    use runnel_core::execution::AdmissionRefusal;
+    use clyote_core::execution::AdmissionRefusal;
     let events = Rc::new(RefCell::new(Vec::new()));
     let captured = Rc::clone(&events);
     let mut sink = ProgressSink::new(
@@ -225,8 +225,8 @@ fn an_admission_refusal_is_an_error_event_naming_destination_buffer() {
         panic!("one event: {events:?}");
     };
     assert_eq!(event["severity"], "ERROR");
-    assert_eq!(event["message"], "runnel_run_budget_refused");
-    assert_eq!(event["code"], "RNL-RUN-BUDGET");
+    assert_eq!(event["message"], "clyote_run_budget_refused");
+    assert_eq!(event["code"], "CLY-RUN-BUDGET");
     assert_eq!(event["run_id"], "run-256");
     assert_eq!(event["limit"], "destination_buffer");
     assert_eq!(event["destination_buffer_bytes"], 64 * 1024 * 1024);
@@ -255,9 +255,9 @@ fn progress_reports_partition_bounds_file_counts_and_dedup_stream_correlation() 
     sink.page(
         2,
         &[
-            serde_json::json!({"_runnel_partition_date": "2026-09-01", "_runnel_file_status": "reused"}),
-            serde_json::json!({"_runnel_partition_date": "2026-10-15", "_runnel_file_status": "stored"}),
-            serde_json::json!({"_runnel_partition_date": "2026-10-15", "_runnel_file_status": "skipped"}),
+            serde_json::json!({"_clyote_partition_date": "2026-09-01", "_clyote_file_status": "reused"}),
+            serde_json::json!({"_clyote_partition_date": "2026-10-15", "_clyote_file_status": "stored"}),
+            serde_json::json!({"_clyote_partition_date": "2026-10-15", "_clyote_file_status": "skipped"}),
         ],
     )
     .unwrap();

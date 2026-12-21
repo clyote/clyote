@@ -18,10 +18,10 @@ cleanup() {
 }
 case "$mode" in
   --external)
-    [[ ${RUNNEL_TEST_KAFKA_DISPOSABLE:-} == 1 ]] || { echo '--external requires RUNNEL_TEST_KAFKA_DISPOSABLE=1 for a disposable loopback broker' >&2; exit 64; }
-    port=${RUNNEL_TEST_KAFKA_PORT:-}
+    [[ ${CLYOTE_TEST_KAFKA_DISPOSABLE:-} == 1 ]] || { echo '--external requires CLYOTE_TEST_KAFKA_DISPOSABLE=1 for a disposable loopback broker' >&2; exit 64; }
+    port=${CLYOTE_TEST_KAFKA_PORT:-}
     if ! [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || ((port > 65535)); then
-      echo '--external requires RUNNEL_TEST_KAFKA_PORT in 1..65535' >&2
+      echo '--external requires CLYOTE_TEST_KAFKA_PORT in 1..65535' >&2
       exit 64
     fi
     ;;
@@ -31,11 +31,11 @@ case "$mode" in
     ;;
   *) echo "$usage" >&2; exit 64 ;;
 esac
-ci_bin=$(dev/scripts/runnel-ci.sh --print-path)
+ci_bin=$(dev/scripts/clyote-ci.sh --print-path)
 test_log=$(mktemp)
 trap cleanup EXIT
 if [[ $mode == --local-podman ]]; then
-  container_name="runnel-kafka-test-${RANDOM}-${RANDOM}"
+  container_name="clyote-kafka-test-${RANDOM}-${RANDOM}"
   # The broker advertises the address a client must come back to, so the port is chosen first and
   # the container listens, publishes and advertises that same one.
   port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
@@ -57,7 +57,7 @@ if [[ $ready != true ]]; then
   echo 'Disposable loopback Kafka broker did not become ready.' >&2
   exit 1
 fi
-export RUNNEL_TEST_KAFKA_DISPOSABLE=1 RUNNEL_TEST_KAFKA_PORT="$port"
+export CLYOTE_TEST_KAFKA_DISPOSABLE=1 CLYOTE_TEST_KAFKA_PORT="$port"
 # Each check is one ignored test run alone, so the harness check counts exactly one passing test.
 broker_tests=(
   a_run_delivers_every_record_as_one_keyed_message
@@ -88,7 +88,7 @@ check() {
   fi
 }
 for test in "${broker_tests[@]}"; do
-  check broker "$test" cargo test --locked -p runnel-kafka --test broker "$test" -- --ignored --exact --nocapture
+  check broker "$test" cargo test --locked -p clyote-kafka --test broker "$test" -- --ignored --exact --nocapture
 done
 # Each loop passed only after the harness check saw exactly one passing test, so this counts tests
 # that ran. It fails when none did, as an empty list would.

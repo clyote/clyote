@@ -7,11 +7,11 @@
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
-pub(crate) use runnel_core::output_contract::PAYLOAD_COLUMN;
-use runnel_core::output_contract::{Cell, ContractColumn, ControlValues, LogicalType};
+pub(crate) use clyote_core::output_contract::PAYLOAD_COLUMN;
+use clyote_core::output_contract::{Cell, ContractColumn, ControlValues, LogicalType};
 /// The position of the row in its extraction. It exists in the staging table only, where it breaks
 /// ties between rows of one key; a final table never has it.
-pub(crate) const STAGE_ORDINAL_COLUMN: &str = "_runnel_stage_ordinal";
+pub(crate) const STAGE_ORDINAL_COLUMN: &str = "_clyote_stage_ordinal";
 /// PostgreSQL silently truncates an identifier at this many bytes, which could merge two names.
 pub(crate) const MAX_IDENTIFIER_BYTES: usize = 63;
 
@@ -124,7 +124,7 @@ pub fn project_columns(schema: &Value) -> Result<Vec<Column>, String> {
     for (name, property) in properties {
         let pointer = format!("/schema/properties/{}", pointer_escape(name));
         if identifier_error(name).is_some()
-            || runnel_core::output_contract::is_reserved_column(name)
+            || clyote_core::output_contract::is_reserved_column(name)
         {
             return Err(pointer);
         }
@@ -267,11 +267,11 @@ fn decimal_shape(schema: &Value, format: Option<&str>) -> ColumnKind {
         return ColumnKind::Numeric;
     }
     let precision = schema
-        .get("x-runnel-precision")
+        .get("x-clyote-precision")
         .and_then(Value::as_u64)
         .filter(|precision| (1..=38).contains(precision));
     let scale = schema
-        .get("x-runnel-scale")
+        .get("x-clyote-scale")
         .and_then(Value::as_u64)
         .filter(|scale| precision.is_some_and(|precision| *scale <= precision));
     match (

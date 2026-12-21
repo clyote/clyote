@@ -16,7 +16,7 @@ resource "google_pubsub_topic" "pipeline" {
   name    = "${var.name_prefix}--${each.key}"
 }
 
-# These push subscriptions cannot send the Runnel serve token (X-Runnel-Token), and `runnel serve`
+# These push subscriptions cannot send the Clyote serve token (X-Clyote-Token), and `clyote serve`
 # keeps /pubsub behind that token. See the warning on var.pipelines.
 resource "google_pubsub_subscription" "pipeline" {
   for_each = var.pipelines
@@ -78,10 +78,10 @@ resource "google_secret_manager_secret" "pipeline" {
   }
 }
 
-resource "google_artifact_registry_repository" "runnel" {
+resource "google_artifact_registry_repository" "clyote" {
   project       = var.project_id
   location      = var.artifact_registry_location
-  repository_id = "${var.name_prefix}-runnel"
-  description   = "Runnel container images"
+  repository_id = "${var.name_prefix}-clyote"
+  description   = "Clyote container images"
   format        = "DOCKER"
 }

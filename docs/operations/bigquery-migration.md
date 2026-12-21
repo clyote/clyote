@@ -1,23 +1,23 @@
 # BigQuery migration guide
 
-The BigQuery destination is configured through Runnel-owned YAML. A source is
-a Runnel `kind: manifest` document. This adapter implements
-Runnel's table write behavior. Provider conformance is still
+The BigQuery destination is configured through Clyote-owned YAML. A source is
+a Clyote `kind: manifest` document. This adapter implements
+Clyote's table write behavior. Provider conformance is still
 pending, so the compatibility matrix remains provisional and this guide is
 not a production-support claim.
 
 ## Configure a project
 
-Start from `runnel pipeline create --pipeline pokeapi-bigquery-example --source pokeapi
+Start from `clyote pipeline create --pipeline pokeapi-bigquery-example --source pokeapi
 --destination bigquery` with `--destination-value` for `project_id`, `dataset_id` and `location`
-(see [`runnel pipeline create`](../reference/cli.md#runnel-pipeline-create)), then set the write
+(see [`clyote pipeline create`](../reference/cli.md#clyote-pipeline-create)), then set the write
 mode and `output.table_prefix` in the generated `pipeline.yaml` to the intended BigQuery resources.
 The Pipeline below holds the same values. The PokeAPI example
 writes the `name` and `url` fields returned by the list endpoint.
 
 ```yaml
 # pipelines/pokeapi-bigquery-example/pipeline.yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: pokeapi-bigquery-example
 source:
@@ -26,22 +26,22 @@ destination:
   manifest: bigquery
   config:
     project_id: replace-with-your-gcp-project
-    dataset_id: runnel
+    dataset_id: clyote
     location: US
 streams:
   - name: pokemon
     sync_mode: full_refresh
 output:
   write_mode: overwrite
-  table_prefix: runnel
+  table_prefix: clyote
 ```
 
 The stream is written with the schema its manifest declares (`name` and `url`); add
 `output.schema` only to write something else.
 
 Configure the
-separate GCS control bucket with `RUNNEL_CONTROL_BUCKET` for `run` and `serve`;
-BigQuery table transactions do not include Runnel's cursor state in GCS.
+separate GCS control bucket with `CLYOTE_CONTROL_BUCKET` for `run` and `serve`;
+BigQuery table transactions do not include Clyote's cursor state in GCS.
 
 BigQuery requests use Google Application Default Credentials. Validate the
 project manifest locally before running it. The runtime must be able to create
@@ -77,16 +77,16 @@ integer digits does not fit and is written as null with a meta change (a key
 column fails the run instead). Incompatible
 type unions, external references, and cyclic schemas fail closed.
 
-Every table also carries the control columns `_runnel_raw_id`,
-`_runnel_generation_id`, `_runnel_extracted_at` and `_runnel_metadata_json`.
+Every table also carries the control columns `_clyote_raw_id`,
+`_clyote_generation_id`, `_clyote_extracted_at` and `_clyote_metadata_json`.
 
 An append may add optional properties to `schema`. The core proves the change
 additive from the schema documents the runs recorded, and the run then appends
 the new columns to the existing table with one `tables.patch` before it loads
 any rows. Only a property that is not `required`, that the table lacks, and
 that sorts after every column the table has is added: BigQuery appends columns
-and Runnel orders them by name. With the default `direct` layout the table has
-`_runnel_record_json`, so a new `note` column sorts before it and is refused with
+and Clyote orders them by name. With the default `direct` layout the table has
+`_clyote_record_json`, so a new `note` column sorts before it and is refused with
 `TableSchemaMismatch`, with no patch. Type changes, removed or reordered
 columns, new `required` properties and changed nested records stay refused. A
 run that fails after the patch leaves the new columns in the table: a later run
@@ -100,19 +100,19 @@ the patch (see the deployment contract).
 
 Target table names derive from the control bucket, pipeline ID, and stream
 key: `<table_prefix>_<32 hex characters>`. `output.table_prefix` is optional and
-defaults to `runnel`. Deployments that share a dataset
+defaults to `clyote`. Deployments that share a dataset
 and `table_prefix` but use separate control buckets therefore write different
-tables, even when they reuse a pipeline ID. Runnel labels every table it
-creates with `runnel-pipeline=<hex digest of the control bucket and
-pipeline ID>`. The control bucket is the `RUNNEL_CONTROL_BUCKET` selected for
-the run. Runnel refuses an existing table that lacks this deployment's label, reporting
-`RNL-BIGQUERY-TABLE-NOT-OWNED` before staging rows or running any DML. Every
+tables, even when they reuse a pipeline ID. Clyote labels every table it
+creates with `clyote-pipeline=<hex digest of the control bucket and
+pipeline ID>`. The control bucket is the `CLYOTE_CONTROL_BUCKET` selected for
+the run. Clyote refuses an existing table that lacks this deployment's label, reporting
+`CLY-BIGQUERY-TABLE-NOT-OWNED` before staging rows or running any DML. Every
 publication query also asserts the label before it changes data. Before a new
-publication provisions tables or stages records, Runnel sends a BigQuery
+publication provisions tables or stages records, Clyote sends a BigQuery
 `jobs.query` dry-run over the planned dataset's
 `INFORMATION_SCHEMA.TABLE_OPTIONS`; this checks query-job creation and metadata
 access without executing the query. A 403 returns
-`RNL-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED` before those provider effects.
+`CLY-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED` before those provider effects.
 
 The runtime identity needs `bigquery.jobs.create` on the job project and
 `bigquery.tables.get`, `bigquery.tables.list`, `bigquery.routines.get`, and
@@ -125,11 +125,11 @@ needs its separately provisioned table-write permissions.
 
 If a stream's committed table differs in any way (project, dataset, or table
 name) from its deployment-and-pipeline-scoped target, the run fails before
-any provider effect with `RNL-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a table
+any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a table
 written under an earlier naming scheme and a changed `project_id`,
-`dataset_id`, or `table_prefix`. Runnel never renames, migrates, or silently
+`dataset_id`, or `table_prefix`. Clyote never renames, migrates, or silently
 re-points such a stream: keeping its cursor would move it onto an empty table
-and lose history. The only adoption step is `runnel state reset` for the
+and lose history. The only adoption step is `clyote state reset` for the
 stream. It clears the cursor and the committed table reference together, and
 the next run re-syncs into the deployment-and-pipeline-scoped table. The old
 table is left untouched.
@@ -139,12 +139,12 @@ table is left untouched.
 The adapter writes an immutable GCS query intent before submitting the stable
 BigQuery job. Once that intent exists, a retry reconciles its recorded job,
 streams, and cursor candidates without remapping or restaging caller-supplied
-rows. Runnel publishes table references and cursor state only after confirmed
+rows. Clyote publishes table references and cursor state only after confirmed
 query success. This is a recovery guarantee across two systems, not a claim of
 cross-service atomicity.
 
 If recovery finds no BigQuery job for a recorded intent, it first submits the
-fixed placeholder query `SELECT 1 AS runnel_job_id_claim` under the same job
+fixed placeholder query `SELECT 1 AS clyote_job_id_claim` under the same job
 ID. Only after that claim succeeds does it record the attempt as failed.
 BigQuery then rejects a delayed submission of the real query as a duplicate.
 If the claim reports that a job already exists, recovery reconciles that job
@@ -157,15 +157,15 @@ run claim, in addition to best-effort deletion after terminal handling.
 Rows reach a stream's staging table by streaming inserts (`insertAll`) by
 default. `staging_method: load_job` stages them with one load job per stream
 instead: the run writes the stream's rows as newline-delimited JSON to
-`_runnel/staging/<pipeline_id>/<run>/<attempt>/bigquery/<staging table>.ndjson` in the
+`_clyote/staging/<pipeline_id>/<run>/<attempt>/bigquery/<staging table>.ndjson` in the
 control bucket and loads that object (`WRITE_APPEND`, no bad records allowed),
 so there is no streaming-insert cost or quota, and the job ID (derived from the
 run, attempt and staging table) makes a retry find the job it already submitted
 instead of loading twice. The runtime needs to read that object, which a
-deployment's `_runnel/staging/` grant already allows. BigQuery allows 1,500 load jobs per
+deployment's `_clyote/staging/` grant already allows. BigQuery allows 1,500 load jobs per
 table per day; a run uses one per stream. The objects are not referenced after
-the load: a lifecycle rule may delete `_runnel/staging/*/*/*/bigquery/` objects after a
-few days (not other `_runnel/staging/` objects, which committed GCS views reference).
+the load: a lifecycle rule may delete `_clyote/staging/*/*/*/bigquery/` objects after a
+few days (not other `_clyote/staging/` objects, which committed GCS views reference).
 Permanent target tables do not receive an adapter-imposed expiration.
 
 ## Acceptance status

@@ -12,7 +12,7 @@ node_modules
 # exception. Docker applies the second form, but `gcloud builds submit` reads this file with the
 # rules of .gitignore, where nothing below an excluded directory can be included again: it dropped
 # dev/test-fixtures/Cargo.toml, and with it the workspace. A test
-# (runnel/cli/tests/release_workflow.rs) rejects an exception whose parent directory is excluded.
+# (clyote/cli/tests/release_workflow.rs) rejects an exception whose parent directory is excluded.
 sources/*
 !sources/image-manifest-allowlist.sha256
 !sources/index.json
@@ -28,14 +28,14 @@ docs/compatibility/*
 !docs/compatibility/THIRD_PARTY_NOTICES.md
 !docs/operations/
 docs/operations/*
-# runnel-mcp embeds these three pages (runnel/mcp/src/resources.rs).
+# clyote-mcp embeds these three pages (clyote/mcp/src/resources.rs).
 !docs/operations/connector-from-documentation.md
 !docs/reference/
 docs/reference/*
-!docs/reference/runnel-manifest.md
+!docs/reference/clyote-manifest.md
 !docs/reference/glossary.md
 # Cargo reads every workspace member while it resolves the workspace: the manifest, each target path
-# the manifest names (the tests of runnel-ci among them) and the sources. Each member directory under
+# the manifest names (the tests of clyote-ci among them) and the sources. Each member directory under
 # dev/ is kept whole; the other directories of dev/ stay out of the context.
 dev/*
 !dev/benchmarks/
@@ -45,5 +45,5 @@ dev/benchmarks/*
 !dev/benchmarks/reference-run/
 !dev/tools/
 dev/tools/*
-!dev/tools/runnel-ci/
+!dev/tools/clyote-ci/
 !dev/test-fixtures/

@@ -7,11 +7,11 @@
 //! hold on the resumable path too. It says nothing about Google's service.
 //!
 //! Ignored by default, and each test returns early with a printed reason unless
-//! `RUNNEL_TEST_FLOCI_GCP` is set and the emulator answers its health check. The large objects are
+//! `CLYOTE_TEST_FLOCI_GCP` is set and the emulator answers its health check. The large objects are
 //! 16 MiB and 16 MiB plus one byte: against the emulator the SDK already starts a resumable
 //! session at exactly 16 MiB (seen in the emulator's request log), so that is the smallest object
 //! above the switch. The emulator holds objects in memory, so give it its default 768 MiB limit.
-use runnel_gcs_client::{ObjectError, StorageClient, StreamingUpload};
+use clyote_gcs_client::{ObjectError, StorageClient, StreamingUpload};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, io::Cursor, time::Duration};
 #[path = "support/emulator.rs"]
@@ -90,8 +90,8 @@ fn a_streamed_resumable_upload_keeps_metadata_and_its_create_only_and_replace_pr
         chunk_bytes: QUANTUM,
         content_type: "audio/ogg".into(),
         metadata: HashMap::from([
-            ("runnel-key".into(), "example-key".into()),
-            ("runnel-run".into(), "example-run".into()),
+            ("clyote-key".into(), "example-key".into()),
+            ("clyote-run".into(), "example-run".into()),
         ]),
     };
     // Two full chunks and a short last one, so that the session needs a final, partial request.

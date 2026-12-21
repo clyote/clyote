@@ -1,4 +1,4 @@
-//! `runnel-enrich taxonomy approve`: from an edited draft to the approved taxonomy file.
+//! `clyote-enrich taxonomy approve`: from an edited draft to the approved taxonomy file.
 //!
 //! In order: the draft is read and checked (an invalid edit is refused, and so is a taxonomy that is
 //! already approved); the pipeline is checked offline and its smart classification selected; the
@@ -8,11 +8,11 @@
 //! and the approved file is written last, atomically, so a refusal or a failed write leaves the old
 //! file as it was.
 
-use runnel_runtime::exit::EXIT_SUCCESS;
+use clyote_runtime::exit::EXIT_SUCCESS;
 use std::path::{Path, PathBuf};
 
-use runnel_enrich::{Diagnostic, Taxonomy, VersionChange};
-use runnel_runtime::result::Console;
+use clyote_enrich::{Diagnostic, Taxonomy, VersionChange};
+use clyote_runtime::result::Console;
 use serde_json::json;
 
 use super::{Documents, backfill, failed, refuse, select};
@@ -65,7 +65,7 @@ fn read(path: &Path) -> Result<Taxonomy, Failure> {
     }
     let text =
         std::fs::read_to_string(path).map_err(|e| unreadable(path, &e.kind().to_string()))?;
-    runnel_enrich::parse_taxonomy_yaml(&text).map_err(|found| {
+    clyote_enrich::parse_taxonomy_yaml(&text).map_err(|found| {
         Failure(
             found
                 .into_iter()
@@ -199,7 +199,7 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
         .clone()
         .unwrap_or_else(|| directory.join(target.file));
     let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let approved = match runnel_enrich::approve_taxonomy(&draft, &args.by, &at) {
+    let approved = match clyote_enrich::approve_taxonomy(&draft, &args.by, &at) {
         Ok(approved) => approved,
         Err(found) => return refuse(console, json, &Failure(found)),
     };

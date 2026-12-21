@@ -1,13 +1,13 @@
 //! Exact decimal columns for JSON Schema `number` properties, through the public API. Without the
 //! `decimal` setting every number column stays a 64-bit float: those bytes are pinned below.
-use runnel_core::{
+use clyote_core::{
     destinations::{DestinationContract, LoadedDestination, ObjectDestinationContract},
     execution::{
         CompletingRecordSink, DeduplicationInput, DestinationConfig, ExecutionError, ObjectPort,
         RecordSink, WriteMode,
     },
 };
-use runnel_formats::{
+use clyote_formats::{
     BatchLimits, ConfiguredRecordSink, decode_avro_records, decode_parquet_records,
 };
 use serde_json::{Value, json};
@@ -178,9 +178,9 @@ fn money_schema() -> Value {
 /// Rows whose numbers have exact decimal text and a float spelling.
 fn money_rows() -> Vec<Value> {
     vec![
-        json!({"id": 1, "price": 12.5, "discount": null, "name": "a", "_runnel_record_json": "{}"}),
-        json!({"id": 2, "price": 0.000000001, "discount": 0.25, "name": "b", "_runnel_record_json": "{}"}),
-        json!({"id": 3, "price": 1000, "discount": null, "name": "c", "_runnel_record_json": "{}"}),
+        json!({"id": 1, "price": 12.5, "discount": null, "name": "a", "_clyote_record_json": "{}"}),
+        json!({"id": 2, "price": 0.000000001, "discount": 0.25, "name": "b", "_clyote_record_json": "{}"}),
+        json!({"id": 3, "price": 1000, "discount": null, "name": "c", "_clyote_record_json": "{}"}),
     ]
 }
 
@@ -249,7 +249,7 @@ fn default_number_columns_are_unchanged() {
             column.compression(),
             parquet::basic::Compression::ZSTD(_)
         ));
-        if ["_runnel_raw_id", "_runnel_record_json"].contains(&column.column_descr().name()) {
+        if ["_clyote_raw_id", "_clyote_record_json"].contains(&column.column_descr().name()) {
             assert!(column.dictionary_page_offset().is_none());
         }
     }
@@ -265,8 +265,8 @@ fn default_number_columns_are_unchanged() {
     assert_eq!(
         digests,
         [
-            "e22ae9f6897b0fe651c732e4fae3b38b712b317511488fb221916d729cefab96",
-            "4091ae94a3d99a37f6b8979d66e535d9146d3a37d8a543de5cfcf4dc16dc5edd",
+            "cdd2886d7f0bc5ebe67dd61da1bb0e9c0367eb33c718a46aec995514f8fd9060",
+            "b3ec9f1870ef8a2b3510b9729d5a97f9fc15e53f5d0fefbc6468dee3729d144a",
         ]
     );
     // The float reader is the default: no exact text is promised for these columns.
@@ -311,10 +311,10 @@ fn money_texts(rows: &[Value]) -> Vec<(i64, String, String)> {
 
 fn decimal_rows() -> Vec<Value> {
     vec![
-        json!({"id": 1, "price": num("12.5"), "discount": null, "name": "a", "_runnel_record_json": "{}"}),
-        json!({"id": 2, "price": num("-0.000000001"), "discount": num("0.25"), "name": "b", "_runnel_record_json": "{}"}),
-        json!({"id": 3, "price": num("1000"), "discount": null, "name": "c", "_runnel_record_json": "{}"}),
-        json!({"id": 4, "price": num("12345678901234567890.123456789"), "discount": num("-0.5"), "name": "d", "_runnel_record_json": "{}"}),
+        json!({"id": 1, "price": num("12.5"), "discount": null, "name": "a", "_clyote_record_json": "{}"}),
+        json!({"id": 2, "price": num("-0.000000001"), "discount": num("0.25"), "name": "b", "_clyote_record_json": "{}"}),
+        json!({"id": 3, "price": num("1000"), "discount": null, "name": "c", "_clyote_record_json": "{}"}),
+        json!({"id": 4, "price": num("12345678901234567890.123456789"), "discount": num("-0.5"), "name": "d", "_clyote_record_json": "{}"}),
     ]
 }
 
@@ -380,8 +380,8 @@ fn parquet_decimal_round_trip_all_precisions() {
         let schema = money_schema();
         let config = config("parquet", &schema, decimal_options(precision, scale));
         let rows = vec![
-            json!({"id": 1, "price": num(high), "discount": null, "name": "a", "_runnel_record_json": "{}"}),
-            json!({"id": 2, "price": num(low), "discount": num(low), "name": "b", "_runnel_record_json": "{}"}),
+            json!({"id": 1, "price": num(high), "discount": null, "name": "a", "_clyote_record_json": "{}"}),
+            json!({"id": 2, "price": num(low), "discount": num(low), "name": "b", "_clyote_record_json": "{}"}),
         ];
         let stored = write(&config, &rows);
         let bytes = bytes::Bytes::copy_from_slice(&stored[0].1);
@@ -402,7 +402,7 @@ fn parquet_decimal_round_trip_all_precisions() {
 }
 
 fn money(id: i64, price: &str) -> Value {
-    json!({"id": id, "price": num(price), "discount": null, "name": "x", "_runnel_record_json": "{}"})
+    json!({"id": id, "price": num(price), "discount": null, "name": "x", "_clyote_record_json": "{}"})
 }
 
 #[test]

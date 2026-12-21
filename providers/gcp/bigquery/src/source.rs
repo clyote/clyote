@@ -1,22 +1,22 @@
 //! Bounded native Google BigQuery source-family adapter (`kind: bigquery`).
 //!
 //! Reads tables via the BigQuery REST v2 API (`tables.get`, `jobs.query`, and
-//! `jobs.getQueryResults` pagination) through Runnel's `HttpPort` with Google
+//! `jobs.getQueryResults` pagination) through Clyote's `HttpPort` with Google
 //! ADC or an explicit OAuth bearer token secret (`source.secrets.access_token`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use runnel_core::commit::{CursorStateKind, SourceSyncMode};
-use runnel_core::execution::{
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::execution::{
     ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, Mode, SyncMode,
 };
-use runnel_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
-use runnel_core::sources::{
+use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition,
 };
-use runnel_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 use crate::bigquery_rest::BIGQUERY_API_ROOT;
@@ -81,7 +81,7 @@ impl SourceAdapter for BigQuerySource {
         &self,
         source_document: &Value,
         pipeline: &Value,
-    ) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+    ) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
         compile_document(source_document, pipeline)
     }
 
@@ -95,8 +95,8 @@ fn diag(
     document: &'static str,
     path: impl Into<String>,
     message: &'static str,
-) -> runnel_core::Diagnostic {
-    runnel_core::diagnostic(code, document, path, message)
+) -> clyote_core::Diagnostic {
+    clyote_core::diagnostic(code, document, path, message)
 }
 
 fn reject_unknown(
@@ -105,7 +105,7 @@ fn reject_unknown(
     document: &'static str,
     path: &str,
     code: &'static str,
-) -> Result<(), runnel_core::Diagnostic> {
+) -> Result<(), clyote_core::Diagnostic> {
     let map = object
         .as_object()
         .ok_or_else(|| diag(code, document, path, "Expected an object."))?;
@@ -155,14 +155,14 @@ fn valid_api_root(raw: &str) -> bool {
 fn compile_document(
     document: &Value,
     pipeline: &Value,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let config = pipeline
         .get("config")
         .and_then(Value::as_object)
         .cloned()
         .ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-CONFIG-INVALID",
+                "CLY-BIGQUERY-CONFIG-INVALID",
                 "pipeline",
                 "/config",
                 "Pipeline requires a BigQuery config object.",
@@ -181,7 +181,7 @@ fn compile_document(
         .filter(|p| valid_bq_project(p))
         .ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-IDENTIFIER-INVALID",
+                "CLY-BIGQUERY-IDENTIFIER-INVALID",
                 "pipeline",
                 "/config/project",
                 "BigQuery project must be a valid GCP project identifier.",
@@ -193,7 +193,7 @@ fn compile_document(
         .filter(|d| valid_bq_ident(d))
         .ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-IDENTIFIER-INVALID",
+                "CLY-BIGQUERY-IDENTIFIER-INVALID",
                 "pipeline",
                 "/config/dataset",
                 "BigQuery dataset must be a valid identifier.",
@@ -203,7 +203,7 @@ fn compile_document(
         && !valid_api_root(root)
     {
         return Err(diag(
-            "RNL-BIGQUERY-CONFIG-INVALID",
+            "CLY-BIGQUERY-CONFIG-INVALID",
             "pipeline",
             "/config/api_root",
             "api_root must be an HTTPS URL (or loopback HTTP for local testing).",
@@ -215,21 +215,21 @@ fn compile_document(
         &["api_version", "kind", "streams"],
         "source",
         "",
-        "RNL-BIGQUERY-SOURCE-INVALID",
+        "CLY-BIGQUERY-SOURCE-INVALID",
     )?;
     if let Some(api_version) = document.get("api_version")
-        && api_version.as_str() != Some(runnel_core::product::document::API_VERSION)
+        && api_version.as_str() != Some(clyote_core::product::document::API_VERSION)
     {
         return Err(diag(
-            "RNL-BIGQUERY-SOURCE-INVALID",
+            "CLY-BIGQUERY-SOURCE-INVALID",
             "source",
             "/api_version",
-            "Source api_version must be runnel/v1.",
+            "Source api_version must be clyote/v1.",
         ));
     }
     if document.get("kind").and_then(Value::as_str) != Some(SOURCE_TYPE) {
         return Err(diag(
-            "RNL-BIGQUERY-SOURCE-INVALID",
+            "CLY-BIGQUERY-SOURCE-INVALID",
             "source",
             "/kind",
             "Source kind must be bigquery.",
@@ -250,7 +250,7 @@ fn compile_document(
         .filter(|s| !s.is_empty() && s.len() <= MAX_STREAMS)
         .ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-STREAMS-INVALID",
+                "CLY-BIGQUERY-STREAMS-INVALID",
                 "source",
                 "/streams",
                 "BigQuery source must define between 1 and 256 streams.",
@@ -275,7 +275,7 @@ fn compile_document(
             ],
             "source",
             &path,
-            "RNL-BIGQUERY-STREAM-INVALID",
+            "CLY-BIGQUERY-STREAM-INVALID",
         )?;
         let name = item
             .get("name")
@@ -283,7 +283,7 @@ fn compile_document(
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 diag(
-                    "RNL-BIGQUERY-STREAM-INVALID",
+                    "CLY-BIGQUERY-STREAM-INVALID",
                     "source",
                     format!("{path}/name"),
                     "Stream name must be a non-empty string.",
@@ -291,7 +291,7 @@ fn compile_document(
             })?;
         if !valid_bq_ident(name) {
             return Err(diag(
-                "RNL-BIGQUERY-IDENTIFIER-INVALID",
+                "CLY-BIGQUERY-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/name"),
                 "Stream name must be a valid BigQuery identifier.",
@@ -299,7 +299,7 @@ fn compile_document(
         }
         if !names.insert(name.to_owned()) {
             return Err(diag(
-                "RNL-BIGQUERY-STREAM-DUPLICATE",
+                "CLY-BIGQUERY-STREAM-DUPLICATE",
                 "source",
                 format!("{path}/name"),
                 "Duplicate BigQuery stream name.",
@@ -309,7 +309,7 @@ fn compile_document(
             None => default_dataset,
             Some(v) => v.as_str().ok_or_else(|| {
                 diag(
-                    "RNL-BIGQUERY-STREAM-INVALID",
+                    "CLY-BIGQUERY-STREAM-INVALID",
                     "source",
                     format!("{path}/dataset"),
                     "Stream dataset must be a string.",
@@ -318,7 +318,7 @@ fn compile_document(
         };
         if !valid_bq_ident(dataset) {
             return Err(diag(
-                "RNL-BIGQUERY-IDENTIFIER-INVALID",
+                "CLY-BIGQUERY-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/dataset"),
                 "Stream dataset must be a valid BigQuery identifier.",
@@ -328,7 +328,7 @@ fn compile_document(
             None => name,
             Some(v) => v.as_str().ok_or_else(|| {
                 diag(
-                    "RNL-BIGQUERY-STREAM-INVALID",
+                    "CLY-BIGQUERY-STREAM-INVALID",
                     "source",
                     format!("{path}/table"),
                     "Stream table must be a string.",
@@ -337,7 +337,7 @@ fn compile_document(
         };
         if !valid_bq_ident(table) {
             return Err(diag(
-                "RNL-BIGQUERY-IDENTIFIER-INVALID",
+                "CLY-BIGQUERY-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/table"),
                 "Stream table must be a valid BigQuery identifier.",
@@ -352,7 +352,7 @@ fn compile_document(
             Some(v) if v.is_object() => Some(v.clone()),
             Some(_) => {
                 return Err(diag(
-                    "RNL-BIGQUERY-SCHEMA-INVALID",
+                    "CLY-BIGQUERY-SCHEMA-INVALID",
                     "source",
                     format!("{path}/json_schema"),
                     "Stream json_schema must be a JSON Schema object.",
@@ -391,7 +391,7 @@ fn compile_document(
     }
 
     let selected_streams = parse_selection(pipeline, &streams)?;
-    runnel_core::sources::columns::apply_column_selections(
+    clyote_core::sources::columns::apply_column_selections(
         pipeline,
         &selected_streams,
         &mut streams,
@@ -411,7 +411,7 @@ fn compile_document(
 fn parse_primary_key(
     value: Option<&Value>,
     stream_path: &str,
-) -> Result<Vec<Vec<String>>, runnel_core::Diagnostic> {
+) -> Result<Vec<Vec<String>>, clyote_core::Diagnostic> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -420,7 +420,7 @@ fn parse_primary_key(
         .filter(|a| !a.is_empty() && a.len() <= 16)
         .ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-PRIMARY-KEY-INVALID",
+                "CLY-BIGQUERY-PRIMARY-KEY-INVALID",
                 "source",
                 format!("{stream_path}/primary_key"),
                 "primary_key must be a non-empty array of column names.",
@@ -434,7 +434,7 @@ fn parse_primary_key(
             .filter(|s| valid_identifier(s) && seen.insert((*s).to_owned()))
             .ok_or_else(|| {
                 diag(
-                    "RNL-BIGQUERY-PRIMARY-KEY-INVALID",
+                    "CLY-BIGQUERY-PRIMARY-KEY-INVALID",
                     "source",
                     format!("{stream_path}/primary_key"),
                     "Each primary_key column must be a distinct safe SQL identifier.",
@@ -448,7 +448,7 @@ fn parse_primary_key(
 fn parse_cursor_field(
     value: Option<&Value>,
     stream_path: &str,
-) -> Result<Option<String>, runnel_core::Diagnostic> {
+) -> Result<Option<String>, clyote_core::Diagnostic> {
     let Some(value) = value else {
         return Ok(None);
     };
@@ -457,7 +457,7 @@ fn parse_cursor_field(
         .filter(|s| valid_identifier(s))
         .ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-CURSOR-INVALID",
+                "CLY-BIGQUERY-CURSOR-INVALID",
                 "source",
                 format!("{stream_path}/cursor_field"),
                 "cursor_field must be a safe SQL identifier.",
@@ -470,12 +470,12 @@ fn parse_cursor_kind(
     value: Option<&Value>,
     has_cursor: bool,
     stream_path: &str,
-) -> Result<Option<CursorKind>, runnel_core::Diagnostic> {
+) -> Result<Option<CursorKind>, clyote_core::Diagnostic> {
     match (value, has_cursor) {
         (None, false) => Ok(None),
         (None, true) => Ok(Some(CursorKind::Incrementing)),
         (Some(_), false) => Err(diag(
-            "RNL-BIGQUERY-CURSOR-KIND-INVALID",
+            "CLY-BIGQUERY-CURSOR-KIND-INVALID",
             "source",
             format!("{stream_path}/cursor_kind"),
             "cursor_kind requires cursor_field.",
@@ -484,7 +484,7 @@ fn parse_cursor_kind(
             Some("incrementing") => Ok(Some(CursorKind::Incrementing)),
             Some("datetime") => Ok(Some(CursorKind::Datetime)),
             _ => Err(diag(
-                "RNL-BIGQUERY-CURSOR-KIND-INVALID",
+                "CLY-BIGQUERY-CURSOR-KIND-INVALID",
                 "source",
                 format!("{stream_path}/cursor_kind"),
                 "cursor_kind must be incrementing or datetime.",
@@ -496,7 +496,7 @@ fn parse_cursor_kind(
 fn parse_selection(
     pipeline: &Value,
     streams: &[SourceStreamDefinition],
-) -> Result<Vec<SelectedSourceStream>, runnel_core::Diagnostic> {
+) -> Result<Vec<SelectedSourceStream>, clyote_core::Diagnostic> {
     let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
         return Ok((0..streams.len())
             .map(|source_index| SelectedSourceStream {
@@ -507,7 +507,7 @@ fn parse_selection(
     };
     if entries.is_empty() {
         return Err(diag(
-            "RNL-BIGQUERY-SELECTION-INVALID",
+            "CLY-BIGQUERY-SELECTION-INVALID",
             "pipeline",
             "/streams",
             "Pipeline must select at least one stream.",
@@ -519,7 +519,7 @@ fn parse_selection(
         let path = format!("/streams/{idx}");
         let name = entry.get("name").and_then(Value::as_str).ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-SELECTION-INVALID",
+                "CLY-BIGQUERY-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Selected stream must have a string name.",
@@ -527,7 +527,7 @@ fn parse_selection(
         })?;
         let source_index = streams.iter().position(|s| s.name == name).ok_or_else(|| {
             diag(
-                "RNL-BIGQUERY-SELECTION-INVALID",
+                "CLY-BIGQUERY-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Selected stream is not declared in the BigQuery source document.",
@@ -535,7 +535,7 @@ fn parse_selection(
         })?;
         if !seen.insert(source_index) {
             return Err(diag(
-                "RNL-BIGQUERY-SELECTION-INVALID",
+                "CLY-BIGQUERY-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Duplicate selected stream in pipeline.",
@@ -546,7 +546,7 @@ fn parse_selection(
             Some("incremental") => {
                 if streams[source_index].cursor_field.is_none() {
                     return Err(diag(
-                        "RNL-BIGQUERY-SELECTION-INVALID",
+                        "CLY-BIGQUERY-SELECTION-INVALID",
                         "pipeline",
                         format!("{path}/sync_mode"),
                         "Incremental sync_mode requires cursor_field on the stream.",
@@ -556,7 +556,7 @@ fn parse_selection(
             }
             Some(_) => {
                 return Err(diag(
-                    "RNL-BIGQUERY-SELECTION-INVALID",
+                    "CLY-BIGQUERY-SELECTION-INVALID",
                     "pipeline",
                     format!("{path}/sync_mode"),
                     "sync_mode must be full_refresh or incremental.",
@@ -965,7 +965,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             committed_cursor.as_ref(),
             max_results,
             location.as_deref(),
-            runnel_core::sources::columns::from_plan(query)?.as_deref(),
+            clyote_core::sources::columns::from_plan(query)?.as_deref(),
         )?;
         let mut max_cursor: Option<CursorValue> = None;
         let sink_index = selected.source_index;
@@ -1076,7 +1076,7 @@ fn build_query_request(
 ) -> Result<Value, ExecutionError> {
     let fq_table = format!("`{project}.{dataset}.{table}`");
     let select_list =
-        runnel_core::sources::columns::select_list(columns, &|name| format!("`{name}`"));
+        clyote_core::sources::columns::select_list(columns, &|name| format!("`{name}`"));
     let (sql, params) = if incremental {
         let cursor = cursor_field.ok_or(ExecutionError::Configuration)?;
         match committed_cursor {
@@ -1127,7 +1127,7 @@ fn build_query_request(
 mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
-    use runnel_core::execution::{
+    use clyote_core::execution::{
         Clock, HttpPort, HttpResponse, Limits, RecordSink, SecretPort, SecretValue,
         SelectedStreamDescriptor,
     };
@@ -1248,7 +1248,7 @@ mod tests {
     fn bigquery_source_checks_discovers_paginates_and_advances_cursor() {
         let _ = register_source();
         let doc = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "bigquery",
             "streams": [{
                 "name": "orders",
@@ -1271,7 +1271,7 @@ mod tests {
         let cfg = conn_doc["config"].as_object().unwrap().clone();
         let secret_refs = BTreeMap::from([(
             "access_token".into(),
-            runnel_core::secrets::SecretRef::from_backend("env:BQ_TOKEN".into()),
+            clyote_core::secrets::SecretRef::from_backend("env:BQ_TOKEN".into()),
         )]);
         let limits = Limits::default();
         let selected = vec![SelectedStreamDescriptor {

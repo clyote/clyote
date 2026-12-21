@@ -2,7 +2,7 @@
 # directory. It is not the production image: that one is `deploy/Dockerfile --target runtime`, built
 # with the release profile (fat LTO) and started by tini. This one builds the release profile with
 # LTO off and 16 codegen units, keeps `target/` as a tar object in GCS between builds, and copies the
-# binaries (runnel, runnel-ops, runnel-transform and runnel-enrich, listed in deploy/release-binaries.txt) onto a distroless
+# binaries (clyote, clyote-ops, clyote-transform and clyote-enrich, listed in deploy/release-binaries.txt) onto a distroless
 # glibc base (Dockerfile.runtime-only beside this file). Configuration is supplied at runtime.
 # The release image of the same binaries is dev/scripts/cloud-build-release-image/.
 #
@@ -11,14 +11,14 @@
 #   gcloud builds submit . --project example-project --region us-central1 \
 #     --config dev/scripts/cloud-build-test-image/cloudbuild.yaml \
 #     --gcs-source-staging-dir gs://example-bucket/_cloudbuild-source \
-#     --substitutions _CACHE=gs://example-bucket/_build-cache/target.tar,_IMAGE=us-central1-docker.pkg.dev/example-project/example-repo/runnel:test-1
+#     --substitutions _CACHE=gs://example-bucket/_build-cache/target.tar,_IMAGE=us-central1-docker.pkg.dev/example-project/example-repo/clyote:test-1
 #
 # Measured in a development project (E2_HIGHCPU_8): first build 5 min 29 s (cargo 4 min 31 s),
 # rebuild from the cache with no source change 61 s (cargo 3.6 s, cache restore 7 s, save 5 s).
 # Delete the cache object, the staged sources and the image when the trial ends.
 substitutions:
   _CACHE: gs://example-bucket/_build-cache/target.tar
-  _IMAGE: us-central1-docker.pkg.dev/example-project/example-repo/runnel:test
+  _IMAGE: us-central1-docker.pkg.dev/example-project/example-repo/clyote:test
   _LTO: "off"
   _CGU: "16"
 steps:

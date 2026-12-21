@@ -1,11 +1,11 @@
-//! One maintenance pass over a pipeline's storage in a GCS destination, as `runnel serve` runs it
+//! One maintenance pass over a pipeline's storage in a GCS destination, as `clyote serve` runs it
 //! on its tick (the `maintenance` block of the Pipeline document).
 //!
 //! A pass runs up to four collectors in turn under one time budget and one cancellation signal:
 //!
 //! 1. the staging collector ([`GcsObjectStore::collect_staging_garbage`]): staged objects that no
 //!    committed view or history references and that were last written before `now - min_age`;
-//! 2. the run index collector ([`runnel_core::commit::collect_run_index`]): index objects no
+//! 2. the run index collector ([`clyote_core::commit::collect_run_index`]): index objects no
 //!    pointer reaches, older than the same age;
 //! 3. for `layout: flat_parts`, the publication of what a crashed run left pending, then
 //!    [`prune_flat_parts`]: published names outside each stream's current list;
@@ -24,17 +24,17 @@ use crate::files_gc::FileGarbageCollection;
 use crate::files_gc::{FilesGcOptions, FilesTarget, PathColumnReader};
 use crate::flat_parts::{FlatPartsTarget, prune_flat_parts_counted, publish_flat_parts};
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CollectOptions, CommitError, HistoryReadContext, HistoryReadDiagnostic, HistoryReadFailure,
     ListingFailure, collect_run_index_counted, safe_commit_error,
 };
-use runnel_core::execution::CancellationPort;
-use runnel_gcs_client::StorageClient;
+use clyote_core::execution::CancellationPort;
+use clyote_gcs_client::StorageClient;
 use std::time::{Duration, Instant};
 
 /// The lease TTL a run holds; the run index collector never deletes younger than this plus its
 /// claim deadlines.
-const LEASE_TTL: Duration = Duration::from_secs(runnel_core::maintenance::RUN_LEASE_TTL_SECONDS);
+const LEASE_TTL: Duration = Duration::from_secs(clyote_core::maintenance::RUN_LEASE_TTL_SECONDS);
 /// The longest one storage call of the flat parts collectors may take.
 const FLAT_PARTS_CALL: Duration = Duration::from_secs(60);
 /// The longest one control read of the run index collector may take.
@@ -46,7 +46,7 @@ const INDEX_MAX_DELETES: usize = 10_000;
 #[derive(Clone, Copy)]
 pub struct MaintenanceFiles<'a> {
     pub target: FilesTarget<'a>,
-    /// The `_runnel_file_path` values of one part, from its object name and bytes.
+    /// The `_clyote_file_path` values of one part, from its object name and bytes.
     pub read_paths: &'a PathColumnReader<'a>,
 }
 

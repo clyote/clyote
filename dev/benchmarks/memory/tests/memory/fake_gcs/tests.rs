@@ -1,9 +1,9 @@
 //! The fake GCS proven with the real `GoogleStorageClient`, offline.
 
 use super::FakeGcs;
-use runnel_core::commit::{CasResult, CommitError, ObjectRef};
-use runnel_core::execution::ExecutionError;
-use runnel_gcs_client::{GoogleStorageClient, StorageClient};
+use clyote_core::commit::{CasResult, CommitError, ObjectRef};
+use clyote_core::execution::ExecutionError;
+use clyote_gcs_client::{GoogleStorageClient, StorageClient};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 

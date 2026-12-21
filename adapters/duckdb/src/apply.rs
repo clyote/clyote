@@ -1,10 +1,10 @@
 //! Apply the staged rows of one stream to its output table: the typed columns cast from each
 //! staged record, then the payload and the control columns of the output contract.
+use clyote_core::commit::WriteMode;
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{Cell, ControlValues, PAYLOAD_COLUMN, RAW_ID_COLUMN, RowInput};
+use clyote_core::schema_drift::{Change, DriftClass};
 use duckdb::Connection;
-use runnel_core::commit::WriteMode;
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{Cell, ControlValues, PAYLOAD_COLUMN, RAW_ID_COLUMN, RowInput};
-use runnel_core::schema_drift::{Change, DriftClass};
 use std::collections::BTreeMap;
 
 use crate::columns::{self, Column};
@@ -36,7 +36,7 @@ fn control_expressions(context: &RecordContext) -> Result<Vec<String>, String> {
         .cells()
         .into_iter()
         .map(|(column, cell)| match cell {
-            _ if column.name == RAW_ID_COLUMN => "runnel_stage.raw_id".to_owned(),
+            _ if column.name == RAW_ID_COLUMN => "clyote_stage.raw_id".to_owned(),
             Cell::Text(text) => format!("'{}'", sql_literal(&text)),
             Cell::Timestamp(at) => format!(
                 "CAST('{}' AS TIMESTAMPTZ)",
@@ -52,7 +52,7 @@ fn control_expressions(context: &RecordContext) -> Result<Vec<String>, String> {
 /// The value of every column of the table, for a staged row, in the order of [`columns::all`].
 fn stage_expressions(declared: &[Column], context: &RecordContext) -> Result<Vec<String>, String> {
     let mut expressions: Vec<String> = declared.iter().map(Column::stage_expression).collect();
-    expressions.push("CAST(runnel_stage.data AS JSON)".to_owned());
+    expressions.push("CAST(clyote_stage.data AS JSON)".to_owned());
     expressions.extend(control_expressions(context)?);
     Ok(expressions)
 }
@@ -67,7 +67,7 @@ fn list(columns: &[Column]) -> String {
 
 /// The name of the unique index that lets a deduplicating run touch only its own keys.
 fn key_index_name(config: &DestinationConfig, stream: &str) -> String {
-    format!("{}__runnel_key", config.table_name(stream))
+    format!("{}__clyote_key", config.table_name(stream))
 }
 
 fn key_index(config: &DestinationConfig, stream: &str) -> String {
@@ -127,7 +127,7 @@ pub(crate) fn apply_stage(
             transaction
                 .execute(
                     &format!(
-                        "INSERT INTO {output_table} ({names}) SELECT {} FROM runnel_stage WHERE runnel_stage.stream_index = ?",
+                        "INSERT INTO {output_table} ({names}) SELECT {} FROM clyote_stage WHERE clyote_stage.stream_index = ?",
                         values.join(", ")
                     ),
                     duckdb::params![index as i64],
@@ -154,7 +154,7 @@ pub(crate) fn apply_stage(
             let cursor = cursor_fields.get(&index).and_then(Option::as_deref);
             let cursor_column = match cursor {
                 Some(field) => {
-                    runnel_core::dedup::declared_cursor(&config.schema, field)
+                    clyote_core::dedup::declared_cursor(&config.schema, field)
                         .ok_or("cursor_type_invalid")?;
                     let column = declared
                         .iter()
@@ -164,7 +164,7 @@ pub(crate) fn apply_stage(
                     let invalid: i64 = transaction
                         .query_row(
                             &format!(
-                                "SELECT COUNT(*) FROM runnel_stage WHERE stream_index = ? AND json_type(json_extract(data, '{path}')) <> 'NULL' AND TRY_CAST(json_extract_string(data, '{path}') AS {}) IS NULL",
+                                "SELECT COUNT(*) FROM clyote_stage WHERE stream_index = ? AND json_type(json_extract(data, '{path}')) <> 'NULL' AND TRY_CAST(json_extract_string(data, '{path}') AS {}) IS NULL",
                                 column.kind.sql()
                             ),
                             duckdb::params![index as i64],
@@ -178,20 +178,20 @@ pub(crate) fn apply_stage(
                 }
                 None => None,
             };
-            let mut order = runnel_core::dedup::winner_order(cursor_column.is_some(), false)
+            let mut order = clyote_core::dedup::winner_order(cursor_column.is_some(), false)
                 .into_iter()
                 .map(|criterion| match criterion {
-                    runnel_core::dedup::WinnerCriterion::CursorDescendingNullsLast => cursor_column
+                    clyote_core::dedup::WinnerCriterion::CursorDescendingNullsLast => cursor_column
                         .as_ref()
                         .map(|column| format!("{} DESC NULLS LAST", column.stage_expression()))
                         .ok_or_else(|| "cursor_type_invalid".to_owned()),
-                    runnel_core::dedup::WinnerCriterion::CurrentRunFirst => Ok("1 DESC".to_owned()),
-                    runnel_core::dedup::WinnerCriterion::ExtractionPositionDescending => {
-                        Ok("runnel_stage.row_ordinal DESC".to_owned())
+                    clyote_core::dedup::WinnerCriterion::CurrentRunFirst => Ok("1 DESC".to_owned()),
+                    clyote_core::dedup::WinnerCriterion::ExtractionPositionDescending => {
+                        Ok("clyote_stage.row_ordinal DESC".to_owned())
                     }
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            order.push("runnel_stage.data DESC".to_owned());
+            order.push("clyote_stage.data DESC".to_owned());
             let partition = key_columns
                 .iter()
                 .map(Column::stage_expression)
@@ -225,12 +225,12 @@ pub(crate) fn apply_stage(
                 .join(", ");
             // The winners of this run alone, one row per key.
             transaction
-                .execute_batch("DROP TABLE IF EXISTS temp.main.runnel_dedup_delta;")
+                .execute_batch("DROP TABLE IF EXISTS temp.main.clyote_dedup_delta;")
                 .map_err(|_| "database_write_failed".to_owned())?;
             transaction
                 .execute(
                     &format!(
-                        "CREATE TEMP TABLE runnel_dedup_delta AS SELECT {names} FROM (SELECT {selected}, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {}) AS winner_rank FROM runnel_stage WHERE runnel_stage.stream_index = ?) WHERE winner_rank = 1",
+                        "CREATE TEMP TABLE clyote_dedup_delta AS SELECT {names} FROM (SELECT {selected}, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {}) AS winner_rank FROM clyote_stage WHERE clyote_stage.stream_index = ?) WHERE winner_rank = 1",
                         order.join(", ")
                     ),
                     duckdb::params![index as i64],
@@ -253,7 +253,7 @@ pub(crate) fn apply_stage(
                     .join(" AND ");
                 transaction
                     .execute_batch(&format!(
-                        "DELETE FROM {output_table} WHERE NOT EXISTS (SELECT 1 FROM runnel_dedup_delta d WHERE {same_key});"
+                        "DELETE FROM {output_table} WHERE NOT EXISTS (SELECT 1 FROM clyote_dedup_delta d WHERE {same_key});"
                     ))
                     .map_err(|_| "database_write_failed".to_owned())?;
             }
@@ -279,7 +279,7 @@ pub(crate) fn apply_stage(
                 .join(", ");
             transaction
                 .execute_batch(&format!(
-                    "INSERT INTO {output_table} ({names}) SELECT {names} FROM runnel_dedup_delta ON CONFLICT ({key_list}) DO UPDATE SET {assignments}{takes_over}; DROP TABLE runnel_dedup_delta;"
+                    "INSERT INTO {output_table} ({names}) SELECT {names} FROM clyote_dedup_delta ON CONFLICT ({key_list}) DO UPDATE SET {assignments}{takes_over}; DROP TABLE clyote_dedup_delta;"
                 ))
                 .map_err(|_| "database_write_failed".to_owned())?;
         }
@@ -426,7 +426,7 @@ pub(crate) fn payload_name() -> String {
 
 /// What one repair window asks of the table.
 pub(crate) struct RepairWindowSpec<'a> {
-    pub dedup: runnel_core::commit::RepairDedup,
+    pub dedup: clyote_core::commit::RepairDedup,
     pub begin: chrono::DateTime<chrono::Utc>,
     pub end: chrono::DateTime<chrono::Utc>,
     pub keys: &'a [Vec<String>],
@@ -476,8 +476,8 @@ fn count_bound(kind: columns::Kind, at: chrono::DateTime<chrono::Utc>) -> Result
 pub(crate) fn repair_cursor_column(
     schema: &serde_json::Value,
     cursor_field: &str,
-) -> Option<runnel_core::destinations::RepairCursorColumn> {
-    use runnel_core::destinations::RepairCursorColumn;
+) -> Option<clyote_core::destinations::RepairCursorColumn> {
+    use clyote_core::destinations::RepairCursorColumn;
     let declared = columns::declared(schema).ok()?;
     match declared
         .iter()
@@ -528,7 +528,7 @@ pub(crate) fn apply_repair_stage(
     context: &RecordContext,
     spec: &RepairWindowSpec<'_>,
 ) -> Result<RepairApplied, String> {
-    use runnel_core::commit::RepairDedup;
+    use clyote_core::commit::RepairDedup;
     let declared = columns::declared(&config.schema)?;
     let all = columns::all(&config.schema)?;
     let names = list(&all);
@@ -554,7 +554,7 @@ pub(crate) fn apply_repair_stage(
             transaction
                 .execute(
                     &format!(
-                        "INSERT INTO {output_table} ({names}) SELECT {values} FROM runnel_stage WHERE runnel_stage.stream_index = ?"
+                        "INSERT INTO {output_table} ({names}) SELECT {values} FROM clyote_stage WHERE clyote_stage.stream_index = ?"
                     ),
                     index_param,
                 )
@@ -569,7 +569,7 @@ pub(crate) fn apply_repair_stage(
                 .join(", ");
             // The window's rows, one per key, as the table would hold them.
             let winners = format!(
-                "(SELECT * FROM (SELECT runnel_stage.*, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY runnel_stage.row_ordinal DESC) AS repair_rank FROM runnel_stage WHERE runnel_stage.stream_index = {index}) WHERE repair_rank = 1) AS runnel_stage"
+                "(SELECT * FROM (SELECT clyote_stage.*, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY clyote_stage.row_ordinal DESC) AS repair_rank FROM clyote_stage WHERE clyote_stage.stream_index = {index}) WHERE repair_rank = 1) AS clyote_stage"
             );
             let same_key = |table: &str| {
                 keys.iter()
@@ -589,7 +589,7 @@ pub(crate) fn apply_repair_stage(
                 let payload = quote_identifier(PAYLOAD_COLUMN);
                 transaction
                     .execute_batch(&format!(
-                        "DELETE FROM {output_table} WHERE EXISTS (SELECT 1 FROM {winners} WHERE {} AND CAST({output_table}.{payload} AS VARCHAR) IS DISTINCT FROM runnel_stage.data);",
+                        "DELETE FROM {output_table} WHERE EXISTS (SELECT 1 FROM {winners} WHERE {} AND CAST({output_table}.{payload} AS VARCHAR) IS DISTINCT FROM clyote_stage.data);",
                         same_key(output_table)
                     ))
                     .map_err(|_| "database_write_failed".to_owned())?;
@@ -615,12 +615,12 @@ pub(crate) fn apply_repair_stage(
 /// paths must each be a declared column. The refusal is a registered code.
 pub(crate) fn repair_columns_supported(
     schema: &serde_json::Value,
-    dedup: runnel_core::commit::RepairDedup,
+    dedup: clyote_core::commit::RepairDedup,
     cursor_field: &str,
     primary_key: &[Vec<String>],
 ) -> Result<(), &'static str> {
     let declared = columns::declared(schema).map_err(|_| "destination_invalid")?;
-    if dedup == runnel_core::commit::RepairDedup::Replace {
+    if dedup == clyote_core::commit::RepairDedup::Replace {
         return match declared.iter().find(|column| column.name == cursor_field) {
             Some(column)
                 if matches!(
@@ -630,12 +630,12 @@ pub(crate) fn repair_columns_supported(
             {
                 Ok(())
             }
-            _ => Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+            _ => Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
         };
     }
     repair_key_columns(&declared, primary_key)
         .map(|_| ())
-        .map_err(|_| "RNL-REPAIR-KEY-COLUMN")
+        .map_err(|_| "CLY-REPAIR-KEY-COLUMN")
 }
 
 /// Rows of the stream's table by the UTC day of its cursor column, for `repair plan`.
@@ -647,7 +647,7 @@ pub(crate) fn repair_table_counts(
     from: chrono::DateTime<chrono::Utc>,
     to: chrono::DateTime<chrono::Utc>,
     key_only: bool,
-) -> Result<runnel_core::destinations::RepairTableCounts, String> {
+) -> Result<clyote_core::destinations::RepairTableCounts, String> {
     let table = config.table_name(stream);
     let exists: bool = connection
         .query_row(
@@ -656,7 +656,7 @@ pub(crate) fn repair_table_counts(
             |row| row.get(0),
         )
         .map_err(|_| "database_read_failed".to_owned())?;
-    let mut counts = runnel_core::destinations::RepairTableCounts::default();
+    let mut counts = clyote_core::destinations::RepairTableCounts::default();
     if !exists {
         return Ok(counts);
     }

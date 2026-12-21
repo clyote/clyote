@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use runnel_core::execution::RecordSink;
-use runnel_core::output_contract::{ControlValues, RunLoad};
-use runnel_destinations::devnull::DevNullSink;
+use clyote_core::execution::RecordSink;
+use clyote_core::output_contract::{ControlValues, RunLoad};
+use clyote_destinations::devnull::DevNullSink;
 use serde_json::json;
 
 fn instant(text: &str) -> DateTime<Utc> {
@@ -99,7 +99,7 @@ fn sink_again() -> DevNullSink {
     sink("run-1", "attempt-2", "2026-06-01T00:00:00Z")
 }
 
-/// `_runnel_loaded_at` is the load instant of the run, not a copy of `_runnel_extracted_at`.
+/// `_clyote_loaded_at` is the load instant of the run, not a copy of `_clyote_extracted_at`.
 #[test]
 fn the_load_instant_is_not_the_extraction_instant() {
     let derived = derive(&mut sink("run-1", "attempt-7", "2026-06-01T00:00:00Z"), 1);
@@ -110,11 +110,11 @@ fn the_load_instant_is_not_the_extraction_instant() {
 
 #[test]
 fn an_incremental_selection_is_refused_at_validation() {
-    let _ = runnel_destinations::devnull::register_devnull();
-    let contract = &runnel_core::destinations::registered("devnull")
+    let _ = clyote_destinations::devnull::register_devnull();
+    let contract = &clyote_core::destinations::registered("devnull")
         .expect("registered")
         .contract;
-    let selection = |mode: &str| runnel_core::destinations::StreamSelection {
+    let selection = |mode: &str| clyote_core::destinations::StreamSelection {
         index: 0,
         name: Some("items".into()),
         sync_mode: Some(mode.into()),
@@ -134,6 +134,6 @@ fn an_incremental_selection_is_refused_at_validation() {
         let destination = json!({ "type": "devnull", "write_mode": write_mode });
         let refused = contract.validate(&destination, &[selection("incremental")]);
         assert_eq!(refused.len(), 1, "incremental with {write_mode}");
-        assert_eq!(refused[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+        assert_eq!(refused[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
     }
 }

@@ -3,23 +3,23 @@
 //! must deserialize to the expected value and reserialize byte for byte.
 
 use chrono::{DateTime, Utc};
-use runnel_bigquery::bigquery_control::{
+use clyote_bigquery::bigquery_control::{
     BIGQUERY_QUERY_INTENT_SCHEMA_VERSION, BigQueryCommitRecord, BigQueryCommittedOutput,
     BigQueryQueryFailure, BigQueryQueryFailureReason, BigQueryQueryIntent, BigQueryQuerySuccess,
     BigQueryStreamCommit, BigQueryTableRef,
 };
-use runnel_bigquery::bigquery_control::{
+use clyote_bigquery::bigquery_control::{
     BigQueryStreamView, read_bigquery_query_intent, register, resolve_bigquery_stream_view,
 };
-use runnel_core::commit::{
+use clyote_core::commit::{
     CURSOR_STATE_SCHEMA_VERSION, CursorCheckpoint, CursorIdentity, MANIFEST_INPUTS_SCHEMA_VERSION,
     ManifestInputs, POINTER_SCHEMA_VERSION, SourceSyncMode, WriteMode,
 };
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectRef, RunInspection,
     TerminalStatus, VersionedObject, inspect_run_status, read_run_manifest,
 };
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::mapping::OutputIdentity;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::Digest;
 use std::collections::BTreeMap;
@@ -72,7 +72,7 @@ fn target() -> BigQueryTableRef {
     BigQueryTableRef {
         project: "demo-project".into(),
         dataset: "analytics".into(),
-        table: "runnel_conn_items".into(),
+        table: "clyote_conn_items".into(),
     }
 }
 
@@ -88,7 +88,7 @@ fn checkpoint() -> CursorCheckpoint {
             cursor_meaning: None,
         },
         sync_mode: SourceSyncMode::Incremental,
-        kind: runnel_core::commit::CursorStateKind::Datetime,
+        kind: clyote_core::commit::CursorStateKind::Datetime,
         value: serde_json::json!("2026-09-29"),
         previous: None,
     }
@@ -100,7 +100,7 @@ fn intent(provider: Option<(&str, &str)>) -> BigQueryQueryIntent {
         pipeline_id: "conn".into(),
         run_id: "run-1".into(),
         attempt_id: "attempt-1".into(),
-        job_id: "runnel_conn_run-1_attempt-1".into(),
+        job_id: "clyote_conn_run-1_attempt-1".into(),
         query_sha256: "8".repeat(64),
         proposed_cursor_states: BTreeMap::from([(r#"[null,"items"]"#.into(), checkpoint())]),
         proposed_streams: BTreeMap::from([
@@ -123,7 +123,7 @@ fn intent(provider: Option<(&str, &str)>) -> BigQueryQueryIntent {
                     source_schema_observation: None,
                     identity: identity(),
                     target: BigQueryTableRef {
-                        table: "runnel_conn_lookups".into(),
+                        table: "clyote_conn_lookups".into(),
                         ..target()
                     },
                     mode: WriteMode::OverwriteDeduped,
@@ -157,7 +157,7 @@ fn query_success_record_is_pinned() {
         pipeline_id: "conn".into(),
         run_id: "run-1".into(),
         attempt_id: "attempt-1".into(),
-        job_id: "runnel_conn_run-1_attempt-1".into(),
+        job_id: "clyote_conn_run-1_attempt-1".into(),
         query_sha256: "8".repeat(64),
     };
     assert_golden("query-succeeded.json", &success);
@@ -177,7 +177,7 @@ fn query_failure_records_are_pinned() {
             pipeline_id: "conn".into(),
             run_id: "run-1".into(),
             attempt_id: "attempt-1".into(),
-            job_id: "runnel_conn_run-1_attempt-1".into(),
+            job_id: "clyote_conn_run-1_attempt-1".into(),
             query_sha256: "8".repeat(64),
             reason,
         };
@@ -193,7 +193,7 @@ fn bigquery_commit_record_is_pinned() {
         pipeline_id: "conn".into(),
         run_id: "run-1".into(),
         attempt_id: "attempt-1".into(),
-        job_id: "runnel_conn_run-1_attempt-1".into(),
+        job_id: "clyote_conn_run-1_attempt-1".into(),
         query_sha256: "8".repeat(64),
         created_at: at("2026-09-30T12:00:00Z"),
         finished_at: at("2026-09-30T12:01:30Z"),
@@ -367,8 +367,8 @@ fn pinned_commit_record_passes_the_registered_terminal_reader() {
 #[test]
 fn pinned_table_view_pointer_passes_the_view_resolver() {
     register().unwrap();
-    let bytes = runnel_test_fixtures::read(
-        "runnel/core/tests/fixtures/control-records/pointer-bigquery-stream.json",
+    let bytes = clyote_test_fixtures::read(
+        "clyote/core/tests/fixtures/control-records/pointer-bigquery-stream.json",
     );
     let mut store = MemoryStore::default();
     store.put_fixture("pipelines/conn/commit-pointer.json", bytes.trim_ascii_end());

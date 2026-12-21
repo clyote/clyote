@@ -3,13 +3,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{CommitError, StagedListing};
-use runnel_core::execution::{
+use clyote_core::commit::{CommitError, StagedListing};
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, Mode, RecordSink,
     SecretPort, SecretValue, SelectedStreamDescriptor,
 };
-use runnel_core::secrets::SecretRef;
-use runnel_core::sources::failure::take_failure;
+use clyote_core::secrets::SecretRef;
+use clyote_core::sources::failure::take_failure;
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -124,7 +124,7 @@ fn recording_family() -> (FilesSource, Seen) {
 
 fn az_document() -> Value {
     json!({
-        "api_version": "runnel/v1",
+        "api_version": "clyote/v1",
         "kind": "files",
         "format": "parquet",
         "streams": [{"name": "orders", "path": "az://raw-container/exports/orders/"}]
@@ -258,7 +258,7 @@ fn an_az_stream_needs_the_storage_account_in_the_pipelines_config() {
         let refusal = family
             .compile_source_document(&az_document(), &pipeline)
             .expect_err("no account");
-        assert_eq!(refusal.code, "RNL-FILES-STORE-CONFIG-INVALID", "{pipeline}");
+        assert_eq!(refusal.code, "CLY-FILES-STORE-CONFIG-INVALID", "{pipeline}");
         assert_eq!(refusal.path, "/config/account");
     }
     assert!(
@@ -276,7 +276,7 @@ fn a_stream_of_another_store_needs_no_account() {
     };
     for path in ["gs://raw-bucket/exports/", "s3://raw-bucket/exports/"] {
         let document = json!({
-            "api_version": "runnel/v1", "kind": "files", "format": "parquet",
+            "api_version": "clyote/v1", "kind": "files", "format": "parquet",
             "streams": [{"name": "orders", "path": path}]
         });
         assert!(

@@ -1,6 +1,6 @@
 //! Statement text, quoting, type mapping, and the planner's refusals.
 
-use runnel_core::commit::WriteMode;
+use clyote_core::commit::WriteMode;
 use serde_json::{Value, json};
 
 use crate::planner::{
@@ -141,7 +141,7 @@ fn columns_follow_the_schema_and_refuse_clashes() {
     let clash = json!({"type": "object", "properties": {"a": {"type": "integer"}, "A": {"type": "string"}}});
     assert!(columns(&clash, false).is_err());
     let reserved =
-        json!({"type": "object", "properties": {"_runnel_record_json": {"type": "string"}}});
+        json!({"type": "object", "properties": {"_clyote_record_json": {"type": "string"}}});
     assert!(columns(&reserved, false).is_err());
     assert!(columns(&json!({"type": "array"}), false).is_err());
 }
@@ -179,7 +179,7 @@ fn deduplicating_modes_merge_on_a_key() {
     assert!(upsert.starts_with("MERGE INTO `c`.`s`.`t` AS t USING ("));
     assert!(upsert.contains("ON t.`id` = s.`id`"));
     assert!(upsert.contains(
-        "QUALIFY ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_runnel_stage_ordinal` DESC) = 1"
+        "QUALIFY ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `_clyote_stage_ordinal` DESC) = 1"
     ));
     assert!(!upsert.contains("NOT MATCHED BY SOURCE"));
     let replace = publish_sql(
@@ -223,7 +223,7 @@ fn table_and_control_statements_name_their_owner() {
     assert!(ddl.starts_with(
         "CREATE TABLE IF NOT EXISTS `c`.`s`.`t` (`id` DECIMAL(38, 0), `name` STRING) USING DELTA"
     ));
-    assert!(ddl.contains("'runnel.owner' = 'abc123'"));
+    assert!(ddl.contains("'clyote.owner' = 'abc123'"));
     assert!(ddl.contains("'delta.feature.catalogManaged' = 'supported'"));
     let plain = target_ddl("`c`.`s`.`t`", &parsed, "abc123", false).expect("ddl");
     assert!(!plain.contains("catalogManaged"));
@@ -348,7 +348,7 @@ fn a_widening_and_a_breaking_change_are_a_mismatch_and_change_nothing() {
         let run = table_columns(&columns(&scored_schema(score), false).expect("columns"));
         assert_eq!(
             schema_additions(&run, &existing).unwrap_err(),
-            "RNL-DATABRICKS-SCHEMA-MISMATCH",
+            "CLY-DATABRICKS-SCHEMA-MISMATCH",
             "{label}"
         );
     }
@@ -364,7 +364,7 @@ fn a_widening_and_a_breaking_change_are_a_mismatch_and_change_nothing() {
 // updates, and instants, integers and days compare as their typed values.
 
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 /// One term of the emitted `ORDER BY`.
 struct RankTerm {

@@ -3,7 +3,7 @@
 # commit pointer. Checks the pointer's shape, and that every object the pointer names is the
 # Parquet file it claims: digest, size, magic bytes and row count.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run2 CLOUD_PROOF_BIN=$HOME/runnel-proof-bin/integration/runnel ./item1-raw.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run2 CLOUD_PROOF_BIN=$HOME/clyote-proof-bin/integration/clyote ./item1-raw.sh
 #
 # CLOUD_PROOF_CHECK_ONLY=1 re-verifies the extract of an earlier attempt in the same work directory,
 # without a second PokeAPI pass.
@@ -14,7 +14,7 @@ cloud_proof_require_work
 cloud_proof_require_binary
 cloud_proof_require_cloud
 
-PIPELINE=runnel-e2e-pokemon
+PIPELINE=clyote-e2e-pokemon
 OUT="$CLOUD_PROOF_WORK/item1"
 mkdir -p -- "$OUT"
 
@@ -64,9 +64,9 @@ cloud_proof_check "every pointer object is Parquet (magic bytes)" "$([[ $magic_f
 stats="$(cloud_proof_view_stats "$OUT/view/files.txt")"
 rows="$(echo "$stats" | jq '.rows')"
 distinct="$(echo "$stats" | jq '.distinct_raw_ids')"
-echo "proof: parquet rows=$rows distinct _runnel_raw_id=$distinct pointer records=$pointer_records" >&2
+echo "proof: parquet rows=$rows distinct _clyote_raw_id=$distinct pointer records=$pointer_records" >&2
 cloud_proof_check "Parquet row count equals the pointer's declared records" "$([[ "$rows" -eq "$pointer_records" ]] && echo 0 || echo 1)" "rows=$rows pointer=$pointer_records"
-cloud_proof_check "every row has a distinct _runnel_raw_id" "$([[ "$distinct" -eq "$rows" ]] && echo 0 || echo 1)" "distinct=$distinct"
+cloud_proof_check "every row has a distinct _clyote_raw_id" "$([[ "$distinct" -eq "$rows" ]] && echo 0 || echo 1)" "distinct=$distinct"
 if [[ "$pointer_objects" -eq "$run_objects" ]]; then
     cloud_proof_check "the run's reported records equal the pointer's" "$([[ "$run_records" -eq "$pointer_records" ]] && echo 0 || echo 1)" "run=$run_records pointer=$pointer_records"
 fi

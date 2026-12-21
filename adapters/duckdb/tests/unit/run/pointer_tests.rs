@@ -1,7 +1,7 @@
 use super::*;
 use crate::DuckDbCommitRecord;
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{MAX_POINTER_BYTES, ManifestInputs, ObjectRef, POINTER_SCHEMA_VERSION};
+use clyote_core::commit::{MAX_POINTER_BYTES, ManifestInputs, ObjectRef, POINTER_SCHEMA_VERSION};
 
 struct FixedClock;
 
@@ -54,7 +54,7 @@ fn publish_receipt_refuses_a_pointer_object_over_the_size_limit() {
     let mut bytes = serde_json::to_vec(&CommitPointer::empty()).unwrap();
     bytes.resize(MAX_POINTER_BYTES + 1, b' ');
     let mut control = DuckDbControlStore::in_memory().unwrap();
-    let path = runnel_core::commit::pointer_path("conn");
+    let path = clyote_core::commit::pointer_path("conn");
     control
         .compare_and_swap(&path, None, bytes, Duration::from_secs(10))
         .unwrap();

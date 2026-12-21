@@ -4,8 +4,8 @@ WORKDIR /workspace
 RUN apt-get update && apt-get install --yes --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
 COPY . .
-ARG RUNNEL_FEATURES=
-ARG RUNNEL_OPS_FEATURES=
+ARG CLYOTE_FEATURES=
+ARG CLYOTE_OPS_FEATURES=
 RUN sha256sum --check sources/image-manifest-allowlist.sha256 \
     && deploy/build-binaries.sh /out/bin
 RUN mkdir -p /out/docs /out/manifests \
@@ -20,19 +20,19 @@ RUN mkdir -p /out/docs /out/manifests \
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS base
 RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates passwd tini \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 65532 runnel \
-    && useradd --uid 65532 --gid runnel --home-dir /home/runnel --create-home runnel
+    && groupadd --gid 65532 clyote \
+    && useradd --uid 65532 --gid clyote --home-dir /home/clyote --create-home clyote
 COPY --from=builder /out/bin/ /usr/local/bin/
-COPY --from=builder /out/docs/ /usr/share/doc/runnel/
-COPY --from=builder /out/manifests/ /usr/share/runnel/manifests/
+COPY --from=builder /out/docs/ /usr/share/doc/clyote/
+COPY --from=builder /out/manifests/ /usr/share/clyote/manifests/
 LABEL org.opencontainers.image.licenses="Apache-2.0"
-WORKDIR /home/runnel
-USER runnel
+WORKDIR /home/clyote
+USER clyote
 
 FROM base AS ops
-LABEL org.opencontainers.image.title="Runnel operations"
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/runnel-ops"]
+LABEL org.opencontainers.image.title="Clyote operations"
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/clyote-ops"]
 
 FROM base AS runtime
-LABEL org.opencontainers.image.title="Runnel"
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/runnel"]
+LABEL org.opencontainers.image.title="Clyote"
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]

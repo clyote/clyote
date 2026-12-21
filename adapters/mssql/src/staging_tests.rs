@@ -4,12 +4,12 @@ use crate::{
     control::{Control, TIMEOUT},
     sql::quote,
 };
-use runnel_core::commit::{CasResult, CommitControlPort, SourceSyncMode};
+use clyote_core::commit::{CasResult, CommitControlPort, SourceSyncMode};
 use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn settings(mode: WriteMode) -> Option<(DestinationConfig, Connector)> {
-    let url = url::Url::parse(&std::env::var("RUNNEL_TEST_MSSQL_URL").ok()?)
+    let url = url::Url::parse(&std::env::var("CLYOTE_TEST_MSSQL_URL").ok()?)
         .expect("SQL Server test URL");
     let decode = |value: &str| {
         let query = format!("value={}", value.replace('+', "%2B"));
@@ -79,7 +79,7 @@ fn staged(
     let now = chrono::Utc::now();
     stage.set_record_contexts(BTreeMap::from([(
         stream.stream_key.clone(),
-        runnel_core::mapping::RecordContext {
+        clyote_core::mapping::RecordContext {
             pipeline_id: "pipeline".into(),
             stream_key: stream.stream_key.clone(),
             record_offset: 0,
@@ -116,12 +116,12 @@ fn tear_down(session: &mut Session, config: &DestinationConfig, tables: &[String
             .unwrap();
     }
     session.batch(&format!(
-        "DROP TABLE {schema}.[runnel_table_owners], {schema}.[runnel_control_objects]; DROP SCHEMA {schema}"
+        "DROP TABLE {schema}.[clyote_table_owners], {schema}.[clyote_control_objects]; DROP SCHEMA {schema}"
     ), TIMEOUT).unwrap();
 }
 
 #[test]
-#[ignore = "needs a disposable SQL Server 2022 database configured by RUNNEL_TEST_MSSQL_URL"]
+#[ignore = "needs a disposable SQL Server 2022 database configured by CLYOTE_TEST_MSSQL_URL"]
 fn all_modes_with_hostile_identifiers_and_exact_rows() {
     for mode in WriteMode::ALL {
         let Some((config, connector)) = settings(mode) else {
@@ -186,7 +186,7 @@ fn all_modes_with_hostile_identifiers_and_exact_rows() {
 }
 
 #[test]
-#[ignore = "needs SQL Server 2022, RUNNEL_TEST_MSSQL_URL and permission to KILL another session"]
+#[ignore = "needs SQL Server 2022, CLYOTE_TEST_MSSQL_URL and permission to KILL another session"]
 fn killed_before_commit_and_after_commit_before_batch_reply() {
     let Some((config, connector)) = settings(WriteMode::Append) else {
         return;
@@ -290,7 +290,7 @@ fn killed_before_commit_and_after_commit_before_batch_reply() {
 }
 
 #[test]
-#[ignore = "needs a disposable SQL Server 2022 database configured by RUNNEL_TEST_MSSQL_URL"]
+#[ignore = "needs a disposable SQL Server 2022 database configured by CLYOTE_TEST_MSSQL_URL"]
 fn two_concurrent_publications_only_one_wins() {
     let Some((config, connector)) = settings(WriteMode::Append) else {
         return;

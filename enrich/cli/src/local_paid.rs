@@ -354,7 +354,7 @@ impl Pack {
             .data_offset
             .checked_add(entry.offset)
             .ok_or_else(|| invalid("invalid paid record offset"))?;
-        if entry.len > runnel_enrich::MAX_CACHED_RESULT_BYTES {
+        if entry.len > clyote_enrich::MAX_CACHED_RESULT_BYTES {
             return Err(invalid("paid record is too large"));
         }
         self.file.seek(SeekFrom::Start(offset))?;

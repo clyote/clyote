@@ -6,18 +6,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::POINTER_SCHEMA_VERSION;
-use runnel_core::commit::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::POINTER_SCHEMA_VERSION;
+use clyote_core::commit::{
     ActiveRun, CommitControlPort, CommitError, CommitPointer, ExternalCommittedOutput,
     ExternalTableRef, HistoryReadContext, LeasePolicy, PriorRun, RunFailure, RunManifest,
     TerminalStatus, WriteMode, check_pointer_object, ended_by_expiry, pointer_path,
     prior_terminal_with_history, record_external_output_schema, recover_before_run_with_history,
     safe_execution_error, terminal_finished_at,
 };
-use runnel_core::destinations::LoadedDestination;
-use runnel_core::destinations::signals;
-use runnel_core::execution::{
+use clyote_core::destinations::LoadedDestination;
+use clyote_core::destinations::signals;
+use clyote_core::execution::{
     CancellationPort, Clock, CommittedExecutionError, ExecutionError, HttpPort, Limits, ObjectPort,
     SecretPort, SelectedStreamDescriptor,
 };
@@ -179,7 +179,7 @@ pub fn run_databricks<O: ObjectPort>(
         .into_iter()
         .map(|stream| (stream.source_index, stream.stream_key))
         .collect();
-    let buffer = runnel_formats::buffer_limit_for_run_budget(loaded.plan.resources().memory_bytes);
+    let buffer = clyote_formats::buffer_limit_for_run_budget(loaded.plan.resources().memory_bytes);
     signals::set_step("sink_open");
     let sink = staging::Sink::new(
         objects,
@@ -392,11 +392,11 @@ fn dedup_options(
             {
                 Ok(name.clone())
             }
-            _ => Err(RunFailure::Execution("RNL-DATABRICKS-PRIMARY-KEY")),
+            _ => Err(RunFailure::Execution("CLY-DATABRICKS-PRIMARY-KEY")),
         })
         .collect::<Result<Vec<String>, RunFailure>>()?;
     if keys.is_empty() {
-        return Err(RunFailure::Execution("RNL-DATABRICKS-PRIMARY-KEY"));
+        return Err(RunFailure::Execution("CLY-DATABRICKS-PRIMARY-KEY"));
     }
     let cursor = stream.cursor_field.clone();
     if let Some(name) = &cursor
@@ -405,7 +405,7 @@ fn dedup_options(
             .iter()
             .any(|column| column.name == *name && column.key_compatible())
     {
-        return Err(RunFailure::Execution("RNL-DATABRICKS-CURSOR-COLUMN"));
+        return Err(RunFailure::Execution("CLY-DATABRICKS-CURSOR-COLUMN"));
     }
     Ok((keys, cursor))
 }
@@ -440,7 +440,7 @@ fn check_intent(
         || active.manifest_inputs.pipeline_sha256 != loaded.report.pipeline_sha256
     {
         return Err(RunFailure::Execution(
-            "RNL-DATABRICKS-RECOVER-WITH-ORIGINAL-CONFIG",
+            "CLY-DATABRICKS-RECOVER-WITH-ORIGINAL-CONFIG",
         ));
     }
     Ok(())

@@ -1,5 +1,5 @@
 [workspace]
-members = ["runnel/core", "common/runtime", "common/destinations", "runnel/cli", "runnel/ops", "runnel/mcp", "common/http", "common/object-store", "providers/azure/blob-client", "providers/azure/blob", "providers/aws/s3-client", "providers/aws/s3", "providers/aws/secrets", "providers/gcp/gcp-auth", "providers/gcp/gcs-client", "providers/gcp/secret-manager", "providers/gcp/pubsub", "providers/gcp/gcs", "providers/gcp/bigquery", "adapters/sheets", "adapters/local", "common/formats", "adapters/iceberg", "adapters/postgres", "adapters/duckdb", "adapters/clickhouse", "adapters/databricks", "adapters/mssql", "adapters/mysql", "adapters/kafka", "adapters/redshift", "adapters/snowflake", "dev/benchmarks/cloud-run", "dev/benchmarks/reference-run", "dev/benchmarks/memory", "dev/tools/runnel-ci", "dev/test-fixtures", "adapters/runnel-view", "transform/engine", "transform/cli", "adapters/files", "enrich/engine", "enrich/cli"]
+members = ["clyote/core", "common/runtime", "common/destinations", "clyote/cli", "clyote/ops", "clyote/mcp", "common/http", "common/object-store", "providers/azure/blob-client", "providers/azure/blob", "providers/aws/s3-client", "providers/aws/s3", "providers/aws/secrets", "providers/gcp/gcp-auth", "providers/gcp/gcs-client", "providers/gcp/secret-manager", "providers/gcp/pubsub", "providers/gcp/gcs", "providers/gcp/bigquery", "adapters/sheets", "adapters/local", "common/formats", "adapters/iceberg", "adapters/postgres", "adapters/duckdb", "adapters/clickhouse", "adapters/databricks", "adapters/mssql", "adapters/mysql", "adapters/kafka", "adapters/redshift", "adapters/snowflake", "dev/benchmarks/cloud-run", "dev/benchmarks/reference-run", "dev/benchmarks/memory", "dev/tools/clyote-ci", "dev/test-fixtures", "adapters/clyote-view", "transform/engine", "transform/cli", "adapters/files", "enrich/engine", "enrich/cli"]
 exclude = ["dev/fuzz"]
 resolver = "3"
 
@@ -43,17 +43,17 @@ tokio = { version = "1.48.0", features = ["rt", "time"] }
 crc32c = "0.6.8"
 rcgen = { version = "0.14.0", default-features = false, features = ["pem", "aws_lc_rs"] }
 # Every TLS client offers the hybrid X25519MLKEM768 key exchange first. rustls 0.23.46 includes
-# `prefer-post-quantum` in its default features, and the builds that link runnel-http or
-# runnel-postgres already had it through them. A build that reaches rustls only through reqwest or
-# the Google client crates (which turn the defaults off) did not: `runnel-transform`, `runnel-ops`, and
-# `runnel` without `http` (GCS-only, Sheets-only). Naming the feature here, and in runnel-gcp-auth,
+# `prefer-post-quantum` in its default features, and the builds that link clyote-http or
+# clyote-postgres already had it through them. A build that reaches rustls only through reqwest or
+# the Google client crates (which turn the defaults off) did not: `clyote-transform`, `clyote-ops`, and
+# `clyote` without `http` (GCS-only, Sheets-only). Naming the feature here, and in clyote-gcp-auth,
 # covers them, and does not depend on the defaults staying as they are.
 rustls = { version = "0.23.35", features = ["prefer-post-quantum"] }
 uuid = { version = "1.18.1", features = ["v4", "v5"] }
 # `termination` adds SIGTERM, which Cloud Run sends before it stops an instance.
 ctrlc = { version = "3.5.1", features = ["termination"] }
 tiny_http = "0.12.0"
-# The `runnel serve` HTTP server: HTTP/1 only, no default features, so no client, no HTTP/2, no
+# The `clyote serve` HTTP server: HTTP/1 only, no default features, so no client, no HTTP/2, no
 # upgrades. hyper-util supplies only the Tokio socket adapter; http-body-util the body helpers.
 hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
@@ -77,7 +77,7 @@ unsafe_code = "forbid"
 all = "warn"
 
 # No `panic = "abort"`: production workers convert a panic into an error through
-# `catch_unwind` (runnel-core execution/concurrency.rs, runner/buffer.rs,
+# `catch_unwind` (clyote-core execution/concurrency.rs, runner/buffer.rs,
 # runner/parallel_windows.rs), so release builds must keep unwinding.
 [profile.release]
 lto = "fat"
@@ -85,7 +85,7 @@ codegen-units = 1
 strip = "symbols"
 
 # Lighter optimized profile for local development and constrained machines.
-# Release images keep the `release` profile above, except for `runnel-transform-cli`
+# Release images keep the `release` profile above, except for `clyote-transform-cli`
 # (deploy/build-binaries.sh sets these two values for that one package).
 [profile.release-dev]
 inherits = "release"

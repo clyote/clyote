@@ -1,11 +1,11 @@
 //! Actual configured native-run mapping/writing/publication, host-only and bounded.
-use runnel_core::{
+use clyote_core::{
     commit::*,
     date_partitioning::{self, PARTITION_COLUMN},
     execution::{DestinationFormat, ExecutionError, NeverCancelled, ObjectPort},
     mapping::Mapper,
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink};
 use serde_json::{Value, json};
 #[allow(dead_code)] // Ports shared with the historical contract fixtures include extra helpers.
 #[path = "date_partitioning/support.rs"]
@@ -238,7 +238,7 @@ fn selected_composition_loads_and_executes_with_an_inline_hidden_parent() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][PARTITION_COLUMN], "2026-11-01");
     let payload: Value =
-        serde_json::from_str(rows[0]["_runnel_record_json"].as_str().unwrap()).unwrap();
+        serde_json::from_str(rows[0]["_clyote_record_json"].as_str().unwrap()).unwrap();
     assert_eq!(payload["copy_id"], 1);
 }
 
@@ -293,7 +293,7 @@ fn filter_only_partition_composition_binds_identity_and_rejects_non_record_conte
             failure
                 .0
                 .iter()
-                .any(|error| { error.code == "RNL-DESTINATION-DATE-PARTITIONING-INVALID" })
+                .any(|error| { error.code == "CLY-DESTINATION-DATE-PARTITIONING-INVALID" })
         );
     }
 }
@@ -318,7 +318,7 @@ fn partition_column_checks_selected_and_delegated_output_schemas_only() {
         failure
             .0
             .iter()
-            .any(|error| { error.code == "RNL-DESTINATION-DATE-PARTITIONING-INVALID" })
+            .any(|error| { error.code == "CLY-DESTINATION-DATE-PARTITIONING-INVALID" })
     );
     // A native stream has one definition for every sync mode: a manifest cannot delegate to a
     // second branch (`StateSwitchStream` is not offered), so no delegated branch is checked.
@@ -483,7 +483,7 @@ fn composed_retry_keeps_ingestion_day_across_midnight() {
                 .reservation
                 .clone();
             let path = format!(
-                "fixture/_runnel/staging/conn/retry/attempt-1/stream=items/partition_date=2026-10-31/part-00000.{name}"
+                "fixture/_clyote/staging/conn/retry/attempt-1/stream=items/partition_date=2026-10-31/part-00000.{name}"
             );
             let abandoned = store.read(&path, TIMEOUT).unwrap().unwrap();
             let (manifest, reused) = run(
@@ -507,8 +507,8 @@ fn composed_retry_keeps_ingestion_day_across_midnight() {
             assert_eq!(rows[0][PARTITION_COLUMN], "2026-10-31");
             if metadata {
                 assert_eq!(
-                    rows[0]["_runnel_raw_id"],
-                    decode(format, &abandoned.bytes)[0]["_runnel_raw_id"]
+                    rows[0]["_clyote_raw_id"],
+                    decode(format, &abandoned.bytes)[0]["_clyote_raw_id"]
                 );
             }
             assert_files(&mut store, format);
@@ -639,7 +639,7 @@ fn configured_run_routes_interleaved_pages_to_real_date_files_and_filters_visibl
                 .collect::<Vec<_>>(),
             vec![json!(3)]
         );
-        assert!(rows.iter().all(|row| row.get("_runnel_raw_id").is_some()));
+        assert!(rows.iter().all(|row| row.get("_clyote_raw_id").is_some()));
         assert_eq!(
             store.pointer().metadata_generations[STREAM]
                 .reservation
@@ -829,7 +829,7 @@ fn actual_expiry_recovery_retries_original_clock_across_midnight_with_and_withou
                 .reservation
                 .clone();
             let path = format!(
-                "fixture/_runnel/staging/conn/retry/attempt-1/stream=items/partition_date=2026-10-31/part-00000.{name}"
+                "fixture/_clyote/staging/conn/retry/attempt-1/stream=items/partition_date=2026-10-31/part-00000.{name}"
             );
             let abandoned = store
                 .read(&path, TIMEOUT)
@@ -857,8 +857,8 @@ fn actual_expiry_recovery_retries_original_clock_across_midnight_with_and_withou
             assert_eq!(rows[0][PARTITION_COLUMN], "2026-10-31");
             if metadata {
                 assert_eq!(
-                    rows[0]["_runnel_raw_id"],
-                    decode(format, &abandoned.bytes)[0]["_runnel_raw_id"]
+                    rows[0]["_clyote_raw_id"],
+                    decode(format, &abandoned.bytes)[0]["_clyote_raw_id"]
                 );
             }
             assert!(
@@ -1018,7 +1018,7 @@ fn real_publication_faults_preserve_old_view_or_reconcile_one_new_view() {
 
 #[test]
 fn stored_date_key_and_bookkeeping_admission_are_bounded() {
-    use runnel_core::{
+    use clyote_core::{
         date_partitioning::{DateFieldKind, DatePartitionPolicy, MAX_PARTITION_DAYS},
         execution::RecordSink,
     };
@@ -1130,7 +1130,7 @@ fn invalid_source_dates_fail_actual_execution_after_staging_without_publishing()
             assert_eq!(store.pointer().streams, old.streams);
             assert_eq!(store.pointer().cursor_states, old.cursor_states);
             assert_eq!(visible_rows(&mut store, format).len(), 1);
-            assert!(store.contains(&format!("fixture/_runnel/staging/conn/bad/attempt/stream=items/partition_date=2026-10-31/part-00000.{name}")));
+            assert!(store.contains(&format!("fixture/_clyote/staging/conn/bad/attempt/stream=items/partition_date=2026-10-31/part-00000.{name}")));
         }
     }
 }
@@ -1327,7 +1327,7 @@ fn partition_composition_rejects_unsafe_added_expressions() {
 
 #[test]
 fn partition_identity_and_recorded_schema_preserve_adjacent_large_number_constraints() {
-    use runnel_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
+    use clyote_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
     let mut store = Store::new("exact-number-schema");
     for (_, name) in formats() {
         let mut identities = Vec::new();
@@ -1494,7 +1494,7 @@ fn scoped_record_filter_routes_the_original_child_date() {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0][PARTITION_COLUMN], "2026-10-31");
         let payload: Value =
-            serde_json::from_str(rows[0]["_runnel_record_json"].as_str().unwrap()).unwrap();
+            serde_json::from_str(rows[0]["_clyote_record_json"].as_str().unwrap()).unwrap();
         assert_eq!(payload["parent_id"], 9);
         assert_files(&mut store, format);
     }
@@ -1511,11 +1511,11 @@ fn window_label_routes_to_its_day_after_later_ingestion() {
             "start":"2026-07-08T00:00:00Z", "end":"2026-07-09T00:00:00Z"
         });
         project.source["streams"][0]["transformations"] = json!({"add_fields":{
-            "_runnel_scope_interval_start":"{{ stream_interval.start_time }}",
+            "_clyote_scope_interval_start":"{{ stream_interval.start_time }}",
             "window_end":"{{ stream_interval.end_time }}"
         }});
         project.destination["date_partitioning"] = json!({
-            "source_path":["_runnel_scope_interval_start"], "source_type":"date-time"
+            "source_path":["_clyote_scope_interval_start"], "source_type":"date-time"
         });
         let loaded = project.load().unwrap();
         let mut store = Store::new(&format!("window-label-{name}"));
@@ -1580,7 +1580,7 @@ fn window_scope_uses_original_record_date_or_durable_ingestion_fallback() {
         assert_eq!(rows[0][PARTITION_COLUMN], "2026-10-29");
         assert_eq!(rows[1][PARTITION_COLUMN], "2026-11-02");
         let payload: Value =
-            serde_json::from_str(rows[1]["_runnel_record_json"].as_str().unwrap()).unwrap();
+            serde_json::from_str(rows[1]["_clyote_record_json"].as_str().unwrap()).unwrap();
         assert_eq!(payload["window_start"], "2026-10-30T00:00:00Z");
         assert_files(&mut store, format);
         for (label, value) in [("null", Value::Null), ("invalid", json!("invalid"))] {
@@ -1651,7 +1651,7 @@ fn window_scope_retry_keeps_durable_ingestion_day_and_raw_id() {
             .reservation
             .clone();
         let path = format!(
-            "fixture/_runnel/staging/conn/retry/attempt-1/stream=items/partition_date=2026-10-31/part-00000.{name}"
+            "fixture/_clyote/staging/conn/retry/attempt-1/stream=items/partition_date=2026-10-31/part-00000.{name}"
         );
         let staged = store.read(&path, TIMEOUT).unwrap().unwrap();
         let (manifest, reused) = run(
@@ -1674,8 +1674,8 @@ fn window_scope_retry_keeps_durable_ingestion_day_and_raw_id() {
         let rows = visible_rows(&mut store, format);
         assert_eq!(rows[0][PARTITION_COLUMN], "2026-10-31");
         assert_eq!(
-            rows[0]["_runnel_raw_id"],
-            decode(format, &staged.bytes)[0]["_runnel_raw_id"]
+            rows[0]["_clyote_raw_id"],
+            decode(format, &staged.bytes)[0]["_clyote_raw_id"]
         );
         assert_files(&mut store, format);
     }

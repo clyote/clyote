@@ -1,11 +1,11 @@
 //! Explicit short-lived gcloud identity for the opt-in synthetic maintenance probe.
 //! Tokens stay in memory and all error/debug paths are redacted.
+use clyote_gcs_client::GoogleStorageClient;
 use google_cloud_auth::credentials::{
     CacheableResource, Credentials, CredentialsProvider, EntityTag,
 };
 use google_cloud_storage::client::{Storage, StorageControl};
 use http::{Extensions, HeaderMap, HeaderValue};
-use runnel_gcs_client::GoogleStorageClient;
 use serde_json::Value;
 use std::{
     io::Read,
@@ -25,19 +25,19 @@ pub struct Scope {
 impl Scope {
     pub fn from_env() -> Self {
         assert_eq!(
-            std::env::var("RUNNEL_MAINTENANCE_NATIVE").ok().as_deref(),
+            std::env::var("CLYOTE_MAINTENANCE_NATIVE").ok().as_deref(),
             Some("1"),
             "explicit native opt-in required"
         );
         let required = |key| std::env::var(key).expect("explicit maintenance scope missing");
         let scope = Self {
-            project: required("RUNNEL_MAINTENANCE_PROJECT"),
-            project_number: required("RUNNEL_MAINTENANCE_PROJECT_NUMBER"),
-            bucket: required("RUNNEL_MAINTENANCE_BUCKET"),
-            location: required("RUNNEL_MAINTENANCE_LOCATION"),
-            account: required("RUNNEL_MAINTENANCE_ACCOUNT"),
-            pipeline: required("RUNNEL_MAINTENANCE_RUN_ID"),
-            prefix: "runnel-maintenance-qualification".into(),
+            project: required("CLYOTE_MAINTENANCE_PROJECT"),
+            project_number: required("CLYOTE_MAINTENANCE_PROJECT_NUMBER"),
+            bucket: required("CLYOTE_MAINTENANCE_BUCKET"),
+            location: required("CLYOTE_MAINTENANCE_LOCATION"),
+            account: required("CLYOTE_MAINTENANCE_ACCOUNT"),
+            pipeline: required("CLYOTE_MAINTENANCE_RUN_ID"),
+            prefix: "clyote-maintenance-qualification".into(),
         };
         assert!(
             scope.pipeline.starts_with("maintenance-qualification-") && scope.pipeline.len() <= 100
@@ -52,7 +52,7 @@ impl Scope {
             !scope.project.is_empty() && scope.project_number.bytes().all(|c| c.is_ascii_digit())
         );
         assert!(!scope.project_number.is_empty() && scope.account.contains('@'));
-        assert!(runnel_gcs::valid_gcs_bucket_name(&scope.bucket));
+        assert!(clyote_gcs::valid_gcs_bucket_name(&scope.bucket));
         scope
     }
 }

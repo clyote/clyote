@@ -1,19 +1,19 @@
 use super::*;
-use runnel_core::commit::SourceSyncMode::{FullRefresh, Incremental};
-use runnel_core::mapping::Mapper;
+use clyote_core::commit::SourceSyncMode::{FullRefresh, Incremental};
+use clyote_core::mapping::Mapper;
 use support::*;
 
 #[test]
 #[ignore = "requires disposable local PostgreSQL 17"]
 fn local_postgres_json_values_and_rejections() {
     let mut db = database();
-    db.batch_execute("DROP TABLE IF EXISTS runnel_json_values; CREATE TABLE runnel_json_values (id bigint PRIMARY KEY, doc json, binary_doc jsonb);
-        INSERT INTO runnel_json_values VALUES
+    db.batch_execute("DROP TABLE IF EXISTS clyote_json_values; CREATE TABLE clyote_json_values (id bigint PRIMARY KEY, doc json, binary_doc jsonb);
+        INSERT INTO clyote_json_values VALUES
         (1, '{\"huge\":18446744073709551616001,\"decimal\":0.1234567890123456789012345678900,\"exponent\":1e10000,\"nested\":[true,null,{\"雪\":\"😀\"}],\"$serde_json::private::Number\":\"42\"}', '{\"decimal\":1.2300,\"huge\":18446744073709551616001}'),
         (2, 'null', NULL), (3, NULL, 'null'), (4, '[1,\"x\",false]', 'true'),
         (5, '\"a string\"', '42'), (6, 'false', '\"a string\"'),
         (7, '{\"$serde_json::private::Number\":\"123\"}', '{}');").unwrap();
-    let (records, _) = read("runnel_json_values", FullRefresh, BTreeMap::new()).unwrap();
+    let (records, _) = read("clyote_json_values", FullRefresh, BTreeMap::new()).unwrap();
     assert_eq!(records.len(), 7);
     let first = records.iter().find(|record| record["id"] == 1).unwrap();
     assert_eq!(first["doc"]["huge"].to_string(), "18446744073709551616001");
@@ -31,7 +31,7 @@ fn local_postgres_json_values_and_rejections() {
         let mapper = Mapper::compile(&json!({"type":"object"}), "avro").unwrap();
         let mapped = mapper.map_record(0, 0, record).unwrap();
         let recovered =
-            crate::json::parse_record(mapped["_runnel_record_json"].as_str().unwrap()).unwrap();
+            crate::json::parse_record(mapped["_clyote_record_json"].as_str().unwrap()).unwrap();
         assert_eq!(&recovered, record);
     }
     assert!(
@@ -46,10 +46,10 @@ fn local_postgres_json_values_and_rejections() {
     );
 
     // JSONB has already applied PostgreSQL's last-key-wins normalization.
-    db.batch_execute("INSERT INTO runnel_json_values VALUES (8, '{}', '{\"a\":1,\"a\":2}');")
+    db.batch_execute("INSERT INTO clyote_json_values VALUES (8, '{}', '{\"a\":1,\"a\":2}');")
         .unwrap();
     let (normalized, _) = read(
-        "runnel_json_values",
+        "clyote_json_values",
         Incremental,
         BTreeMap::from([(0, json!(7))]),
     )
@@ -58,53 +58,53 @@ fn local_postgres_json_values_and_rejections() {
 
     for bad in [r#"{"a":1,"a":2}"#, r#"[{"a":1,"\u0061":2}]"#, r#""\uD800""#] {
         db.execute(
-            "INSERT INTO runnel_json_values VALUES (9, $1::text::json, NULL)",
+            "INSERT INTO clyote_json_values VALUES (9, $1::text::json, NULL)",
             &[&bad],
         )
         .unwrap();
         assert_eq!(
             read(
-                "runnel_json_values",
+                "clyote_json_values",
                 Incremental,
                 BTreeMap::from([(0, json!(8))])
             )
             .err(),
             Some(ExecutionError::Response)
         );
-        db.execute("DELETE FROM runnel_json_values WHERE id=9", &[])
+        db.execute("DELETE FROM clyote_json_values WHERE id=9", &[])
             .unwrap();
     }
     // Server validation rejects malformed JSON before it can become a row.
     assert!(
         db.execute(
-            "INSERT INTO runnel_json_values VALUES (9, '{broken}'::json, NULL)",
+            "INSERT INTO clyote_json_values VALUES (9, '{broken}'::json, NULL)",
             &[]
         )
         .is_err()
     );
     for type_ in ["numeric", "integer[]", "bytea", "interval"] {
         db.batch_execute(&format!(
-            "ALTER TABLE runnel_json_values ADD COLUMN added_type {type_}"
+            "ALTER TABLE clyote_json_values ADD COLUMN added_type {type_}"
         ))
         .unwrap();
-        let (rows, _) = read("runnel_json_values", FullRefresh, BTreeMap::new()).unwrap();
+        let (rows, _) = read("clyote_json_values", FullRefresh, BTreeMap::new()).unwrap();
         assert!(rows.iter().all(|row| row["added_type"].is_null()));
-        db.batch_execute("ALTER TABLE runnel_json_values DROP COLUMN added_type")
+        db.batch_execute("ALTER TABLE clyote_json_values DROP COLUMN added_type")
             .unwrap();
     }
     // A newly added supported column is read on the next run, without stale schema caching.
-    db.batch_execute("ALTER TABLE runnel_json_values ADD COLUMN added jsonb DEFAULT '[1,2]'")
+    db.batch_execute("ALTER TABLE clyote_json_values ADD COLUMN added jsonb DEFAULT '[1,2]'")
         .unwrap();
     let (changed, _) = read(
-        "runnel_json_values",
+        "clyote_json_values",
         Incremental,
         BTreeMap::from([(0, json!(7))]),
     )
     .unwrap();
     assert_eq!(changed[0]["added"], json!([1, 2]));
-    db.batch_execute("ALTER TABLE runnel_json_values ADD COLUMN local_time timestamp DEFAULT TIMESTAMP '2026-10-31 01:02:03.123456'; ALTER TABLE runnel_json_values ADD COLUMN instant timestamptz DEFAULT TIMESTAMPTZ '2026-10-31 01:02:03.123456+05:30'").unwrap();
+    db.batch_execute("ALTER TABLE clyote_json_values ADD COLUMN local_time timestamp DEFAULT TIMESTAMP '2026-10-31 01:02:03.123456'; ALTER TABLE clyote_json_values ADD COLUMN instant timestamptz DEFAULT TIMESTAMPTZ '2026-10-31 01:02:03.123456+05:30'").unwrap();
     let (timed, _) = read(
-        "runnel_json_values",
+        "clyote_json_values",
         Incremental,
         BTreeMap::from([(0, json!(7))]),
     )
@@ -118,7 +118,7 @@ fn local_postgres_json_values_and_rejections() {
 fn local_postgres_datetime_cursor_resumes_with_typed_bounds() {
     let mut db = database();
     for (suffix, type_) in [("local", "timestamp"), ("zoned", "timestamptz")] {
-        let table = format!("runnel_datetime_cursor_{suffix}");
+        let table = format!("clyote_datetime_cursor_{suffix}");
         db.batch_execute(&format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (id bigint PRIMARY KEY, updated_at {type_} NOT NULL); INSERT INTO {table} VALUES (1, '2026-01-02 03:04:05'), (2, '2026-01-02 03:04:06')")).unwrap();
         let mut document = source(&table);
         document["streams"][0]["cursor_field"] = json!("updated_at");
@@ -162,7 +162,7 @@ fn local_postgres_integer_cursor_boundaries() {
         ("int", "integer", i32::MIN as i64, i32::MAX as i64),
         ("big", "bigint", i64::MIN, i64::MAX),
     ] {
-        let table = format!("runnel_json_cursor_{suffix}");
+        let table = format!("clyote_json_cursor_{suffix}");
         db.batch_execute(&format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (id {type_} PRIMARY KEY, doc jsonb); INSERT INTO {table} VALUES ({min}, '{{}}'), ({}, '[1]'), ({max}, 'null')", max - 1)).unwrap();
         let (initial, first) = read(&table, Incremental, BTreeMap::new()).unwrap();
         assert_eq!(initial.len(), 3);
@@ -193,7 +193,7 @@ fn local_postgres_integer_cursor_boundaries() {
     ] {
         assert_eq!(
             read(
-                "runnel_json_cursor_big",
+                "clyote_json_cursor_big",
                 Incremental,
                 BTreeMap::from([(0, invalid)])
             )
@@ -201,17 +201,17 @@ fn local_postgres_integer_cursor_boundaries() {
             Some(ExecutionError::Configuration)
         );
     }
-    db.batch_execute("DROP TABLE IF EXISTS runnel_json_cursor_wrong, runnel_json_cursor_null; CREATE TABLE runnel_json_cursor_wrong (id timestamp, doc json); CREATE TABLE runnel_json_cursor_null (id bigint, doc json); INSERT INTO runnel_json_cursor_null VALUES (NULL, '{}')").unwrap();
+    db.batch_execute("DROP TABLE IF EXISTS clyote_json_cursor_wrong, clyote_json_cursor_null; CREATE TABLE clyote_json_cursor_wrong (id timestamp, doc json); CREATE TABLE clyote_json_cursor_null (id bigint, doc json); INSERT INTO clyote_json_cursor_null VALUES (NULL, '{}')").unwrap();
     assert_eq!(
-        read("runnel_json_cursor_wrong", Incremental, BTreeMap::new()).err(),
+        read("clyote_json_cursor_wrong", Incremental, BTreeMap::new()).err(),
         Some(ExecutionError::Unsupported)
     );
     assert_eq!(
-        read("runnel_json_cursor_null", Incremental, BTreeMap::new()).err(),
+        read("clyote_json_cursor_null", Incremental, BTreeMap::new()).err(),
         Some(ExecutionError::Response)
     );
-    db.batch_execute("DROP TABLE IF EXISTS runnel_json_ties; CREATE TABLE runnel_json_ties (id bigint PRIMARY KEY, seq bigint NOT NULL, doc jsonb); INSERT INTO runnel_json_ties VALUES (1,10,'{}'),(2,10,'{}')").unwrap();
-    let mut tied_source = source("runnel_json_ties");
+    db.batch_execute("DROP TABLE IF EXISTS clyote_json_ties; CREATE TABLE clyote_json_ties (id bigint PRIMARY KEY, seq bigint NOT NULL, doc jsonb); INSERT INTO clyote_json_ties VALUES (1,10,'{}'),(2,10,'{}')").unwrap();
+    let mut tied_source = source("clyote_json_ties");
     tied_source["streams"][0]["cursor_field"] = json!("seq");
     let tied_plan = compile_document(&tied_source, &pipeline()).unwrap();
     let mut sink = Collect(Vec::new());
@@ -225,7 +225,7 @@ fn local_postgres_integer_cursor_boundaries() {
     .unwrap();
     assert_eq!(sink.0.len(), 2);
     assert_eq!(first.next_cursor_states[&0], json!(10));
-    db.batch_execute("INSERT INTO runnel_json_ties VALUES (3,10,'{}'),(4,9,'{}'),(5,11,'{}')")
+    db.batch_execute("INSERT INTO clyote_json_ties VALUES (3,10,'{}'),(4,9,'{}'),(5,11,'{}')")
         .unwrap();
     sink.0.clear();
     execute_with(
@@ -243,7 +243,7 @@ fn local_postgres_integer_cursor_boundaries() {
 #[test]
 #[ignore = "requires disposable local PostgreSQL 17"]
 fn local_postgres_json_row_batch_and_run_budgets() {
-    use runnel_core::execution::RecordSink;
+    use clyote_core::execution::RecordSink;
     struct Bounded {
         rows: usize,
         max_rows: usize,
@@ -263,7 +263,7 @@ fn local_postgres_json_row_batch_and_run_budgets() {
         }
     }
     let mut db = database();
-    db.batch_execute("DROP TABLE IF EXISTS runnel_json_budget; CREATE TABLE runnel_json_budget (id bigint PRIMARY KEY, doc jsonb); INSERT INTO runnel_json_budget SELECT i, to_jsonb(repeat('x', 300)) FROM generate_series(1,1200) i").unwrap();
+    db.batch_execute("DROP TABLE IF EXISTS clyote_json_budget; CREATE TABLE clyote_json_budget (id bigint PRIMARY KEY, doc jsonb); INSERT INTO clyote_json_budget SELECT i, to_jsonb(repeat('x', 300)) FROM generate_series(1,1200) i").unwrap();
     let limits = Limits {
         response_bytes: 1024,
         total_bytes: 1024 * 1024,
@@ -276,7 +276,7 @@ fn local_postgres_json_row_batch_and_run_budgets() {
         max_bytes: 0,
     };
     let outcome = execute_with(
-        &plan("runnel_json_budget"),
+        &plan("clyote_json_budget"),
         Incremental,
         BTreeMap::new(),
         &limits,
@@ -286,7 +286,7 @@ fn local_postgres_json_row_batch_and_run_budgets() {
     assert_eq!(outcome.report.records, 1200);
     assert!(sink.max_rows <= PAGE_ROWS);
     assert!(sink.max_bytes <= limits.response_bytes);
-    let mut multi = source("runnel_json_budget");
+    let mut multi = source("clyote_json_budget");
     let mut second = multi["streams"][0].clone();
     second["name"] = json!("second");
     multi["streams"].as_array_mut().unwrap().push(second);
@@ -306,12 +306,12 @@ fn local_postgres_json_row_batch_and_run_budgets() {
     );
 
     db.batch_execute(
-        "UPDATE runnel_json_budget SET doc = to_jsonb(repeat('x', 1000000)) WHERE id=1200",
+        "UPDATE clyote_json_budget SET doc = to_jsonb(repeat('x', 1000000)) WHERE id=1200",
     )
     .unwrap();
     assert_eq!(
         execute_with(
-            &plan("runnel_json_budget"),
+            &plan("clyote_json_budget"),
             Incremental,
             BTreeMap::from([(0, json!(1199))]),
             &limits,
@@ -321,7 +321,7 @@ fn local_postgres_json_row_batch_and_run_budgets() {
         Some(ExecutionError::Budget)
     );
     // The same SQL expression used by the adapter withholds the payload.
-    let row = db.query_one("SELECT CASE WHEN octet_length(encoded_row)<=1024 THEN encoded_row ELSE NULL END, octet_length(encoded_row)::bigint FROM (SELECT row_to_json(t)::text encoded_row FROM runnel_json_budget t WHERE id=1200) q", &[]).unwrap();
+    let row = db.query_one("SELECT CASE WHEN octet_length(encoded_row)<=1024 THEN encoded_row ELSE NULL END, octet_length(encoded_row)::bigint FROM (SELECT row_to_json(t)::text encoded_row FROM clyote_json_budget t WHERE id=1200) q", &[]).unwrap();
     assert!(row.get::<_, Option<String>>(0).is_none());
     assert!(row.get::<_, i64>(1) > 1_000_000);
 }

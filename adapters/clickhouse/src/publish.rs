@@ -24,9 +24,9 @@ use crate::sink::{
     physical_layout, staging_prefix, staging_table_name, target_table_name,
 };
 use crate::types::{ClickHouseColumn, quote_identifier};
-use runnel_core::commit::WriteMode;
-use runnel_core::execution::HttpPort;
-use runnel_core::output_contract::META_COLUMN;
+use clyote_core::commit::WriteMode;
+use clyote_core::execution::HttpPort;
+use clyote_core::output_contract::META_COLUMN;
 use serde_json::Value;
 use std::collections::BTreeMap;
 

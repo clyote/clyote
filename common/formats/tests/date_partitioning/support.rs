@@ -1,7 +1,7 @@
 //! Bounded fixture ports; all publication decisions use the real core coordinator.
 use super::date_partitioning::{DatePartitionPolicy, PARTITION_COLUMN};
 use chrono::{DateTime, Utc};
-use runnel_core::{
+use clyote_core::{
     commit::*,
     destinations::{
         DestinationFlags, DestinationRegistration, ObjectDestinationContract, register,
@@ -9,7 +9,7 @@ use runnel_core::{
     execution::{DestinationConfig, DestinationFormat, ExecutionError, ObjectPort, RecordSink},
     mapping::{Mapper, OutputIdentity, RecordContext},
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink, StagedObject};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink, StagedObject};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -240,7 +240,7 @@ impl ObjectPort for Store {
         if self.contains(path) {
             return Err(ExecutionError::Sink);
         }
-        if let Some(root) = std::env::var_os("RUNNEL_DATE_PARTITION_EVIDENCE_DIR") {
+        if let Some(root) = std::env::var_os("CLYOTE_DATE_PARTITION_EVIDENCE_DIR") {
             let label = self.0.lock().unwrap().label.clone();
             let file = std::path::PathBuf::from(root).join(label).join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -389,14 +389,14 @@ pub fn stage(
             bucket: "disposable-memory".into(),
             prefix: "fixture".into(),
             format,
-            write_mode: runnel_core::execution::WriteMode::Append,
+            write_mode: clyote_core::execution::WriteMode::Append,
             schema: mapper.format_schema().clone(),
             stream_overrides: BTreeMap::new(),
             stream_schemas: BTreeMap::new(),
             stream_dirs: BTreeMap::from([(0, directory)]),
             compact_every_runs: 1,
             incremental_merge: false,
-            compression: runnel_core::execution::Compression::Default,
+            compression: clyote_core::execution::Compression::Default,
             reject_empty_overwrite: false,
         };
         let mut sink = ConfiguredRecordSink::new(
@@ -471,9 +471,9 @@ pub fn decode(format: DestinationFormat, bytes: &[u8]) -> Vec<Value> {
         DestinationFormat::Csv => unreachable!("this test covers Avro and Parquet only"),
         DestinationFormat::Orc => unreachable!("this test covers Avro and Parquet only"),
         DestinationFormat::Jsonl => unreachable!("this test covers Avro and Parquet only"),
-        DestinationFormat::Avro => runnel_formats::decode_avro_records(bytes, MAX_BYTES, MAX_ROWS),
+        DestinationFormat::Avro => clyote_formats::decode_avro_records(bytes, MAX_BYTES, MAX_ROWS),
         DestinationFormat::Parquet => {
-            runnel_formats::decode_parquet_records(bytes, MAX_BYTES, MAX_ROWS)
+            clyote_formats::decode_parquet_records(bytes, MAX_BYTES, MAX_ROWS)
         }
     }
     .unwrap()

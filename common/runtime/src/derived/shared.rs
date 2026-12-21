@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject};
+use clyote_core::commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject};
 
 /// A clonable handle on one commit control store.
 pub struct SharedControl<C> {

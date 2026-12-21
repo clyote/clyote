@@ -1,12 +1,12 @@
 //! ClickHouse destination settings, validation, and registration with the core.
 
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::destinations::{
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::destinations::{
     DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
     StreamSelection,
 };
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::{Diagnostic, destinations};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::{Diagnostic, destinations};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{any::Any, sync::Arc};
@@ -64,7 +64,7 @@ impl DestinationConfig {
         let table_prefix = object
             .get("table_prefix")
             .and_then(Value::as_str)
-            .unwrap_or("runnel");
+            .unwrap_or("clyote");
         if !is_valid_identifier(table_prefix) {
             return Err("/table_prefix".to_owned());
         }
@@ -184,7 +184,7 @@ impl LoadedDestination for LoadedClickHouse {
 
     fn write_mode(&self, _source_mode: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
         WriteMode::parse(&self.config.write_mode).ok_or_else(|| Diagnostic {
-            code: "RNL-CLICKHOUSE-DESTINATION-INVALID",
+            code: "CLY-CLICKHOUSE-DESTINATION-INVALID",
             document: "destination",
             path: "/write_mode".to_owned(),
             message: "ClickHouse destination write_mode is invalid",
@@ -194,7 +194,7 @@ impl LoadedDestination for LoadedClickHouse {
 
     fn contract_mismatch(&self) -> Diagnostic {
         Diagnostic {
-            code: "RNL-CLICKHOUSE-DESTINATION-MISMATCH",
+            code: "CLY-CLICKHOUSE-DESTINATION-MISMATCH",
             document: "destination",
             path: "/schema".to_owned(),
             message: "ClickHouse destination output identity does not match the selected pipeline.",
@@ -204,7 +204,7 @@ impl LoadedDestination for LoadedClickHouse {
 }
 
 pub fn destination_config(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
 ) -> Option<&DestinationConfig> {
     loaded
         .external_destination
@@ -268,7 +268,7 @@ impl DestinationContract for ClickHouseContract {
         let mut errors = Vec::new();
         if let Err(path) = DestinationConfig::parse(destination) {
             errors.push(Diagnostic {
-                code: "RNL-CLICKHOUSE-DESTINATION-INVALID",
+                code: "CLY-CLICKHOUSE-DESTINATION-INVALID",
                 document: "destination",
                 path,
                 message: "ClickHouse destination configuration is invalid",
@@ -283,7 +283,7 @@ impl DestinationContract for ClickHouseContract {
                     .filter(|stream| stream.sync_mode.as_deref() == Some("incremental"))
                     .filter(|_| config.write_mode != "append")
                     .map(|stream| Diagnostic {
-                        code: "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                        code: "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                         document: "pipeline",
                         path: format!("/streams/{}/sync_mode", stream.index),
                         message: "The ClickHouse destination accepts incremental streams with write_mode append only.",
@@ -298,7 +298,7 @@ impl DestinationContract for ClickHouseContract {
         DestinationConfig::parse(value)
             .map(|config| Arc::new(LoadedClickHouse { config }) as Arc<dyn LoadedDestination>)
             .map_err(|path| Diagnostic {
-                code: "RNL-CLICKHOUSE-DESTINATION-INVALID",
+                code: "CLY-CLICKHOUSE-DESTINATION-INVALID",
                 document: "destination",
                 path,
                 message: "ClickHouse destination configuration is invalid",
@@ -311,7 +311,7 @@ pub fn register() -> Result<(), RegistrationError> {
     destinations::register(DestinationRegistration {
         destination_type: DESTINATION_TYPE,
         contract: Arc::new(ClickHouseContract),
-        flags: runnel_core::destinations::DestinationFlags {
+        flags: clyote_core::destinations::DestinationFlags {
             skip_previous_object_reads: true,
             retries_expired_runs: true,
             accepts_files: false,

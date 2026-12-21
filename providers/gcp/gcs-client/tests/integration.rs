@@ -1,4 +1,4 @@
-//! The integration test executable of `runnel-gcs-client`, next to the standalone emulator
+//! The integration test executable of `clyote-gcs-client`, next to the standalone emulator
 //! targets `emulator_gcs` and `emulator_uploads` (see `Cargo.toml` for why).
 //!
 //! Cargo links one executable for every file of `tests/`, so the crate turns the automatic

@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     BatchLimits, JsonlRecordSink, ParquetRecordSink, decode_jsonl_records, decode_parquet_records,
 };
-use runnel_core::execution::{ObjectPort, RecordSink};
+use clyote_core::execution::{ObjectPort, RecordSink};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -100,8 +100,8 @@ fn all_types_schema() -> Value {
             "amount": {
                 "type": "number",
                 "format": "decimal",
-                "x-runnel-precision": 10,
-                "x-runnel-scale": 2
+                "x-clyote-precision": 10,
+                "x-clyote-scale": 2
             },
             "name": {"type": "string"},
             "day": {"type": "string", "format": "date"},
@@ -116,17 +116,17 @@ fn all_types_rows() -> Vec<Value> {
         json!({
             "id": 1, "flag": true, "ratio": 0.30000000000000004, "amount": number("12.30"),
             "name": "", "day": "2026-09-29", "clock": "12:30:00.5",
-            "created": "2026-09-29T10:00:00.123456789+02:00", "_runnel_record_json": "{}"
+            "created": "2026-09-29T10:00:00.123456789+02:00", "_clyote_record_json": "{}"
         }),
         json!({
             "id": 2, "flag": false, "ratio": 1e21, "amount": number("-0.01"),
             "name": "quote \" comma , newline \n cr \r nul \u{0} ü",
             "day": "1970-01-01", "clock": "00:00:00", "created": "1969-12-31T23:59:59.999999Z",
-            "_runnel_record_json": "{\"a\":[1,2]}"
+            "_clyote_record_json": "{\"a\":[1,2]}"
         }),
         json!({
             "id": 3, "flag": null, "ratio": null, "amount": null, "name": null,
-            "day": null, "clock": null, "created": null, "_runnel_record_json": "{}"
+            "day": null, "clock": null, "created": null, "_clyote_record_json": "{}"
         }),
     ]
 }
@@ -134,19 +134,19 @@ fn all_types_rows() -> Vec<Value> {
 #[test]
 fn the_dialect_is_exact_for_a_small_object() {
     let rows = vec![
-        json!({"id": 1, "name": "plain", "_runnel_record_json": "{}"}),
-        json!({"id": 2, "name": null, "_runnel_record_json": "{\"x\":1}"}),
-        json!({"id": 3, "name": "", "_runnel_record_json": "{}"}),
-        json!({"id": 4, "name": "a,\"b\"", "_runnel_record_json": "{}"}),
+        json!({"id": 1, "name": "plain", "_clyote_record_json": "{}"}),
+        json!({"id": 2, "name": null, "_clyote_record_json": "{\"x\":1}"}),
+        json!({"id": 3, "name": "", "_clyote_record_json": "{}"}),
+        json!({"id": 4, "name": "a,\"b\"", "_clyote_record_json": "{}"}),
     ];
     let objects = jsonl_objects(&name_schema(), &[rows], 10_000);
     assert_eq!(objects.len(), 1);
     assert_eq!(
         objects[0],
-        b"{\"id\":1,\"name\":\"plain\",\"_runnel_record_json\":\"{}\"}\n\
-          {\"id\":2,\"name\":null,\"_runnel_record_json\":\"{\\\"x\\\":1}\"}\n\
-          {\"id\":3,\"name\":\"\",\"_runnel_record_json\":\"{}\"}\n\
-          {\"id\":4,\"name\":\"a,\\\"b\\\"\",\"_runnel_record_json\":\"{}\"}\n"
+        b"{\"id\":1,\"name\":\"plain\",\"_clyote_record_json\":\"{}\"}\n\
+          {\"id\":2,\"name\":null,\"_clyote_record_json\":\"{\\\"x\\\":1}\"}\n\
+          {\"id\":3,\"name\":\"\",\"_clyote_record_json\":\"{}\"}\n\
+          {\"id\":4,\"name\":\"a,\\\"b\\\"\",\"_clyote_record_json\":\"{}\"}\n"
             .to_vec()
     );
 }
@@ -158,9 +158,9 @@ fn each_logical_type_is_written_as_the_table_of_the_module_says() {
     let objects = jsonl_objects(&all_types_schema(), &[all_types_rows()], 10_000);
     assert_eq!(objects.len(), 1);
     let expected = [
-        r#"{"amount":12.30,"clock":"12:30:00.500","created":"2026-09-29T08:00:00.123456Z","day":"2026-09-29","flag":true,"id":1,"name":"","ratio":0.30000000000000004,"_runnel_record_json":"{}"}"#,
-        r#"{"amount":-0.01,"clock":"00:00:00","created":"1969-12-31T23:59:59.999999Z","day":"1970-01-01","flag":false,"id":2,"name":"quote \" comma , newline \n cr \r nul \u0000 ü","ratio":1000000000000000000000,"_runnel_record_json":"{\"a\":[1,2]}"}"#,
-        r#"{"amount":null,"clock":null,"created":null,"day":null,"flag":null,"id":3,"name":null,"ratio":null,"_runnel_record_json":"{}"}"#,
+        r#"{"amount":12.30,"clock":"12:30:00.500","created":"2026-09-29T08:00:00.123456Z","day":"2026-09-29","flag":true,"id":1,"name":"","ratio":0.30000000000000004,"_clyote_record_json":"{}"}"#,
+        r#"{"amount":-0.01,"clock":"00:00:00","created":"1969-12-31T23:59:59.999999Z","day":"1970-01-01","flag":false,"id":2,"name":"quote \" comma , newline \n cr \r nul \u0000 ü","ratio":1000000000000000000000,"_clyote_record_json":"{\"a\":[1,2]}"}"#,
+        r#"{"amount":null,"clock":null,"created":null,"day":null,"flag":null,"id":3,"name":null,"ratio":null,"_clyote_record_json":"{}"}"#,
     ];
     let text = std::str::from_utf8(&objects[0]).unwrap();
     assert_eq!(text, format!("{}\n", expected.join("\n")));
@@ -198,13 +198,13 @@ fn every_line_is_one_json_object_a_standard_reader_reads() {
     assert_eq!(first["flag"], json!(true));
     assert_eq!(first["amount"], number("12.30"));
     assert_eq!(first["day"], json!("2026-09-29"));
-    assert_eq!(first["_runnel_record_json"], json!("{}"));
+    assert_eq!(first["_clyote_record_json"], json!("{}"));
     let second: Value = serde_json::from_str(lines[1]).unwrap();
     assert_eq!(
         second["name"],
         json!("quote \" comma , newline \n cr \r nul \u{0} ü")
     );
-    assert_eq!(second["_runnel_record_json"], json!("{\"a\":[1,2]}"));
+    assert_eq!(second["_clyote_record_json"], json!("{\"a\":[1,2]}"));
     let third: Value = serde_json::from_str(lines[2]).unwrap();
     for column in ["amount", "clock", "created", "day", "flag", "name", "ratio"] {
         assert_eq!(third[column], Value::Null, "{column}");
@@ -223,7 +223,7 @@ fn integers_past_two_to_the_53rd_keep_every_digit_and_read_back_exactly() {
     ];
     let rows: Vec<Value> = values
         .iter()
-        .map(|id| json!({"id": id, "_runnel_record_json": "{}"}))
+        .map(|id| json!({"id": id, "_clyote_record_json": "{}"}))
         .collect();
     let schema =
         json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}});
@@ -246,10 +246,10 @@ fn integers_past_two_to_the_53rd_keep_every_digit_and_read_back_exactly() {
 #[test]
 fn the_payload_is_a_string_and_comes_back_byte_for_byte() {
     let payload = "{ \"b\" : 1.50 ,\"a\":[1e3, 12345678901234567890123] }";
-    let rows = vec![json!({"id": 1, "name": "x", "_runnel_record_json": payload})];
+    let rows = vec![json!({"id": 1, "name": "x", "_clyote_record_json": payload})];
     let objects = jsonl_objects(&name_schema(), std::slice::from_ref(&rows), 10);
     let line: Value = serde_json::from_slice(&objects[0][..objects[0].len() - 1]).unwrap();
-    assert_eq!(line["_runnel_record_json"], json!(payload));
+    assert_eq!(line["_clyote_record_json"], json!(payload));
     let decoded = decode_jsonl_records(&objects[0], &name_schema(), 1 << 20, 10).unwrap();
     assert_eq!(decoded, rows);
 }
@@ -283,7 +283,7 @@ fn hostile_strings_are_escaped_and_read_back_unchanged() {
     let rows: Vec<Value> = names
         .iter()
         .enumerate()
-        .map(|(index, name)| json!({"id": index, "name": name, "_runnel_record_json": "{}"}))
+        .map(|(index, name)| json!({"id": index, "name": name, "_clyote_record_json": "{}"}))
         .collect();
     let objects = jsonl_objects(&name_schema(), std::slice::from_ref(&rows), 10_000);
     let text = std::str::from_utf8(&objects[0]).unwrap();
@@ -303,7 +303,7 @@ fn hostile_strings_are_escaped_and_read_back_unchanged() {
 #[test]
 fn a_part_is_its_own_lines_and_a_part_without_records_is_not_written() {
     let rows: Vec<Value> = (0..5)
-        .map(|id| json!({"id": id, "name": format!("row {id}"), "_runnel_record_json": "{}"}))
+        .map(|id| json!({"id": id, "name": format!("row {id}"), "_clyote_record_json": "{}"}))
         .collect();
     let objects = jsonl_objects(&name_schema(), &[rows[..3].to_vec(), rows[3..].to_vec()], 2);
     assert_eq!(objects.len(), 3, "five records in parts of two");
@@ -346,14 +346,14 @@ fn keys_and_json_strings_are_written_by_one_rule() {
         [
             b"\"id\":".to_vec(),
             b"\"name\":".to_vec(),
-            b"\"_runnel_record_json\":".to_vec()
+            b"\"_clyote_record_json\":".to_vec()
         ]
     );
 }
 
 #[test]
 fn the_dialect_has_no_compression_and_refuses_another_codec() {
-    use runnel_core::execution::{Compression, DestinationFormat, WriteMode};
+    use clyote_core::execution::{Compression, DestinationFormat, WriteMode};
     let destination = |compression| DestinationConfig {
         date_partitioning: None,
         compression,

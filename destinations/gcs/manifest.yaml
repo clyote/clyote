@@ -1,4 +1,4 @@
-api_version: runnel/v1
+api_version: clyote/v1
 kind: destination_manifest
 id: gcs
 destination_type: gcs
@@ -20,7 +20,7 @@ config_schema:
   additionalProperties: false
   required: ["bucket", "format"]
   properties:
-    bucket: {"description": "Lowercase GCS bucket name; Runnel additionally rejects reserved spellings and invalid dotted components.", "maxLength": 222, "minLength": 3, "type": "string"}
+    bucket: {"description": "Lowercase GCS bucket name; Clyote additionally rejects reserved spellings and invalid dotted components.", "maxLength": 222, "minLength": 3, "type": "string"}
     compact_every_runs: {"default": 1, "description": "append_deduped: merge the view every this many runs; the runs between append their own deduplicated rows, so a key may appear once per such run until the next merge. Not accepted for sources compiled by a registered source family.", "maximum": 1000, "minimum": 1, "type": "integer"}
     compression: {"default": "snappy", "description": "Codec of the written objects; the enum depends on format. Avro: snappy, deflate, zstd, none. Parquet: snappy, zstd, gzip, lz4, none. CSV: none. ORC: snappy, zstd, lz4, none. JSON Lines: none. The codec is not part of the output identity.", "enum": ["snappy", "deflate", "zstd", "none", "gzip", "lz4"], "type": "string"}
     compression_level: {"description": "Level for the codec only: deflate (Avro; 0, 1, 6 or 9; default 6), gzip (Parquet; 1 to 9; default 6) or zstd (Avro and Parquet; 1 to 22; default 3). Refused with snappy, none or lz4, and with ORC, whose writer takes no level.", "maximum": 22, "minimum": 0, "type": "integer"}

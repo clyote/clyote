@@ -1,13 +1,13 @@
 //! Destination settings, validation, and registration with the core.
 use super::types::{Column, ColumnKind, identifier_error, project_columns};
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::destinations::{
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::destinations::{
     self, DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
     StreamSelection,
 };
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::postgres_contract::PostgresSslMode;
-use runnel_core::{Diagnostic, ValidatedConfiguration};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::postgres_contract::PostgresSslMode;
+use clyote_core::{Diagnostic, ValidatedConfiguration};
 use serde_json::Value;
 use std::{any::Any, net::IpAddr, sync::Arc};
 
@@ -41,7 +41,7 @@ pub(crate) const SUPPORTED_FIELDS: &[&str] = &[
 
 /// The control table every pipeline of one target schema shares. A stream table cannot take
 /// its name.
-pub(crate) const CONTROL_TABLE: &str = "runnel_control_objects";
+pub(crate) const CONTROL_TABLE: &str = "clyote_control_objects";
 
 /// Whether a host name or address is the local machine. A plain connection (`ssl_mode: disable`)
 /// is accepted only for these.
@@ -52,7 +52,7 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
             .is_ok_and(|address| address.is_loopback())
 }
 
-/// Runnel-owned PostgreSQL destination settings, validated without connecting.
+/// Clyote-owned PostgreSQL destination settings, validated without connecting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DestinationConfig {
     pub host: String,
@@ -133,7 +133,7 @@ impl DestinationConfig {
         let database = text(object, "database", 63)?;
         let username = text(object, "username", 128)?;
         let password_secret = text(object, "password_secret", 512)?;
-        if !runnel_core::secrets::reference_is_valid(password_secret) {
+        if !clyote_core::secrets::reference_is_valid(password_secret) {
             return Err("/password_secret".to_owned());
         }
         let target_schema = match object.get("target_schema") {
@@ -154,7 +154,7 @@ impl DestinationConfig {
         let statement_timeout_seconds =
             integer(object, "statement_timeout_seconds", 120, 1..=3600)?;
         let table_prefix = match object.get("table_prefix") {
-            None => "runnel",
+            None => "clyote",
             Some(value) => value
                 .as_str()
                 .filter(|prefix| {
@@ -213,10 +213,10 @@ impl DestinationConfig {
         let canonical =
             serde_json_canonicalizer::to_string(&self.schema).map_err(|_| "/schema".to_owned())?;
         Ok(OutputIdentity {
-            schema: runnel_core::digest::sha256_hex(canonical.as_bytes()),
-            format: runnel_core::digest::sha256_hex(format!(
+            schema: clyote_core::digest::sha256_hex(canonical.as_bytes()),
+            format: clyote_core::digest::sha256_hex(format!(
                 "{OUTPUT_FORMAT}:output-contract-v{}",
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             )),
         })
     }
@@ -253,7 +253,7 @@ impl DestinationConfig {
         });
         let canonical = serde_json_canonicalizer::to_string(&config)
             .map_err(|_| "destination_identity_invalid".to_owned())?;
-        Ok(runnel_core::digest::sha256_hex(canonical.as_bytes()))
+        Ok(clyote_core::digest::sha256_hex(canonical.as_bytes()))
     }
 
     pub(crate) fn mode_for_source(
@@ -264,7 +264,7 @@ impl DestinationConfig {
         let capabilities = operation_capabilities();
         mode.filter(|mode| capabilities.supports_pair(source_mode, *mode))
             .ok_or_else(|| diagnostic(
-                "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                 "destination",
                 "/write_mode",
                 "PostgreSQL supports full_refresh with append, overwrite, or overwrite_deduped, and incremental with append or append_deduped.",
@@ -281,7 +281,7 @@ impl DestinationConfig {
         ) {
             Ok(())
         } else {
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED")
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED")
         }
     }
 
@@ -291,18 +291,18 @@ impl DestinationConfig {
     /// a registered code.
     pub(crate) fn repair_columns_supported(
         &self,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
         // An `append_deduped` stream merges each window by its key and its cursor, so what its
         // repair needs of the table is what `skip_existing` needs: the key as plain columns.
         let dedup = if self.deduplicates() {
-            runnel_core::commit::RepairDedup::SkipExisting
+            clyote_core::commit::RepairDedup::SkipExisting
         } else {
             dedup
         };
-        if dedup == runnel_core::commit::RepairDedup::Replace {
+        if dedup == clyote_core::commit::RepairDedup::Replace {
             let columns = self.columns().map_err(|_| "destination_invalid")?;
             return match columns.iter().find(|column| column.name == cursor_field) {
                 Some(column)
@@ -313,7 +313,7 @@ impl DestinationConfig {
                 {
                     Ok(())
                 }
-                _ => Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+                _ => Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
             };
         }
         if !primary_key.is_empty()
@@ -323,7 +323,7 @@ impl DestinationConfig {
         {
             Ok(())
         } else {
-            Err("RNL-REPAIR-KEY-COLUMN")
+            Err("CLY-REPAIR-KEY-COLUMN")
         }
     }
 
@@ -332,8 +332,8 @@ impl DestinationConfig {
     pub(crate) fn repair_cursor_column(
         &self,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
-        use runnel_core::destinations::RepairCursorColumn;
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
+        use clyote_core::destinations::RepairCursorColumn;
         let columns = self.columns().ok()?;
         match columns
             .iter()
@@ -381,7 +381,7 @@ pub fn register_destination() -> Result<(), RegistrationError> {
     destinations::register(DestinationRegistration {
         destination_type: DESTINATION_TYPE,
         contract: Arc::new(PostgresDestinationContract),
-        flags: runnel_core::destinations::DestinationFlags {
+        flags: clyote_core::destinations::DestinationFlags {
             skip_previous_object_reads: true,
             retries_expired_runs: true,
             accepts_files: false,
@@ -407,8 +407,8 @@ impl DestinationContract for PostgresDestinationContract {
         use destinations::{ControlAccess, ControlHandle, ControlOpenError};
         let config = destination_config(request.loaded)
             .ok_or(ControlOpenError::Invalid("destination_invalid"))?;
-        let mut secrets = runnel_core::destinations::DynSecrets(request.secrets);
-        let password = runnel_core::execution::resolve_destination_secret(
+        let mut secrets = clyote_core::destinations::DynSecrets(request.secrets);
+        let password = clyote_core::execution::resolve_destination_secret(
             &mut secrets,
             &config.password_secret,
             None,
@@ -458,11 +458,11 @@ impl DestinationContract for PostgresDestinationContract {
                     "database": {"type": "string", "minLength": 1, "maxLength": 63},
                     "username": {"type": "string", "minLength": 1, "maxLength": 128},
                     "password_secret": {"type": "string", "secret": true, "minLength": 1, "maxLength": 512, "description": "Reference to the secret that holds the password. The password is never written in a document."},
-                    "target_schema": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "default": "public", "description": "The PostgreSQL schema of the stream tables and of the control table runnel_control_objects."},
+                    "target_schema": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "default": "public", "description": "The PostgreSQL schema of the stream tables and of the control table clyote_control_objects."},
                     "ssl_mode": {"type": "string", "enum": ["verify-full", "disable"], "default": "verify-full", "description": "verify-full requires TLS and checks the server certificate and host name. disable is accepted only for localhost or a loopback address."},
                     "connect_timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 60, "default": 10},
                     "statement_timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600, "default": 120},
-                    "table_prefix": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,32}$", "default": "runnel"},
+                    "table_prefix": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,32}$", "default": "clyote"},
                     "write_mode": {"type": "string", "default": "overwrite"},
                     "reject_empty_overwrite": {"type": "boolean", "default": true},
                     "schema": {"type": "object"}
@@ -481,7 +481,7 @@ impl DestinationContract for PostgresDestinationContract {
             Ok(config) => config,
             Err(path) => {
                 return vec![diagnostic(
-                    "RNL-POSTGRES-DESTINATION-INVALID",
+                    "CLY-POSTGRES-DESTINATION-INVALID",
                     "destination",
                     path,
                     "PostgreSQL destination configuration or schema is invalid.",
@@ -497,7 +497,7 @@ impl DestinationContract for PostgresDestinationContract {
                     "incremental" => SourceSyncMode::Incremental,
                     _ => {
                         return Some(diagnostic(
-                            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                             "pipeline",
                             format!("/streams/{}", stream.index),
                             "PostgreSQL does not support the selected source sync mode.",
@@ -516,7 +516,7 @@ impl DestinationContract for PostgresDestinationContract {
                         .is_err()
                 {
                     return Some(diagnostic(
-                        "RNL-POSTGRES-DESTINATION-INVALID",
+                        "CLY-POSTGRES-DESTINATION-INVALID",
                         "destination",
                         format!("/streams/{}", stream.index),
                         "The table name of the stream is empty, too long for PostgreSQL (63 bytes), or contains NUL.",
@@ -529,13 +529,13 @@ impl DestinationContract for PostgresDestinationContract {
                 match &stream.primary_key {
                     Ok(Some(paths)) if !paths.is_empty() => {
                         if paths.iter().any(|path| {
-                            !runnel_core::mapping::primary_key_paths_exist(
+                            !clyote_core::mapping::primary_key_paths_exist(
                                 &config.schema,
                                 std::slice::from_ref(path),
                             )
                         }) {
                             errors.push(diagnostic(
-                                "RNL-PRIMARY-KEY-SCHEMA-MISMATCH",
+                                "CLY-PRIMARY-KEY-SCHEMA-MISMATCH",
                                 "destination",
                                 format!("/streams/{}/primary_key", stream.index),
                                 "Every primary-key path must resolve to the PostgreSQL output schema.",
@@ -546,7 +546,7 @@ impl DestinationContract for PostgresDestinationContract {
                             }))
                         }) {
                             errors.push(diagnostic(
-                                "RNL-PRIMARY-KEY-SCHEMA-MISMATCH",
+                                "CLY-PRIMARY-KEY-SCHEMA-MISMATCH",
                                 "destination",
                                 format!("/streams/{}/primary_key", stream.index),
                                 "PostgreSQL primary-key paths must each name one top-level scalar column.",
@@ -554,14 +554,14 @@ impl DestinationContract for PostgresDestinationContract {
                         }
                     }
                     _ => errors.push(diagnostic(
-                        "RNL-PRIMARY-KEY-REQUIRED",
+                        "CLY-PRIMARY-KEY-REQUIRED",
                         "destination",
                         format!("/streams/{}/primary_key", stream.index),
                         "Deduplicated PostgreSQL modes require a non-empty source primary_key.",
                     )),
                 }
                 if let Some(cursor) = &stream.cursor {
-                    let declared = runnel_core::dedup::declared_cursor(&config.schema, &cursor.field);
+                    let declared = clyote_core::dedup::declared_cursor(&config.schema, &cursor.field);
                     if let Some(error) = cursor.typing_diagnostic(declared) {
                         errors.push(error);
                     }
@@ -574,7 +574,7 @@ impl DestinationContract for PostgresDestinationContract {
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = DestinationConfig::parse(destination).map_err(|path| {
             diagnostic(
-                "RNL-POSTGRES-DESTINATION-INVALID",
+                "CLY-POSTGRES-DESTINATION-INVALID",
                 "destination",
                 path,
                 "PostgreSQL destination configuration or schema is invalid.",
@@ -582,7 +582,7 @@ impl DestinationContract for PostgresDestinationContract {
         })?;
         let identity = config.output_identity().map_err(|path| {
             diagnostic(
-                "RNL-POSTGRES-DESTINATION-INVALID",
+                "CLY-POSTGRES-DESTINATION-INVALID",
                 "destination",
                 path,
                 "PostgreSQL output schema cannot be represented canonically.",
@@ -624,7 +624,7 @@ impl LoadedDestination for LoadedPostgresDestination {
 
     fn contract_mismatch(&self) -> Diagnostic {
         diagnostic(
-            "RNL-POSTGRES-DESTINATION-MISMATCH",
+            "CLY-POSTGRES-DESTINATION-MISMATCH",
             "destination",
             "/schema",
             "PostgreSQL destination output identity does not match the selected pipeline.",

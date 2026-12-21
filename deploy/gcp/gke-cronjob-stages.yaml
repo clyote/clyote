@@ -1,9 +1,9 @@
-# Example GKE CronJobs for periodic `runnel-transform run` and `runnel-enrich run`. Example only, not run:
+# Example GKE CronJobs for periodic `clyote-transform run` and `clyote-enrich run`. Example only, not run:
 # not applied to a cluster, and the two binaries were not started from these manifests.
-# Modelled on gke-cronjob.yaml, which runs `runnel run`; read its comments for the shared choices
+# Modelled on gke-cronjob.yaml, which runs `clyote run`; read its comments for the shared choices
 # (backoffLimit 0, the idempotency key from the Job name, UID 65532, a read-only root with a writable /tmp).
 #
-# The release image holds all five release binaries. Its entrypoint is `tini -- runnel`, and a Kubernetes
+# The release image holds all five release binaries. Its entrypoint is `tini -- clyote`, and a Kubernetes
 # `command` replaces the entrypoint, so each container names tini, the binary and nothing else in `command`;
 # `args` carries the subcommand. Replace `<version>@sha256:<image-digest>` as in gke-cronjob.yaml, or
 # print the pinned reference with `deploy/resolve-image.sh <version>`.
@@ -11,11 +11,11 @@
 # The schedules below are an example only: the extractor of gke-cronjob.yaml runs every 15 minutes, and
 # these start at minute 5 and minute 10 of each quarter hour. Choose the offsets for your own pipelines.
 # The NetworkPolicy of gke-networkpolicy.yaml selects pods by their `app` label; these pods use other
-# labels (`runnel-transform`, `runnel-enrich`), so that policy does not cover them until you add them.
+# labels (`clyote-transform`, `clyote-enrich`), so that policy does not cover them until you add them.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: runnel-transform
+  name: clyote-transform
 spec:
   schedule: "5,20,35,50 * * * *"
   concurrencyPolicy: Forbid
@@ -28,9 +28,9 @@ spec:
       template:
         metadata:
           labels:
-            app: runnel-transform
+            app: clyote-transform
         spec:
-          serviceAccountName: runnel-workload-identity
+          serviceAccountName: clyote-workload-identity
           restartPolicy: Never
           terminationGracePeriodSeconds: 30
           securityContext:
@@ -41,28 +41,28 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           containers:
-            - name: runnel-transform
-              image: "ghcr.io/juniorverli/runnel:<version>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/runnel-transform"]
+            - name: clyote-transform
+              image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
+              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-transform"]
               args:
                 - "run"
                 - "--pipeline"
-                - "/etc/runnel/config/pipelines/example-derived/pipeline.yaml"
+                - "/etc/clyote/config/pipelines/example-derived/pipeline.yaml"
                 # Needed only when the Pipeline holds more than one transform stage.
                 # - "--stage"
                 # - "<stage-id>"
                 - "--idempotency-key"
-                - "$(RUNNEL_JOB_NAME)"
+                - "$(CLYOTE_JOB_NAME)"
                 - "--json"
               env:
-                - name: RUNNEL_JOB_NAME
+                - name: CLYOTE_JOB_NAME
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.labels['job-name']
-                - name: RUNNEL_INSTANCE_MEMORY_BYTES
+                - name: CLYOTE_INSTANCE_MEMORY_BYTES
                   valueFrom:
                     resourceFieldRef:
-                      containerName: runnel-transform
+                      containerName: clyote-transform
                       resource: limits.memory
                       divisor: "1"
               resources:
@@ -79,16 +79,16 @@ spec:
                   drop:
                     - ALL
               volumeMounts:
-                - name: runnel-config
-                  mountPath: /etc/runnel/config
+                - name: clyote-config
+                  mountPath: /etc/clyote/config
                   readOnly: true
                 # Spool and spill files of the stage; size it for the window the stage reads.
                 - name: tmp
                   mountPath: /tmp
           volumes:
-            - name: runnel-config
+            - name: clyote-config
               configMap:
-                name: runnel-stage-config
+                name: clyote-stage-config
                 items:
                   - key: transform-pipeline.yaml
                     path: pipelines/example-derived/pipeline.yaml
@@ -99,7 +99,7 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: runnel-enrich
+  name: clyote-enrich
 spec:
   schedule: "10,25,40,55 * * * *"
   concurrencyPolicy: Forbid
@@ -111,12 +111,12 @@ spec:
       template:
         metadata:
           labels:
-            app: runnel-enrich
+            app: clyote-enrich
         spec:
           # Enrich calls Vertex AI with Application Default Credentials. With Workload Identity the
           # Google service account behind this Kubernetes ServiceAccount needs the Vertex AI access the
           # model call requires, in addition to the storage access of the extractor job.
-          serviceAccountName: runnel-workload-identity
+          serviceAccountName: clyote-workload-identity
           restartPolicy: Never
           terminationGracePeriodSeconds: 30
           securityContext:
@@ -127,35 +127,35 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           containers:
-            - name: runnel-enrich
-              image: "ghcr.io/juniorverli/runnel:<version>@sha256:<image-digest>"
-              command: ["/usr/bin/tini", "--", "/usr/local/bin/runnel-enrich"]
+            - name: clyote-enrich
+              image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
+              command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote-enrich"]
               args:
                 - "run"
                 - "--pipeline"
-                - "/etc/runnel/config/pipelines/example-enriched/pipeline.yaml"
+                - "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml"
                 # Needed only when the Pipeline holds more than one enrich stage.
                 # - "--stage"
                 # - "<stage-id>"
                 - "--idempotency-key"
-                - "$(RUNNEL_JOB_NAME)"
+                - "$(CLYOTE_JOB_NAME)"
                 - "--json"
               env:
-                - name: RUNNEL_JOB_NAME
+                - name: CLYOTE_JOB_NAME
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.labels['job-name']
-                - name: RUNNEL_INSTANCE_MEMORY_BYTES
+                - name: CLYOTE_INSTANCE_MEMORY_BYTES
                   valueFrom:
                     resourceFieldRef:
-                      containerName: runnel-enrich
+                      containerName: clyote-enrich
                       resource: limits.memory
                       divisor: "1"
-                # An installation-wide token limit is optional. When RUNNEL_TOKEN_LIMIT is set,
-                # RUNNEL_TOKEN_LEDGER is required: see "Token limits" in docs/operations/enrich.md.
-                # - name: RUNNEL_TOKEN_LIMIT
+                # An installation-wide token limit is optional. When CLYOTE_TOKEN_LIMIT is set,
+                # CLYOTE_TOKEN_LEDGER is required: see "Token limits" in docs/operations/enrich.md.
+                # - name: CLYOTE_TOKEN_LIMIT
                 #   value: "1000000"
-                # - name: RUNNEL_TOKEN_LEDGER
+                # - name: CLYOTE_TOKEN_LEDGER
                 #   value: "<ledger-location>"
               resources:
                 requests:
@@ -171,15 +171,15 @@ spec:
                   drop:
                     - ALL
               volumeMounts:
-                - name: runnel-config
-                  mountPath: /etc/runnel/config
+                - name: clyote-config
+                  mountPath: /etc/clyote/config
                   readOnly: true
                 - name: tmp
                   mountPath: /tmp
           volumes:
-            - name: runnel-config
+            - name: clyote-config
               configMap:
-                name: runnel-stage-config
+                name: clyote-stage-config
                 items:
                   - key: enrich-pipeline.yaml
                     path: pipelines/example-enriched/pipeline.yaml

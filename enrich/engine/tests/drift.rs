@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use runnel_enrich::drift::{Sums, Verdict, judge, seed_draft, spent, sum, window_days};
-use runnel_enrich::stats::{OperationRunStats, day_prefix, stats_path};
-use runnel_enrich::{
+use clyote_enrich::drift::{Sums, Verdict, judge, seed_draft, spent, sum, window_days};
+use clyote_enrich::stats::{OperationRunStats, day_prefix, stats_path};
+use clyote_enrich::{
     Classification, Drift, EnrichedRow, Label, Operation, OperationKind, OperationStats, Source,
     TaxonomyRef, VersionChange, parse_taxonomy_yaml,
 };
@@ -234,7 +234,7 @@ fn the_check_does_nothing_below_min_items_and_acts_above_the_threshold_only() {
     assert_eq!(judge(&none, &drift(0.0, 0)), Verdict::Within { rate: 0.0 });
 }
 
-fn current() -> runnel_enrich::Taxonomy {
+fn current() -> clyote_enrich::Taxonomy {
     let text = "api_version: enrich/v1\nkind: taxonomy\nname: growth-topic\nversion: 3\nstatus: approved\napproved:\n  by: ana\n  at: 2026-11-01T00:00:00Z\nlabels:\n  - id: permit_card\n    description: Permit card questions.\n";
     parse_taxonomy_yaml(text).expect("a taxonomy")
 }

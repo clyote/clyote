@@ -4,13 +4,13 @@ From the repository root, build the CLI and the in-process timing example:
 
 ```sh
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH" CARGO_TARGET_DIR="$PWD/target" CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2 DUCKDB_LIB_DIR=/opt/homebrew/lib
-nice -n 15 cargo build --locked --offline --release -p runnel -p runnel-core --example measure_load --bin runnel
+nice -n 15 cargo build --locked --offline --release -p clyote -p clyote-core --example measure_load --bin clyote
 ./dev/scripts/measure-load.sh --label before
 ```
 
 Uses the unchanged release profile (fat LTO), default CLI features, macOS BSD
 `/usr/bin/time -l`, and Python's standard library. Each row measures ten fresh
-`runnel validate` processes and ten fresh `measure_load` processes. Wall time
+`clyote validate` processes and ten fresh `measure_load` processes. Wall time
 includes process startup and, when available, BSD time overhead; RSS is the median and maximum
 of the ten CLI peak resident sizes. The example's `Instant` covers `load_pipeline`
 (including file reads, schema initialization, validation and compilation) and
@@ -30,7 +30,7 @@ permitted`. The script probes it, then falls back to the exact child's
 child. The fallback does not include a wrapper process in the measurement.
 
 For an alternating comparison against an earlier saved CLI, add
-`--compare-cli target/load-snapshots/before-runnel`. Use a binary that supports
+`--compare-cli target/load-snapshots/before-clyote`. Use a binary that supports
 `validate --pipeline` with the current document layout. Each executable gets ten
 samples with alternating order. The saved executable's in-process column is
 blank because its timing example is not being measured. Keep the snapshots

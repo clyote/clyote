@@ -1,4 +1,4 @@
-//! [`runnel_transform::run_streaming`]: a query pulls its input batch by batch and hands over each result
+//! [`clyote_transform::run_streaming`]: a query pulls its input batch by batch and hands over each result
 //! batch as it is made; the input limits are counted while it reads, and a refusal names the limit.
 //! Synthetic data only.
 
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use arrow::array::{Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
-use runnel_transform::{Batches, LimitKind, Limits, Relation, TransformError};
+use clyote_transform::{Batches, LimitKind, Limits, Relation, TransformError};
 
 const BATCH_ROWS: usize = 100;
 
@@ -104,7 +104,7 @@ fn rows_of(
     limits: &Limits,
 ) -> Result<BTreeMap<String, usize>, TransformError> {
     let mut rows: BTreeMap<String, usize> = BTreeMap::new();
-    runnel_transform::run_streaming(inputs, outputs, limits, None, never(), |name, batch| {
+    clyote_transform::run_streaming(inputs, outputs, limits, None, never(), |name, batch| {
         *rows.entry(name.to_owned()).or_default() += batch.num_rows();
         Ok::<(), TransformError>(())
     })?;
@@ -148,7 +148,7 @@ fn a_query_that_needs_no_more_rows_stops_reading_its_input() {
 fn an_empty_result_still_gives_one_batch_with_its_schema() {
     let (_, relation) = Made::of(3);
     let mut received = Vec::new();
-    runnel_transform::run_streaming(
+    clyote_transform::run_streaming(
         &inputs(relation),
         &[("none", "SELECT id, label FROM items WHERE id < 0")],
         &limits(),
@@ -305,7 +305,7 @@ fn an_error_of_the_sink_stops_the_run_and_is_returned_as_it_is() {
     let (made, relation) = Made::of(10_000);
     let mut received = 0;
 
-    let result = runnel_transform::run_streaming(
+    let result = clyote_transform::run_streaming(
         &inputs(relation),
         &[("out", "SELECT id FROM items")],
         &limits(),
@@ -335,7 +335,7 @@ fn a_collected_output_larger_than_the_memory_limit_is_refused() {
         ..limits()
     };
 
-    let error = runnel_transform::run(&held, &[("out", "SELECT label FROM items")], &limits)
+    let error = clyote_transform::run(&held, &[("out", "SELECT label FROM items")], &limits)
         .expect_err("the output does not fit");
 
     match error {

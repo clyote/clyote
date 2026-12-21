@@ -5,12 +5,12 @@
 //! because the leading `_` sorts before `a`. This test pins the order each combination writes today, so a
 //! change of order is a decision and not an accident. It changes nothing.
 use apache_avro::{Reader, Schema};
-use parquet::file::reader::{FileReader, SerializedFileReader};
-use runnel_core::{
+use clyote_core::{
     execution::{ExecutionError, ObjectPort, RecordSink},
     mapping::Mapper,
 };
-use runnel_formats::{AvroRecordSink, BatchLimits, ParquetRecordSink};
+use clyote_formats::{AvroRecordSink, BatchLimits, ParquetRecordSink};
+use parquet::file::reader::{FileReader, SerializedFileReader};
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, Mutex},
@@ -131,18 +131,18 @@ fn avro_columns(bytes: Vec<u8>) -> Vec<String> {
 }
 
 /// The rule every row below follows: the control columns in byte order of their names, then the
-/// declared properties in byte order, then `_runnel_record_json`. It holds for Avro and Parquet alike.
-const PLAIN_ORDER: &[&str] = &["id", "name", "url", "_runnel_record_json"];
+/// declared properties in byte order, then `_clyote_record_json`. It holds for Avro and Parquet alike.
+const PLAIN_ORDER: &[&str] = &["id", "name", "url", "_clyote_record_json"];
 const METADATA_ORDER: &[&str] = &[
-    "_runnel_extracted_at",
-    "_runnel_generation_id",
-    "_runnel_loaded_at",
-    "_runnel_metadata_json",
-    "_runnel_raw_id",
+    "_clyote_extracted_at",
+    "_clyote_generation_id",
+    "_clyote_loaded_at",
+    "_clyote_metadata_json",
+    "_clyote_raw_id",
     "id",
     "name",
     "url",
-    "_runnel_record_json",
+    "_clyote_record_json",
 ];
 
 #[test]

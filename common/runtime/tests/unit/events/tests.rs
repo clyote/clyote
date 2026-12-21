@@ -1,12 +1,12 @@
 use super::*;
-use runnel_core::commit::{CasResult, CommitError, VersionedObject};
-use runnel_core::events::PublishFailure;
+use clyote_core::commit::{CasResult, CommitError, VersionedObject};
+use clyote_core::events::PublishFailure;
 
 #[cfg(feature = "iceberg")]
 #[test]
 fn a_run_whose_snapshot_is_pending_logs_its_events_as_pending() {
     let event = pending_event("run-3", "catalog_unavailable");
-    assert_eq!(event["message"], "runnel_events_publication");
+    assert_eq!(event["message"], "clyote_events_publication");
     assert_eq!(event["severity"], "WARNING");
     assert_eq!(event["run_id"], "run-3");
     assert_eq!(event["pending"], true);
@@ -85,14 +85,14 @@ fn an_invalid_events_block_is_refused_before_the_store_is_touched() {
     let mut store = CountingStore::default();
     let bytes = destination_bytes(serde_json::json!({
         "topic": "projects/example-project/topics/call-events",
-        "source": "urn:runnel:example-org:pipelines:example-pipeline",
+        "source": "urn:clyote:example-org:pipelines:example-pipeline",
         "key": "{{ record['id'] }}",
         "ordering": "yes"
     }));
 
     let refused = prepare_run(&mut store, "herbarium-memos", &bytes);
 
-    assert_eq!(refused, Err("RNL-DESTINATION-EVENTS-ORDERING-INVALID"));
+    assert_eq!(refused, Err("CLY-DESTINATION-EVENTS-ORDERING-INVALID"));
     assert_eq!(store.calls, 0, "no effect for a refused block");
 }
 
@@ -101,13 +101,13 @@ fn a_valid_events_block_records_the_baseline_before_the_run() {
     let mut store = CountingStore::default();
     let bytes = destination_bytes(serde_json::json!({
         "topic": "projects/example-project/topics/call-events",
-        "source": "urn:runnel:example-org:pipelines:example-pipeline",
+        "source": "urn:clyote:example-org:pipelines:example-pipeline",
         "key": "{{ record['id'] }}"
     }));
 
     assert_eq!(
         prepare_run(&mut store, "herbarium-memos", &bytes),
-        Ok(Some(runnel_core::events::CursorBefore::At(None))),
+        Ok(Some(clyote_core::events::CursorBefore::At(None))),
         "a pipeline with no history starts at its beginning"
     );
     assert!(store.calls > 0, "the baseline is written");
@@ -151,7 +151,7 @@ fn a_complete_publication_logs_its_count_and_the_cursor_position_at_info() {
         publication_event("run-3", &report(None)),
         serde_json::json!({
             "severity": "INFO",
-            "message": "runnel_events_publication",
+            "message": "clyote_events_publication",
             "run_id": "run-3",
             "published": 3,
             "skipped": 0,
@@ -171,7 +171,7 @@ fn a_complete_publication_logs_its_count_and_the_cursor_position_at_info() {
 #[test]
 fn a_resumed_publication_logs_where_it_resumed_from() {
     let mut resumed = report(None);
-    resumed.resumed_from = Some(runnel_core::events::ResumePosition {
+    resumed.resumed_from = Some(clyote_core::events::ResumePosition {
         run_id: "run-3".to_owned(),
         object: 2,
         object_sha256: "digest".to_owned(),
@@ -190,7 +190,7 @@ fn a_stale_position_names_its_run_and_the_two_repairs() {
     let mut stale = report(Some(EventError::CursorPositionStale));
     stale.error_run = Some("run-3".to_owned());
     let event = publication_event("run-3", &stale);
-    assert_eq!(event["error_code"], "RNL-EVENTS-CURSOR-POSITION-STALE");
+    assert_eq!(event["error_code"], "CLY-EVENTS-CURSOR-POSITION-STALE");
     assert_eq!(event["error_run_id"], "run-3");
     let action = event["operator_action"].as_str().unwrap_or_default();
     assert!(
@@ -207,7 +207,7 @@ fn skipped_rows_are_counted_with_the_first_reason_at_warning() {
     let event = publication_event("run-3", &skipped);
     assert_eq!(event["severity"], "WARNING");
     assert_eq!(event["skipped"], 2);
-    assert_eq!(event["skip_reason"], "RNL-EVENTS-KEY-INVALID");
+    assert_eq!(event["skip_reason"], "CLY-EVENTS-KEY-INVALID");
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn a_failure_logs_its_code_at_warning_and_keeps_the_cursor_position() {
         &report(Some(EventError::Publish(PublishFailure::Unavailable))),
     );
     assert_eq!(event["severity"], "WARNING");
-    assert_eq!(event["error_code"], "RNL-EVENTS-PUBLISH-UNAVAILABLE");
+    assert_eq!(event["error_code"], "CLY-EVENTS-PUBLISH-UNAVAILABLE");
     assert_eq!(event["cursor_run_id"], "run-2");
 }
 
@@ -237,7 +237,7 @@ fn a_failure_reports_its_code_and_that_the_next_run_repeats_it() {
         "run-3",
         &report(Some(EventError::Publish(PublishFailure::Unavailable))),
     );
-    assert_eq!(event["error_code"], "RNL-EVENTS-PUBLISH-UNAVAILABLE");
+    assert_eq!(event["error_code"], "CLY-EVENTS-PUBLISH-UNAVAILABLE");
     assert_eq!(
         event["operator_action"],
         "The next successful run publishes the pending events."
@@ -247,7 +247,7 @@ fn a_failure_reports_its_code_and_that_the_next_run_repeats_it() {
 #[test]
 fn an_invalid_cursor_tells_the_operator_to_repair_it_not_to_wait_for_a_run() {
     let event = publication_event("run-3", &report(Some(EventError::CursorInvalid)));
-    assert_eq!(event["error_code"], "RNL-EVENTS-CURSOR-INVALID");
+    assert_eq!(event["error_code"], "CLY-EVENTS-CURSOR-INVALID");
     assert_eq!(
         event["operator_action"],
         "An operator must repair the event cursor, and nothing is published until then."

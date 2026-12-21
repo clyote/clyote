@@ -4,11 +4,11 @@
 # it). The release workflow publishes to ghcr.io and to GitHub release assets; this config is for the
 # one case it does not cover, an image in your own Artifact Registry for Cloud Run (linux/amd64 only;
 # Cloud Run rejects arm64) and the tarballs of the binaries in your own bucket. Fat LTO, one codegen
-# unit (the `[profile.release]` of Cargo.toml; `runnel-transform` is the exception that
+# unit (the `[profile.release]` of Cargo.toml; `clyote-transform` is the exception that
 # deploy/build-binaries.sh documents). A fat-LTO build took 27 min 46 s on the default machine, so
 # this config asks for a 32-vCPU machine and a 60-minute timeout. For development and test images
 # use dev/scripts/cloud-build-test-image/cloudbuild.yaml (no LTO, cached, about a minute on a rebuild).
-# The `ops` target (runnel-ops as entrypoint) is the same Dockerfile with `--target ops`; this config
+# The `ops` target (clyote-ops as entrypoint) is the same Dockerfile with `--target ops`; this config
 # builds `runtime`, whose /usr/local/bin holds every binary of deploy/release-binaries.txt.
 #
 # Run from the repository root (the build context). `_IMAGE` names the Artifact Registry image;
@@ -18,12 +18,12 @@
 #   gcloud builds submit . --project example-project --region us-central1 \
 #     --config dev/scripts/cloud-build-release-image/cloudbuild.yaml \
 #     --gcs-source-staging-dir gs://example-bucket/_cloudbuild-source \
-#     --substitutions _IMAGE=us-central1-docker.pkg.dev/example-project/example-repo/runnel:0.1.7,_VERSION=0.1.7,_BINARIES=gs://example-bucket/releases
+#     --substitutions _IMAGE=us-central1-docker.pkg.dev/example-project/example-repo/clyote:0.1.7,_VERSION=0.1.7,_BINARIES=gs://example-bucket/releases
 #
 # Deploy the image by the digest that Cloud Build records, never by the tag. See
 # docs/operations/release-image.md for the layout of the published objects.
 substitutions:
-  _IMAGE: us-central1-docker.pkg.dev/example-project/example-repo/runnel:release
+  _IMAGE: us-central1-docker.pkg.dev/example-project/example-repo/clyote:release
   _VERSION: dev
   _BINARIES: ""
   _FEATURES: ""
@@ -31,11 +31,11 @@ substitutions:
 steps:
 - id: image
   name: gcr.io/cloud-builders/docker
-  args: ["build", "-f", "deploy/Dockerfile", "--target", "runtime", "--build-arg", "RUNNEL_FEATURES=${_FEATURES}", "--build-arg", "RUNNEL_OPS_FEATURES=${_OPS_FEATURES}", "--label", "org.opencontainers.image.version=${_VERSION}", "-t", "${_IMAGE}", "."]
+  args: ["build", "-f", "deploy/Dockerfile", "--target", "runtime", "--build-arg", "CLYOTE_FEATURES=${_FEATURES}", "--build-arg", "CLYOTE_OPS_FEATURES=${_OPS_FEATURES}", "--label", "org.opencontainers.image.version=${_VERSION}", "-t", "${_IMAGE}", "."]
 - id: extract-binaries
   name: gcr.io/cloud-builders/docker
   entrypoint: bash
-  args: ["-c", "set -euo pipefail; mkdir -p /workspace/bin; id=$(docker create ${_IMAGE} /usr/local/bin/runnel); docker cp \"$id:/usr/local/bin/.\" /workspace/bin; docker rm \"$id\""]
+  args: ["-c", "set -euo pipefail; mkdir -p /workspace/bin; id=$(docker create ${_IMAGE} /usr/local/bin/clyote); docker cp \"$id:/usr/local/bin/.\" /workspace/bin; docker rm \"$id\""]
 - id: publish-binaries
   name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim@sha256:399af28abb07ff5578b88a027761f2d468a685e68373b5433796fd8f85488e75
   entrypoint: bash

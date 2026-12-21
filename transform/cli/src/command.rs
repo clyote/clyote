@@ -1,16 +1,16 @@
-//! `runnel-transform run`: apply one pipeline's `transform` block to Parquet under a storage prefix or to what
-//! Runnel committed, and write each output table to the pipeline's GCS or local destination.
+//! `clyote-transform run`: apply one pipeline's `transform` block to Parquet under a storage prefix or to what
+//! Clyote committed, and write each output table to the pipeline's GCS or local destination.
 //!
-//! The command does what `runnel run` did for a pipeline with a `transform` block while the
+//! The command does what `clyote run` did for a pipeline with a `transform` block while the
 //! `transform` feature existed, step for step: read the limits and the transport pin, load the
 //! documents offline and check the block, load them again with the run's ports, then run the
 //! logical run the idempotency key names. The run is the input run of `crate::transform::run`: it
 //! reads its source (Parquet under a prefix through a `files` source, or the committed view of
-//! another pipeline through a `runnel-view` source) and writes nothing, and its finish runs
+//! another pipeline through a `clyote-view` source) and writes nothing, and its finish runs
 //! one SQL file per output table and writes each through a nested run of the output pipeline
 //! `<pipeline>--<table>`, then commits the source cursor. Commit protocol, lease, run record
 //! and idempotency-key reuse are the core's, as for any run. The JSON result and the exit codes are
-//! `runnel run`'s: `2` for a run that could not start, `3` for a failed run, `4` for a cancelled one.
+//! `clyote run`'s: `2` for a run that could not start, `3` for a failed run, `4` for a cancelled one.
 //!
 //! The logic is generic over the stores and the console, so the tests run it in process with
 //! in-memory stores; [`run`] is the process entry with the GCS and local stores.
@@ -18,29 +18,29 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use runnel_core::commit::{CommitControlPort, RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
-use runnel_core::execution::{CancellationPort, ObjectPort, SecretBackend, SystemClock};
-use runnel_core::{ValidatedConfiguration, ValidationFailure};
+use clyote_core::commit::{CommitControlPort, RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
+use clyote_core::execution::{CancellationPort, ObjectPort, SecretBackend, SystemClock};
+use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use uuid::Uuid;
 
-use runnel_runtime::cancellation::{self, SignalCancellation};
-use runnel_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
-use runnel_runtime::composition;
-use runnel_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
-pub use runnel_runtime::invocation::logical_run_id;
-use runnel_runtime::invocation::{
+use clyote_runtime::cancellation::{self, SignalCancellation};
+use clyote_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
+use clyote_runtime::composition;
+use clyote_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
+pub use clyote_runtime::invocation::logical_run_id;
+use clyote_runtime::invocation::{
     chained_run_id, configured_pipeline_digest, pipeline_digest_matches, runs_again,
     valid_idempotency_key,
 };
-use runnel_runtime::limits;
-use runnel_runtime::resources::{self, ResourceArgs};
-use runnel_runtime::result::{
+use clyote_runtime::limits;
+use clyote_runtime::resources::{self, ResourceArgs};
+use clyote_runtime::result::{
     self, RunLogEvent, committed_attempt, emit_run_log_events, idle_published, resources_invalid,
     run_resources_event, start_failed,
 };
-pub use runnel_runtime::result::{Collect, Console, Process};
-use runnel_runtime::{load, log, panic_hook};
+pub use clyote_runtime::result::{Collect, Console, Process};
+use clyote_runtime::{load, log, panic_hook};
 
 use crate::runner::{
     Invocation, ProductionPublication, PublicationDriver, run_transform_pipeline_with,
@@ -57,28 +57,28 @@ pub const DEFAULT_MAX_RECORDS: usize = 1_000_000;
 /// `--max-total-bytes` nor the pipeline's `limits.max_total_bytes` sets them: the most the
 /// deduplicating merge reads. The extractor's default of 64 MiB bounds the response bytes of an
 /// API read, and refused the merge of a table of 100 thousand rows.
-pub const DEFAULT_MAX_TOTAL_BYTES: usize = runnel_core::dedup::MAX_DEDUP_BYTES;
+pub const DEFAULT_MAX_TOTAL_BYTES: usize = clyote_core::dedup::MAX_DEDUP_BYTES;
 
-/// The help of `--max-records` in `runnel-transform run`, with the default above.
+/// The help of `--max-records` in `clyote-transform run`, with the default above.
 pub const MAX_RECORDS_HELP: &str = "Rows of one output table, and of one origin object [pipeline `limits.max_records`, default 1000000, at most 1000000]";
-/// The help of `--max-total-bytes` in `runnel-transform run`, with the default above.
+/// The help of `--max-total-bytes` in `clyote-transform run`, with the default above.
 pub const MAX_TOTAL_BYTES_HELP: &str = "Bytes of one origin object, and of the committed table an output merges into [pipeline `limits.max_total_bytes`, default 256 MiB, at most 16 GiB]";
 
-/// The pipeline's `limits` block with Runnel Transform's own defaults for the two limits that size a
+/// The pipeline's `limits` block with Clyote Transform's own defaults for the two limits that size a
 /// table, so a flag wins, then the pipeline, then these.
 fn table_limits(
-    mut pipeline: runnel_core::execution::PipelineLimits,
-) -> runnel_core::execution::PipelineLimits {
+    mut pipeline: clyote_core::execution::PipelineLimits,
+) -> clyote_core::execution::PipelineLimits {
     pipeline.records.get_or_insert(DEFAULT_MAX_RECORDS);
     pipeline.total_bytes.get_or_insert(DEFAULT_MAX_TOTAL_BYTES);
     pipeline
 }
 
 /// The diagnostic of a pipeline without a `transform` block.
-pub const STAGE_REQUIRED: &str = "RNL-TRANSFORM-STAGE-REQUIRED";
-/// The diagnostic of a pipeline with an `enrich` block, which `runnel-enrich run` runs and Runnel Transform refuses.
-/// The code is the one `runnel` gives: neither tool runs the block.
-pub const ENRICH_NOT_IN_RUNNEL: &str = "RNL-ENRICH-NOT-IN-RUNNEL";
+pub const STAGE_REQUIRED: &str = "CLY-TRANSFORM-STAGE-REQUIRED";
+/// The diagnostic of a pipeline with an `enrich` block, which `clyote-enrich run` runs and Clyote Transform refuses.
+/// The code is the one `clyote` gives: neither tool runs the block.
+pub const ENRICH_NOT_IN_CLYOTE: &str = "CLY-ENRICH-NOT-IN-CLYOTE";
 
 #[derive(clap::Args, Clone)]
 pub struct RunArgs {
@@ -166,7 +166,7 @@ fn secret_backend() -> Result<Box<dyn SecretBackend>, &'static str> {
 
 /// The stores of the process: the control state and the objects share the destination's bucket or
 /// directory, as a run of that destination keeps them. The destination's runtime opens them, so
-/// every object store Runnel writes to serves a run.
+/// every object store Clyote writes to serves a run.
 pub struct ProcessStores;
 
 impl ProcessStores {
@@ -175,7 +175,7 @@ impl ProcessStores {
         bucket: &str,
         prefix: &str,
     ) -> Result<DestinationStore, &'static str> {
-        let runtime = runnel_core::destinations::runtime(destination.destination_type)
+        let runtime = clyote_core::destinations::runtime(destination.destination_type)
             .ok_or("destination_invalid")?;
         let secrets = secret_backend;
         match runtime.open_store(StoreRequest {
@@ -187,7 +187,7 @@ impl ProcessStores {
         }) {
             Ok(Some(store)) => Ok(store),
             Ok(None) => Err("storage_failed"),
-            Err(StoreRefusal::Unsupported) => Err(runnel_core::destinations::OPERATION_UNSUPPORTED),
+            Err(StoreRefusal::Unsupported) => Err(clyote_core::destinations::OPERATION_UNSUPPORTED),
             Err(StoreRefusal::Failed(code)) => Err(code),
         }
     }
@@ -235,19 +235,19 @@ impl Stores for ProcessStores {
 }
 
 /// Registers what a transform pipeline loads with, in this process: the destinations and their
-/// secret syntaxes, the Iceberg table rules (they validate offline), the `runnel-view` source over
+/// secret syntaxes, the Iceberg table rules (they validate offline), the `clyote-view` source over
 /// GCS and local directories, the `files` source over GCS, and the source of each output run.
 /// Idempotent: configuration loading relies on it, and a
-/// caller that registered its own `runnel-view` opener first keeps it.
+/// caller that registered its own `clyote-view` opener first keeps it.
 pub fn register() {
     // Every destination of this build, the Iceberg table rules, the secret syntaxes, and the
-    // `runnel-view` and `files` sources, which read through the stores of those destinations.
-    runnel_destinations::register().expect("destination registration rejected");
+    // `clyote-view` and `files` sources, which read through the stores of those destinations.
+    clyote_destinations::register().expect("destination registration rejected");
     // The source of each output run of a pipeline with a `transform` block.
     crate::transform::family::register().expect("transform output source registration rejected");
 }
 
-/// The process entry of `runnel-transform run`.
+/// The process entry of `clyote-transform run`.
 pub fn run(args: &RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading cancels it instead of
     // killing it.
@@ -275,49 +275,49 @@ fn load_offline(args: &RunArgs) -> Result<ValidatedConfiguration, ValidationFail
     load_documents_offline(args.pipeline.as_deref(), args.stage.as_deref())
 }
 
-/// Loads the documents the flags select, offline, as `runnel-transform run` does at its start and
-/// `runnel-transform validate` does in full: it opens no store and sends no request.
+/// Loads the documents the flags select, offline, as `clyote-transform run` does at its start and
+/// `clyote-transform validate` does in full: it opens no store and sends no request.
 pub(crate) fn load_documents_offline(
     pipeline: Option<&std::path::Path>,
     stage: Option<&str>,
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     load::load_stage(
         pipeline,
-        runnel_core::transform::Tool::Transform,
+        clyote_core::transform::Tool::Transform,
         stage,
         register,
     )
 }
 
 /// Loads the stage the run executes. Its source is the Pipeline's own committed view or a
-/// `runnel-view` or `files` source, which sends no request, so no port is needed to load it.
+/// `clyote-view` or `files` source, which sends no request, so no port is needed to load it.
 fn load_for_run(args: &RunArgs) -> Result<ValidatedConfiguration, ValidationFailure> {
     load::load_executable_stage(
         args.pipeline.as_deref(),
-        runnel_core::transform::Tool::Transform,
+        clyote_core::transform::Tool::Transform,
         args.stage.as_deref(),
         register,
     )
 }
 
-/// Refuses what `runnel-transform run` does not run: a destination that is neither GCS nor local, or an Iceberg table
-/// when `runnel-runtime` was built without the `iceberg-rest` feature. Nothing has run when it
+/// Refuses what `clyote-transform run` does not run: a destination that is neither GCS nor local, or an Iceberg table
+/// when `clyote-runtime` was built without the `iceberg-rest` feature. Nothing has run when it
 /// refuses.
 pub fn refuse_unsupported(loaded: &ValidatedConfiguration) -> Result<(), ValidationFailure> {
-    if !runnel_core::destinations::runtime(&loaded.destination_type)
+    if !clyote_core::destinations::runtime(&loaded.destination_type)
         .is_some_and(|runtime| runtime.opens_store())
     {
         return Err(refuse(
-            runnel_core::destinations::OPERATION_UNSUPPORTED,
+            clyote_core::destinations::OPERATION_UNSUPPORTED,
             "/transform",
             "This destination type has no writer for transform outputs in this build or this release.",
         ));
     }
-    if !runnel_runtime::ICEBERG_COMPILED
-        && runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes)
+    if !clyote_runtime::ICEBERG_COMPILED
+        && clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes)
     {
-        return Err(ValidationFailure(vec![runnel_core::Diagnostic {
-            code: "RNL-DESTINATION-ICEBERG-NOT-COMPILED",
+        return Err(ValidationFailure(vec![clyote_core::Diagnostic {
+            code: "CLY-DESTINATION-ICEBERG-NOT-COMPILED",
             document: "destination",
             path: "/table".to_string(),
             message: "table: iceberg publishes Apache Iceberg snapshots, which this build leaves out; rebuild with the iceberg feature.",
@@ -332,20 +332,20 @@ pub(crate) fn stage_required() -> ValidationFailure {
     refuse(
         STAGE_REQUIRED,
         "/transform",
-        "This pipeline has no transform stage, so there is nothing for Runnel Transform to run. Run it with `runnel run`: `runnel-transform run` runs only a pipeline with a transform stage.",
+        "This pipeline has no transform stage, so there is nothing for Clyote Transform to run. Run it with `clyote run`: `clyote-transform run` runs only a pipeline with a transform stage.",
     )
 }
 
 /// The check of a transform pipeline before anything runs: it has a block, its destination is
 /// one the tool runs (see [`refuse_unsupported`]), and the block reads: its SQL files, its
 /// destination and the synthetic pipeline that writes each output table. The embedded runner
-/// made this check in `runnel run`, `runnel validate` and `runnel serve`.
+/// made this check in `clyote run`, `clyote validate` and `clyote serve`.
 pub fn check_pipeline(loaded: &ValidatedConfiguration) -> Result<(), ValidationFailure> {
     if has_enrich(loaded) {
         return Err(refuse(
-            ENRICH_NOT_IN_RUNNEL,
+            ENRICH_NOT_IN_CLYOTE,
             "/enrich",
-            "Runnel Transform does not enrich. A pipeline with an enrich stage is run by `runnel-enrich run --stage`, and the origin pipeline it reads is run by `runnel run`.",
+            "Clyote Transform does not enrich. A pipeline with an enrich stage is run by `clyote-enrich run --stage`, and the origin pipeline it reads is run by `clyote run`.",
         ));
     }
     if !has_block(loaded) {
@@ -385,14 +385,14 @@ where
 {
     let json = args.json;
     // The pipeline's limits are read first: loading may already read the origin, within them.
-    let limits = limits::run_limits(&table_limits(runnel_core::read_stage_limits(
+    let limits = limits::run_limits(&table_limits(clyote_core::read_stage_limits(
         args.pipeline.as_deref(),
-        runnel_core::transform::Tool::Transform,
+        clyote_core::transform::Tool::Transform,
         args.stage.as_deref(),
     )));
     // When a pin is set, the bytes the transport settings came from are checked against it, so a
     // file that is not the pinned one never configures the run.
-    let transport = runnel_core::read_pipeline_transport(args.pipeline.as_deref());
+    let transport = clyote_core::read_pipeline_transport(args.pipeline.as_deref());
     if let Some(digest) = &transport.pipeline_sha256
         && !pipeline_digest_matches(digest, configured_pipeline_digest().as_deref())
     {
@@ -401,7 +401,7 @@ where
             json,
             None,
             None,
-            "RNL-RUN-PIPELINE-CONFIG-MISMATCH",
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
             None,
         );
     }
@@ -413,7 +413,7 @@ where
                 json,
                 None,
                 None,
-                "RNL-SECRET-BACKEND-UNAVAILABLE",
+                "CLY-SECRET-BACKEND-UNAVAILABLE",
                 None,
             );
         }
@@ -442,7 +442,7 @@ where
             json,
             None,
             None,
-            "RNL-RUN-PIPELINE-CONFIG-MISMATCH",
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
             None,
         );
     }
@@ -481,7 +481,7 @@ where
         return start_failed(console, json, None, None, code, None);
     }
     let pipeline =
-        runnel_core::transform::pipeline_document(&offline.pipeline_bytes).unwrap_or_default();
+        clyote_core::transform::pipeline_document(&offline.pipeline_bytes).unwrap_or_default();
     let resources = args.resources.clone().with_pipeline_defaults(&pipeline);
     if resources.apply(&mut loaded.plan, 1).is_err() {
         return resources_invalid(console, json, &resources);
@@ -493,7 +493,7 @@ where
         .destination()
         .map(|destination| (destination.bucket.clone(), destination.prefix.clone()))
         .unwrap_or_default();
-    if let Some(runtime) = runnel_core::destinations::runtime(&loaded.destination_type) {
+    if let Some(runtime) = clyote_core::destinations::runtime(&loaded.destination_type) {
         runtime.remember_prefix(&loaded.pipeline_id, &prefix);
     }
     if !pipeline_digest_matches(
@@ -505,7 +505,7 @@ where
             json,
             None,
             None,
-            "RNL-RUN-PIPELINE-CONFIG-MISMATCH",
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
             None,
         );
     }
@@ -525,11 +525,11 @@ where
             json,
             None,
             None,
-            "RNL-RUN-IDEMPOTENCY-KEY-INVALID",
+            "CLY-RUN-IDEMPOTENCY-KEY-INVALID",
             None,
         );
     }
-    if !runnel_core::commit::valid_run_deadline(deadline_seconds) {
+    if !clyote_core::commit::valid_run_deadline(deadline_seconds) {
         return start_failed(
             console,
             json,
@@ -545,7 +545,7 @@ where
             json,
             None,
             display_idempotency_key,
-            "RNL-RUN-MAX-RUNS-INVALID",
+            "CLY-RUN-MAX-RUNS-INVALID",
             None,
         );
     }
@@ -587,7 +587,7 @@ where
             },
         );
         // A note left by an earlier run of this process is not this run's.
-        let _ = runnel_core::sources::failure::take_failure();
+        let _ = clyote_core::sources::failure::take_failure();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let destination = StoreDestination {
@@ -630,8 +630,8 @@ where
                 driver.clone(),
             )
         })();
-        let step_failure = runnel_core::sources::failure::take_failure();
-        let (terminal_state, error_code) = runnel_core::commit::run_outcome_state(&result);
+        let step_failure = clyote_core::sources::failure::take_failure();
+        let (terminal_state, error_code) = clyote_core::commit::run_outcome_state(&result);
         crate::telemetry::run_finished(
             &loaded.pipeline_id,
             terminal_state,
@@ -657,7 +657,7 @@ where
                     .as_ref()
                     .ok()
                     .and_then(|(manifest, _)| manifest.execution_failure.as_ref()),
-                step_failure: runnel_runtime::result::is_failure_state(terminal_state)
+                step_failure: clyote_runtime::result::is_failure_state(terminal_state)
                     .then_some(step_failure.as_ref())
                     .flatten(),
                 history_error: result
@@ -748,7 +748,7 @@ fn committed_records(result: &Result<(RunManifest, bool), RunFailure>) -> u64 {
 fn print_failure_step(
     console: &mut dyn Console,
     result: &Result<(RunManifest, bool), RunFailure>,
-    noted: Option<&runnel_core::sources::failure::StepFailure>,
+    noted: Option<&clyote_core::sources::failure::StepFailure>,
 ) {
     let Ok((manifest, reused)) = result else {
         // A run that stopped before its outcome was recorded prints its code; the step is the note's.
@@ -781,7 +781,7 @@ fn object_manifest_uri(manifest: &RunManifest) -> Option<String> {
     let configuration = &manifest.configuration;
     // The destination's own runtime names its manifest object; one without a runtime of its own
     // gives its objects the URI its contract names.
-    runnel_core::destinations::runtime(&configuration.destination_type)
+    clyote_core::destinations::runtime(&configuration.destination_type)
         .and_then(|runtime| {
             runtime.manifest_uri(
                 &configuration.destination_bucket,
@@ -790,10 +790,10 @@ fn object_manifest_uri(manifest: &RunManifest) -> Option<String> {
             )
         })
         .or_else(|| {
-            runnel_core::destinations::object_uri(
+            clyote_core::destinations::object_uri(
                 &configuration.destination_type,
                 &configuration.destination_bucket,
-                &runnel_core::commit::run_manifest_path(&manifest.pipeline_id, &manifest.run_id),
+                &clyote_core::commit::run_manifest_path(&manifest.pipeline_id, &manifest.run_id),
             )
         })
 }

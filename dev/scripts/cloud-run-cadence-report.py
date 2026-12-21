@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarises a scheduled `runnel serve` Cloud Run service from its Cloud Logging entries.
+"""Summarises a scheduled `clyote serve` Cloud Run service from its Cloud Logging entries.
 
   cloud-run-cadence-report.py ENTRIES_JSON [--json]
   cloud-run-cadence-report.py --self-test
@@ -11,8 +11,8 @@ window, for example:
       resource.labels.service_name="example-service" AND timestamp>="2026-01-01T00:00:00Z"' \
       --project example-project --order asc --limit 50000 --format json > entries.json
 
-It reads only the fields Runnel and Cloud Run already log: the `runnel_run_lifecycle`,
-`runnel_run_progress` and `runnel_serve_interval_skipped` events, the request log of each HTTP
+It reads only the fields Clyote and Cloud Run already log: the `clyote_run_lifecycle`,
+`clyote_run_progress` and `clyote_serve_interval_skipped` events, the request log of each HTTP
 request and Cloud Run's own instance start and probe lines. It prints one line per run (start,
 duration, terminal state, records, pages, peak RSS, error kind) and a summary: run duration
 percentiles, runs that overlapped another run, skipped interval starts, instance starts with their
@@ -70,10 +70,10 @@ def summarise(entries):
         when = parse_time(stamp)
         payload = entry.get("jsonPayload") or {}
         message = payload.get("message")
-        if message == "runnel_run_lifecycle" and payload.get("run_id"):
+        if message == "clyote_run_lifecycle" and payload.get("run_id"):
             run = runs.setdefault(payload["run_id"], {"run_id": payload["run_id"]})
             state = payload.get("state")
-            # `runnel serve` logs the start of an invocation (`phase: invocation`); `runnel run`
+            # `clyote serve` logs the start of an invocation (`phase: invocation`); `clyote run`
             # logs `phase: run`. The earliest start of either is the run's start.
             if state == "started" and (run.get("start") is None or when < run["start"]):
                 run["start"] = when
@@ -86,11 +86,11 @@ def summarise(entries):
                     run["error_kind"] = payload["error"].get("kind")
                 if payload.get("error_code"):
                     run["error_code"] = payload["error_code"]
-        elif message == "runnel_run_progress" and payload.get("run_id"):
+        elif message == "clyote_run_progress" and payload.get("run_id"):
             run = runs.setdefault(payload["run_id"], {"run_id": payload["run_id"]})
             run["records"] = max(run.get("records", 0), payload.get("records") or 0)
             run["pages"] = max(run.get("pages", 0), payload.get("pages") or 0)
-        elif message == "runnel_serve_interval_skipped":
+        elif message == "clyote_serve_interval_skipped":
             skipped += 1
         http = entry.get("httpRequest")
         if http and http.get("requestUrl"):
@@ -176,12 +176,12 @@ def render(summary):
 def fixture():
     def lifecycle(stamp, run_id, state, **extra):
         phase = "invocation" if state == "started" else "run"
-        payload = {"message": "runnel_run_lifecycle", "run_id": run_id, "phase": phase, "state": state}
+        payload = {"message": "clyote_run_lifecycle", "run_id": run_id, "phase": phase, "state": state}
         payload.update(extra)
         return {"timestamp": stamp, "jsonPayload": payload}
 
     def progress(stamp, run_id, records, pages):
-        payload = {"message": "runnel_run_progress", "run_id": run_id, "records": records, "pages": pages}
+        payload = {"message": "clyote_run_progress", "run_id": run_id, "records": records, "pages": pages}
         return {"timestamp": stamp, "jsonPayload": payload}
 
     def request(stamp, path, status, latency):
@@ -212,7 +212,7 @@ def fixture():
         lifecycle("2026-01-01T00:03:30Z", "run-c", "failed", error={"kind": "timeout"}, error_code="execution_failed"),
         lifecycle("2026-01-01T00:03:05Z", "run-d", "started"),
         lifecycle("2026-01-01T00:03:40Z", "run-d", "succeeded"),
-        {"timestamp": "2026-01-01T00:03:03Z", "jsonPayload": {"message": "runnel_serve_interval_skipped"}},
+        {"timestamp": "2026-01-01T00:03:03Z", "jsonPayload": {"message": "clyote_serve_interval_skipped"}},
         request("2026-01-01T00:03:30Z", "/run", 502, "87s"),
     ]
 

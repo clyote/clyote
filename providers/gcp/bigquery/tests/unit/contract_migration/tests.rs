@@ -2,8 +2,8 @@ use super::*;
 use crate::bigquery_rest::BIGQUERY_API_ROOT;
 use crate::tests::FakeBigQueryAuth;
 use crate::{BigQueryApiError, BigQueryHttpMethod, BigQueryHttpResponse};
-use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
-use runnel_gcp_auth::BigQueryAccessToken;
+use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+use clyote_gcp_auth::BigQueryAccessToken;
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -560,12 +560,12 @@ fn a_table_migrated_in_place_is_admitted_by_the_next_run_without_a_patch() {
 #[test]
 fn the_identity_a_previous_version_stored_is_adopted_by_the_migration_and_the_next_run_accepts_it()
 {
-    use runnel_core::commit::store_contract::MemoryObjectStore;
-    use runnel_core::commit::{
+    use clyote_core::commit::store_contract::MemoryObjectStore;
+    use clyote_core::commit::{
         CommitControlPort, CommitPointer, ExternalStreamView, ExternalTableRef,
         POINTER_SCHEMA_VERSION, adopt_external_identities, pointer_path, record_output_schema,
     };
-    use runnel_core::mapping::OutputIdentity;
+    use clyote_core::mapping::OutputIdentity;
     let config = crate::bigquery_planner::DestinationConfig::parse(&json!({
         "type": "bigquery",
         "project_id": PROJECT,
@@ -588,7 +588,7 @@ fn the_identity_a_previous_version_stored_is_adopted_by_the_migration_and_the_ne
     let payload = properties.remove(PAYLOAD_COLUMN).unwrap();
     properties.insert(RETIRED_PAYLOAD_COLUMN.to_owned(), payload);
     let previous = OutputIdentity {
-        schema: runnel_core::mapping::schema_document_identity(&old_document).unwrap(),
+        schema: clyote_core::mapping::schema_document_identity(&old_document).unwrap(),
         format: current.format.clone(),
     };
     assert_ne!(previous.schema, current.schema);

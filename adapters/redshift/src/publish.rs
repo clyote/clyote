@@ -20,7 +20,7 @@
 
 use std::collections::BTreeSet;
 
-use runnel_core::mapping::RUNNEL_COLUMN_PREFIX;
+use clyote_core::mapping::CLYOTE_COLUMN_PREFIX;
 
 use crate::columns::{Column, column_list, identifier_error};
 use crate::planner::client_token_for_run;
@@ -30,7 +30,7 @@ pub use crate::store::MAX_BATCH_STATEMENTS;
 /// The size one staging `INSERT` is kept under, unless a single row is larger.
 pub const MAX_INSERT_BYTES: usize = 64 * 1024;
 /// Prefix of the staging tables. A stream table cannot take it.
-pub const STAGE_PREFIX: &str = "_runnel_stage_";
+pub const STAGE_PREFIX: &str = "_clyote_stage_";
 
 /// Why the tables of a run were refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub fn plan_tables(
     for key in stream_keys {
         let target = target_table(key);
         let folded = target.to_lowercase();
-        if identifier_error(&target).is_some() || folded.starts_with(RUNNEL_COLUMN_PREFIX) {
+        if identifier_error(&target).is_some() || folded.starts_with(CLYOTE_COLUMN_PREFIX) {
             return Err(PublishError::TableNameInvalid);
         }
         if !seen.insert(folded) {

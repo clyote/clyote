@@ -17,7 +17,7 @@ streams:
 `source_identity` is a string of 1 to 128 ASCII letters, digits, dots (`.`),
 hyphens (`-`), underscores (`_`), or non-empty slash-separated segments (`/`),
 without leading, trailing, or repeated slashes or `.` / `..` segments. Invalid
-values fail validation with `RNL-SOURCE-IDENTITY-INVALID`, and the error message
+values fail validation with `CLY-SOURCE-IDENTITY-INVALID`, and the error message
 never echoes the rejected value.
 
 `source_identity` is **not a secret**:
@@ -42,7 +42,7 @@ alone would reuse the previous cursor and could silently skip records.
 
 Keep the same `source_identity` when rotating secret versions, adjusting
 `schedule` or `limits`, or changing unrelated pipeline options. Change
-`source_identity` whenever the logical source, tenant, or region changes. Runnel
+`source_identity` whenever the logical source, tenant, or region changes. Clyote
 cannot inspect the remote account behind a credential to verify that the label
 still matches.
 
@@ -55,18 +55,18 @@ every selected stream of the pipeline.
   definition digest and checkpoint behavior.
 - **Added, changed, or removed**: if an incremental checkpoint already exists in
   the commit pointer, cursor preflight refuses the run before ordinary
-  extraction with `RNL-STATE-IDENTITY-MISMATCH`. This is the one change of a stored cursor
+  extraction with `CLY-STATE-IDENTITY-MISMATCH`. This is the one change of a stored cursor
   that still refuses: a change of the meaning of the cursor (its field, kind, format or
   partitions) continues from the stored value when it still reads and starts the stream again
   when it does not, with a warning. Existing state and output stay intact;
   an unbound checkpoint is never silently adopted.
 - **Adopting on an existing pipeline**: pause scheduled runs and verify that
   any existing destination output belongs to the same logical source. Then
-  clear the stream checkpoint with `runnel state reset` (and handle any
+  clear the stream checkpoint with `clyote state reset` (and handle any
   necessary destination cleanup or overwrite).
-- **External read state (`runnel read`)**: `runnel read` rejects pipelines
-  with `source_identity` set (`RNL-READ-SOURCE-IDENTITY-UNSUPPORTED`), because
-  the read state format does not carry the bound cursor identity. Use `runnel run` for
+- **External read state (`clyote read`)**: `clyote read` rejects pipelines
+  with `source_identity` set (`CLY-READ-SOURCE-IDENTITY-UNSUPPORTED`), because
+  the read state format does not carry the bound cursor identity. Use `clyote run` for
   identity-protected checkpoints.
 
 ## Herbarium upgrades of the surveys group (observed 2026-11-23)
@@ -74,7 +74,7 @@ every selected stream of the pipeline.
 The preflight refuses an incremental stream before extraction when either its append identity (the output
 schema and partition scope) or its cursor identity (its resolved definition) changed. Three upgrades of the
 Herbarium surveys group were run offline against the committed state of the one before them
-(`runnel/core/tests/stream_identity_isolation.rs`):
+(`clyote/core/tests/stream_identity_isolation.rs`):
 
 | Upgrade | Stream | Result |
 | --- | --- | --- |
@@ -92,7 +92,7 @@ What this means for an upgrade on an existing pipeline:
 
 - An additive typed column is not accepted without a migration. The refusal is the same as for a changed
   column type.
-- `runnel state reset` clears the cursor and releases the output identity of the stream's view. The next append
+- `clyote state reset` clears the cursor and releases the output identity of the stream's view. The next append
   then continues the same folder only when its output format and columns are unchanged, and only the partition
   composition (the configuration, scope and definition the stream reads) differs. A composition-only change
   therefore needs no overwrite. The reset replays the stream from its configured start, so rows already in the

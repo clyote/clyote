@@ -5,7 +5,7 @@
 //! * `tonic` (client only: the `channel` feature with `tls-aws-lc` and `tls-native-roots`; no
 //!   server, no router, no code generation) for HTTP/2, gRPC framing, status handling and TLS.
 //!   Its HTTP/2 is `h2` and its TLS is `rustls` with the `aws-lc-rs` provider and the platform's
-//!   trust roots, which a default `runnel` build already links through the Secret Manager client,
+//!   trust roots, which a default `clyote` build already links through the Secret Manager client,
 //!   so the stack is the one the workspace has and no second TLS implementation is added.
 //! * `prost-reflect` (the only new library) for descriptors and dynamic messages, with its
 //!   `serde` feature for the canonical JSON mapping. Messages are decoded and encoded from a
@@ -26,7 +26,7 @@ mod status;
 mod worker;
 
 use crate::client_policy::ClientPolicies;
-use runnel_core::execution::{
+use clyote_core::execution::{
     ExecutionError, GrpcCall, GrpcFailure, GrpcMessages, GrpcSchema, safe_url,
 };
 use std::{
@@ -111,7 +111,7 @@ struct Plan {
     max_message_bytes: usize,
     connect_timeout: Duration,
     deadline: Option<Duration>,
-    keep_alive: Option<runnel_core::execution::GrpcKeepAlive>,
+    keep_alive: Option<clyote_core::execution::GrpcKeepAlive>,
 }
 
 async fn addresses(plan: &Plan) -> Result<Vec<SocketAddr>, GrpcFailure> {
@@ -277,7 +277,7 @@ pub(crate) fn open(
     let wait = plan.connect_timeout.saturating_mul(2) + SETUP_SLACK;
     let thread_shared = shared.clone();
     std::thread::Builder::new()
-        .name("runnel-grpc".into())
+        .name("clyote-grpc".into())
         .spawn(move || {
             let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

@@ -3,7 +3,7 @@
 //! identity for Kubernetes (a federated token file), and the instance metadata service for a
 //! managed identity.
 use base64::Engine as _;
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -122,7 +122,7 @@ fn form_value(value: &str) -> String {
 /// A client for an HTTPS token endpoint, which refuses redirects and never reads the proxy
 /// environment.
 fn https_client() -> Result<reqwest::blocking::Client, ExecutionError> {
-    runnel_http::hardened_blocking_client(&runnel_http::HardenedOptions::https())
+    clyote_http::hardened_blocking_client(&clyote_http::HardenedOptions::https())
         .map_err(|_| ExecutionError::Secret)
 }
 
@@ -239,12 +239,12 @@ impl ManagedIdentity {
     pub fn new(client_id: Option<String>) -> Result<Self, ExecutionError> {
         // The metadata service is plain HTTP on a link-local address. This client only ever
         // requests that one fixed URL, so the HTTPS-only rule is relaxed for it alone.
-        let options = runnel_http::HardenedOptions {
+        let options = clyote_http::HardenedOptions {
             https_only: false,
-            ..runnel_http::HardenedOptions::https()
+            ..clyote_http::HardenedOptions::https()
         };
         let client =
-            runnel_http::hardened_blocking_client(&options).map_err(|_| ExecutionError::Secret)?;
+            clyote_http::hardened_blocking_client(&options).map_err(|_| ExecutionError::Secret)?;
         Ok(Self {
             client_id,
             client,

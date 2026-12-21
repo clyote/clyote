@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use arrow::array::{RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
+use clyote_transform::{LimitKind, Limits, TransformError};
 use common::*;
-use runnel_transform::{LimitKind, Limits, TransformError};
 
 fn sql_error_of(sql: &str) -> TransformError {
     run_one("out", sql, &inputs_of(fixture_batch())).expect_err("the query must fail")
@@ -60,7 +60,7 @@ fn a_relation_with_no_batches_is_a_schema_error() {
 #[test]
 fn batches_of_one_relation_with_different_schemas_are_a_schema_error() {
     let other_schema = Arc::new(Schema::new(vec![Field::new(
-        "_runnel_record_json",
+        "_clyote_record_json",
         DataType::Utf8,
         true,
     )]));
@@ -82,7 +82,7 @@ fn batches_of_one_relation_with_different_schemas_are_a_schema_error() {
 
 #[test]
 fn an_empty_output_list_is_an_invalid_request() {
-    let result = runnel_transform::run(&inputs_of(fixture_batch()), &[], &default_limits());
+    let result = clyote_transform::run(&inputs_of(fixture_batch()), &[], &default_limits());
 
     assert!(
         matches!(result, Err(TransformError::InvalidRequest { .. })),
@@ -92,7 +92,7 @@ fn an_empty_output_list_is_an_invalid_request() {
 
 #[test]
 fn duplicate_output_names_are_an_invalid_request() {
-    let result = runnel_transform::run(
+    let result = clyote_transform::run(
         &inputs_of(fixture_batch()),
         &[("surveys", SURVEYS_SQL), ("surveys", SURVEYS_SQL)],
         &default_limits(),
@@ -124,7 +124,7 @@ fn the_input_row_limit_is_enforced_before_any_query_runs() {
         max_input_bytes: 1 << 30,
     };
 
-    match runnel_transform::run(
+    match clyote_transform::run(
         &inputs_of(fixture_batch()),
         &[("surveys", SURVEYS_SQL)],
         &limits,
@@ -152,7 +152,7 @@ fn the_input_bytes_limit_is_enforced_before_any_query_runs() {
         max_input_bytes: 1024,
     };
 
-    match runnel_transform::run(
+    match clyote_transform::run(
         &inputs_of(fixture_batch()),
         &[("surveys", SURVEYS_SQL)],
         &limits,
@@ -193,9 +193,9 @@ fn the_memory_limit_stops_an_operator_that_needs_more_memory_than_allowed() {
         max_input_rows: 1_000_000,
         max_input_bytes: 1 << 30,
     };
-    let sql = "SELECT \"surveyId\" FROM raw ORDER BY _runnel_record_json";
+    let sql = "SELECT \"surveyId\" FROM raw ORDER BY _clyote_record_json";
 
-    match runnel_transform::run(&inputs_of(batch), &[("sorted", sql)], &limits) {
+    match clyote_transform::run(&inputs_of(batch), &[("sorted", sql)], &limits) {
         Err(TransformError::LimitExceeded {
             kind, max, output, ..
         }) => {
@@ -234,9 +234,9 @@ fn run_cancellable_stops_when_cancel_flag_is_set() {
         max_input_bytes: 1 << 30,
         max_memory_bytes: 64 << 20,
     };
-    let result = runnel_transform::run_cancellable(
+    let result = clyote_transform::run_cancellable(
         &inputs_of(fixture_batch()),
-        &[("out", "SELECT _runnel_raw_id FROM raw")],
+        &[("out", "SELECT _clyote_raw_id FROM raw")],
         &limits,
         None,
         cancel,

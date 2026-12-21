@@ -3,7 +3,7 @@
 //! A failed run keeps one closed outcome code (`execution_failed` or `commit_failed`), which names
 //! no cause. The cause is noted here, on the thread that runs the destination, and the command
 //! that started the run prints it beside the outcome: `Failure: duckdb step=<code>
-//! code=RNL-DUCKDB-DESTINATION-DATABASE-FAILED`. The step is one of the closed codes of this
+//! code=CLY-DUCKDB-DESTINATION-DATABASE-FAILED`. The step is one of the closed codes of this
 //! adapter ([`STEPS`]); nothing noted holds a statement, a table, a path, a value or an engine
 //! message.
 //!
@@ -11,8 +11,8 @@
 //! the end record of a failed run all return their error, and the first failure of a run is the
 //! one noted.
 
-use runnel_core::commit::RunFailure;
-use runnel_core::sources::failure::{note_code, note_commit_failure};
+use clyote_core::commit::RunFailure;
+use clyote_core::sources::failure::{note_code, note_commit_failure};
 
 /// The component that stopped, as the failure line names it.
 const COMPONENT: &str = "duckdb";
@@ -109,7 +109,7 @@ pub(crate) fn diagnostic(step: &str) -> Option<&'static str> {
         | "lease_policy_invalid"
         | "checkpoint_unsupported"
         | "repair_cursor_column_unsupported"
-        | "repair_bound_unrepresentable" => "RNL-DUCKDB-DESTINATION-INVALID",
+        | "repair_bound_unrepresentable" => "CLY-DUCKDB-DESTINATION-INVALID",
         "pointer_invalid"
         | "pointer_conflict"
         | "pointer_read_failed"
@@ -124,8 +124,8 @@ pub(crate) fn diagnostic(step: &str) -> Option<&'static str> {
         | "source_schema_observation_invalid"
         | "control_state_invalid"
         | "staging_invalid"
-        | "database_staging_stale" => "RNL-DUCKDB-DESTINATION-CONTROL-STATE-INVALID",
-        _ => "RNL-DUCKDB-DESTINATION-DATABASE-FAILED",
+        | "database_staging_stale" => "CLY-DUCKDB-DESTINATION-CONTROL-STATE-INVALID",
+        _ => "CLY-DUCKDB-DESTINATION-DATABASE-FAILED",
     })
 }
 

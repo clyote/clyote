@@ -1,14 +1,14 @@
 use super::*;
 
 #[test]
-fn the_logical_run_id_is_the_uuid_v5_that_runnel_run_derives() {
+fn the_logical_run_id_is_the_uuid_v5_that_clyote_run_derives() {
     assert_eq!(
         logical_run_id("derived-pokemon", "key-1"),
-        "b3b62a2b-e7de-5eb8-a249-e061be87f473"
+        "8f9f59d8-0921-58b7-8560-83a9ab8e7ead"
     );
     assert_eq!(
         logical_run_id("c", "k"),
-        "be7e3144-f9a8-501d-b94b-392f45d17582"
+        "a047f6e3-dead-5402-979c-670bab7de42e"
     );
     assert_ne!(logical_run_id("c", "k"), logical_run_id("c", "k2"));
     assert_ne!(logical_run_id("c", "k"), logical_run_id("c2", "k"));
@@ -64,32 +64,32 @@ fn a_pin_matches_only_its_own_digest_or_when_unset() {
 }
 
 /// The vectors that `docs/operations/orchestrators.md` quotes for a caller that computes the run id
-/// of its own key, so it can ask `runnel status` about it.
+/// of its own key, so it can ask `clyote status` about it.
 #[test]
 fn the_run_ids_the_orchestrators_page_quotes_are_the_ones_derived() {
     let first = logical_run_id("example-pipeline", "airflow-demo-1");
-    assert_eq!(first, "4292e6a0-80d6-58ea-9fab-5429880617b9");
+    assert_eq!(first, "48e89c93-9781-5cf5-bb48-7f88211a5b8e");
     assert_eq!(
         chained_run_id("example-pipeline", "airflow-demo-1", 1),
         first
     );
     assert_eq!(
         chained_run_id("example-pipeline", "airflow-demo-1", 2),
-        "158d271f-35f4-5f1b-a72e-d763707216d8"
+        "f5b18211-17b4-5723-9dcf-28cfb9784dee"
     );
     // A retry key `<key>-r1` is a different key, so a different run.
     assert_eq!(
         logical_run_id("example-pipeline", "airflow-demo-1-r1"),
-        "96f4ee55-b6ef-59da-b711-bc984d108351"
+        "100085a9-a921-55dd-9cf2-5f3783f69fb1"
     );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let page = std::fs::read_to_string(root.join("docs/operations/orchestrators.md"))
         .expect("the orchestrators page is in the repository");
     for quoted in [
-        "runnel:pipeline:{pipeline_id}:invocation:{key}",
-        "4292e6a0-80d6-58ea-9fab-5429880617b9",
-        "158d271f-35f4-5f1b-a72e-d763707216d8",
-        "96f4ee55-b6ef-59da-b711-bc984d108351",
+        "clyote:pipeline:{pipeline_id}:invocation:{key}",
+        "48e89c93-9781-5cf5-bb48-7f88211a5b8e",
+        "f5b18211-17b4-5723-9dcf-28cfb9784dee",
+        "100085a9-a921-55dd-9cf2-5f3783f69fb1",
     ] {
         assert!(page.contains(quoted), "the page does not quote {quoted}");
     }

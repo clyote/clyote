@@ -7,11 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use common::fake::{self, Fake, error, items};
-use runnel_enrich::{
+use clyote_enrich::{
     Checkpoint, Clock, EnrichBlock, ExecItem, Executor, Level, LimitsConfig, MemoryCache,
     ModelErrorKind, RunContext, RunOptions, RunOutcome, StopReason, VirtualClock,
 };
+use common::fake::{self, Fake, error, items};
 
 const ENRICHED_AT: &str = "2026-11-20T10:00:00Z";
 

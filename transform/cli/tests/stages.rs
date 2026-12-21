@@ -1,14 +1,14 @@
-//! A Runnel Transform stage written in a Pipeline that extracts: the stage `pokemon-transform` of the
+//! A Clyote Transform stage written in a Pipeline that extracts: the stage `pokemon-transform` of the
 //! Pipeline `pokemon` loads under its own id. Every key a companion derives its state from (the commit
 //! pointer, the output ids, the run keys, the ownership markers, the family digest) is computed from
 //! the loaded configuration, so the stage id alone names the state, wherever the stage is written.
 
 use std::path::{Path, PathBuf};
 
-use runnel_core::transform::Tool;
-use runnel_core::{ValidatedConfiguration, load_stage};
-use runnel_runtime::derived::{Block, output};
-use runnel_transform_cli::transform::run::plan_of;
+use clyote_core::transform::Tool;
+use clyote_core::{ValidatedConfiguration, load_stage};
+use clyote_runtime::derived::{Block, output};
+use clyote_transform_cli::transform::run::plan_of;
 use serde_json::{Value, json};
 
 struct Scratch(PathBuf);
@@ -24,7 +24,7 @@ fn repo() -> PathBuf {
 }
 
 fn fixtures() -> PathBuf {
-    repo().join("runnel/cli/tests/fixtures")
+    repo().join("clyote/cli/tests/fixtures")
 }
 
 /// The directory of the Pipeline `pokemon-transform`, which holds the same stage over a `view` source.
@@ -53,7 +53,7 @@ fn stage_bundle(name: &str, extra: &str) -> (Scratch, PathBuf) {
     std::fs::write(
         &pipeline,
         format!(
-            r#"api_version: runnel/v1
+            r#"api_version: clyote/v1
 kind: pipeline
 id: pokemon
 source:
@@ -88,7 +88,7 @@ transform:
 }
 
 fn load(path: &Path, stage: Option<&str>) -> ValidatedConfiguration {
-    runnel_transform_cli::command::register();
+    clyote_transform_cli::command::register();
     load_stage(path, Tool::Transform, stage)
         .unwrap_or_else(|failure| panic!("{} does not load: {failure}", path.display()))
 }
@@ -101,7 +101,7 @@ fn identity(loaded: &ValidatedConfiguration) -> Value {
         output::output_configurations(Block::TRANSFORM, loaded, &plan.outputs, false).unwrap();
     json!({
         "pipeline_id": loaded.pipeline_id,
-        "pointer": runnel_core::commit::pointer_path(&loaded.pipeline_id),
+        "pointer": clyote_core::commit::pointer_path(&loaded.pipeline_id),
         "marker": output::owner_marker_path(&loaded.pipeline_id),
         "source_type": loaded.source_type,
         "destination_type": loaded.destination_type,
@@ -133,7 +133,7 @@ fn a_stage_names_its_state_by_its_own_id() {
     assert_eq!(held["pipeline_id"], "pokemon-transform");
     assert_eq!(
         held["pointer"],
-        json!(runnel_core::commit::pointer_path("pokemon-transform"))
+        json!(clyote_core::commit::pointer_path("pokemon-transform"))
     );
     assert_eq!(
         held["marker"],
@@ -164,16 +164,16 @@ fn the_stage_is_named_by_its_key_and_an_unknown_stage_is_refused() {
         load(&pipeline, Some("pokemon-transform")).pipeline_id,
         "pokemon-transform"
     );
-    runnel_transform_cli::command::register();
+    clyote_transform_cli::command::register();
     let error = load_stage(&pipeline, Tool::Transform, Some("other"))
         .err()
         .expect("refused");
-    assert_eq!(error.0[0].code, "RNL-STAGE-NOT-FOUND");
+    assert_eq!(error.0[0].code, "CLY-STAGE-NOT-FOUND");
 }
 
 #[test]
 fn editing_a_stage_does_not_change_what_identifies_the_extraction() {
-    // The extraction is the Pipeline without its stages: the loaded identity of `runnel run`.
+    // The extraction is the Pipeline without its stages: the loaded identity of `clyote run`.
     let (_a, one) = stage_bundle("extraction-a", "");
     let (_b, two) = stage_bundle("extraction-b", "");
     let text = std::fs::read_to_string(&two).unwrap();
@@ -182,9 +182,9 @@ fn editing_a_stage_does_not_change_what_identifies_the_extraction() {
         text.replace("primary_key: [name, url]", "primary_key: [name]"),
     )
     .unwrap();
-    runnel_transform_cli::command::register();
-    let first = runnel_core::load_pipeline(&one, runnel_core::LoadScope::All, None).unwrap();
-    let second = runnel_core::load_pipeline(&two, runnel_core::LoadScope::All, None).unwrap();
+    clyote_transform_cli::command::register();
+    let first = clyote_core::load_pipeline(&one, clyote_core::LoadScope::All, None).unwrap();
+    let second = clyote_core::load_pipeline(&two, clyote_core::LoadScope::All, None).unwrap();
     assert_eq!(
         first.report.pipeline_semantic_sha256,
         second.report.pipeline_semantic_sha256
@@ -252,11 +252,11 @@ fn a_stage_reads_a_stream_of_another_pipeline_of_the_same_store_in_one_input_run
 fn a_stream_of_a_pipeline_in_another_store_is_refused_at_the_input() {
     let (_scratch, pipeline) = stage_bundle("elsewhere", "");
     join_battles(&pipeline, "another-bucket");
-    runnel_transform_cli::command::register();
+    clyote_transform_cli::command::register();
     let error = load_stage(&pipeline, Tool::Transform, None)
         .err()
         .expect("refused");
-    assert_eq!(error.0[0].code, "RNL-STAGE-INPUT-ELSEWHERE");
+    assert_eq!(error.0[0].code, "CLY-STAGE-INPUT-ELSEWHERE");
     assert_eq!(
         error.0[0].path,
         "/transform/pokemon-transform/inputs/1/pipeline"
@@ -267,7 +267,7 @@ fn a_stream_of_a_pipeline_in_another_store_is_refused_at_the_input() {
 /// `output` policy does not reach them.
 #[test]
 fn a_stage_output_carries_the_drift_policy_of_its_tables() {
-    use runnel_core::schema_drift::{AdditivePolicy, DriftPolicy};
+    use clyote_core::schema_drift::{AdditivePolicy, DriftPolicy};
     let (_scratch, pipeline) = stage_bundle("drift-policy", "");
     let text = std::fs::read_to_string(&pipeline).unwrap();
     let marker = "    inputs: [{stream: pokemon}]\n";
@@ -298,12 +298,12 @@ fn a_stage_output_carries_the_drift_policy_of_its_tables() {
         ),
     )
     .unwrap();
-    runnel_transform_cli::command::register();
+    clyote_transform_cli::command::register();
     let refused = load_stage(&pipeline, Tool::Transform, Some("pokemon-transform"))
         .err()
         .expect("a policy value that is not one");
     assert!(
-        format!("{refused}").contains("RNL-SCHEMA-DRIFT-POLICY"),
+        format!("{refused}").contains("CLY-SCHEMA-DRIFT-POLICY"),
         "{refused}"
     );
 }

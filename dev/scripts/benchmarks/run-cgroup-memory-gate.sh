@@ -4,8 +4,8 @@ set -euo pipefail
 if [[ ${1:-} == --help ]]; then
   cat <<'HELP'
 Run the hosted Linux 512 MiB gate with prebuilt Linux artifacts.
-GATE_WORKLOADS_BIN, GATE_RUNNEL_BIN, GATE_CI_BIN select the workload harness,
-release runnel and runnel-ci. Defaults are under target/ in the repository.
+GATE_WORKLOADS_BIN, GATE_CLYOTE_BIN, GATE_CI_BIN select the workload harness,
+release clyote and clyote-ci. Defaults are under target/ in the repository.
 GATE_MIMALLOC_LIB must name a compatible Linux libmimalloc.so.
 GATE_RUNTIME_IMAGE, GATE_PAGES (40), GATE_MARGIN_MIB (350),
 GATE_ARENA_MAX (2), and GATE_OUTPUT_DIR are optional. Set GATE_WORKLOADS_TMPDIR
@@ -19,13 +19,13 @@ fi
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 cd "$repo"
 source dev/scripts/ci-environment.sh
-runnel_require_hosted_linux
+clyote_require_hosted_linux
 
 die() { printf '%s\n' "$*" >&2; exit 2; }
 
 workloads=${GATE_WORKLOADS_BIN:-target/memory-gate/memory-workloads}
-runnel=${GATE_RUNNEL_BIN:-target/memory-gate/runnel}
-verifier=${GATE_CI_BIN:-target/debug/runnel-ci}
+clyote=${GATE_CLYOTE_BIN:-target/memory-gate/clyote}
+verifier=${GATE_CI_BIN:-target/debug/clyote-ci}
 mimalloc=${GATE_MIMALLOC_LIB:?Set GATE_MIMALLOC_LIB to a Linux shared library}
 image=${GATE_RUNTIME_IMAGE:-debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc}
 fixture_tmp=${GATE_WORKLOADS_TMPDIR:-/workspace/target/memory-gate/cargo/tmp}
@@ -37,7 +37,7 @@ out=${GATE_OUTPUT_DIR:-target/benchmarks/memory-$(date -u +%Y%m%dT%H%M%SZ)-$$}
 [[ $pages =~ ^[1-9][0-9]{0,8}$ && $margin =~ ^[1-9][0-9]{0,2}$ &&
    $arena =~ ^[1-9][0-9]{0,8}$ ]] || die "Invalid pages, margin, or arena count"
 (( margin < 512 )) || die "The margin must be below 512 MiB"
-for path in "$workloads" "$runnel" "$verifier"; do
+for path in "$workloads" "$clyote" "$verifier"; do
   [[ -f $path && -x $path ]] || die "Missing executable: $path"
 done
 [[ -f $mimalloc && -r $mimalloc ]] || die "Unreadable library: $mimalloc"
@@ -49,7 +49,7 @@ mkdir "$out"
 
 absolute() { printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"; }
 workloads=$(absolute "$workloads")
-runnel=$(absolute "$runnel")
+clyote=$(absolute "$clyote")
 mimalloc=$(absolute "$mimalloc")
 
 container=
@@ -97,14 +97,14 @@ run_case() {
     /tmp | /tmp/*) ;;
     *) mounts+=(--tmpfs "$fixture_tmp") ;;
   esac
-  container="runnel-memory-$RANDOM-$$-$mode"
+  container="clyote-memory-$RANDOM-$$-$mode"
   if [[ $mode == mimalloc ]]; then
     mounts+=(-v "$mimalloc:/allocator/libmimalloc.so:ro")
   fi
   docker run --pull never --name "$container" --memory 512m --memory-swap 512m \
     --cpus 1 --pids-limit 512 --network none --tmpfs /tmp -w /tmp \
-    -v "$workloads:/gate/workloads:ro" -v "$runnel:/gate/runnel:ro" \
-    ${mounts[@]+"${mounts[@]}"} -e GATE_RUNNEL=/gate/runnel \
+    -v "$workloads:/gate/workloads:ro" -v "$clyote:/gate/clyote:ro" \
+    ${mounts[@]+"${mounts[@]}"} -e GATE_CLYOTE=/gate/clyote \
     -e GATE_PAGES="$count" -e GATE_LIMIT_MIB=512 --entrypoint bash "$image" \
     -c "$inner" _ "$mode" "$arena" "$test_name" >"$stem.log" 2>&1 || true
   docker inspect -f 'exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}' \

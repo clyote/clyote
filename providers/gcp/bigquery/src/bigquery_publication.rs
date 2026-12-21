@@ -15,9 +15,9 @@ use crate::bigquery_stage::{
     staging_expiration_time,
 };
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{CommitControlPort, CursorCheckpoint};
-use runnel_core::destinations::signals::{self, Reason};
-use runnel_gcp_auth::GoogleTokenPort;
+use clyote_core::commit::{CommitControlPort, CursorCheckpoint};
+use clyote_core::destinations::signals::{self, Reason};
+use clyote_gcp_auth::GoogleTokenPort;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -59,7 +59,7 @@ fn active_run_pointer(
     store: &mut impl CommitControlPort,
     identity: &BigQueryRunIdentity<'_>,
     timeout: Duration,
-) -> Result<runnel_core::commit::CommitPointer, BigQueryApiError> {
+) -> Result<clyote_core::commit::CommitPointer, BigQueryApiError> {
     let (generation, pointer) = read_active_pointer(
         store,
         identity.pipeline_id,
@@ -85,23 +85,23 @@ fn additive_target_flags<S: CommitControlPort>(
     store: &mut S,
     config: &crate::bigquery_planner::DestinationConfig,
     identity: &BigQueryRunIdentity<'_>,
-    pointer: &runnel_core::commit::CommitPointer,
+    pointer: &clyote_core::commit::CommitPointer,
     plan: &PublicationPlan,
     timeout: Duration,
 ) -> Result<Vec<bool>, BigQueryApiError> {
     let (schema, format) = config
         .output_identity()
         .map_err(|_| BigQueryApiError::InvalidRequest)?;
-    let output = runnel_core::mapping::OutputIdentity { schema, format };
+    let output = clyote_core::mapping::OutputIdentity { schema, format };
     let document = config
         .output_schema()
         .map_err(|_| BigQueryApiError::InvalidRequest)?;
     // Best effort, as on the object path: a document that does not hash to the identity is not
     // recorded, and the views of this pipeline then stay strict.
-    runnel_core::destinations::signals::swallowed_commit(
+    clyote_core::destinations::signals::swallowed_commit(
         crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
         "record_output_schema",
-        runnel_core::commit::record_external_output_schema(
+        clyote_core::commit::record_external_output_schema(
             store,
             identity.pipeline_id,
             &output,
@@ -364,7 +364,7 @@ impl<H, A> BigQueryRestClient<H, A> {
     }
 
     /// Execute a staged publication and then publish the table references and
-    /// cursor candidates through the Runnel pointer CAS. If the final CAS
+    /// cursor candidates through the Clyote pointer CAS. If the final CAS
     /// cannot be observed, the durable job-success evidence remains recoverable.
     #[allow(clippy::too_many_arguments)]
     #[cfg(test)]

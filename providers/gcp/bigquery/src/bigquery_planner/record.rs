@@ -1,7 +1,7 @@
 //! Mapping source records and their metadata to BigQuery REST row values.
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, Cell, ChangeType, ControlValues, FieldChange, PAYLOAD_COLUMN, ReasonType,
     RowInput, canonical_json,
 };
@@ -27,7 +27,7 @@ impl std::fmt::Display for RecordError {
 impl std::error::Error for RecordError {}
 
 /// What the control columns of one row derive from: the stream's durable context and the row's
-/// absolute position in the run. The values come from `runnel_core::output_contract`, the one
+/// absolute position in the run. The values come from `clyote_core::output_contract`, the one
 /// derivation every destination uses, so a row has the raw id, generation and extraction instant
 /// any other destination writes for it, and a retried attempt of the run writes the same ones.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,7 +164,7 @@ fn map_record_with(
 
 /// Add the columns of the output contract to a natively mapped record: an optional value its
 /// column cannot hold is nulled and recorded in the metadata, except for `key_fields`. Rows
-/// preserve the complete original source record in `_runnel_record_json` as its lossless JSON text,
+/// preserve the complete original source record in `_clyote_record_json` as its lossless JSON text,
 /// including undeclared and nulled values and the exact number tokens that BigQuery's native JSON
 /// cannot always represent.
 pub fn map_output_record(

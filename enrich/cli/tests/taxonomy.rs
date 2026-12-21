@@ -1,4 +1,4 @@
-//! `runnel-enrich taxonomy propose` and `runnel-enrich taxonomy approve` through the binary, offline. A first run
+//! `clyote-enrich taxonomy propose` and `clyote-enrich taxonomy approve` through the binary, offline. A first run
 //! with the standard fake Vertex fills the result cache (transcripts and summaries); the smart
 //! pipeline that reads those summaries has no taxonomy yet;
 //! a second fake answers the proposal calls, counts tokens by the characters of the text it is
@@ -11,7 +11,7 @@ mod fixture;
 #[path = "support/responder.rs"]
 mod responder;
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -144,7 +144,7 @@ impl Cached {
             self.world
                 .enrich(&all, pipeline)
                 .output()
-                .expect("run runnel-enrich"),
+                .expect("run clyote-enrich"),
         )
     }
 
@@ -364,7 +364,7 @@ fn approve_stamps_and_writes_the_file_once_and_validate_then_accepts_it() {
     assert_eq!(approved["labels"], read_yaml(&draft)["labels"]);
     assert!(taxonomy_schema().is_valid(&approved));
 
-    // The pipeline validates with the approved file, and Runnel Enrich takes the labels from it.
+    // The pipeline validates with the approved file, and Clyote Enrich takes the labels from it.
     let (code, report, stderr) = parsed(
         world
             .world
@@ -432,7 +432,7 @@ fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
         .join("manifest.yaml");
     assert!(world.world.dir.join(format!("{id}.yaml")).exists());
     assert!(manifest.exists());
-    // The stub is a pipeline runnel-enrich accepts, over the main table's view, with its own table.
+    // The stub is a pipeline clyote-enrich accepts, over the main table's view, with its own table.
     let stub = world.world.dir.join(format!("{id}.yaml"));
     let (code, report, stderr) = parsed(
         world
@@ -489,12 +489,12 @@ fn paid_by(calls: &Calls) -> u64 {
 }
 
 fn spent(world: &Cached) -> u64 {
-    let store = runnel_local::LocalObjectStore::open_existing(world.world.destination()).unwrap();
-    let results = runnel_enrich_cli::store::ResultStore::for_process(
+    let store = clyote_local::LocalObjectStore::open_existing(world.world.destination()).unwrap();
+    let results = clyote_enrich_cli::store::ResultStore::for_process(
         DestinationStore::new(store).in_directory(world.world.destination()),
         "",
     );
-    runnel_enrich_cli::spend::spent_in(
+    clyote_enrich_cli::spend::spent_in(
         &results,
         "surveys-topic",
         None,
@@ -559,9 +559,9 @@ fn a_proposal_counts_against_the_installation_total_in_the_ledger() {
             &pipeline,
         );
         command
-            .env("RUNNEL_TOKEN_LIMIT", limit)
-            .env("RUNNEL_TOKEN_LEDGER", &ledger_text);
-        parsed(command.output().expect("run runnel-enrich"))
+            .env("CLYOTE_TOKEN_LIMIT", limit)
+            .env("CLYOTE_TOKEN_LEDGER", &ledger_text);
+        parsed(command.output().expect("run clyote-enrich"))
     };
 
     let (fake, calls) = proposal_fake();
@@ -574,13 +574,13 @@ fn a_proposal_counts_against_the_installation_total_in_the_ledger() {
 
     let (code, result, stderr) = with("1000000000", &fake);
     assert_eq!(code, Some(0), "{result} {stderr}");
-    let config = runnel_enrich_cli::ledger::GlobalConfig::from_env(|name| match name {
-        "RUNNEL_TOKEN_LIMIT" => Some("1000000000".to_owned()),
-        "RUNNEL_TOKEN_LEDGER" => Some(ledger_text.clone()),
+    let config = clyote_enrich_cli::ledger::GlobalConfig::from_env(|name| match name {
+        "CLYOTE_TOKEN_LIMIT" => Some("1000000000".to_owned()),
+        "CLYOTE_TOKEN_LEDGER" => Some(ledger_text.clone()),
         _ => None,
     })
     .unwrap()
     .unwrap();
-    let usage = runnel_enrich_cli::ledger::usage(&config, chrono::Utc::now()).unwrap();
+    let usage = clyote_enrich_cli::ledger::usage(&config, chrono::Utc::now()).unwrap();
     assert_eq!(usage.used, paid_by(&calls), "the proposal is in the ledger");
 }

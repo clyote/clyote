@@ -3,12 +3,12 @@
 
 use arrow::array::RecordBatch;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
-use runnel_enrich::{
+use clyote_enrich::{
     AudioInput, EnrichBlock, ExecItem, OperationKind, OutputSpec, PlannedOperation, SkipConfig,
     TaxonomyIdentity, TaxonomyRef,
 };
-use runnel_runtime::derived::convert::batches_to_rows;
-use runnel_runtime::derived::run::Relations;
+use clyote_runtime::derived::convert::batches_to_rows;
+use clyote_runtime::derived::run::Relations;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::Path;
@@ -38,7 +38,7 @@ pub fn plan_output(block: &EnrichBlock, output: &OutputSpec, files: &Files) -> T
             OperationKind::Classification(classification) => match &classification.taxonomy {
                 TaxonomyRef::Manual { labels, .. } => (
                     Some(labels.clone()),
-                    runnel_enrich::manual_identity(classification),
+                    clyote_enrich::manual_identity(classification),
                     false,
                 ),
                 TaxonomyRef::File { .. } => match files.taxonomies.get(&key) {
@@ -59,7 +59,7 @@ pub fn plan_output(block: &EnrichBlock, output: &OutputSpec, files: &Files) -> T
             plan.taxonomies.push(identity.clone());
         }
         plan.operations.push(PlannedOperation {
-            digest: runnel_enrich::operation_digest(
+            digest: clyote_enrich::operation_digest(
                 &block.model,
                 operation,
                 prompt_text.as_deref(),
@@ -180,7 +180,7 @@ impl RowError {
     }
 }
 
-const SKIP_LIST: &str = "RNL-ENRICH-SKIP-INVALID";
+const SKIP_LIST: &str = "CLY-ENRICH-SKIP-INVALID";
 const ONLY_LIST: &str = "ENR-ONLY-LIST-INVALID";
 
 /// Reads the rows of the stream as items, through the guards in the order of [`Skips`]. A row without
@@ -380,7 +380,7 @@ pub(crate) fn item_limit(block: &EnrichBlock) -> u64 {
         .as_ref()
         .and_then(|limits| limits.max_items_per_run)
         .unwrap_or_else(|| {
-            let memory = runnel_runtime::resources::instance_limits()
+            let memory = clyote_runtime::resources::instance_limits()
                 .map_or(256 << 20, |limits| limits.memory_bytes);
             memory / (64 << 10)
         })
@@ -450,7 +450,7 @@ fn key_of(output: &OutputSpec, columns: &Map<String, Value>) -> Result<String, R
 fn pick_file(
     columns: &Map<String, Value>,
     list: &str,
-    pick: &runnel_enrich::AudioPick,
+    pick: &clyote_enrich::AudioPick,
     status_in: &[String],
 ) -> Option<AudioInput> {
     let parsed;
@@ -650,7 +650,7 @@ mod tests {
             include_str!("../../examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml");
         let mut pipeline = rebuilt(text);
         edit(&mut pipeline);
-        let block = runnel_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
+        let block = clyote_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
         (block, pipeline)
     }
 
@@ -659,11 +659,11 @@ mod tests {
         let mut columns = json!({
             "survey_id": format!("conv-{memo}"),
             "memo_id": memo,
-            "_runnel_file_path": format!("gs://example-bucket/{memo}.webm"),
-            "_runnel_file_sha256": "a".repeat(64),
-            "_runnel_file_content_type": "audio/webm",
-            "_runnel_file_bytes": bytes,
-            "_runnel_file_status": status,
+            "_clyote_file_path": format!("gs://example-bucket/{memo}.webm"),
+            "_clyote_file_sha256": "a".repeat(64),
+            "_clyote_file_content_type": "audio/webm",
+            "_clyote_file_bytes": bytes,
+            "_clyote_file_status": status,
         });
         if let Some(started) = started {
             columns["started_at"] = json!(started);
@@ -789,14 +789,14 @@ mod tests {
         json!({
             "survey_id": format!("conv-{memo}"),
             "memo_id": memo,
-            "_runnel_files": if list.is_empty() { Value::Null } else { json!(Value::Array(list).to_string()) },
+            "_clyote_files": if list.is_empty() { Value::Null } else { json!(Value::Array(list).to_string()) },
         })
     }
 
     fn listing() -> (EnrichBlock, Value) {
         block(|c| {
             c["enrich"]["audio"] = json!({
-                "list": "_runnel_files",
+                "list": "_clyote_files",
                 "pick": {"content_type_prefix": "audio/"},
                 "max_bytes": 2000,
             });
@@ -861,8 +861,8 @@ mod tests {
     fn a_list_column_may_hold_the_array_itself() {
         let (block, _) = listing();
         let mut row = listed_row("r-array", &[("audio/webm", "stored", 1500)]);
-        let text = row["_runnel_files"].as_str().unwrap().to_owned();
-        row["_runnel_files"] = serde_json::from_str(&text).unwrap();
+        let text = row["_clyote_files"].as_str().unwrap().to_owned();
+        row["_clyote_files"] = serde_json::from_str(&text).unwrap();
         let found = window_of(&block, &[row], &dir_with(&[])).unwrap();
         assert_eq!(found.items.len(), 1);
     }
@@ -969,7 +969,7 @@ mod tests {
         let error = window_of(&block, &[row("r1", "stored", None, 5000)], &dir_with(&[]))
             .err()
             .expect("refused");
-        assert_eq!(error.code, "RNL-ENRICH-SKIP-INVALID");
+        assert_eq!(error.code, "CLY-ENRICH-SKIP-INVALID");
         assert_eq!(error.path, "/enrich/skip");
     }
 
@@ -980,7 +980,7 @@ mod tests {
         let mut pipeline = rebuilt(text);
         pipeline["enrich"]["skip"] =
             json!({"path":"skip.csv", "input_key":"memo_id", "list_key":"id"});
-        let block = runnel_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
+        let block = clyote_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
         let dir = std::env::temp_dir().join(format!("enrich-skip-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("skip.csv");
@@ -1044,7 +1044,7 @@ mod tests {
         ]);
         pipeline["enrich"]["skip"] =
             json!({"stream": "memo_skip", "input_key": "memo_id", "list_key": "memo_id"});
-        let block = runnel_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
+        let block = clyote_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
 
         let schema = Arc::new(Schema::new(vec![
             Field::new("pipeline", DataType::Utf8, false),
@@ -1120,7 +1120,7 @@ mod tests {
         let text =
             include_str!("../../examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml");
         let pipeline = rebuilt(text);
-        let block = runnel_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
+        let block = clyote_enrich::parse_enrich(&pipeline["enrich"], &pipeline, None).unwrap();
 
         let schema = Arc::new(Schema::new(vec![
             Field::new("pipeline", DataType::Utf8, false),
@@ -1156,12 +1156,12 @@ mod tests {
                 "surveyId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                 "startTime": "2026-11-20T10:00:00Z",
                 "endTime": "2026-11-20T10:05:00Z",
-                "_runnel_record_json": "{}",
-                "_runnel_file_path": "gs://example-bucket/raw/herbarium/_files/survey_memos/a.webm",
-                "_runnel_file_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-                "_runnel_file_content_type": "audio/webm",
-                "_runnel_file_bytes": 1024,
-                "_runnel_file_status": status
+                "_clyote_record_json": "{}",
+                "_clyote_file_path": "gs://example-bucket/raw/herbarium/_files/survey_memos/a.webm",
+                "_clyote_file_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "_clyote_file_content_type": "audio/webm",
+                "_clyote_file_bytes": 1024,
+                "_clyote_file_status": status
             })
         };
         let mut listed = audio("stored");

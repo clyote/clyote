@@ -1,7 +1,7 @@
 //! Publishes a committed run's Iceberg snapshots: after the commit, each selected stream's whole
 //! committed view, read from the commit pointer, becomes one snapshot of its table.
 //!
-//! Every publication converges on the Runnel table: a retry writes nothing, and a publication that
+//! Every publication converges on the Clyote table: a retry writes nothing, and a publication that
 //! failed is completed by the next successful run, which publishes the full view again. A failure
 //! does not change the run's committed outcome, which stays succeeded; it is reported as pending.
 //! Streams publish in declaration order, and one stream's failure does not stop the others.
@@ -19,22 +19,22 @@ use super::table::{
 };
 use super::{Carried, TIMEOUT};
 use crate::budget::{AfterRunBudget, BUDGET_EXHAUSTED};
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{
     CommitControlPort, RunManifest, TerminalStatus, WriteMode, parse_pointer_object, view_objects,
 };
-use runnel_core::date_partitioning::DatePartitionPolicy;
-use runnel_core::execution::{ExecutionError, ObjectPort};
-use runnel_formats::iceberg::{IcebergDataFile, IcebergFieldIds};
+use clyote_core::date_partitioning::DatePartitionPolicy;
+use clyote_core::execution::{ExecutionError, ObjectPort};
+use clyote_formats::iceberg::{IcebergDataFile, IcebergFieldIds};
 #[cfg(feature = "gcs")]
-use runnel_gcs::GcsObjectStore;
+use clyote_gcs::GcsObjectStore;
 #[cfg(feature = "gcs")]
-use runnel_gcs_client::GoogleStorageClient;
+use clyote_gcs_client::GoogleStorageClient;
 #[cfg(feature = "gcs")]
-use runnel_iceberg::LocationScheme;
-use runnel_iceberg::contract::CatalogSettings;
-use runnel_iceberg::publish::{Publication, PublishOutcome, publish_snapshot};
-use runnel_iceberg::{IcebergCatalog, TableObjectRead, TableSettings};
+use clyote_iceberg::LocationScheme;
+use clyote_iceberg::contract::CatalogSettings;
+use clyote_iceberg::publish::{Publication, PublishOutcome, publish_snapshot};
+use clyote_iceberg::{IcebergCatalog, TableObjectRead, TableSettings};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -134,7 +134,7 @@ pub fn publish_after_commit_with_objects_within<
     budget: AfterRunBudget,
 ) -> AfterCommit {
     if manifest.status != TerminalStatus::Succeeded
-        || !runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes)
+        || !clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes)
     {
         return AfterCommit {
             durable: true,
@@ -326,7 +326,7 @@ fn publish_committed_through_within<C: CommitControlPort, O: ObjectPort + TableO
     if targets.is_empty() {
         return Err("no selected stream".to_owned());
     }
-    let pointer_path = runnel_core::commit::pointer_path(&loaded.pipeline_id);
+    let pointer_path = clyote_core::commit::pointer_path(&loaded.pipeline_id);
     let stored = control
         .read(&pointer_path, TIMEOUT)
         .map_err(|error| format!("pointer read {error:?}"))?
@@ -337,7 +337,7 @@ fn publish_committed_through_within<C: CommitControlPort, O: ObjectPort + TableO
         .to_owned();
     // A date-partitioned table takes the destination schema with the computed date column, and each
     // file names its partition day from its own path.
-    let destination = runnel_core::destinations::destination_document(&loaded.destination_bytes)
+    let destination = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .ok_or("destination unreadable")?;
     let partition = match destination.get("date_partitioning") {
         Some(value) => Some(
@@ -410,7 +410,7 @@ fn publish_committed_through_within<C: CommitControlPort, O: ObjectPort + TableO
 #[allow(clippy::too_many_arguments)]
 fn publish_stream<C: CommitControlPort, O: ObjectPort + TableObjectRead>(
     run: &RunPublication<'_>,
-    pointer: &runnel_core::commit::CommitPointer,
+    pointer: &clyote_core::commit::CommitPointer,
     control: &mut C,
     objects: &mut O,
     catalog: &mut (dyn IcebergCatalog + Send),
@@ -519,7 +519,7 @@ fn publish_stream<C: CommitControlPort, O: ObjectPort + TableObjectRead>(
             files: &files,
             attempt: &run.attempt,
             partition_column: partitioned
-                .then_some(runnel_core::date_partitioning::PARTITION_COLUMN),
+                .then_some(clyote_core::date_partitioning::PARTITION_COLUMN),
             bucket: &settings.bucket,
             scheme: settings.scheme,
         },

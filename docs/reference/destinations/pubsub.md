@@ -9,11 +9,11 @@
 | Cargo feature | `pubsub` |
 | Full refresh write modes | `append` |
 | Incremental write modes | `append` (needs a `control` location) |
-| Deduplication | No. A subscriber deduplicates on the `_runnel_raw_id` attribute, which is the same for a record in every attempt of one run. |
+| Deduplication | No. A subscriber deduplicates on the `_clyote_raw_id` attribute, which is the same for a record in every attempt of one run. |
 | Formats | none |
 | How a commit becomes visible | Request. Each batch of `batch_size` records is one `topics:publish` request, and batches are separate requests. Without a `control` location there is no commit pointer or cursor. |
 | Schema drift | No. The destination keeps no typed columns to change. |
-| `runnel repair` | No. `runnel repair` is refused with `RNL-REPAIR-DESTINATION-UNSUPPORTED`. |
+| `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status` and `state reset`: only with a `control` location. `gc`: no. `repartition`: no. |
 | Required settings | `project`, `topic` |
@@ -25,7 +25,7 @@
 >
 > This destination was written against the published Pub/Sub REST reference. Its tests use a recording transport, and it has not been run against the live service.
 
-The `pubsub` destination (`runnel-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_runnel_raw_id`, `_runnel_extracted_at`, `_runnel_loaded_at`, `_runnel_generation_id`, `_runnel_metadata_json`) and the stream in `runnel_stream`.
+The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`) and the stream in `clyote_stream`.
 
 ## Configuration
 
@@ -45,7 +45,7 @@ The `pubsub` destination (`runnel-pubsub`, Cargo feature `pubsub`) publishes eac
 
 `full_refresh` runs as it always did: with no `control` setting, every successful run publishes every record the source returned and keeps nothing else.
 
-`incremental` is accepted when the document declares a `control` location. A topic cannot hold a committed cursor and offers no conditional write that could fence one, so the cursor is kept elsewhere (the next section). Without `control`, `runnel validate` refuses an `incremental` selection with `RNL-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. The write mode of an incremental selection is `append`.
+`incremental` is accepted when the document declares a `control` location. A topic cannot hold a committed cursor and offers no conditional write that could fence one, so the cursor is kept elsewhere (the next section). Without `control`, `clyote validate` refuses an `incremental` selection with `CLY-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. The write mode of an incremental selection is `append`.
 
 ## Incremental streams and the control location
 
@@ -56,7 +56,7 @@ The control location is an object store or a directory of another destination ty
 - one receipt for each attempt of a run, named for this destination, which tells a later reader what the run published.
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: orders-events
 source:
@@ -68,7 +68,7 @@ destination:
     topic: raw-events
     control:
       type: gcs
-      bucket: acme-runnel-control
+      bucket: acme-clyote-control
       prefix: pubsub/raw-events
 streams:
   - name: orders
@@ -94,22 +94,22 @@ A run is not one atomic publication. The records of a stream are sent in batches
 - When the answer to a batch is lost, the batch may have been published although the run failed.
 - The service itself delivers a message to a subscriber at least once by default, so a subscriber can also receive one published message more than once.
 
-- With a `control` location, the pointer is written after the last batch. When that write fails, the batches stay published and the cursor stays where it was, so the retry reads the same range and publishes the same messages a second time. A retry of that run (the same run identifier) derives the same record IDs, so `_runnel_raw_id` tells a subscriber the repeat.
+- With a `control` location, the pointer is written after the last batch. When that write fails, the batches stay published and the cursor stays where it was, so the retry reads the same range and publishes the same messages a second time. A retry of that run (the same run identifier) derives the same record IDs, so `_clyote_raw_id` tells a subscriber the repeat.
 - With a `control` location, a run that ends failed (the service refused a batch, or an answer was lost) is final: the cursor stays, and the next run is a new run. It reads the same range and publishes it under new record IDs, because the record ID is scoped to the run. A subscriber must then tell a repeat by a key from the record itself.
 
 A subscriber must therefore tolerate repeated messages. The control location bounds the repeat to the run that did not finish; it does not remove it.
 
 ## Control column values
 
-The destination keeps no state of a stream, so the control values come from the run, and every message carries all five attributes: `_runnel_generation_id` is never left out. The generation is the start instant of the run in Unix milliseconds (high bits) joined to 20 bits of a digest of the pipeline and run identifiers (low bits), the same for every message of a run and greater in a later run on a clock that does not step back. `_runnel_extracted_at` is the reading of the run's clock when the run starts. `_runnel_loaded_at` is the reading when the load begins, after the destination is configured and before the first record is encoded, and never earlier than `_runnel_extracted_at`. A retry of a run publishes the same record IDs, and a new generation and load timestamp, so a subscriber must drop repeats by `_runnel_raw_id` and not by generation. Timestamps in attributes have millisecond precision. The rule is in the [output contract](../output-contract.md#destinations-without-a-commit-pointer).
+The destination keeps no state of a stream, so the control values come from the run, and every message carries all five attributes: `_clyote_generation_id` is never left out. The generation is the start instant of the run in Unix milliseconds (high bits) joined to 20 bits of a digest of the pipeline and run identifiers (low bits), the same for every message of a run and greater in a later run on a clock that does not step back. `_clyote_extracted_at` is the reading of the run's clock when the run starts. `_clyote_loaded_at` is the reading when the load begins, after the destination is configured and before the first record is encoded, and never earlier than `_clyote_extracted_at`. A retry of a run publishes the same record IDs, and a new generation and load timestamp, so a subscriber must drop repeats by `_clyote_raw_id` and not by generation. Timestamps in attributes have millisecond precision. The rule is in the [output contract](../output-contract.md#destinations-without-a-commit-pointer).
 
 ## Schema drift
 
-Pub/Sub sends the record as JSON text and has no typed columns, so it declares no `schema_drift` values, and `runnel validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
+Pub/Sub sends the record as JSON text and has no typed columns, so it declares no `schema_drift` values, and `clyote validate` refuses a policy key. See [Schema drift](../schema-drift.md#destinations-that-cannot).
 
 
 ## Message identity for deduplication
 
-The attribute `_runnel_raw_id` is the record ID of the message. It is a UUID derived from the pipeline, the run, the stream and the position of the record in the stream. The attempt and the clocks are not part of it, so a retry of the same run that reads the same records in the same order publishes the same IDs, and a subscriber can drop a message whose `_runnel_raw_id` it has already processed.
+The attribute `_clyote_raw_id` is the record ID of the message. It is a UUID derived from the pipeline, the run, the stream and the position of the record in the stream. The attempt and the clocks are not part of it, so a retry of the same run that reads the same records in the same order publishes the same IDs, and a subscriber can drop a message whose `_clyote_raw_id` it has already processed.
 
 The record ID is scoped to the run. Another run of the same pipeline publishes the same source records under new IDs, because a full refresh is a new copy of the data. To recognise a record across runs, use a key from the record itself. The message ID that the service assigns is new for every publish request and does not identify a record.

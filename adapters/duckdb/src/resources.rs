@@ -6,8 +6,8 @@
 //! Unset fields keep those defaults; set fields are enforced. The memory limit bounds only
 //! the engine's buffer manager: allocations the engine makes outside it, and the extractor's
 //! own pages, come on top (see [`Resources::memory_outside_engine_estimate`]).
+use clyote_core::execution::{InstanceLimits, MIB};
 use duckdb::{Config, Connection, Error};
-use runnel_core::execution::{InstanceLimits, MIB};
 use serde_json::{Map, Value};
 
 use crate::sql_literal;

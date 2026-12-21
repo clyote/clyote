@@ -1,21 +1,21 @@
-# Runnel Transform
+# Clyote Transform
 
-Runnel Transform turns named Arrow batches and one SQL query per output table into Arrow batches. It is the
+Clyote Transform turns named Arrow batches and one SQL query per output table into Arrow batches. It is the
 conversion step between a raw table of raw JSON and typed derived tables. The name is final.
 
-Runnel Transform is a library, not a service. It reads no file, writes no file, opens no network connection,
+Clyote Transform is a library, not a service. It reads no file, writes no file, opens no network connection,
 and talks to no catalog or message bus. It has no workspace dependency and no `clap` or `parquet`
 dependency: third-party crates only.
 
-`publish = false`. The `runnel-transform` binary, in `transform/cli`, is the one crate that calls the library:
-`runnel-transform run` applies a pipeline's `transform` block to what Runnel committed to GCS, and
-`runnel-transform develop` runs one SQL file over a local Parquet file. The `runnel` binary does not depend on
-this crate. See [Runnel Transform operations](../../docs/operations/transform.md).
+`publish = false`. The `clyote-transform` binary, in `transform/cli`, is the one crate that calls the library:
+`clyote-transform run` applies a pipeline's `transform` block to what Clyote committed to GCS, and
+`clyote-transform develop` runs one SQL file over a local Parquet file. The `clyote` binary does not depend on
+this crate. See [Clyote Transform operations](../../docs/operations/transform.md).
 
 ## Interface
 
 ```rust
-let outputs = runnel_transform::run(&inputs, &[("survey_readings", SURVEY_READINGS_SQL), ("surveys", SURVEYS_SQL)], &limits)?;
+let outputs = clyote_transform::run(&inputs, &[("survey_readings", SURVEY_READINGS_SQL), ("surveys", SURVEYS_SQL)], &limits)?;
 ```
 
 - `inputs`: `BTreeMap<String, Vec<RecordBatch>>`, from relation name to Arrow batches. Each relation
@@ -30,7 +30,7 @@ let outputs = runnel_transform::run(&inputs, &[("survey_readings", SURVEY_READIN
 holds neither:
 
 ```rust
-runnel_transform::run_streaming(&relations, &outputs, &limits, max_query, cancel, |output, batch| write(output, batch))?;
+clyote_transform::run_streaming(&relations, &outputs, &limits, max_query, cancel, |output, batch| write(output, batch))?;
 ```
 
 - `relations`: `BTreeMap<String, Arc<dyn Relation>>`. A `Relation` gives its schema and, for each
@@ -57,13 +57,13 @@ Errors are `TransformError`:
 ### Planning without data
 
 ```rust
-let planned = runnel_transform::plan(&schemas, &[("survey_readings", SURVEY_READINGS_SQL)])?;   // BTreeMap<String, SchemaRef>
-runnel_transform::check_sql(&[("survey_readings", SURVEY_READINGS_SQL)], &relation_names)?;     // syntax and relation names only
+let planned = clyote_transform::plan(&schemas, &[("survey_readings", SURVEY_READINGS_SQL)])?;   // BTreeMap<String, SchemaRef>
+clyote_transform::check_sql(&[("survey_readings", SURVEY_READINGS_SQL)], &relation_names)?;     // syntax and relation names only
 ```
 
 `plan` is `run` without rows: `schemas` maps each relation name to an Arrow schema, and each output is parsed,
 analyzed (names and types), optimized and planned physically over an empty table of that schema, with the same
-engine, functions and checks as `run`. The result is each output's schema. `runnel-transform validate` uses it so that an
+engine, functions and checks as `run`. The result is each output's schema. `clyote-transform validate` uses it so that an
 unknown column, an unknown function or a type error fails before a deploy. `check_sql` parses the SQL and checks
 the relation names only, for an input whose columns are not known. Both fail with `PlanError`: `Syntax` (no parse,
 or not one `SELECT`), `MissingRelation`, `Plan` (the engine's message, printable, at most 512 bytes, and no value,
@@ -131,17 +131,17 @@ safety rules are enforced in two layers:
    A `COPY` that bypasses the first layer still fails at the second.
 
 The measurements and the reasons for this engine are in the engine spike report of 2026-11-16,
-kept with the Runnel planning artifacts.
+kept with the Clyote planning artifacts.
 
 ## Development CLI
 
-`runnel-transform develop`, in the `runnel-transform-cli` crate, reads one local Parquet file (every common codec, brotli
+`clyote-transform develop`, in the `clyote-transform-cli` crate, reads one local Parquet file (every common codec, brotli
 included) and writes one local Parquet file when asked. It reads no pipeline and touches no cloud
 storage.
 
 ```sh
-cargo run -p runnel-transform-cli -- develop --input raw.parquet --sql transform/engine/sql/survey_readings.sql
-cargo run -p runnel-transform-cli -- develop --input raw.parquet --sql survey_readings.sql --output survey_readings.parquet
+cargo run -p clyote-transform-cli -- develop --input raw.parquet --sql transform/engine/sql/survey_readings.sql
+cargo run -p clyote-transform-cli -- develop --input raw.parquet --sql survey_readings.sql --output survey_readings.parquet
 ```
 
 - The output table is named after the SQL file: `survey_readings.sql` gives `survey_readings`.
@@ -152,12 +152,12 @@ cargo run -p runnel-transform-cli -- develop --input raw.parquet --sql survey_re
 ## Tests
 
 ```sh
-cargo test -p runnel-transform
-cargo test -p runnel-transform-cli
-cargo clippy -p runnel-transform --all-targets -- -D warnings
-cargo clippy -p runnel-transform-cli --all-targets -- -D warnings
+cargo test -p clyote-transform
+cargo test -p clyote-transform-cli
+cargo clippy -p clyote-transform --all-targets -- -D warnings
+cargo clippy -p clyote-transform-cli --all-targets -- -D warnings
 ```
 
 The tests use synthetic data only. The golden table `transform/cli/tests/golden/survey_readings.txt` is
-checked by the `runnel-transform develop` test in `runnel-transform-cli`, which reads this crate's `sql/` and `tests/common`.
-Regenerate it only after a reviewed change, with `RUNNEL_TRANSFORM_UPDATE_GOLDEN=1`.
+checked by the `clyote-transform develop` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
+Regenerate it only after a reviewed change, with `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1`.

@@ -5,11 +5,11 @@ impl DuckDbRecordSink {
     pub(super) fn commit_repair(
         &mut self,
         index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<runnel_core::execution::RepairWindowCommitted, String> {
-        use runnel_core::commit::RepairDedup;
+    ) -> Result<clyote_core::execution::RepairWindowCommitted, String> {
+        use clyote_core::commit::RepairDedup;
         let expected_generation = expected_generation.ok_or("checkpoint_unsupported")?;
         let fault = self.repair_commit_fault();
         let (config, pipeline_id) = self
@@ -34,7 +34,7 @@ impl DuckDbRecordSink {
             .map_err(|_| "database_lock_failed".to_owned())?;
         let staged: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM runnel_stage WHERE stream_index = ?",
+                "SELECT COUNT(*) FROM clyote_stage WHERE stream_index = ?",
                 duckdb::params![index as i64],
                 |row| row.get(0),
             )
@@ -83,7 +83,7 @@ impl DuckDbRecordSink {
             counts.rows_written = staged;
             transaction
                 .execute(
-                    "DELETE FROM runnel_stage WHERE stream_index = ?",
+                    "DELETE FROM clyote_stage WHERE stream_index = ?",
                     duckdb::params![index as i64],
                 )
                 .map_err(|_| "database_write_failed".to_owned())?;
@@ -113,7 +113,7 @@ impl DuckDbRecordSink {
             }
             transaction
                 .execute(
-                    "DELETE FROM runnel_stage WHERE stream_index = ?",
+                    "DELETE FROM clyote_stage WHERE stream_index = ?",
                     duckdb::params![index as i64],
                 )
                 .map_err(|_| "database_write_failed".to_owned())?;
@@ -121,8 +121,8 @@ impl DuckDbRecordSink {
             counts.rows_written = 0;
         }
         // The pointer is a row of the same database: it moves in the same transaction.
-        let objects = format!("{durable}.runnel_control_objects");
-        let pointer_path = runnel_core::commit::pointer_path(&pipeline_id);
+        let objects = format!("{durable}.clyote_control_objects");
+        let pointer_path = clyote_core::commit::pointer_path(&pipeline_id);
         let (generation, bytes): (i64, Vec<u8>) = transaction
             .query_row(
                 &format!("SELECT generation, bytes FROM {objects} WHERE path = ?"),
@@ -146,13 +146,13 @@ impl DuckDbRecordSink {
             records: staged,
             evolution: None,
         };
-        let progress = runnel_core::commit::RepairProgress {
+        let progress = clyote_core::commit::RepairProgress {
             repair_id: window.repair_id.to_owned(),
             done_through: window.done_through,
             windows: window.windows,
             counts,
         };
-        let moved = runnel_core::commit::external_repair_window_pointer(
+        let moved = clyote_core::commit::external_repair_window_pointer(
             generation,
             &bytes,
             expected_generation,
@@ -161,13 +161,13 @@ impl DuckDbRecordSink {
             now(),
         )
         .map_err(|error| match error {
-            runnel_core::commit::CommitError::ConcurrentModification => "pointer_conflict",
-            runnel_core::commit::CommitError::LeaseExpired => "checkpoint_lease_expired",
-            runnel_core::commit::CommitError::FencedOwner => "lease_lost",
+            clyote_core::commit::CommitError::ConcurrentModification => "pointer_conflict",
+            clyote_core::commit::CommitError::LeaseExpired => "checkpoint_lease_expired",
+            clyote_core::commit::CommitError::FencedOwner => "lease_lost",
             _ => "pointer_invalid",
         })?;
         let Some((pointer, next_bytes)) = moved else {
-            return Ok(runnel_core::execution::RepairWindowCommitted {
+            return Ok(clyote_core::execution::RepairWindowCommitted {
                 generation: None,
                 counts,
             });
@@ -183,7 +183,7 @@ impl DuckDbRecordSink {
             return Err("pointer_conflict".to_owned());
         }
         let next_context = match pointer.active_run.as_ref() {
-            Some(active) if staged > 0 => runnel_core::commit::record_context_in(
+            Some(active) if staged > 0 => clyote_core::commit::record_context_in(
                 &pointer,
                 &pipeline_id,
                 &active.run_id,
@@ -208,7 +208,7 @@ impl DuckDbRecordSink {
         if fault == Some(crate::sink::RepairCommitFault::LoseReply) {
             return Err("database_commit_failed".to_owned());
         }
-        Ok(runnel_core::execution::RepairWindowCommitted {
+        Ok(clyote_core::execution::RepairWindowCommitted {
             generation: Some(next_generation),
             counts,
         })

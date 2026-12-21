@@ -1,7 +1,7 @@
 //! Real PostgreSQL + real Avro/Parquet encoders, with disposable in-memory
 //! durability ports. This exercises shared publication; it is not cloud proof.
 use super::*;
-use runnel_core::{
+use clyote_core::{
     commit::{self, CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject},
     destinations::{DestinationFlags, DestinationRegistration, ObjectDestinationContract},
     execution::{NeverCancelled, ObjectPort},
@@ -137,13 +137,13 @@ impl Store {
                 .unwrap()
                 .bytes;
             let decoded = if format == "avro" {
-                runnel_formats::decode_avro_records(&bytes, 8 * 1024 * 1024, 10_000)
+                clyote_formats::decode_avro_records(&bytes, 8 * 1024 * 1024, 10_000)
             } else {
-                runnel_formats::decode_parquet_records(&bytes, 8 * 1024 * 1024, 10_000)
+                clyote_formats::decode_parquet_records(&bytes, 8 * 1024 * 1024, 10_000)
             }
             .unwrap();
             records.extend(decoded.into_iter().map(|r| {
-                crate::json::parse_record(r["_runnel_record_json"].as_str().unwrap()).unwrap()
+                crate::json::parse_record(r["_clyote_record_json"].as_str().unwrap()).unwrap()
             }));
         }
         records
@@ -151,7 +151,7 @@ impl Store {
 }
 
 fn run(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &mut Store,
     run_id: &str,
     limits: &Limits,
@@ -164,13 +164,13 @@ fn run(
         "local-test",
         limits,
         |destination| {
-            runnel_formats::ConfiguredRecordSink::new(
+            clyote_formats::ConfiguredRecordSink::new(
                 objects,
                 destination,
                 loaded.pipeline_id.clone(),
                 run_id.into(),
                 "attempt".into(),
-                runnel_formats::BatchLimits {
+                clyote_formats::BatchLimits {
                     records: 2,
                     bytes: 2048,
                     upload_timeout: Duration::from_secs(5),
@@ -192,8 +192,8 @@ fn run(
 /// strings and objects using serde's private number key as actual objects.
 #[test]
 fn decoded_json_values_roundtrip_payload_and_declared_columns_in_real_formats() {
-    use runnel_core::{execution::RecordSink, mapping::Mapper};
-    use runnel_formats::{AvroRecordSink, BatchLimits, ConfiguredRecordSink, ParquetRecordSink};
+    use clyote_core::{execution::RecordSink, mapping::Mapper};
+    use clyote_formats::{AvroRecordSink, BatchLimits, ConfiguredRecordSink, ParquetRecordSink};
 
     let documents = [
         "18446744073709551616001",
@@ -292,9 +292,9 @@ fn decoded_json_values_roundtrip_payload_and_declared_columns_in_real_formats() 
                     .unwrap()
                     .bytes;
                 let rows = if format == "avro" {
-                    runnel_formats::decode_avro_records(&bytes, 1024 * 1024, 100)
+                    clyote_formats::decode_avro_records(&bytes, 1024 * 1024, 100)
                 } else {
-                    runnel_formats::decode_parquet_records(&bytes, 1024 * 1024, 100)
+                    clyote_formats::decode_parquet_records(&bytes, 1024 * 1024, 100)
                 }
                 .unwrap();
                 recovered.extend(rows);
@@ -305,7 +305,7 @@ fn decoded_json_values_roundtrip_payload_and_declared_columns_in_real_formats() 
             );
             for (record, original) in recovered.iter().zip(&source) {
                 let mut roundtrip =
-                    crate::json::parse_record(record["_runnel_record_json"].as_str().unwrap())
+                    crate::json::parse_record(record["_clyote_record_json"].as_str().unwrap())
                         .unwrap();
                 if declared {
                     roundtrip["id"] = record["id"].clone();
@@ -326,7 +326,7 @@ fn decoded_json_values_roundtrip_payload_and_declared_columns_in_real_formats() 
 #[ignore = "requires disposable local PostgreSQL 17"]
 fn local_postgres_json_committed_reads_and_retry() {
     register().unwrap();
-    runnel_core::destinations::register(DestinationRegistration {
+    clyote_core::destinations::register(DestinationRegistration {
         destination_type: "postgres-json-fixture",
         contract: Arc::new(ObjectDestinationContract::new("postgres-json-fixture")),
         flags: DestinationFlags::default(),
@@ -335,14 +335,14 @@ fn local_postgres_json_committed_reads_and_retry() {
     .unwrap();
     let mut db = database();
     for format in ["avro", "parquet"] {
-        let table = format!("runnel_json_publication_{format}");
+        let table = format!("clyote_json_publication_{format}");
         db.batch_execute(&format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (id bigint PRIMARY KEY, doc json, binary_doc jsonb); INSERT INTO {table} SELECT i, '{{\"huge\":18446744073709551616001,\"decimal\":1.23000000000000000001,\"nested\":[null,true,\"雪\"]}}'::json, '{{\"value\":1.2300}}'::jsonb FROM generate_series(1,3) i")).unwrap();
         let (mut snapshot, _) =
             read(&table, commit::SourceSyncMode::FullRefresh, BTreeMap::new()).unwrap();
         assert_eq!(snapshot.len(), 3);
         snapshot.sort_by_key(|r| r["id"].as_i64().unwrap());
         let directory =
-            std::env::temp_dir().join(format!("runnel-a4-{}-{format}", std::process::id()));
+            std::env::temp_dir().join(format!("clyote-a4-{}-{format}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         // The bundle the loader reads: the manifest by id, and one Pipeline document that holds
         // the source's config and secrets, the destination block and the output block.
@@ -354,7 +354,7 @@ fn local_postgres_json_committed_reads_and_retry() {
         std::fs::create_dir_all(&manifests).unwrap();
         std::fs::create_dir_all(&pipelines).unwrap();
         let pipeline_document = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "pipeline",
             "id": format!("postgres-json-{format}"),
             "source": {
@@ -379,9 +379,9 @@ fn local_postgres_json_committed_reads_and_retry() {
             serde_json::to_vec(&pipeline_document).unwrap(),
         )
         .unwrap();
-        let loaded = runnel_core::load_pipeline(
+        let loaded = clyote_core::load_pipeline(
             &pipelines.join("pipeline.json"),
-            runnel_core::LoadScope::All,
+            clyote_core::LoadScope::All,
             None,
         )
         .unwrap();

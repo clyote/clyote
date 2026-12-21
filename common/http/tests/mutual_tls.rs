@@ -1,9 +1,9 @@
 //! Mutual TLS through `HttpsClient::install_client_identity`. Each fixture is a loopback rustls
 //! server that requires a client certificate signed by a test CA. Every key and certificate is
 //! made here by rcgen, so no file and no network is involved.
+use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
+use clyote_http::HttpsClient;
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
-use runnel_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
-use runnel_http::HttpsClient;
 use rustls::{
     RootCertStore, ServerConfig, ServerConnection, StreamOwned, pki_types::PrivatePkcs8KeyDer,
     server::WebPkiClientVerifier,
@@ -51,7 +51,7 @@ impl Pki {
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         params
             .distinguished_name
-            .push(DnType::CommonName, "runnel test ca");
+            .push(DnType::CommonName, "clyote test ca");
         let ca_key = KeyPair::generate().unwrap();
         let ca = params.self_signed(&ca_key).unwrap();
         Self {
@@ -159,7 +159,7 @@ fn send(client: &mut HttpsClient, url: &str) -> Result<HttpResponse, ExecutionEr
 #[test]
 fn mutual_tls_presents_the_installed_identity() {
     let pki = Pki::new();
-    let identity = pki.issue(vec!["runnel-test-client".into()]);
+    let identity = pki.issue(vec!["clyote-test-client".into()]);
     let (url, server) = serve(&pki, 2);
     let mut client = HttpsClient::with_root_certificate_pem(pki.ca_pem().as_bytes()).unwrap();
 
@@ -178,7 +178,7 @@ fn mutual_tls_presents_the_installed_identity() {
 #[test]
 fn bad_identity_pem_fails_without_text() {
     let pki = Pki::new();
-    let identity = pki.issue(vec!["runnel-test-client".into()]);
+    let identity = pki.issue(vec!["clyote-test-client".into()]);
     let cert_pem = identity.cert.pem();
     let key_pem = identity.key.serialize_pem();
     let stranger_pem = KeyPair::generate().unwrap().serialize_pem();
@@ -210,7 +210,7 @@ fn bad_identity_pem_fails_without_text() {
 #[test]
 fn failed_install_keeps_the_previous_identity() {
     let pki = Pki::new();
-    let identity = pki.issue(vec!["runnel-test-client".into()]);
+    let identity = pki.issue(vec!["clyote-test-client".into()]);
     let stranger_pem = KeyPair::generate().unwrap().serialize_pem();
     let (url, server) = serve(&pki, 1);
     let mut client = HttpsClient::with_root_certificate_pem(pki.ca_pem().as_bytes()).unwrap();
@@ -233,7 +233,7 @@ fn failed_install_keeps_the_previous_identity() {
 #[test]
 fn forked_worker_shares_the_identity() {
     let pki = Pki::new();
-    let identity = pki.issue(vec!["runnel-test-client".into()]);
+    let identity = pki.issue(vec!["clyote-test-client".into()]);
     let (url, server) = serve(&pki, 1);
     let mut client = HttpsClient::with_root_certificate_pem(pki.ca_pem().as_bytes()).unwrap();
     client

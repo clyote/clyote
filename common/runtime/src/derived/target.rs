@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use arrow::datatypes::{Field, Schema};
-use runnel_core::Diagnostic;
-use runnel_core::mapping::file_columns::FILE_COLUMNS;
-use runnel_core::output_contract::is_reserved_column;
-use runnel_formats::iceberg::{RUNNEL_FIELD_ID_BASE, RUNNEL_FIELD_ID_END};
+use clyote_core::Diagnostic;
+use clyote_core::mapping::file_columns::FILE_COLUMNS;
+use clyote_core::output_contract::is_reserved_column;
+use clyote_formats::iceberg::{CLYOTE_FIELD_ID_BASE, CLYOTE_FIELD_ID_END};
 
 use super::diagnostic;
 
@@ -16,7 +16,7 @@ pub enum TargetKind {
     /// An object destination: names, types and nullability only. The writer assigns no field IDs.
     Object,
     /// An Iceberg table: the same, and every field also carries a unique positive field ID outside
-    /// the runnel reserved range.
+    /// the clyote reserved range.
     Iceberg,
 }
 
@@ -25,7 +25,7 @@ const FIELD_ID_KEY: &str = "PARQUET:field_id";
 impl TargetKind {
     /// Select the schema policy from a validated destination document.
     pub fn for_destination(destination: &[u8]) -> Self {
-        if runnel_iceberg::declares_iceberg_table(destination) {
+        if clyote_iceberg::declares_iceberg_table(destination) {
             Self::Iceberg
         } else {
             Self::Object
@@ -36,13 +36,13 @@ impl TargetKind {
     pub fn declared_schema(
         self,
         schema: &serde_json::Value,
-    ) -> Result<arrow::datatypes::SchemaRef, runnel_core::execution::ExecutionError> {
-        runnel_formats::declared_table_schema(schema, self == Self::Iceberg)
+    ) -> Result<arrow::datatypes::SchemaRef, clyote_core::execution::ExecutionError> {
+        clyote_formats::declared_table_schema(schema, self == Self::Iceberg)
     }
 }
 
 /// A destination table's fields: no reserved control name and, for an Iceberg table, a unique positive
-/// Iceberg field ID per field, outside the runnel reserved range. An object destination's fields
+/// Iceberg field ID per field, outside the clyote reserved range. An object destination's fields
 /// carry no ID, so they are not asked for one.
 pub fn check_target(table: &str, target: &Schema, kind: TargetKind) -> Result<(), Diagnostic> {
     let mut ids = BTreeSet::new();
@@ -54,13 +54,13 @@ pub fn check_target(table: &str, target: &Schema, kind: TargetKind) -> Result<()
             continue;
         }
         let id = field_id(field).filter(|id| {
-            !(RUNNEL_FIELD_ID_BASE..=RUNNEL_FIELD_ID_END).contains(id) && ids.insert(*id)
+            !(CLYOTE_FIELD_ID_BASE..=CLYOTE_FIELD_ID_END).contains(id) && ids.insert(*id)
         });
         if id.is_none() {
             return Err(diagnostic(
-                "RNL-TRANSFORM-FIELD-ID-INVALID",
+                "CLY-TRANSFORM-FIELD-ID-INVALID",
                 output_path(table),
-                "A destination field has no unique positive Iceberg field ID outside the runnel reserved range.",
+                "A destination field has no unique positive Iceberg field ID outside the clyote reserved range.",
             ));
         }
     }
@@ -80,7 +80,7 @@ pub fn output_path(table: &str) -> String {
     super::Block::TRANSFORM.output_path(table)
 }
 
-// File references and the Runnel Enrich row columns belong to the record. The writer adds only its
+// File references and the Clyote Enrich row columns belong to the record. The writer adds only its
 // own control columns.
 pub fn reserved_name(name: &str) -> bool {
     is_reserved_column(name) && !FILE_COLUMNS.contains(&name)
@@ -88,9 +88,9 @@ pub fn reserved_name(name: &str) -> bool {
 
 pub fn reserved_column(table: &str) -> Diagnostic {
     diagnostic(
-        "RNL-TRANSFORM-RESERVED-COLUMN",
+        "CLY-TRANSFORM-RESERVED-COLUMN",
         output_path(table),
-        "A transform output or destination table uses a reserved _runnel_ control column name, which the writer adds itself.",
+        "A transform output or destination table uses a reserved _clyote_ control column name, which the writer adds itself.",
     )
 }
 
@@ -109,7 +109,7 @@ mod tests {
         assert!(check_target("table", &duplicate, TargetKind::Object).is_ok());
         for schema in [
             duplicate,
-            Schema::new(vec![field("one", RUNNEL_FIELD_ID_BASE)]),
+            Schema::new(vec![field("one", CLYOTE_FIELD_ID_BASE)]),
             Schema::new(vec![field("one", 0)]),
             Schema::new(vec![Field::new("one", DataType::Int64, false)]),
         ] {
@@ -117,7 +117,7 @@ mod tests {
                 check_target("table", &schema, TargetKind::Iceberg)
                     .unwrap_err()
                     .code,
-                "RNL-TRANSFORM-FIELD-ID-INVALID"
+                "CLY-TRANSFORM-FIELD-ID-INVALID"
             );
         }
         let unique = Schema::new(vec![field("one", 1), field("two", 2)]);
@@ -125,9 +125,9 @@ mod tests {
     }
 
     #[test]
-    fn a_runnel_enrich_column_passes_and_another_runnel_name_stays_reserved() {
-        assert!(!reserved_name("_runnel_enrich_status"));
-        assert!(reserved_name("_runnel_extracted_at"));
+    fn a_clyote_enrich_column_passes_and_another_clyote_name_stays_reserved() {
+        assert!(!reserved_name("_clyote_enrich_status"));
+        assert!(reserved_name("_clyote_extracted_at"));
         assert!(!reserved_name("status"));
     }
 }

@@ -7,12 +7,12 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, Utc};
-use runnel_core::execution::RecordSink;
-use runnel_core::output_contract::{
+use clyote_core::execution::RecordSink;
+use clyote_core::output_contract::{
     ControlValues, EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, META_COLUMN,
     PAYLOAD_COLUMN, RAW_ID_COLUMN, RunLoad, conformance,
 };
-use runnel_destinations::devnull::DevNullSink;
+use clyote_destinations::devnull::DevNullSink;
 use serde_json::{Value, json};
 
 const PIPELINE: &str = "conn-devnull";

@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex};
 
 use buffered_run::{RunHttp, Sent, at};
 use chrono::DateTime;
-use runnel_core::execution::HttpMethod;
-use runnel_core::output_contract::{CONTROL_COLUMNS, LogicalType, PAYLOAD, conformance};
-use runnel_sheets::destination::SheetsDestinationRuntime;
+use clyote_core::execution::HttpMethod;
+use clyote_core::output_contract::{CONTROL_COLUMNS, LogicalType, PAYLOAD, conformance};
+use clyote_sheets::destination::SheetsDestinationRuntime;
 use serde_json::{Value, json};
 
 /// The value a cell holds, read into the normalized value of its column: instants in
@@ -90,11 +90,11 @@ fn written_rows(sent: &[Sent]) -> Vec<conformance::NormalizedRow> {
 /// undeclared field that the payload keeps.
 #[test]
 fn conforms_to_output_contract() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_sheets::destination::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_sheets::destination::register_destination();
     let documents = buffered_run::Documents::new("sheets-conformance");
     let loaded = documents.load(&format!(
-        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:RUNNEL_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
+        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
         conformance::schema()
     ));
     let sent = Arc::new(Mutex::new(Vec::new()));

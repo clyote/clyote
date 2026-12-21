@@ -1,7 +1,7 @@
 //! The typed columns of a stream's output table: one per declared property, then the payload and
 //! the control columns of the output contract, whose names, order and logical types come from
-//! `runnel_core::output_contract`.
-use runnel_core::output_contract::{
+//! `clyote_core::output_contract`.
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, ContractColumn, LogicalType, PAYLOAD, PAYLOAD_COLUMN,
 };
 use serde_json::Value;
@@ -105,11 +105,11 @@ impl Kind {
             Some("number") => {
                 let declared = schema.get("format").and_then(Value::as_str) == Some("decimal");
                 let precision = schema
-                    .get("x-runnel-precision")
+                    .get("x-clyote-precision")
                     .and_then(Value::as_u64)
                     .filter(|_| declared);
                 let scale = schema
-                    .get("x-runnel-scale")
+                    .get("x-clyote-scale")
                     .and_then(Value::as_u64)
                     .filter(|_| declared);
                 match (precision, scale) {
@@ -174,10 +174,10 @@ impl Column {
         let path = sql_literal(&path);
         match self.kind {
             Kind::Json => format!(
-                "CASE WHEN json_type(json_extract(runnel_stage.data, '{path}')) = 'NULL' THEN NULL ELSE json_extract(runnel_stage.data, '{path}') END"
+                "CASE WHEN json_type(json_extract(clyote_stage.data, '{path}')) = 'NULL' THEN NULL ELSE json_extract(clyote_stage.data, '{path}') END"
             ),
             kind => format!(
-                "CAST(json_extract_string(runnel_stage.data, '{path}') AS {})",
+                "CAST(json_extract_string(clyote_stage.data, '{path}') AS {})",
                 kind.sql()
             ),
         }
@@ -198,7 +198,7 @@ pub(crate) fn declared(schema: &Value) -> Result<Vec<Column>, String> {
     for (name, property) in properties {
         if name.is_empty()
             || name.len() > 255
-            || runnel_core::output_contract::is_reserved_column(&name.to_lowercase())
+            || clyote_core::output_contract::is_reserved_column(&name.to_lowercase())
             || !seen.insert(name.to_lowercase())
         {
             return Err("schema_invalid".to_owned());

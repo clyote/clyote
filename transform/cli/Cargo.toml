@@ -1,57 +1,57 @@
 [package]
-name = "runnel-transform-cli"
+name = "clyote-transform-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
 publish = false
-description = "The runnel-transform binary: `runnel-transform run` applies a pipeline's transform stage to Parquet under a GCS prefix or to what Runnel committed to GCS or a local directory, and `runnel-transform develop` runs one SQL file over a local Parquet file."
+description = "The clyote-transform binary: `clyote-transform run` applies a pipeline's transform stage to Parquet under a GCS prefix or to what Clyote committed to GCS or a local directory, and `clyote-transform develop` runs one SQL file over a local Parquet file."
 
 [lib]
-name = "runnel_transform_cli"
+name = "clyote_transform_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "runnel-transform"
+name = "clyote-transform"
 path = "src/main.rs"
 
-# The transform tool. It never links the extract-and-load runtime: no `runnel` package.
-# `runnel-http` is allowed only behind opt-in `events` (Pub/Sub) or `iceberg-rest`
-# (REST/BigLake) publication features; `runnel/cli/tests/architecture.rs` enforces both.
+# The transform tool. It never links the extract-and-load runtime: no `clyote` package.
+# `clyote-http` is allowed only behind opt-in `events` (Pub/Sub) or `iceberg-rest`
+# (REST/BigLake) publication features; `clyote/cli/tests/architecture.rs` enforces both.
 [features]
 default = ["otel-otlp"]
-otel = ["runnel-runtime/otel"]
-otel-otlp = ["otel", "runnel-runtime/otel-otlp"]
+otel = ["clyote-runtime/otel"]
+otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
 # Domain event publication to Pub/Sub after a committed output run.
-events = ["runnel-runtime/events", "runnel-core/events", "runnel-destinations/events"]
+events = ["clyote-runtime/events", "clyote-core/events", "clyote-destinations/events"]
 # Iceberg table field IDs and snapshot publication for committed output runs, through a generic REST
 # catalog. No Google Cloud crate.
-iceberg-rest = ["runnel-runtime/iceberg-rest", "runnel-iceberg/publish", "runnel-iceberg/rest", "runnel-iceberg/sigv4"]
+iceberg-rest = ["clyote-runtime/iceberg-rest", "clyote-iceberg/publish", "clyote-iceberg/rest", "clyote-iceberg/sigv4"]
 # The BigLake REST catalog of Google Cloud, on top of `iceberg-rest`.
-biglake = ["iceberg-rest", "runnel-runtime/biglake", "runnel-iceberg/biglake"]
+biglake = ["iceberg-rest", "clyote-runtime/biglake", "clyote-iceberg/biglake"]
 # Every Iceberg catalog: `iceberg-rest` and `biglake`.
 iceberg = ["iceberg-rest", "biglake"]
 
-# The destinations a build writes to, as `runnel` offers them: one registration serves every tool.
-s3 = ["runnel-destinations/s3"]
-azure = ["runnel-destinations/azure"]
-bigquery = ["runnel-destinations/bigquery"]
-databricks = ["runnel-destinations/databricks"]
-mssql = ["runnel-destinations/mssql"]
-mysql = ["runnel-destinations/mysql"]
-duckdb = ["runnel-destinations/duckdb"]
-postgres-destination = ["runnel-destinations/postgres-destination"]
+# The destinations a build writes to, as `clyote` offers them: one registration serves every tool.
+s3 = ["clyote-destinations/s3"]
+azure = ["clyote-destinations/azure"]
+bigquery = ["clyote-destinations/bigquery"]
+databricks = ["clyote-destinations/databricks"]
+mssql = ["clyote-destinations/mssql"]
+mysql = ["clyote-destinations/mysql"]
+duckdb = ["clyote-destinations/duckdb"]
+postgres-destination = ["clyote-destinations/postgres-destination"]
 
 [dependencies]
-runnel-transform = { path = "../engine" }
-runnel-core = { path = "../../runnel/core" }
-runnel-destinations = { path = "../../common/destinations", default-features = false, features = ["gcs", "localfs", "view", "files"] }
-runnel-runtime = { path = "../../common/runtime", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
-runnel-formats = { path = "../../common/formats" }
-runnel-iceberg = { path = "../../adapters/iceberg", default-features = false }
-runnel-view = { path = "../../adapters/runnel-view" }
-runnel-files = { path = "../../adapters/files" }
+clyote-transform = { path = "../engine" }
+clyote-core = { path = "../../clyote/core" }
+clyote-destinations = { path = "../../common/destinations", default-features = false, features = ["gcs", "localfs", "view", "files"] }
+clyote-runtime = { path = "../../common/runtime", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
+clyote-formats = { path = "../../common/formats" }
+clyote-iceberg = { path = "../../adapters/iceberg", default-features = false }
+clyote-view = { path = "../../adapters/clyote-view" }
+clyote-files = { path = "../../adapters/files" }
 base64.workspace = true
 tiny_http.workspace = true
 clap.workspace = true
@@ -60,10 +60,10 @@ chrono.workspace = true
 uuid.workspace = true
 sha2.workspace = true
 hex.workspace = true
-# Same version as runnel-transform and runnel-formats, so Cargo unifies them into one Arrow.
+# Same version as clyote-transform and clyote-formats, so Cargo unifies them into one Arrow.
 arrow = "=59.3.3"
-# `runnel-transform develop` reads user Parquet files in every common codec, brotli included. Runnel's
-# runnel-formats does not enable brotli: it only reads its own committed objects.
+# `clyote-transform develop` reads user Parquet files in every common codec, brotli included. Clyote's
+# clyote-formats does not enable brotli: it only reads its own committed objects.
 parquet = { version = "59.2.0", default-features = false, features = ["arrow", "brotli", "snap", "flate2-zlib-rs", "zstd", "lz4", "simdutf8"] }
 
 # The tests build stores of their own to stand in for a destination. The product code opens every
@@ -74,9 +74,9 @@ opentelemetry = { version = "0.33.0", default-features = false, features = ["met
 opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["metrics", "testing"] }
 prost = "0.14.6"
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
-runnel-local = { path = "../../adapters/local" }
-runnel-gcs = { path = "../../providers/gcp/gcs", default-features = false }
-runnel-gcs-client = { path = "../../providers/gcp/gcs-client" }
+clyote-local = { path = "../../adapters/local" }
+clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client" }
 
 # `tests/memory.rs` installs a counting `#[global_allocator]`, and implementing `GlobalAlloc`
 # needs `unsafe impl`. The workspace forbids unsafe code, and a forbid cannot be relaxed per item,
@@ -109,17 +109,17 @@ path = "tests/files_source.rs"
 name = "memory"
 path = "tests/memory.rs"
 
-# standalone: it registers the `runnel-view` and `files` families once for the whole process over a process-wide origin store and serializes its tests on a process-wide mutex.
+# standalone: it registers the `clyote-view` and `files` families once for the whole process over a process-wide origin store and serializes its tests on a process-wide mutex.
 [[test]]
 name = "raw_layout"
 path = "tests/raw_layout.rs"
 
-# standalone: it registers a destination type and the `runnel-view` family once for the whole process over a process-wide map of stores.
+# standalone: it registers a destination type and the `clyote-view` family once for the whole process over a process-wide map of stores.
 [[test]]
 name = "transform_run"
 path = "tests/transform_run.rs"
 
-# standalone: it registers counting store openers for the `files` and `runnel-view` families once for the whole process; the first registration of a family wins, so no other file may register before it.
+# standalone: it registers counting store openers for the `files` and `clyote-view` families once for the whole process; the first registration of a family wins, so no other file may register before it.
 [[test]]
 name = "transform_validate"
 path = "tests/transform_validate.rs"

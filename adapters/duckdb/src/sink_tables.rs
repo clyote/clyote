@@ -8,7 +8,7 @@ pub(super) fn write_cursor_state(
     state_table: &str,
     pipeline_id: &str,
     stream: &str,
-    checkpoint: &runnel_core::commit::CursorCheckpoint,
+    checkpoint: &clyote_core::commit::CursorCheckpoint,
 ) -> Result<(), String> {
     let checkpoint =
         serde_json::to_string(checkpoint).map_err(|_| "cursor_state_invalid".to_owned())?;
@@ -29,7 +29,7 @@ pub(super) fn ensure_state_table(
 ) -> Result<String, String> {
     let state_table = format!(
         "{durable}.{}",
-        quote_identifier(&format!("{}__runnel_state", config.table_prefix))
+        quote_identifier(&format!("{}__clyote_state", config.table_prefix))
     );
     transaction
         .execute_batch(&format!(

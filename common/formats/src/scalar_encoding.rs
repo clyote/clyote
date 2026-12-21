@@ -51,7 +51,7 @@ pub(super) fn parse_date(value: &str) -> Option<i32> {
 
 pub(super) fn parse_time(value: &str) -> Option<i64> {
     use chrono::Timelike;
-    let time = if let Some(time) = runnel_core::time::parse_naive_time(value) {
+    let time = if let Some(time) = clyote_core::time::parse_naive_time(value) {
         time
     } else {
         let timestamp = chrono::DateTime::parse_from_str(
@@ -73,7 +73,7 @@ pub(super) fn parse_timestamp(value: &str) -> Option<i64> {
     }
     // A timestamp without an offset (`timestamp_without_timezone`) is read as UTC,
     // as `time` already is.
-    runnel_core::time::parse_naive_timestamp(value).map(|naive| naive.and_utc().timestamp_micros())
+    clyote_core::time::parse_naive_timestamp(value).map(|naive| naive.and_utc().timestamp_micros())
 }
 
 #[cfg(test)]

@@ -1,0 +1,32 @@
+# What the rename leaves alone. One entry per line: `<kind> <argument> | <reason>`; every entry needs a reason.
+# Paths are the OLD paths (as of the commit the script runs on); a path ending in `/` is a folder prefix.
+#   links     content stays as written, except the targets of relative markdown links (so the links keep working)
+#   keep      content stays as written, byte for byte
+#   keepname  the file names below the folder keep their spelling; the folder prefix itself moves
+#   span      <file or *> :: <regex>  text matched by the regex is kept in that file (or in every file)
+# The historical-URL spans of the old repository that apply everywhere are in rename.py (GLOBAL_SPANS).
+
+links CHANGELOG.md | the history of the releases before the rename; the integrator edits it, the rename does not
+links docs/decisions/ | decision records: history, not rewritten
+links docs/architecture/bigquery-readable-raw-layout-2026-11-20.md | dated architecture record: history, not rewritten
+links docs/architecture/checkpoint-partitioned-streams-2026-11-23.md | dated architecture record: history, not rewritten
+links docs/architecture/enrich-analysis-operation-2026-11-21.md | dated architecture record: history, not rewritten
+links docs/architecture/incremental-append-deduped-2026-11-21.md | dated architecture record: history, not rewritten
+links docs/architecture/multi-pipeline-serve-2026-11-21.md | dated architecture record: history, not rewritten
+links docs/architecture/native-runnel-manifest-migration-2026-11-28.md | dated architecture record: history, not rewritten
+links docs/architecture/product-layout-decisions-2026-11-26.md | dated architecture record: history, not rewritten
+links docs/architecture/repair-design-2026-12-05.md | dated architecture record: history, not rewritten
+links docs/architecture/survey-memos-retry-2026-11-21.md | dated architecture record: history, not rewritten
+links docs/architecture/window-bounds-in-identity-2026-11-24.md | dated architecture record: history, not rewritten
+links docs/architecture/idle-run-note.md | a design note dated 2026-11-19, kept as written
+links docs/architecture/run-index-note.md | a design note dated 2026-11-19 that says it is kept as written
+links docs/architecture/conditional-get-note.md | a design note whose sections 1 to 4 are the design as it was written
+links docs/operations/upgrading.md | describes the upgrades between the releases of the product under its old name: history
+keep runnel/core/tests/golden/schema-snapshot/0.1.7/ | the schemas exactly as released under the old name (SHA256SUMS lists these bytes)
+keepname runnel/core/tests/golden/schema-snapshot/0.1.7/ | the snapshot files keep the names they had when released
+keep runnel/core/tests/golden/schema-snapshot/0.1.8/ | the schemas exactly as released under the old name (SHA256SUMS lists these bytes)
+keepname runnel/core/tests/golden/schema-snapshot/0.1.8/ | the snapshot files keep the names they had when released
+keep runnel/core/tests/golden/schema-snapshot/0.1.9/ | the schemas exactly as released under the old name (SHA256SUMS lists these bytes)
+keepname runnel/core/tests/golden/schema-snapshot/0.1.9/ | the snapshot files keep the names they had when released
+keep runnel/core/tests/golden/schema-snapshot/0.1.10/ | the schemas exactly as released under the old name (SHA256SUMS lists these bytes)
+keepname runnel/core/tests/golden/schema-snapshot/0.1.10/ | the snapshot files keep the names they had when released

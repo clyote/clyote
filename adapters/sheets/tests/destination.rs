@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use chrono::DateTime;
-use runnel_core::commit::WriteMode;
-use runnel_core::destinations::StreamSelection;
-use runnel_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{
+use clyote_core::commit::WriteMode;
+use clyote_core::destinations::StreamSelection;
+use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN, RunLoad,
 };
-use runnel_sheets::destination::{
+use clyote_sheets::destination::{
     MAX_REQUEST_BYTES, MAX_ROWS_PER_REQUEST, SheetsDestinationConfig, SheetsWriteError, TabWrite,
     encode_sheet_row, publish_tabs, rename_header_cells, sheet_headers, tab_name_for_stream,
 };
@@ -199,7 +199,7 @@ fn the_offset_of_a_row_within_the_run_increases_and_is_part_of_its_identity() {
     assert_eq!(ids[2], json!(ctrl.raw_id.to_string()));
 }
 
-/// `_runnel_loaded_at` is the load instant of the run, not a copy of `_runnel_extracted_at`, and
+/// `_clyote_loaded_at` is the load instant of the run, not a copy of `_clyote_extracted_at`, and
 /// a clock that stepped back never puts the load before the extraction.
 #[test]
 fn the_load_instant_is_not_the_extraction_instant() {
@@ -515,8 +515,8 @@ fn the_namespace_is_part_of_the_tab_and_a_shared_tab_is_refused() {
 
 #[test]
 fn an_incremental_selection_without_a_control_location_is_refused_at_validation() {
-    let _ = runnel_sheets::destination::register_destination();
-    let contract = &runnel_core::destinations::registered("sheets")
+    let _ = clyote_sheets::destination::register_destination();
+    let contract = &clyote_core::destinations::registered("sheets")
         .expect("registered")
         .contract;
     let selection = |mode: &str| StreamSelection {
@@ -534,14 +534,14 @@ fn an_incremental_selection_without_a_control_location_is_refused_at_validation(
     );
     let refused = contract.validate(&destination, &[selection("incremental")]);
     assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(refused[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
 
     // With append, the refusal names the control location that is missing.
     let mut appending = destination.clone();
     appending["write_mode"] = json!("append");
     let refused = contract.validate(&appending, &[selection("incremental")]);
     assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(refused[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
     assert!(
         refused[0].message.contains("control"),
         "the message names the setting: {}",
@@ -639,7 +639,7 @@ fn an_api_root_that_only_looks_like_a_loopback_host_is_refused() {
         "http://localhost@attacker.example/",
     ] {
         assert_eq!(
-            runnel_sheets::destination::SheetsDestinationConfig::parse(&document(root)).err(),
+            clyote_sheets::destination::SheetsDestinationConfig::parse(&document(root)).err(),
             Some("/api_root"),
             "{root}"
         );
@@ -650,7 +650,7 @@ fn an_api_root_that_only_looks_like_a_loopback_host_is_refused() {
         "https://sheets.example/v4",
     ] {
         assert!(
-            runnel_sheets::destination::SheetsDestinationConfig::parse(&document(root)).is_ok(),
+            clyote_sheets::destination::SheetsDestinationConfig::parse(&document(root)).is_ok(),
             "{root}"
         );
     }
@@ -797,9 +797,9 @@ fn publish_and_take(
     rows: &[Vec<Value>],
 ) -> (
     Result<(), SheetsWriteError>,
-    Option<runnel_core::sources::failure::StepFailure>,
+    Option<clyote_core::sources::failure::StepFailure>,
 ) {
-    let _ = runnel_core::sources::failure::take_failure();
+    let _ = clyote_core::sources::failure::take_failure();
     let mut http = RecordingHttp {
         answers: answers.into(),
         calls: Vec::new(),
@@ -816,12 +816,12 @@ fn publish_and_take(
         &tabs,
         65_536,
     );
-    (result, runnel_core::sources::failure::take_failure())
+    (result, clyote_core::sources::failure::take_failure())
 }
 
 /// A note holds a component, a step, a code and a closed reason, and nothing of the spreadsheet,
 /// the tab, the header or the credential.
-fn assert_no_value_in(noted: &runnel_core::sources::failure::StepFailure) {
+fn assert_no_value_in(noted: &clyote_core::sources::failure::StepFailure) {
     let text = format!("{noted:?}");
     for value in ["sheet_12345", "users", "ya29", "127.0.0.1", PAYLOAD_COLUMN] {
         assert!(!text.contains(value), "the note holds {value}: {text}");
@@ -844,7 +844,7 @@ fn an_append_the_service_throttles_notes_its_step_and_reason_class_and_no_text()
     let noted = noted.expect("the failure is noted");
     assert_eq!(noted.step, "rows_append");
     assert_eq!(noted.reason, Some("rate_limited"));
-    assert_eq!(noted.code, "RNL-EXECUTION-SINK");
+    assert_eq!(noted.code, "CLY-EXECUTION-SINK");
     assert_no_value_in(&noted);
     assert!(!format!("{noted:?}").contains("quota"));
 }

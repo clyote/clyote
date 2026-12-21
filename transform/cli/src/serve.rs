@@ -1,4 +1,4 @@
-//! HTTP delivery of commit notifications to one configured Runnel Transform pipeline.
+//! HTTP delivery of commit notifications to one configured Clyote Transform pipeline.
 
 use std::io::Read;
 use std::net::SocketAddr;
@@ -7,15 +7,15 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use base64::Engine;
-use runnel_core::downstream_trigger::{
+use clyote_core::downstream_trigger::{
     CommitNotification, DownstreamRule, RUN_COMMITTED_EVENT_TYPE, evaluate_downstream_triggers,
 };
-use runnel_core::serve_auth::{
+use clyote_core::serve_auth::{
     RotatableBearerAuth, TokenSlot, resolve_slots, token_header_name, validate_serve_bind_security,
 };
-use runnel_core::serve_contract::{ServeTriggerRequest, ServeTriggerResponse};
-use runnel_runtime::cancellation::{self, SignalCancellation};
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_core::serve_contract::{ServeTriggerRequest, ServeTriggerResponse};
+use clyote_runtime::cancellation::{self, SignalCancellation};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::Value;
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
@@ -23,16 +23,16 @@ use crate::command::{self, Collect, ProcessStores, RunArgs};
 use crate::telemetry;
 
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
-const TOKEN_ENV: &str = runnel_core::product::env::TRANSFORM_SERVE_TOKEN;
-const TOKEN_DIGEST_ENV: &str = runnel_core::product::env::TRANSFORM_SERVE_TOKEN_SHA256;
-const PREVIOUS_TOKEN_ENV: &str = runnel_core::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN;
+const TOKEN_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN;
+const TOKEN_DIGEST_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN_SHA256;
+const PREVIOUS_TOKEN_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN;
 const PREVIOUS_TOKEN_DIGEST_ENV: &str =
-    runnel_core::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256;
-const TOKEN_HEADER_ENV: &str = runnel_core::product::env::TRANSFORM_SERVE_TOKEN_HEADER;
-/// The header that carries the raw token unless `RUNNEL_TRANSFORM_SERVE_TOKEN_HEADER` renames it.
-const DEFAULT_TOKEN_HEADER: &str = runnel_core::product::header::TRANSFORM_SERVE_TOKEN;
+    clyote_core::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256;
+const TOKEN_HEADER_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN_HEADER;
+/// The header that carries the raw token unless `CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER` renames it.
+const DEFAULT_TOKEN_HEADER: &str = clyote_core::product::header::TRANSFORM_SERVE_TOKEN;
 
-/// Authentication of `runnel-transform serve`: the current and the previous token, accepted from
+/// Authentication of `clyote-transform serve`: the current and the previous token, accepted from
 /// `Authorization: Bearer <token>` or raw from the token header. Behind Cloud Run IAM the
 /// `Authorization` header holds a Google identity token, so callers there use the token header.
 struct ServeAuth {
@@ -41,7 +41,7 @@ struct ServeAuth {
     header: String,
 }
 
-/// The four token variables of `runnel-transform serve`, as read.
+/// The four token variables of `clyote-transform serve`, as read.
 #[derive(Clone, Copy, Default)]
 struct TokenValues<'a> {
     token: Option<&'a str>,
@@ -114,12 +114,12 @@ impl ServeAuth {
     }
 }
 
-/// The component every event of `runnel-transform serve` names.
+/// The component every event of `clyote-transform serve` names.
 const COMPONENT: &str = "serve";
 
-const UNAUTHORIZED_EVENT: &str = "runnel_transform_serve_unauthorized";
-const REJECTED_EVENT: &str = "runnel_transform_serve_rejected";
-const RECEIVE_FAILED_EVENT: &str = "runnel_transform_serve_receive_failed";
+const UNAUTHORIZED_EVENT: &str = "clyote_transform_serve_unauthorized";
+const REJECTED_EVENT: &str = "clyote_transform_serve_rejected";
+const RECEIVE_FAILED_EVENT: &str = "clyote_transform_serve_receive_failed";
 
 /// How a refused request is logged and counted: the event, the closed reason and the step of the
 /// request that stopped it. Only the answers below are covered: a `401` and the three `400`s.
@@ -194,16 +194,16 @@ fn receive_failed_event(pipeline_id: &str) -> Value {
 /// At most this many refused requests of one kind are logged per second; the others are counted.
 const REJECTION_LOGS_PER_SECOND: u32 = 5;
 
-static UNAUTHORIZED_LOG: runnel_core::serve_auth::LogLimiter =
-    runnel_core::serve_auth::LogLimiter::new(REJECTION_LOGS_PER_SECOND);
+static UNAUTHORIZED_LOG: clyote_core::serve_auth::LogLimiter =
+    clyote_core::serve_auth::LogLimiter::new(REJECTION_LOGS_PER_SECOND);
 
-static REJECTED_LOG: runnel_core::serve_auth::LogLimiter =
-    runnel_core::serve_auth::LogLimiter::new(REJECTION_LOGS_PER_SECOND);
+static REJECTED_LOG: clyote_core::serve_auth::LogLimiter =
+    clyote_core::serve_auth::LogLimiter::new(REJECTION_LOGS_PER_SECOND);
 
 /// The event to log for a refused request, or `None` when this second's budget for its kind is
 /// spent. The next event that is logged carries the count of the ones that were not.
 fn limited_rejection_event(
-    limiter: &runnel_core::serve_auth::LogLimiter,
+    limiter: &clyote_core::serve_auth::LogLimiter,
     now: std::time::Instant,
     rejected: &Rejected,
     method: &Method,
@@ -242,7 +242,7 @@ fn observe_rejection(code: u16, reason: &str, method: &Method, url: &str, pipeli
 /// The one place the events of this service reach the shared emitter: the level filter, the
 /// `severity` and `level` fields, the summary `message` and the log export.
 fn emit_event(event: &Value) {
-    runnel_runtime::log::emit(event);
+    clyote_runtime::log::emit(event);
 }
 
 /// Answer `request` with `code` and `body`. A `401` carries `WWW-Authenticate: Bearer`.
@@ -269,11 +269,11 @@ pub struct ServeArgs {
     /// JSON array of downstream rules targeting this pipeline.
     #[arg(long)]
     pub rules: PathBuf,
-    /// HTTP socket. Non-loopback addresses require RUNNEL_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent
-    /// as `X-Runnel-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in
-    /// RUNNEL_TRANSFORM_SERVE_TOKEN_SHA256 (from `runnel serve-token-digest`). RUNNEL_TRANSFORM_SERVE_PREVIOUS_TOKEN
-    /// or RUNNEL_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation;
-    /// RUNNEL_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The
+    /// HTTP socket. Non-loopback addresses require CLYOTE_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent
+    /// as `X-Clyote-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in
+    /// CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve-token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN
+    /// or CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation;
+    /// CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The
     /// `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it
     /// is not usable behind a token until Google identity-token verification exists.
     #[arg(long, default_value = "127.0.0.1:8080")]
@@ -341,7 +341,7 @@ fn serve_inner(args: &ServeArgs) -> Result<(), String> {
             Ok(Some(trigger)) => {
                 run.idempotency_key = trigger.idempotency_key;
                 let mut console = Collect::default();
-                let operation = runnel_runtime::telemetry::Operation::start("transform.run", &[]);
+                let operation = clyote_runtime::telemetry::Operation::start("transform.run", &[]);
                 let exit =
                     command::execute(&run, &ProcessStores, &SignalCancellation, &mut console);
                 operation.finish_exit(ExitCode::from(exit));
@@ -490,7 +490,7 @@ fn trigger_for(
     // JSON framing also makes the tuple unambiguous when identifiers contain separators.
     let identity = serde_json::to_vec(&(&event.pipeline_id, &event.run_id, &run.target_pipeline))
         .expect("trigger identity is serializable");
-    let idempotency_key = runnel_core::digest::sha256_hex(&identity);
+    let idempotency_key = clyote_core::digest::sha256_hex(&identity);
     let request = ServeTriggerRequest {
         pipeline_id: run.target_pipeline,
         idempotency_key: Some(idempotency_key),
@@ -536,7 +536,7 @@ mod tests {
             trigger
                 .idempotency_key
                 .as_deref()
-                .is_some_and(runnel_runtime::invocation::valid_idempotency_key)
+                .is_some_and(clyote_runtime::invocation::valid_idempotency_key)
         );
         let other_source = CommitNotification {
             pipeline_id: "other".into(),
@@ -634,8 +634,8 @@ mod tests {
         for token in [CURRENT, PREVIOUS] {
             // A refusal later than authentication answers 404 for this route.
             for headers in [
-                format!("{iam}X-Runnel-Transform-Token: {token}\r\n"),
-                format!("x-runnel-transform-token: {token}\r\n"),
+                format!("{iam}X-Clyote-Transform-Token: {token}\r\n"),
+                format!("x-clyote-transform-token: {token}\r\n"),
                 format!("Authorization: Bearer {token}\r\n"),
             ] {
                 let response = get_with(&headers);
@@ -643,8 +643,8 @@ mod tests {
             }
         }
         for headers in [
-            format!("{iam}X-Runnel-Transform-Token: wrong\r\n"),
-            format!("{iam}X-Runnel-Token: {CURRENT}\r\n"),
+            format!("{iam}X-Clyote-Transform-Token: wrong\r\n"),
+            format!("{iam}X-Clyote-Token: {CURRENT}\r\n"),
             iam.to_owned(),
             String::new(),
         ] {
@@ -657,7 +657,7 @@ mod tests {
     fn a_401_carries_the_challenge_and_neither_it_nor_its_log_holds_the_token() {
         let response = answer(&format!(
             "POST /commit?access={CURRENT} HTTP/1.1\r\nHost: localhost\r\n\
-             Authorization: Bearer {CURRENT}x\r\nX-Runnel-Transform-Token: {CURRENT}y\r\n\
+             Authorization: Bearer {CURRENT}x\r\nX-Clyote-Transform-Token: {CURRENT}y\r\n\
              Content-Length: 0\r\nConnection: close\r\n\r\n"
         ));
         assert!(response.starts_with("HTTP/1.1 401"), "{response}");
@@ -677,7 +677,7 @@ mod tests {
         )
         .to_string();
         let event: Value = serde_json::from_str(&log).unwrap();
-        assert_eq!(event["message"], "runnel_transform_serve_unauthorized");
+        assert_eq!(event["message"], "clyote_transform_serve_unauthorized");
         assert_eq!(event["route"], "other");
         let known =
             rejection_event(&unauthorized, &Method::Post, "/commit?a=b", "derived", 0).to_string();
@@ -699,13 +699,13 @@ mod tests {
         ] {
             let message = plain(token, previous, None).err().unwrap();
             assert!(
-                message.starts_with("RNL-SERVE-AUTH-TOKEN-TOO-SHORT"),
+                message.starts_with("CLY-SERVE-AUTH-TOKEN-TOO-SHORT"),
                 "{message}"
             );
             assert!(!message.contains(&short));
         }
         assert!(
-            runnel_core::diagnostic_registry::lookup("RNL-SERVE-AUTH-TOKEN-TOO-SHORT").is_some()
+            clyote_core::diagnostic_registry::lookup("CLY-SERVE-AUTH-TOKEN-TOO-SHORT").is_some()
         );
         assert!(plain(None, None, None).unwrap().is_none());
         assert!(plain(Some(""), Some(""), None).unwrap().is_none());
@@ -719,7 +719,7 @@ mod tests {
     #[test]
     fn the_401_log_is_limited_per_second_and_reports_the_suppressed_count() {
         use std::time::{Duration, Instant};
-        let limiter = runnel_core::serve_auth::LogLimiter::new(5);
+        let limiter = clyote_core::serve_auth::LogLimiter::new(5);
         let start = Instant::now();
         let url = format!("/{CURRENT}?access={CURRENT}");
         let rejected = rejection(401, "unauthorized").unwrap();
@@ -753,28 +753,28 @@ mod tests {
             (
                 401,
                 "unauthorized",
-                "runnel_transform_serve_unauthorized",
+                "clyote_transform_serve_unauthorized",
                 "token_rejected",
                 "authenticate",
             ),
             (
                 400,
                 "invalid_body",
-                "runnel_transform_serve_rejected",
+                "clyote_transform_serve_rejected",
                 "invalid_body",
                 "read_body",
             ),
             (
                 400,
                 "invalid_commit_event",
-                "runnel_transform_serve_rejected",
+                "clyote_transform_serve_rejected",
                 "invalid_commit_event",
                 "decode_event",
             ),
             (
                 400,
                 "invalid_trigger",
-                "runnel_transform_serve_rejected",
+                "clyote_transform_serve_rejected",
                 "invalid_trigger",
                 "build_trigger",
             ),
@@ -814,7 +814,7 @@ mod tests {
         let url = format!("/commit?access={CURRENT}");
         let event = rejection_event(&rejected, &Method::Post, &url, "derived", 0);
         assert_eq!(event["severity"], "WARNING");
-        assert_eq!(event["message"], "runnel_transform_serve_rejected");
+        assert_eq!(event["message"], "clyote_transform_serve_rejected");
         assert_eq!(event["component"], "serve");
         assert_eq!(event["step"], "decode_event");
         assert_eq!(event["reason"], "invalid_commit_event");
@@ -830,8 +830,8 @@ mod tests {
             );
         }
         // The shared formatter keeps every closed field and adds `event` and `level`.
-        let formatted = runnel_runtime::log::format_event(&event);
-        assert_eq!(formatted["event"], "runnel_transform_serve_rejected");
+        let formatted = clyote_runtime::log::format_event(&event);
+        assert_eq!(formatted["event"], "clyote_transform_serve_rejected");
         assert_eq!(formatted["level"], "WARN");
         for field in ["component", "step", "reason", "pipeline_id", "route"] {
             assert_eq!(formatted[field], event[field], "{field}");
@@ -842,14 +842,14 @@ mod tests {
     fn a_receive_failure_is_an_error_with_component_step_and_reason() {
         let event = receive_failed_event("derived");
         assert_eq!(event["severity"], "ERROR");
-        assert_eq!(event["message"], "runnel_transform_serve_receive_failed");
+        assert_eq!(event["message"], "clyote_transform_serve_receive_failed");
         assert_eq!(event["component"], "serve");
         assert_eq!(event["step"], "receive");
         assert_eq!(event["reason"], "receive_failed");
         assert_eq!(event["pipeline_id"], "derived");
         assert_eq!(event.as_object().unwrap().len(), 6, "{event}");
-        let formatted = runnel_runtime::log::format_event(&event);
-        assert_eq!(formatted["event"], "runnel_transform_serve_receive_failed");
+        let formatted = clyote_runtime::log::format_event(&event);
+        assert_eq!(formatted["event"], "clyote_transform_serve_receive_failed");
         assert_eq!(formatted["level"], "ERROR");
     }
 
@@ -863,14 +863,14 @@ mod tests {
             ] {
                 let message = plain(token, previous, None).err().unwrap();
                 assert!(
-                    message.starts_with("RNL-SERVE-AUTH-TOKEN-MALFORMED"),
+                    message.starts_with("CLY-SERVE-AUTH-TOKEN-MALFORMED"),
                     "{message:?}"
                 );
                 assert!(!message.contains(good), "{message}");
             }
         }
         assert!(
-            runnel_core::diagnostic_registry::lookup("RNL-SERVE-AUTH-TOKEN-MALFORMED").is_some()
+            clyote_core::diagnostic_registry::lookup("CLY-SERVE-AUTH-TOKEN-MALFORMED").is_some()
         );
         for name in [
             "Host",
@@ -884,7 +884,7 @@ mod tests {
 
     #[test]
     fn digests_authenticate_from_either_header_and_rotate() {
-        use runnel_core::serve_auth::token_digest;
+        use clyote_core::serve_auth::token_digest;
         let current = token_digest(CURRENT);
         let previous = token_digest(PREVIOUS);
         let values = TokenValues {
@@ -916,7 +916,7 @@ mod tests {
 
     #[test]
     fn a_malformed_digest_and_a_slot_with_both_forms_are_refused_with_registered_codes() {
-        use runnel_core::serve_auth::token_digest;
+        use clyote_core::serve_auth::token_digest;
         let digest = token_digest(CURRENT);
         let bad = TokenValues {
             token_digest: Some("sha256:abc"),
@@ -924,7 +924,7 @@ mod tests {
         };
         let message = ServeAuth::from_values(&bad, None).err().unwrap();
         assert!(
-            message.starts_with("RNL-SERVE-AUTH-DIGEST-MALFORMED"),
+            message.starts_with("CLY-SERVE-AUTH-DIGEST-MALFORMED"),
             "{message}"
         );
         assert!(message.contains(TOKEN_DIGEST_ENV), "{message}");
@@ -935,7 +935,7 @@ mod tests {
         };
         let message = ServeAuth::from_values(&both, None).err().unwrap();
         assert!(
-            message.starts_with("RNL-SERVE-AUTH-TOKEN-AND-DIGEST"),
+            message.starts_with("CLY-SERVE-AUTH-TOKEN-AND-DIGEST"),
             "{message}"
         );
         assert!(
@@ -943,11 +943,11 @@ mod tests {
             "{message}"
         );
         for code in [
-            "RNL-SERVE-AUTH-DIGEST-MALFORMED",
-            "RNL-SERVE-AUTH-TOKEN-AND-DIGEST",
+            "CLY-SERVE-AUTH-DIGEST-MALFORMED",
+            "CLY-SERVE-AUTH-TOKEN-AND-DIGEST",
         ] {
             assert!(
-                runnel_core::diagnostic_registry::lookup(code).is_some(),
+                clyote_core::diagnostic_registry::lookup(code).is_some(),
                 "{code}"
             );
         }

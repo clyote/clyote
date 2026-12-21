@@ -1,4 +1,4 @@
-//! The Kafka-compatible topic destination for Runnel (`type: kafka`).
+//! The Kafka-compatible topic destination for Clyote (`type: kafka`).
 //!
 //! Each extracted record is produced as one message to one topic of Apache Kafka, Redpanda or
 //! another broker that speaks the Kafka protocol. The key is the primary key of the record, the
@@ -24,7 +24,7 @@ pub use producer::{ProduceFailure, ProducerFactory, TopicProducer};
 pub const DESTINATION_TYPE: &str = "kafka";
 
 /// Register the destination: its contract, its run-time and the reader of its receipts. Called by
-/// the one registration every binary makes (`runnel-destinations`).
+/// the one registration every binary makes (`clyote-destinations`).
 ///
 /// # Errors
 /// The stable message of the registration the core rejected.

@@ -13,16 +13,16 @@ use apache_avro::{
     Codec, DeflateSettings, Schema, Writer, ZstandardSettings, types::Value as AvroValue,
 };
 use arrow_array::RecordBatch;
+use clyote_core::execution::{
+    Compression, DeduplicationProgress, DestinationBufferMetrics, DestinationConfig,
+    ExecutionError, ObjectPort, RecordSink, write_immutable_part,
+};
 use miniz_oxide::deflate::CompressionLevel;
 use parquet::{
     arrow::arrow_writer::ArrowWriter,
     basic::{Compression as ParquetCodec, GzipLevel, ZstdLevel},
     file::{metadata::KeyValue, properties::WriterProperties},
     schema::types::ColumnPath,
-};
-use runnel_core::execution::{
-    Compression, DeduplicationProgress, DestinationBufferMetrics, DestinationConfig,
-    ExecutionError, ObjectPort, RecordSink, write_immutable_part,
 };
 use serde_json::Value;
 use std::{
@@ -365,14 +365,14 @@ impl<O: ObjectPort, F: PartFormat> PartSink for FormatSink<O, F> {
 }
 
 impl<O: ObjectPort, F: PartFormat> RecordSink for FormatSink<O, F> {
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.object_store.file_sinks()
     }
 
     fn retain_destination_reservation(
         &mut self,
-        permit: runnel_core::execution::MemoryPermit,
-    ) -> Option<runnel_core::execution::MemoryPermit> {
+        permit: clyote_core::execution::MemoryPermit,
+    ) -> Option<clyote_core::execution::MemoryPermit> {
         self.buffer.reservation.replace(permit)
     }
     fn destination_buffer_metrics(&self) -> DestinationBufferMetrics {
@@ -480,13 +480,13 @@ impl PartFormat for AvroFormat {
                 let mut writer = Writer::with_codec(schema, &mut state.encoded, self.codec)
                     .map_err(|_| ExecutionError::Sink)?;
                 for (key, value) in [
-                    ("runnel.pipeline_id", identity.pipeline_id.to_owned()),
-                    ("runnel.run_id", identity.run_id.to_owned()),
-                    ("runnel.attempt_id", identity.attempt_id.to_owned()),
-                    ("runnel.stream_index", stream_index.to_string()),
+                    ("clyote.pipeline_id", identity.pipeline_id.to_owned()),
+                    ("clyote.run_id", identity.run_id.to_owned()),
+                    ("clyote.attempt_id", identity.attempt_id.to_owned()),
+                    ("clyote.stream_index", stream_index.to_string()),
                     (
-                        runnel_core::output_contract::VERSION_METADATA_KEY,
-                        runnel_core::output_contract::CONTRACT_VERSION.to_string(),
+                        clyote_core::output_contract::VERSION_METADATA_KEY,
+                        clyote_core::output_contract::CONTRACT_VERSION.to_string(),
                     ),
                 ] {
                     writer
@@ -586,8 +586,8 @@ fn parquet_default_codec() -> ParquetCodec {
 /// High-cardinality per-row raw ID and JSON payload columns where dictionary encoding only adds
 /// dictionary page and index overhead.
 pub(super) const PARQUET_NO_DICTIONARY_COLUMNS: [&str; 2] = [
-    runnel_core::mapping::RUNNEL_RAW_ID_COLUMN,
-    runnel_core::output_contract::PAYLOAD_COLUMN,
+    clyote_core::mapping::CLYOTE_RAW_ID_COLUMN,
+    clyote_core::output_contract::PAYLOAD_COLUMN,
 ];
 
 fn parquet_writer_properties(
@@ -599,13 +599,13 @@ fn parquet_writer_properties(
         .set_max_row_group_row_count(Some(PARQUET_ROW_GROUP_ROWS))
         .set_compression(compression)
         .set_key_value_metadata(Some(vec![
-            KeyValue::new("runnel.pipeline_id".into(), identity.pipeline_id.to_owned()),
-            KeyValue::new("runnel.run_id".into(), identity.run_id.to_owned()),
-            KeyValue::new("runnel.attempt_id".into(), identity.attempt_id.to_owned()),
-            KeyValue::new("runnel.stream_index".into(), stream_index.to_string()),
+            KeyValue::new("clyote.pipeline_id".into(), identity.pipeline_id.to_owned()),
+            KeyValue::new("clyote.run_id".into(), identity.run_id.to_owned()),
+            KeyValue::new("clyote.attempt_id".into(), identity.attempt_id.to_owned()),
+            KeyValue::new("clyote.stream_index".into(), stream_index.to_string()),
             KeyValue::new(
-                runnel_core::output_contract::VERSION_METADATA_KEY.into(),
-                runnel_core::output_contract::CONTRACT_VERSION.to_string(),
+                clyote_core::output_contract::VERSION_METADATA_KEY.into(),
+                clyote_core::output_contract::CONTRACT_VERSION.to_string(),
             ),
         ]));
     for column in PARQUET_NO_DICTIONARY_COLUMNS {

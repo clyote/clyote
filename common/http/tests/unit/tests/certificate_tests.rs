@@ -90,7 +90,7 @@ fn h48_a_certificate_the_client_rejects_is_not_a_retryable_transport_failure() {
         server.join().unwrap();
         assert_eq!(
             error.to_string(),
-            "RNL-EXECUTION-HTTP-CERTIFICATE",
+            "CLY-EXECUTION-HTTP-CERTIFICATE",
             "{case}"
         );
     }

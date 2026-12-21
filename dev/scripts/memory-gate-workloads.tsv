@@ -1,5 +1,5 @@
 # The Linux memory gate's workloads: one table, read by dev/scripts/memory-cgroup-gate.sh (what to
-# run) and dev/tools/runnel-ci (memory verifier) (what each run must have shown).
+# run) and dev/tools/clyote-ci (memory verifier) (what each run must have shown).
 #
 # workload  an `#[ignore]`d test of dev/benchmarks/memory/tests/memory.rs (or memory/gate_shapes.rs)
 # scale     scaled: run at GATE_PAGES and at four times GATE_PAGES, which must keep both the
@@ -10,7 +10,7 @@
 #           allows. A refusal is correct, but it is not an extraction: it never counts as proof
 #           that a workload of that size completes, and the verifier reports it apart.
 # process   test-binary: the measured process is the workload's own test binary
-#           production-binary: the measured process is the shipped `runnel` binary run as a child;
+#           production-binary: the measured process is the shipped `clyote` binary run as a child;
 #           its resident set is the child's, and the cgroup counts the whole tree (child, the
 #           provider that feeds it, and the memory-backed /tmp)
 #

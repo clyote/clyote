@@ -1,6 +1,6 @@
 //! The Parquet, Avro, CSV, ORC and JSON Lines writers every object destination uses (GCS, S3, Azure Blob Storage,
 //! the local directory and the Iceberg data files) conform to the output contract: the rows they
-//! write, read back by name, pass `runnel_core::output_contract::conformance::verify`, and a retried
+//! write, read back by name, pass `clyote_core::output_contract::conformance::verify`, and a retried
 //! attempt of a run writes the raw ids of one that was not retried. Parquet and Avro files carry the
 //! contract version in their metadata. CSV, ORC and JSON Lines files carry none: CSV and JSON Lines have
 //! no metadata, and the ORC library writes none. The version is asserted absent for all three, so a
@@ -8,9 +8,7 @@
 use apache_avro::{Reader, Schema, types::Value as AvroValue};
 use arrow_array::{Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
 use arrow_schema::{DataType, TimeUnit};
-use orc_rust::{arrow_reader::ArrowReaderBuilder, schema::TimestampPrecision};
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use runnel_core::{
+use clyote_core::{
     execution::{ExecutionError, ObjectPort, RecordSink},
     mapping::{Mapper, RecordContext},
     output_contract::{
@@ -18,9 +16,11 @@ use runnel_core::{
         conformance::{NormalizedRow, RunFacts},
     },
 };
-use runnel_formats::{
+use clyote_formats::{
     AvroRecordSink, BatchLimits, CsvRecordSink, JsonlRecordSink, OrcRecordSink, ParquetRecordSink,
 };
+use orc_rust::{arrow_reader::ArrowReaderBuilder, schema::TimestampPrecision};
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::{Value, json};
 use std::{
     iter::Peekable,
@@ -151,7 +151,7 @@ fn written(format: &str, context: &RecordContext) -> Vec<u8> {
 fn row(columns: Vec<(String, Value)>) -> NormalizedRow {
     let columns = columns.into_iter().map(|(name, value)| {
         let value = match (name.as_str(), &value) {
-            (PAYLOAD_COLUMN | "_runnel_metadata_json", Value::String(text)) => {
+            (PAYLOAD_COLUMN | "_clyote_metadata_json", Value::String(text)) => {
                 serde_json::from_str(text).unwrap()
             }
             _ => value,
@@ -302,8 +302,8 @@ fn csv_cells(bytes: &[u8]) -> Vec<Vec<Option<String>>> {
 /// cell as text. `row` parses the two JSON columns from that text.
 fn csv_cell(name: &str, text: &str) -> Value {
     match name {
-        "id" | "_runnel_generation_id" => json!(text.parse::<i64>().unwrap()),
-        "_runnel_extracted_at" | "_runnel_loaded_at" => json!(
+        "id" | "_clyote_generation_id" => json!(text.parse::<i64>().unwrap()),
+        "_clyote_extracted_at" | "_clyote_loaded_at" => json!(
             chrono::DateTime::parse_from_rfc3339(text)
                 .unwrap()
                 .timestamp_micros()
@@ -378,7 +378,7 @@ fn jsonl_rows(bytes: Vec<u8>) -> (Vec<NormalizedRow>, Option<String>) {
                         Value::String(text)
                             if matches!(
                                 name.as_str(),
-                                "_runnel_extracted_at" | "_runnel_loaded_at"
+                                "_clyote_extracted_at" | "_clyote_loaded_at"
                             ) =>
                         {
                             json!(
@@ -444,7 +444,7 @@ fn facts(context: &RecordContext) -> RunFacts {
 fn raw_ids(rows: &[NormalizedRow]) -> Vec<Value> {
     let mut ids: Vec<Value> = rows
         .iter()
-        .map(|row| row.columns["_runnel_raw_id"].clone())
+        .map(|row| row.columns["_clyote_raw_id"].clone())
         .collect();
     ids.sort_by_key(Value::to_string);
     ids

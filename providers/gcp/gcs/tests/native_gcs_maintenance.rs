@@ -1,13 +1,13 @@
 //! Opt-in native GCS qualification. Only the source HTTP port is synthetic.
 //! Production object execution, formats, maintenance, CAS and exact reads are used.
-use runnel_core::{
+use clyote_core::{
     commit::*,
     date_partitioning,
     execution::{DestinationFormat, ExecutionError, NeverCancelled, ObjectPort},
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink, RepartitionMapping, RepartitionWriter};
-use runnel_gcs::GcsObjectStore;
-use runnel_gcs_client::{GoogleStorageClient, StorageClient};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink, RepartitionMapping, RepartitionWriter};
+use clyote_gcs::GcsObjectStore;
+use clyote_gcs_client::{GoogleStorageClient, StorageClient};
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, Mutex},
@@ -133,7 +133,7 @@ impl CommitControlPort for GcsStore {
     }
 }
 struct LiveClock(Instant);
-impl runnel_core::execution::Clock for LiveClock {
+impl clyote_core::execution::Clock for LiveClock {
     fn now(&self) -> chrono::DateTime<chrono::Utc> {
         chrono::Utc::now()
     }
@@ -145,12 +145,12 @@ impl runnel_core::execution::Clock for LiveClock {
     }
 }
 struct NoSecrets;
-impl runnel_core::execution::SecretPort for NoSecrets {
+impl clyote_core::execution::SecretPort for NoSecrets {
     fn access(
         &mut self,
         _: &str,
         _: Duration,
-    ) -> Result<runnel_core::execution::SecretValue, ExecutionError> {
+    ) -> Result<clyote_core::execution::SecretValue, ExecutionError> {
         panic!("no secret access permitted")
     }
 }
@@ -165,7 +165,7 @@ fn policy() -> LeasePolicy {
     .unwrap()
 }
 fn extract(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     store: &mut GcsStore,
     run: &str,
     rows: Vec<Value>,
@@ -176,7 +176,7 @@ fn extract(
         run,
         "attempt",
         "worker",
-        &runnel_core::execution::Limits {
+        &clyote_core::execution::Limits {
             requests: 4,
             pages: 4,
             records: 16,
@@ -209,7 +209,7 @@ fn extract(
     )
     .unwrap();
 }
-fn plan(store: &mut GcsStore, target: &runnel_core::ValidatedConfiguration) -> RepartitionPlan {
+fn plan(store: &mut GcsStore, target: &clyote_core::ValidatedConfiguration) -> RepartitionPlan {
     let inputs = target.plan.manifest_inputs();
     let d = target.plan.destination().unwrap();
     plan_repartition_segmented(
@@ -229,7 +229,7 @@ fn plan(store: &mut GcsStore, target: &runnel_core::ValidatedConfiguration) -> R
     .unwrap()
 }
 struct Progress;
-impl runnel_core::execution::DeduplicationProgress for Progress {
+impl clyote_core::execution::DeduplicationProgress for Progress {
     fn checkpoint(&mut self) -> Result<(), ExecutionError> {
         Ok(())
     }
@@ -239,7 +239,7 @@ impl runnel_core::execution::DeduplicationProgress for Progress {
 }
 fn rewrite(
     store: &mut Faults<GcsStore>,
-    target: &runnel_core::ValidatedConfiguration,
+    target: &clyote_core::ValidatedConfiguration,
     plan: &RepartitionPlan,
     run: &str,
 ) -> Result<RepartitionOutcome, CommitError> {
@@ -361,9 +361,9 @@ fn rows(store: &mut GcsStore, format: DestinationFormat) -> Vec<Value> {
         .flat_map(|o| {
             let b = store.read_output(o, MAX_BYTES, TIMEOUT).unwrap();
             match format {
-                DestinationFormat::Avro => runnel_formats::decode_avro_records(&b, MAX_BYTES, 16),
+                DestinationFormat::Avro => clyote_formats::decode_avro_records(&b, MAX_BYTES, 16),
                 DestinationFormat::Parquet => {
-                    runnel_formats::decode_parquet_records(&b, MAX_BYTES, 16)
+                    clyote_formats::decode_parquet_records(&b, MAX_BYTES, 16)
                 }
                 DestinationFormat::Csv => unreachable!("this test covers Avro and Parquet only"),
                 DestinationFormat::Orc => unreachable!("this test covers Avro and Parquet only"),
@@ -433,7 +433,7 @@ fn scenario(scope: &auth::Scope, store: &mut GcsStore, format: &str) -> Value {
     assert_eq!(after.history, before.history);
     let rewritten = rows(store, format_kind);
     let fallback =
-        chrono::DateTime::parse_from_rfc3339(original[1]["_runnel_extracted_at"].as_str().unwrap())
+        chrono::DateTime::parse_from_rfc3339(original[1]["_clyote_extracted_at"].as_str().unwrap())
             .unwrap()
             .date_naive()
             .to_string();
@@ -509,7 +509,7 @@ fn scenario(scope: &auth::Scope, store: &mut GcsStore, format: &str) -> Value {
 #[ignore = "explicit development scope, verified gcloud identity and native effects required"]
 fn native_gcs_repartition_qualification() {
     let scope = auth::Scope::from_env();
-    runnel_gcs::register_gcs().unwrap();
+    clyote_gcs::register_gcs().unwrap();
     let raw = SharedClient(Arc::new(Mutex::new(auth::adapter(&scope))));
     let started = Instant::now();
     let mut outcomes = Vec::new();
@@ -621,7 +621,7 @@ fn native_qualification_refuses_without_explicit_opt_in() {
             "native_gcs_repartition_qualification",
             "--nocapture",
         ])
-        .env_remove("RUNNEL_MAINTENANCE_NATIVE")
+        .env_remove("CLYOTE_MAINTENANCE_NATIVE")
         .output()
         .unwrap();
     assert!(!result.status.success());

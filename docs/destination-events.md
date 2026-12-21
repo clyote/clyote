@@ -23,7 +23,7 @@ output:
     type: object
   events:
     topic: projects/example-project/topics/call-events
-    source: urn:runnel:example-org:pipelines:example-pipeline
+    source: urn:clyote:example-org:pipelines:example-pipeline
     key: "{{ record['call_id'] }}"
     condition: "{{ record['direction'] == 'inbound' }}"
     ordering: false
@@ -41,14 +41,14 @@ The fields are:
   the topic also receives a `run.committed` CloudEvent with `pipeline_id`,
   `run_id`, and the committed `streams`. The event has a stable ID and shares
   the row events' publication cursor, so a failed delivery stays pending.
-  [Runnel Transform can use it to start a transform](operations/transform.md#runnel-transform-serve).
+  [Clyote Transform can use it to start a transform](operations/transform.md#clyote-transform-serve).
 - `source`, required. The CloudEvents `source` of every event: a URI-reference that names this pipeline. Choose it
   once and keep it. It must be unique to the pipeline across deployments, because consumers tell events apart by
-  `(source, id)`. An absolute URI is recommended, such as `urn:runnel:example-org:pipelines:example-pipeline`. It
+  `(source, id)`. An absolute URI is recommended, such as `urn:clyote:example-org:pipelines:example-pipeline`. It
   must be non-empty, at most 1024 bytes, and a URI-reference under RFC 3986 with no credentials (no `user@` or
   `user:password@` in its authority). It must not be a secret reference, such as `projects/PROJECT/secrets/NAME`.
-  A block without a source, or with one that fails these checks, is refused with `RNL-DESTINATION-EVENTS-SOURCE-REQUIRED`
-  or `RNL-DESTINATION-EVENTS-SOURCE-INVALID`. Changing the source of a running pipeline changes the identity every
+  A block without a source, or with one that fails these checks, is refused with `CLY-DESTINATION-EVENTS-SOURCE-REQUIRED`
+  or `CLY-DESTINATION-EVENTS-SOURCE-INVALID`. Changing the source of a running pipeline changes the identity every
   consumer sees, so events already published under the old source are not recognised as repeats.
 - `key`, required. A record template that names each row, such as `{{ record['id'] }}`. It must read at least
   one field of the row, so that rows do not share a key. It must give a non-empty scalar of at most 1024 bytes.
@@ -61,23 +61,23 @@ The fields are:
   those names belong to CloudEvents or W3C trace context. Names may not start
   with `goog`, each name is at most 256 bytes, each value is a scalar of at most 1024 bytes, and there may be at
   most 93 attributes. A message carries at most 100 attributes: five CloudEvents attributes and two optional W3C trace context attributes take the rest.
-- `ordering`, optional, `false` (the default). `true` is refused with `RNL-DESTINATION-EVENTS-ORDERING-UNSUPPORTED`,
+- `ordering`, optional, `false` (the default). `true` is refused with `CLY-DESTINATION-EVENTS-ORDERING-UNSUPPORTED`,
   because order needs a regional endpoint and this release does not use one. See [ordering](#ordering).
 
 The templates for `key`, `condition` and `attributes` use the record grammar of record filters. They read the row
 and nothing else: no clock, no `config`, no state and no partition. A template that reads anything else is refused
 before the run starts.
 
-The event identity reads the row version from the raw ID column `_runnel_raw_id`, one of the control columns
+The event identity reads the row version from the raw ID column `_clyote_raw_id`, one of the control columns
 every pipeline's output carries.
 
-Every refusal is reported together, with its JSON pointer and a registered code under `RNL-DESTINATION-EVENTS-*`,
+Every refusal is reported together, with its JSON pointer and a registered code under `CLY-DESTINATION-EVENTS-*`,
 listed in the [diagnostic reference](reference/diagnostics.md). The block is checked when the destination is
 validated, and again before a run's commit. A refused block stops the run before any store access, so nothing is
 committed.
 
 In a build without the `events` feature, a destination with an events block is refused with
-`RNL-DESTINATION-EVENTS-NOT-COMPILED`.
+`CLY-DESTINATION-EVENTS-NOT-COMPILED`.
 
 ## The event
 
@@ -86,7 +86,7 @@ the event data, and the context attributes are message attributes named `ce-` pl
 Cloud Pub/Sub protocol binding for CloudEvents defines them. The binding is a working draft, and this release follows
 its binary-mode rules.
 
-- **Payload**: the event data, a JSON document with `event_type` (`runnel.row_written`), `table` (the committed stream
+- **Payload**: the event data, a JSON document with `event_type` (`clyote.row_written`), `table` (the committed stream
   key), `key`, `version` (the row's raw ID) and `extracted_at` (the row's extraction time). The payload does not contain
   the row itself. It does contain the key, and the key is whatever template you configured. The payload's media type is
   `application/json`.
@@ -98,7 +98,7 @@ its binary-mode rules.
 | `ce-specversion` | `1.0` |
 | `ce-id` | The event identity, described below. |
 | `ce-source` | The block's `source`. |
-| `ce-type` | `runnel.row_written` |
+| `ce-type` | `clyote.row_written` |
 | `content-type` | `application/json`. In binary mode the binding maps the payload's media type to this attribute. |
 
 No `ce-time` attribute is sent. CloudEvents makes `time` optional, and this release has no value for it that stays the
@@ -112,8 +112,8 @@ the example above:
 {
   "ce-specversion": "1.0",
   "ce-id": "58720555b7514c73c63e37419b51508c944a27a86f3c7c58410b32cfe23d7aa6",
-  "ce-source": "urn:runnel:example-org:pipelines:example-pipeline",
-  "ce-type": "runnel.row_written",
+  "ce-source": "urn:clyote:example-org:pipelines:example-pipeline",
+  "ce-type": "clyote.row_written",
   "content-type": "application/json",
   "direction": "inbound"
 }
@@ -122,7 +122,7 @@ the example above:
 Its payload, shown as the decoded UTF-8 text of the message data:
 
 ```json
-{"event_type":"runnel.row_written","extracted_at":"2026-11-16T10:00:00Z","key":"42","table":"surveys","version":"raw-1"}
+{"event_type":"clyote.row_written","extracted_at":"2026-11-16T10:00:00Z","key":"42","table":"surveys","version":"raw-1"}
 ```
 
 Consumers deduplicate on `(ce-source, ce-id)`: two events with the same source and identity are the same event.
@@ -213,62 +213,62 @@ only past runs that are covered in that way.
 A row whose event cannot be built is skipped, counted, and not retried. The cursor moves past it, so one bad row
 does not hold back the pipeline. A row is skipped for one of these reasons:
 
-- `RNL-EVENTS-ROW-INVALID`: a template cannot be read from the row, or the row has no version.
-- `RNL-EVENTS-CONDITION-INVALID`: the condition cannot be evaluated on the row, for example an ordering comparison
+- `CLY-EVENTS-ROW-INVALID`: a template cannot be read from the row, or the row has no version.
+- `CLY-EVENTS-CONDITION-INVALID`: the condition cannot be evaluated on the row, for example an ordering comparison
   of a value that is neither a number nor text. Such a row has no event. A skipped row is never retried, so a later
   fix to the condition does not send its event; only rows committed after the fix follow the corrected condition.
-- `RNL-EVENTS-KEY-INVALID`: the key is missing, null, empty, longer than 1024 bytes, or not a scalar.
-- `RNL-EVENTS-ATTRIBUTE-INVALID`: an attribute is not a scalar, or is longer than 1024 bytes.
-- `RNL-EVENTS-MESSAGE-TOO-LARGE`: the event does not fit in one publish request.
+- `CLY-EVENTS-KEY-INVALID`: the key is missing, null, empty, longer than 1024 bytes, or not a scalar.
+- `CLY-EVENTS-ATTRIBUTE-INVALID`: an attribute is not a scalar, or is longer than 1024 bytes.
+- `CLY-EVENTS-MESSAGE-TOO-LARGE`: the event does not fit in one publish request.
 
 Other failures stop the publication, and the cursor stays at the last run it fully covered:
 
-- `RNL-EVENTS-READ-FAILED` and `RNL-EVENTS-DECODE-FAILED`: a committed object could not be read or decoded.
-- `RNL-EVENTS-SCHEMA-MISMATCH`: a committed object's columns do not match the stream's current schema, so its rows
+- `CLY-EVENTS-READ-FAILED` and `CLY-EVENTS-DECODE-FAILED`: a committed object could not be read or decoded.
+- `CLY-EVENTS-SCHEMA-MISMATCH`: a committed object's columns do not match the stream's current schema, so its rows
   cannot be decoded. The publication stops at the run that committed the object, and that run and every later run stay
   pending. The log names the run by `error_run_id`. Restore the schema the run committed with, and the next publication
   sends its events; or move the cursor past the run to skip them (see [cursor and repair](#cursor-and-repair)).
-- `RNL-EVENTS-STREAM-REMOVED`: a pending run wrote a stream that the commit pointer no longer holds. The publication
+- `CLY-EVENTS-STREAM-REMOVED`: a pending run wrote a stream that the commit pointer no longer holds. The publication
   stops at that run, which the log names by `error_run_id`. Restore the stream to the pipeline, or move the cursor past
   the run to skip its events.
-- `RNL-EVENTS-OBJECT-TOO-LARGE`: a committed object is larger than 64 MiB, or it decodes to more than the publication's
+- `CLY-EVENTS-OBJECT-TOO-LARGE`: a committed object is larger than 64 MiB, or it decodes to more than the publication's
   memory budget of 128 MiB, or it holds more than 1,000,000 rows. The budget counts the decoded rows, so an object of a few
   megabytes can exceed it; a 4.5 MB Avro object of 11 columns is estimated to. The publication stops at that object, and
   the cursor does not move, so its events are not skipped. The log names the object by `error_object`, its SHA-256 digest.
   A retry does not help, and this release has no setting that raises the limit. The events of the pipeline stay pending
   until the object is smaller. Resetting the cursor past its run skips the object's events (see
   [cursor and repair](#cursor-and-repair))
-- `RNL-EVENTS-PUBLISH-UNAVAILABLE`: the service stayed throttled or unavailable through the retries.
-- `RNL-EVENTS-PUBLISH-REJECTED`, `RNL-EVENTS-PUBLISH-CREDENTIALS`, `RNL-EVENTS-PUBLISH-TRANSPORT` and
-  `RNL-EVENTS-PUBLISH-RESPONSE-INVALID`: the call was refused, could not be authorised, could not be sent or answered,
+- `CLY-EVENTS-PUBLISH-UNAVAILABLE`: the service stayed throttled or unavailable through the retries.
+- `CLY-EVENTS-PUBLISH-REJECTED`, `CLY-EVENTS-PUBLISH-CREDENTIALS`, `CLY-EVENTS-PUBLISH-TRANSPORT` and
+  `CLY-EVENTS-PUBLISH-RESPONSE-INVALID`: the call was refused, could not be authorised, could not be sent or answered,
   or was answered without the acknowledgement the call asked for.
-- `RNL-EVENTS-CURSOR-UNAVAILABLE`: the control store failed to read or write the cursor. This is transient.
-- `RNL-EVENTS-CURSOR-INVALID`: the cursor is missing when it is needed, unreadable, belongs to another pipeline,
+- `CLY-EVENTS-CURSOR-UNAVAILABLE`: the control store failed to read or write the cursor. This is transient.
+- `CLY-EVENTS-CURSOR-INVALID`: the cursor is missing when it is needed, unreadable, belongs to another pipeline,
   or names a run that the history does not hold. Nothing is published, and an operator must repair it (see
   [cursor and repair](#cursor-and-repair)).
-- `RNL-EVENTS-CURSOR-POSITION-STALE`: the position in the cursor no longer matches the history. The run it names is
+- `CLY-EVENTS-CURSOR-POSITION-STALE`: the position in the cursor no longer matches the history. The run it names is
   not the first run after the cursor, or its object is gone, has another digest or record count, or is shorter than the
   offset. Nothing is published and the cursor stays as it is; the log names the run by `error_run_id`. Remove `position`
   from the cursor to publish the run again from its start, or move `run_id` to that run to skip its events (see
   [cursor and repair](#cursor-and-repair)).
-- `RNL-EVENTS-CURSOR-CONFLICT`: another writer moved the cursor during the publication.
+- `CLY-EVENTS-CURSOR-CONFLICT`: another writer moved the cursor during the publication.
 
-After every publication, the run logs one structured event on standard error, `runnel_events_publication`. It carries
+After every publication, the run logs one structured event on standard error, `clyote_events_publication`. It carries
 `run_id`, `published` (the events the topic accepted), `skipped` and `skip_reason` (the code of the first skipped row),
 `pending_runs` and `pending_rows`, `cursor_run_id` (the newest run the cursor covers after the publication, `null` at the
 beginning of the history), `resumed_from` (`run_id`, `object` and `row` of the saved position the publication continued
 from, or `null`; see [resuming inside a run](#resuming-inside-a-run)), `error_code`, `error_object` (the SHA-256 digest of the committed object that stopped the publication, when an object
 did), `error_run_id` (the run whose committed entry stopped the publication, when a read, decode or stream lookup did),
 and `operator_action`, the next step for an operator, when the publication stopped. An invalid cursor,
-`RNL-EVENTS-SCHEMA-MISMATCH` and `RNL-EVENTS-STREAM-REMOVED` need repair, and nothing at or after the named run is
+`CLY-EVENTS-SCHEMA-MISMATCH` and `CLY-EVENTS-STREAM-REMOVED` need repair, and nothing at or after the named run is
 published until then. Any other failure heals on the next successful run, which publishes the pending events. The pending count is an upper bound, counted from the history without reading the objects,
 because a row may not match the condition. The severity is `WARNING` when a row was skipped or the publication stopped,
-and `INFO` otherwise. `runnel serve` forwards the event to its own log, so an alert on `skipped` or `error_code` works
+and `INFO` otherwise. `clyote serve` forwards the event to its own log, so an alert on `skipped` or `error_code` works
 for a served pipeline too.
 
 While the run's Iceberg snapshot is not in the catalog, the events are not published, and the run logs the same event
 with `pending` set to `true` and `reason` (the reason class of the Iceberg publication). The Iceberg publication logs
-`runnel_iceberg_publication_pending` for the table, so a served pipeline shows both while its events wait.
+`clyote_iceberg_publication_pending` for the table, so a served pipeline shows both while its events wait.
 
 A publication does a bounded amount of work, so a long backlog does not hold the run for long. It reads at most 256
 committed objects, unless a single run has more, and it stops starting new runs after it has sent 50,000 events.
@@ -282,24 +282,24 @@ many objects.
 - A publish call sends at most 1000 messages and at most 8 MiB of request body. The size is measured in the body
   as the service receives it, so characters that JSON must escape count at their escaped size.
 - A throttled answer (429) or a server error (5xx) is retried three times, with waits of 250 ms, 500 ms and 1 s.
-  After the last retry the call fails with `RNL-EVENTS-PUBLISH-UNAVAILABLE`.
-- A 401 is `RNL-EVENTS-PUBLISH-CREDENTIALS`. Other 4xx answers are `RNL-EVENTS-PUBLISH-REJECTED`, and they are not retried.
+  After the last retry the call fails with `CLY-EVENTS-PUBLISH-UNAVAILABLE`.
+- A 401 is `CLY-EVENTS-PUBLISH-CREDENTIALS`. Other 4xx answers are `CLY-EVENTS-PUBLISH-REJECTED`, and they are not retried.
 - A transport failure or a timeout is not retried, because the service may have accepted the call. It is
-  `RNL-EVENTS-PUBLISH-TRANSPORT`, and the next publication sends the events again.
+  `CLY-EVENTS-PUBLISH-TRANSPORT`, and the next publication sends the events again.
 - The adapter uses the Pub/Sub scope with the runtime's application default credentials, and calls
   `pubsub.googleapis.com` over HTTPS only.
 
 ## Ordering
 
 This release does not order events. `ordering: true` is refused when the destination is validated, with
-`RNL-DESTINATION-EVENTS-ORDERING-UNSUPPORTED`, and the block is not used. The reason is that Pub/Sub gives order only
+`CLY-DESTINATION-EVENTS-ORDERING-UNSUPPORTED`, and the block is not used. The reason is that Pub/Sub gives order only
 for a subscription with message ordering enabled (`enableMessageOrdering`, set by
 `gcloud pubsub subscriptions create --enable-message-ordering`) and only when the publisher uses a regional endpoint.
 This release calls the global endpoint, so a publisher that sent ordering keys would promise an order it cannot give.
 
 To add ordering later, the publisher must select the regional endpoint of the topic, and the block must be accepted
 only together with that change. The live behaviour of ordering keys on the global endpoint is recorded in
-the events proof, for that decision. It recorded that `ordering: true` is refused at validation (`RNL-DESTINATION-EVENTS-ORDERING-UNSUPPORTED`, exit 2), and that an ordering key of 1024 bytes is accepted on an unordered subscription while 1025 bytes is refused. The full record is kept outside the repository.
+the events proof, for that decision. It recorded that `ordering: true` is refused at validation (`CLY-DESTINATION-EVENTS-ORDERING-UNSUPPORTED`, exit 2), and that an ordering key of 1024 bytes is accepted on an unordered subscription while 1025 bytes is refused. The full record is kept outside the repository.
 
 ## Resuming inside a run
 
@@ -347,15 +347,15 @@ Three operator actions repair a stuck pipeline. All are manual. None happens by 
   name the newest run whose events should not be published. Leaving `run_id` out means the beginning of the history,
   so the next publication sends every committed row the pipeline ever wrote. Do not do that by accident.
 - **Drop the position.** Write the cursor without `position` (and as version 1). The next publication sends the run
-  that the position named again from its first row. Use this when `RNL-EVENTS-CURSOR-POSITION-STALE` is reported and the
+  that the position named again from its first row. Use this when `CLY-EVENTS-CURSOR-POSITION-STALE` is reported and the
   repeats are acceptable. Moving `run_id` to that run instead skips its events.
 - **Delete the cursor.** The next run's preparation creates a new cursor at the newest run in the history. Every event
   of a run committed before that run, and not yet published, is then never published. Deleting the cursor can lose
   pending events. Prefer a reset to a named run.
 
-Store failures on the cursor are transient, `RNL-EVENTS-CURSOR-UNAVAILABLE`, and the next run retries them. A cursor
+Store failures on the cursor are transient, `CLY-EVENTS-CURSOR-UNAVAILABLE`, and the next run retries them. A cursor
 that is corrupt, belongs to another pipeline, or names a run that the history does not hold, is
-`RNL-EVENTS-CURSOR-INVALID`. Nothing is published while it stays in that state, and the run's events stay
+`CLY-EVENTS-CURSOR-INVALID`. Nothing is published while it stays in that state, and the run's events stay
 pending until the cursor is repaired.
 
 ## Re-enabling after a gap
@@ -374,7 +374,7 @@ described in [cursor and repair](#cursor-and-repair).
 - A deduplicating stream compares rows by the event `key`, and a destination with `compact_every_runs` above 1 publishes updates
   in the runs between compactions (see [deduplicating streams](#deduplicating-streams-publish-only-new-rows)).
 - The commit history does not record the schema a run wrote under. A pending run whose schema changed after it
-  committed is not decoded under its own schema: its events are refused with `RNL-EVENTS-SCHEMA-MISMATCH` (see
+  committed is not decoded under its own schema: its events are refused with `CLY-EVENTS-SCHEMA-MISMATCH` (see
   [cursor and repair](#cursor-and-repair)). Keep the schema compatible across the runs that remain pending.
 - An event is not a promise that its row is in the raw prefix. For an overwrite stream published as flat parts the raw
   prefix holds the newest view only (see [when events are published](#when-events-are-published)).

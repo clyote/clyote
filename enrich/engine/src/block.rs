@@ -16,7 +16,7 @@ pub struct EnrichBlock {
     pub model: ModelConfig,
     pub rate: RateConfig,
     /// The token limits of the stage (`budget`). Every stage declares `max_tokens`, which
-    /// `runnel-enrich validate` enforces; the parser itself accepts a block without it.
+    /// `clyote-enrich validate` enforces; the parser itself accepts a block without it.
     pub budget: Option<BudgetConfig>,
     /// What sizes one run (`limits`): not a spend limit.
     pub limits: Option<LimitsConfig>,
@@ -62,7 +62,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The mode as the document and the `_runnel_enrich_mode` column spell it.
+    /// The mode as the document and the `_clyote_enrich_mode` column spell it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Online => "online",
@@ -75,9 +75,9 @@ impl Mode {
 /// its own interval; the state that keeps the cadence across restarts lives in the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatchConfig {
-    /// How often Runnel Enrich gathers the items that are not cached and submits a job. At least 60.
+    /// How often Clyote Enrich gathers the items that are not cached and submits a job. At least 60.
     pub submit_interval_seconds: u32,
-    /// How often Runnel Enrich asks for the state of the open jobs and collects finished results. At least 10.
+    /// How often Clyote Enrich asks for the state of the open jobs and collects finished results. At least 10.
     pub poll_interval_seconds: u32,
     /// A job is submitted only when at least this many items wait, or when `max_wait_seconds` has
     /// passed since the oldest waiting item.
@@ -99,7 +99,7 @@ impl Default for BatchConfig {
     }
 }
 
-/// The input columns that hold the audio object, with their defaults: the columns Runnel puts on a
+/// The input columns that hold the audio object, with their defaults: the columns Clyote puts on a
 /// record row of a raw-file pipeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioConfig {
@@ -120,7 +120,7 @@ pub struct AudioConfig {
     pub min_bytes: u64,
     /// Send a `file://` object inline to a model endpoint that is not loopback, for development.
     pub allow_inline_audio: bool,
-    /// The column that lists the files of a row (`_runnel_files`). With it the stage reads one
+    /// The column that lists the files of a row (`_clyote_files`). With it the stage reads one
     /// element of the list, chosen by [`AudioConfig::pick`], and the single-file columns above are
     /// not used.
     pub list: Option<String>,
@@ -158,7 +158,7 @@ pub enum Provider {
     Vertex,
 }
 
-/// USD per million tokens. The operator maintains the prices: Runnel Enrich hard-codes none.
+/// USD per million tokens. The operator maintains the prices: Clyote Enrich hard-codes none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pricing {
     pub input_text: f64,
@@ -249,7 +249,7 @@ pub struct LimitsConfig {
 pub struct OutputSpec {
     pub table: String,
     pub primary_key: Vec<String>,
-    /// The column whose greatest value wins a primary key. `None` means `_runnel_enrich_enriched_at`.
+    /// The column whose greatest value wins a primary key. `None` means `_clyote_enrich_enriched_at`.
     pub order_by: Option<String>,
     /// The operations, sorted by name.
     pub operations: Vec<Operation>,
@@ -303,7 +303,7 @@ pub enum OperationKind {
         instructions: Vec<String>,
         /// The JSON schema of the answer: an object whose properties become columns.
         response_schema: serde_json::Value,
-        /// A column `<op>_<version_field>` that Runnel Enrich fills with the operation's version, which is
+        /// A column `<op>_<version_field>` that Clyote Enrich fills with the operation's version, which is
         /// derived from its digest, so that a change of prompt or schema is visible in the data.
         version_field: Option<String>,
     },

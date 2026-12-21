@@ -4,22 +4,22 @@ use crate::receipt::Receipt;
 use crate::refusal;
 use crate::sink::{Sink, overwrites};
 use crate::sql;
-use mysql_async::Opts;
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{
     self, CommitControlPort, CommitError, CommitPointer, ExternalCommittedOutput, ExternalTableRef,
     LeasePolicy, ObjectRef, PriorRun, RunFailure, RunManifest, TerminalStatus,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationRuntime,
     DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RepairCountRequest,
     RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
     StoreRequest,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     CancellationPort, CommittedExecutionError, DestinationRunContext, DestinationSecretPin,
     ExecutionError, resolve_destination_secret,
 };
+use mysql_async::Opts;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -42,7 +42,7 @@ impl DestinationRuntime for MysqlRuntime {
         request: StoreRequest<'_>,
     ) -> Result<Option<DestinationStore>, StoreRefusal> {
         let invalid = StoreRefusal::Failed("destination_invalid");
-        let document = runnel_core::destinations::destination_document(request.destination_bytes)
+        let document = clyote_core::destinations::destination_document(request.destination_bytes)
             .ok_or(invalid)?;
         // Only where the server is and who connects are read here: the tables of a stage are no
         // setting of the store, so the fields of the pipeline's output block take a default.
@@ -83,7 +83,7 @@ impl DestinationRuntime for MysqlRuntime {
     fn repair_dedup_support(
         &self,
         loaded: &ValidatedConfiguration,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
@@ -96,7 +96,7 @@ impl DestinationRuntime for MysqlRuntime {
         &self,
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         Config::from_loaded(loaded)?.repair_cursor_column(cursor_field)
     }
 
@@ -176,8 +176,8 @@ impl DestinationRuntime for MysqlRuntime {
         Ok(Some(counts))
     }
 
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     /// `ALTER TABLE ... RENAME COLUMN` commits on its own in MySQL, so the tables are checked
@@ -185,8 +185,8 @@ impl DestinationRuntime for MysqlRuntime {
     /// migration is finished by running it again.
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let config = Config::from_loaded(request.loaded).ok_or("destination_invalid")?;
         let credential = resolve_destination_secret(
             &mut DynSecrets(&mut *request.secrets),
@@ -205,7 +205,7 @@ impl DestinationRuntime for MysqlRuntime {
         for (stream, _) in request.tables {
             let table = crate::sink::table_name(config, stream).ok_or("destination_invalid")?;
             if db.table(&table).map_err(|_| "storage_failed")?.is_none() {
-                report.push(runnel_core::destinations::TableRename {
+                report.push(clyote_core::destinations::TableRename {
                     stream: stream.clone(),
                     table,
                     renamed: Vec::new(),
@@ -231,7 +231,7 @@ impl DestinationRuntime for MysqlRuntime {
                     renamed.push(((*from).to_owned(), (*to).to_owned()));
                 }
             }
-            report.push(runnel_core::destinations::TableRename {
+            report.push(clyote_core::destinations::TableRename {
                 stream: stream.clone(),
                 table,
                 renamed,
@@ -378,13 +378,13 @@ fn run(invocation: RunInvocation<'_>) -> RunResult {
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
-        runnel_core::output_contract::CONTRACT_VERSION,
+        clyote_core::output_contract::CONTRACT_VERSION,
         IO,
     )?;
     let mut publisher = store.publisher();
     let sink = Sink::new(store.db.clone(), config, &loaded.plan, &loaded.pipeline_id)?
         .with_window_checkpoints(
-            loaded.commit_granularity == runnel_core::CommitGranularity::Window,
+            loaded.commit_granularity == clyote_core::CommitGranularity::Window,
         );
     let result = loaded
         .plan

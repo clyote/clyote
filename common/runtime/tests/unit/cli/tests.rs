@@ -29,20 +29,20 @@ const REMOVED: &[RemovedFlag] = &[
 #[test]
 fn the_command_path_skips_the_flags_before_the_command_and_stops_at_one_after_it() {
     assert_eq!(
-        command_path_from_args(words(&["runnel", "status", "--pipeline-id", "p"])),
+        command_path_from_args(words(&["clyote", "status", "--pipeline-id", "p"])),
         ["status"]
     );
     assert_eq!(
-        command_path_from_args(words(&["runnel", "--json", "state", "reset", "--x"])),
+        command_path_from_args(words(&["clyote", "--json", "state", "reset", "--x"])),
         ["state", "reset"]
     );
     assert_eq!(
-        command_path_from_args(words(&["runnel", "--log-level", "debug", "status"])),
+        command_path_from_args(words(&["clyote", "--log-level", "debug", "status"])),
         ["status"]
     );
     assert_eq!(
         command_path_from_args(words(&[
-            "runnel",
+            "clyote",
             "--log_level",
             "debug",
             "state",
@@ -51,8 +51,8 @@ fn the_command_path_skips_the_flags_before_the_command_and_stops_at_one_after_it
         ])),
         ["state", "show"]
     );
-    assert!(command_path_from_args(words(&["runnel", "--", "status"])).is_empty());
-    assert!(command_path_from_args(words(&["runnel"])).is_empty());
+    assert!(command_path_from_args(words(&["clyote", "--", "status"])).is_empty());
+    assert!(command_path_from_args(words(&["clyote"])).is_empty());
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn an_error_that_is_not_an_unknown_argument_is_not_explained() {
 
 #[test]
 fn the_log_variables_of_each_executable_are_its_own() {
-    use runnel_core::product::env;
+    use clyote_core::product::env;
     assert_eq!(RUNTIME_LOG.level, env::LOG_LEVEL);
     assert_eq!(RUNTIME_LOG.quiet, env::QUIET);
     assert_eq!(TRANSFORM_LOG.level, env::TRANSFORM_LOG_LEVEL);

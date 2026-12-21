@@ -1,5 +1,5 @@
 [package]
-name = "runnel-clickhouse"
+name = "clyote-clickhouse"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -11,15 +11,15 @@ autotests = false
 chrono.workspace = true
 hex.workspace = true
 jsonschema.workspace = true
-runnel-core = { path = "../../runnel/core" }
-runnel-http = { path = "../../common/http" }
+clyote-core = { path = "../../clyote/core" }
+clyote-http = { path = "../../common/http" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-runnel-local = { path = "../local" }
+clyote-local = { path = "../local" }
 tiny_http.workspace = true
 
 [lints]
@@ -29,7 +29,7 @@ workspace = true
 name = "integration"
 path = "tests/integration.rs"
 
-# standalone: reads RUNNEL_TEST_CLICKHOUSE_URL in its ignored live-server test (it reads the environment)
+# standalone: reads CLYOTE_TEST_CLICKHOUSE_URL in its ignored live-server test (it reads the environment)
 [[test]]
 name = "clickhouse_tests"
 path = "tests/clickhouse_tests.rs"

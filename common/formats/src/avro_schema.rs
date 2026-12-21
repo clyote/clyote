@@ -34,8 +34,8 @@ pub(super) fn avro_schema(schema: &Value) -> Result<Value, ExecutionError> {
             fields.push(json!({"name": name, "type": ["null", field_type], "default": null}));
         }
     }
-    fields.push(json!({"name": runnel_core::output_contract::PAYLOAD_COLUMN, "type": "string"}));
-    Ok(json!({"type": "record", "name": "runnel_record", "fields": fields}))
+    fields.push(json!({"name": clyote_core::output_contract::PAYLOAD_COLUMN, "type": "string"}));
+    Ok(json!({"type": "record", "name": "clyote_record", "fields": fields}))
 }
 
 pub(super) fn required_fields(

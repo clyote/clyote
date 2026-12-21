@@ -1,8 +1,8 @@
-//! Progress of a running extraction: a structured `runnel_run_progress` event per stream at
+//! Progress of a running extraction: a structured `clyote_run_progress` event per stream at
 //! each checkpoint and at most once a minute otherwise, so a long backfill shows how far it
 //! got (records, pages, checkpoints) between its start and end lifecycle events.
-use runnel_core::commit::CommitControlPort;
-use runnel_core::execution::{
+use clyote_core::commit::CommitControlPort;
+use clyote_core::execution::{
     CompletingRecordSink, DeduplicationInput, DeduplicationProgress, ExecutionError, RecordSink,
 };
 use serde_json::Value;
@@ -10,15 +10,15 @@ use sha2::Digest;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// What `runnel_partition_states_evicted` says to the operator. Entries of partitions the run did
+/// What `clyote_partition_states_evicted` says to the operator. Entries of partitions the run did
 /// not resolve may still hold a cursor the stream needs: those partitions are read again from
 /// the start date, so a destination that appends can hold duplicates.
 const PARTITION_STATES_EVICTED_WARNING: &str = "Cursor entries were evicted to keep the stream's state within its size bound. Evicting unresolved entries can drop a cursor the run still needs: those partitions are read again from the start date, and append can contain duplicates. Narrow incremental.step or split the stream so fewer partitions are tracked at once.";
 
-/// What `runnel_partition_state_budget_exceeded` says to the operator.
+/// What `clyote_partition_state_budget_exceeded` says to the operator.
 const PARTITION_STATE_BUDGET_WARNING: &str = "The stream's cursor state does not fit its size bound (one cursor value, or what must be kept, is larger than the bound, even with every evictable entry dropped), so the run failed. Narrow incremental.step or split the stream so fewer partitions are tracked at once.";
 
-/// What `runnel_cursor_beyond_ceiling` says to the operator, by what the stream does with such a
+/// What `clyote_cursor_beyond_ceiling` says to the operator, by what the stream does with such a
 /// record (`incremental.beyond`).
 fn cursor_beyond_warning(action: &str) -> &'static str {
     match action {
@@ -34,13 +34,13 @@ fn cursor_beyond_warning(action: &str) -> &'static str {
     }
 }
 
-/// What `runnel_response_ignored` says when the read had not started paginating: the partition or
+/// What `clyote_response_ignored` says when the read had not started paginating: the partition or
 /// window was skipped and gave no record.
 const RESPONSE_IGNORED_FIRST_PAGE_WARNING: &str = "A response filter of IGNORE dropped these responses at the first page, so the partitions or windows they answered were skipped and gave no record. A parent that answers 404 for good stays missing from the data until the source or the manifest changes.";
 
-/// What `runnel_response_ignored` says when the read had started paginating: the window is
+/// What `clyote_response_ignored` says when the read had started paginating: the window is
 /// incomplete and the run fails.
-const RESPONSE_IGNORED_LATER_PAGE_WARNING: &str = "A response filter of IGNORE dropped a response after pagination had started, so the window is incomplete and the run fails with RNL-EXECUTION-INCOMPLETE-PAGINATION.";
+const RESPONSE_IGNORED_LATER_PAGE_WARNING: &str = "A response filter of IGNORE dropped a response after pagination had started, so the window is incomplete and the run fails with CLY-EXECUTION-INCOMPLETE-PAGINATION.";
 
 /// How often a stream reports without a checkpoint.
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(60);
@@ -50,7 +50,7 @@ struct StreamProgress {
     records: u64,
     pages: u64,
     checkpoints: u64,
-    dt_partitions: std::collections::BTreeSet<runnel_core::date_partitioning::PartitionDate>,
+    dt_partitions: std::collections::BTreeSet<clyote_core::date_partitioning::PartitionDate>,
     dt_partitions_capped: bool,
     files_reused: u64,
     files_stored: u64,
@@ -64,11 +64,11 @@ impl StreamProgress {
     fn observe_page(&mut self, records: &[Value], partitioned: bool) {
         for record in records {
             if partitioned
-                && let Ok(day) = runnel_core::date_partitioning::PartitionDate::from_column(
-                    record.get(runnel_core::date_partitioning::PARTITION_COLUMN),
+                && let Ok(day) = clyote_core::date_partitioning::PartitionDate::from_column(
+                    record.get(clyote_core::date_partitioning::PARTITION_COLUMN),
                 )
             {
-                if self.dt_partitions.len() < runnel_core::date_partitioning::MAX_PARTITION_DAYS
+                if self.dt_partitions.len() < clyote_core::date_partitioning::MAX_PARTITION_DAYS
                     || self.dt_partitions.contains(&day)
                 {
                     self.dt_partitions.insert(day);
@@ -77,7 +77,7 @@ impl StreamProgress {
                 }
             }
             match record
-                .get(runnel_core::mapping::file_columns::FILE_STATUS_COLUMN)
+                .get(clyote_core::mapping::file_columns::FILE_STATUS_COLUMN)
                 .and_then(Value::as_str)
             {
                 Some("reused") => self.files_reused += 1,
@@ -217,7 +217,7 @@ impl<S> ProgressSink<S> {
             "stream_index": stream_index,
             "stream_sha256": self.stream_sha256.get(&stream_index),
             "state_bytes": state_bytes,
-            "limit_bytes": runnel_core::commit::MAX_CURSOR_STATE_BYTES,
+            "limit_bytes": clyote_core::commit::MAX_CURSOR_STATE_BYTES,
         });
         if let Some((stream, _, _)) = self.stream_context.get(&stream_index) {
             event["stream"] = serde_json::json!(stream);
@@ -236,7 +236,7 @@ impl<S> ProgressSink<S> {
         let progress = self.streams.entry(stream_index).or_default();
         let mut event = serde_json::json!({
             "severity": "INFO",
-            "message": "runnel_run_progress",
+            "message": "clyote_run_progress",
             "run_id": self.run_id,
             "pipeline_id": self.pipeline_id,
             "stream_index": stream_index,
@@ -307,23 +307,23 @@ fn dedup_refusal_event(
 ) -> Option<Value> {
     let (remedy, spill) = match error {
         ExecutionError::DedupBufferExceeded => (
-            "Set RUNNEL_DEDUP_SPILL_DIR to a directory with room (on Cloud Run the local filesystem is memory-backed, so mount a volume), \
+            "Set CLYOTE_DEDUP_SPILL_DIR to a directory with room (on Cloud Run the local filesystem is memory-backed, so mount a volume), \
              or append the objects and deduplicate in the warehouse",
             false,
         ),
         ExecutionError::DedupSpillCapExceeded => (
-            "Raise RUNNEL_DEDUP_SPILL_MAX_BYTES, or append and deduplicate in the warehouse",
+            "Raise CLYOTE_DEDUP_SPILL_MAX_BYTES, or append and deduplicate in the warehouse",
             true,
         ),
         ExecutionError::DedupSpillUnusable => (
-            "Set RUNNEL_DEDUP_SPILL_DIR to an existing absolute directory the run can write, and RUNNEL_DEDUP_SPILL_MAX_BYTES to a positive whole number",
+            "Set CLYOTE_DEDUP_SPILL_DIR to an existing absolute directory the run can write, and CLYOTE_DEDUP_SPILL_MAX_BYTES to a positive whole number",
             true,
         ),
         _ => return None,
     };
     Some(serde_json::json!({
         "severity": "ERROR",
-        "message": "runnel_run_dedup_refused",
+        "message": "clyote_run_dedup_refused",
         "code": error.to_string(),
         "run_id": run_id,
         "pipeline_id": pipeline_id,
@@ -336,27 +336,27 @@ fn dedup_refusal_event(
 }
 
 impl<S: RecordSink> RecordSink for ProgressSink<S> {
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.inner.file_sinks()
     }
-    fn admitted_run_memory(&self) -> Option<std::sync::Arc<runnel_core::execution::MemoryBudget>> {
+    fn admitted_run_memory(&self) -> Option<std::sync::Arc<clyote_core::execution::MemoryBudget>> {
         self.inner.admitted_run_memory()
     }
     fn visit_committed_rows(
         &mut self,
-        object: &runnel_core::execution::CommittedObject<'_>,
+        object: &clyote_core::execution::CommittedObject<'_>,
         on_rows: &mut dyn FnMut(&[serde_json::Value]) -> Result<(), ExecutionError>,
     ) -> Result<(), ExecutionError> {
         self.inner.visit_committed_rows(object, on_rows)
     }
     fn retain_destination_reservation(
         &mut self,
-        permit: runnel_core::execution::MemoryPermit,
-    ) -> Option<runnel_core::execution::MemoryPermit> {
+        permit: clyote_core::execution::MemoryPermit,
+    ) -> Option<clyote_core::execution::MemoryPermit> {
         self.inner.retain_destination_reservation(permit)
     }
 
-    fn destination_buffer_metrics(&self) -> runnel_core::execution::DestinationBufferMetrics {
+    fn destination_buffer_metrics(&self) -> clyote_core::execution::DestinationBufferMetrics {
         self.inner.destination_buffer_metrics()
     }
 
@@ -410,9 +410,9 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn merge_repair_window(
         &mut self,
         stream_index: usize,
-        input: runnel_core::dedup::DeduplicationInput,
+        input: clyote_core::dedup::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         let merged = self
             .inner
             .merge_repair_window(stream_index, input, progress)?;
@@ -425,17 +425,17 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         &mut self,
         stream_index: usize,
         rows: &[serde_json::Value],
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         self.inner.repair_rewrite_rows(stream_index, rows)
     }
 
     fn commit_repair_window(
         &mut self,
         stream_index: usize,
-        window: &runnel_core::execution::RepairWindowCommit<'_>,
+        window: &clyote_core::execution::RepairWindowCommit<'_>,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
-    ) -> Result<runnel_core::execution::RepairWindowCommitted, ExecutionError> {
+    ) -> Result<clyote_core::execution::RepairWindowCommitted, ExecutionError> {
         let committed =
             self.inner
                 .commit_repair_window(stream_index, window, expected_generation, now)?;
@@ -453,10 +453,10 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn soft_stopped(&mut self, stream_index: usize, windows_left: usize) {
         self.inner.soft_stopped(stream_index, windows_left);
         #[cfg(feature = "otel")]
-        runnel_core::telemetry::soft_stop(&self.pipeline_id);
+        clyote_core::telemetry::soft_stop(&self.pipeline_id);
         let mut event = serde_json::json!({
             "severity": "INFO",
-            "message": "runnel_run_soft_stop",
+            "message": "clyote_run_soft_stop",
             "run_id": self.run_id,
             "pipeline_id": self.pipeline_id,
             "stream_index": stream_index,
@@ -480,10 +480,10 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         self.inner
             .window_committed_partially(stream_index, committed, remaining);
         #[cfg(feature = "otel")]
-        runnel_core::telemetry::child_window_partial(&self.pipeline_id);
+        clyote_core::telemetry::child_window_partial(&self.pipeline_id);
         let mut event = serde_json::json!({
             "severity": "WARNING",
-            "message": "runnel_child_window_partial",
+            "message": "clyote_child_window_partial",
             "run_id": self.run_id,
             "pipeline_id": self.pipeline_id,
             "stream_index": stream_index,
@@ -503,7 +503,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         &mut self,
         observations: &std::collections::BTreeMap<
             usize,
-            runnel_core::execution::SourceSchemaObservation,
+            clyote_core::execution::SourceSchemaObservation,
         >,
     ) {
         self.inner.source_schema_observations(observations);
@@ -511,7 +511,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
 
     fn schema_validations(
         &mut self,
-        validations: &std::collections::BTreeMap<usize, runnel_core::execution::SchemaValidation>,
+        validations: &std::collections::BTreeMap<usize, clyote_core::execution::SchemaValidation>,
     ) {
         self.inner.schema_validations(validations);
     }
@@ -523,7 +523,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
             event["severity"] = Value::String("WARNING".into());
             event["partition_states_evicted"] = serde_json::json!(count);
             event["warning"] =
-                Value::String(runnel_core::execution::PARTITION_STATE_EVICTION_WARNING.into());
+                Value::String(clyote_core::execution::PARTITION_STATE_EVICTION_WARNING.into());
             (self.emit)(event);
         }
     }
@@ -531,7 +531,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn partition_state_evictions(
         &mut self,
         stream_index: usize,
-        evictions: runnel_core::execution::PartitionEvictions,
+        evictions: clyote_core::execution::PartitionEvictions,
     ) {
         self.inner
             .partition_state_evictions(stream_index, evictions);
@@ -539,14 +539,14 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
             return;
         }
         #[cfg(feature = "otel")]
-        runnel_core::telemetry::partition_states_evicted(
+        clyote_core::telemetry::partition_states_evicted(
             &self.pipeline_id,
             evictions.unresolved,
             evictions.oldest,
         );
         let mut event = self.partition_state_event(
             "WARNING",
-            "runnel_partition_states_evicted",
+            "clyote_partition_states_evicted",
             stream_index,
             evictions.state_bytes,
         );
@@ -566,7 +566,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
             .partition_state_budget_exceeded(stream_index, state_bytes, limit_bytes);
         let mut event = self.partition_state_event(
             "ERROR",
-            "runnel_partition_state_budget_exceeded",
+            "clyote_partition_state_budget_exceeded",
             stream_index,
             state_bytes,
         );
@@ -578,11 +578,11 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn cursor_beyond_ceiling(
         &mut self,
         stream_index: usize,
-        beyond: runnel_core::execution::CursorBeyondCeiling,
+        beyond: clyote_core::execution::CursorBeyondCeiling,
     ) {
         self.inner.cursor_beyond_ceiling(stream_index, beyond);
         #[cfg(feature = "otel")]
-        runnel_core::telemetry::cursor_beyond_ceiling(
+        clyote_core::telemetry::cursor_beyond_ceiling(
             &self.pipeline_id,
             beyond.action,
             beyond.records,
@@ -590,7 +590,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         let failed = beyond.action == "fail";
         let mut event = serde_json::json!({
             "severity": if failed { "ERROR" } else { "WARNING" },
-            "message": "runnel_cursor_beyond_ceiling",
+            "message": "clyote_cursor_beyond_ceiling",
             "run_id": self.run_id,
             "pipeline_id": self.pipeline_id,
             "stream_index": stream_index,
@@ -602,7 +602,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
             "warning": cursor_beyond_warning(beyond.action),
         });
         if failed {
-            event["code"] = Value::String("RNL-EXECUTION-CURSOR-BEYOND-CEILING".into());
+            event["code"] = Value::String("CLY-EXECUTION-CURSOR-BEYOND-CEILING".into());
         }
         if let Some((stream, _, _)) = self.stream_context.get(&stream_index) {
             event["stream"] = serde_json::json!(stream);
@@ -623,7 +623,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
             return;
         }
         #[cfg(feature = "otel")]
-        runnel_core::telemetry::responses_ignored(
+        clyote_core::telemetry::responses_ignored(
             &self.pipeline_id,
             status_class,
             first_page,
@@ -631,7 +631,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         );
         let mut event = serde_json::json!({
             "severity": "WARNING",
-            "message": "runnel_response_ignored",
+            "message": "clyote_response_ignored",
             "run_id": self.run_id,
             "pipeline_id": self.pipeline_id,
             "stream_index": stream_index,
@@ -655,15 +655,15 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn budget_refused(
         &mut self,
         stream_index: usize,
-        refusal: &runnel_core::execution::BudgetRefusal,
+        refusal: &clyote_core::execution::BudgetRefusal,
     ) {
         self.inner.budget_refused(stream_index, refusal);
         // The run's outcome code is `execution_failed` whatever stopped it; this event names the
         // limit, its remedy, and the settings the run had, under the registered budget code.
         let mut event = self.event(stream_index);
         event["severity"] = Value::String("ERROR".into());
-        event["message"] = Value::String("runnel_run_budget_refused".into());
-        event["code"] = Value::String("RNL-RUN-BUDGET".into());
+        event["message"] = Value::String("clyote_run_budget_refused".into());
+        event["code"] = Value::String("CLY-RUN-BUDGET".into());
         event["stream_index"] = serde_json::json!(stream_index);
         event["limit"] = Value::String(refusal.limit.name().into());
         event["remedy"] = Value::String(refusal.limit.remedy().into());
@@ -679,14 +679,14 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         (self.emit)(event);
     }
 
-    fn admission_refused(&mut self, refusal: &runnel_core::execution::AdmissionRefusal) {
+    fn admission_refused(&mut self, refusal: &clyote_core::execution::AdmissionRefusal) {
         self.inner.admission_refused(refusal);
         // Nothing was read yet: the event names the registered budget code, the reservation that
         // did not fit and the settings that change it, with no stream.
         let mut event = serde_json::json!({
             "severity": "ERROR",
-            "message": "runnel_run_budget_refused",
-            "code": "RNL-RUN-BUDGET",
+            "message": "clyote_run_budget_refused",
+            "code": "CLY-RUN-BUDGET",
             "run_id": self.run_id,
             "pipeline_id": self.pipeline_id,
             "limit": "destination_buffer",
@@ -704,7 +704,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn checkpoint(
         &mut self,
         stream_index: usize,
-        checkpoint: &runnel_core::commit::CursorCheckpoint,
+        checkpoint: &clyote_core::commit::CursorCheckpoint,
         expected_generation: Option<u64>,
     ) -> Result<Option<u64>, ExecutionError> {
         let generation = self
@@ -718,7 +718,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn checkpoint_with_clock(
         &mut self,
         stream_index: usize,
-        checkpoint: &runnel_core::commit::CursorCheckpoint,
+        checkpoint: &clyote_core::commit::CursorCheckpoint,
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<u64>, ExecutionError> {
@@ -733,7 +733,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
     fn take_checkpoint_objects(
         &mut self,
         stream_index: usize,
-    ) -> Result<Option<Vec<runnel_core::commit::ObjectRef>>, ExecutionError> {
+    ) -> Result<Option<Vec<clyote_core::commit::ObjectRef>>, ExecutionError> {
         self.inner.take_checkpoint_objects(stream_index)
     }
 
@@ -760,7 +760,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
 impl<S: CompletingRecordSink> CompletingRecordSink for ProgressSink<S> {
     fn finish_with_metrics(
         mut self,
-    ) -> Result<runnel_core::execution::SinkCompletion, ExecutionError> {
+    ) -> Result<clyote_core::execution::SinkCompletion, ExecutionError> {
         for stream_index in self.streams.keys().copied().collect::<Vec<_>>() {
             self.report(stream_index);
         }
@@ -801,7 +801,7 @@ impl<S: CompletingRecordSink> CompletingRecordSink for ProgressSink<S> {
         mut self,
         input: DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
-    ) -> Result<runnel_core::execution::SinkCompletion, ExecutionError> {
+    ) -> Result<clyote_core::execution::SinkCompletion, ExecutionError> {
         for stream_index in self.streams.keys().copied().collect::<Vec<_>>() {
             self.report(stream_index);
         }
@@ -825,7 +825,7 @@ impl<S: CompletingRecordSink> CompletingRecordSink for ProgressSink<S> {
         result
     }
 
-    fn finish(mut self) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    fn finish(mut self) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         for stream_index in self.streams.keys().copied().collect::<Vec<_>>() {
             self.report(stream_index);
         }
@@ -835,7 +835,7 @@ impl<S: CompletingRecordSink> CompletingRecordSink for ProgressSink<S> {
     fn finish_deduplicated(
         mut self,
         input: DeduplicationInput,
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         let limit = self.inner.destination_buffer_metrics().limit_bytes;
         let records = self.records_so_far();
         let result = self.inner.finish_deduplicated(input);
@@ -858,7 +858,7 @@ impl<S: CompletingRecordSink> CompletingRecordSink for ProgressSink<S> {
         mut self,
         input: DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         for stream_index in self.streams.keys().copied().collect::<Vec<_>>() {
             self.report(stream_index);
         }

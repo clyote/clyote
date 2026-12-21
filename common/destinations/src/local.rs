@@ -4,15 +4,15 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use runnel_core::commit::{RunManifest, TerminalStatus};
-use runnel_core::destinations::{
+use clyote_core::commit::{RunManifest, TerminalStatus};
+use clyote_core::destinations::{
     DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
     RunInvocation, RunOutputs, RunResult, SecretSource, StoreAccess, StoreRefusal, StoreRequest,
 };
-use runnel_local::{LocalObjectStore, local_run_manifest_uri, valid_local_path};
+use clyote_local::{LocalObjectStore, local_run_manifest_uri, valid_local_path};
 use serde_json::Value;
 
-use runnel_runtime::object::run_with_ports;
+use clyote_runtime::object::run_with_ports;
 
 use crate::failure::{
     component::LOCAL as COMPONENT, noted, noted_code, noted_commit, refused, step,
@@ -30,9 +30,9 @@ fn open(path: &str) -> Result<LocalObjectStore, &'static str> {
 }
 
 /// The registered code of a destination document that is refused.
-const CONFIG_INVALID: &str = "RNL-DESTINATION-CONFIG-INVALID";
+const CONFIG_INVALID: &str = "CLY-DESTINATION-CONFIG-INVALID";
 /// The registered code of a destination check that is refused.
-const CHECK_FAILED: &str = "RNL-DESTINATION-CHECK-FAILED";
+const CHECK_FAILED: &str = "CLY-DESTINATION-CHECK-FAILED";
 
 impl DestinationRuntime for LocalRuntime {
     fn run(&self, invocation: RunInvocation<'_>, _prepared: Option<&Prepared>) -> RunResult {
@@ -70,7 +70,7 @@ impl DestinationRuntime for LocalRuntime {
             &mut DynSecrets(secrets),
             &mut DynClock(clock),
             &DynCancellation(cancellation),
-            runnel_core::commit::object_run_lease_policy(deadline_seconds)
+            clyote_core::commit::object_run_lease_policy(deadline_seconds)
                 .map_err(noted_commit(COMPONENT, step::LEASE_POLICY))?,
         )
         .map_err(noted(COMPONENT, step::RUN))
@@ -101,7 +101,7 @@ impl DestinationRuntime for LocalRuntime {
     /// folder to publish to afterwards, so the commit is all there is.
     fn repair_support(
         &self,
-        _loaded: &runnel_core::ValidatedConfiguration,
+        _loaded: &clyote_core::ValidatedConfiguration,
     ) -> Result<(), &'static str> {
         Ok(())
     }
@@ -109,12 +109,12 @@ impl DestinationRuntime for LocalRuntime {
     fn validate_document(&self, destination: &Value) -> Result<(), &'static str> {
         let path = destination["path"]
             .as_str()
-            .ok_or("RNL-DESTINATION-CONFIG-INVALID")?;
+            .ok_or("CLY-DESTINATION-CONFIG-INVALID")?;
         if !valid_local_path(path) {
-            return Err("RNL-DESTINATION-CONFIG-INVALID");
+            return Err("CLY-DESTINATION-CONFIG-INVALID");
         }
         jsonschema::validator_for(&destination["schema"])
-            .map_err(|_| "RNL-DESTINATION-CONFIG-INVALID")?;
+            .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID")?;
         Ok(())
     }
 

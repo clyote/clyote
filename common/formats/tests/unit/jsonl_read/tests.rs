@@ -200,12 +200,12 @@ fn the_keys_must_name_the_schema_columns_in_order() {
         parse_line(line, &mut entries).unwrap();
         check_keys(&entries, &columns)
     };
-    assert!(check(br#"{"id":1,"name":null,"_runnel_record_json":"{}"}"#).is_ok());
+    assert!(check(br#"{"id":1,"name":null,"_clyote_record_json":"{}"}"#).is_ok());
     for line in [
-        &br#"{"name":null,"id":1,"_runnel_record_json":"{}"}"#[..],
+        &br#"{"name":null,"id":1,"_clyote_record_json":"{}"}"#[..],
         br#"{"id":1,"name":null}"#,
-        br#"{"id":1,"name":null,"_runnel_record_json":"{}","extra":1}"#,
-        br#"{"id":1,"id":1,"_runnel_record_json":"{}"}"#,
+        br#"{"id":1,"name":null,"_clyote_record_json":"{}","extra":1}"#,
+        br#"{"id":1,"id":1,"_clyote_record_json":"{}"}"#,
     ] {
         assert_eq!(
             check(line),
@@ -219,45 +219,45 @@ fn the_keys_must_name_the_schema_columns_in_order() {
 #[test]
 fn a_damaged_or_foreign_object_fails_closed() {
     let schema = id_and_payload();
-    let good = b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n";
+    let good = b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n";
     assert!(decode_jsonl_records(good, &schema, 1 << 20, 10).is_ok());
     let cases: [(&[u8], ExecutionError); 10] = [
         // A missing member, a bad value, a null in a required column, an unterminated last line.
         (b"{\"id\":1,\"name\":\"a\"}\n", ExecutionError::Unsupported),
         (
-            b"{\"id\":\"1\",\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":\"1\",\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
             ExecutionError::Sink,
         ),
         (
-            b"{\"id\":null,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":null,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
             ExecutionError::Sink,
         ),
         (
-            b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}",
+            b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}",
             ExecutionError::Sink,
         ),
         // Another schema's keys on the first line, and a later line that is not the first's shape.
         (
-            b"{\"_runnel_record_json\":\"{}\",\"id\":1,\"name\":\"a\"}\n",
+            b"{\"_clyote_record_json\":\"{}\",\"id\":1,\"name\":\"a\"}\n",
             ExecutionError::Unsupported,
         ),
         (
-            b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n\
-              {\"name\":\"a\",\"id\":2,\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n\
+              {\"name\":\"a\",\"id\":2,\"_clyote_record_json\":\"{}\"}\n",
             ExecutionError::Sink,
         ),
         (
-            b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n\
+            b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n\
               {\"id\":2,\"name\":\"a\"}\n",
             ExecutionError::Sink,
         ),
         // No whitespace after a colon, no CRLF, and no object without lines.
         (
-            b"{\"id\": 1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\": 1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
             ExecutionError::Sink,
         ),
         (
-            b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\r\n",
+            b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\r\n",
             ExecutionError::Sink,
         ),
         (b"", ExecutionError::Sink),
@@ -275,8 +275,8 @@ fn a_damaged_or_foreign_object_fails_closed() {
 #[test]
 fn the_decode_is_bounded_by_the_object_size_and_the_record_count() {
     let schema = id_and_payload();
-    let two = b"{\"id\":1,\"name\":null,\"_runnel_record_json\":\"{}\"}\n\
-                {\"id\":2,\"name\":null,\"_runnel_record_json\":\"{}\"}\n";
+    let two = b"{\"id\":1,\"name\":null,\"_clyote_record_json\":\"{}\"}\n\
+                {\"id\":2,\"name\":null,\"_clyote_record_json\":\"{}\"}\n";
     assert_eq!(
         decode_jsonl_records(two, &schema, 1 << 20, 2)
             .unwrap()
@@ -306,10 +306,10 @@ fn the_decode_is_bounded_by_the_object_size_and_the_record_count() {
 #[test]
 fn a_decoded_record_is_an_object_keyed_by_column_name() {
     let schema = id_and_payload();
-    let bytes = "{\"id\":7,\"name\":\"é\",\"_runnel_record_json\":\"{\\\"k\\\":1}\"}\n".as_bytes();
+    let bytes = "{\"id\":7,\"name\":\"é\",\"_clyote_record_json\":\"{\\\"k\\\":1}\"}\n".as_bytes();
     assert_eq!(
         decode_jsonl_records(bytes, &schema, 1 << 20, 10).unwrap(),
-        vec![json!({"id": 7, "name": "é", "_runnel_record_json": "{\"k\":1}"})]
+        vec![json!({"id": 7, "name": "é", "_clyote_record_json": "{\"k\":1}"})]
     );
 }
 
@@ -328,28 +328,28 @@ fn grown() -> Value {
 
 #[test]
 fn an_object_written_before_an_optional_column_was_added_reads_with_null_there() {
-    let old = b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n\
-                {\"id\":2,\"name\":null,\"_runnel_record_json\":\"{}\"}\n";
+    let old = b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n\
+                {\"id\":2,\"name\":null,\"_clyote_record_json\":\"{}\"}\n";
     assert_eq!(
         decode_jsonl_records(old, &grown(), 1 << 20, 10).unwrap(),
         vec![
-            json!({"id": 1, "name": "a", "region": null, "_runnel_record_json": "{}"}),
-            json!({"id": 2, "name": null, "region": null, "_runnel_record_json": "{}"}),
+            json!({"id": 1, "name": "a", "region": null, "_clyote_record_json": "{}"}),
+            json!({"id": 2, "name": null, "region": null, "_clyote_record_json": "{}"}),
         ]
     );
     // The object under the schema it was written with reads as it did.
     assert_eq!(
         decode_jsonl_records(old, &id_and_payload(), 1 << 20, 10).unwrap(),
         vec![
-            json!({"id": 1, "name": "a", "_runnel_record_json": "{}"}),
-            json!({"id": 2, "name": null, "_runnel_record_json": "{}"}),
+            json!({"id": 1, "name": "a", "_clyote_record_json": "{}"}),
+            json!({"id": 2, "name": null, "_clyote_record_json": "{}"}),
         ]
     );
     // An object written after the column was added holds it and reads as before.
-    let new = b"{\"id\":3,\"name\":\"c\",\"region\":\"north\",\"_runnel_record_json\":\"{}\"}\n";
+    let new = b"{\"id\":3,\"name\":\"c\",\"region\":\"north\",\"_clyote_record_json\":\"{}\"}\n";
     assert_eq!(
         decode_jsonl_records(new, &grown(), 1 << 20, 10).unwrap(),
-        vec![json!({"id": 3, "name": "c", "region": "north", "_runnel_record_json": "{}"})]
+        vec![json!({"id": 3, "name": "c", "region": "north", "_clyote_record_json": "{}"})]
     );
 }
 
@@ -370,37 +370,37 @@ fn a_difference_other_than_an_added_optional_column_is_still_refused() {
     let cases: [(&[u8], &Value, ExecutionError); 6] = [
         // A column the view no longer has.
         (
-            b"{\"id\":1,\"name\":\"a\",\"region\":\"x\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":1,\"name\":\"a\",\"region\":\"x\",\"_clyote_record_json\":\"{}\"}\n",
             &narrow,
             ExecutionError::Unsupported,
         ),
         // A column the view requires, and the object does not hold.
         (
-            b"{\"id\":1,\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":1,\"_clyote_record_json\":\"{}\"}\n",
             &required_name,
             ExecutionError::Unsupported,
         ),
         // The same columns in another order, and a column under another name.
         (
-            b"{\"id\":1,\"region\":\"x\",\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":1,\"region\":\"x\",\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
             &widened,
             ExecutionError::Unsupported,
         ),
         (
-            b"{\"id\":1,\"label\":\"a\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":1,\"label\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
             &widened,
             ExecutionError::Unsupported,
         ),
         // A later line of another shape than the first's.
         (
-            b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n\
-              {\"id\":2,\"name\":\"a\",\"region\":\"x\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n\
+              {\"id\":2,\"name\":\"a\",\"region\":\"x\",\"_clyote_record_json\":\"{}\"}\n",
             &widened,
             ExecutionError::Sink,
         ),
         // A column whose type changed: its values are not the new type.
         (
-            b"{\"id\":1,\"name\":\"a\",\"_runnel_record_json\":\"{}\"}\n",
+            b"{\"id\":1,\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
             &retyped,
             ExecutionError::Sink,
         ),

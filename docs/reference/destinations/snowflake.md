@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Transaction. One request carries one `BEGIN` … `COMMIT` transaction that moves the commit pointer, writes the run receipt and inserts the rows of each stream. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
-| `runnel repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a statement-recording fake inside this repository has run it, never a Snowflake account. See [repair](../repair.md#repair-on-table-destinations). |
+| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a statement-recording fake inside this repository has run it, never a Snowflake account. See [repair](../repair.md#repair-on-table-destinations). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
 | Required settings | `account`, `database` |
@@ -44,14 +44,14 @@ Build the command line with the `snowflake` Cargo feature. See
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `account` | yes | The account identifier, for example `myorg-myaccount` or the older `xy12345.us-east-1.aws`: one to four labels of letters, digits, hyphens and underscores, separated by dots. It is never a URL. Every request, and with it the credential, goes to `https://<account>.snowflakecomputing.com` and nowhere else. A value that is not an account identifier is refused with `RNL-SNOWFLAKE-CONFIG` when the document is validated, before any secret is resolved. |
+| `account` | yes | The account identifier, for example `myorg-myaccount` or the older `xy12345.us-east-1.aws`: one to four labels of letters, digits, hyphens and underscores, separated by dots. It is never a URL. Every request, and with it the credential, goes to `https://<account>.snowflakecomputing.com` and nowhere else. A value that is not an account identifier is refused with `CLY-SNOWFLAKE-CONFIG` when the document is validated, before any secret is resolved. |
 | `database` | yes | The database. It must exist. |
 | `target_schema` | no | The schema of the stream tables and of the control table. Default `PUBLIC`. It must exist. |
 | `warehouse` | no | The warehouse the statements run on. Without it the user's default warehouse is used. |
 | `role` | no | The role of the session. Without it the user's default role is used. |
 | `user`, `private_key_secret`, `public_key_fingerprint` | one of the two | Key-pair authentication: the user, the secret reference of the PKCS#8 private key in PEM form, and the base64 SHA-256 fingerprint of the public key registered for the user. |
 | `oauth_token_secret` | one of the two | The secret reference of an OAuth token, instead of the key pair. |
-| `table_prefix` | no | A prefix of every stream table, joined with an underscore. No prefix by default. It cannot start with `_runnel`. Set in the `output` block of the Pipeline. |
+| `table_prefix` | no | A prefix of every stream table, joined with an underscore. No prefix by default. It cannot start with `_clyote`. Set in the `output` block of the Pipeline. |
 | `schema` | yes | The record schema; its properties are the typed columns. Set in the `output` block of the Pipeline, or taken from the stream's declared schema. |
 
 `write_mode`, in the `output` block of the Pipeline, is `overwrite` or `append`. The default is
@@ -61,7 +61,7 @@ incremental read; an incremental stream needs it. There is no `reject_empty_over
 the refusal is always on (see [What a run does](#what-a-run-does)).
 
 ```yaml
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: snowflake-prod
 source:
@@ -73,7 +73,7 @@ destination:
     database: ANALYTICS
     target_schema: PUBLIC
     warehouse: COMPUTE_WH
-    user: RUNNEL_SVC
+    user: CLYOTE_SVC
     public_key_fingerprint: "<base64-sha256-spki-fingerprint>"
   secrets:
     private_key_secret: env:SNOWFLAKE_PRIVATE_KEY_PEM
@@ -98,7 +98,7 @@ before anything is written. Identifiers are always quoted, so their case is kept
 A table the destination creates carries a comment that names the pipeline and the stream that
 own it. A table of that name with another comment (another stream's, another pipeline's, or a
 table the destination did not make) is never written: the run fails with
-`RNL-COMMIT-APPEND-IDENTITY-MISMATCH` and the table is left as it was.
+`CLY-COMMIT-APPEND-IDENTITY-MISMATCH` and the table is left as it was.
 
 The columns are the typed columns of the schema, in byte order of their names, then the columns of the
 [output contract](../output-contract.md). Every column is nullable.
@@ -111,19 +111,19 @@ The columns are the typed columns of the schema, in byte order of their names, t
 | `string`, `format: date-time-local` | `TIMESTAMP_NTZ` |
 | `integer` | `NUMBER(38, 0)` |
 | `number` | `NUMBER(38, 9)` |
-| `number`, `format: decimal` with `x-runnel-precision` and `x-runnel-scale` | `NUMBER(precision, scale)`, precision at most 38 |
+| `number`, `format: decimal` with `x-clyote-precision` and `x-clyote-scale` | `NUMBER(precision, scale)`, precision at most 38 |
 | `boolean` | `BOOLEAN` |
 | `object`, `array`, several types, no type | `VARIANT` |
 
 | Contract column | Snowflake type |
 | --- | --- |
-| `_runnel_record_json` | `VARCHAR`, the record's JSON text |
-| `_runnel_raw_id` | `VARCHAR` |
-| `_runnel_extracted_at`, `_runnel_loaded_at` | `TIMESTAMP_TZ` |
-| `_runnel_generation_id` | `NUMBER(38, 0)` |
-| `_runnel_metadata_json` | `VARIANT` |
+| `_clyote_record_json` | `VARCHAR`, the record's JSON text |
+| `_clyote_raw_id` | `VARCHAR` |
+| `_clyote_extracted_at`, `_clyote_loaded_at` | `TIMESTAMP_TZ` |
+| `_clyote_generation_id` | `NUMBER(38, 0)` |
+| `_clyote_metadata_json` | `VARIANT` |
 
-`_runnel_record_json` is text because a `VARIANT` keeps a number it cannot hold as a fixed-point
+`_clyote_record_json` is text because a `VARIANT` keeps a number it cannot hold as a fixed-point
 value as a double, which would change the record. For the same reason a value that a typed column
 cannot hold exactly is refused and the run fails; nothing is rounded or truncated. That covers a
 number with more digits than its column, a number inside a `VARIANT` column that is neither an
@@ -132,20 +132,20 @@ timestamp outside the years 1 to 9999.
 
 When a table exists, the run compares it with the columns it writes. A column the table lacks is
 added. A column the table holds under another type fails the run with
-`RNL-COMMIT-APPEND-IDENTITY-MISMATCH` before any row is written; nothing is converted or dropped.
+`CLY-COMMIT-APPEND-IDENTITY-MISMATCH` before any row is written; nothing is converted or dropped.
 An append also continues a table only under the identity it was written with: the record schema,
 this destination's column layout and the output contract version. A changed identity is refused
 with the same code, unless the change is a schema evolution the commit protocol accepts.
 
 ## Control column values
 
-The context of a row is the one the run reserved for its stream on the commit pointer in the control table, before the source was read. `_runnel_generation_id` is the generation of the stream, which rises by one when a run replaces the stream's data (the first publication is generation 1, and every `overwrite` after it is the next). `_runnel_loaded_at` is the load timestamp of the run: the clock at the reservation, never earlier than the extraction instant and later than every value already published for the stream. `_runnel_extracted_at` is the instant the run was created. The position of a row in the extraction seeds its `_runnel_raw_id`, so the rows of a stream have increasing positions within a run and different ids. The run's attempt is the attempt identifier of the invocation. The rules are in the [output contract](../output-contract.md#_runnel_loaded_at). Two offline runs of the destination, with the service replaced by a recording stand-in, check each of these values (`two_runs_carry_their_own_generation_load_instant_and_offsets`).
+The context of a row is the one the run reserved for its stream on the commit pointer in the control table, before the source was read. `_clyote_generation_id` is the generation of the stream, which rises by one when a run replaces the stream's data (the first publication is generation 1, and every `overwrite` after it is the next). `_clyote_loaded_at` is the load timestamp of the run: the clock at the reservation, never earlier than the extraction instant and later than every value already published for the stream. `_clyote_extracted_at` is the instant the run was created. The position of a row in the extraction seeds its `_clyote_raw_id`, so the rows of a stream have increasing positions within a run and different ids. The run's attempt is the attempt identifier of the invocation. The rules are in the [output contract](../output-contract.md#_clyote_loaded_at). Two offline runs of the destination, with the service replaced by a recording stand-in, check each of these values (`two_runs_carry_their_own_generation_load_instant_and_offsets`).
 
 ## What a run does
 
 1. **Control table.** The control records of the commit protocol (the commit pointer with the
    committed cursors, and one receipt per committed run) are rows of the table
-   `runnel_control_objects` in the target schema: `path`, `generation`, `bytes` (base64 text) and
+   `clyote_control_objects` in the target schema: `path`, `generation`, `bytes` (base64 text) and
    `updated_at`. The run creates the table when it is absent and refuses a table of that name it
    did not make. It is a standard table, and Snowflake does not enforce a primary key on a
    standard table, so nothing in the service stops two rows of one path. See
@@ -184,7 +184,7 @@ the request is sent.
 
 ## Repair (experimental)
 
-`runnel repair` works on the stream's table of this destination when its `write_mode` is `append`. A window is one
+`clyote repair` works on the stream's table of this destination when its `write_mode` is `append`. A window is one
 Snowflake transaction in one SQL API request: the pointer row of the pipeline moves by the window's progress, the
 rows of the window replace or join the table's as `--dedup` says, and the stream's staging table is emptied. The
 cursor column must be declared as a date, a `date-time` or a `date-time-local` for `--dedup replace`; a primary key
@@ -196,7 +196,7 @@ drive a repair through the runtime against an in-memory stand-in for the SQL API
 the pointer fence, a lost answer, the re-run, the counts of the plan). They do not show how Snowflake answers the
 statements. It stays experimental until a repair runs end to end against a Snowflake account. No test through the
 binary covers a resume after a kill, `repair abandon` or the repair's telemetry on this destination. `--dedup replace`
-refuses a window bound the cursor column cannot hold (`RNL-REPAIR-BOUND-UNREPRESENTABLE`, as on the other table
+refuses a window bound the cursor column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`, as on the other table
 destinations; a `DATE` column holds midnights only); the refusal runs against the stand-in, not through the binary.
 
 ## Schema drift
@@ -208,7 +208,7 @@ destinations; a `DATE` column holds midnights only); the refusal runs against th
 
 A cursor the source proposed is written by the publication transaction and by nothing else. It
 therefore advances exactly when the rows it covers were committed, and a run that failed leaves
-the cursor where it was: the next run reads that range again. `runnel state` and `runnel status`
+the cursor where it was: the next run reads that range again. `clyote state` and `clyote status`
 read the same control table.
 
 ### When the answer to the publication is lost
@@ -231,10 +231,10 @@ run has expired (the run's deadline plus 60 seconds), the next run refuses with
 `pipeline_active`. After that, the next run reconciles from the control table: if the
 transaction committed in the meantime, the receipt answers and the run is reported as already
 done; if it did not, the run recovers the pipeline and runs from the committed cursor. Check
-with `runnel status` before retrying by hand. If `commit_outcome_unknown` persists across runs,
+with `clyote status` before retrying by hand. If `commit_outcome_unknown` persists across runs,
 the transaction is not finishing: look in Snowflake's query history for a long-running or queued
 statement on the control table, cancel it there, and run again. Drop any
-`runnel_stage_<32 hex digits>` table of the run once it is settled.
+`clyote_stage_<32 hex digits>` table of the run once it is settled.
 
 ## Keys the service does not enforce
 
@@ -272,7 +272,7 @@ offline. A hybrid table would enforce the key, and this destination does not use
 - Requests go only to `<account>.snowflakecomputing.com`, and the process egress policy refuses a
   private address, so private connectivity endpoints are not supported.
 - A staging table left by a run whose outcome was unknown, or whose process died, is not removed
-  by a later run. It is a transient table named `runnel_stage_<32 hex digits>`.
+  by a later run. It is a transient table named `clyote_stage_<32 hex digits>`.
 - The crate still holds an earlier planner for loading Parquet files from an external stage
   (`COPY INTO`). No run uses it.
 

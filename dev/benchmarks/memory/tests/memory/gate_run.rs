@@ -1,10 +1,10 @@
-//! The gate workload that runs the shipped `runnel run` (extraction, Avro staging, publication
+//! The gate workload that runs the shipped `clyote run` (extraction, Avro staging, publication
 //! and commit) against a fake provider and a fake Cloud Storage, both inside the container's
 //! cgroup. The measured process is the production binary's child; `memory-gate-workloads.tsv`
 //! lists it as `production-binary`.
 //!
 //! The fake keeps every staged object in memory, in this test process and so in the same
-//! cgroup: `memory.peak` overstates `runnel` by `fake_gcs_retained_bytes`. The child's own peak
+//! cgroup: `memory.peak` overstates `clyote` by `fake_gcs_retained_bytes`. The child's own peak
 //! is `process_peak_rss_kib`.
 
 use super::*;
@@ -15,7 +15,7 @@ use serde_json::json;
 /// the provider's certificate, and return its parsed JSON result and peak resident set. The run
 /// needs no secret and no control bucket; `HOME` is the scenario directory and the Google
 /// credential variable is removed, so no ambient credential can matter. A debug binary reads the
-/// certificate from `RUNNEL_TEST_CA_CERT` (it also works where `SSL_CERT_FILE` does not, as on
+/// certificate from `CLYOTE_TEST_CA_CERT` (it also works where `SSL_CERT_FILE` does not, as on
 /// macOS); a release binary refuses that variable and reads `SSL_CERT_FILE`.
 fn run_binary(
     binary: &Path,
@@ -46,11 +46,11 @@ fn run_binary(
         .env("HOME", &dir)
         .env_remove("GOOGLE_APPLICATION_CREDENTIALS")
         .env("SSL_CERT_FILE", &certificate)
-        .env("RUNNEL_GCS_LOOPBACK_ENDPOINT", fake.endpoint())
+        .env("CLYOTE_GCS_LOOPBACK_ENDPOINT", fake.endpoint())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     if debug {
-        command.env("RUNNEL_TEST_CA_CERT", &certificate);
+        command.env("CLYOTE_TEST_CA_CERT", &certificate);
     }
     let mut child = command.spawn().expect("the binary starts");
     let peak = ChildPeak::watch(child.id());
@@ -70,7 +70,7 @@ fn run_binary(
     (result, rss_kib)
 }
 
-/// `run_binary` on the production binary the gate names by `GATE_RUNNEL`.
+/// `run_binary` on the production binary the gate names by `GATE_CLYOTE`.
 fn run_production_run(
     name: &str,
     source: &Value,
@@ -78,7 +78,7 @@ fn run_production_run(
     fake: &FakeGcs,
 ) -> (Value, u64) {
     let binary =
-        std::env::var("GATE_RUNNEL").expect("GATE_RUNNEL names the production runnel binary");
+        std::env::var("GATE_CLYOTE").expect("GATE_CLYOTE names the production clyote binary");
     run_binary(Path::new(&binary), false, name, source, provider, fake)
 }
 
@@ -104,7 +104,7 @@ fn gzip_run_case(pages: usize) -> (Rows, TlsProvider, Value) {
     (rows, provider, source)
 }
 
-/// The shipped `runnel run` on `GATE_PAGES` pages of gzip JSON lines (the rows of
+/// The shipped `clyote run` on `GATE_PAGES` pages of gzip JSON lines (the rows of
 /// `gate_cli_gzip_jsonl`, so the numbers compare with the dry-run row), staged and published to
 /// a fake GCS in this cgroup.
 #[test]
@@ -124,21 +124,21 @@ fn gate_cli_run_gcs() {
     );
 }
 
-/// The same scenario on three pages against a debug `runnel`, when one is already built beside
-/// the test binaries (`target/debug/runnel`, built with the default features: a build without
+/// The same scenario on three pages against a debug `clyote`, when one is already built beside
+/// the test binaries (`target/debug/clyote`, built with the default features: a build without
 /// `gcs` refuses the run). It proves the workload's wiring (flags, egress,
 /// certificate, loopback endpoint, record count) without the gate; without such a binary it
 /// does nothing.
 #[test]
-#[ignore = "needs a debug runnel built with the default features: cargo build -p runnel, then --ignored"]
+#[ignore = "needs a debug clyote built with the default features: cargo build -p clyote, then --ignored"]
 fn debug_run_publishes_to_the_fake_gcs() {
     let binary = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .parent()
         .expect("the target directory")
         .join("debug")
-        .join("runnel");
+        .join("clyote");
     if !binary.is_file() {
-        println!("skipped: no debug runnel at {}", binary.display());
+        println!("skipped: no debug clyote at {}", binary.display());
         return;
     }
     let _serial = serial();

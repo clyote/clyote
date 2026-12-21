@@ -2,7 +2,7 @@
 # @MANIFEST_ID@ (the folder name the example YAML expects) and @GATEWAY@ (the address of the runner
 # host on the cluster's container network). One stream over the static file that
 # `deploy/orchestrators/e2e/fixture_server.py` serves.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: manifest
 id: @MANIFEST_ID@
 version: 0.1.0

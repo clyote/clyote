@@ -5,8 +5,8 @@ use super::retained::RetainedMeter;
 use super::{
     BatchLimits, ConfiguredRecordSink, DEFAULT_BUFFER_LIMIT, MAX_BUFFER_LIMIT, StagedObject, dedup,
 };
-use runnel_core::execution::retained_value_bytes;
-use runnel_core::execution::{
+use clyote_core::execution::retained_value_bytes;
+use clyote_core::execution::{
     DeduplicationProgress, DestinationBufferMetrics, DestinationConfig, ExecutionError, ObjectPort,
     RecordSink, SinkCompletion,
 };
@@ -52,13 +52,13 @@ impl<O: ObjectPort> ObjectPort for BorrowedObjectPort<'_, O> {
         self.0.put(path, data, timeout)
     }
 
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.0.file_sinks()
     }
 }
 
 const MAX_DEDUP_BUFFER_RECORDS: usize = 1_000_000;
-const MAX_DEDUP_BUFFER_BYTES: usize = runnel_core::dedup::MAX_DEDUP_BYTES;
+const MAX_DEDUP_BUFFER_BYTES: usize = clyote_core::dedup::MAX_DEDUP_BYTES;
 
 /// Buffers a run's mapped records, then merges each stream with its committed view and
 /// stages the deduplicated result.
@@ -89,7 +89,7 @@ pub struct DeduplicatingRecordSink<O: ObjectPort> {
     encoded_bytes: usize,
     retained: RetainedMeter,
     selected: Option<BTreeSet<usize>>,
-    reservation: Option<runnel_core::execution::MemoryPermit>,
+    reservation: Option<clyote_core::execution::MemoryPermit>,
     /// Iceberg field IDs for the merged output, for `table: iceberg`. Boxed to keep the sink small.
     iceberg_field_ids: Option<Box<IcebergIds>>,
     /// The opt-in spill merge, when a spill directory is configured.
@@ -264,14 +264,14 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
 }
 
 impl<O: ObjectPort> RecordSink for DeduplicatingRecordSink<O> {
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.object_store.file_sinks()
     }
 
     fn retain_destination_reservation(
         &mut self,
-        permit: runnel_core::execution::MemoryPermit,
-    ) -> Option<runnel_core::execution::MemoryPermit> {
+        permit: clyote_core::execution::MemoryPermit,
+    ) -> Option<clyote_core::execution::MemoryPermit> {
         self.reservation.replace(permit)
     }
     fn destination_buffer_metrics(&self) -> DestinationBufferMetrics {
@@ -311,9 +311,9 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
         {
             let first = self.ordinals.get(&stream_index).copied().unwrap_or(0);
             for (offset, record) in records.iter().enumerate() {
-                if let Some(path) = runnel_core::dedup::missing_primary_key_path(record, paths) {
+                if let Some(path) = clyote_core::dedup::missing_primary_key_path(record, paths) {
                     return Err(ExecutionError::Mapping(
-                        runnel_core::dedup::primary_key_missing_error(
+                        clyote_core::dedup::primary_key_missing_error(
                             stream_index,
                             first.saturating_add(offset),
                             path,
@@ -380,7 +380,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
 
     pub(crate) fn finish(
         mut self,
-        mut input: runnel_core::execution::DeduplicationInput,
+        mut input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
     ) -> Result<SinkCompletion, ExecutionError> {
         if input.max_records == 0
@@ -512,7 +512,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
     pub(crate) fn merge_window(
         &mut self,
         stream_index: usize,
-        mut input: runnel_core::execution::DeduplicationInput,
+        mut input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
     ) -> Result<Vec<StagedObject>, ExecutionError> {
         if self.spill.is_some()
@@ -542,7 +542,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
         }
         self.merged_windows += 1;
         let mut destination = self.destination.clone();
-        let directory = runnel_core::execution::stream_dir(&destination.stream_dirs, stream_index);
+        let directory = clyote_core::execution::stream_dir(&destination.stream_dirs, stream_index);
         destination.stream_dirs.insert(
             stream_index,
             format!("{directory}/merge-{:05}", self.merged_windows),
@@ -595,7 +595,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
     /// winners, written in the same key order, with the merge held to the sink's limit.
     fn finish_spilled(
         mut self,
-        mut input: runnel_core::execution::DeduplicationInput,
+        mut input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
     ) -> Result<SinkCompletion, ExecutionError> {
         let mut spill = self.spill.take().ok_or(ExecutionError::Configuration)?;

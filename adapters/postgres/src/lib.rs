@@ -1,23 +1,23 @@
 //! Bounded PostgreSQL source-family adapter.
 //!
-//! The source document is Runnel-native and describes only table/query
+//! The source document is Clyote-native and describes only table/query
 //! metadata. Pipeline secrets are supplied separately by the project
 //! pipeline and are resolved at execution time.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use postgres::Config;
-use postgres::config::SslMode;
-use postgres::types::{Kind, Type};
-use runnel_core::execution::{ExecutionError, ExecutionOutcome, SyncMode};
-use runnel_core::postgres_contract::{
+use clyote_core::execution::{ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::postgres_contract::{
     CursorKind, CursorValue, PostgresJsonKind, PostgresSslMode, parse_datetime, valid_identifier,
 };
-use runnel_core::sources::{
+use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition,
 };
+use postgres::Config;
+use postgres::config::SslMode;
+use postgres::types::{Kind, Type};
 use serde_json::{Value, json};
 
 use document_fields::{diag, reject_unknown, string, string_array};
@@ -85,7 +85,7 @@ impl SourceAdapter for PostgresSource {
         &self,
         source_document: &Value,
         pipeline: &Value,
-    ) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+    ) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
         compile_document(source_document, pipeline)
     }
 
@@ -97,10 +97,10 @@ impl SourceAdapter for PostgresSource {
 #[cfg(feature = "gcp-iam")]
 const CLOUD_SQL_LOGIN_SCOPE: &str = "https://www.googleapis.com/auth/sqlservice.login";
 
-fn validate_auth_tls(auth: &str, ssl_mode: PostgresSslMode) -> Result<(), runnel_core::Diagnostic> {
+fn validate_auth_tls(auth: &str, ssl_mode: PostgresSslMode) -> Result<(), clyote_core::Diagnostic> {
     if auth == "gcp_iam" && ssl_mode == PostgresSslMode::Disable {
         return Err(diag(
-            "RNL-POSTGRES-IAM-NEEDS-TLS",
+            "CLY-POSTGRES-IAM-NEEDS-TLS",
             "pipeline",
             "/config/ssl_mode",
             "GCP IAM authentication requires TLS. Set ssl_mode to verify-full.",
@@ -172,9 +172,9 @@ fn check_statements(
         }
         columns.push(quote_identifier(cursor));
     }
-    let selected = runnel_core::sources::columns::from_plan(query_plan)?;
+    let selected = clyote_core::sources::columns::from_plan(query_plan)?;
     let select_list =
-        runnel_core::sources::columns::select_list(selected.as_deref(), &quote_identifier);
+        clyote_core::sources::columns::select_list(selected.as_deref(), &quote_identifier);
     Ok(CheckStatements {
         table: format!("SELECT {select_list} FROM {table_sql} LIMIT 0"),
         all_columns: selected
@@ -190,14 +190,14 @@ fn check_statements(
 fn compile_document(
     document: &Value,
     pipeline: &Value,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let config = pipeline
         .get("config")
         .and_then(Value::as_object)
         .cloned()
         .ok_or_else(|| {
             diag(
-                "RNL-POSTGRES-CONFIG-INVALID",
+                "CLY-POSTGRES-CONFIG-INVALID",
                 "pipeline",
                 "/config",
                 "Pipeline requires a PostgreSQL config object.",
@@ -222,7 +222,7 @@ fn compile_document(
     )
     .ok_or_else(|| {
         diag(
-            "RNL-POSTGRES-SSL-MODE-INVALID",
+            "CLY-POSTGRES-SSL-MODE-INVALID",
             "pipeline",
             "/config/ssl_mode",
             "ssl_mode must be verify-full or disable.",
@@ -238,7 +238,7 @@ fn compile_document(
     match auth {
         "password" if !has_password_ref => {
             return Err(diag(
-                "RNL-POSTGRES-PASSWORD-REFERENCE-MISSING",
+                "CLY-POSTGRES-PASSWORD-REFERENCE-MISSING",
                 "pipeline",
                 "/secrets/password",
                 "PostgreSQL password must be supplied through a secret reference.",
@@ -246,7 +246,7 @@ fn compile_document(
         }
         "gcp_iam" if !cfg!(feature = "gcp-iam") => {
             return Err(diag(
-                "RNL-POSTGRES-IAM-NOT-COMPILED",
+                "CLY-POSTGRES-IAM-NOT-COMPILED",
                 "pipeline",
                 "/config/auth",
                 "GCP IAM authentication needs a build with the gcp-iam feature.",
@@ -255,7 +255,7 @@ fn compile_document(
         "password" | "gcp_iam" => {}
         _ => {
             return Err(diag(
-                "RNL-POSTGRES-AUTH-INVALID",
+                "CLY-POSTGRES-AUTH-INVALID",
                 "pipeline",
                 "/config/auth",
                 "auth must be password or gcp_iam.",
@@ -274,7 +274,7 @@ fn compile_document(
     let has_key = secret_reference("client_key");
     if has_certificate != has_key {
         return Err(diag(
-            "RNL-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE",
+            "CLY-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE",
             "pipeline",
             "/secrets/client_certificate",
             "Client authentication needs both client_certificate and client_key secret references.",
@@ -282,7 +282,7 @@ fn compile_document(
     }
     if has_certificate && ssl_mode == PostgresSslMode::Disable {
         return Err(diag(
-            "RNL-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS",
+            "CLY-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS",
             "pipeline",
             "/config/ssl_mode",
             "Client authentication needs TLS; ssl_mode disable is not compatible with a client certificate.",
@@ -293,11 +293,11 @@ fn compile_document(
         &["api_version", "kind", "streams"],
         "source",
         "",
-        "RNL-POSTGRES-SOURCE-INVALID",
+        "CLY-POSTGRES-SOURCE-INVALID",
     )?;
     if document.get("kind").and_then(Value::as_str) != Some("postgres") {
         return Err(diag(
-            "RNL-POSTGRES-SOURCE-INVALID",
+            "CLY-POSTGRES-SOURCE-INVALID",
             "source",
             "/kind",
             "Source kind must be postgres.",
@@ -319,7 +319,7 @@ fn compile_document(
         .filter(|s| !s.is_empty() && s.len() <= MAX_STREAMS)
         .ok_or_else(|| {
             diag(
-                "RNL-POSTGRES-STREAMS-INVALID",
+                "CLY-POSTGRES-STREAMS-INVALID",
                 "source",
                 "/streams",
                 "PostgreSQL source must define between 1 and 256 streams.",
@@ -343,14 +343,14 @@ fn compile_document(
             ],
             "source",
             &path,
-            "RNL-POSTGRES-STREAM-INVALID",
+            "CLY-POSTGRES-STREAM-INVALID",
         )?;
         let name = string(item, "name", &path)?;
         let schema = match item.get("schema") {
             None => "public",
             Some(value) => value.as_str().ok_or_else(|| {
                 diag(
-                    "RNL-POSTGRES-STREAM-INVALID",
+                    "CLY-POSTGRES-STREAM-INVALID",
                     "source",
                     &path,
                     "schema must be a string.",
@@ -360,7 +360,7 @@ fn compile_document(
         let table = string(item, "table", &path)?;
         if !valid_identifier(schema) || !valid_identifier(table) || !valid_identifier(name) {
             return Err(diag(
-                "RNL-POSTGRES-IDENTIFIER-INVALID",
+                "CLY-POSTGRES-IDENTIFIER-INVALID",
                 "source",
                 &path,
                 "Schema, table, and stream names must be simple PostgreSQL identifiers (letters or underscore first; then letters, digits, or underscore).",
@@ -368,7 +368,7 @@ fn compile_document(
         }
         if !names.insert(name.to_owned()) {
             return Err(diag(
-                "RNL-POSTGRES-STREAM-DUPLICATE",
+                "CLY-POSTGRES-STREAM-DUPLICATE",
                 "source",
                 &path,
                 "PostgreSQL stream names must be unique.",
@@ -377,7 +377,7 @@ fn compile_document(
         let primary_key = string_array(item, "primary_key", &path)?;
         if primary_key.is_empty() || primary_key.iter().any(|field| !valid_identifier(field)) {
             return Err(diag(
-                "RNL-POSTGRES-PRIMARY-KEY-INVALID",
+                "CLY-POSTGRES-PRIMARY-KEY-INVALID",
                 "source",
                 &path,
                 "Each stream requires one or more safe primary-key column names.",
@@ -387,7 +387,7 @@ fn compile_document(
             None | Some(Value::Null) => None,
             Some(value) => Some(value.as_str().ok_or_else(|| {
                 diag(
-                    "RNL-POSTGRES-CURSOR-INVALID",
+                    "CLY-POSTGRES-CURSOR-INVALID",
                     "source",
                     &path,
                     "cursor_field must be a string.",
@@ -396,7 +396,7 @@ fn compile_document(
         };
         if cursor.is_some_and(|field| !valid_identifier(field)) {
             return Err(diag(
-                "RNL-POSTGRES-CURSOR-INVALID",
+                "CLY-POSTGRES-CURSOR-INVALID",
                 "source",
                 &path,
                 "Cursor field must be a safe PostgreSQL column identifier.",
@@ -408,7 +408,7 @@ fn compile_document(
             Some(Value::String(kind)) if kind == "datetime" => CursorKind::Datetime,
             Some(_) => {
                 return Err(diag(
-                    "RNL-POSTGRES-CURSOR-KIND-INVALID",
+                    "CLY-POSTGRES-CURSOR-KIND-INVALID",
                     "source",
                     &path,
                     "cursor_kind must be `incrementing` or `datetime`.",
@@ -417,7 +417,7 @@ fn compile_document(
         };
         if cursor.is_none() && item.get("cursor_kind").is_some() {
             return Err(diag(
-                "RNL-POSTGRES-CURSOR-KIND-INVALID",
+                "CLY-POSTGRES-CURSOR-KIND-INVALID",
                 "source",
                 &path,
                 "cursor_kind requires a cursor_field.",
@@ -429,7 +429,7 @@ fn compile_document(
             .unwrap_or_else(|| json!({"type":"object"}));
         if !json_schema.is_object() {
             return Err(diag(
-                "RNL-POSTGRES-SCHEMA-INVALID",
+                "CLY-POSTGRES-SCHEMA-INVALID",
                 "source",
                 &path,
                 "json_schema must be a JSON Schema object.",
@@ -466,7 +466,7 @@ fn compile_document(
         .and_then(Value::as_array)
         .ok_or_else(|| {
             diag(
-                "RNL-POSTGRES-SELECTION-INVALID",
+                "CLY-POSTGRES-SELECTION-INVALID",
                 "pipeline",
                 "/streams",
                 "Pipeline must select PostgreSQL streams.",
@@ -480,18 +480,18 @@ fn compile_document(
             &[
                 "name",
                 "sync_mode",
-                runnel_core::sources::columns::COLUMNS_FIELD,
+                clyote_core::sources::columns::COLUMNS_FIELD,
             ],
             "pipeline",
             "/streams",
-            "RNL-POSTGRES-SELECTION-INVALID",
+            "CLY-POSTGRES-SELECTION-INVALID",
         )?;
         let name = selection
             .get("name")
             .and_then(Value::as_str)
             .ok_or_else(|| {
                 diag(
-                    "RNL-POSTGRES-SELECTION-INVALID",
+                    "CLY-POSTGRES-SELECTION-INVALID",
                     "pipeline",
                     "/streams",
                     "Each stream selection requires a name.",
@@ -502,7 +502,7 @@ fn compile_document(
             .position(|stream| stream.name == name)
             .ok_or_else(|| {
                 diag(
-                    "RNL-POSTGRES-SELECTION-INVALID",
+                    "CLY-POSTGRES-SELECTION-INVALID",
                     "pipeline",
                     "/streams",
                     "Pipeline selects a stream not declared by the source.",
@@ -510,7 +510,7 @@ fn compile_document(
             })?;
         if !selected.insert(index) {
             return Err(diag(
-                "RNL-POSTGRES-SELECTION-INVALID",
+                "CLY-POSTGRES-SELECTION-INVALID",
                 "pipeline",
                 "/streams",
                 "Pipeline selects the same stream more than once.",
@@ -521,7 +521,7 @@ fn compile_document(
             Some("incremental") => SyncMode::Incremental,
             _ => {
                 return Err(diag(
-                    "RNL-POSTGRES-SELECTION-INVALID",
+                    "CLY-POSTGRES-SELECTION-INVALID",
                     "pipeline",
                     "/streams",
                     "sync_mode must be full_refresh or incremental.",
@@ -530,7 +530,7 @@ fn compile_document(
         };
         if !streams[index].supported_sync_modes.contains(&mode) {
             return Err(diag(
-                "RNL-POSTGRES-SELECTION-INVALID",
+                "CLY-POSTGRES-SELECTION-INVALID",
                 "pipeline",
                 "/streams",
                 "Incremental mode requires a cursor_field in the source document.",
@@ -543,7 +543,7 @@ fn compile_document(
     }
     if selected_streams.is_empty() {
         return Err(diag(
-            "RNL-POSTGRES-SELECTION-INVALID",
+            "CLY-POSTGRES-SELECTION-INVALID",
             "pipeline",
             "/streams",
             "Pipeline must select at least one stream.",
@@ -632,7 +632,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         .get("replication_method")
         .and_then(Value::as_str)
         == Some("cdc");
-    if matches!(context.mode, runnel_core::execution::Mode::Discover) && !dynamic_catalog {
+    if matches!(context.mode, clyote_core::execution::Mode::Discover) && !dynamic_catalog {
         for selected in &context.selected_streams {
             let schema = plan
                 .get(selected.source_index)
@@ -658,9 +658,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             #[cfg(feature = "gcp-iam")]
             {
                 let mut provider =
-                    runnel_gcp_auth::GoogleAdcTokenProvider::with_scopes(&[CLOUD_SQL_LOGIN_SCOPE]);
+                    clyote_gcp_auth::GoogleAdcTokenProvider::with_scopes(&[CLOUD_SQL_LOGIN_SCOPE]);
                 let token =
-                    runnel_gcp_auth::GoogleTokenPort::access_token(&mut provider, secret_timeout)
+                    clyote_gcp_auth::GoogleTokenPort::access_token(&mut provider, secret_timeout)
                         .map_err(|_| ExecutionError::Secret)?;
                 (
                     token.expose_to_authorization_header().to_owned(),
@@ -723,7 +723,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
     ));
     check_run_control(&mut context)?;
     let mut client = connect_client(&mut options, ssl_mode, client_auth)?;
-    if matches!(context.mode, runnel_core::execution::Mode::Discover) {
+    if matches!(context.mode, clyote_core::execution::Mode::Discover) {
         let schemas_filter: Option<Vec<String>> = context
             .config
             .get("schemas")
@@ -738,7 +738,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             cdc::discover_catalog(&mut client, schemas_filter.as_deref(), cdc_enabled)?;
         return Ok(outcome);
     }
-    if cdc_enabled && !matches!(context.mode, runnel_core::execution::Mode::Check) {
+    if cdc_enabled && !matches!(context.mode, clyote_core::execution::Mode::Check) {
         let slot_name = context
             .adapter_plan
             .and_then(|value| value.get("cdc_slot"))
@@ -747,7 +747,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         cdc::execute_cdc(&mut client, &mut context, plan, slot_name, &mut outcome)?;
         return Ok(outcome);
     }
-    if matches!(context.mode, runnel_core::execution::Mode::Check) {
+    if matches!(context.mode, clyote_core::execution::Mode::Check) {
         if cdc_enabled {
             cdc::check_prerequisites(&mut client)?;
         }
@@ -786,7 +786,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
     let mut records_used = 0usize;
     let mut total_bytes = 0usize;
     let page_limit = match context.mode {
-        runnel_core::execution::Mode::Sample { pages } => context.limits.pages.min(pages),
+        clyote_core::execution::Mode::Sample { pages } => context.limits.pages.min(pages),
         _ => context.limits.pages,
     };
     let selected_streams = context.selected_streams.clone();
@@ -832,7 +832,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         ensure_supported_types(schema_statement.columns())?;
         let cursor_kind = query_cursor_kind(query_plan)?;
         let cursor_sql = ensure_cursor_type(schema_statement.columns(), cursor_field, cursor_kind)?;
-        let incremental = selected.source_mode == runnel_core::commit::SourceSyncMode::Incremental;
+        let incremental = selected.source_mode == clyote_core::commit::SourceSyncMode::Incremental;
         let committed_cursor = if incremental {
             context
                 .committed_cursor_states
@@ -866,14 +866,14 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                             };
                         (
                             format!(
-                                "SELECT row_to_json(runnel_table)::text AS encoded_row, runnel_table.{cursor} AS cursor_value FROM {from_sql} AS runnel_table WHERE runnel_table.{cursor} > $1::{cast}"
+                                "SELECT row_to_json(clyote_table)::text AS encoded_row, clyote_table.{cursor} AS cursor_value FROM {from_sql} AS clyote_table WHERE clyote_table.{cursor} > $1::{cast}"
                             ),
                             vec![parameter],
                         )
                     }
                     None => (
                         format!(
-                            "SELECT row_to_json(runnel_table)::text AS encoded_row, runnel_table.{cursor} AS cursor_value FROM {from_sql} AS runnel_table"
+                            "SELECT row_to_json(clyote_table)::text AS encoded_row, clyote_table.{cursor} AS cursor_value FROM {from_sql} AS clyote_table"
                         ),
                         Vec::new(),
                     ),
@@ -881,7 +881,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             } else {
                 (
                     format!(
-                        "SELECT row_to_json(runnel_table)::text AS encoded_row, NULL::bigint AS cursor_value FROM {from_sql} AS runnel_table"
+                        "SELECT row_to_json(clyote_table)::text AS encoded_row, NULL::bigint AS cursor_value FROM {from_sql} AS clyote_table"
                     ),
                     Vec::new(),
                 )
@@ -892,7 +892,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             ""
         };
         let sql = format!(
-            "SELECT CASE WHEN octet_length(encoded_row) <= {max_record_bytes} THEN encoded_row ELSE NULL END, octet_length(encoded_row)::bigint, octet_length(encoded_row) <= {max_record_bytes}, cursor_value FROM ({source_rows_sql}) AS runnel_rows{order}"
+            "SELECT CASE WHEN octet_length(encoded_row) <= {max_record_bytes} THEN encoded_row ELSE NULL END, octet_length(encoded_row)::bigint, octet_length(encoded_row) <= {max_record_bytes}, cursor_value FROM ({source_rows_sql}) AS clyote_rows{order}"
         );
         let refs = params
             .iter()
@@ -1001,7 +1001,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             pages_used += 1;
         }
         if incremental && let Some(cursor_value) = max_cursor {
-            use runnel_core::commit::CursorStateKind;
+            use clyote_core::commit::CursorStateKind;
             let (kind, value) = match cursor_value {
                 CursorValue::Integer(value) => (CursorStateKind::Incrementing, json!(value)),
                 CursorValue::Datetime(value) => (

@@ -53,7 +53,7 @@ fn stored() -> model::Object {
         .set_metageneration(2_i64)
         .set_size(7_i64)
         .set_content_type("audio/ogg")
-        .set_metadata([("runnel-sha256", "a".repeat(64))])
+        .set_metadata([("clyote-sha256", "a".repeat(64))])
 }
 #[derive(Debug)]
 struct Control {
@@ -79,7 +79,7 @@ impl google_cloud_storage::stub::StorageControl for Control {
         assert_eq!(request.if_metageneration_match, Some(1));
         assert_eq!(
             request.update_mask.unwrap().paths,
-            ["metadata.runnel-sha256"]
+            ["metadata.clyote-sha256"]
         );
         let object = request.object.unwrap();
         assert_eq!(object.bucket, "projects/_/buckets/example-bucket");
@@ -87,7 +87,7 @@ impl google_cloud_storage::stub::StorageControl for Control {
         assert_eq!(object.generation, 42);
         assert_eq!(
             object.metadata,
-            HashMap::from([("runnel-sha256".into(), "a".repeat(64))])
+            HashMap::from([("clyote-sha256".into(), "a".repeat(64))])
         );
         self.calls.lock().unwrap().push("patch");
         Ok(google_cloud_gax::response::Response::from(stored()))
@@ -149,7 +149,7 @@ fn metadata_operations_dispatch_guarded_sdk_requests_and_restore_the_runtime() {
             "files/example.opus",
             42,
             1,
-            HashMap::from([("runnel-sha256".into(), "a".repeat(64))]),
+            HashMap::from([("clyote-sha256".into(), "a".repeat(64))]),
             timeout
         ),
         metadata(stored())
@@ -187,7 +187,7 @@ fn metadata_rejects_missing_versions_and_negative_sizes() {
         assert_eq!(metadata(object), Err(ObjectError::Storage));
     }
     assert_eq!(
-        metadata(stored()).unwrap().metadata["runnel-sha256"],
+        metadata(stored()).unwrap().metadata["clyote-sha256"],
         "a".repeat(64)
     );
 }

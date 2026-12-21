@@ -4,7 +4,7 @@
 //! for arbitrary-precision numbers. Borrowing each subtree avoids copying raw
 //! document text at every nesting level; the owned Value is the final record.
 
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, value::RawValue};
 

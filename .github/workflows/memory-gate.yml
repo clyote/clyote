@@ -1,7 +1,7 @@
 name: Linux memory gate
 # Runs the extraction workloads under real cgroup memory limits (512 MiB and 1 GiB), judged by
 # the kernel's memory.peak and OOM events, with no exemption for any workload (the table is
-# dev/scripts/memory-gate-workloads.tsv). Some workloads run the shipped `runnel` binary as a child. See
+# dev/scripts/memory-gate-workloads.tsv). Some workloads run the shipped `clyote` binary as a child. See
 # docs/operations/memory-sizing.md. The build is long, so it runs for changes that can move memory,
 # on demand, and weekly.
 on:
@@ -16,21 +16,21 @@ on:
   pull_request:
     # The current workloads use HTTP/core/formats, the GCS crates and CLI dry-run, not the PostgreSQL
     # source or DuckDB sink. Add their paths when adapter workloads join the table. The test
-    # `every_path_filter_matches_a_file` in runnel/cli/tests/workflow_policy.rs fails when a filter
+    # `every_path_filter_matches_a_file` in clyote/cli/tests/workflow_policy.rs fails when a filter
     # here stops matching a file.
     paths:
-      - 'runnel/core/**'
+      - 'clyote/core/**'
       - 'common/http/**'
       - 'common/formats/**'
       - 'common/runtime/**'
       - 'providers/gcp/gcs/**'
       - 'providers/gcp/gcs-client/**'
       - 'providers/gcp/gcp-auth/**'
-      - 'runnel/cli/**'
+      - 'clyote/cli/**'
       - 'dev/benchmarks/memory/**'
       - 'dev/scripts/memory-cgroup-gate.sh'
-      - 'dev/tools/runnel-ci/**'
-      - 'dev/scripts/runnel-ci.sh'
+      - 'dev/tools/clyote-ci/**'
+      - 'dev/scripts/clyote-ci.sh'
       - 'dev/scripts/ci-environment.sh'
       - 'dev/scripts/record-ci-environment.sh'
       - 'dev/scripts/memory-gate-workloads.tsv'
@@ -67,42 +67,42 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Require managed Linux before any Docker call
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           source dev/scripts/ci-environment.sh
-          runnel_require_hosted_linux
+          clyote_require_hosted_linux
       - name: Record tested checkout and toolchain
         run: dev/scripts/record-ci-environment.sh target/memory-gate/ci
       - name: Gate verifier tests
-        run: cargo test --locked -p runnel-ci --test memory_gate
+        run: cargo test --locked -p clyote-ci --test memory_gate
       # The gate refuses to pull, so the pinned images come from this step. Pulling a tag in another
       # step would not provide the digest the gate inspects.
       - name: Pull the pinned toolchain and runtime images
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/memory-cgroup-gate.sh pull
       - name: Require cgroup v2 with memory.peak
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           docker run --rm --memory 64m "$(dev/scripts/memory-cgroup-gate.sh runtime-image)" \
             sh -c 'test -r /sys/fs/cgroup/memory.peak && cat /sys/fs/cgroup/memory.max'
       - name: Build the workloads and the production binary in the production toolchain image
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/memory-cgroup-gate.sh build
       # Each limit is judged independently; a failure at 512 MiB must not hide the 1 GiB result.
       - name: Gate at 512 MiB
         id: gate-512
         continue-on-error: true
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/memory-cgroup-gate.sh run 512
       - name: Gate at 1 GiB
         id: gate-1024
         continue-on-error: true
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/memory-cgroup-gate.sh run 1024
       - name: Retain gate evidence
         if: always()
@@ -112,7 +112,7 @@ jobs:
           path: |
             target/memory-gate/evidence-512
             target/memory-gate/evidence-1024
-            target/memory-gate/build-runnel.log
+            target/memory-gate/build-clyote.log
             target/memory-gate/build.jsonl
             target/memory-gate/ci
           if-no-files-found: warn

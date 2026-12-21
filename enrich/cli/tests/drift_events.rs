@@ -15,23 +15,23 @@ use std::thread;
 use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
-use fixture::{Memo, Ops, Settings, World};
-use runnel_enrich::stats::{ClassificationStats, OperationRunStats, Suggestion};
-use runnel_enrich_cli::stats;
-use runnel_enrich_cli::store::ResultStore;
-use runnel_enrich_cli::taxonomy::drift::{
+use clyote_enrich::stats::{ClassificationStats, OperationRunStats, Suggestion};
+use clyote_enrich_cli::stats;
+use clyote_enrich_cli::store::ResultStore;
+use clyote_enrich_cli::taxonomy::drift::{
     self, EVENT_TYPE, Event, Settings as DriftSettings, Status,
 };
-use runnel_enrich_cli::taxonomy::select;
-use runnel_enrich_cli::validate::{ValidateArgs, check};
-use runnel_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
-use runnel_local::LocalObjectStore;
-use runnel_pubsub::PubSubPublisher;
+use clyote_enrich_cli::taxonomy::select;
+use clyote_enrich_cli::validate::{ValidateArgs, check};
+use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
+use clyote_local::LocalObjectStore;
+use clyote_pubsub::PubSubPublisher;
+use fixture::{Memo, Ops, Settings, World};
 use serde_json::{Value, json};
 use tiny_http::{Response, Server, StatusCode};
 
 const TOPIC: &str = "projects/example-project/topics/taxonomy-events";
-const SOURCE: &str = "urn:runnel:example-org:pipelines:surveys-topic";
+const SOURCE: &str = "urn:clyote:example-org:pipelines:surveys-topic";
 const APPROVED: &str = "api_version: enrich/v1
 kind: taxonomy
 name: growth-topic
@@ -179,14 +179,14 @@ fn one_proposed_taxonomy_sends_one_event_through_the_shared_events_path() {
     stats::write_run(&store, "surveys-topic", &[drifted_stats("run-1")]).unwrap();
     let (endpoint, log) = serve();
     let announcer_endpoint = endpoint.clone();
-    let mut announce = move |loaded: &runnel_core::ValidatedConfiguration,
+    let mut announce = move |loaded: &clyote_core::ValidatedConfiguration,
                              key: &str,
                              version: &str,
                              data: &Value| {
         let mut publisher = PubSubPublisher::loopback(&announcer_endpoint, Token)
             .expect("a loopback endpoint")
             .with_backoff(Duration::from_millis(1));
-        runnel_runtime::events::announce_with(
+        clyote_runtime::events::announce_with(
             loaded,
             EVENT_TYPE,
             key,
@@ -194,11 +194,11 @@ fn one_proposed_taxonomy_sends_one_event_through_the_shared_events_path() {
             data,
             &mut publisher,
         )
-        .map(|sent| sent == runnel_runtime::events::Announced::Sent)
+        .map(|sent| sent == clyote_runtime::events::Announced::Sent)
         .map_err(|error| error.code().to_owned())
     };
     let settings = DriftSettings {
-        drift: runnel_enrich::Drift {
+        drift: clyote_enrich::Drift {
             other_threshold: 0.15,
             window_days: 7,
             min_items: 10,
@@ -291,11 +291,11 @@ fn a_topic_that_refuses_the_event_is_reported_and_the_draft_stays() {
     stats::write_run(&store, "surveys-topic", &[drifted_stats("run-1")]).unwrap();
     // Nothing listens on this port.
     let mut announce =
-        |loaded: &runnel_core::ValidatedConfiguration, key: &str, version: &str, data: &Value| {
+        |loaded: &clyote_core::ValidatedConfiguration, key: &str, version: &str, data: &Value| {
             let mut publisher = PubSubPublisher::loopback("http://127.0.0.1:9", Token)
                 .expect("a loopback endpoint")
                 .with_backoff(Duration::from_millis(1));
-            runnel_runtime::events::announce_with(
+            clyote_runtime::events::announce_with(
                 loaded,
                 EVENT_TYPE,
                 key,
@@ -303,11 +303,11 @@ fn a_topic_that_refuses_the_event_is_reported_and_the_draft_stays() {
                 data,
                 &mut publisher,
             )
-            .map(|sent| sent == runnel_runtime::events::Announced::Sent)
+            .map(|sent| sent == clyote_runtime::events::Announced::Sent)
             .map_err(|error| error.code().to_owned())
         };
     let settings = DriftSettings {
-        drift: runnel_enrich::Drift {
+        drift: clyote_enrich::Drift {
             other_threshold: 0.15,
             window_days: 7,
             min_items: 10,
@@ -354,12 +354,12 @@ fn a_destination_without_an_events_block_sends_nothing() {
     let store = store(&world);
     stats::write_run(&store, "surveys-topic", &[drifted_stats("run-1")]).unwrap();
     let (endpoint, log) = serve();
-    let mut announce = move |loaded: &runnel_core::ValidatedConfiguration,
+    let mut announce = move |loaded: &clyote_core::ValidatedConfiguration,
                              key: &str,
                              version: &str,
                              data: &Value| {
         let mut publisher = PubSubPublisher::loopback(&endpoint, Token).expect("loopback");
-        runnel_runtime::events::announce_with(
+        clyote_runtime::events::announce_with(
             loaded,
             EVENT_TYPE,
             key,
@@ -367,11 +367,11 @@ fn a_destination_without_an_events_block_sends_nothing() {
             data,
             &mut publisher,
         )
-        .map(|sent| sent == runnel_runtime::events::Announced::Sent)
+        .map(|sent| sent == clyote_runtime::events::Announced::Sent)
         .map_err(|error| error.code().to_owned())
     };
     let settings = DriftSettings {
-        drift: runnel_enrich::Drift {
+        drift: clyote_enrich::Drift {
             other_threshold: 0.15,
             window_days: 7,
             min_items: 10,

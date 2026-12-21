@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{CommitControlPort, RunFailure, RunManifest, read_idle_manifest};
-use runnel_core::destinations::DynCancellation;
-use runnel_core::execution::{CancellationPort, Clock, ObjectPort, SecretPort, SystemClock};
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{CommitControlPort, RunFailure, RunManifest, read_idle_manifest};
+use clyote_core::destinations::DynCancellation;
+use clyote_core::execution::{CancellationPort, Clock, ObjectPort, SecretPort, SystemClock};
 
 use crate::budget::AfterRunBudget;
 use crate::object::EventsBefore;
@@ -25,7 +25,7 @@ use super::shared::SharedControl;
 const POINTER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Iceberg catalogs opened per output table before the transform run starts.
-pub type Catalogs = BTreeMap<String, Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>>;
+pub type Catalogs = BTreeMap<String, Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>>;
 
 /// Iceberg catalog and post-commit publication strategy for [`run_transform_pipeline_with`] and
 /// [`output_runner_with`]. Production runs use [`ProductionPublication`]; tests supply an
@@ -36,7 +36,7 @@ pub trait PublicationDriver {
         &mut self,
         loaded: &ValidatedConfiguration,
         secrets: &mut S,
-    ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, RunFailure>;
+    ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, RunFailure>;
 
     /// Publishes an output run's flat parts, pending or newly committed Iceberg snapshot and domain
     /// events. The outer run holds a lease that nothing renews meanwhile, so the publication ends
@@ -53,7 +53,7 @@ pub trait PublicationDriver {
     );
 }
 
-/// Production publication driver wired to `runnel-runtime`.
+/// Production publication driver wired to `clyote-runtime`.
 #[derive(Clone, Copy, Default)]
 pub struct ProductionPublication;
 
@@ -62,7 +62,7 @@ impl PublicationDriver for ProductionPublication {
         &mut self,
         loaded: &ValidatedConfiguration,
         secrets: &mut S,
-    ) -> Result<Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>, RunFailure> {
+    ) -> Result<Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>, RunFailure> {
         crate::object::prepare_iceberg_catalog(loaded, secrets)
     }
 
@@ -91,7 +91,7 @@ impl PublicationDriver for ProductionPublication {
 /// run that stages nothing, on a reused key and on an output committed earlier) asks this first.
 pub fn output_needs_publication(loaded: &ValidatedConfiguration) -> bool {
     let declares_events =
-        runnel_core::destinations::destination_document(&loaded.destination_bytes)
+        clyote_core::destinations::destination_document(&loaded.destination_bytes)
             .is_some_and(|destination| destination.get("events").is_some());
     #[cfg(feature = "gcs")]
     let declares_flat_parts = crate::flat_parts::declares(loaded);
@@ -99,13 +99,13 @@ pub fn output_needs_publication(loaded: &ValidatedConfiguration) -> bool {
     let declares_flat_parts = false;
     declares_events
         || declares_flat_parts
-        || runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes)
+        || clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes)
 }
 
 fn output_retry_run_id(pipeline_id: &str, scope_id: &str) -> String {
     uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
-        format!("runnel:derived:{pipeline_id}:idle:{scope_id}").as_bytes(),
+        format!("clyote:derived:{pipeline_id}:idle:{scope_id}").as_bytes(),
     )
     .to_string()
 }
@@ -193,7 +193,7 @@ pub fn retry_output_publication<C, D>(
     shared_control: &mut SharedControl<C>,
     catalogs: &mut Catalogs,
     driver: &mut D,
-    outer_idle: Option<&mut runnel_core::commit::IdleRun>,
+    outer_idle: Option<&mut clyote_core::commit::IdleRun>,
 ) -> Vec<String>
 where
     C: CommitControlPort,
@@ -247,7 +247,7 @@ where
         return vec![record_pending_warning(output, reason)];
     }
     let catalog = catalog.map(|catalog| {
-        Box::new(budget.bound(catalog)) as Box<dyn runnel_iceberg::IcebergCatalog + Send>
+        Box::new(budget.bound(catalog)) as Box<dyn clyote_iceberg::IcebergCatalog + Send>
     });
     if let Err(failure) =
         crate::object::iceberg_prepare_idle_run(&output.loaded, retry_run_id, catalog, budget)
@@ -392,7 +392,7 @@ where
 fn execute_output<C, O, F, D>(
     mut run: NestedRun<'_, C>,
     objects: &F,
-    catalog: Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>,
+    catalog: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
     driver: &mut D,
 ) -> Result<RunManifest, RunFailure>
 where
@@ -427,7 +427,7 @@ where
 fn run_output<C: CommitControlPort>(
     run: &mut NestedRun<'_, C>,
     objects: impl ObjectPort,
-    catalog: Option<Box<dyn runnel_iceberg::IcebergCatalog + Send>>,
+    catalog: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
 ) -> Result<(RunManifest, bool), RunFailure> {
     crate::object::run_staging_parts_prepared(
         &run.output.loaded,
@@ -435,7 +435,7 @@ fn run_output<C: CommitControlPort>(
         run.attempt_id,
         run.owner,
         run.limits,
-        runnel_formats::BatchLimits::run_default(),
+        clyote_formats::BatchLimits::run_default(),
         objects,
         &mut *run.control,
         &mut NoHttp,

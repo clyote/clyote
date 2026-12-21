@@ -2,13 +2,13 @@
 //! by modification time.
 use super::*;
 use crate::LocalFileSink;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitPointer, CommittedRun, ObjectRef, POINTER_SCHEMA_VERSION,
     SourceSyncMode, StreamView, WriteMode, parse_pointer_object, pointer_path,
 };
-use runnel_core::execution::{CancellationPort, ObjectPort};
-use runnel_core::file_download::{FileCreate, FileSink};
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::execution::{CancellationPort, ObjectPort};
+use clyote_core::file_download::{FileCreate, FileSink};
+use clyote_core::mapping::OutputIdentity;
 use sha2::Digest;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,7 +33,7 @@ impl Drop for Fixture {
 
 fn fixture() -> Fixture {
     let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-        "runnel-local-files-gc-{}-{}",
+        "clyote-local-files-gc-{}-{}",
         std::process::id(),
         CASE.fetch_add(1, Ordering::SeqCst)
     ));
@@ -248,7 +248,7 @@ fn a_leftover_temporary_file_goes_by_the_same_age_rule() {
     let mut fixture = fixture();
     fixture.land("kept.opus");
     let directory = fixture.root.join(name("kept.opus"));
-    let leftover = directory.parent().unwrap().join(".runnel-file-4242-0");
+    let leftover = directory.parent().unwrap().join(".clyote-file-4242-0");
     fs::write(&leftover, b"half").unwrap();
     fixture.commit_part("r1", &["kept.opus"]);
     assert!(fixture.collect(true).deleted.is_empty());

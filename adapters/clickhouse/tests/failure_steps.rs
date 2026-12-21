@@ -2,15 +2,15 @@
 //! here fail on purpose and carry text a log must never hold: a server message, a table, a user
 //! and a password.
 
-use runnel_clickhouse::client::ClickHouseClient;
-use runnel_clickhouse::control::{ClickHouseControlStore, Lease};
-use runnel_clickhouse::refusal::{
+use clyote_clickhouse::client::ClickHouseClient;
+use clyote_clickhouse::control::{ClickHouseControlStore, Lease};
+use clyote_clickhouse::refusal::{
     STEPS, cleanup_reason_of, diagnostic, note_failure, release_failed_event, step_of,
 };
-use runnel_core::commit::{CommitError, RunFailure};
-use runnel_core::destinations::signals::{Reason, SWALLOWED_EVENT as CLEANUP_EVENT};
-use runnel_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
-use runnel_core::sources::failure::take_failure;
+use clyote_core::commit::{CommitError, RunFailure};
+use clyote_core::destinations::signals::{Reason, SWALLOWED_EVENT as CLEANUP_EVENT};
+use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
+use clyote_core::sources::failure::take_failure;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -94,7 +94,7 @@ fn a_refused_statement_notes_its_step_and_registered_code_and_no_server_text() {
     let noted = take_failure().expect("the failure was noted");
     assert_eq!(noted.component, "clickhouse");
     assert_eq!(noted.step, "clickhouse_http_error");
-    assert_eq!(noted.code, "RNL-CLICKHOUSE-DESTINATION-DATABASE-FAILED");
+    assert_eq!(noted.code, "CLY-CLICKHOUSE-DESTINATION-DATABASE-FAILED");
     assert_no_canary(&noted.to_string());
 }
 
@@ -110,7 +110,7 @@ fn a_lost_connection_notes_its_step() {
     note_failure(&RunFailure::Execution(code));
     let noted = take_failure().expect("the failure was noted");
     assert_eq!(noted.step, "http_transport_failed");
-    assert_eq!(noted.code, "RNL-CLICKHOUSE-DESTINATION-DATABASE-FAILED");
+    assert_eq!(noted.code, "CLY-CLICKHOUSE-DESTINATION-DATABASE-FAILED");
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn the_first_note_wins_and_a_commit_failure_names_the_commit_step() {
     assert_eq!(noted.step, "control_state_invalid");
     assert_eq!(
         noted.code,
-        "RNL-CLICKHOUSE-DESTINATION-CONTROL-STATE-INVALID"
+        "CLY-CLICKHOUSE-DESTINATION-CONTROL-STATE-INVALID"
     );
 
     note_failure(&RunFailure::Commit(CommitError::CursorIdentityMismatch));
@@ -152,7 +152,7 @@ fn every_step_is_closed_and_unknown_codes_fold_into_other() {
     assert_eq!(diagnostic("other"), None);
     assert_eq!(
         diagnostic("destination_invalid"),
-        Some("RNL-CLICKHOUSE-DESTINATION-INVALID")
+        Some("CLY-CLICKHOUSE-DESTINATION-INVALID")
     );
 }
 

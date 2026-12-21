@@ -9,9 +9,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use runnel_core::commit::{CommitControlPort, ExternalCommittedOutput, RunFailure};
-use runnel_core::destinations::{PrepareInvocation, RunInvocation, SecretSource};
-use runnel_core::execution::SystemClock;
+use clyote_core::commit::{CommitControlPort, ExternalCommittedOutput, RunFailure};
+use clyote_core::destinations::{PrepareInvocation, RunInvocation, SecretSource};
+use clyote_core::execution::SystemClock;
 
 use super::run::{NestedRun, NoHttp, OutputRunner};
 
@@ -23,7 +23,7 @@ pub type CommittedTables = Arc<Mutex<Vec<ExternalCommittedOutput>>>;
 /// backend the destination's credential is resolved with, and `committed` takes the table each run
 /// commits.
 pub fn runtime_runner<C>(
-    secrets: Box<dyn Fn() -> Result<Box<dyn runnel_core::execution::SecretBackend>, &'static str>>,
+    secrets: Box<dyn Fn() -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str>>,
     committed: CommittedTables,
 ) -> OutputRunner<C>
 where
@@ -32,7 +32,7 @@ where
     Box::new(move |run: NestedRun<'_, C>| {
         let source: SecretSource<'_> = &*secrets;
         let loaded = &run.output.loaded;
-        let runtime = runnel_core::destinations::runtime(&loaded.destination_type)
+        let runtime = clyote_core::destinations::runtime(&loaded.destination_type)
             .ok_or(RunFailure::Execution("destination_adapter_unavailable"))?;
         let mut backend = source().map_err(RunFailure::Execution)?;
         let control_database = runtime.control_database_path(loaded);
@@ -69,7 +69,7 @@ where
             },
             prepared.as_ref(),
         )?;
-        if manifest.status == runnel_core::commit::TerminalStatus::Succeeded {
+        if manifest.status == clyote_core::commit::TerminalStatus::Succeeded {
             committed
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

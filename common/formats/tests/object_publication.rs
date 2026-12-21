@@ -2,7 +2,7 @@
 #[path = "support/object_publication.rs"]
 mod contract;
 
-use runnel_core::{
+use clyote_core::{
     commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject},
     destinations::{self, DestinationRegistration, ObjectDestinationContract},
     execution::{ExecutionError, ObjectPort},

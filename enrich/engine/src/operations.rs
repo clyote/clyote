@@ -278,7 +278,7 @@ fn read_structured(
     {
         reader.invalid(
             &format!("{at}/version_field"),
-            "a name that the response schema does not use: Runnel Enrich fills this column itself",
+            "a name that the response schema does not use: Clyote Enrich fills this column itself",
         );
     }
     if reader.errors.len() > before {

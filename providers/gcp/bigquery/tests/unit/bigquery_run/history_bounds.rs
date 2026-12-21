@@ -3,15 +3,15 @@ use crate::{
     tests::{FakeBigQueryAuth, FakeStorage, test_manifest_inputs},
     *,
 };
-use runnel_core::{
+use clyote_core::{
     commit::{
         CommitControlPort, HistoryReadContext, HistoryReadFailure, SourceSyncMode, WriteMode,
         claim_run_with_manifest_inputs,
     },
     execution::CancellationPort,
 };
-use runnel_gcp_auth::BigQueryAccessToken;
-use runnel_gcs::GcsObjectStore;
+use clyote_gcp_auth::BigQueryAccessToken;
+use clyote_gcs::GcsObjectStore;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -79,7 +79,7 @@ fn history_provider_recovery_checks_running_errors_claims_and_contradictory_resu
 {
     for delayed in [false, true] {
         for case in 0..6 {
-            let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({"type":"bigquery","project_id":"demo-project","dataset_id":"analytics","location":"US","table_prefix":"runnel","write_mode":"overwrite","schema":{"type":"object","properties":{"id":{"type":"integer"}}}})).unwrap();
+            let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({"type":"bigquery","project_id":"demo-project","dataset_id":"analytics","location":"US","table_prefix":"clyote","write_mode":"overwrite","schema":{"type":"object","properties":{"id":{"type":"integer"}}}})).unwrap();
             let mut store = GcsObjectStore::new("example-bucket".into(), FakeStorage::default());
             let created = chrono::Utc::now();
             let policy = bigquery_run_lease_policy(60).unwrap();
@@ -112,7 +112,7 @@ fn history_provider_recovery_checks_running_errors_claims_and_contradictory_resu
                     "[null,\"items\"]".into(),
                     crate::bigquery_control::BigQueryStreamCommit {
                         source_schema_observation: None,
-                        identity: runnel_core::mapping::OutputIdentity {
+                        identity: clyote_core::mapping::OutputIdentity {
                             schema: "a".repeat(64),
                             format: "b".repeat(64),
                         },

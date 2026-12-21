@@ -2,13 +2,13 @@
 use crate::fixture_pipeline;
 use crate::tests::{FakeBigQueryAuth, FakeStorage};
 use crate::*;
-use runnel_core::commit::TerminalStatus;
-use runnel_core::execution::{
+use clyote_core::commit::TerminalStatus;
+use clyote_core::execution::{
     CancellationPort, Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits,
     NeverCancelled, SecretPort, SecretValue,
 };
-use runnel_gcp_auth::BigQueryAccessToken;
-use runnel_gcs::GcsObjectStore;
+use clyote_gcp_auth::BigQueryAccessToken;
+use clyote_gcs::GcsObjectStore;
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -202,11 +202,11 @@ impl Clock for TestClock {
     }
 }
 
-fn load(extra_destination: &str) -> runnel_core::ValidatedConfiguration {
+fn load(extra_destination: &str) -> clyote_core::ValidatedConfiguration {
     bigquery_control::register().unwrap();
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
-        "runnel-bigquery-staging-{}-{}",
+        "clyote-bigquery-staging-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)
     ));
@@ -214,7 +214,7 @@ fn load(extra_destination: &str) -> runnel_core::ValidatedConfiguration {
     std::fs::write(
         root.join("manifest.json"),
         r#"{
-          "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+          "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
           "base_url":"https://example.invalid/",
           "check":{"stream_names":["items"]},
           "streams":[{"name":"items","path":"items","records_path":["items"],
@@ -230,7 +230,7 @@ fn load(extra_destination: &str) -> runnel_core::ValidatedConfiguration {
     .unwrap();
     std::fs::write(
         root.join("destination.yaml"),
-        format!("type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: runnel\nwrite_mode: {extra_destination}\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n"),
+        format!("type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: {extra_destination}\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n"),
     )
     .unwrap();
     let loaded = fixture_pipeline::load(
@@ -245,7 +245,7 @@ fn load(extra_destination: &str) -> runnel_core::ValidatedConfiguration {
 
 struct Run {
     events: Vec<Event>,
-    result: Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure>,
+    result: Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure>,
 }
 
 fn run(pages: usize, fail_at: Option<usize>, write_mode: &str) -> Run {
@@ -438,10 +438,10 @@ fn a_source_failure_after_staged_batches_publishes_nothing_and_deletes_the_stagi
 fn a_committed_table_other_than_the_derived_target_is_refused_at_the_first_staged_batch() {
     use crate::bigquery_control::{BigQueryStreamCommit, BigQueryTableRef};
     use crate::tests::{status, test_manifest_inputs};
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         LeasePolicy, SourceSyncMode, WriteMode, claim_run_with_manifest_inputs,
     };
-    use runnel_core::mapping::OutputIdentity;
+    use clyote_core::mapping::OutputIdentity;
     use std::collections::VecDeque;
 
     let loaded = load("append");
@@ -454,10 +454,10 @@ fn a_committed_table_other_than_the_derived_target_is_refused_at_the_first_stage
     let mut store = GcsObjectStore::new("example-bucket".into(), FakeStorage::default());
     // The earlier run below is committed directly, so the version a first run records is recorded
     // here: a pointer that holds data and no record reads as contract version 2.
-    runnel_core::commit::record_version(
+    clyote_core::commit::record_version(
         &mut store,
         "test",
-        runnel_core::output_contract::CONTRACT_VERSION,
+        clyote_core::output_contract::CONTRACT_VERSION,
         Duration::from_secs(2),
     )
     .unwrap();
@@ -489,12 +489,12 @@ fn a_committed_table_other_than_the_derived_target_is_refused_at_the_first_stage
     let previous = BigQueryTableRef {
         project: "demo-project".into(),
         dataset: "analytics".into(),
-        table: "runnel_legacyname".into(),
+        table: "clyote_legacyname".into(),
     };
     BigQueryRestClient::new(
         crate::tests::FakeBigQueryHttp {
             responses: VecDeque::from([
-                crate::tests::ok(br#"{"jobReference":{"jobId":"runnel_job_legacy"}}"#.to_vec()),
+                crate::tests::ok(br#"{"jobReference":{"jobId":"clyote_job_legacy"}}"#.to_vec()),
                 crate::tests::ok(br#"{"status":{"state":"DONE"}}"#.to_vec()),
                 status(204),
             ]),
@@ -514,10 +514,10 @@ fn a_committed_table_other_than_the_derived_target_is_refused_at_the_first_stage
             now,
             project: "demo-project",
             dataset: "analytics",
-            job_id: "runnel_job_legacy",
+            job_id: "clyote_job_legacy",
             location: "US",
             staging_tables: &["stage_legacy".to_owned()],
-            query: "INSERT INTO `demo-project`.`analytics`.`runnel_legacyname` (`id`) SELECT `id` FROM `demo-project`.`analytics`.`stage_legacy`",
+            query: "INSERT INTO `demo-project`.`analytics`.`clyote_legacyname` (`id`) SELECT `id` FROM `demo-project`.`analytics`.`stage_legacy`",
         },
         Default::default(),
         BTreeMap::from([(
@@ -575,7 +575,7 @@ fn a_committed_table_other_than_the_derived_target_is_refused_at_the_first_stage
     assert!(
         matches!(
             failure,
-            runnel_core::commit::RunFailure::Execution("RNL-BIGQUERY-TABLE-ADOPTION-REQUIRED")
+            clyote_core::commit::RunFailure::Execution("CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED")
         ),
         "{failure:?}"
     );

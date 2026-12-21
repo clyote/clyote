@@ -4,11 +4,11 @@
 //! never read into an error.
 use crate::secret_syntax::{AWS_SECRETS_SYNTAX, parts, resolved};
 use chrono::Utc;
-use runnel_core::execution::{ExecutionError, SecretClass, SecretPort, SecretValue};
-use runnel_core::secrets::SecretSyntax;
-use runnel_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
-use runnel_s3_client::credentials::{CredentialsProvider, DefaultCredentialsChain};
-use runnel_s3_client::sigv4::{SigV4Input, sha256_hex, sign_request};
+use clyote_core::execution::{ExecutionError, SecretClass, SecretPort, SecretValue};
+use clyote_core::secrets::SecretSyntax;
+use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
+use clyote_s3_client::credentials::{CredentialsProvider, DefaultCredentialsChain};
+use clyote_s3_client::sigv4::{SigV4Input, sha256_hex, sign_request};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -20,7 +20,7 @@ use std::{
 /// The service name AWS Signature Version 4 scopes a Secrets Manager request to.
 const SERVICE: &str = "secretsmanager";
 
-/// The largest `SecretString` Secrets Manager stores, and the largest Runnel reads back.
+/// The largest `SecretString` Secrets Manager stores, and the largest Clyote reads back.
 const MAX_PAYLOAD_BYTES: usize = 65_536;
 
 /// The largest answer read: a payload at its limit, escaped, and the fields around it.

@@ -4,17 +4,17 @@
 //! A failed run keeps one closed outcome code (`execution_failed` or `commit_failed`), which names
 //! no cause. The cause is noted here, on the thread that runs the destination, and the command
 //! that started the run prints it beside the outcome: `Failure: clickhouse step=<code>
-//! code=RNL-CLICKHOUSE-DESTINATION-DATABASE-FAILED`. The step is one of the closed codes of this
+//! code=CLY-CLICKHOUSE-DESTINATION-DATABASE-FAILED`. The step is one of the closed codes of this
 //! adapter ([`STEPS`]); nothing noted holds a statement, a table, a value or a server message.
 //!
 //! The claim of a run is released after the run. A release that fails cannot fail the run, but it
-//! is logged: the `runnel_destination_cleanup_failed` warning of
-//! [`runnel_core::destinations::signals`] names the step and a closed reason class
+//! is logged: the `clyote_destination_cleanup_failed` warning of
+//! [`clyote_core::destinations::signals`] names the step and a closed reason class
 //! ([`cleanup_reason_of`]).
 
-use runnel_core::commit::RunFailure;
-use runnel_core::destinations::signals::{self, Reason};
-use runnel_core::sources::failure::{note_code, note_commit_failure};
+use clyote_core::commit::RunFailure;
+use clyote_core::destinations::signals::{self, Reason};
+use clyote_core::sources::failure::{note_code, note_commit_failure};
 
 /// The component that stopped, as the failure line names it.
 const COMPONENT: &str = "clickhouse";
@@ -61,11 +61,11 @@ pub fn step_of(code: &str) -> &'static str {
 pub fn diagnostic(step: &str) -> Option<&'static str> {
     Some(match step {
         "empty_overwrite_rejected" | "source_execution_failed" | OTHER => return None,
-        "destination_invalid" | "invalid_url" => "RNL-CLICKHOUSE-DESTINATION-INVALID",
+        "destination_invalid" | "invalid_url" => "CLY-CLICKHOUSE-DESTINATION-INVALID",
         "control_state_invalid" | "lease_held" | "lease_lost" => {
-            "RNL-CLICKHOUSE-DESTINATION-CONTROL-STATE-INVALID"
+            "CLY-CLICKHOUSE-DESTINATION-CONTROL-STATE-INVALID"
         }
-        _ => "RNL-CLICKHOUSE-DESTINATION-DATABASE-FAILED",
+        _ => "CLY-CLICKHOUSE-DESTINATION-DATABASE-FAILED",
     })
 }
 

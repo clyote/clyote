@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::TimeZone;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, VersionedObject,
 };
 
@@ -152,12 +152,12 @@ fn the_environment_names_the_total_the_period_and_the_ledger() {
     );
     let local = GlobalConfig::from_env(env(&[
         (ENV_LIMIT, "10"),
-        (ENV_LEDGER, "/var/runnel-enrich"),
+        (ENV_LEDGER, "/var/clyote-enrich"),
     ]))
     .unwrap()
     .unwrap();
     assert_eq!(local.period, None);
-    assert_eq!(local.location.text(), "/var/runnel-enrich");
+    assert_eq!(local.location.text(), "/var/clyote-enrich");
 }
 
 #[test]

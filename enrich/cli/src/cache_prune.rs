@@ -1,4 +1,4 @@
-//! `runnel-enrich cache prune`: the field entries of the analysis kind that no pipeline references any more.
+//! `clyote-enrich cache prune`: the field entries of the analysis kind that no pipeline references any more.
 //!
 //! A field's entry is the archive of a paid answer, so a removed field keeps its entries: nothing is
 //! deleted by a run. The prune is plan-first. It reads the pipelines given, computes the digest of
@@ -6,14 +6,14 @@
 //! the entries whose digest none of them names. Only with `--delete` does it remove the unreferenced
 //! entries stored before the retention (`--retention-days`, 30 by default).
 
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use chrono::Utc;
-use runnel_enrich::{CachedResult, OperationKind, PruneEntry};
-use runnel_runtime::result::{Console, Process};
+use clyote_enrich::{CachedResult, OperationKind, PruneEntry};
+use clyote_runtime::result::{Console, Process};
 use serde_json::{Value, json};
 
 use crate::notice::{self, Stop};
@@ -48,7 +48,7 @@ pub struct PruneArgs {
     pub json: bool,
 }
 
-/// The process entry of `runnel-enrich cache`.
+/// The process entry of `clyote-enrich cache`.
 pub fn cache(command: &CacheCommand) -> ExitCode {
     match command {
         CacheCommand::Prune(args) => ExitCode::from(prune(args, &mut Process)),
@@ -69,7 +69,7 @@ fn live_digests(args: &PruneArgs) -> Result<(BTreeSet<String>, validate::Valid),
         for output in &valid.block.outputs {
             for operation in &output.operations {
                 if matches!(operation.kind, OperationKind::Analysis(_)) {
-                    let units = runnel_enrich::analysis_units(&valid.block.model, operation)
+                    let units = clyote_enrich::analysis_units(&valid.block.model, operation)
                         .map_err(|path| format!("the instruction file {path} is not read"))?;
                     live.extend(units.into_iter().map(|unit| unit.digest));
                 }
@@ -138,7 +138,7 @@ pub fn prune(args: &PruneArgs, console: &mut dyn Console) -> u8 {
             bytes: text.len() as u64,
         });
     }
-    let plan = runnel_enrich::prune_plan(&entries, &live, Utc::now(), args.retention_days);
+    let plan = clyote_enrich::prune_plan(&entries, &live, Utc::now(), args.retention_days);
     let mut deleted = 0u64;
     if args.delete {
         for path in &plan.deletable {

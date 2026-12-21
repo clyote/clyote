@@ -1,6 +1,6 @@
 use super::*;
-use runnel_core::sources::failure::take_failure;
-use runnel_core::sources::failure_class::{DATABASE_CLASSES, take_database_class};
+use clyote_core::sources::failure::take_failure;
+use clyote_core::sources::failure_class::{DATABASE_CLASSES, take_database_class};
 
 /// Text a server message, a login or a host could carry, and a log must never hold.
 const CANARIES: [&str; 3] = ["canary_login", "hunter2", "Connection refused"];
@@ -31,7 +31,7 @@ fn a_refused_connection_notes_its_step_and_the_connection_class_and_no_driver_te
     let noted = take_failure().expect("the failure was noted");
     assert_eq!(noted.component, "mssql");
     assert_eq!(noted.step, "database_failed");
-    assert_eq!(noted.code, "RNL-MSSQL-DESTINATION-DATABASE-FAILED");
+    assert_eq!(noted.code, "CLY-MSSQL-DESTINATION-DATABASE-FAILED");
     assert_eq!(noted.reason, Some("connection"));
     assert_no_canary(&noted.to_string());
 }
@@ -86,7 +86,7 @@ fn only_the_fallback_code_carries_a_class() {
     saw_class("integrity");
     note("table_not_owned");
     let noted = take_failure().expect("a note");
-    assert_eq!(noted.code, "RNL-MSSQL-DESTINATION-TABLE-NOT-OWNED");
+    assert_eq!(noted.code, "CLY-MSSQL-DESTINATION-TABLE-NOT-OWNED");
     assert_eq!(noted.reason, None);
     assert_eq!(take_database_class(), None);
 }

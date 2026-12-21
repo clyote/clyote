@@ -1,14 +1,14 @@
 //! Rows to Arrow for the stage's inputs, and Arrow to rows for its outputs.
 //!
-//! An input row is a row the `runnel-view` source decoded from the origin's committed object. It is
+//! An input row is a row the `clyote-view` source decoded from the origin's committed object. It is
 //! typed with the origin's own physical schema, which the source announced to the sink
-//! ([`runnel_core::execution::RecordSink::origin_schema`]). An output batch becomes the rows a
+//! ([`clyote_core::execution::RecordSink::origin_schema`]). An output batch becomes the rows a
 //! source family hands to the destination sink, which maps them as it maps any source's rows.
 
 use arrow::array::RecordBatch;
 use arrow::json::ArrayWriter;
-use runnel_core::execution::{DestinationFormat, ExecutionError};
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::execution::{DestinationFormat, ExecutionError};
+use clyote_core::mapping::OutputIdentity;
 use serde_json::Value;
 
 /// The typed batch of `rows`, decoded from an origin object written under `schema` and `identity`.
@@ -22,7 +22,7 @@ pub fn rows_to_batch(
     if rows.is_empty() {
         return Ok(None);
     }
-    runnel_formats::committed_records_batch(format, schema, identity, rows).map(Some)
+    clyote_formats::committed_records_batch(format, schema, identity, rows).map(Some)
 }
 
 /// The empty batch of an origin stream that has no new row in this run: the typed columns of the
@@ -32,7 +32,7 @@ pub fn empty_batch(
     identity: &OutputIdentity,
     format: DestinationFormat,
 ) -> Result<RecordBatch, ExecutionError> {
-    runnel_formats::committed_records_batch(format, schema, identity, &[])
+    clyote_formats::committed_records_batch(format, schema, identity, &[])
 }
 
 /// The rows of `batches`, one JSON object per row. A null cell has no key, as the writer reads a

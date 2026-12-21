@@ -43,7 +43,7 @@ impl DestinationConfig {
         }
         validate_pipeline_id(pipeline_id)?;
         let mut digest = Sha256::new();
-        digest.update(b"runnel-bigquery-table-v2\n");
+        digest.update(b"clyote-bigquery-table-v2\n");
         digest.update(pipeline_id.as_bytes());
         digest.update(b"\n");
         digest.update(stream_key.as_bytes());
@@ -80,7 +80,7 @@ impl DestinationConfig {
         validate_control_scope(control_scope)?;
         validate_pipeline_id(pipeline_id)?;
         let mut digest = Sha256::new();
-        digest.update(b"runnel-bigquery-table-v3\n");
+        digest.update(b"clyote-bigquery-table-v3\n");
         digest.update(control_scope.as_bytes());
         digest.update(b"\n");
         digest.update(pipeline_id.as_bytes());
@@ -116,7 +116,7 @@ impl DestinationConfig {
             });
         }
         let mut digest = Sha256::new();
-        digest.update(b"runnel-bigquery-stage-v1\0");
+        digest.update(b"clyote-bigquery-stage-v1\0");
         for part in [run_id, attempt_id, stream_key] {
             digest.update((part.len() as u64).to_be_bytes());
             digest.update(part.as_bytes());
@@ -131,15 +131,15 @@ impl DestinationConfig {
     }
 }
 
-/// BigQuery label key that records which Runnel pipeline owns a table.
-pub const PIPELINE_LABEL_KEY: &str = "runnel-pipeline";
+/// BigQuery label key that records which Clyote pipeline owns a table.
+pub const PIPELINE_LABEL_KEY: &str = "clyote-pipeline";
 
 /// Stable diagnostic for a table that exists without this pipeline's label.
-pub const TABLE_NOT_OWNED_CODE: &str = "RNL-BIGQUERY-TABLE-NOT-OWNED";
+pub const TABLE_NOT_OWNED_CODE: &str = "CLY-BIGQUERY-TABLE-NOT-OWNED";
 
 /// Stable diagnostic for a committed stream whose table differs from the
 /// pipeline-scoped target; the operator must reset or re-point the stream.
-pub const TABLE_ADOPTION_REQUIRED_CODE: &str = "RNL-BIGQUERY-TABLE-ADOPTION-REQUIRED";
+pub const TABLE_ADOPTION_REQUIRED_CODE: &str = "CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED";
 
 fn validate_pipeline_id(pipeline_id: &str) -> Result<(), SchemaError> {
     if pipeline_id.is_empty() || pipeline_id.len() > 4096 || pipeline_id.contains('\n') {
@@ -155,7 +155,7 @@ fn validate_pipeline_id(pipeline_id: &str) -> Result<(), SchemaError> {
 pub fn pipeline_label_value(pipeline_id: &str) -> Result<String, SchemaError> {
     validate_pipeline_id(pipeline_id)?;
     let mut digest = Sha256::new();
-    digest.update(b"runnel-bigquery-pipeline-v1\n");
+    digest.update(b"clyote-bigquery-pipeline-v1\n");
     digest.update(pipeline_id.as_bytes());
     Ok(digest
         .finalize()
@@ -173,7 +173,7 @@ pub fn scoped_pipeline_label_value(
     validate_control_scope(control_scope)?;
     validate_pipeline_id(pipeline_id)?;
     let mut digest = Sha256::new();
-    digest.update(b"runnel-bigquery-pipeline-v2\n");
+    digest.update(b"clyote-bigquery-pipeline-v2\n");
     digest.update(control_scope.as_bytes());
     digest.update(b"\n");
     digest.update(pipeline_id.as_bytes());

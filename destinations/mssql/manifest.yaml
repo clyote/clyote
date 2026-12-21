@@ -1,6 +1,6 @@
-# SQL Server destination. Compiled in with the Cargo feature `mssql` (runnel/cli/Cargo.toml); a build
-# without it refuses the type with RNL-TYPE-NOT-COMPILED. The fields come from adapters/mssql/src.
-api_version: runnel/v1
+# SQL Server destination. Compiled in with the Cargo feature `mssql` (clyote/cli/Cargo.toml); a build
+# without it refuses the type with CLY-TYPE-NOT-COMPILED. The fields come from adapters/mssql/src.
+api_version: clyote/v1
 kind: destination_manifest
 id: mssql
 destination_type: mssql

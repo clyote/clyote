@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::commit::{CasResult, ManifestInputs, VersionedObject};
+use clyote_core::commit::{CasResult, ManifestInputs, VersionedObject};
 
 /// Serves one fixed object at `read` and refuses every write.
 struct FixedObject(VersionedObject);

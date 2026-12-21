@@ -5,8 +5,8 @@
 //! noted here, on the thread that runs the destination, and the command that started the run
 //! prints them beside the outcome: `component: pubsub`, `step`, and `reason`. Nothing noted holds
 //! a project, a topic, a token, a message or the service's text.
-use runnel_core::execution::ExecutionError;
-use runnel_core::sources::failure::{answer_reason, note_reason, port_error_reason};
+use clyote_core::execution::ExecutionError;
+use clyote_core::sources::failure::{answer_reason, note_reason, port_error_reason};
 
 /// The component that stopped, as the failed run's event names it.
 pub(crate) const COMPONENT: &str = "pubsub";

@@ -7,7 +7,7 @@ reset audits. Older entries move into immutable archive segments that the pointe
 reaches through its `archive_head`. Nothing is dropped.
 
 Control paths on this page (`pipelines/...`, `runs/...`, `commits/...`, `outcomes/...`,
-`maintenance/...`) are logical. In a GCS bucket each is the object `[<prefix>/]_runnel/<path>`, under
+`maintenance/...`) are logical. In a GCS bucket each is the object `[<prefix>/]_clyote/<path>`, under
 the hidden root of the destination's prefix; every tool takes that prefix from the pipeline
 documents or from `--prefix`, and refuses with `pipeline_not_found` when no commit pointer is
 there (see [BigQuery-readable raw data](../architecture/bigquery-readable-raw-layout-2026-11-20.md#layout)).
@@ -47,7 +47,7 @@ status, the expiry retry count) first asks the pointer's run index, when it has 
 current one, which segments can hold that ID, and reads only those; see
 [Run index](#run-index).
 
-`runnel status` and run recovery read segments with the same access as the pointer,
+`clyote status` and run recovery read segments with the same access as the pointer,
 because segments sit under the `pipelines` folder.
 
 History lookups now share one monotonic deadline across their nested terminal,
@@ -70,10 +70,10 @@ stopped before proving the requested history; `cancelled`, `storage_failed` and
 ## Read-only integrity audit and recovery
 
 Run a complete archive-chain check without claiming, recovering, materializing a
-manifest or writing any control object. The check is `runnel-ops history audit`, from the separate operator binary that the `ops` image target ships; `runnel` refuses `history` with `RNL-COMMAND-MOVED`:
+manifest or writing any control object. The check is `clyote-ops history audit`, from the separate operator binary that the `ops` image target ships; `clyote` refuses `history` with `CLY-COMMAND-MOVED`:
 
 ```sh
-runnel-ops history audit --pipeline <pipeline-file> --json
+clyote-ops history audit --pipeline <pipeline-file> --json
 ```
 
 `--timeout-seconds` sets one total audit bound (60 seconds by default, from 1 to
@@ -117,7 +117,7 @@ If an audit fails:
    stopped and preserve all surviving objects for a separately reviewed recovery.
    Do not remove the head, rewrite hashes/generations, drop history, reset the
    pointer or use garbage collection as a repair. This command deliberately
-   provides no repair. `runnel-ops history index` builds a run index, it does
+   provides no repair. `clyote-ops history index` builds a run index, it does
    not repair a broken chain: its walk stops at the same invalid link.
 
 ## Pointer schema version
@@ -191,8 +191,8 @@ fail their checks is dropped from the pointer. Such a pipeline walks until an
 operator builds its index:
 
 ```sh
-runnel-ops history index --pipeline <pipeline-file> --json
-runnel-ops history index --pipeline <pipeline-file> --remove --json
+clyote-ops history index --pipeline <pipeline-file> --json
+clyote-ops history index --pipeline <pipeline-file> --remove --json
 ```
 
 `history index` reads the pointer, walks the chain once, writes the index objects, and
@@ -234,17 +234,17 @@ the store's own write time of root `N`). A batch sooner than that, a process tha
 claimed nothing and a store that cannot list and delete (the DuckDB control store) leave
 the objects to the command. The step has its own budget, at most half of what the write
 has left, so it never fails the write or the claim: a failure is logged as a `WARNING`
-event named `runnel_run_index_collection` (with `deleted`, `failed`, an `error_code` when
+event named `clyote_run_index_collection` (with `deleted`, `failed`, an `error_code` when
 the step itself failed, and the command to run) and the write goes on. In steady state
 the store holds the pointer's generation and the one before it.
 
-**`runnel-ops history index --collect` collects everything else.** It lists
+**`clyote-ops history index --collect` collects everything else.** It lists
 `pipelines/<pipeline_id>/run-index/`, keeps what the pointer's `run_index` reaches
 (the root, its pages, its directory chunks) and reports the rest, by count and bytes:
 
 ```sh
-runnel-ops history index --pipeline <pipeline-file> --collect --json
-runnel-ops history index --pipeline <pipeline-file> --collect --apply \
+clyote-ops history index --pipeline <pipeline-file> --collect --json
+clyote-ops history index --pipeline <pipeline-file> --collect --apply \
   --lease-ttl-seconds <longest lease in use> --json
 ```
 
@@ -328,7 +328,7 @@ like the staging objects they point to.
 
 A binary built before the run index accepts versions up to 8 and refuses a version 9
 pointer for that pipeline. Before rolling back to it, run
-`runnel-ops history index --remove` for each pipeline whose pointer is at 9; the
+`clyote-ops history index --remove` for each pipeline whose pointer is at 9; the
 pipeline then runs on the older binary, walking its chain. Note that a removal sets
 version 8 even on a pointer whose content would need less, so binaries older than
 maintenance (version 8) still refuse it.
@@ -349,7 +349,7 @@ Never apply bucket lifecycle rules, retention deletion, or cleanup jobs to
 `pipelines/<pipeline_id>/pointer-archive/`,
 `pipelines/<pipeline_id>/view-segments/` or
 `pipelines/<pipeline_id>/run-index/`. A deleted run-index object makes the lookups
-walk again (the index fails closed), but only `runnel-ops history index` builds it again;
+walk again (the index fails closed), but only `clyote-ops history index` builds it again;
 superseded run-index objects are collected by the archive writer and by
 `history index --collect` (see [Run index](#collecting-superseded-index-objects)), which
 keep everything the pointer reaches, so no lifecycle rule is needed or safe. Archive segments are the only copy
@@ -357,11 +357,11 @@ of the archived run history, and view segments may be the only list of a view's
 older objects. Deleting one breaks the chain or the view, and the pipeline then
 fails closed on any lookup or `append_deduped` run that reaches it.
 
-Staged output under `<prefix>/_runnel/staging/<pipeline_id>/` is also never safe for an
+Staged output under `<prefix>/_clyote/staging/<pipeline_id>/` is also never safe for an
 age-based lifecycle rule: committed views and history reference those objects in
-place. `runnel-ops gc --pipeline <c>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
+place. `clyote-ops gc --pipeline <c>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
 documents and lists the staged parts nothing references: a path of exactly
-`<prefix>/_runnel/staging/<pipeline_id>/<run>/<attempt>/<stream dir>/part-NNNNN.<avro|parquet|csv|orc|jsonl>`
+`<prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/<stream dir>/part-NNNNN.<avro|parquet|csv|orc|jsonl>`
 (`<stream dir>` is `stream=<name>`, or `stream=<namespace>.<name>`, each
 percent-encoded outside `[A-Za-z0-9_-]`; output staged before named directories,
 or for a name longer than the 200-byte segment
@@ -377,8 +377,8 @@ others, and the command exits 1 if any failed. `--json` prints the found,
 deleted, skipped, failed and not-attempted lists.
 
 Landed raw files (`<prefix>/raw/<raw_path>/_files/<raw_name>/`, from a stream's `files` block) are collected
-the same way with `runnel-ops gc --files`, which lists them without deleting; add `--delete` to remove them.
-A file is a candidate when no row of a committed part carries its `gs://` path in `_runnel_file_path` and it
+the same way with `clyote-ops gc --files`, which lists them without deleting; add `--delete` to remove them.
+A file is a candidate when no row of a committed part carries its `gs://` path in `_clyote_file_path` and it
 was last updated at least seven days ago (a longer `--min-age-hours` wins; a reuse of the file refreshes the
 update time). The command reads that column of every committed part of the pipeline's stream views, by
 projection, before it deletes anything, and a deadline, an interruption or an unreadable part ends it with
@@ -386,8 +386,8 @@ nothing deleted and exit code 1. It deletes each file at the generation listed, 
 kept (`skipped`). With `--json` the result has a `files` object beside the staging lists. A lifecycle rule on
 `raw/*/_files/` is not safe for the same reason as one on staging: committed rows point at those objects.
 The local destination follows the same rule with the file's modification time as its age
-(`runnel_local::files_gc`). The local destination collects staged objects too: `runnel-ops gc` on a local
-destination lists, and with `--delete` removes, the objects under `_runnel/staging/<pipeline_id>/` that no
+(`clyote_local::files_gc`). The local destination collects staged objects too: `clyote-ops gc` on a local
+destination lists, and with `--delete` removes, the objects under `_clyote/staging/<pipeline_id>/` that no
 committed view or history references, that do not belong to the attempt the commit pointer names as active, and
 that were last written at least `--min-age-hours` ago, the same rule as the object stores. The staging of a run that
 is alive is therefore never touched, and neither is anything outside that folder, another pipeline's staging
@@ -440,8 +440,8 @@ generation. A cancellation raised during the single listing call is observed whe
 that call returns, so a very large listing can run until its remaining budget.
 
 The identity running it needs `storage.objects.list` and `storage.objects.delete`
-on `<prefix>/_runnel/staging/<pipeline_id>/` and read access to
-`<prefix>/_runnel/control/pipelines/<pipeline_id>/` (the pointer, its archive and view segments). With
+on `<prefix>/_clyote/staging/<pipeline_id>/` and read access to
+`<prefix>/_clyote/control/pipelines/<pipeline_id>/` (the pointer, its archive and view segments). With
 soft delete enabled on the bucket (the GCS default), a deleted part can be
 restored during its retention window. On a bucket with object versioning, a
 deletion leaves a noncurrent version that `gc` does not list; such a bucket needs

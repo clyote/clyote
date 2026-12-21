@@ -1,10 +1,10 @@
 //! Commit-level tests for incremental `append_deduped` by-key merge (`incremental_merge: true`).
-use runnel_core::{
+use clyote_core::{
     commit::*,
     date_partitioning,
     execution::{DestinationFormat, ExecutionError, NeverCancelled, ObjectPort},
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -148,13 +148,13 @@ fn concurrent_view_move_refuses_stale_kept_ref_and_commits_nothing() {
         raced: Arc<std::sync::atomic::AtomicBool>,
     }
 
-    impl runnel_core::execution::ObjectPort for RacingStore {
+    impl clyote_core::execution::ObjectPort for RacingStore {
         fn put(
             &mut self,
             path: &str,
             data: Vec<u8>,
             timeout: Duration,
-        ) -> Result<u64, runnel_core::execution::ExecutionError> {
+        ) -> Result<u64, clyote_core::execution::ExecutionError> {
             self.inner.put(path, data, timeout)
         }
     }

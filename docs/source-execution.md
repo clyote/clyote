@@ -1,6 +1,6 @@
 # Source execution
 
-Runnel reads a manifest (`kind: manifest`) and executes it in its own Rust runtime: there is no
+Clyote reads a manifest (`kind: manifest`) and executes it in its own Rust runtime: there is no
 per-API code. The components the engine accepts and the
 limits of each are in the [native manifest coverage](reference/native-manifest-coverage.md).
 A component the runtime does not execute fails preflight, before any source or destination
@@ -8,11 +8,11 @@ effect.
 
 ## Commands and effects
 
-`runnel source describe <id>` prints every value the manifest's `config_schema`
+`clyote source describe <id>` prints every value the manifest's `config_schema`
 asks for, with the `pipeline create` flag that gives it; add `--json` for JSON.
 A native manifest that declares no `config_schema` asks for no value.
 
-`runnel discover --pipeline pipeline.yaml` returns
+`clyote discover --pipeline pipeline.yaml` returns
 the source's available stream catalog, inline JSON schemas, primary keys,
 cursor fields, and supported sync modes; it also indicates a configured mode
 where that stream is selected. It does not require a destination. The same offline validation runs first. When the manifest defines HTTP-backed
@@ -22,20 +22,20 @@ does not read records for publication, write to a destination, or commit state.
 Runtime schema loaders are fetched with a bounded sample and their resolved
 schemas are included in the catalog.
 
-`runnel read --pipeline pipeline.yaml` runs the
+`clyote read --pipeline pipeline.yaml` runs the
 selected streams without requiring a destination and writes JSONL to stdout:
 one `record` envelope per source-shaped record, followed by one `state` envelope
 containing candidate cursor values keyed by the canonical `[namespace,name]`
 stream key. Pass that `state` object's contents back with `--state` to continue
 an incremental read. Read applies the manifest's source transformations and
-schema checks, but skips Runnel destination mappings; it never publishes output
+schema checks, but skips Clyote destination mappings; it never publishes output
 or commits the emitted candidate state.
 The read sink independently enforces the configured record-count limit
 and a 64 MiB serialized-record-output ceiling before retaining each page. A
 page that would exceed either bound is rejected atomically, even if a
 registered source adapter ignores its supplied limits.
 
-Every source operation automatically loads and validates its Pipeline document (with the source manifest it names) offline before any network effect. `check`, `dry-run`, `discover`, and `read` do not write to a destination or commit state; `run` also validates destination credentials and control state before source or publication effects. A failure stops the operation before the source is contacted. `source describe` reads only the manifest. This preflight is an internal gate, not an operation of its own. `runnel validate` runs the same gate as an optional standalone diagnostic command, without contacting the source or cloud. `check` is a separate network operation that exercises the manifest's configured check stream. It does not run implicitly before other operations. Each operation passes offline preflight first, then makes only the network requests its own behavior requires, and stops on its own errors. `runnel dry-run` performs a bounded sample extraction and discards records; `runnel check` checks the first response of each configured check stream and discards records; both take `--pipeline pipeline.yaml`. `runnel run --pipeline pipeline.yaml` extracts and publishes through the selected destination adapter. `serve` exposes the configured execution service. See the [README](../README.md) for the document format and [operations guides](operations) for deployment and run controls.
+Every source operation automatically loads and validates its Pipeline document (with the source manifest it names) offline before any network effect. `check`, `dry-run`, `discover`, and `read` do not write to a destination or commit state; `run` also validates destination credentials and control state before source or publication effects. A failure stops the operation before the source is contacted. `source describe` reads only the manifest. This preflight is an internal gate, not an operation of its own. `clyote validate` runs the same gate as an optional standalone diagnostic command, without contacting the source or cloud. `check` is a separate network operation that exercises the manifest's configured check stream. It does not run implicitly before other operations. Each operation passes offline preflight first, then makes only the network requests its own behavior requires, and stops on its own errors. `clyote dry-run` performs a bounded sample extraction and discards records; `clyote check` checks the first response of each configured check stream and discards records; both take `--pipeline pipeline.yaml`. `clyote run --pipeline pipeline.yaml` extracts and publishes through the selected destination adapter. `serve` exposes the configured execution service. See the [README](../README.md) for the document format and [operations guides](operations) for deployment and run controls.
 
 Validation is offline. Dry-run, check, and run can call the configured source
 and access referenced secrets. Check and dry-run do not verify destination
@@ -56,7 +56,7 @@ rule selects it or, for a status no rule matched, by the default error
 mapping (408, 429, 500, 502, 503, 504, and a request that got no answer),
 within the run's retry limits; any other failure, a redirect included, fails.
 The fallback also retries an unmapped status such as 409, 422, 501 or
-520 to 530, but Runnel fails 410, 413, 414 and 415 at once, and a certificate
+520 to 530, but Clyote fails 410, 413, 414 and 415 at once, and a certificate
 error, because waiting cannot fix them.
 The default run budget is twenty retries, never more than five for one request,
 and 30 seconds of cumulative retry wait. A pipeline may explicitly raise the
@@ -76,7 +76,7 @@ The OAuth and session token endpoints wait like a source request: a
 `Retry-After` (seconds or an HTTP date, at most 300 seconds) when the response
 carries one, otherwise the same default backoff, within the same budgets.
 A manifest `max_attempts` above six therefore promises retries that never
-happen, and `runnel validate` refuses it.
+happen, and `clyote validate` refuses it.
 One request waits at most 300 seconds; a manifest may set a lower limit with `timeout_seconds`, or `timeout` (`connect_seconds`, `read_seconds`, `total_seconds`), and a timed-out attempt is retried like a request that got no answer. Backoff,
 request counts, response sizes, and waits are bounded by the run's configured
 limits. A decoded page reaches the sink only after the full response page has
@@ -91,13 +91,13 @@ affected window unpublished and retains earlier checkpoints. A plain
 page carried from a prior attempt. A reset with `split_using_cursor` is not
 affected. See [Delivery guarantees](reference/delivery-guarantees.md).
 
-Incremental runs start from the last committed Runnel cursor. A record without
+Incremental runs start from the last committed Clyote cursor. A record without
 a readable cursor value (missing, null, or not in the cursor's formats) is still
 synced and does not move the cursor. Candidate cursor
 values are published only with the destination commit, so a failure before
 commit leaves the old checkpoint authoritative. A subsequent attempt may replay
-source data since that checkpoint; Runnel does not promise to resume at the
-exact failed page or record. `runnel status` and structured lifecycle events
+source data since that checkpoint; Clyote does not promise to resume at the
+exact failed page or record. `clyote status` and structured lifecycle events
 report run state and safe error codes without URLs, headers, bodies, credentials,
 or cursor values. BigQuery additionally records durable query intent and
 reconciles the stable provider job before publishing table references or
@@ -105,14 +105,14 @@ cursors. See [run status and logs](operations/run-status-and-logs.md) and the
 [BigQuery migration and recovery guide](operations/bigquery-migration.md).
 
 A substream's cursor is kept per partition, in at most 64 KiB (several hundred
-partitions). Past that, Runnel drops the partitions the run did not resolve
+partitions). Past that, Clyote drops the partitions the run did not resolve
 (gone from the parent), then the ones with the oldest cursor, never the one
 being read; a dropped partition is read again from the start date when it
 next appears. With more live partitions than fit, the quietest are dropped and
 re-read in full on every run: records then repeat on every run, which an
 `append_deduped` destination absorbs and a plain `append` one keeps, but none
 is skipped. Every stream's state shares the commit pointer's 1 MiB, so many
-such substreams on one pipeline can still fill it. Runnel keeps one cursor for each partition and does not switch to a global one.
+such substreams on one pipeline can still fill it. Clyote keeps one cursor for each partition and does not switch to a global one.
 
 A pipeline with `commit_granularity: window` (one incremental stream that
 is not a child and has no partition routers, with a stepped datetime cursor, on
@@ -131,7 +131,7 @@ publishes them with the cursor in one commit-pointer CAS while the run stays
 active (owner, fence and lease unchanged); the run's final commit adds what
 is left. A run that fails after a checkpoint keeps what it published. Its Run
 Manifest lists those objects under `checkpoint_outputs` (oldest first; also in
-`runnel run --json`), apart from `outputs` and `counts`, which describe the final
+`clyote run --json`), apart from `outputs` and `counts`, which describe the final
 commit, so the manifests list every object a run made visible, a failed run's
 included. When the cursor declares an
 `end_time_option`, a window's checkpoint is its end, records or not;
@@ -155,14 +155,14 @@ run reads and checkpoints the windows it can hold, then ends successfully
 with its cursor at the end of the last window read (a record dated past it, from
 a source that ignores the end bound, never moves the cursor over the windows
 left; in `append` such a record is written again by the next run). Its Run
-Manifest says `windows_remaining: true` (as do `runnel run --json` and, on GCS, a
+Manifest says `windows_remaining: true` (as do `clyote run --json` and, on GCS, a
 progress event); the run that reads the last windows omits it. The next run
 starts there, so a backfill finishes over
 several runs, each succeeding, provided the partition limit is what stops each
 run: size `max_partitions` so a run's windows fit its deadline and, on
 BigQuery, the run's record and byte stage limits, since a run stopped by any
 other limit fails (and on BigQuery, PostgreSQL, MySQL, SQL Server, Snowflake and
-Redshift keeps nothing). `runnel run --max-runs N`
+Redshift keeps nothing). `clyote run --max-runs N`
 chains such runs in one process: while a run succeeds with `windows_remaining`,
 the next starts (its own run ID, derived from the idempotency key, and its own
 deadline), up to `N` runs; `--json` prints the last run's result with `runs`.
@@ -178,7 +178,7 @@ is appended again; `append_deduped` keeps one row per key. Any other stream
 whose windows exceed the limit fails before its first request, since it could
 commit none of them.
 
-Runnel's committed destination modes include full-refresh append, full-refresh
+Clyote's committed destination modes include full-refresh append, full-refresh
 overwrite, full-refresh overwrite-deduped, incremental append, and incremental
 append-deduped, subject to each destination's validation rules. Deduplication
 keeps one deterministic winner per declared key and can use the source cursor
@@ -190,7 +190,7 @@ gaps.
 
 ## Compatibility and verification limits
 
-The runtime supports an explicit subset of manifest components, and it runs Runnel manifests only.
+The runtime supports an explicit subset of manifest components, and it runs Clyote manifests only.
 It runs no connector code of any language. Local tests cover BigQuery publication through injected
 clients; successful live provider access has not been verified.
 

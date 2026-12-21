@@ -1,20 +1,20 @@
-//! The backfill pipeline stub that `runnel-enrich taxonomy approve` writes for a classification whose
+//! The backfill pipeline stub that `clyote-enrich taxonomy approve` writes for a classification whose
 //! `on_version_change` is `reclassify`.
 //!
 //! The stub is a one-shot pipeline, `<pipeline>-reclassify-<operation>-v<N>`, that reads the
-//! committed view of the pipeline's own output table (a `runnel-view` source) and runs only that
+//! committed view of the pipeline's own output table (a `clyote-view` source) and runs only that
 //! classification over it, from the same text. It writes its own table, `<operation>_v<N>`, keyed
 //! by the input's primary key and the taxonomy version, so the main table is never rewritten: a
-//! Runnel Transform model picks the newest version per key. Two documents are written, create-only: the
+//! Clyote Transform model picks the newest version per key. Two documents are written, create-only: the
 //! Pipeline, beside the pipeline it backfills, with the same destination block, and the view
 //! manifest its source block names, in the `manifests` directory of the bundle.
 //!
 //! The stub is built as a value and checked with the engine's own parser, so what is written is a
-//! stage `runnel-enrich validate` accepts.
+//! stage `clyote-enrich validate` accepts.
 
 use std::path::Path;
 
-use runnel_enrich::{Diagnostic, OperationKind, Source, Taxonomy, VersionChange, YamlNode};
+use clyote_enrich::{Diagnostic, OperationKind, Source, Taxonomy, VersionChange, YamlNode};
 use serde_json::{Map, Value, json};
 
 use super::Target;
@@ -54,7 +54,7 @@ fn origin(valid: &Valid, output_pipeline: &str) -> Result<Value, Diagnostic> {
     let (bucket, prefix) = destination
         .map(|d| (d.bucket.clone(), d.prefix.clone()))
         .unwrap_or_default();
-    let document = runnel_core::destinations::destination_document(&loaded.destination_bytes)
+    let document = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .unwrap_or(Value::Null);
     let format = document
         .get("format")
@@ -143,7 +143,7 @@ pub(crate) fn stub(
     );
     let enrich = Value::Object(enrich);
     let streams = json!([{"name": stream, "sync_mode": "incremental"}]);
-    let block = runnel_enrich::parse_enrich(&enrich, &json!({"streams": streams}), None).map_err(
+    let block = clyote_enrich::parse_enrich(&enrich, &json!({"streams": streams}), None).map_err(
         |found| {
             problem(
                 found
@@ -152,7 +152,7 @@ pub(crate) fn stub(
             )
         },
     )?;
-    let mut schema = runnel_enrich::output_schema(&block, &table)
+    let mut schema = clyote_enrich::output_schema(&block, &table)
         .ok_or_else(|| problem("the stub has no schema for its table"))?;
     // The key columns are the input's: they keep the types the main table declares.
     let declared = main_schema(&pipeline, stream);
@@ -184,7 +184,7 @@ pub(crate) fn stub(
     let mut entries = vec![
         (
             "api_version".to_owned(),
-            YamlNode::text(runnel_core::product::document::API_VERSION),
+            YamlNode::text(clyote_core::product::document::API_VERSION),
         ),
         ("kind".to_owned(), YamlNode::text("pipeline")),
         ("id".to_owned(), YamlNode::text(&id)),
@@ -203,7 +203,7 @@ pub(crate) fn stub(
         YamlNode::Map(vec![(id.clone(), YamlNode::of(&stage))]),
     ));
     let mut header = format!(
-        "# One-shot backfill written by `runnel-enrich taxonomy approve` for {}@{}.\n# It reclassifies the rows of {} with the approved taxonomy and writes them to the table {table},\n# keyed by the input key and the taxonomy version. The main table is not rewritten.\n# Run it once: runnel-enrich run --pipeline {id}.yaml --idempotency-key reclassify-{}-v{}\n",
+        "# One-shot backfill written by `clyote-enrich taxonomy approve` for {}@{}.\n# It reclassifies the rows of {} with the approved taxonomy and writes them to the table {table},\n# keyed by the input key and the taxonomy version. The main table is not rewritten.\n# Run it once: clyote-enrich run --pipeline {id}.yaml --idempotency-key reclassify-{}-v{}\n",
         taxonomy.name, taxonomy.version, stream, operation.name, taxonomy.version
     );
     if let VersionChange::ReclassifySince(date) = &target.classification.on_version_change {
@@ -220,11 +220,11 @@ pub(crate) fn stub(
     let view = YamlNode::Map(vec![
         (
             "api_version".to_owned(),
-            YamlNode::text(runnel_core::product::document::API_VERSION),
+            YamlNode::text(clyote_core::product::document::API_VERSION),
         ),
         (
             "kind".to_owned(),
-            YamlNode::text(runnel_core::product::document::VIEW_KIND),
+            YamlNode::text(clyote_core::product::document::VIEW_KIND),
         ),
         (
             "origin".to_owned(),

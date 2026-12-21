@@ -1,13 +1,13 @@
-//! The BigLake catalog: the Iceberg REST client of `runnel-iceberg`, with Google's ADC token as its
+//! The BigLake catalog: the Iceberg REST client of `clyote-iceberg`, with Google's ADC token as its
 //! authentication and the `X-Goog-User-Project` quota header. The REST protocol has one owner, in
-//! `runnel-iceberg`; this module adds only what BigLake needs.
+//! `clyote-iceberg`; this module adds only what BigLake needs.
 use crate::rest::{BearerToken, CatalogAuth, CatalogExchange};
 pub use crate::rest::{
     CatalogHttpPort, CatalogHttpResponse, CatalogMethod, ReqwestCatalogHttp, RestCatalog,
 };
 pub use crate::{CatalogError, CommitOutcome, LoadedTable};
-use runnel_gcp_auth::GoogleTokenPort;
-use runnel_gcs::biglake_warehouse::biglake_project;
+use clyote_gcp_auth::GoogleTokenPort;
+use clyote_gcs::biglake_warehouse::biglake_project;
 use std::fmt;
 use std::time::Duration;
 

@@ -145,7 +145,7 @@ impl CredentialsProvider for WebIdentityCredentials {
         let role_arn =
             std::env::var("AWS_ROLE_ARN").map_err(|_| "AWS_ROLE_ARN not set".to_owned())?;
         let session_name =
-            std::env::var("AWS_ROLE_SESSION_NAME").unwrap_or_else(|_| "runnel-s3".to_owned());
+            std::env::var("AWS_ROLE_SESSION_NAME").unwrap_or_else(|_| "clyote-s3".to_owned());
         let token = std::fs::read_to_string(&token_file)
             .map_err(|e| format!("failed to read web identity token file: {e}"))?;
 
@@ -153,10 +153,10 @@ impl CredentialsProvider for WebIdentityCredentials {
             .or_else(|_| std::env::var("AWS_DEFAULT_REGION"))
             .unwrap_or_else(|_| "us-east-1".to_owned());
         let sts_url = format!("https://sts.{region}.amazonaws.com/");
-        let client = runnel_http::hardened_blocking_client(&runnel_http::HardenedOptions {
+        let client = clyote_http::hardened_blocking_client(&clyote_http::HardenedOptions {
             connect_timeout: Some(Duration::from_secs(5)),
             read_timeout: Some(Duration::from_secs(10)),
-            ..runnel_http::HardenedOptions::https()
+            ..clyote_http::HardenedOptions::https()
         })
         .map_err(|_| "failed to build STS HTTP client".to_owned())?;
 
@@ -198,11 +198,11 @@ pub struct ImdsV2Credentials;
 
 impl CredentialsProvider for ImdsV2Credentials {
     fn credentials(&self) -> Result<S3Credentials, String> {
-        let client = runnel_http::hardened_blocking_client(&runnel_http::HardenedOptions {
+        let client = clyote_http::hardened_blocking_client(&clyote_http::HardenedOptions {
             https_only: false,
             connect_timeout: Some(Duration::from_secs(2)),
             read_timeout: Some(Duration::from_secs(2)),
-            ..runnel_http::HardenedOptions::https()
+            ..clyote_http::HardenedOptions::https()
         })
         .map_err(|_| "failed to build IMDSv2 client".to_owned())?;
 

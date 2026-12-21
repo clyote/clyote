@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{CommitError, StagedListing};
-use runnel_core::sources::SourceObjectStore;
+use clyote_core::commit::{CommitError, StagedListing};
+use clyote_core::sources::SourceObjectStore;
 
 /// Reads regular files directly from a local filesystem directory.
 #[derive(Debug, Default)]

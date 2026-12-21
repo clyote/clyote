@@ -16,7 +16,7 @@ pub use source::{MysqlSource, register_source};
 const DESTINATION_TYPE: &str = "mysql";
 pub const COMMIT_PREFIX: &str = "mysql-commits";
 
-use runnel_core::digest::sha256_hex as digest;
+use clyote_core::digest::sha256_hex as digest;
 
 #[cfg(test)]
 mod tests;

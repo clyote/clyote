@@ -1,7 +1,7 @@
 apiVersion: run.googleapis.com/v1
 kind: Job
 metadata:
-  name: runnel-batch
+  name: clyote-batch
 spec:
   template:
     spec:
@@ -9,18 +9,18 @@ spec:
       parallelism: 1
       template:
         spec:
-          serviceAccountName: "runnel-runtime@<project-id>.iam.gserviceaccount.com"
+          serviceAccountName: "clyote-runtime@<project-id>.iam.gserviceaccount.com"
           maxRetries: 0
           timeoutSeconds: "3600"
           containers:
-            - name: runnel
+            - name: clyote
               image: "<artifact-registry-image>@sha256:<image-digest>"
-              args: ["run", "--pipeline", "gs://<config-bucket>/_runnel/config/pipelines/<pipeline>.yaml"]
+              args: ["run", "--pipeline", "gs://<config-bucket>/_clyote/config/pipelines/<pipeline>.yaml"]
               env:
-                - name: RUNNEL_PIPELINE_CONFIG_SHA256
+                - name: CLYOTE_PIPELINE_CONFIG_SHA256
                   value: "<pipeline-sha256>"
                 # BigQuery requires a control bucket. GCS output keeps state in its data bucket.
-                - name: RUNNEL_CONTROL_BUCKET
+                - name: CLYOTE_CONTROL_BUCKET
                   value: "<control-bucket>"
               resources:
                 limits:

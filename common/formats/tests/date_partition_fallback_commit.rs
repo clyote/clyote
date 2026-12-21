@@ -1,10 +1,10 @@
 //! Exercise the date partition fallback policy through configured execution and committed files.
-use runnel_core::{
+use clyote_core::{
     commit::*,
     date_partitioning::{self, PARTITION_COLUMN},
     execution::{DestinationFormat, ExecutionError, NeverCancelled, ObjectPort},
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink};
+use clyote_formats::{BatchLimits, ConfiguredRecordSink};
 use serde_json::{Value, json};
 
 #[allow(dead_code)]
@@ -56,7 +56,7 @@ fn date_partition_fallback_preserves_payload_in_committed_avro_and_parquet() {
         for object in objects {
             for row in decode(format, &store.output_bytes(&object)) {
                 let payload: Value =
-                    serde_json::from_str(row["_runnel_record_json"].as_str().unwrap()).unwrap();
+                    serde_json::from_str(row["_clyote_record_json"].as_str().unwrap()).unwrap();
                 let id = payload["id"].as_u64().unwrap();
                 let day = if id == 5 { "2026-10-31" } else { "2026-11-02" };
                 let mut expected = inputs

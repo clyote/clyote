@@ -4,13 +4,13 @@ use std::sync::{Arc, Mutex};
 use arrow::array::{Array, DictionaryArray, Int32Array, Int64Array, LargeStringArray, StringArray};
 use arrow::datatypes::{DataType, Field, Int32Type, Schema};
 use chrono::{DateTime, Utc};
-use parquet::arrow::ArrowWriter;
-use runnel_core::commit::{CommitError, StagedListing};
-use runnel_core::execution::{
+use clyote_core::commit::{CommitError, StagedListing};
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, LeaseSupervisor, Limits,
     MAX_SOURCE_JOB_RECORD_BYTES, Mode, RecordSink, SecretPort, SecretValue,
     SelectedStreamDescriptor,
 };
+use parquet::arrow::ArrowWriter;
 
 use super::cursor::{MAX_SHARDS, ObjectId, shard, shard_count};
 use super::*;
@@ -21,7 +21,7 @@ const GS: &[&str] = &["gs"];
 
 fn document() -> Value {
     json!({
-        "api_version": "runnel/v1", "kind": "files",
+        "api_version": "clyote/v1", "kind": "files",
         "format": "parquet",
         "streams": [
             {"name": "orders", "path": "gs://raw-bucket/exports/orders/", "primary_key": ["order_id"]},
@@ -74,13 +74,13 @@ fn an_unsupported_format_is_refused_offline() {
         document["format"] = format.clone();
         assert_eq!(
             refusal(&document),
-            ("RNL-FILES-FORMAT-UNSUPPORTED", "/format".to_owned()),
+            ("CLY-FILES-FORMAT-UNSUPPORTED", "/format".to_owned()),
             "{format}"
         );
     }
     let mut missing = document();
     missing.as_object_mut().unwrap().remove("format");
-    assert_eq!(refusal(&missing).0, "RNL-FILES-FORMAT-UNSUPPORTED");
+    assert_eq!(refusal(&missing).0, "CLY-FILES-FORMAT-UNSUPPORTED");
 }
 
 #[test]
@@ -92,32 +92,32 @@ fn a_bad_uri_is_refused_offline_with_its_pointer() {
     };
     assert_eq!(
         with_path("gs://raw-bucket/exports/customers"),
-        ("RNL-FILES-PATH-INVALID", "/streams/1/path".to_owned())
+        ("CLY-FILES-PATH-INVALID", "/streams/1/path".to_owned())
     );
     assert_eq!(
         with_path("gs://key:secret@raw-bucket/exports/customers/").0,
-        "RNL-FILES-PATH-CREDENTIALS"
+        "CLY-FILES-PATH-CREDENTIALS"
     );
     assert_eq!(
         with_path("gs://raw-bucket/exports/customers/?X-Goog-Credential=x").0,
-        "RNL-FILES-PATH-CREDENTIALS"
+        "CLY-FILES-PATH-CREDENTIALS"
     );
     assert_eq!(
         with_path("s3://raw-bucket/exports/customers/").0,
-        "RNL-FILES-SCHEME-UNSUPPORTED"
+        "CLY-FILES-SCHEME-UNSUPPORTED"
     );
     assert_eq!(
         with_path("gs://raw-bucket/exports/"),
-        ("RNL-FILES-PATH-OVERLAP", "/streams/1/path".to_owned())
+        ("CLY-FILES-PATH-OVERLAP", "/streams/1/path".to_owned())
     );
     assert_eq!(
         with_path("gs://raw-bucket/exports/orders/2026/").0,
-        "RNL-FILES-PATH-OVERLAP"
+        "CLY-FILES-PATH-OVERLAP"
     );
     // Another bucket, or a sibling prefix, does not overlap.
     assert!(
         compile_document(
-            &json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+            &json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
                 {"name": "a", "path": "gs://raw-bucket/exports/orders/"},
                 {"name": "b", "path": "gs://raw-bucket/exports/orders_old/"},
                 {"name": "c", "path": "gs://other-bucket/exports/orders/"},
@@ -131,43 +131,43 @@ fn a_bad_uri_is_refused_offline_with_its_pointer() {
 #[test]
 fn an_invalid_document_is_refused_with_a_stable_code() {
     let cases = [
-        (json!([]), "RNL-FILES-SOURCE-INVALID"),
+        (json!([]), "CLY-FILES-SOURCE-INVALID"),
         (
-            json!({"api_version": "runnel/v1", "kind": "runnel-view", "format": "parquet", "streams": []}),
-            "RNL-FILES-SOURCE-INVALID",
+            json!({"api_version": "clyote/v1", "kind": "clyote-view", "format": "parquet", "streams": []}),
+            "CLY-FILES-SOURCE-INVALID",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [], "extra": 1}),
-            "RNL-FILES-FIELD-UNKNOWN",
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [], "extra": 1}),
+            "CLY-FILES-FIELD-UNKNOWN",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": []}),
-            "RNL-FILES-STREAMS-INVALID",
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": []}),
+            "CLY-FILES-STREAMS-INVALID",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [{"path": "gs://bucket/a/"}]}),
-            "RNL-FILES-STREAM-INVALID",
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [{"path": "gs://bucket/a/"}]}),
+            "CLY-FILES-STREAM-INVALID",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a"}]}),
-            "RNL-FILES-PATH-INVALID",
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a"}]}),
+            "CLY-FILES-PATH-INVALID",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a", "path": "gs://bucket/a/", "glob": "*"}]}),
-            "RNL-FILES-FIELD-UNKNOWN",
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a", "path": "gs://bucket/a/", "glob": "*"}]}),
+            "CLY-FILES-FIELD-UNKNOWN",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a", "path": "gs://bucket/a/", "primary_key": []}]}),
-            "RNL-FILES-STREAM-INVALID",
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a", "path": "gs://bucket/a/", "primary_key": []}]}),
+            "CLY-FILES-STREAM-INVALID",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a", "path": "gs://bucket/a/", "primary_key": ["id", "id"]}]}),
-            "RNL-FILES-STREAM-INVALID",
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [{"name": "a", "path": "gs://bucket/a/", "primary_key": ["id", "id"]}]}),
+            "CLY-FILES-STREAM-INVALID",
         ),
         (
-            json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+            json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
             {"name": "a", "path": "gs://bucket/a/"}, {"name": "a", "path": "gs://bucket/b/"}]}),
-            "RNL-FILES-STREAM-DUPLICATE",
+            "CLY-FILES-STREAM-DUPLICATE",
         ),
     ];
     for (document, code) in cases {
@@ -282,7 +282,7 @@ fn the_largest_set_fits_its_records_and_its_token_stays_a_valid_sync_token() {
         .write(&set, Some(b"schema"), None)
         .expect("the largest set fits");
     assert_eq!(token.shards.len(), MAX_SHARDS);
-    assert!(runnel_core::commit::sync_token_state_is_valid(
+    assert!(clyote_core::commit::sync_token_state_is_valid(
         &token.state()
     ));
     // A second version of every shard still fits each record beside the first.
@@ -316,7 +316,7 @@ fn a_version_too_large_for_its_record_is_refused_with_the_prefix_code() {
     assert_eq!(error, ExecutionError::Budget);
     assert_eq!(
         take_refusal().map(|refusal| refusal.code),
-        Some("RNL-FILES-PREFIX-TOO-LARGE")
+        Some("CLY-FILES-PREFIX-TOO-LARGE")
     );
     assert_eq!(lease.writes, 0);
 }
@@ -691,7 +691,7 @@ impl SecretPort for NoSecrets {
 
 fn one_stream() -> SourceDocumentPlan {
     compile_document(
-        &json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+        &json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
             {"name": "orders", "path": "gs://raw-bucket/exports/"}]}),
         GS,
     )
@@ -843,15 +843,15 @@ fn a_store_failure_notes_its_step() {
         "2026-11-20T01:00:00Z",
         parquet(&orders(&[1], &["a"])),
     );
-    let _ = runnel_core::sources::failure::take_failure();
+    let _ = clyote_core::sources::failure::take_failure();
     CALL_TIME.with(|time| time.set(Duration::MAX));
     let result = run(&bucket, &mut lease, None, &limits());
     CALL_TIME.with(|time| time.set(Duration::ZERO));
     assert_eq!(result.err(), Some(ExecutionError::Sink));
-    let noted = runnel_core::sources::failure::take_failure().expect("a noted step");
+    let noted = clyote_core::sources::failure::take_failure().expect("a noted step");
     assert_eq!(
         (noted.component, noted.step, noted.code.as_str()),
-        ("files", "list", "RNL-EXECUTION-SINK")
+        ("files", "list", "CLY-EXECUTION-SINK")
     );
 }
 
@@ -969,7 +969,7 @@ fn a_mismatched_object_stops_the_run_naming_the_object() {
     let error = run(&bucket, &mut lease, None, &limits()).err();
     assert_eq!(error, Some(ExecutionError::SourceOriginMismatch));
     let refusal = take_refusal().expect("a refusal");
-    assert_eq!(refusal.code, "RNL-FILES-SCHEMA-MISMATCH");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEMA-MISMATCH");
     assert_eq!(refusal.path, "/streams/0");
     let detail = refusal.detail.unwrap();
     assert!(detail.contains("exports/b.parquet"), "{detail}");
@@ -991,13 +991,13 @@ fn a_refusal_is_said_as_one_event_with_its_step_and_class_and_no_object_name() {
     }
     let mut lease = Lease::default();
     let (error, events) =
-        runnel_core::object_failure::capture(|| run(&bucket, &mut lease, None, &limits()).err());
+        clyote_core::object_failure::capture(|| run(&bucket, &mut lease, None, &limits()).err());
     assert_eq!(error, Some(ExecutionError::Budget));
     let _ = take_refusal();
     assert_eq!(events.len(), 1, "{events:?}");
     let event = &events[0];
     assert_eq!(event["severity"], "ERROR");
-    assert_eq!(event["message"], "runnel_step_failed");
+    assert_eq!(event["message"], "clyote_step_failed");
     assert_eq!(event["component"], "files");
     assert_eq!(event["step"], "list");
     assert_eq!(event["reason"], "limit");
@@ -1021,7 +1021,7 @@ fn a_prefix_over_the_listing_bound_is_refused_before_any_object_is_read() {
     assert_eq!(error, Some(ExecutionError::Budget));
     assert_eq!(
         take_refusal().map(|refusal| refusal.code),
-        Some("RNL-FILES-PREFIX-TOO-LARGE")
+        Some("CLY-FILES-PREFIX-TOO-LARGE")
     );
 }
 
@@ -1043,7 +1043,7 @@ fn an_object_over_the_run_limits_is_refused_naming_it() {
         Some(ExecutionError::Budget)
     );
     let refusal = take_refusal().unwrap();
-    assert_eq!(refusal.code, "RNL-FILES-OBJECT-TOO-LARGE");
+    assert_eq!(refusal.code, "CLY-FILES-OBJECT-TOO-LARGE");
     assert!(refusal.detail.unwrap().contains("exports/a.parquet"));
 }
 

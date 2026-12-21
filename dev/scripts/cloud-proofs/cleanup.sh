@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Deletes what the cloud proof wrote: the prefix of each (its data and its `_runnel/control/` records)
+# Deletes what the cloud proof wrote: the prefix of each (its data and its `_clyote/control/` records)
 # pipeline in CLOUD_PROOF_OWN_PIPELINES, or of the subset named in CLOUD_PROOF_ONLY (a space-separated list
 # of those ids). Nothing else is deleted. Other proofs' objects under the same prefixes are listed
 # and left in place. The script lists first, saves the list, deletes, then checks that each prefix
 # it touched is empty.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run2 CLOUD_PROOF_CONFIRM_DELETE=1 ./cleanup.sh
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run2 CLOUD_PROOF_ONLY="runnel-e2e-cas" CLOUD_PROOF_CONFIRM_DELETE=1 ./cleanup.sh
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run2 CLOUD_PROOF_DRY_RUN=1 ./cleanup.sh    (lists only)
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run2 CLOUD_PROOF_CONFIRM_DELETE=1 ./cleanup.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run2 CLOUD_PROOF_ONLY="clyote-e2e-cas" CLOUD_PROOF_CONFIRM_DELETE=1 ./cleanup.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run2 CLOUD_PROOF_DRY_RUN=1 ./cleanup.sh    (lists only)
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"

@@ -9,7 +9,7 @@ pub fn cloud_run_execution_reference() -> Option<String> {
 }
 
 pub fn attach_cloud_run_execution(
-    loaded: &mut runnel_core::ValidatedConfiguration,
+    loaded: &mut clyote_core::ValidatedConfiguration,
     identity: Option<String>,
 ) {
     loaded.plan.set_runtime_execution_id(identity);

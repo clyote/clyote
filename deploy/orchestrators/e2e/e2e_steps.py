@@ -1,12 +1,12 @@
 """The four steps of the Airflow end-to-end check, and the table that checks their results.
 
-Each step runs the real `runnel run --json` once, classifies the outcome with
-`deploy/orchestrators/lib/runnel_result.py`, writes `<step>.json` into the output directory and
+Each step runs the real `clyote run --json` once, classifies the outcome with
+`deploy/orchestrators/lib/clyote_result.py`, writes `<step>.json` into the output directory and
 raises when the outcome is not the expected one. `check_results.py` reads the same table, so a step
 that never ran is as visible as a step that failed.
 
-The environment names the inputs: `RUNNEL_E2E_BIN` (the binary), `RUNNEL_E2E_PIPELINE` (the
-Pipeline file) and `RUNNEL_E2E_OUT` (the output directory).
+The environment names the inputs: `CLYOTE_E2E_BIN` (the binary), `CLYOTE_E2E_PIPELINE` (the
+Pipeline file) and `CLYOTE_E2E_OUT` (the output directory).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
-from runnel_result import classify, next_idempotency_key  # noqa: E402
+from clyote_result import classify, next_idempotency_key  # noqa: E402
 
 BASE_KEY = "e2e-orchestrator"
 
@@ -28,7 +28,7 @@ CASES = {
     "first": (next_idempotency_key(BASE_KEY, 0), "succeeded", None),
     "same_key": (next_idempotency_key(BASE_KEY, 0), "reused_success", None),
     # A key with a space: refused before anything starts, whatever the pipeline holds.
-    "refused": ("bad key", "refused", "RNL-RUN-IDEMPOTENCY-KEY-INVALID"),
+    "refused": ("bad key", "refused", "CLY-RUN-IDEMPOTENCY-KEY-INVALID"),
     # After a failure the key moves on; here it moves on after a success, which also commits.
     "new_key": (next_idempotency_key(BASE_KEY, 1), "succeeded", None),
 }
@@ -40,10 +40,10 @@ def run_step(name: str) -> dict:
     key, expected_kind, expected_code = CASES[name]
     process = subprocess.run(
         [
-            os.environ["RUNNEL_E2E_BIN"],
+            os.environ["CLYOTE_E2E_BIN"],
             "run",
             "--pipeline",
-            os.environ["RUNNEL_E2E_PIPELINE"],
+            os.environ["CLYOTE_E2E_PIPELINE"],
             "--idempotency-key",
             key,
             "--json",
@@ -67,7 +67,7 @@ def run_step(name: str) -> dict:
         "stdout": process.stdout[-4000:],
         "stderr": process.stderr[-4000:],
     }
-    out = Path(os.environ["RUNNEL_E2E_OUT"])
+    out = Path(os.environ["CLYOTE_E2E_OUT"])
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{name}.json").write_text(json.dumps(record, indent=2))
     print(json.dumps({k: v for k, v in record.items() if k not in ("stdout", "stderr")}))

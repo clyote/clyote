@@ -1,11 +1,11 @@
 //! Where an Iceberg publication stops a run or leaves a snapshot pending, as closed labels.
 //!
-//! The publication reports why with a sentence (`catalog Transport`, `RNL-ICEBERG-PUBLICATION-STALE`,
+//! The publication reports why with a sentence (`catalog Transport`, `CLY-ICEBERG-PUBLICATION-STALE`,
 //! `the table's schema changed during the run`) that its callers print for an operator. A log line
 //! or an event carries a class instead: the step the publication was at and one of [`REASONS`],
 //! never the sentence, so no table, schema, URL or catalog text reaches a field.
-use runnel_core::object_failure;
-use runnel_core::sources::failure::note_code;
+use clyote_core::object_failure;
+use clyote_core::sources::failure::note_code;
 
 use crate::budget::BUDGET_EXHAUSTED;
 
@@ -50,30 +50,30 @@ pub fn reason_class(reason: &str) -> &'static str {
         "budget"
     } else if reason.contains("credential") {
         "credential"
-    } else if known(&["catalog ", "table ", "RNL-ICEBERG-PUBLICATION-CATALOG"]) {
+    } else if known(&["catalog ", "table ", "CLY-ICEBERG-PUBLICATION-CATALOG"]) {
         "catalog"
     } else if known(&[
         "pointer",
         "view ",
         "no committed",
-        "RNL-ICEBERG-PUBLICATION-STORAGE",
+        "CLY-ICEBERG-PUBLICATION-STORAGE",
     ]) {
         "storage"
     } else if known(&[
-        "RNL-ICEBERG-PUBLICATION-STALE",
-        "RNL-ICEBERG-PUBLICATION-VIEW-MISMATCH",
+        "CLY-ICEBERG-PUBLICATION-STALE",
+        "CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH",
         "the table's schema changed",
     ]) {
         "conflict"
     } else if known(&[
-        "RNL-ICEBERG-PUBLICATION-SCHEMA-CHANGE",
+        "CLY-ICEBERG-PUBLICATION-SCHEMA-CHANGE",
         "date partition schema",
     ]) {
         "schema"
     } else if known(&[
-        "RNL-ICEBERG-PUBLICATION-INVALID",
-        "RNL-ICEBERG-PUBLICATION-FORMAT-VERSION",
-        "RNL-ICEBERG-PUBLICATION-LOCATION-BUCKET",
+        "CLY-ICEBERG-PUBLICATION-INVALID",
+        "CLY-ICEBERG-PUBLICATION-FORMAT-VERSION",
+        "CLY-ICEBERG-PUBLICATION-LOCATION-BUCKET",
         "destination unreadable",
         "date_partitioning",
         "selected stream",

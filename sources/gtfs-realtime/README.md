@@ -2,7 +2,7 @@
 
 A native manifest for GTFS Realtime feeds: vehicle positions, trip updates and service alerts. The
 body of each feed is one protobuf message, `transit_realtime.FeedMessage`, which the publisher
-replaces with a new snapshot every few seconds. Runnel reads it by pulling at short intervals; the
+replaces with a new snapshot every few seconds. Clyote reads it by pulling at short intervals; the
 feed is a snapshot the publisher replaces, not a stream the publisher keeps open.
 
 Evidence: the manifest loads and lowers, and a recorded-feed test reads a synthetic snapshot
@@ -12,12 +12,12 @@ Reference: [gtfs-realtime](../../docs/reference/sources/gtfs-realtime.md).
 
 ## Versions
 
-| Version | Needs Runnel | Date | What changed |
+| Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
 | `0.1.0` | 0.1.7 | 2026-12-18 | First published version: the manifest as it was, with its descriptor. |
 
 A version is a folder, `<x.y.z>/`, that holds every file the manifest needs; it never changes once
-published. [`runnel source pull gtfs-realtime`](../../docs/reference/cli.md#runnel-source-pull) downloads
+published. [`clyote source pull gtfs-realtime`](../../docs/reference/cli.md#clyote-source-pull) downloads
 both files of a version into `manifests/gtfs-realtime/` of the bundle, checks each against its own
 SHA-256 in [`index.json`](../index.json) and writes none unless both verify.
 
@@ -71,9 +71,9 @@ updates, where the feed has one.
 
 ## Pulling every 15 to 30 seconds
 
-The feed is a snapshot the publisher replaces, so Runnel pulls it at short intervals. Set
+The feed is a snapshot the publisher replaces, so Clyote pulls it at short intervals. Set
 `schedule: "* * * * *"` and `interval_seconds: 20` (or `15`, `30`, any divisor of 60) in the
-Pipeline document, and host it with one long-lived `runnel serve --serve-project`, which starts
+Pipeline document, and host it with one long-lived `clyote serve --serve-project`, which starts
 the run on its own timer. A pull that finds the snapshot it already committed writes no record, and
 on an object-store destination the run is idle: it claims and releases its lease and writes nothing
 else. [`deploy/short-interval/`](../../deploy/short-interval/README.md) has the Pipeline, the
@@ -83,7 +83,7 @@ second cadence, none of them run.
 Each stream sets `conditional_get: true`: the first request of a run sends the `ETag` and the
 `Last-Modified` of the response the last run committed, as `If-None-Match` and `If-Modified-Since`.
 A publisher that answers `304 Not Modified` ends the read before any body is downloaded or decoded,
-and `runnel run --json` lists the stream under `not_modified`. A publisher that sends no validator,
+and `clyote run --json` lists the stream under `not_modified`. A publisher that sends no validator,
 or answers `200` whatever it is sent, costs the download and nothing else, and the filter above
 still keeps the snapshot from writing records. Whether a given publisher sends validators and
 answers `304` is not known from here: it is unverified until a run against it shows it (see
@@ -92,5 +92,5 @@ answers `304` is not known from here: it is unverified until a run against it sh
 ## Reading it
 
 The decoder needs the `protobuf` Cargo feature, which is not in the default build:
-`cargo build -p runnel --features protobuf` (the `grpc` feature includes it). A build without it
-loads and validates the manifest and refuses to read a feed with `RNL-EXECUTION-UNSUPPORTED`.
+`cargo build -p clyote --features protobuf` (the `grpc` feature includes it). A build without it
+loads and validates the manifest and refuses to read a feed with `CLY-EXECUTION-UNSUPPORTED`.

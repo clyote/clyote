@@ -6,12 +6,12 @@ The cloud release smoke writes to GCP, is opt-in, and never runs in CI.
 
 The `postman-replay` CI job and `dev/scripts/postman-conformance.sh` were removed on 2026-11-29.
 The job required a Fleetio simulation from the former `sources/fleetio/simulations/light-hardening/`
-directory. The simulation files had already been removed. The `runnel-ci postman` verifier and the
+directory. The simulation files had already been removed. The `clyote-ci postman` verifier and the
 ignored `postman_*` harnesses of `http_error_conformance` remain in the tree without a caller.
 The gate that runs in CI is `dev/scripts/gate.sh`; see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ```sh
-cargo test --locked -p runnel-ci --features test-fixtures   # evidence and script safety tests
+cargo test --locked -p clyote-ci --features test-fixtures   # evidence and script safety tests
 ```
 
 The Rust tests also preserve the PostgreSQL script's exact ignored-test selection, passing-test accounting and cleanup. That disposable database gate now runs five correctness tests separately: snapshot/resume, JSON values/rejections, cursor boundaries, JSON budgets and committed-read retry. Adapter memory remains a separate measurement.
@@ -22,8 +22,8 @@ directory; the first start downloads dataset support for about 5 s).
 ## Cloud release smoke (operator-run, writes to GCP)
 
 `dev/scripts/cloud-release-smoke.sh` exercises the real GCS control store and
-BigQuery destination with the debug `runnel` binary and a loopback HTTPS source
-(release builds ignore `RUNNEL_TEST_CA_CERT`, so they cannot reach it; a release build trusts a private CA through the Source field `network.extra_ca_file`, see [egress](egress.md#a-private-certificate-authority)).
+BigQuery destination with the debug `clyote` binary and a loopback HTTPS source
+(release builds ignore `CLYOTE_TEST_CA_CERT`, so they cannot reach it; a release build trusts a private CA through the Source field `network.extra_ca_file`, see [egress](egress.md#a-private-certificate-authority)).
 
 Target and identity prerequisites are refused with exit 64 before provider writes.
 Disposable labels are checked through read-only provider calls; unavailable tools
@@ -31,12 +31,12 @@ or a failed Rust helper build exit nonzero before the scenarios:
 
 | Requirement | Why |
 | --- | --- |
-| `RUNNEL_CLOUD_SMOKE=disposable-gcp-writes` | explicit opt-in |
-| `RUNNEL_SMOKE_PROJECT`, `_LOCATION`, `_BUCKET`, `_DATASET` | no default target exists |
-| bucket named `runnel-smoke-*`, dataset `runnel_smoke_*` | disposable naming |
-| label `runnel-smoke=disposable` on both (checked read-only first) | the operator vouches for the resources |
-| `RUNNEL_SMOKE_RESTRICTED_CREDENTIALS` (service-account key without `bigquery.metadataViewer` on the dataset) or `RUNNEL_SMOKE_SKIP_IAM=1` | IAM scenario; skipping is recorded as `skipped`, not `passed` |
-| `gcloud`, `bq`, `openssl`, Rust toolchain | Rust helper builds through `dev/scripts/runnel-ci.sh`; `RUNNEL_CI_BIN` can select an already built helper |
+| `CLYOTE_CLOUD_SMOKE=disposable-gcp-writes` | explicit opt-in |
+| `CLYOTE_SMOKE_PROJECT`, `_LOCATION`, `_BUCKET`, `_DATASET` | no default target exists |
+| bucket named `clyote-smoke-*`, dataset `clyote_smoke_*` | disposable naming |
+| label `clyote-smoke=disposable` on both (checked read-only first) | the operator vouches for the resources |
+| `CLYOTE_SMOKE_RESTRICTED_CREDENTIALS` (service-account key without `bigquery.metadataViewer` on the dataset) or `CLYOTE_SMOKE_SKIP_IAM=1` | IAM scenario; skipping is recorded as `skipped`, not `passed` |
+| `gcloud`, `bq`, `openssl`, Rust toolchain | Rust helper builds through `dev/scripts/clyote-ci.sh`; `CLYOTE_CI_BIN` can select an already built helper |
 
 `--dry-run` prints the plan after the gates and makes no cloud or CLI call. The
 identity running the smoke needs object and table write access on the disposable
@@ -47,18 +47,18 @@ Scenarios (each recorded in `OUTPUT_DIR/evidence.json`; `complete: true` only if
 | Scenario | Proves |
 | --- | --- |
 | `gcs-publish-and-reuse` | a published run is reused for the same `--idempotency-key`; no new source request |
-| `gcs-status-after-publication` | `runnel status` reads the published run |
+| `gcs-status-after-publication` | `clyote status` reads the published run |
 | `gcs-concurrent-conflict` | a second run on a pipeline with an active run is refused (`pipeline_active`) |
 | `bigquery-publish-and-reuse` | rows land once; reuse adds none |
-| `bigquery-foreign-table-refused` | after removing the `runnel-pipeline` label, a run fails with `RNL-BIGQUERY-TABLE-NOT-OWNED` and rows are unchanged |
-| `bigquery-metadata-permission-denied` | a restricted identity fails with `RNL-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED`; the discovered target and owned staging-table identities remain unchanged |
+| `bigquery-foreign-table-refused` | after removing the `clyote-pipeline` label, a run fails with `CLY-BIGQUERY-TABLE-NOT-OWNED` and rows are unchanged |
+| `bigquery-metadata-permission-denied` | a restricted identity fails with `CLY-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED`; the discovered target and owned staging-table identities remain unchanged |
 
 Cleanup runs on exit, success or failure, but only after the preflight verified the
 disposable labels of both the bucket and the dataset: a refused target is never
 mutated, whatever its name looks like. It touches only resources carrying the run's
 random token (`smoke-<12 hex>`): bucket objects with a path component equal to the
 token or `<token>-<suffix>`, tables named `smoke_<12 hex>_*`, and attempt tables named
-`stage_<32 hex>` whose current `runnel-pipeline` label matches this control bucket
+`stage_<32 hex>` whose current `clyote-pipeline` label matches this control bucket
 and either smoke pipeline (`-bq` or `-iam`). A staging name alone never authorizes
 deletion. Discovery uses the operator's credentials, including around the restricted
 IAM invocation. A failed list/metadata read or a listing that reaches the CLI's
@@ -72,8 +72,8 @@ that never ran are listed as `not-run`, so a stopped run is never `complete`.
 
 ### What is and is not verified
 
-Verified locally (`dev/tools/runnel-ci/tests/script_safety.rs`, with Rust fake `gcloud`, `bq`
-and `runnel`): refusal without opt-in or targets, name and identifier checks,
+Verified locally (`dev/tools/clyote-ci/tests/script_safety.rs`, with Rust fake `gcloud`, `bq`
+and `clyote`): refusal without opt-in or targets, name and identifier checks,
 dry-run (in any argument position) makes no call, an unlabelled bucket or an
 unlabelled dataset stops the run with zero `run`, `rm`, `update` or `query` calls,
 cleanup after a valid preflight deletes only owned objects and tables (including
@@ -92,13 +92,13 @@ release as provider-validated.
 
 ## Host-safe and hosted-only gates
 
-Local Docker, Colima and Lima remain off. `dev/scripts/check-host.sh` runs the Rust tooling tests and strict lint using fake provider commands and bounded loopback processes; it never provisions a container or server. It is also the CI tooling-test entrypoint. Full `cargo test --workspace --locked --features runnel/duckdb`, `dev/scripts/check-features.sh`, corpus fixtures and the Postman replay use host processes, with their documented native dependencies and serialized execution when run in a shared checkout. Ignored provider/database/cgroup checks do not become passes through those commands.
+Local Docker, Colima and Lima remain off. `dev/scripts/check-host.sh` runs the Rust tooling tests and strict lint using fake provider commands and bounded loopback processes; it never provisions a container or server. It is also the CI tooling-test entrypoint. Full `cargo test --workspace --locked --features clyote/duckdb`, `dev/scripts/check-features.sh`, corpus fixtures and the Postman replay use host processes, with their documented native dependencies and serialized execution when run in a shared checkout. Ignored provider/database/cgroup checks do not become passes through those commands.
 
-`dev/scripts/test-postgres-local.sh --external` requires both `RUNNEL_TEST_POSTGRES_DISPOSABLE=1` and a decimal `RUNNEL_TEST_POSTGRES_PORT` in 1..65535. The Rust tests fix the host to `127.0.0.1` and use only their disposable `runnel_test` fixture. This mode performs no Docker calls and never starts a server. Do not point it at a non-disposable local database: the tests create/drop fixture tables. No host-native PostgreSQL binary was available in the resumed inventory, so no local server was installed or started. The `postgres` CI job supplies a fresh PostgreSQL 17 service with an automatically assigned port and runs the same exact counted checks through `--external`: five of the PostgreSQL source, then 22 of the PostgreSQL destination adapter and 2 of the binary writing to it, each one ignored test run alone. `--local-podman` starts a disposable `postgres:17` in rootless Podman (512 MiB, a free loopback port, a password generated for the run and passed by name) and runs the destination and binary checks only; it is the way to run them on a developer machine.
+`dev/scripts/test-postgres-local.sh --external` requires both `CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and a decimal `CLYOTE_TEST_POSTGRES_PORT` in 1..65535. The Rust tests fix the host to `127.0.0.1` and use only their disposable `clyote_test` fixture. This mode performs no Docker calls and never starts a server. Do not point it at a non-disposable local database: the tests create/drop fixture tables. No host-native PostgreSQL binary was available in the resumed inventory, so no local server was installed or started. The `postgres` CI job supplies a fresh PostgreSQL 17 service with an automatically assigned port and runs the same exact counted checks through `--external`: five of the PostgreSQL source, then 22 of the PostgreSQL destination adapter and 2 of the binary writing to it, each one ignored test run alone. `--local-podman` starts a disposable `postgres:17` in rootless Podman (512 MiB, a free loopback port, a password generated for the run and passed by name) and runs the destination and binary checks only; it is the way to run them on a developer machine.
 
 After those five correctness checks, `dev/scripts/measure-postgres-hosted.sh` runs the existing sixth memory workload directly at4k/40k rows using one hashed test executable and GNUtime. Its managed-only step receives the same service ID/port and retains raw child RSS, exact Rust workload counters and separately identified service cgroupv2 snapshots under `target/ci/postgres/memory`, including partial failures. The Rust workload checks requested rows/cursor and bounded batches. Service peaks are lifetime high-water marks, limits may be unlimited, and event/OOMKilled interpretation remains a separate artifact review. A successful capture alone establishes no OOM-free result, cgroup limit, constant memory, production minimum, writer-memory or provider qualification.
 
-The no-argument/`--hosted-container` PostgreSQL mode, hosted PostgreSQL capture and `dev/scripts/memory-cgroup-gate.sh` refuse before Docker discovery, build or cleanup unless `dev/scripts/ci-environment.sh` confirms GitHub Actions, Linux, a GitHub-managed runner context and actual Linux kernel. Workflows supply `RUNNEL_RUNNER_ENVIRONMENT` from `runner.environment`. This prevents accidental local invocation; it is not an authentication mechanism or permission to spoof the variables locally. Do not set them to bypass the user's no-VM constraint.
+The no-argument/`--hosted-container` PostgreSQL mode, hosted PostgreSQL capture and `dev/scripts/memory-cgroup-gate.sh` refuse before Docker discovery, build or cleanup unless `dev/scripts/ci-environment.sh` confirms GitHub Actions, Linux, a GitHub-managed runner context and actual Linux kernel. Workflows supply `CLYOTE_RUNNER_ENVIRONMENT` from `runner.environment`. This prevents accidental local invocation; it is not an authentication mechanism or permission to spoof the variables locally. Do not set them to bypass the user's no-VM constraint.
 
 The hosted memory job retains its production toolchain/runtime images, exact workload table, no-swap cgroup setup, 350/700 MiB margins, expected-refusal classification, 4x scaling and independent 512/1024 outcomes. The final step fails if either profile is failed, skipped or cancelled. Runner limits do not replace kernel evidence. Adapter-specific memory and real-provider gates remain separate.
 
@@ -112,4 +112,4 @@ Official runner references: [managed Linux/ARM labels](https://docs.github.com/e
 
 The feature gate checks the cloud-free `local` tree. Source wiring and fake-Cargo checks are not an observed feature-matrix pass; the actual expanded matrix result must be retained after release. Ordinary nonignored partition-routing targets run through the unfiltered workspace job once they are registered; an ignored stand-in/provider qualification still requires its own explicit entrypoint, supplied by a maintainer.
 
-The `gate` job runs the output-format target `cargo test --locked -p runnel-formats --test date_partition_routing` separately, retaining its generated objects and log under `target/ci/date-partition-routing`. Both that target and historical `date_partitioning` fixtures remain ordinary nonignored workspace tests. This separates routing through actual formats from contract-only evidence; it establishes no external-reader partition-pruning or provider guarantee.
+The `gate` job runs the output-format target `cargo test --locked -p clyote-formats --test date_partition_routing` separately, retaining its generated objects and log under `target/ci/date-partition-routing`. Both that target and historical `date_partitioning` fixtures remain ordinary nonignored workspace tests. This separates routing through actual formats from contract-only evidence; it establishes no external-reader partition-pruning or provider guarantee.

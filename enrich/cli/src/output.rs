@@ -1,12 +1,12 @@
 //! Local output sizing with the standard staged writer and publication protocol.
 
-use runnel_core::commit::{CommitControlPort, RunFailure};
-use runnel_core::destinations::DynCancellation;
-use runnel_core::execution::{ObjectPort, SystemClock};
-use runnel_formats::BatchLimits;
-use runnel_runtime::derived::publication::PublicationDriver;
-use runnel_runtime::derived::run::{NestedRun, NoHttp, NoSecrets, OutputRunner};
-use runnel_runtime::object::{events_prepare_run, run_staging_parts_prepared};
+use clyote_core::commit::{CommitControlPort, RunFailure};
+use clyote_core::destinations::DynCancellation;
+use clyote_core::execution::{ObjectPort, SystemClock};
+use clyote_formats::BatchLimits;
+use clyote_runtime::derived::publication::PublicationDriver;
+use clyote_runtime::derived::run::{NestedRun, NoHttp, NoSecrets, OutputRunner};
+use clyote_runtime::object::{events_prepare_run, run_staging_parts_prepared};
 
 const PART_ROWS: usize = 512;
 
@@ -60,21 +60,21 @@ where
 }
 
 /// Whether every output of the stage is a table of a destination that keeps its rows in tables.
-pub(crate) fn all_tables(outputs: &[runnel_runtime::derived::output::OutputConfig]) -> bool {
+pub(crate) fn all_tables(outputs: &[clyote_runtime::derived::output::OutputConfig]) -> bool {
     outputs.iter().all(|output| {
-        !runnel_core::destinations::uses_object_storage(&output.loaded.destination_type)
+        !clyote_core::destinations::uses_object_storage(&output.loaded.destination_type)
     })
 }
 
 /// The runner of a table destination: each output is a run of the destination's own runtime, and
 /// `committed` takes the tables those runs commit, for the result.
 pub(crate) fn table_runner<C>(
-    committed: &runnel_runtime::derived::table::CommittedTables,
+    committed: &clyote_runtime::derived::table::CommittedTables,
 ) -> OutputRunner<C>
 where
     C: CommitControlPort + 'static,
 {
-    runnel_runtime::derived::table::runtime_runner(
+    clyote_runtime::derived::table::runtime_runner(
         Box::new(crate::store::secret_backend),
         std::sync::Arc::clone(committed),
     )

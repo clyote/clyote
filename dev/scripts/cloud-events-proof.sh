@@ -11,15 +11,15 @@
 #            everything under the data prefix. Nothing else in the bucket is touched.
 set -euo pipefail
 
-# Set RUNNEL_PROOF_PROJECT and RUNNEL_PROOF_BUCKET to a disposable development project and bucket.
+# Set CLYOTE_PROOF_PROJECT and CLYOTE_PROOF_BUCKET to a disposable development project and bucket.
 # The defaults are placeholders that name nothing real.
-readonly PROJECT="${RUNNEL_PROOF_PROJECT:-example-project}"
-readonly BUCKET="${RUNNEL_PROOF_BUCKET:-example-bucket}"
+readonly PROJECT="${CLYOTE_PROOF_PROJECT:-example-project}"
+readonly BUCKET="${CLYOTE_PROOF_BUCKET:-example-bucket}"
 readonly DATA_PREFIX="e2e-events/"
 # The pipeline ids of this proof. Narrower than the proof prefix on purpose: other proofs of the same
-# proof keep entries under runnel-e2e-<name>, and this script must never list or delete them.
-readonly RUN_PREFIX="runnel-e2e-events-"
-# The bucket-root trees that a full runnel run writes under its pipeline id. Each is named by the
+# proof keep entries under clyote-e2e-<name>, and this script must never list or delete them.
+readonly RUN_PREFIX="clyote-e2e-events-"
+# The bucket-root trees that a full clyote run writes under its pipeline id. Each is named by the
 # pipeline id, so a proof run writes only under entries that start with RUN_PREFIX.
 readonly CONTROL_ROOTS=("pipelines" "runs" "outcomes" "commits")
 
@@ -35,7 +35,7 @@ exists() {
 }
 
 # Topics and subscriptions of this proof carry the proof prefix.
-readonly NAME_PREFIX="runnel-e2e-"
+readonly NAME_PREFIX="clyote-e2e-"
 
 require_name() {
     case "$1" in
@@ -81,38 +81,38 @@ preflight() {
 }
 
 create() {
-    require_name "runnel-e2e-main"
-    if exists pubsub topics describe "runnel-e2e-main"; then
-        echo "exists: topic runnel-e2e-main"
+    require_name "clyote-e2e-main"
+    if exists pubsub topics describe "clyote-e2e-main"; then
+        echo "exists: topic clyote-e2e-main"
     else
-        gc pubsub topics create "runnel-e2e-main" >/dev/null
-        echo "created: topic runnel-e2e-main"
+        gc pubsub topics create "clyote-e2e-main" >/dev/null
+        echo "created: topic clyote-e2e-main"
     fi
-    if exists pubsub subscriptions describe runnel-e2e-main-sub; then
-        echo "exists: subscription runnel-e2e-main-sub"
+    if exists pubsub subscriptions describe clyote-e2e-main-sub; then
+        echo "exists: subscription clyote-e2e-main-sub"
     else
-        gc pubsub subscriptions create runnel-e2e-main-sub \
-            --topic runnel-e2e-main --ack-deadline 60 >/dev/null
-        echo "created: subscription runnel-e2e-main-sub"
+        gc pubsub subscriptions create clyote-e2e-main-sub \
+            --topic clyote-e2e-main --ack-deadline 60 >/dev/null
+        echo "created: subscription clyote-e2e-main-sub"
     fi
-    if exists pubsub subscriptions describe runnel-e2e-main-ordered-sub; then
-        echo "exists: subscription runnel-e2e-main-ordered-sub"
+    if exists pubsub subscriptions describe clyote-e2e-main-ordered-sub; then
+        echo "exists: subscription clyote-e2e-main-ordered-sub"
     else
-        gc pubsub subscriptions create runnel-e2e-main-ordered-sub \
-            --topic runnel-e2e-main --enable-message-ordering --ack-deadline 60 >/dev/null
-        echo "created: subscription runnel-e2e-main-ordered-sub (message ordering on)"
+        gc pubsub subscriptions create clyote-e2e-main-ordered-sub \
+            --topic clyote-e2e-main --enable-message-ordering --ack-deadline 60 >/dev/null
+        echo "created: subscription clyote-e2e-main-ordered-sub (message ordering on)"
     fi
 }
 
 list() {
-    for topic in runnel-e2e-main runnel-e2e-late runnel-e2e-cli-late; do
+    for topic in clyote-e2e-main clyote-e2e-late clyote-e2e-cli-late; do
         if exists pubsub topics describe "${topic}"; then
             echo "present: topic ${topic}"
         else
             echo "absent: topic ${topic}"
         fi
     done
-    for sub in runnel-e2e-main-sub runnel-e2e-main-ordered-sub runnel-e2e-late-sub runnel-e2e-cli-late-sub; do
+    for sub in clyote-e2e-main-sub clyote-e2e-main-ordered-sub clyote-e2e-late-sub clyote-e2e-cli-late-sub; do
         if exists pubsub subscriptions describe "${sub}"; then
             echo "present: subscription ${sub}"
         else
@@ -139,14 +139,14 @@ list() {
 
 cleanup() {
     local root_failures=0
-    for sub in runnel-e2e-main-sub runnel-e2e-main-ordered-sub runnel-e2e-late-sub runnel-e2e-cli-late-sub; do
+    for sub in clyote-e2e-main-sub clyote-e2e-main-ordered-sub clyote-e2e-late-sub clyote-e2e-cli-late-sub; do
         require_name "${sub}"
         if exists pubsub subscriptions describe "${sub}"; then
             gc pubsub subscriptions delete "${sub}" --quiet >/dev/null
             echo "deleted: subscription ${sub}"
         fi
     done
-    for topic in runnel-e2e-main runnel-e2e-late runnel-e2e-cli-late; do
+    for topic in clyote-e2e-main clyote-e2e-late clyote-e2e-cli-late; do
         require_name "${topic}"
         if exists pubsub topics describe "${topic}"; then
             gc pubsub topics delete "${topic}" --quiet >/dev/null

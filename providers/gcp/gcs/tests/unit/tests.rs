@@ -1,5 +1,5 @@
 //! Fakes shared by the GCS adapter's unit tests.
-use runnel_core::commit::{MANIFEST_INPUTS_SCHEMA_VERSION, ManifestInputs};
+use clyote_core::commit::{MANIFEST_INPUTS_SCHEMA_VERSION, ManifestInputs};
 
 #[path = "fake_storage.rs"]
 mod fake_storage;

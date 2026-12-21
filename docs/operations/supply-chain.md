@@ -8,7 +8,7 @@ NFR-10 asks CI to check dependency vulnerabilities and licenses, to update depen
 |---|---|---|
 | `cargo deny check licenses bans sources advisories` | job `deny` in `.github/workflows/supply-chain.yml`, through `dev/scripts/gate.sh deny` | License allow-list, banned crates, wildcard version requirements, crate sources, RustSec advisories and yanked crates in `Cargo.lock` |
 | `cargo audit` | job `deny`, later step | RustSec advisories. Unmaintained, unsound and notice advisories are warnings, and warnings fail the job |
-| Workflow policy | `runnel/cli/tests/workflow_policy.rs`, run by `cargo test` | Every workflow in `.github/workflows/` |
+| Workflow policy | `clyote/cli/tests/workflow_policy.rs`, run by `cargo test` | Every workflow in `.github/workflows/` |
 | Audit record | this page, section of 2026-11-26 | The advisories found, fixed and accepted, with the follow-up that removes each acceptance |
 
 The supply-chain workflow has one job, `deny`, which runs both tools: they read the same advisory database and the same `Cargo.lock`. The `cargo audit` steps run even when `cargo deny` fails, so one run reports both. The workflow runs on pull requests that change `Cargo.lock`, a `Cargo.toml`, `deny.toml`, `.cargo/audit.toml`, `dev/scripts/gate.sh` or the workflow itself. It also runs on push to `main`, every Monday at 04:23 UTC and on demand. The weekly run finds advisories that appear without a code change.

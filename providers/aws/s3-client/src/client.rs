@@ -1,4 +1,4 @@
-//! Amazon S3 and S3-compatible `StorageClient` implementation over `runnel-http` (rustls)
+//! Amazon S3 and S3-compatible `StorageClient` implementation over `clyote-http` (rustls)
 //! and AWS Signature Version 4.
 //!
 //! The port's generation is a hash of the object's ETag (see [`crate::generation`]). Nothing is
@@ -11,23 +11,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use clyote_core::commit::{
+    CasResult, CommitError, ListedObject, ObjectRef, StagedListing, VersionedObject,
+};
+use clyote_core::execution::ExecutionError;
+use clyote_core::object_failure::{class_of_commit_error, class_of_status, cleanup_failed};
+use clyote_http::EgressPolicy;
+use clyote_object_store::{ListingFailure, StorageClient};
 use reqwest::Method;
 use reqwest::blocking::{Client, Response};
 use reqwest::header::HeaderMap;
-use runnel_core::commit::{
-    CasResult, CommitError, ListedObject, ObjectRef, StagedListing, VersionedObject,
-};
-use runnel_core::execution::ExecutionError;
-use runnel_core::object_failure::{class_of_commit_error, class_of_status, cleanup_failed};
-use runnel_http::EgressPolicy;
-use runnel_object_store::{ListingFailure, StorageClient};
 use sha2::{Digest, Sha256};
 
 use crate::credentials::{CredentialsProvider, StaticCredentials};
 use crate::generation::{generation_of_etag, quoted_etag};
 use crate::sigv4::{SigV4Input, sha256_hex, sign_request, uri_encode};
 use crate::xml::{extract_tag, parse_error_code, parse_initiate_multipart, parse_list_objects_v2};
-use runnel_object_store::log_unreadable_etag;
+use clyote_object_store::log_unreadable_etag;
 
 const DEFAULT_MULTIPART_THRESHOLD_BYTES: usize = 8 * 1024 * 1024;
 const DEFAULT_MULTIPART_PART_SIZE_BYTES: usize = 8 * 1024 * 1024;
@@ -39,7 +39,7 @@ const COMPONENT: &str = "s3";
 const MULTIPART_ABORT_STEP: &str = "multipart_abort";
 /// The key a write-access check opens a multipart upload on. Nothing is stored under it: the
 /// upload is aborted at once.
-const WRITE_CHECK_KEY: &str = "runnel-write-check";
+const WRITE_CHECK_KEY: &str = "clyote-write-check";
 
 /// Configuration for [`S3StorageClient`].
 #[derive(Clone, Debug)]
@@ -85,11 +85,11 @@ impl S3StorageClient {
         if let Some(endpoint) = &config.endpoint {
             check_endpoint(endpoint, config.allow_insecure_loopback)?;
         }
-        let http = runnel_http::hardened_blocking_client(&runnel_http::HardenedOptions {
+        let http = clyote_http::hardened_blocking_client(&clyote_http::HardenedOptions {
             https_only: !config.allow_insecure_loopback,
             never_retry: true,
             egress: Some(egress),
-            ..runnel_http::HardenedOptions::https()
+            ..clyote_http::HardenedOptions::https()
         })
         .map_err(|_| ExecutionError::Http)?;
         Ok(Self {
@@ -457,7 +457,7 @@ impl S3StorageClient {
     }
 
     /// Aborts the upload of a write that is already failing. The abort's own failure does not change
-    /// that failure's answer: it is said once (`runnel_destination_cleanup_failed`, step
+    /// that failure's answer: it is said once (`clyote_destination_cleanup_failed`, step
     /// `multipart_abort`) with the class of the service's answer, never its text, and the open upload
     /// stays until the bucket's lifecycle rule removes it.
     fn abort_quietly(&self, bucket: &str, object: &str, upload_id: &str, timeout: Duration) {
@@ -753,7 +753,7 @@ impl StorageClient for S3StorageClient {
         if generation != object.generation {
             return Err(CommitError::InvalidPreparedOutput);
         }
-        let mut digest = runnel_core::digest::BodyDigest::new();
+        let mut digest = clyote_core::digest::BodyDigest::new();
         let mut size = 0_u64;
         let mut chunk = [0_u8; 64 * 1024];
         loop {

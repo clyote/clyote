@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::execution::HttpResponse;
+use clyote_core::execution::HttpResponse;
 use std::collections::VecDeque;
 
 const ACCOUNT: &str = "exampleacct";
@@ -341,7 +341,7 @@ fn an_abort_of_a_pending_copy_that_fails_is_said_with_its_step_and_class_and_no_
             "<Error><Code>AuthorizationFailure</Code><Message>secret-store-text</Message></Error>",
         ),
     ]);
-    let (result, events) = runnel_core::object_failure::capture(|| {
+    let (result, events) = clyote_core::object_failure::capture(|| {
         client.copy_object_create_only(
             CONTAINER,
             "secret-source-name",
@@ -354,7 +354,7 @@ fn an_abort_of_a_pending_copy_that_fails_is_said_with_its_step_and_class_and_no_
     assert_eq!(events.len(), 1, "{events:?}");
     let event = &events[0];
     assert_eq!(event["severity"], "WARNING");
-    assert_eq!(event["message"], "runnel_destination_cleanup_failed");
+    assert_eq!(event["message"], "clyote_destination_cleanup_failed");
     assert_eq!(event["component"], "azure_blob");
     assert_eq!(event["step"], "copy_abort");
     assert_eq!(event["reason"], "forbidden");
@@ -437,7 +437,7 @@ fn a_write_access_check_puts_one_uncommitted_block_to_the_probe_name() {
     assert_eq!(sent.method, "PUT");
     assert!(
         sent.url
-            .contains("/cont/runnel-write-probe?comp=block&blockid=")
+            .contains("/cont/clyote-write-probe?comp=block&blockid=")
     );
     assert_eq!(sent.body.as_deref(), Some(&[0u8][..]));
 }

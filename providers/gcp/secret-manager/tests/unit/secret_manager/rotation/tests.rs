@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::commit::{CommitError, ObjectRef, VersionedObject};
+use clyote_core::commit::{CommitError, ObjectRef, VersionedObject};
 use std::sync::{Arc, Mutex};
 
 /// The registry is process-wide and idempotent; the claim and release checks use the Secret Manager rules.

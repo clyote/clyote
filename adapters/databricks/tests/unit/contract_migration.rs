@@ -4,8 +4,8 @@
 
 use std::time::{Duration, Instant};
 
-use runnel_core::commit::ExternalTableRef;
-use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+use clyote_core::commit::ExternalTableRef;
+use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
 use serde_json::json;
 
 use crate::auth::Auth;

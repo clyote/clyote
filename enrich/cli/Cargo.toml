@@ -1,56 +1,56 @@
 [package]
-name = "runnel-enrich-cli"
+name = "clyote-enrich-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
 publish = false
-description = "The runnel-enrich binary: `runnel-enrich validate` checks a pipeline's enrich stage, its taxonomy and prompt files and its output table schemas offline."
+description = "The clyote-enrich binary: `clyote-enrich validate` checks a pipeline's enrich stage, its taxonomy and prompt files and its output table schemas offline."
 
 [lib]
-name = "runnel_enrich_cli"
+name = "clyote_enrich_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "runnel-enrich"
+name = "clyote-enrich"
 path = "src/main.rs"
 
-# The enrichment tool. It never links the extract-and-load runtime (no `runnel` package), the transform tool (`runnel-transform`, `runnel-transform-cli`) or a SQL engine;
-# `runnel/cli/tests/architecture.rs` enforces it. The edge to `runnel-core` is a recorded exception:
+# The enrichment tool. It never links the extract-and-load runtime (no `clyote` package), the transform tool (`clyote-transform`, `clyote-transform-cli`) or a SQL engine;
+# `clyote/cli/tests/architecture.rs` enforces it. The edge to `clyote-core` is a recorded exception:
 # the commit and run types live there until the core split moves them into `common`.
 [features]
 default = ["otel-otlp"]
-otel = ["runnel-runtime/otel"]
-otel-otlp = ["otel", "runnel-runtime/otel-otlp"]
+otel = ["clyote-runtime/otel"]
+otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
 # Domain event publication to Pub/Sub after a committed output run.
-events = ["runnel-runtime/events", "runnel-core/events", "runnel-destinations/events"]
+events = ["clyote-runtime/events", "clyote-core/events", "clyote-destinations/events"]
 
-# The destinations a build writes to, as `runnel` offers them: one registration serves every tool.
-s3 = ["runnel-destinations/s3"]
-azure = ["runnel-destinations/azure"]
-bigquery = ["runnel-destinations/bigquery"]
-databricks = ["runnel-destinations/databricks"]
-mssql = ["runnel-destinations/mssql"]
-mysql = ["runnel-destinations/mysql"]
-duckdb = ["runnel-destinations/duckdb"]
-postgres-destination = ["runnel-destinations/postgres-destination"]
+# The destinations a build writes to, as `clyote` offers them: one registration serves every tool.
+s3 = ["clyote-destinations/s3"]
+azure = ["clyote-destinations/azure"]
+bigquery = ["clyote-destinations/bigquery"]
+databricks = ["clyote-destinations/databricks"]
+mssql = ["clyote-destinations/mssql"]
+mysql = ["clyote-destinations/mysql"]
+duckdb = ["clyote-destinations/duckdb"]
+postgres-destination = ["clyote-destinations/postgres-destination"]
 
 [dependencies]
-runnel-enrich-engine = { path = "../engine" }
-runnel-core = { path = "../../runnel/core" }
-runnel-destinations = { path = "../../common/destinations", default-features = false, features = ["gcs", "localfs", "view", "files"] }
-runnel-runtime = { path = "../../common/runtime", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
-runnel-formats = { path = "../../common/formats" }
+clyote-enrich-engine = { path = "../engine" }
+clyote-core = { path = "../../clyote/core" }
+clyote-destinations = { path = "../../common/destinations", default-features = false, features = ["gcs", "localfs", "view", "files"] }
+clyote-runtime = { path = "../../common/runtime", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
+clyote-formats = { path = "../../common/formats" }
 # No default features: the Iceberg table rules validate offline; no REST or BigLake client.
-runnel-iceberg = { path = "../../adapters/iceberg", default-features = false }
-runnel-files = { path = "../../adapters/files" }
-runnel-local = { path = "../../adapters/local" }
-# No default features: `bigquery`, `pubsub` and `biglake` pull in `runnel-http` and are gated.
-runnel-gcs = { path = "../../providers/gcp/gcs", default-features = false }
-runnel-gcs-client = { path = "../../providers/gcp/gcs-client" }
-runnel-gcp-auth = { path = "../../providers/gcp/gcp-auth" }
-runnel-http = { path = "../../common/http" }
+clyote-iceberg = { path = "../../adapters/iceberg", default-features = false }
+clyote-files = { path = "../../adapters/files" }
+clyote-local = { path = "../../adapters/local" }
+# No default features: `bigquery`, `pubsub` and `biglake` pull in `clyote-http` and are gated.
+clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client" }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth" }
+clyote-http = { path = "../../common/http" }
 reqwest.workspace = true
 clap.workspace = true
 serde.workspace = true
@@ -60,7 +60,7 @@ jsonschema.workspace = true
 base64.workspace = true
 chrono.workspace = true
 uuid.workspace = true
-# Same version as runnel-runtime and runnel-formats, so Cargo unifies them into one Arrow.
+# Same version as clyote-runtime and clyote-formats, so Cargo unifies them into one Arrow.
 arrow = "=59.3.3"
 httpdate = "1.0.3"
 csv = "1"
@@ -80,7 +80,7 @@ google-cloud-storage = "1.19.0"
 tokio.workspace = true
 crc32c.workspace = true
 url.workspace = true
-runnel-pubsub = { path = "../../providers/gcp/pubsub" }
+clyote-pubsub = { path = "../../providers/gcp/pubsub" }
 
 [lints]
 workspace = true

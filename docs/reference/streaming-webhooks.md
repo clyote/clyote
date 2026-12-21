@@ -1,11 +1,11 @@
 # Webhook streams (experimental)
 
 A stream with `streaming.form: webhook` is read from requests that the sender posts to a listener
-Runnel runs. Nothing is requested from the source: the sender decides when a record is sent, and
-Runnel commits what arrives in micro-batches. The form is experimental. Its manifest fields, its
+Clyote runs. Nothing is requested from the source: the sender decides when a record is sent, and
+Clyote commits what arrives in micro-batches. The form is experimental. Its manifest fields, its
 answers and its operating rules can change before they are declared stable.
 
-It is one form of the streaming reads in [Streaming HTTP sources](../streaming-sources.md). The other forms keep a connection open that Runnel
+It is one form of the streaming reads in [Streaming HTTP sources](../streaming-sources.md). The other forms keep a connection open that Clyote
 made; this one waits for the sender to call. The batch settings, the commit protocol, the state
 format and the destination checks are the same ones.
 
@@ -16,14 +16,14 @@ format and the destination checks are the same ones.
   and committed with the stream's position, and only then does the listener answer the sender.
 * **Delivery is at least once.** When a batch is not committed, or the answer is lost on its way
   back, the sender posts the request again, and the records that were committed the first time
-  arrive a second time. The sender's retries are the only source of repeats; Runnel never sends a
-  record twice on its own. Runnel does not make a sender retry for a reason of its own: a manifest
+  arrive a second time. The sender's retries are the only source of repeats; Clyote never sends a
+  record twice on its own. Clyote does not make a sender retry for a reason of its own: a manifest
   whose `request_timeout_seconds` is shorter than `batch.window_seconds` plus 10 seconds is refused
   (below), because such a request would be answered with the retry status while its records
   commit.
 * **Nothing deduplicates by itself.** A repeat is removed by the identity the stream already has:
   give the stream a `primary_key` and write it with `write_mode: append_deduped`, which keeps one
-  record per key. The random `_runnel_raw_id` of the [output contract](output-contract.md) is new
+  record per key. The random `_clyote_raw_id` of the [output contract](output-contract.md) is new
   for every record and cannot recognise a repeat. A stream without a primary key keeps the repeats.
 * **A request that cannot be committed is answered with the retryable status** (503 unless the
   manifest says another), never with a success: the queue is full, the listener has no free
@@ -66,7 +66,7 @@ streams:
 ```
 
 A complete manifest is [`docs/examples/streaming-webhook/manifest.yaml`](../examples/streaming-webhook/manifest.yaml);
-`runnel/cli/tests/streaming_webhook_run.rs` runs it. The stream is read incrementally (it needs a
+`clyote/cli/tests/streaming_webhook_run.rs` runs it. The stream is read incrementally (it needs a
 destination that accepts an incremental stream, as every streaming form does) and takes none of
 `pagination`, `partitions`, `incremental`, `job`, `files`, `decoder` or `records_path` outside the
 `streaming` block. Every HTTP manifest names its API, so `base_url` stays; a webhook stream never
@@ -78,11 +78,11 @@ contacts it.
 | --- | --- | --- |
 | `form` | required | `webhook`. |
 | `records_path` | the body | Where the records are in a request body: a list of keys. An array there gives one record per item, an object gives one record. Every record must be an object. |
-| `batch.max_records` | 1000 (1 to 100000) | A batch ends at this many records. A request is never split, so a batch can pass this by the records of its last request. The run's `limits.max_records` is a hard cap: a request that would pass it waits for the next batch, and a request that holds more records than `limits.max_records` fails the run with `RNL-EXECUTION-STREAM-EVENT-TOO-MANY-RECORDS` (see [record caps](../streaming-sources.md#record-caps-and-whole-events)). |
+| `batch.max_records` | 1000 (1 to 100000) | A batch ends at this many records. A request is never split, so a batch can pass this by the records of its last request. The run's `limits.max_records` is a hard cap: a request that would pass it waits for the next batch, and a request that holds more records than `limits.max_records` fails the run with `CLY-EXECUTION-STREAM-EVENT-TOO-MANY-RECORDS` (see [record caps](../streaming-sources.md#record-caps-and-whole-events)). |
 | `batch.window_seconds` | 5 (1 to 300) | A batch ends this long after its first record. A quiet listener makes no empty batch. |
 | `batch.max_bytes` | 4194304 (1024 to 67108864) | A batch ends at this many bytes of request bodies. It must be at least `max_event_bytes`. |
 | `max_event_bytes` | 1048576 (1024 to 16777216) | **The largest request body.** A larger one is refused with `413`. |
-| `max_duration_seconds` | 3600 (1 to 86400) | The session ends, with its open batch committed, after this long. Under `runnel serve` the listener's `runnel run` is then started again. |
+| `max_duration_seconds` | 3600 (1 to 86400) | The session ends, with its open batch committed, after this long. Under `clyote serve` the listener's `clyote run` is then started again. |
 
 The keys `position`, `event_types`, `on_close`, `idle_timeout_seconds` and `reconnect` belong to
 forms that hold a connection and are refused with `webhook`.
@@ -99,7 +99,7 @@ forms that hold a connection and are refused with `webhook`.
 | `responses.retry` | 503 | The status of a request the sender must send again: 429, 500, 502, 503 or 504. |
 | `queue_limit` | 1000 (1 to 100000) | Requests waiting for a batch. A request beyond it is answered with the retry status at once. A batch also takes no more than `batch.max_bytes` of bodies from the queue. Every queued request also holds one of `max_concurrent_requests`, so with the defaults (1000 against 64) the limit never bites and `queue_full` comes from the byte bound; the limit matters when `max_concurrent_requests` is raised above it. |
 | `max_concurrent_requests` | 64 (1 to 1024) | Requests the listener holds open at once for this path. A request keeps its slot from its head until its answer, the wait for the commit included. |
-| `request_timeout_seconds` | 30 (1 to 300) | How long a request may take from its head to its answer, the wait for the commit included. It must be at least `batch.window_seconds` plus 10 seconds (the time a commit may take); a smaller value is refused when the manifest is read, with `RNL-MANIFEST-INVALID` at `/streams/<n>/streaming/webhook/request_timeout_seconds`. With the default window of 5 seconds that is 15, so a window can be at most 20 seconds under the default timeout and at most 290 under the largest. Keep it below the sender's own timeout. |
+| `request_timeout_seconds` | 30 (1 to 300) | How long a request may take from its head to its answer, the wait for the commit included. It must be at least `batch.window_seconds` plus 10 seconds (the time a commit may take); a smaller value is refused when the manifest is read, with `CLY-MANIFEST-INVALID` at `/streams/<n>/streaming/webhook/request_timeout_seconds`. With the default window of 5 seconds that is 15, so a window can be at most 20 seconds under the default timeout and at most 290 under the largest. Keep it below the sender's own timeout. |
 
 ## Authentication
 
@@ -115,7 +115,7 @@ source:
     signing_secret: env:EXAMPLE_SIGNING_SECRET
 ```
 
-A secret that is missing or empty stops the start with `RNL-RUN-WEBHOOK-SECRET-UNAVAILABLE`.
+A secret that is missing or empty stops the start with `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE`.
 
 ### `scheme: hmac`
 
@@ -208,16 +208,16 @@ A refusal for size or authentication closes the connection.
 
 ## The listener
 
-The listener is part of `runnel run`: it starts before the first run of a pipeline that declares a
+The listener is part of `clyote run`: it starts before the first run of a pipeline that declares a
 webhook stream, serves for as long as the chain of runs lasts, and stops when the chain ends. Under
-`runnel serve` the service starts that `runnel run` and starts it again whenever it ends.
+`clyote serve` the service starts that `clyote run` and starts it again whenever it ends.
 
 | Setting | Meaning |
 | --- | --- |
-| `--webhook-port <port>` | The port. Required for a pipeline with a webhook stream; without it the start fails with `RNL-RUN-WEBHOOK-NOT-CONFIGURED` (`runnel serve` says `RNL-SERVE-WEBHOOK-PORT-REQUIRED`). `0` lets the system choose; the port in use is in the `runnel_webhook_listening` event. `runnel serve` refuses `0` with `RNL-SERVE-WEBHOOK-PORT-REQUIRED`: it starts the listener again after every end, and each start would pick another port. |
+| `--webhook-port <port>` | The port. Required for a pipeline with a webhook stream; without it the start fails with `CLY-RUN-WEBHOOK-NOT-CONFIGURED` (`clyote serve` says `CLY-SERVE-WEBHOOK-PORT-REQUIRED`). `0` lets the system choose; the port in use is in the `clyote_webhook_listening` event. `clyote serve` refuses `0` with `CLY-SERVE-WEBHOOK-PORT-REQUIRED`: it starts the listener again after every end, and each start would pick another port. |
 | `--webhook-bind <address>` | The address. Defaults to `127.0.0.1`, so nothing outside the host can reach it. Any other address is a deliberate act: `0.0.0.0` or a public interface exposes the listener to the network. |
 
-Both flags are accepted by `runnel serve` and `runnel run`; `runnel serve` hands them to its child.
+Both flags are accepted by `clyote serve` and `clyote run`; `clyote serve` hands them to its child.
 They are settings of the process, not of the manifest: the same manifest can be served on any
 address.
 
@@ -239,7 +239,7 @@ not described.
 
 ### TLS
 
-The listener speaks plain HTTP. Runnel has no server-side TLS stack (its TLS is outbound, with
+The listener speaks plain HTTP. Clyote has no server-side TLS stack (its TLS is outbound, with
 rustls), and a webhook does not justify adding one. Put a reverse proxy or a load balancer that
 terminates TLS in front of it, and bind the listener to loopback or to a private address that only
 the proxy can reach. A sender that signs its requests is protected from tampering behind the
@@ -248,43 +248,43 @@ hop private.
 
 ### Status and metrics
 
-* `runnel_webhook_listening` is logged once when the listener starts, with its address, port,
+* `clyote_webhook_listening` is logged once when the listener starts, with its address, port,
   paths and whether the address is public.
-* `runnel_webhook_counters` is logged every 30 seconds and at stop. For each path it carries the
+* `clyote_webhook_counters` is logged every 30 seconds and at stop. For each path it carries the
   counts `received`, `committed_requests`, `committed_records`, `refused_unauthenticated`,
   `refused_invalid`, `refused_too_large`, `retry_queue_full`, `retry_not_committed`, `handshakes` and
   `queued`. Counts only: no value of a request.
-* `runnel serve` forwards both events to its own log, and answers `GET /webhooks` (behind the
+* `clyote serve` forwards both events to its own log, and answers `GET /webhooks` (behind the
   serve token, like `/status`) with the address, port and paths it was given, whether the
   listener's run is up (`running`) and how many times it was started again (`restarts`).
   The counters of the listener are in the forwarded events; OpenTelemetry instruments for them are
   not implemented.
 
 The MCP server has no tool that opens a listener. Its `run` tool never passes `--webhook-port`, so a
-webhook pipeline run through it fails with `RNL-RUN-WEBHOOK-NOT-CONFIGURED`.
+webhook pipeline run through it fails with `CLY-RUN-WEBHOOK-NOT-CONFIGURED`.
 
-## Under `runnel serve`
+## Under `clyote serve`
 
 ```sh
-runnel serve --pipeline pipeline.yaml --port 8080 \
+clyote serve --pipeline pipeline.yaml --port 8080 \
   --webhook-bind 127.0.0.1 --webhook-port 9000
 ```
 
-The service starts one `runnel run` for the pipeline and keeps it running. That run owns the
+The service starts one `clyote run` for the pipeline and keeps it running. That run owns the
 listener and commits the batches, and holds one of the service's run slots (`--max-active-runs`)
 for as long as it lives, so `POST /run` to a service with one slot answers `503 service_busy`
 while the listener is up. A webhook pipeline needs `--max-active-runs 1` (the default): with
 more slots a scheduled or requested run would start next to the listener's run and try to bind
-its port, so `runnel serve` refuses to start with `RNL-SERVE-WEBHOOK-ACTIVE-RUNS`. When the run
+its port, so `clyote serve` refuses to start with `CLY-SERVE-WEBHOOK-ACTIVE-RUNS`. When the run
 ends (its `max_duration_seconds` passed, a run failed, the process was stopped) the service starts
 another after a wait that doubles from one second to 30 for failures in a row. While no run is up
 the port refuses connections and a sender posts again.
 
 A restart can fix what went wrong while the service ran, not what was wrong at the start. When the
-run exits with the code of a start that failed (`RNL-RUN-WEBHOOK-SECRET-UNAVAILABLE`,
-`RNL-RUN-WEBHOOK-LISTENER-FAILED` or an invalid configuration), the service does not restart it:
-it logs `runnel_serve_webhook_stopped` with the diagnostic code the run gave, prints
-`RNL-SERVE-WEBHOOK-STOPPED` and exits with code 2. A run that fails 10 times in a row, each within
+run exits with the code of a start that failed (`CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE`,
+`CLY-RUN-WEBHOOK-LISTENER-FAILED` or an invalid configuration), the service does not restart it:
+it logs `clyote_serve_webhook_stopped` with the diagnostic code the run gave, prints
+`CLY-SERVE-WEBHOOK-STOPPED` and exits with code 2. A run that fails 10 times in a row, each within
 a minute of its start, ends the service the same way, with exit code 3. The platform that runs the
 service then sees the failure and restarts it or reports it, instead of a service that is up and
 takes nothing.
@@ -293,22 +293,22 @@ A stopping service hands its SIGTERM to that run, which answers the requests it 
 status, commits no half batch and exits.
 
 A serve project (`--serve-project`) does not host webhook pipelines: a pipeline with a webhook
-stream in a project fails its runs with `RNL-RUN-WEBHOOK-NOT-CONFIGURED`. Run one `runnel serve` per
+stream in a project fails its runs with `CLY-RUN-WEBHOOK-NOT-CONFIGURED`. Run one `clyote serve` per
 webhook pipeline.
 
 ## Diagnostics
 
 | Code | Meaning |
 | --- | --- |
-| `RNL-RUN-WEBHOOK-NOT-CONFIGURED` | The pipeline declares a webhook stream and `--webhook-port` was not given. |
-| `RNL-RUN-WEBHOOK-SECRET-UNAVAILABLE` | A secret the webhook block names is not in `source.secrets`, could not be read, or is empty. |
-| `RNL-RUN-WEBHOOK-LISTENER-FAILED` | `--webhook-bind` is not an IP address, the port is taken, or two streams declare the same path. |
-| `RNL-SERVE-WEBHOOK-PORT-REQUIRED` | `runnel serve` was started for a pipeline with a webhook stream without `--webhook-port`, or with `--webhook-port 0`. |
-| `RNL-SERVE-WEBHOOK-ACTIVE-RUNS` | `runnel serve` was started for a pipeline with a webhook stream and `--max-active-runs` above 1. |
-| `RNL-SERVE-WEBHOOK-STOPPED` | The listener's run could not start, or failed 10 times in a row, so the service stopped instead of restarting it for ever. |
-| `RNL-EXECUTION-STREAM-EVENT-TOO-MANY-RECORDS` | One request holds more records than `limits.max_records`. The sender gets the retry status and the run fails; raise `limits.max_records`. |
+| `CLY-RUN-WEBHOOK-NOT-CONFIGURED` | The pipeline declares a webhook stream and `--webhook-port` was not given. |
+| `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE` | A secret the webhook block names is not in `source.secrets`, could not be read, or is empty. |
+| `CLY-RUN-WEBHOOK-LISTENER-FAILED` | `--webhook-bind` is not an IP address, the port is taken, or two streams declare the same path. |
+| `CLY-SERVE-WEBHOOK-PORT-REQUIRED` | `clyote serve` was started for a pipeline with a webhook stream without `--webhook-port`, or with `--webhook-port 0`. |
+| `CLY-SERVE-WEBHOOK-ACTIVE-RUNS` | `clyote serve` was started for a pipeline with a webhook stream and `--max-active-runs` above 1. |
+| `CLY-SERVE-WEBHOOK-STOPPED` | The listener's run could not start, or failed 10 times in a row, so the service stopped instead of restarting it for ever. |
+| `CLY-EXECUTION-STREAM-EVENT-TOO-MANY-RECORDS` | One request holds more records than `limits.max_records`. The sender gets the retry status and the run fails; raise `limits.max_records`. |
 
-An invalid `streaming` block is reported by `runnel validate` at the stream's `streaming` path.
+An invalid `streaming` block is reported by `clyote validate` at the stream's `streaming` path.
 
 ## Not done
 
@@ -317,4 +317,4 @@ An invalid `streaming` block is reported by `runnel validate` at the stream's `s
 * Server-side TLS in the listener.
 * Replay protection inside the timestamp tolerance (deduplicate by key).
 * A sender whose signature header carries several signatures.
-* `runnel read` and `runnel check` do not listen: a webhook stream there reads an empty stream.
+* `clyote read` and `clyote check` do not listen: a webhook stream there reads an empty stream.

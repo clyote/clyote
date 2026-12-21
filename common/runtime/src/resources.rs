@@ -1,14 +1,14 @@
 //! The memory-envelope options shared across the workspace CLIs.
 //!
-//! Every figure is an estimate of retained heap (see `runnel_core::execution::ResourceLimits`),
+//! Every figure is an estimate of retained heap (see `clyote_core::execution::ResourceLimits`),
 //! never process memory. An unset option keeps the core default.
-use runnel_core::execution::{
+use clyote_core::execution::{
     DEFAULT_PARENT_CACHE_BYTES, ExecutionError, ExecutionPlan, InstanceLimits, ResourceLimits,
 };
 
 /// Names the memory of the instance the process runs in, in decimal bytes. A service sets it
-/// for each `runnel run` child to that child's share.
-const INSTANCE_MEMORY_ENV: &str = runnel_core::product::env::INSTANCE_MEMORY_BYTES;
+/// for each `clyote run` child to that child's share.
+const INSTANCE_MEMORY_ENV: &str = clyote_core::product::env::INSTANCE_MEMORY_BYTES;
 
 /// The cgroup files that name the instance memory, in the order they are read: v2, then v1.
 #[cfg(target_os = "linux")]
@@ -19,8 +19,8 @@ const CGROUP_V1_MEMORY_LIMIT: &str = "/sys/fs/cgroup/memory/memory.limit_in_byte
 const HOST_MEMORY_FILE: &str = "/proc/meminfo";
 
 /// The smallest and largest instance memory a limit may name (64 MiB to 1 TiB).
-const MIN_INSTANCE_BYTES: u64 = 64 * runnel_core::execution::MIB;
-const MAX_INSTANCE_BYTES: u64 = 1024 * runnel_core::execution::MIB * 1024;
+const MIN_INSTANCE_BYTES: u64 = 64 * clyote_core::execution::MIB;
+const MAX_INSTANCE_BYTES: u64 = 1024 * clyote_core::execution::MIB * 1024;
 
 /// The memory and CPUs of the instance this process runs in, or `None` when no limit is known.
 /// A usable environment override takes precedence over Linux cgroup discovery.
@@ -84,7 +84,7 @@ fn parse_mem_total(text: &str) -> Option<u64> {
     })
 }
 
-/// The environment that gives a `runnel run` child its share of the instance memory. Empty when
+/// The environment that gives a `clyote run` child its share of the instance memory. Empty when
 /// no instance limit is known.
 pub fn child_environment(runs: u32) -> Vec<(String, String)> {
     child_environment_with(instance_limits(), runs)
@@ -126,7 +126,7 @@ fn dedup_buffer_limit_with(
     run_memory_bytes: usize,
 ) -> Option<usize> {
     instance.map(|limits| {
-        runnel_core::execution::ResourceProfile::for_instance(limits)
+        clyote_core::execution::ResourceProfile::for_instance(limits)
             .dedup_buffer_for_run_budget(run_memory_bytes)
     })
 }
@@ -135,14 +135,14 @@ fn dedup_buffer_limit_with(
 /// rows. Unset or empty leaves the system's temporary directory ([`default_dedup_spill`]). A
 /// runtime setting: never part of a document or of an output's identity.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
-const DEDUP_SPILL_DIR_ENV: &str = runnel_core::product::env::DEDUP_SPILL_DIR;
+const DEDUP_SPILL_DIR_ENV: &str = clyote_core::product::env::DEDUP_SPILL_DIR;
 /// The most bytes one run's spill files may hold at once, in decimal bytes.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
-const DEDUP_SPILL_MAX_BYTES_ENV: &str = runnel_core::product::env::DEDUP_SPILL_MAX_BYTES;
+const DEDUP_SPILL_MAX_BYTES_ENV: &str = clyote_core::product::env::DEDUP_SPILL_MAX_BYTES;
 
 /// The dedup spill the environment names, or `None` when it names none.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
-pub fn dedup_spill() -> Option<runnel_formats::DedupSpill> {
+pub fn dedup_spill() -> Option<clyote_formats::DedupSpill> {
     dedup_spill_with(
         std::env::var_os(DEDUP_SPILL_DIR_ENV),
         std::env::var_os(DEDUP_SPILL_MAX_BYTES_ENV),
@@ -154,7 +154,7 @@ pub fn dedup_spill() -> Option<runnel_formats::DedupSpill> {
 /// directory, with the default cap. `None` when that directory cannot be written, and the merge
 /// then stays in memory.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
-pub fn default_dedup_spill() -> Option<runnel_formats::DedupSpill> {
+pub fn default_dedup_spill() -> Option<clyote_formats::DedupSpill> {
     default_dedup_spill_with(
         std::env::temp_dir(),
         std::env::var_os(DEDUP_SPILL_MAX_BYTES_ENV),
@@ -169,14 +169,14 @@ fn default_dedup_spill_with(
     dir: std::path::PathBuf,
     max_bytes: Option<std::ffi::OsString>,
     instance: Option<InstanceLimits>,
-) -> Option<runnel_formats::DedupSpill> {
+) -> Option<clyote_formats::DedupSpill> {
     if !dir.is_absolute() || !std::fs::metadata(&dir).is_ok_and(|found| found.is_dir()) {
         return None;
     }
     // One name for each probe, so that two runs of one process do not refuse each other.
     static PROBES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let probe = dir.join(format!(
-        "runnel-spill-probe-{}-{}",
+        "clyote-spill-probe-{}-{}",
         std::process::id(),
         PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
@@ -187,11 +187,11 @@ fn default_dedup_spill_with(
 
 /// The spill cap when none is set: a quarter of the instance memory when it is known (the spill
 /// directory may be backed by that memory, as Cloud Run's is, so a cap past what the instance can
-/// hold ends in a kill instead of `RNL-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`), at most the 1 GiB default.
+/// hold ends in a kill instead of `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`), at most the 1 GiB default.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 fn default_spill_cap(instance: Option<InstanceLimits>) -> u64 {
-    instance.map_or(runnel_formats::DedupSpill::DEFAULT_MAX_BYTES, |limits| {
-        (limits.memory_bytes / 4).min(runnel_formats::DedupSpill::DEFAULT_MAX_BYTES)
+    instance.map_or(clyote_formats::DedupSpill::DEFAULT_MAX_BYTES, |limits| {
+        (limits.memory_bytes / 4).min(clyote_formats::DedupSpill::DEFAULT_MAX_BYTES)
     })
 }
 
@@ -203,14 +203,14 @@ fn dedup_spill_with(
     dir: Option<std::ffi::OsString>,
     max_bytes: Option<std::ffi::OsString>,
     instance: Option<InstanceLimits>,
-) -> Option<runnel_formats::DedupSpill> {
+) -> Option<clyote_formats::DedupSpill> {
     let dir = dir.filter(|dir| !dir.is_empty())?;
     let max_bytes = match max_bytes.as_ref().map(|text| text.to_string_lossy()) {
         None => default_spill_cap(instance),
         Some(text) if text.trim().is_empty() => default_spill_cap(instance),
         Some(text) => text.trim().parse().unwrap_or(0),
     };
-    Some(runnel_formats::DedupSpill {
+    Some(clyote_formats::DedupSpill {
         dir: dir.into(),
         max_bytes,
     })
@@ -314,7 +314,7 @@ impl ResourceArgs {
     fn invalid_message_with(&self, instance: Option<InstanceLimits>, runs: u32) -> Option<String> {
         self.resolved(instance, runs)
             .invalid()
-            .map(runnel_core::execution::InvalidResources::message)
+            .map(clyote_core::execution::InvalidResources::message)
     }
 
     /// The same options with the process's total run memory set to `bytes`, as a configuration
@@ -336,7 +336,7 @@ impl ResourceArgs {
         plan.set_resources(self.limits(runs)?)
     }
 
-    /// The flags that give a `runnel run` or `runnel-transform run` child its share of a process running
+    /// The flags that give a `clyote run` or `clyote-transform run` child its share of a process running
     /// `runs` of them. Only `--memory-limit-bytes` is forwarded; batching resources come from the
     /// Pipeline document.
     pub fn child_args(&self, runs: u32) -> Vec<String> {

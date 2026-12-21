@@ -1,14 +1,14 @@
-use runnel_clickhouse::client::ClickHouseClient;
-use runnel_clickhouse::config::validate_clickhouse_url;
-use runnel_clickhouse::control::deduplication_token;
-use runnel_clickhouse::sink::{create_target_table_sql, visibility_statement_sql};
-use runnel_clickhouse::types::{
+use clyote_clickhouse::client::ClickHouseClient;
+use clyote_clickhouse::config::validate_clickhouse_url;
+use clyote_clickhouse::control::deduplication_token;
+use clyote_clickhouse::sink::{create_target_table_sql, visibility_statement_sql};
+use clyote_clickhouse::types::{
     ClickHouseColumn, ClickHouseType, alter_add_columns_sql, map_json_schema_type,
     plan_schema_evolution, quote_identifier,
 };
-use runnel_core::InsecureHttpHosts;
-use runnel_core::commit::WriteMode;
-use runnel_http::{ClientSettings, EgressPolicy, HttpsClient};
+use clyote_core::InsecureHttpHosts;
+use clyote_core::commit::WriteMode;
+use clyote_http::{ClientSettings, EgressPolicy, HttpsClient};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -66,7 +66,7 @@ fn statement_generation_and_schema_evolution() {
         WriteMode::AppendDeduped,
         &["id".to_owned()],
     );
-    assert!(tgt_sql.contains("ENGINE = ReplacingMergeTree(`_runnel_version`) ORDER BY (`id`)"));
+    assert!(tgt_sql.contains("ENGINE = ReplacingMergeTree(`_clyote_version`) ORDER BY (`id`)"));
 
     let exch = visibility_statement_sql(
         "analytics",
@@ -146,19 +146,19 @@ fn client_executes_sql_against_loopback_http_server() {
 }
 
 /// Runs the publication path of the runtime against a real server and reads the tables back.
-/// `RUNNEL_TEST_CLICKHOUSE_URL` names a disposable server whose `default` user has no password;
+/// `CLYOTE_TEST_CLICKHOUSE_URL` names a disposable server whose `default` user has no password;
 /// the test creates and drops its own tables in the `default` database.
 #[test]
-#[ignore = "needs a disposable ClickHouse server in RUNNEL_TEST_CLICKHOUSE_URL"]
+#[ignore = "needs a disposable ClickHouse server in CLYOTE_TEST_CLICKHOUSE_URL"]
 fn integration_write_modes_and_recovery_against_clickhouse() {
-    use runnel_clickhouse::control::{
+    use clyote_clickhouse::control::{
         ClickHouseControlStore, PublicationMarker, STATUS_PUBLISHING,
     };
-    use runnel_clickhouse::publish::{Publisher, StreamRows};
-    use runnel_clickhouse::sink::{create_staging_table_sql, staging_table_name};
+    use clyote_clickhouse::publish::{Publisher, StreamRows};
+    use clyote_clickhouse::sink::{create_staging_table_sql, staging_table_name};
 
-    let url = std::env::var("RUNNEL_TEST_CLICKHOUSE_URL")
-        .expect("RUNNEL_TEST_CLICKHOUSE_URL names the server");
+    let url = std::env::var("CLYOTE_TEST_CLICKHOUSE_URL")
+        .expect("CLYOTE_TEST_CLICKHOUSE_URL names the server");
     let host = url::Url::parse(&url).unwrap();
     let settings = ClientSettings::new(EgressPolicy::permissive()).insecure_http_hosts(
         InsecureHttpHosts::parse([format!(
@@ -171,7 +171,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
     );
     let mut http = HttpsClient::with_settings(settings).unwrap();
     let client = ClickHouseClient::with_credentials(&url, "default", "default", "").unwrap();
-    let prefix = format!("runnel_it_{}", std::process::id());
+    let prefix = format!("clyote_it_{}", std::process::id());
     let control = ClickHouseControlStore::new("default", prefix.as_str());
     control.ensure_tables(&client, &mut http).unwrap();
     let columns = vec![
@@ -180,7 +180,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
             ty: ClickHouseType::Int64,
         },
         ClickHouseColumn {
-            name: "_runnel_metadata_json".to_owned(),
+            name: "_clyote_metadata_json".to_owned(),
             ty: ClickHouseType::String,
         },
     ];
@@ -188,7 +188,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
     let rows = |run: &str, ids: &[i64]| -> Vec<serde_json::Value> {
         ids.iter()
             .map(
-                |id| json!({"id": id, "_runnel_metadata_json": json!({"run_id": run}).to_string()}),
+                |id| json!({"id": id, "_clyote_metadata_json": json!({"run_id": run}).to_string()}),
             )
             .collect()
     };
@@ -391,8 +391,8 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
 #[test]
 fn the_encoded_row_and_its_batch_carry_the_contract_values() {
     use chrono::DateTime;
-    use runnel_clickhouse::sink::{ClickHouseRecordSink, contract_columns, encode_clickhouse_row};
-    use runnel_core::output_contract::{
+    use clyote_clickhouse::sink::{ClickHouseRecordSink, contract_columns, encode_clickhouse_row};
+    use clyote_core::output_contract::{
         CONTROL_COLUMNS, EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN,
         PAYLOAD_COLUMN, RAW_ID_COLUMN, RunLoad,
     };
@@ -418,7 +418,7 @@ fn the_encoded_row_and_its_batch_carry_the_contract_values() {
     let context = load.context("[null,\"events\"]", 3);
     let data_cols = vec!["id".to_owned(), "name".to_owned()];
     let (row, ctrl) = encode_clickhouse_row(
-        &json!({"id": 42, "name": "Runnel"}),
+        &json!({"id": 42, "name": "Clyote"}),
         &data_cols,
         &context,
         0,
@@ -433,7 +433,7 @@ fn the_encoded_row_and_its_batch_carry_the_contract_values() {
     );
     // The offset of the record in the extraction moves its id.
     let (next, _) = encode_clickhouse_row(
-        &json!({"id": 42, "name": "Runnel"}),
+        &json!({"id": 42, "name": "Clyote"}),
         &data_cols,
         &context,
         0,
@@ -442,7 +442,7 @@ fn the_encoded_row_and_its_batch_carry_the_contract_values() {
     .expect("encode row");
     assert_ne!(next[RAW_ID_COLUMN], row[RAW_ID_COLUMN]);
     assert_eq!(row["id"], json!(42));
-    assert_eq!(row["name"], json!("Runnel"));
+    assert_eq!(row["name"], json!("Clyote"));
     assert_eq!(row[PAYLOAD_COLUMN], json!(ctrl.payload));
     assert_eq!(row[RAW_ID_COLUMN], json!(ctrl.raw_id.to_string()));
 
@@ -464,7 +464,7 @@ fn the_encoded_row_and_its_batch_carry_the_contract_values() {
             .unwrap();
     let sink = ClickHouseRecordSink {
         database: "analytics".to_owned(),
-        table_prefix: "runnel".to_owned(),
+        table_prefix: "clyote".to_owned(),
         write_mode: WriteMode::Append,
     };
     let written = sink

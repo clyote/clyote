@@ -1,6 +1,6 @@
 //! Gate workloads for the shapes the single-page cases leave out: compressed and archived
 //! bodies, parents that hand fields to their children, parallel workers (also under a
-//! deliberately small budget), an asynchronous export, and the production `runnel` binary.
+//! deliberately small budget), an asynchronous export, and the production `clyote` binary.
 //!
 //! The rules of the section above hold: each workload is an `#[ignore]`d test that
 //! `dev/scripts/memory-cgroup-gate.sh` runs in its own container, over real TLS and the production
@@ -9,7 +9,7 @@
 //! reads it (`Body::Pieces`), so a longer run does not show up as the provider's own memory.
 
 use super::*;
-use runnel_core::execution::ResourceLimits;
+use clyote_core::execution::ResourceLimits;
 use serde_json::json;
 
 // A child module, so `gate_run.rs` reaches this file's private helpers (`write_shape`, `ChildPeak`).
@@ -52,12 +52,12 @@ pub(super) struct AlternatingValidation {
     generation: Option<i64>,
     run_id: Option<String>,
     attempt_id: Option<String>,
-    mapper: runnel_core::mapping::Mapper,
+    mapper: clyote_core::mapping::Mapper,
     stream_key: String,
 }
 
 impl AlternatingValidation {
-    fn new(mapper: runnel_core::mapping::Mapper, stream_key: String) -> Self {
+    fn new(mapper: clyote_core::mapping::Mapper, stream_key: String) -> Self {
         Self {
             records: 0,
             files: 0,
@@ -71,7 +71,7 @@ impl AlternatingValidation {
     }
 
     pub(super) fn check(&mut self, path: &str, bytes: &[u8]) {
-        let rows = runnel_formats::decode_parquet_records(bytes, 16 * MIB, PAGE_SIZE)
+        let rows = clyote_formats::decode_parquet_records(bytes, 16 * MIB, PAGE_SIZE)
             .expect("staged parquet must decode");
         assert!(!rows.is_empty());
         self.files += 1;
@@ -81,29 +81,29 @@ impl AlternatingValidation {
             let day = alternating_day(id);
             assert!(path.contains(&format!("/partition_date={day}/")));
             assert_eq!(row["id"], json!(id), "physical order and row identity");
-            assert_eq!(row["_runnel_partition_date"], day);
+            assert_eq!(row["_clyote_partition_date"], day);
             let payload: Value =
-                serde_json::from_str(row["_runnel_record_json"].as_str().unwrap()).unwrap();
+                serde_json::from_str(row["_clyote_record_json"].as_str().unwrap()).unwrap();
             let mut prepared = alternating_row(id);
-            prepared["_runnel_partition_date"] = json!(day);
+            prepared["_clyote_partition_date"] = json!(day);
             assert_eq!(
                 payload, prepared,
                 "source payload and derived partition date"
             );
             assert!(
-                row["_runnel_raw_id"]
+                row["_clyote_raw_id"]
                     .as_str()
                     .is_some_and(|id| !id.is_empty())
             );
-            let generation = row["_runnel_generation_id"].as_i64().unwrap();
+            let generation = row["_clyote_generation_id"].as_i64().unwrap();
             assert!(generation > 0);
             assert_eq!(*self.generation.get_or_insert(generation), generation);
             let extracted =
-                chrono::DateTime::parse_from_rfc3339(row["_runnel_extracted_at"].as_str().unwrap())
+                chrono::DateTime::parse_from_rfc3339(row["_clyote_extracted_at"].as_str().unwrap())
                     .unwrap();
             assert_eq!(extracted.timestamp(), FixedClock.now().timestamp());
             let meta: Value =
-                serde_json::from_str(row["_runnel_metadata_json"].as_str().unwrap()).unwrap();
+                serde_json::from_str(row["_clyote_metadata_json"].as_str().unwrap()).unwrap();
             let run = meta["run_id"].as_str().unwrap();
             // The meta names the run only; the attempt is the path segment after the run's.
             let attempt = path
@@ -121,7 +121,7 @@ impl AlternatingValidation {
                     .as_str(),
                 attempt
             );
-            let context = runnel_core::mapping::RecordContext {
+            let context = clyote_core::mapping::RecordContext {
                 pipeline_id: PIPELINE_ID.into(),
                 stream_key: self.stream_key.clone(),
                 record_offset: 0,
@@ -136,11 +136,11 @@ impl AlternatingValidation {
                 .map_record_with_context(0, id, &prepared, &context, &["id", "date"])
                 .expect("expected metadata mapping");
             assert_eq!(
-                row["_runnel_raw_id"], expected["_runnel_raw_id"],
+                row["_clyote_raw_id"], expected["_clyote_raw_id"],
                 "durable record identity"
             );
             let expected_meta: Value =
-                serde_json::from_str(expected["_runnel_metadata_json"].as_str().unwrap()).unwrap();
+                serde_json::from_str(expected["_clyote_metadata_json"].as_str().unwrap()).unwrap();
             assert_eq!(meta, expected_meta, "complete control metadata");
             self.records += 1;
         }
@@ -441,7 +441,7 @@ fn paged_stream(name: &str, url: &str) -> Value {
 
 fn source_of(streams: Vec<Value>) -> Value {
     json!({
-        "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+        "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
         "check":{"stream_names":[streams[0]["name"]]},
         "streams":streams
     })
@@ -453,7 +453,7 @@ fn source_of(streams: Vec<Value>) -> Value {
 pub(super) const GATE_LIMITS: &str = "limits:\n  max_records: 1000000\n  max_pages: 10000\n  max_requests: 10000\n  max_response_bytes: 33554432\n  max_total_bytes: 4294967296\n  deadline_seconds: 900\n";
 
 /// The documents of [`write_shape`], with [`GATE_LIMITS`] in the Pipeline settings: what a child
-/// `runnel` process reads. The in-process workloads pass their limits to the executor instead.
+/// `clyote` process reads. The in-process workloads pass their limits to the executor instead.
 pub(super) fn write_shape_for_binary(
     name: &str,
     source: &Value,
@@ -498,7 +498,7 @@ fn load_shape(
     source: &Value,
     selected: &[&str],
     resources: Option<ResourceLimits>,
-) -> runnel_core::ValidatedConfiguration {
+) -> clyote_core::ValidatedConfiguration {
     object_fixtures::register_objects();
     let [manifest, pipeline, destination] = write_shape(name, source, selected);
     let mut loaded = fixture_pipeline::load(&manifest, &pipeline, &destination)
@@ -513,7 +513,7 @@ fn load_shape(
 /// `expected` rows land, and the run read those and the `parent_rows` it needed to find them.
 fn run_shape(
     name: &str,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     provider: &TlsProvider,
     expected: usize,
     parent_rows: usize,
@@ -669,7 +669,7 @@ fn workers_shape(
     resources: Option<ResourceLimits>,
 ) -> (
     TlsProvider,
-    runnel_core::ValidatedConfiguration,
+    clyote_core::ValidatedConfiguration,
     [&'static str; 4],
     usize,
 ) {
@@ -797,7 +797,7 @@ fn gate_multi_worker_pressure_refused() {
     assert!(
         matches!(
             refused.error,
-            runnel_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
+            clyote_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
         ),
         "the refusal is the budget's: {:?}",
         refused.error
@@ -821,7 +821,7 @@ fn gate_multi_worker_pressure_refused() {
 fn gate_async(
     name: &str,
     factor: usize,
-) -> (TlsProvider, Rows, runnel_core::ValidatedConfiguration) {
+) -> (TlsProvider, Rows, clyote_core::ValidatedConfiguration) {
     let rows = Rows::unique(gate_pages() * factor * PAGE_SIZE);
     let origin = Arc::new(std::sync::OnceLock::<String>::new());
     let served = Arc::clone(&origin);
@@ -888,7 +888,7 @@ fn gate_async_export_refused() {
     assert!(
         matches!(
             refused.error,
-            runnel_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
+            clyote_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
         ),
         "the refusal is the retained budget's: {:?}",
         refused.error
@@ -1022,13 +1022,13 @@ impl ChildPeak {
     }
 }
 
-/// Run the production `runnel dry-run` (the binary the image ships, named by `GATE_RUNNEL`) on
+/// Run the production `clyote dry-run` (the binary the image ships, named by `GATE_CLYOTE`) on
 /// `source`, trusting only the provider's certificate, and return its parsed JSON report and
 /// peak resident set. The provider shares this process and its cgroup, as does the child, so the
 /// cgroup's `memory.peak` counts the whole tree; the child's own peak is in the result line.
 fn run_dry_run(name: &str, source: &Value, provider: &TlsProvider) -> (Value, u64) {
     let binary =
-        std::env::var("GATE_RUNNEL").expect("GATE_RUNNEL names the production runnel binary");
+        std::env::var("GATE_CLYOTE").expect("GATE_CLYOTE names the production clyote binary");
     let [manifest, pipeline, destination] = write_shape_for_binary(name, source, &["items"]);
     // The command takes the one pipeline document, which names its source and destination.
     let documents = fixture_pipeline::PipelineFixture::new(&manifest, &pipeline, &destination)

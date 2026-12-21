@@ -3,20 +3,20 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use runnel_core::commit::{SourceSyncMode, WriteMode as CoreWriteMode};
-use runnel_core::destinations::{
+use clyote_core::commit::{SourceSyncMode, WriteMode as CoreWriteMode};
+use clyote_core::destinations::{
     self, CheckpointBehavior, ControlHandle, ControlOpenError, ControlRequest, ControlStorage,
     DataStorage, DestinationContract, DestinationFlags, DestinationOperation,
     DestinationRegistration, LoadedDestination, ModePair, OperationCapabilities,
     StorageRequirements, StreamSelection,
 };
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::{Diagnostic, ValidatedConfiguration, diagnostic};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::{Diagnostic, ValidatedConfiguration, diagnostic};
 use serde_json::Value;
 
 use crate::data_api::{DataApiConfig, RedshiftTarget};
 
-/// Destination `type` in a Runnel destination document.
+/// Destination `type` in a Clyote destination document.
 pub const REDSHIFT_DESTINATION_TYPE: &str = "redshift";
 
 /// Prefix for Redshift terminal commit records in the control store.
@@ -24,7 +24,7 @@ pub const REDSHIFT_COMMIT_PREFIX: &str = "redshift-commits";
 
 /// Control table name of the Parquet `COPY` planner in [`crate::planner`], which no run uses. The
 /// control table of a run is [`crate::CONTROL_OBJECTS_TABLE`].
-pub const DEFAULT_CONTROL_TABLE: &str = "_runnel_commits";
+pub const DEFAULT_CONTROL_TABLE: &str = "_clyote_commits";
 
 /// The database schema of the stream tables when the document names none.
 pub const DEFAULT_TARGET_SCHEMA: &str = "public";
@@ -35,9 +35,9 @@ pub const DEFAULT_TARGET_SCHEMA: &str = "public";
 /// version has another identity.
 #[must_use]
 pub fn format_identity() -> String {
-    runnel_core::digest::sha256_hex(format!(
+    clyote_core::digest::sha256_hex(format!(
         "redshift-columns-v1:output-contract-v{}",
-        runnel_core::output_contract::CONTRACT_VERSION
+        clyote_core::output_contract::CONTRACT_VERSION
     ))
 }
 
@@ -111,7 +111,7 @@ impl RedshiftDestinationConfig {
         if self.mode == CoreWriteMode::Append {
             Ok(())
         } else {
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED")
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED")
         }
     }
 
@@ -121,7 +121,7 @@ impl RedshiftDestinationConfig {
     /// refusal is a registered code.
     pub(crate) fn repair_columns_supported(
         &self,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
@@ -135,7 +135,7 @@ impl RedshiftDestinationConfig {
     pub(crate) fn repair_cursor_column(
         &self,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         let columns = crate::columns::project_columns(&self.record_schema).ok()?;
         crate::repair::cursor_column(&columns, cursor_field)
     }
@@ -184,7 +184,7 @@ impl LoadedDestination for RedshiftLoadedDestination {
 
     fn contract_mismatch(&self) -> Diagnostic {
         diagnostic(
-            "RNL-REDSHIFT-DESTINATION-MISMATCH",
+            "CLY-REDSHIFT-DESTINATION-MISMATCH",
             "destination",
             "/schema",
             "Redshift destination output identity does not match the selected pipeline.",
@@ -231,7 +231,7 @@ fn mode_for(mode: CoreWriteMode, source: SourceSyncMode) -> Result<CoreWriteMode
         Ok(mode)
     } else {
         Err(diagnostic(
-            "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+            "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
             "/write_mode",
             "Redshift supports full refresh with overwrite or append, and incremental with append.",
@@ -241,7 +241,7 @@ fn mode_for(mode: CoreWriteMode, source: SourceSyncMode) -> Result<CoreWriteMode
 
 fn invalid_config(path: impl Into<String>) -> Diagnostic {
     diagnostic(
-        "RNL-REDSHIFT-CONFIG",
+        "CLY-REDSHIFT-CONFIG",
         "destination",
         path,
         "Invalid Redshift destination configuration.",
@@ -318,7 +318,7 @@ impl DestinationContract for RedshiftContract {
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = RedshiftDestinationConfig::parse(destination).map_err(invalid_config)?;
         let identity = OutputIdentity {
-            schema: runnel_core::mapping::schema_document_identity(&config.record_schema)
+            schema: clyote_core::mapping::schema_document_identity(&config.record_schema)
                 .ok_or_else(|| invalid_config("/schema"))?,
             format: format_identity(),
         };
@@ -389,7 +389,7 @@ pub fn check_destination_document(destination: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Register the `redshift` destination contract and runtime in `runnel_core`.
+/// Register the `redshift` destination contract and runtime in `clyote_core`.
 pub fn register() -> Result<(), String> {
     destinations::register(DestinationRegistration {
         destination_type: REDSHIFT_DESTINATION_TYPE,
@@ -409,7 +409,7 @@ pub fn register() -> Result<(), String> {
     Ok(())
 }
 
-/// Decision after an unknown-outcome failure when inspecting `_runnel_commits`.
+/// Decision after an unknown-outcome failure when inspecting `_clyote_commits`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecoveryDecision {
     AlreadyCommitted,

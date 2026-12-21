@@ -1,61 +1,61 @@
-//! `runnel-enrich run`: enrich what Runnel committed, and write each output table to the pipeline's GCS or
+//! `clyote-enrich run`: enrich what Clyote committed, and write each output table to the pipeline's GCS or
 //! local destination.
 //!
-//! The command does what `runnel-transform run` does for a transform pipeline, step for step: read the limits
+//! The command does what `clyote-transform run` does for a transform pipeline, step for step: read the limits
 //! and the transport pin, load the documents offline and check the `enrich` stage ([`crate::validate`]),
 //! load them again with the run's ports, then run the logical run the idempotency key names. The run is
-//! the input run of the shared derived-output runner (`runnel_runtime::derived`). It reads its source
-//! (the committed view of another pipeline through a `runnel-view` source, or Parquet under a
+//! the input run of the shared derived-output runner (`clyote_runtime::derived`). It reads its source
+//! (the committed view of another pipeline through a `clyote-view` source, or Parquet under a
 //! prefix through a `files` source) and writes nothing. When the source has read everything, the
 //! runner's finish calls [`EnrichProducer`] for each output table and writes each result through a
 //! nested run of the output pipeline `<pipeline>--<table>`, then commits the source cursor.
 //! Commit protocol, lease, run record and idempotency-key reuse are the core's.
 //!
-//! The JSON result and the exit codes are `runnel-transform run`'s: `2` for a run that could not start, `3` for
+//! The JSON result and the exit codes are `clyote-transform run`'s: `2` for a run that could not start, `3` for
 //! a failed run (a calls stop, the breaker, a model that refuses the credentials), `4` for a
 //! cancelled one. A run that would pass a token total (`budget.max_tokens`, or the installation's
-//! `RUNNEL_TOKEN_LIMIT`) makes no further call, publishes nothing of its window and exits `0` with
+//! `CLYOTE_TOKEN_LIMIT`) makes no further call, publishes nothing of its window and exits `0` with
 //! status `limit_reached` and a `limit` object. The result adds `provider_calls`, `cache_hits`, `cost_usd`, `skipped` and the token
 //! totals of the run.
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_core::commit::hidden_area::hidden_root;
-use runnel_core::commit::{CommitControlPort, RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::RunResult;
-use runnel_core::execution::SystemClock;
-use runnel_core::execution::{CancellationPort, Clock, HttpPort, Limits, ObjectPort, SecretPort};
-use runnel_core::{ValidatedConfiguration, ValidationFailure};
-use runnel_enrich::LockError;
-use runnel_runtime::cancellation::{self, SignalCancellation};
-use runnel_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
-use runnel_runtime::composition;
-use runnel_runtime::derived::Block;
-use runnel_runtime::derived::output::{
+use clyote_core::commit::hidden_area::hidden_root;
+use clyote_core::commit::{CommitControlPort, RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::RunResult;
+use clyote_core::execution::SystemClock;
+use clyote_core::execution::{CancellationPort, Clock, HttpPort, Limits, ObjectPort, SecretPort};
+use clyote_core::{ValidatedConfiguration, ValidationFailure};
+use clyote_enrich::LockError;
+use clyote_runtime::cancellation::{self, SignalCancellation};
+use clyote_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
+use clyote_runtime::composition;
+use clyote_runtime::derived::Block;
+use clyote_runtime::derived::output::{
     OutputConfig, OutputSpec, destination_value, output_configurations,
 };
-use runnel_runtime::derived::publication::{
+use clyote_runtime::derived::publication::{
     Catalogs, ProductionPublication, PublicationDriver, output_needs_publication,
     output_retry_shared, output_runner_reporting, retry_idle_outputs,
 };
-use runnel_runtime::derived::run::{NoHttp, OutputProducer, Stage, run_derived};
-use runnel_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
-use runnel_runtime::invocation::{
+use clyote_runtime::derived::run::{NoHttp, OutputProducer, Stage, run_derived};
+use clyote_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
+use clyote_runtime::invocation::{
     chained_run_id, configured_pipeline_digest, pipeline_digest_matches, runs_again,
     valid_idempotency_key,
 };
-use runnel_runtime::limits;
-use runnel_runtime::resources::{self, ResourceArgs};
-use runnel_runtime::result::{
+use clyote_runtime::limits;
+use clyote_runtime::resources::{self, ResourceArgs};
+use clyote_runtime::result::{
     self, Console, Process, RunLogEvent, committed_attempt, emit_run_log_events, idle_published,
     resources_invalid, run_resources_event, start_failed,
 };
-use runnel_runtime::{load, log, panic_hook};
+use clyote_runtime::{load, log, panic_hook};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -110,7 +110,7 @@ pub struct RunArgs {
 }
 
 impl RunArgs {
-    /// The same documents, as the arguments of `runnel-enrich validate`.
+    /// The same documents, as the arguments of `clyote-enrich validate`.
     pub fn validate_args(&self) -> ValidateArgs {
         ValidateArgs {
             pipeline: self.pipeline.clone(),
@@ -120,7 +120,7 @@ impl RunArgs {
     }
 }
 
-/// The process entry of `runnel-enrich run`.
+/// The process entry of `clyote-enrich run`.
 pub fn run(args: &RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading cancels it instead of
     // killing it.
@@ -145,7 +145,7 @@ pub fn failure_of(found: validate::Failure) -> ValidationFailure {
             .0
             .into_iter()
             .map(validate::in_stage)
-            .map(|d| runnel_core::Diagnostic {
+            .map(|d| clyote_core::Diagnostic {
                 code: d.code,
                 document: d.document,
                 path: d.path,
@@ -170,7 +170,7 @@ pub fn output_specs(
             .filter(|schema| schema.is_object())
             .cloned()
             .ok_or_else(|| {
-                failure_of(validate::Failure(vec![runnel_enrich::Diagnostic::new(
+                failure_of(validate::Failure(vec![clyote_enrich::Diagnostic::new(
                     "ENR-STREAM-SCHEMA-MISSING",
                     "pipeline",
                     format!(
@@ -187,12 +187,12 @@ pub fn output_specs(
             .find(|report| report.table == output.table)
             .map(|report| report.digest.clone())
             .unwrap_or_default();
-        // The greatest `_runnel_enrich_enriched_at` wins a key unless the block names another column.
+        // The greatest `_clyote_enrich_enriched_at` wins a key unless the block names another column.
         let order_by = output.order_by.clone().or_else(|| {
-            let declared = schema.pointer("/properties/_runnel_enrich_enriched_at/format");
+            let declared = schema.pointer("/properties/_clyote_enrich_enriched_at/format");
             declared
                 .is_some_and(|format| format == "date-time")
-                .then(|| "_runnel_enrich_enriched_at".to_owned())
+                .then(|| "_clyote_enrich_enriched_at".to_owned())
         });
         specs.push(OutputSpec {
             table: output.table.clone(),
@@ -229,7 +229,7 @@ pub struct Invocation<'a> {
     pub owner: &'a str,
     pub limits: &'a Limits,
     pub deadline_seconds: u64,
-    /// The memory budget of the stage, in bytes (`runnel_runtime::resources::transform_memory_bytes`).
+    /// The memory budget of the stage, in bytes (`clyote_runtime::resources::transform_memory_bytes`).
     pub memory_bytes: u64,
     /// The stage: from the captured input rows to the rows of each output table.
     pub producer: Box<dyn OutputProducer>,
@@ -267,7 +267,7 @@ where
         producer,
     } = invocation;
     let specs = output_specs(loaded, valid).map_err(refused_start)?;
-    let content_identity = loaded.source_type == runnel_files::SOURCE_TYPE;
+    let content_identity = loaded.source_type == clyote_files::SOURCE_TYPE;
     let outputs = output_configurations(Block::ENRICH, loaded, &specs, content_identity)
         .map_err(refused_start)?;
     let mut prepared_catalogs = Catalogs::new();
@@ -281,17 +281,17 @@ where
     let retry = outputs
         .iter()
         .any(|output| output_needs_publication(&output.loaded));
-    let lease_policy = runnel_core::commit::object_run_lease_policy(deadline_seconds)?;
+    let lease_policy = clyote_core::commit::object_run_lease_policy(deadline_seconds)?;
     let deadline = Duration::from_secs(deadline_seconds);
     let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
-    let mut shared_control = runnel_runtime::derived::shared::SharedControl::new(control);
+    let mut shared_control = clyote_runtime::derived::shared::SharedControl::new(control);
     let local = outputs.iter().all(|output| {
         output.loaded.destination_type == LOCAL
-            && !runnel_runtime::flat_parts::declares(&output.loaded)
+            && !clyote_runtime::flat_parts::declares(&output.loaded)
             && !output.loaded.plan.lands_files()
-            && !runnel_iceberg::declares_iceberg_table(&output.loaded.destination_bytes)
+            && !clyote_iceberg::declares_iceberg_table(&output.loaded.destination_bytes)
     });
-    let committed = runnel_runtime::derived::table::CommittedTables::default();
+    let committed = clyote_runtime::derived::table::CommittedTables::default();
     let runner = if crate::output::all_tables(&outputs) {
         crate::output::table_runner(&committed)
     } else if local {
@@ -377,7 +377,7 @@ fn lock_taxonomies(
     let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     for output in &valid.block.outputs {
         for identity in plan_output(&valid.block, output, &valid.files).taxonomies {
-            match runnel_enrich::ensure_lock(store, pipeline_id, &identity, &at) {
+            match clyote_enrich::ensure_lock(store, pipeline_id, &identity, &at) {
                 Ok(_) => {}
                 Err(LockError::Edited(diagnostic)) => {
                     return Err(failure_of(validate::Failure(vec![diagnostic])));
@@ -385,7 +385,7 @@ fn lock_taxonomies(
                 Err(_) => {
                     notice::stopped(Stop::CACHE_FAILED, None, Some("taxonomy_lock"));
                     return Err(failure_of(validate::Failure(vec![
-                        runnel_enrich::Diagnostic::new(
+                        clyote_enrich::Diagnostic::new(
                             "ENR-RESULT-CACHE-FAILED",
                             "pipeline",
                             "/enrich",
@@ -402,7 +402,7 @@ fn lock_taxonomies(
 /// Records what a committed run did, and runs the drift check of each classification that sets it.
 /// The run has committed, so a failure here is reported on stderr and changes nothing: the stats of
 /// that run are missing from the drift window, and the drift check is made by the
-/// next run or by `runnel-enrich taxonomy drift`.
+/// next run or by `clyote-enrich taxonomy drift`.
 fn record_run(
     valid: &Valid,
     pipeline_id: &str,
@@ -426,11 +426,11 @@ fn record_run(
 }
 
 /// Loads the stage the run executes. Its source is the Pipeline's own committed view or a
-/// `runnel-view` or `files` source, which sends no request, so no port is needed to load it.
+/// `clyote-view` or `files` source, which sends no request, so no port is needed to load it.
 fn load_for_run(args: &RunArgs) -> Result<ValidatedConfiguration, ValidationFailure> {
     load::load_executable_stage(
         args.pipeline.as_deref(),
-        runnel_core::transform::Tool::Enrich,
+        clyote_core::transform::Tool::Enrich,
         args.stage.as_deref(),
         documents::register,
     )
@@ -444,14 +444,14 @@ pub fn execute<K: CancellationPort>(
 ) -> u8 {
     let json = args.json;
     // The pipeline's limits are read first: loading may already read the origin, within them.
-    let limits = limits::run_limits(&runnel_core::read_stage_limits(
+    let limits = limits::run_limits(&clyote_core::read_stage_limits(
         args.pipeline.as_deref(),
-        runnel_core::transform::Tool::Enrich,
+        clyote_core::transform::Tool::Enrich,
         args.stage.as_deref(),
     ));
     // When a pin is set, the bytes the transport settings came from are checked against it, so a
     // file that is not the pinned one never configures the run.
-    let transport = runnel_core::read_pipeline_transport(args.pipeline.as_deref());
+    let transport = clyote_core::read_pipeline_transport(args.pipeline.as_deref());
     if let Some(digest) = &transport.pipeline_sha256
         && !pipeline_digest_matches(digest, configured_pipeline_digest().as_deref())
     {
@@ -460,7 +460,7 @@ pub fn execute<K: CancellationPort>(
             json,
             None,
             None,
-            "RNL-RUN-PIPELINE-CONFIG-MISMATCH",
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
             None,
         );
     }
@@ -470,7 +470,7 @@ pub fn execute<K: CancellationPort>(
             json,
             None,
             None,
-            "RNL-SECRET-BACKEND-UNAVAILABLE",
+            "CLY-SECRET-BACKEND-UNAVAILABLE",
             None,
         );
     };
@@ -500,7 +500,7 @@ pub fn execute<K: CancellationPort>(
             json,
             None,
             None,
-            "RNL-RUN-PIPELINE-CONFIG-MISMATCH",
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
             None,
         );
     }
@@ -529,7 +529,7 @@ pub fn execute<K: CancellationPort>(
         return start_failed(console, json, None, None, code, None);
     }
     let pipeline =
-        runnel_core::transform::pipeline_document(&valid.loaded.pipeline_bytes).unwrap_or_default();
+        clyote_core::transform::pipeline_document(&valid.loaded.pipeline_bytes).unwrap_or_default();
     let resources = args.resources.clone().with_pipeline_defaults(&pipeline);
     if resources.apply(&mut loaded.plan, 1).is_err() {
         return resources_invalid(console, json, &resources);
@@ -558,11 +558,11 @@ pub fn execute<K: CancellationPort>(
             json,
             None,
             None,
-            "RNL-RUN-IDEMPOTENCY-KEY-INVALID",
+            "CLY-RUN-IDEMPOTENCY-KEY-INVALID",
             None,
         );
     }
-    if !runnel_core::commit::valid_run_deadline(deadline_seconds) {
+    if !clyote_core::commit::valid_run_deadline(deadline_seconds) {
         return start_failed(
             console,
             json,
@@ -578,7 +578,7 @@ pub fn execute<K: CancellationPort>(
             json,
             None,
             display_idempotency_key,
-            "RNL-RUN-MAX-RUNS-INVALID",
+            "CLY-RUN-MAX-RUNS-INVALID",
             None,
         );
     }
@@ -593,7 +593,7 @@ pub fn execute<K: CancellationPort>(
                 display_idempotency_key,
                 "configuration_invalid",
                 Some(failure_of(validate::Failure(vec![
-                    runnel_enrich::Diagnostic::new(
+                    clyote_enrich::Diagnostic::new(
                         "ENR-FIELD-INVALID",
                         "pipeline",
                         "/enrich/model",
@@ -619,7 +619,7 @@ pub fn execute<K: CancellationPort>(
             Some(failure),
         );
     }
-    // The installation's total (`RUNNEL_TOKEN_LIMIT`), when one is set.
+    // The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     let global = match ledger::open_from_env() {
         Ok(global) => global,
         Err(refusal) => {
@@ -630,7 +630,7 @@ pub fn execute<K: CancellationPort>(
                 display_idempotency_key,
                 "configuration_invalid",
                 Some(failure_of(validate::Failure(vec![
-                    runnel_enrich::Diagnostic::new(
+                    clyote_enrich::Diagnostic::new(
                         refusal.code,
                         "pipeline",
                         "",
@@ -641,7 +641,7 @@ pub fn execute<K: CancellationPort>(
             );
         }
     };
-    let batch = if valid.block.mode == runnel_enrich::Mode::Batch {
+    let batch = if valid.block.mode == clyote_enrich::Mode::Batch {
         match batch_stage(
             &valid,
             &loaded.pipeline_id,
@@ -847,7 +847,7 @@ pub fn execute<K: CancellationPort>(
             );
             return EXIT_SUCCESS;
         }
-        let (terminal_state, error_code) = runnel_core::commit::run_outcome_state(&result);
+        let (terminal_state, error_code) = clyote_core::commit::run_outcome_state(&result);
         let committed_attempt_id = committed_attempt(&result);
         emit_run_log_events(
             &loaded,
@@ -971,7 +971,7 @@ fn batch_stage(
         LOCAL => Arc::new(LocalBlobs::new(std::path::Path::new(bucket))),
         // The job files of a batch are objects the provider reads: a Cloud Storage bucket, or a
         // local directory for a local provider. Every other destination refuses batch mode.
-        _ => return Err(runnel_core::destinations::OPERATION_UNSUPPORTED),
+        _ => return Err(clyote_core::destinations::OPERATION_UNSUPPORTED),
     };
     let store = Arc::new(BatchStore::new(
         Arc::clone(results),
@@ -1022,7 +1022,7 @@ fn object_manifest_uri(manifest: &RunManifest) -> Option<String> {
     let configuration = &manifest.configuration;
     // The destination's own runtime names its manifest object; one without a runtime of its own
     // gives its objects the URI its contract names.
-    runnel_core::destinations::runtime(&configuration.destination_type)
+    clyote_core::destinations::runtime(&configuration.destination_type)
         .and_then(|runtime| {
             runtime.manifest_uri(
                 &configuration.destination_bucket,
@@ -1031,10 +1031,10 @@ fn object_manifest_uri(manifest: &RunManifest) -> Option<String> {
             )
         })
         .or_else(|| {
-            runnel_core::destinations::object_uri(
+            clyote_core::destinations::object_uri(
                 &configuration.destination_type,
                 &configuration.destination_bucket,
-                &runnel_core::commit::run_manifest_path(&manifest.pipeline_id, &manifest.run_id),
+                &clyote_core::commit::run_manifest_path(&manifest.pipeline_id, &manifest.run_id),
             )
         })
 }
@@ -1057,7 +1057,7 @@ fn object_output_lines(manifest: &RunManifest) -> Vec<String> {
 /// committed, their classification columns are null, and the exit code stays 0.
 pub(crate) fn add_totals(value: &mut Value, totals: &Totals, waiting: &[String]) {
     if !waiting.is_empty() && value["status"] == "succeeded" && value["idle"] != true {
-        value["status"] = json!(runnel_enrich::WAITING_FOR_TAXONOMY);
+        value["status"] = json!(clyote_enrich::WAITING_FOR_TAXONOMY);
         value["waiting_operations"] = json!(waiting);
     }
     value["provider_calls"] = json!(totals.provider_calls);

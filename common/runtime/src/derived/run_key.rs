@@ -1,11 +1,11 @@
 //! Selection and recovery of deterministic derived output run keys.
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, LeasePolicy, PriorRun, RunManifest, TerminalStatus, ended_by_expiry,
     prior_terminal,
 };
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 
 use super::output::output_run_id;
 

@@ -13,7 +13,7 @@
 //! as before; the line marks that fact, so a person sees which operations run on a price that was
 //! written for another model.
 
-use runnel_enrich::{EnrichBlock, Mode, Operation, Pricing};
+use clyote_enrich::{EnrichBlock, Mode, Operation, Pricing};
 use serde_json::{Value, json};
 
 /// Where the prices of the stage `stage` come from, as the document spells it:

@@ -360,7 +360,7 @@ pub fn without_endpoint(command: &mut Command, input: &[u8]) -> Output {
         proxy.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
-    assert!(!String::from_utf8_lossy(&result.stderr).contains("runnel_telemetry_"));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("clyote_telemetry_"));
     result
 }
 

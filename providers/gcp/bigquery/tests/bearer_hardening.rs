@@ -26,10 +26,10 @@ fn plain_http_listener() -> (TcpListener, String) {
 
 #[test]
 fn bigquery_bearer_client_refuses_plain_http_without_connecting() {
-    use runnel_bigquery::{
+    use clyote_bigquery::{
         BigQueryApiError, BigQueryHttpMethod, BigQueryHttpPort, ReqwestBigQueryHttp,
     };
-    use runnel_gcp_auth::BigQueryAccessToken;
+    use clyote_gcp_auth::BigQueryAccessToken;
 
     let (listener, url) = plain_http_listener();
     let token = BigQueryAccessToken::from_value("t").unwrap();

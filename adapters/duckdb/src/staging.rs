@@ -7,21 +7,21 @@
 //! discards it and extracts again from the last committed cursor.
 
 use crate::{SharedConnection, durable_schema};
+use clyote_core::commit::CursorCheckpoint;
 use duckdb::Connection;
-use runnel_core::commit::CursorCheckpoint;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 /// Reserved names; a stream table cannot take them.
-pub(crate) const RESERVED_TABLES: [&str; 2] = ["runnel_staging_manifest", "runnel_staging_rows"];
+pub(crate) const RESERVED_TABLES: [&str; 2] = ["clyote_staging_manifest", "clyote_staging_rows"];
 
 /// What a verified staging carries besides its rows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StagingManifest {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub source_schema_observations:
-        BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     pub destination_identity: String,
     pub rows: u64,
     pub digest: String,
@@ -41,7 +41,7 @@ pub(crate) struct StagingProgress<'a> {
     pub windows_remaining: bool,
     pub partition_states_evicted: usize,
     pub source_schema_observations:
-        &'a BTreeMap<usize, runnel_core::execution::SourceSchemaObservation>,
+        &'a BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
 }
 
 fn is_zero_evictions(value: &usize) -> bool {
@@ -50,7 +50,7 @@ fn is_zero_evictions(value: &usize) -> bool {
 
 fn create_sql(durable: &str) -> String {
     format!(
-        "CREATE TABLE IF NOT EXISTS {durable}.runnel_staging_manifest (run_id VARCHAR NOT NULL, manifest VARCHAR NOT NULL); CREATE TABLE IF NOT EXISTS {durable}.runnel_staging_rows (run_id VARCHAR NOT NULL, stream_index INTEGER NOT NULL, row_ordinal BIGINT NOT NULL, data VARCHAR NOT NULL, raw_id VARCHAR NOT NULL);"
+        "CREATE TABLE IF NOT EXISTS {durable}.clyote_staging_manifest (run_id VARCHAR NOT NULL, manifest VARCHAR NOT NULL); CREATE TABLE IF NOT EXISTS {durable}.clyote_staging_rows (run_id VARCHAR NOT NULL, stream_index INTEGER NOT NULL, row_ordinal BIGINT NOT NULL, data VARCHAR NOT NULL, raw_id VARCHAR NOT NULL);"
     )
 }
 
@@ -107,11 +107,11 @@ pub(crate) fn persist(
     delete_in(&transaction, &durable, run_id)?;
     transaction
         .execute(
-            &format!("INSERT INTO {durable}.runnel_staging_rows SELECT ?, stream_index, row_ordinal, data, raw_id FROM runnel_stage"),
+            &format!("INSERT INTO {durable}.clyote_staging_rows SELECT ?, stream_index, row_ordinal, data, raw_id FROM clyote_stage"),
             duckdb::params![run_id],
         )
         .map_err(|_| "database_write_failed".to_owned())?;
-    let (rows, digest) = digest(&transaction, "runnel_stage", &[])?;
+    let (rows, digest) = digest(&transaction, "clyote_stage", &[])?;
     let manifest = serde_json::to_string(&StagingManifest {
         source_schema_observations: progress.source_schema_observations.clone(),
         destination_identity: destination_identity.to_owned(),
@@ -125,7 +125,7 @@ pub(crate) fn persist(
     .map_err(|_| "staging_invalid".to_owned())?;
     transaction
         .execute(
-            &format!("INSERT INTO {durable}.runnel_staging_manifest VALUES (?, ?)"),
+            &format!("INSERT INTO {durable}.clyote_staging_manifest VALUES (?, ?)"),
             duckdb::params![run_id, manifest],
         )
         .map_err(|_| "database_write_failed".to_owned())?;
@@ -149,7 +149,7 @@ pub(crate) fn restore(
     let durable = durable_schema(&connection).map_err(|_| "database_schema_failed".to_owned())?;
     ensure_in(&connection, &durable)?;
     let stored: Result<String, _> = connection.query_row(
-        &format!("SELECT manifest FROM {durable}.runnel_staging_manifest WHERE run_id = ?"),
+        &format!("SELECT manifest FROM {durable}.clyote_staging_manifest WHERE run_id = ?"),
         duckdb::params![run_id],
         |row| row.get(0),
     );
@@ -162,7 +162,7 @@ pub(crate) fn restore(
         Some(manifest) if manifest.destination_identity == destination_identity => {
             let observed = digest(
                 &connection,
-                &format!("{durable}.runnel_staging_rows WHERE run_id = ?"),
+                &format!("{durable}.clyote_staging_rows WHERE run_id = ?"),
                 &[&run_id],
             )?;
             (observed == (manifest.rows, manifest.digest.clone())).then_some(manifest)
@@ -175,7 +175,7 @@ pub(crate) fn restore(
     };
     connection
         .execute(
-            &format!("INSERT INTO runnel_stage SELECT stream_index, row_ordinal, data, raw_id FROM {durable}.runnel_staging_rows WHERE run_id = ?"),
+            &format!("INSERT INTO clyote_stage SELECT stream_index, row_ordinal, data, raw_id FROM {durable}.clyote_staging_rows WHERE run_id = ?"),
             duckdb::params![run_id],
         )
         .map_err(|_| "database_write_failed".to_owned())?;
@@ -190,7 +190,7 @@ pub(crate) fn discard_except(connection: &SharedConnection, keep: &str) -> Resul
         .map_err(|_| "database_lock_failed".to_owned())?;
     let durable = durable_schema(&connection).map_err(|_| "database_schema_failed".to_owned())?;
     ensure_in(&connection, &durable)?;
-    for table in ["runnel_staging_manifest", "runnel_staging_rows"] {
+    for table in ["clyote_staging_manifest", "clyote_staging_rows"] {
         connection
             .execute(
                 &format!("DELETE FROM {durable}.{table} WHERE run_id <> ?"),
@@ -217,7 +217,7 @@ pub(crate) fn delete_in(
     durable: &str,
     run_id: &str,
 ) -> Result<(), String> {
-    for table in ["runnel_staging_manifest", "runnel_staging_rows"] {
+    for table in ["clyote_staging_manifest", "clyote_staging_rows"] {
         connection
             .execute(
                 &format!("DELETE FROM {durable}.{table} WHERE run_id = ?"),

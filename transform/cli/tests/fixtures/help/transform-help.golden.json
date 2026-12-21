@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "binary": "runnel-transform",
+  "binary": "clyote-transform",
   "version": "0.1.11",
   "global_arguments": [
     {
@@ -9,7 +9,7 @@
       "value_type": "string",
       "required": false,
       "repeatable": false,
-      "help": "Level of the structured events on stderr: `error`, `warn`, `info` (the default) or `debug`. Overrides `RUNNEL_TRANSFORM_LOG_LEVEL`"
+      "help": "Level of the structured events on stderr: `error`, `warn`, `info` (the default) or `debug`. Overrides `CLYOTE_TRANSFORM_LOG_LEVEL`"
     },
     {
       "long": "--json",
@@ -24,7 +24,7 @@
       "value_type": "boolean",
       "required": false,
       "repeatable": false,
-      "help": "Suppress non-error progress and info logs on stderr (mirrors `RUNNEL_TRANSFORM_QUIET=1`)"
+      "help": "Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_TRANSFORM_QUIET=1`)"
     }
   ],
   "commands": [
@@ -32,7 +32,7 @@
       "path": [
         "run"
       ],
-      "about": "Apply a pipeline's transform stage to what Runnel committed, and write each output table to the GCS destination",
+      "about": "Apply a pipeline's transform stage to what Clyote committed, and write each output table to the GCS destination",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -135,7 +135,7 @@
           "default": "127.0.0.1:8080",
           "required": false,
           "repeatable": false,
-          "help": "HTTP socket. Non-loopback addresses require RUNNEL_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent as `X-Runnel-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in RUNNEL_TRANSFORM_SERVE_TOKEN_SHA256 (from `runnel serve-token-digest`). RUNNEL_TRANSFORM_SERVE_PREVIOUS_TOKEN or RUNNEL_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation; RUNNEL_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it is not usable behind a token until Google identity-token verification exists"
+          "help": "HTTP socket. Non-loopback addresses require CLYOTE_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent as `X-Clyote-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve-token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN or CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation; CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it is not usable behind a token until Google identity-token verification exists"
         }
       ]
     },
@@ -262,7 +262,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The stage to describe: its key under `transform`. Without it, every Runnel Transform stage of the Pipeline is described"
+          "help": "The stage to describe: its key under `transform`. Without it, every Clyote Transform stage of the Pipeline is described"
         },
         {
           "long": "--json",

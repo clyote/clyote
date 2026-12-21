@@ -2,10 +2,10 @@
 //! project, with PokeAPI rows as the event source.
 //!
 //! Ignored by default. Each test writes to that project, so run it only with
-//! `RUNNEL_LIVE_EVENTS=1` and ADC credentials that may publish to and pull from the
-//! `runnel-e2e-*` topics and subscriptions:
+//! `CLYOTE_LIVE_EVENTS=1` and ADC credentials that may publish to and pull from the
+//! `clyote-e2e-*` topics and subscriptions:
 //!
-//! `RUNNEL_LIVE_EVENTS=1 cargo test -p runnel-runtime --features events --test events_live -- --ignored --test-threads=1 --nocapture`
+//! `CLYOTE_LIVE_EVENTS=1 cargo test -p clyote-runtime --features events --test events_live -- --ignored --test-threads=1 --nocapture`
 //!
 //! The operator creates the topics and subscriptions first and removes them after, with
 //! `dev/scripts/cloud-events-proof.sh`. Every object the tests write lives under
@@ -15,18 +15,18 @@
 #![cfg(feature = "events")]
 
 use base64::Engine as _;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject, pointer_path,
 };
-use runnel_core::events::{
+use clyote_core::events::{
     EventError, EventMessage, EventPublisher, EventReport, EventSpec, PublicationBudget,
     PublishFailure, PublishLimits, RowDecoder, prepare_run, publish_after_commit,
 };
-use runnel_core::mapping::OutputIdentity;
-use runnel_gcp_auth::{GoogleAccessToken, GoogleAdcTokenProvider, GoogleTokenPort};
-use runnel_gcs::GcsObjectStore;
-use runnel_gcs_client::GoogleStorageClient;
-use runnel_pubsub::{
+use clyote_core::mapping::OutputIdentity;
+use clyote_gcp_auth::{GoogleAccessToken, GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcs::GcsObjectStore;
+use clyote_gcs_client::GoogleStorageClient;
+use clyote_pubsub::{
     PUBSUB_API_ROOT, PUBSUB_SCOPE, PubSubHttpPort, PubSubPublisher, ReqwestPubSubHttp,
 };
 use serde_json::{Value, json};
@@ -43,11 +43,11 @@ const BUCKET: &str = "example-bucket";
 const DATA_PREFIX: &str = "e2e-events/data/";
 const CONTROL_PREFIX: &str = "e2e-events/control/";
 const STREAM: &str = "pokemon";
-const TOPIC: &str = "runnel-e2e-main";
-const SUB_UNORDERED: &str = "runnel-e2e-main-sub";
-const SUB_ORDERED: &str = "runnel-e2e-main-ordered-sub";
-const TOPIC_LATE: &str = "runnel-e2e-late";
-const SUB_LATE: &str = "runnel-e2e-late-sub";
+const TOPIC: &str = "clyote-e2e-main";
+const SUB_UNORDERED: &str = "clyote-e2e-main-sub";
+const SUB_ORDERED: &str = "clyote-e2e-main-ordered-sub";
+const TOPIC_LATE: &str = "clyote-e2e-late";
+const SUB_LATE: &str = "clyote-e2e-late-sub";
 const TIMEOUT: Duration = Duration::from_secs(120);
 const CHILD_TAG_ENV: &str = "CLOUD_PROOF_CHILD_TAG";
 
@@ -58,13 +58,13 @@ const CHILD_TAG_ENV: &str = "CLOUD_PROOF_CHILD_TAG";
 /// Refuses to run unless the operator opted in and every name is a proof test name.
 fn guard() {
     assert_eq!(
-        std::env::var("RUNNEL_LIVE_EVENTS").as_deref(),
+        std::env::var("CLYOTE_LIVE_EVENTS").as_deref(),
         Ok("1"),
-        "set RUNNEL_LIVE_EVENTS=1 to write to the dev project"
+        "set CLYOTE_LIVE_EVENTS=1 to write to the dev project"
     );
     for name in [TOPIC, SUB_UNORDERED, SUB_ORDERED, TOPIC_LATE, SUB_LATE] {
         assert!(
-            name.starts_with("runnel-e2e-"),
+            name.starts_with("clyote-e2e-"),
             "{name} is not a proof test name"
         );
     }
@@ -384,7 +384,7 @@ fn destination_with(topic: &str, attributes: Value) -> Value {
         "schema": {"type": "object"},
         "events": {
             "topic": topic_path(topic),
-            "source": "urn:runnel:example-org:pipelines:example-pipeline",
+            "source": "urn:clyote:example-org:pipelines:example-pipeline",
             "key": "{{ record['name'] }}",
             "attributes": attributes
         }
@@ -409,8 +409,8 @@ fn object_rows(rows: &[(String, String)], run: &str) -> Vec<Value> {
             json!({
                 "name": name,
                 "url": url,
-                "_runnel_raw_id": format!("{run}-row-{index:05}"),
-                "_runnel_extracted_at": "2026-11-17T10:00:00Z",
+                "_clyote_raw_id": format!("{run}-row-{index:05}"),
+                "_clyote_extracted_at": "2026-11-17T10:00:00Z",
             })
         })
         .collect()
@@ -558,7 +558,7 @@ fn a_pull_answer_larger_than_one_mebibyte_is_read_in_full() {
         }
     });
     let mut api = Api::at(&root, "offline-token");
-    let messages = api.drain("runnel-e2e-offline-sub");
+    let messages = api.drain("clyote-e2e-offline-sub");
     assert_eq!(
         messages.len(),
         20,
@@ -612,7 +612,7 @@ fn a_collection_waits_for_messages_that_arrive_after_empty_pulls() {
         }
     });
     let mut api = Api::at(&root, "offline-token");
-    let messages = api.collect("runnel-e2e-offline-sub", 3);
+    let messages = api.collect("clyote-e2e-offline-sub", 3);
     assert_eq!(messages.len(), 3, "the three late messages are collected");
     worker.join().expect("the loopback server stops");
 }
@@ -620,7 +620,7 @@ fn a_collection_waits_for_messages_that_arrive_after_empty_pulls() {
 /// Many runs of PokeAPI rows, published in one publication: the core's batches cross the
 /// 1000-message request limit, every event carries its identity, and the cursor moves once.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn pokeapi_rows_cross_the_request_limit_and_publish_once() {
     guard();
     let mut api = Api::new();
@@ -669,12 +669,12 @@ fn pokeapi_rows_cross_the_request_limit_and_publish_once() {
     assert_eq!(attributes["ce-specversion"], "1.0", "CloudEvents 1.0");
     assert_eq!(
         attributes["ce-source"],
-        "urn:runnel:example-org:pipelines:example-pipeline"
+        "urn:clyote:example-org:pipelines:example-pipeline"
     );
-    assert_eq!(attributes["ce-type"], "runnel.row_written");
+    assert_eq!(attributes["ce-type"], "clyote.row_written");
     assert_eq!(attributes["content-type"], "application/json");
     let sample = payload_of(&received[0]);
-    assert_eq!(sample["event_type"], "runnel.row_written");
+    assert_eq!(sample["event_type"], "clyote.row_written");
     assert_eq!(sample["table"], STREAM);
     assert!(sample["version"].as_str().unwrap().starts_with(&tag));
 
@@ -688,7 +688,7 @@ fn pokeapi_rows_cross_the_request_limit_and_publish_once() {
 /// with the boundary values. Prints a table of what the service accepts. Each probe that the service
 /// accepts leaves a message, which this test drains.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn service_limits_and_message_contract() {
     guard();
     let mut api = Api::new();
@@ -857,7 +857,7 @@ fn the_commit_marker_is_found_after_libtest_status_text() {
 /// A process that dies after its commit and before its publication. The next publication sends
 /// each committed event once, and a repeat sends nothing.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn killed_between_commit_and_publish_is_published_once_by_the_next_publication() {
     guard();
     if let Ok(tag) = std::env::var(CHILD_TAG_ENV) {
@@ -892,7 +892,7 @@ fn killed_between_commit_and_publish_is_published_once_by_the_next_publication()
             "--test-threads=1",
         ])
         .env(CHILD_TAG_ENV, &tag)
-        .env("RUNNEL_LIVE_EVENTS", "1")
+        .env("CLYOTE_LIVE_EVENTS", "1")
         .stdout(Stdio::piped())
         .spawn()
         .expect("the child starts");
@@ -938,7 +938,7 @@ fn killed_between_commit_and_publish_is_published_once_by_the_next_publication()
 /// A missing topic keeps the events pending and the cursor where it was. Creating the topic and
 /// publishing again sends the pending events once.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn a_missing_topic_keeps_events_pending_until_the_next_publication() {
     guard();
     let mut api = Api::new();
@@ -1000,7 +1000,7 @@ fn a_missing_topic_keeps_events_pending_until_the_next_publication() {
 /// The adapter over a fault-injecting proxy to the real service: two throttled answers are retried
 /// and the publication succeeds. Four unavailable answers are a typed failure, and nothing arrives.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn throttling_is_retried_through_the_real_service_and_exhaustion_is_typed() {
     guard();
     let mut api = Api::new();
@@ -1055,7 +1055,7 @@ fn throttling_is_retried_through_the_real_service_and_exhaustion_is_typed() {
 /// Messages with one ordering key, published in one call, arrive in publication order on the
 /// ordered subscription. The unordered subscription is only observed, not relied on.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn ordering_keys_keep_order_on_an_ordered_subscription() {
     guard();
     let mut api = Api::new();
@@ -1107,7 +1107,7 @@ fn ordering_keys_keep_order_on_an_ordered_subscription() {
 /// A row whose attribute template cannot be read is skipped and counted, and the cursor moves past it.
 /// The rows that pass are published, each once.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn a_row_with_a_template_error_is_skipped_and_the_cursor_moves_past_it() {
     guard();
     let mut api = Api::new();
@@ -1154,7 +1154,7 @@ fn a_row_with_a_template_error_is_skipped_and_the_cursor_moves_past_it() {
 /// A committed object that cannot be decoded stops the publication. The run before it is published,
 /// the cursor covers only that run, and the run after it is not sent. A repeat changes nothing.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn a_committed_object_that_cannot_be_decoded_stops_the_publication_and_holds_the_cursor() {
     guard();
     let mut api = Api::new();
@@ -1220,7 +1220,7 @@ fn a_committed_object_that_cannot_be_decoded_stops_the_publication_and_holds_the
 /// A committed object larger than the publication reads stops it before any read, and the cursor is
 /// not rewritten: the object's events stay pending and none is skipped.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn an_object_too_large_to_read_stops_without_moving_the_cursor() {
     guard();
     let mut api = Api::new();
@@ -1269,7 +1269,7 @@ fn an_object_too_large_to_read_stops_without_moving_the_cursor() {
 /// The adapter's own limit: one request of about 7.6 MB, under the 8 MiB the adapter sends, is
 /// accepted with all its messages. A request of more than 10 MB is refused by the service.
 #[test]
-#[ignore = "writes to example-project; run with RUNNEL_LIVE_EVENTS=1"]
+#[ignore = "writes to example-project; run with CLYOTE_LIVE_EVENTS=1"]
 fn a_request_near_the_byte_limit_is_accepted_and_one_over_10_mb_is_refused() {
     guard();
     let mut api = Api::new();

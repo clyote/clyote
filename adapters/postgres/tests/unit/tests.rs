@@ -50,10 +50,10 @@ fn a_server_that_refuses_tls_is_not_sent_the_startup_message_or_password() {
 }
 
 use super::*;
-use runnel_core::execution::{
+use clyote_core::execution::{
     CancellationPort, HttpPort, Limits, Mode, SecretPort, SecretValue, SystemClock,
 };
-use runnel_core::secrets::SecretRef;
+use clyote_core::secrets::SecretRef;
 use serde_json::Map;
 use std::collections::BTreeMap;
 
@@ -61,7 +61,7 @@ fn documents() -> (Value, Value) {
     register().unwrap();
     (
         json!({"kind":"postgres","streams":[{"name":"orders","schema":"public","table":"orders","primary_key":["id"],"cursor_field":"updated_id","json_schema":{"type":"object"}}]}),
-        json!({"streams":[{"name":"orders","sync_mode":"incremental"}],"config":{"host":"localhost","database":"runnel","username":"reader"},"secrets":{"password":"projects/test/secrets/postgres/versions/latest"}}),
+        json!({"streams":[{"name":"orders","sync_mode":"incremental"}],"config":{"host":"localhost","database":"clyote","username":"reader"},"secrets":{"password":"projects/test/secrets/postgres/versions/latest"}}),
     )
 }
 
@@ -114,7 +114,7 @@ fn a_cursor_kind_that_is_unknown_or_has_no_cursor_is_refused() {
     source["streams"][0]["cursor_kind"] = json!("timestamp");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-CURSOR-KIND-INVALID"
+        "CLY-POSTGRES-CURSOR-KIND-INVALID"
     );
 
     let (mut source, pipeline) = documents();
@@ -125,7 +125,7 @@ fn a_cursor_kind_that_is_unknown_or_has_no_cursor_is_refused() {
         .remove("cursor_field");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-CURSOR-KIND-INVALID"
+        "CLY-POSTGRES-CURSOR-KIND-INVALID"
     );
 }
 
@@ -140,7 +140,7 @@ fn gcp_iam_does_not_require_a_password_reference() {
     #[cfg(not(feature = "gcp-iam"))]
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-IAM-NOT-COMPILED"
+        "CLY-POSTGRES-IAM-NOT-COMPILED"
     );
     #[cfg(feature = "gcp-iam")]
     compile_document(&source, &pipeline).expect("the IAM build accepts gcp_iam");
@@ -154,7 +154,7 @@ fn gcp_iam_refuses_disabled_tls() {
 
     pipeline["config"]["auth"] = json!("gcp_iam");
     let error = compile_document(&source, &pipeline).unwrap_err();
-    assert_eq!(error.code, "RNL-POSTGRES-IAM-NEEDS-TLS");
+    assert_eq!(error.code, "CLY-POSTGRES-IAM-NEEDS-TLS");
 }
 
 #[cfg(feature = "gcp-iam")]
@@ -172,7 +172,7 @@ fn an_unknown_auth_mode_is_refused() {
     pipeline["config"]["auth"] = json!("kerberos");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-SOURCE-CONFIG-INVALID"
+        "CLY-SOURCE-CONFIG-INVALID"
     );
 }
 
@@ -182,7 +182,7 @@ fn client_certificate_references_come_in_pairs_and_need_tls() {
     pipeline["secrets"]["client_certificate"] = json!("projects/p/secrets/client-cert/versions/1");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE"
+        "CLY-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE"
     );
 
     pipeline["secrets"]["client_key"] = json!("projects/p/secrets/client-key/versions/1");
@@ -191,14 +191,14 @@ fn client_certificate_references_come_in_pairs_and_need_tls() {
     pipeline["config"]["ssl_mode"] = json!("disable");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS"
+        "CLY-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS"
     );
 }
 
 #[test]
 fn pipeline_preflight_accepts_secret_reference_without_inline_password() {
     register().unwrap();
-    let config = json!({"host":"db.internal","database":"runnel","username":"reader"});
+    let config = json!({"host":"db.internal","database":"clyote","username":"reader"});
     let references = BTreeSet::from(["password".to_owned()]);
     assert!(sources::validate_configuration(SOURCE_TYPE, &config, &references).is_empty());
     assert!(sources::validate_configuration(SOURCE_TYPE, &config, &BTreeSet::new()).is_empty());
@@ -210,14 +210,14 @@ fn rejects_unsupported_tls_and_missing_password_reference_offline() {
     pipeline["config"]["ssl_mode"] = json!("prefer");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-SOURCE-CONFIG-INVALID"
+        "CLY-SOURCE-CONFIG-INVALID"
     );
 
     let (source, mut pipeline) = documents();
     pipeline.as_object_mut().unwrap().remove("secrets");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-PASSWORD-REFERENCE-MISSING"
+        "CLY-POSTGRES-PASSWORD-REFERENCE-MISSING"
     );
 }
 
@@ -227,13 +227,13 @@ fn rejects_sql_in_identifiers_and_unknown_fields_before_connecting() {
     source["streams"][0]["table"] = json!("orders; DROP TABLE users");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-IDENTIFIER-INVALID"
+        "CLY-POSTGRES-IDENTIFIER-INVALID"
     );
     let (mut source, pipeline) = documents();
     source["surprise"] = json!(true);
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-SOURCE-INVALID"
+        "CLY-POSTGRES-SOURCE-INVALID"
     );
 }
 
@@ -279,11 +279,11 @@ fn check_of_a_table_without_key_or_cursor_probes_only_the_table() {
 
 #[test]
 fn check_of_a_change_capture_stream_does_not_query_the_synthetic_cursor() {
-    let pipeline = json!({"id":"orders_cdc","streams":[{"name":"orders","primary_key":["id"]}],"config":{"host":"localhost","database":"runnel","username":"reader","replication_method":"cdc"},"secrets":{"password":"projects/test/secrets/postgres/versions/latest"}});
+    let pipeline = json!({"id":"orders_cdc","streams":[{"name":"orders","primary_key":["id"]}],"config":{"host":"localhost","database":"clyote","username":"reader","replication_method":"cdc"},"secrets":{"password":"projects/test/secrets/postgres/versions/latest"}});
     register().unwrap();
     let plan = compile_document(&json!({"kind":"postgres"}), &pipeline).unwrap();
     let query = &plan.adapter_plan["queries"][0];
-    assert_eq!(query["cursor_field"], "_runnel_cdc_cursor");
+    assert_eq!(query["cursor_field"], "_clyote_cdc_cursor");
     let statements = check_statements(query, true).unwrap();
     assert_eq!(
         statements.columns.as_deref(),
@@ -292,7 +292,7 @@ fn check_of_a_change_capture_stream_does_not_query_the_synthetic_cursor() {
     assert_eq!(statements.cursor_field, None);
     // The slot is fixed when the pipeline is compiled, and belongs to this pipeline.
     let slot = plan.adapter_plan["cdc_slot"].as_str().unwrap();
-    assert!(slot.starts_with("runnel_cdc_"));
+    assert!(slot.starts_with("clyote_cdc_"));
     let mut other = pipeline.clone();
     other["id"] = json!("orders_cdc_copy");
     let other = compile_document(&json!({"kind":"postgres"}), &other).unwrap();
@@ -308,7 +308,7 @@ fn rejects_incremental_selection_without_cursor() {
         .remove("cursor_field");
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-POSTGRES-SELECTION-INVALID"
+        "CLY-POSTGRES-SELECTION-INVALID"
     );
 }
 
@@ -341,13 +341,13 @@ impl SecretPort for TestSecret {
     fn access(&mut self, _: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
         Ok(SecretValue {
             version: "projects/local-fixture/secrets/postgres-test/versions/1".into(),
-            value: "runnel-test".into(),
+            value: "clyote-test".into(),
         })
     }
 }
 
 struct Collect(Vec<Value>);
-impl runnel_core::execution::RecordSink for Collect {
+impl clyote_core::execution::RecordSink for Collect {
     fn page(&mut self, _: usize, records: &[Value]) -> Result<(), ExecutionError> {
         self.0.extend_from_slice(records);
         Ok(())
@@ -358,10 +358,10 @@ struct NoHttp;
 impl HttpPort for NoHttp {
     fn send(
         &mut self,
-        _: &runnel_core::execution::HttpRequest,
+        _: &clyote_core::execution::HttpRequest,
         _: usize,
         _: Duration,
-    ) -> Result<runnel_core::execution::HttpResponse, ExecutionError> {
+    ) -> Result<clyote_core::execution::HttpResponse, ExecutionError> {
         Err(ExecutionError::Unsupported)
     }
 }
@@ -383,16 +383,16 @@ fn local_postgres_snapshot_and_incremental_resume() {
     let mut db = Config::new();
     db.host("127.0.0.1");
     db.port(port.parse().unwrap());
-    db.dbname("runnel_test");
-    db.user("runnel_test");
-    db.password("runnel-test");
+    db.dbname("clyote_test");
+    db.user("clyote_test");
+    db.password("clyote-test");
     let mut client = db.connect(NoTls).unwrap();
-    client.batch_execute("DROP TABLE IF EXISTS public.runnel_orders; CREATE TABLE public.runnel_orders (id BIGINT PRIMARY KEY, updated_id BIGINT NOT NULL, total DOUBLE PRECISION NOT NULL, label TEXT NOT NULL, created DATE NOT NULL, external_id UUID NOT NULL); INSERT INTO public.runnel_orders SELECT i, i * 10, (i * 12.5)::double precision, 'record-' || i, DATE '2026-10-01' + (i % 30)::int, md5(i::text)::uuid FROM generate_series(1, 1200) AS i;").unwrap();
+    client.batch_execute("DROP TABLE IF EXISTS public.clyote_orders; CREATE TABLE public.clyote_orders (id BIGINT PRIMARY KEY, updated_id BIGINT NOT NULL, total DOUBLE PRECISION NOT NULL, label TEXT NOT NULL, created DATE NOT NULL, external_id UUID NOT NULL); INSERT INTO public.clyote_orders SELECT i, i * 10, (i * 12.5)::double precision, 'record-' || i, DATE '2026-10-01' + (i % 30)::int, md5(i::text)::uuid FROM generate_series(1, 1200) AS i;").unwrap();
 
-    let source = json!({"kind":"postgres","streams":[{"name":"orders","schema":"public","table":"runnel_orders","primary_key":["id"],"cursor_field":"updated_id","json_schema":{"type":"object"}}]});
-    let pipeline = json!({"streams":[{"name":"orders","sync_mode":"incremental"}],"config":{"host":"localhost","database":"runnel","username":"reader"},"secrets":{"password":"projects/test/secrets/postgres/versions/latest"}});
+    let source = json!({"kind":"postgres","streams":[{"name":"orders","schema":"public","table":"clyote_orders","primary_key":["id"],"cursor_field":"updated_id","json_schema":{"type":"object"}}]});
+    let pipeline = json!({"streams":[{"name":"orders","sync_mode":"incremental"}],"config":{"host":"localhost","database":"clyote","username":"reader"},"secrets":{"password":"projects/test/secrets/postgres/versions/latest"}});
     let document_plan = compile_document(&source, &pipeline).unwrap();
-    let descriptor = |source_mode| runnel_core::execution::SelectedStreamDescriptor {
+    let descriptor = |source_mode| clyote_core::execution::SelectedStreamDescriptor {
         source_index: 0,
         stream_key: "public.orders".into(),
         source_mode,
@@ -407,8 +407,8 @@ fn local_postgres_snapshot_and_incremental_resume() {
         let mut config = Map::new();
         config.insert("host".into(), json!("127.0.0.1"));
         config.insert("port".into(), json!(port.parse::<u16>().unwrap()));
-        config.insert("database".into(), json!("runnel_test"));
-        config.insert("username".into(), json!("runnel_test"));
+        config.insert("database".into(), json!("clyote_test"));
+        config.insert("username".into(), json!("clyote_test"));
         config.insert("ssl_mode".into(), json!("disable"));
         let secrets = BTreeMap::from([(
             "password".into(),
@@ -442,8 +442,8 @@ fn local_postgres_snapshot_and_incremental_resume() {
     let mut discover_config = Map::new();
     discover_config.insert("host".into(), json!("127.0.0.1"));
     discover_config.insert("port".into(), json!(1));
-    discover_config.insert("database".into(), json!("runnel_test"));
-    discover_config.insert("username".into(), json!("runnel_test"));
+    discover_config.insert("database".into(), json!("clyote_test"));
+    discover_config.insert("username".into(), json!("clyote_test"));
     let discover_secrets = BTreeMap::new();
     let mut discover_secret_port = TestSecret;
     let mut discover_clock = SystemClock::default();
@@ -453,7 +453,7 @@ fn local_postgres_snapshot_and_incremental_resume() {
         .execute(SourceRunContext {
             config: &discover_config,
             secret_references: &discover_secrets,
-            selected_streams: vec![descriptor(runnel_core::commit::SourceSyncMode::FullRefresh)],
+            selected_streams: vec![descriptor(clyote_core::commit::SourceSyncMode::FullRefresh)],
             adapter_plan: Some(&document_plan.adapter_plan),
             committed_cursor_states: BTreeMap::new(),
             limits: &Limits::default(),
@@ -474,7 +474,7 @@ fn local_postgres_snapshot_and_incremental_resume() {
     );
     assert!(discover_sink.0.is_empty());
     let (checked, check_outcome) = run(
-        runnel_core::commit::SourceSyncMode::FullRefresh,
+        clyote_core::commit::SourceSyncMode::FullRefresh,
         Mode::Check,
         None,
         BTreeMap::new(),
@@ -484,7 +484,7 @@ fn local_postgres_snapshot_and_incremental_resume() {
     assert!(checked.is_empty());
     assert_eq!(check_outcome.report.checked_streams, 1);
     let (snapshot, first) = run(
-        runnel_core::commit::SourceSyncMode::FullRefresh,
+        clyote_core::commit::SourceSyncMode::FullRefresh,
         Mode::Read,
         None,
         BTreeMap::new(),
@@ -503,7 +503,7 @@ fn local_postgres_snapshot_and_incremental_resume() {
     );
     assert!(first.next_cursor_states.is_empty());
     let (resumed, second) = run(
-        runnel_core::commit::SourceSyncMode::Incremental,
+        clyote_core::commit::SourceSyncMode::Incremental,
         Mode::Read,
         None,
         BTreeMap::from([(0, json!(11_990))]),
@@ -515,7 +515,7 @@ fn local_postgres_snapshot_and_incremental_resume() {
     assert_eq!(second.report.records, 1);
 
     client
-        .batch_execute("ALTER TABLE public.runnel_orders ADD COLUMN large_value TEXT NOT NULL DEFAULT ''; UPDATE public.runnel_orders SET large_value = repeat('x', 100_000) WHERE id = 1200;")
+        .batch_execute("ALTER TABLE public.clyote_orders ADD COLUMN large_value TEXT NOT NULL DEFAULT ''; UPDATE public.clyote_orders SET large_value = repeat('x', 100_000) WHERE id = 1200;")
         .unwrap();
     let tight_limits = Limits {
         response_bytes: 1_024,
@@ -523,7 +523,7 @@ fn local_postgres_snapshot_and_incremental_resume() {
         ..Limits::default()
     };
     let oversized = run(
-        runnel_core::commit::SourceSyncMode::Incremental,
+        clyote_core::commit::SourceSyncMode::Incremental,
         Mode::Read,
         None,
         BTreeMap::from([(0, json!(11_990))]),
@@ -533,7 +533,7 @@ fn local_postgres_snapshot_and_incremental_resume() {
 
     let cancelled = AlwaysCancelled;
     let cancelled_result = run(
-        runnel_core::commit::SourceSyncMode::FullRefresh,
+        clyote_core::commit::SourceSyncMode::FullRefresh,
         Mode::Read,
         Some(&cancelled),
         BTreeMap::new(),
@@ -545,10 +545,10 @@ fn local_postgres_snapshot_and_incremental_resume() {
     // columns again, so a column added after the first run is read, with its exact value, and is
     // neither refused nor left out of the record.
     client
-        .batch_execute("ALTER TABLE public.runnel_orders ADD COLUMN opaque NUMERIC DEFAULT 1")
+        .batch_execute("ALTER TABLE public.clyote_orders ADD COLUMN opaque NUMERIC DEFAULT 1")
         .unwrap();
     let (widened, _) = run(
-        runnel_core::commit::SourceSyncMode::Incremental,
+        clyote_core::commit::SourceSyncMode::Incremental,
         Mode::Read,
         None,
         BTreeMap::from([(0, json!(11_990))]),
@@ -560,10 +560,10 @@ fn local_postgres_snapshot_and_incremental_resume() {
 
     // A column of a type outside the supported list is refused rather than dropped.
     client
-        .batch_execute("ALTER TABLE public.runnel_orders ADD COLUMN unreadable TSVECTOR")
+        .batch_execute("ALTER TABLE public.clyote_orders ADD COLUMN unreadable TSVECTOR")
         .unwrap();
     let failed = run(
-        runnel_core::commit::SourceSyncMode::Incremental,
+        clyote_core::commit::SourceSyncMode::Incremental,
         Mode::Read,
         None,
         BTreeMap::from([(0, json!(11_990))]),
@@ -612,22 +612,22 @@ fn an_unknown_column_and_a_dropped_key_or_cursor_are_refused_offline() {
     pipeline["streams"][0]["columns"] = json!(["id", "updated_id", "nope"]);
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-COLUMNS-UNKNOWN"
+        "CLY-COLUMNS-UNKNOWN"
     );
     pipeline["streams"][0]["columns"] = json!(["updated_id", "total"]);
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-COLUMNS-KEY-OMITTED"
+        "CLY-COLUMNS-KEY-OMITTED"
     );
     pipeline["streams"][0]["columns"] = json!(["id", "total"]);
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-COLUMNS-KEY-OMITTED"
+        "CLY-COLUMNS-KEY-OMITTED"
     );
     pipeline["streams"][0]["columns"] = json!([]);
     assert_eq!(
         compile_document(&source, &pipeline).unwrap_err().code,
-        "RNL-COLUMNS-INVALID"
+        "CLY-COLUMNS-INVALID"
     );
 }
 

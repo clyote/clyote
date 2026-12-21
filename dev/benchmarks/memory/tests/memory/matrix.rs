@@ -1,4 +1,4 @@
-//! The size matrix: one cell is one `runnel run` of the shipped binary against a scripted TLS
+//! The size matrix: one cell is one `clyote run` of the shipped binary against a scripted TLS
 //! provider and a fake Cloud Storage, described by `MX_*` environment variables and measured as
 //! a child process (peak resident set, CPU time, wall time, exit status, diagnostic code), with
 //! the cgroup's `memory.peak` and OOM counters when the cell runs in the gate's container. The
@@ -125,7 +125,7 @@ impl Cell {
             pagination,
             mode: env_text("MX_MODE", "append"),
             format: env_text("MX_FORMAT", "parquet"),
-            profile: env_text("MX_PROFILE", "runnel"),
+            profile: env_text("MX_PROFILE", "clyote"),
             spill: env_text("MX_SPILL", "") == "1",
             instance_mib: std::env::var("MX_INSTANCE_MIB")
                 .ok()
@@ -456,7 +456,7 @@ fn matrix_source(cell: &Cell, origin: &str) -> Value {
         streams.push(items);
     }
     json!({
-        "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+        "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
         "check":{"stream_names":["items"]},
         "streams":streams
     })
@@ -612,7 +612,7 @@ struct ChildRun {
     usage: ChildUsage,
 }
 
-/// Run `runnel run --json` for `documents` and measure it.
+/// Run `clyote run --json` for `documents` and measure it.
 #[allow(clippy::too_many_arguments)]
 fn run_child(
     cell: &Cell,
@@ -645,25 +645,25 @@ fn run_child(
         .env("HOME", &dir)
         .env_remove("GOOGLE_APPLICATION_CREDENTIALS")
         .env("SSL_CERT_FILE", &certificate)
-        .env("RUNNEL_GCS_LOOPBACK_ENDPOINT", fake.endpoint())
+        .env("CLYOTE_GCS_LOOPBACK_ENDPOINT", fake.endpoint())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // A debug binary reads the certificate from this variable (it works where `SSL_CERT_FILE` does
     // not, as on macOS); a release binary refuses the variable and reads `SSL_CERT_FILE`.
     if env_text("MX_DEBUG_BINARY", "") == "1" {
-        command.env("RUNNEL_TEST_CA_CERT", &certificate);
+        command.env("CLYOTE_TEST_CA_CERT", &certificate);
     }
     if let Some(budget) = cell.budget_bytes {
         command.arg(format!("--memory-limit-bytes={budget}"));
     }
     if let Some(mib) = cell.instance_mib {
         command.env(
-            "RUNNEL_INSTANCE_MEMORY_BYTES",
+            "CLYOTE_INSTANCE_MEMORY_BYTES",
             (mib * MIB as u64).to_string(),
         );
     }
     if let Some(spill) = spill {
-        command.env("RUNNEL_DEDUP_SPILL_DIR", spill);
+        command.env("CLYOTE_DEDUP_SPILL_DIR", spill);
     }
     let started = Instant::now();
     *SPAWNED_AT.lock().unwrap() = Some(started);
@@ -725,7 +725,7 @@ fn matrix_limits_mib(cell: &Cell) -> u64 {
 fn matrix_cell() {
     let _serial = serial();
     let cell = Cell::from_env();
-    let binary = std::env::var("GATE_RUNNEL").expect("GATE_RUNNEL names the runnel binary");
+    let binary = std::env::var("GATE_CLYOTE").expect("GATE_CLYOTE names the clyote binary");
     let deduped = cell.mode.contains("deduped");
     let first_id = Arc::new(AtomicUsize::new(0));
     let cell = Arc::new(cell);
@@ -817,7 +817,7 @@ fn matrix_cell() {
         .stderr
         .lines()
         .rev()
-        .find(|line| line.contains("RNL-"))
+        .find(|line| line.contains("CLY-"))
         .unwrap_or("-")
         .chars()
         .take(160)
@@ -828,7 +828,7 @@ fn matrix_cell() {
     let lifecycle_at = run
         .stderr
         .lines()
-        .filter(|line| line.contains("runnel_run_lifecycle"))
+        .filter(|line| line.contains("clyote_run_lifecycle"))
         .filter_map(|line| {
             let at = line.get(..line.find("s]")? + 1)?.trim_start_matches("[+");
             let phase = line.split("\"phase\":\"").nth(1)?.split('"').next()?;

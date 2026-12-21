@@ -1,7 +1,7 @@
 //! The Iceberg REST catalog port: what a publication needs from a catalog, and the failures it
 //! can observe. Adapters implement the trait; the publication logic and its tests live with the
 //! destination formats and use only this port. Messages carry no request content.
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -146,8 +146,8 @@ pub trait TableObjectRead {
 /// shared object store serves every object destination: Cloud Storage, Amazon S3 and Azure Blob Storage differ only in the
 /// client under it.
 #[cfg(feature = "object-store")]
-impl<C: runnel_object_store::StorageClient> TableObjectRead
-    for runnel_object_store::ObjectStore<C>
+impl<C: clyote_object_store::StorageClient> TableObjectRead
+    for clyote_object_store::ObjectStore<C>
 {
     fn read_table_object(
         &mut self,

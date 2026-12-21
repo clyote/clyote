@@ -1,6 +1,6 @@
 use super::*;
-use runnel_core::destinations::{ControlStorage, DataStorage};
-use runnel_core::mapping::Mapper;
+use clyote_core::destinations::{ControlStorage, DataStorage};
+use clyote_core::mapping::Mapper;
 use serde_json::json;
 
 fn configuration() -> Value {
@@ -11,12 +11,12 @@ fn configuration() -> Value {
 #[test]
 fn gcs_explicitly_declares_bounded_repartition_capability() {
     register_gcs().unwrap();
-    let capability = runnel_core::destinations::repartition_capabilities("gcs").unwrap();
+    let capability = clyote_core::destinations::repartition_capabilities("gcs").unwrap();
     assert_eq!(capability.formats, &["avro", "parquet"]);
     assert_eq!(capability.max_selected_streams, 1);
     assert!(capability.preserves_source_state && capability.same_namespace_only);
     assert_eq!(
-        runnel_core::destinations::support_matrix()["gcs"]["repartition"],
+        clyote_core::destinations::support_matrix()["gcs"]["repartition"],
         serde_json::to_value(capability).unwrap()
     );
 }
@@ -42,7 +42,7 @@ fn registered_gcs_preserves_object_mapping_identity_and_provider_uri() {
         ControlStorage::ObjectStore
     );
     assert_eq!(
-        runnel_core::destinations::object_uri(
+        clyote_core::destinations::object_uri(
             "gcs",
             "fixture-bucket",
             "configured-base/staging/part.avro"
@@ -51,11 +51,11 @@ fn registered_gcs_preserves_object_mapping_identity_and_provider_uri() {
     );
     assert_eq!(
         gcs_run_manifest_uri("fixture-bucket", "", "conn", "run"),
-        "gs://fixture-bucket/_runnel/control/runs/conn/run.json"
+        "gs://fixture-bucket/_clyote/control/runs/conn/run.json"
     );
     assert_eq!(
         gcs_run_manifest_uri("fixture-bucket", "pre/", "conn", "run"),
-        "gs://fixture-bucket/pre/_runnel/control/runs/conn/run.json"
+        "gs://fixture-bucket/pre/_clyote/control/runs/conn/run.json"
     );
 }
 
@@ -64,11 +64,11 @@ fn bucket_spelling_is_owned_by_adapter_validation_and_persisted_storage_contract
     for (bucket, code) in [
         (
             "gs://private-secret-canary",
-            "RNL-DESTINATION-BUCKET-INVALID",
+            "CLY-DESTINATION-BUCKET-INVALID",
         ),
-        ("192.168.5.4", "RNL-DESTINATION-BUCKET-INVALID"),
-        ("my_google_bucket", "RNL-DESTINATION-BUCKET-INVALID"),
-        ("", "RNL-DESTINATION-BUCKET-REQUIRED"),
+        ("192.168.5.4", "CLY-DESTINATION-BUCKET-INVALID"),
+        ("my_google_bucket", "CLY-DESTINATION-BUCKET-INVALID"),
+        ("", "CLY-DESTINATION-BUCKET-REQUIRED"),
     ] {
         let mut configuration = configuration();
         configuration["bucket"] = json!(bucket);

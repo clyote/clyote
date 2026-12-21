@@ -39,7 +39,7 @@ fn a_hostile_name_never_closes_its_quotes() {
 
 #[test]
 fn the_stage_table_is_session_local_and_named_by_index() {
-    assert_eq!(stage_qualified(3), "pg_temp.\"runnel_stage_3\"");
+    assert_eq!(stage_qualified(3), "pg_temp.\"clyote_stage_3\"");
     let create = create_stage_sql(3, &columns());
     assert!(create.starts_with("CREATE TEMPORARY TABLE"), "{create}");
     assert!(copy_stage_sql(3, &columns()).contains("COPY"));
@@ -55,12 +55,12 @@ fn the_table_has_declared_columns_payload_and_the_control_columns_and_no_ordinal
         sql.contains("\"updated\" timestamp with time zone"),
         "{sql}"
     );
-    assert!(sql.contains("\"_runnel_record_json\" jsonb"), "{sql}");
+    assert!(sql.contains("\"_clyote_record_json\" jsonb"), "{sql}");
     for (name, kind) in [
-        ("_runnel_raw_id", "text"),
-        ("_runnel_extracted_at", "timestamp with time zone"),
-        ("_runnel_generation_id", "bigint"),
-        ("_runnel_metadata_json", "jsonb"),
+        ("_clyote_raw_id", "text"),
+        ("_clyote_extracted_at", "timestamp with time zone"),
+        ("_clyote_generation_id", "bigint"),
+        ("_clyote_metadata_json", "jsonb"),
     ] {
         assert!(sql.contains(&format!("\"{name}\" {kind}")), "{sql}");
         assert!(
@@ -71,7 +71,7 @@ fn the_table_has_declared_columns_payload_and_the_control_columns_and_no_ordinal
     assert!(!sql.contains("_ordinal"), "{sql}");
     let stage = create_stage_sql(0, &columns());
     assert!(
-        stage.contains("\"_runnel_stage_ordinal\" bigint NOT NULL"),
+        stage.contains("\"_clyote_stage_ordinal\" bigint NOT NULL"),
         "{stage}"
     );
 }
@@ -101,7 +101,7 @@ fn append_inserts_every_staged_row_without_the_staging_position() {
     let sql = insert_staged_sql("\"s\".\"t\"", 0, &columns());
     assert!(sql.starts_with("INSERT INTO \"s\".\"t\""), "{sql}");
     assert!(!sql.contains("_ordinal"), "{sql}");
-    assert!(sql.contains("pg_temp.\"runnel_stage_0\""), "{sql}");
+    assert!(sql.contains("pg_temp.\"clyote_stage_0\""), "{sql}");
 }
 
 #[test]
@@ -110,13 +110,13 @@ fn deduplication_ranks_by_cursor_then_position() {
     let with_cursor = insert_winners_sql("\"s\".\"t\"", 0, &columns(), &keys, Some("updated"));
     assert!(
         with_cursor
-            .contains("ORDER BY \"updated\" DESC NULLS LAST, \"_runnel_stage_ordinal\" DESC"),
+            .contains("ORDER BY \"updated\" DESC NULLS LAST, \"_clyote_stage_ordinal\" DESC"),
         "{with_cursor}"
     );
     assert!(with_cursor.contains("PARTITION BY \"id\""), "{with_cursor}");
     let without = insert_winners_sql("\"s\".\"t\"", 0, &columns(), &keys, None);
     assert!(
-        without.contains("ORDER BY \"_runnel_stage_ordinal\" DESC"),
+        without.contains("ORDER BY \"_clyote_stage_ordinal\" DESC"),
         "{without}"
     );
 }
@@ -127,18 +127,18 @@ fn the_upsert_replaces_by_key_and_guards_with_the_cursor() {
     let sql = upsert_winners_sql("\"s\".\"t\"", 0, &columns(), &keys, Some("updated"));
     assert!(sql.contains("ON CONFLICT (\"id\") DO UPDATE SET"), "{sql}");
     assert!(
-        sql.contains("EXCLUDED.\"updated\" >= runnel_target.\"updated\""),
+        sql.contains("EXCLUDED.\"updated\" >= clyote_target.\"updated\""),
         "{sql}"
     );
     assert!(!sql.contains("\"id\" = EXCLUDED.\"id\""), "{sql}");
     let plain = upsert_winners_sql("\"s\".\"t\"", 0, &columns(), &keys, None);
-    assert!(!plain.contains("WHERE runnel_target"), "{plain}");
+    assert!(!plain.contains("WHERE clyote_target"), "{plain}");
 }
 
 #[test]
 fn the_ownership_marker_is_a_literal_with_doubled_quotes() {
     let sql = comment_sql("\"s\".\"t\"", &ownership_marker("c'1"));
-    assert_eq!(sql, "COMMENT ON TABLE \"s\".\"t\" IS 'runnel:v1:c''1'");
+    assert_eq!(sql, "COMMENT ON TABLE \"s\".\"t\" IS 'clyote:v1:c''1'");
 }
 
 #[test]
@@ -217,24 +217,24 @@ fn a_repair_that_compares_keys_ranks_the_window_by_position_and_compares_with_nu
     assert!(insert.starts_with("INSERT INTO \"s\".\"t\""), "{insert}");
     assert!(insert.contains("PARTITION BY \"id\""), "{insert}");
     assert!(
-        insert.contains("ORDER BY \"_runnel_stage_ordinal\" DESC"),
+        insert.contains("ORDER BY \"_clyote_stage_ordinal\" DESC"),
         "{insert}"
     );
     assert!(
-        insert.contains("NOT EXISTS (SELECT 1 FROM \"s\".\"t\" AS runnel_existing"),
+        insert.contains("NOT EXISTS (SELECT 1 FROM \"s\".\"t\" AS clyote_existing"),
         "{insert}"
     );
     assert!(
-        insert.contains("runnel_existing.\"id\" IS NOT DISTINCT FROM runnel_winner.\"id\""),
+        insert.contains("clyote_existing.\"id\" IS NOT DISTINCT FROM clyote_winner.\"id\""),
         "{insert}"
     );
     let delete = repair_delete_changed_sql("\"s\".\"t\"", 0, &columns(), &keys);
     assert!(
-        delete.starts_with("DELETE FROM \"s\".\"t\" AS runnel_existing USING ("),
+        delete.starts_with("DELETE FROM \"s\".\"t\" AS clyote_existing USING ("),
         "{delete}"
     );
     assert!(
-        delete.contains("runnel_existing.\"_runnel_record_json\" IS DISTINCT FROM runnel_winner.\"_runnel_record_json\""),
+        delete.contains("clyote_existing.\"_clyote_record_json\" IS DISTINCT FROM clyote_winner.\"_clyote_record_json\""),
         "{delete}"
     );
 }

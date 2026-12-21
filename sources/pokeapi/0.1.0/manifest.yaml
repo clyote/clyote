@@ -1,8 +1,8 @@
-# PokeAPI: the list of Pokémon. Written for Runnel against the public documentation of the API
+# PokeAPI: the list of Pokémon. Written for Clyote against the public documentation of the API
 # (https://pokeapi.co/docs/v2, "Resource Lists/Pagination"): GET /api/v2/pokemon answers a page
 # of named resources under `results`, each with `name` and `url`, and takes the `limit` and
 # `offset` query parameters. The API needs no authentication.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: manifest
 id: pokeapi
 version: 0.1.0

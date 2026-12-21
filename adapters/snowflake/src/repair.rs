@@ -6,7 +6,7 @@
 //! for the SQL API; no repair has run against a Snowflake account, so no service has checked this SQL.
 //! No resume, `abandon` or telemetry test through the binary exists for this destination. `cursor_column` gives the type and unit
 //! of the cursor column, so that `replace` refuses a window bound the column cannot hold
-//! (`RNL-REPAIR-BOUND-UNREPRESENTABLE`) as the other table destinations do. See
+//! (`CLY-REPAIR-BOUND-UNREPRESENTABLE`) as the other table destinations do. See
 //! `docs/reference/repair.md#support-by-destination-and-operation`.
 //!
 //! A window is committed by one multi-statement transaction: the pointer row moves by the window's
@@ -16,16 +16,16 @@
 //! no text of a record is ever part of a statement.
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::RepairDedup;
-use runnel_core::output_contract::PAYLOAD_COLUMN;
+use clyote_core::commit::RepairDedup;
+use clyote_core::output_contract::PAYLOAD_COLUMN;
 
 use crate::columns::{Column, Kind, Origin};
 use crate::planner::quote_ident;
 
 /// The column a repair adds to the staging table of a stream: the position of a row in the
 /// extraction, so that the row read last wins when a window returns a key twice.
-pub(crate) const STAGE_ORDINAL: &str = "runnel_stage_ordinal";
-const RANK: &str = "runnel_stage_rank";
+pub(crate) const STAGE_ORDINAL: &str = "clyote_stage_ordinal";
+const RANK: &str = "clyote_stage_rank";
 
 /// The declared columns that carry a primary key: each path is one top-level declared column that
 /// is not semi-structured, since a semi-structured value is not a key.
@@ -59,12 +59,12 @@ pub(crate) fn columns_supported(
     if dedup == RepairDedup::Replace {
         return match cursor_kind(columns, cursor_field) {
             Some(_) => Ok(()),
-            None => Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+            None => Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
         };
     }
     key_columns(columns, primary_key)
         .map(|_| ())
-        .ok_or("RNL-REPAIR-KEY-COLUMN")
+        .ok_or("CLY-REPAIR-KEY-COLUMN")
 }
 
 /// The kind of the declared cursor column, when it holds a date or a timestamp.
@@ -82,8 +82,8 @@ pub(crate) fn cursor_kind(columns: &[Column], cursor_field: &str) -> Option<Kind
 pub(crate) fn cursor_column(
     columns: &[Column],
     cursor_field: &str,
-) -> Option<runnel_core::destinations::RepairCursorColumn> {
-    use runnel_core::destinations::RepairCursorColumn;
+) -> Option<clyote_core::destinations::RepairCursorColumn> {
+    use clyote_core::destinations::RepairCursorColumn;
     match cursor_kind(columns, cursor_field)? {
         Kind::Date => Some(RepairCursorColumn::new("DATE", 86_400_000_000)),
         Kind::Timestamp => Some(RepairCursorColumn::new("TIMESTAMP_TZ", 1)),
@@ -196,9 +196,9 @@ pub(crate) fn delete_changed_sql(
     let payload = quote_ident(PAYLOAD_COLUMN).map_err(|_| "destination_invalid")?;
     let existing = short_name(target);
     Ok(format!(
-        "DELETE FROM {target} USING ({}) AS runnel_winner WHERE {} AND {existing}.{payload} IS DISTINCT FROM runnel_winner.{payload} AND {fence}",
+        "DELETE FROM {target} USING ({}) AS clyote_winner WHERE {} AND {existing}.{payload} IS DISTINCT FROM clyote_winner.{payload} AND {fence}",
         winners_sql(stage, columns, keys)?,
-        same_key(existing, "runnel_winner", keys)?
+        same_key(existing, "clyote_winner", keys)?
     ))
 }
 
@@ -213,9 +213,9 @@ pub(crate) fn insert_absent_sql(
 ) -> Result<String, &'static str> {
     let list = names(columns)?.join(", ");
     Ok(format!(
-        "INSERT INTO {target} ({list}) SELECT {list} FROM ({}) AS runnel_winner WHERE NOT EXISTS (SELECT 1 FROM {target} AS runnel_existing WHERE {}) AND {fence}",
+        "INSERT INTO {target} ({list}) SELECT {list} FROM ({}) AS clyote_winner WHERE NOT EXISTS (SELECT 1 FROM {target} AS clyote_existing WHERE {}) AND {fence}",
         winners_sql(stage, columns, keys)?,
-        same_key("runnel_existing", "runnel_winner", keys)?
+        same_key("clyote_existing", "clyote_winner", keys)?
     ))
 }
 
@@ -230,14 +230,14 @@ pub(crate) fn count_inserted_sql(
     dedup: RepairDedup,
 ) -> Result<String, &'static str> {
     let payload = quote_ident(PAYLOAD_COLUMN).map_err(|_| "destination_invalid")?;
-    let mut same = same_key("runnel_existing", "runnel_winner", keys)?;
+    let mut same = same_key("clyote_existing", "clyote_winner", keys)?;
     if dedup == RepairDedup::WhenChanged {
         same.push_str(&format!(
-            " AND runnel_existing.{payload} IS NOT DISTINCT FROM runnel_winner.{payload}"
+            " AND clyote_existing.{payload} IS NOT DISTINCT FROM clyote_winner.{payload}"
         ));
     }
     Ok(format!(
-        "SELECT COUNT(*) FROM ({}) AS runnel_winner WHERE NOT EXISTS (SELECT 1 FROM {target} AS runnel_existing WHERE {same})",
+        "SELECT COUNT(*) FROM ({}) AS clyote_winner WHERE NOT EXISTS (SELECT 1 FROM {target} AS clyote_existing WHERE {same})",
         winners_sql(stage, columns, keys)?
     ))
 }
@@ -288,7 +288,7 @@ mod tests {
 
     const FENCE: &str = "FENCE";
     const TARGET: &str = "\"DB\".\"S\".\"orders\"";
-    const STAGE: &str = "\"DB\".\"S\".\"runnel_stage_x\"";
+    const STAGE: &str = "\"DB\".\"S\".\"clyote_stage_x\"";
 
     #[test]
     fn a_cursor_column_must_be_a_declared_date_or_timestamp() {
@@ -299,10 +299,10 @@ mod tests {
                 Ok(())
             );
         }
-        for refused in ["id", "note", "tags", "_runnel_loaded_at", "missing"] {
+        for refused in ["id", "note", "tags", "_clyote_loaded_at", "missing"] {
             assert_eq!(
                 columns_supported(&columns, RepairDedup::Replace, refused, &[]),
-                Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+                Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
                 "{refused}"
             );
         }
@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn the_cursor_column_reports_the_unit_its_type_holds() {
-        use runnel_core::destinations::RepairCursorColumn;
+        use clyote_core::destinations::RepairCursorColumn;
         let columns = columns();
         assert_eq!(
             cursor_column(&columns, "day"),
@@ -320,7 +320,7 @@ mod tests {
             cursor_column(&columns, "updated_at"),
             Some(RepairCursorColumn::new("TIMESTAMP_TZ", 1))
         );
-        for other in ["id", "note", "tags", "_runnel_loaded_at", "missing"] {
+        for other in ["id", "note", "tags", "_clyote_loaded_at", "missing"] {
             assert_eq!(cursor_column(&columns, other), None, "{other}");
         }
     }
@@ -348,11 +348,11 @@ mod tests {
                 vec![path(&["tags"])],
                 vec![path(&["a", "b"])],
                 vec![path(&["missing"])],
-                vec![path(&["_runnel_raw_id"])],
+                vec![path(&["_clyote_raw_id"])],
             ] {
                 assert_eq!(
                     columns_supported(&columns, dedup, "updated_at", &refused),
-                    Err("RNL-REPAIR-KEY-COLUMN"),
+                    Err("CLY-REPAIR-KEY-COLUMN"),
                     "{refused:?}"
                 );
             }
@@ -398,8 +398,8 @@ mod tests {
     #[test]
     fn the_winner_of_a_key_is_the_row_extracted_last() {
         let winners = winners_sql(STAGE, &columns(), &["id".to_owned()]).unwrap();
-        assert!(winners.contains("PARTITION BY \"id\" ORDER BY \"runnel_stage_ordinal\" DESC"));
-        assert!(winners.ends_with("WHERE \"runnel_stage_rank\" = 1"));
+        assert!(winners.contains("PARTITION BY \"id\" ORDER BY \"clyote_stage_ordinal\" DESC"));
+        assert!(winners.ends_with("WHERE \"clyote_stage_rank\" = 1"));
     }
 
     #[test]
@@ -414,7 +414,7 @@ mod tests {
         .unwrap();
         assert!(insert.contains("WHERE NOT EXISTS (SELECT 1 FROM "));
         assert!(insert.contains(
-            "runnel_existing.\"id\" IS NOT DISTINCT FROM runnel_winner.\"id\" AND runnel_existing.\"day\" IS NOT DISTINCT FROM runnel_winner.\"day\""
+            "clyote_existing.\"id\" IS NOT DISTINCT FROM clyote_winner.\"id\" AND clyote_existing.\"day\" IS NOT DISTINCT FROM clyote_winner.\"day\""
         ));
         assert!(insert.ends_with("AND FENCE"));
         assert!(!insert.contains("DELETE"));
@@ -425,9 +425,9 @@ mod tests {
         let delete =
             delete_changed_sql(TARGET, STAGE, &columns(), &["id".to_owned()], FENCE).unwrap();
         assert!(delete.starts_with(&format!("DELETE FROM {TARGET} USING (")));
-        assert!(delete.contains("\"orders\".\"id\" IS NOT DISTINCT FROM runnel_winner.\"id\""));
+        assert!(delete.contains("\"orders\".\"id\" IS NOT DISTINCT FROM clyote_winner.\"id\""));
         assert!(delete.contains(
-            "\"orders\".\"_runnel_record_json\" IS DISTINCT FROM runnel_winner.\"_runnel_record_json\""
+            "\"orders\".\"_clyote_record_json\" IS DISTINCT FROM clyote_winner.\"_clyote_record_json\""
         ));
         assert!(delete.ends_with("AND FENCE"));
     }
@@ -440,9 +440,9 @@ mod tests {
         let changed =
             count_inserted_sql(TARGET, STAGE, &columns(), &keys, RepairDedup::WhenChanged).unwrap();
         // A row that is present counts as inserted for `when_changed` only when its payload differs.
-        assert!(!skip.contains("runnel_existing.\"_runnel_record_json\""));
+        assert!(!skip.contains("clyote_existing.\"_clyote_record_json\""));
         assert!(changed.contains(
-            "runnel_existing.\"_runnel_record_json\" IS NOT DISTINCT FROM runnel_winner.\"_runnel_record_json\""
+            "clyote_existing.\"_clyote_record_json\" IS NOT DISTINCT FROM clyote_winner.\"_clyote_record_json\""
         ));
     }
 

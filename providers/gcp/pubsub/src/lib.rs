@@ -6,10 +6,10 @@
 //! doubling waits; any other refusal, or a transport failure, is a typed error at once. A transport
 //! failure is not retried, because a publish that was accepted but not answered would then repeat.
 use base64::Engine as _;
-use runnel_core::Diagnostic;
-use runnel_core::events::{EventMessage, EventPublisher, EventSpec, PublishFailure, PublishLimits};
-use runnel_gcp_auth::{GoogleAccessToken, GoogleAdcTokenProvider, GoogleTokenPort};
-use runnel_http::{HardenedOptions, hardened_blocking_client};
+use clyote_core::Diagnostic;
+use clyote_core::events::{EventMessage, EventPublisher, EventSpec, PublishFailure, PublishLimits};
+use clyote_gcp_auth::{GoogleAccessToken, GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_http::{HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -147,10 +147,10 @@ impl PubSubPublisher {
 
 impl<A: GoogleTokenPort> PubSubPublisher<ReqwestPubSubHttp, A> {
     /// A publisher bound to a loopback endpoint, for tests of the adapter against a fake service.
-    /// `endpoint` must pass [`runnel_gcp_auth::loopback_endpoint`]; anything else, including the public API,
+    /// `endpoint` must pass [`clyote_gcp_auth::loopback_endpoint`]; anything else, including the public API,
     /// is refused, and the request goes over plain HTTP only to that loopback address.
     pub fn loopback(endpoint: &str, auth: A) -> Option<Self> {
-        let endpoint = runnel_gcp_auth::loopback_endpoint(endpoint)?;
+        let endpoint = clyote_gcp_auth::loopback_endpoint(endpoint)?;
         Some(Self {
             http: ReqwestPubSubHttp {
                 client: None,
@@ -278,8 +278,8 @@ fn encode_message(message: &EventMessage) -> Vec<u8> {
     entry.insert("attributes".to_owned(), json!(message.attributes));
     #[cfg(feature = "otel")]
     {
+        use clyote_core::events::{TRACEPARENT_ATTRIBUTE, TRACESTATE_ATTRIBUTE};
         use opentelemetry::trace::TraceContextExt;
-        use runnel_core::events::{TRACEPARENT_ATTRIBUTE, TRACESTATE_ATTRIBUTE};
         let mut attributes = message.attributes.clone();
         let context = opentelemetry::Context::current();
         let span = context.span();
@@ -394,8 +394,8 @@ pub fn validate_events_for_pubsub(destination: &Value) -> Vec<Diagnostic> {
         Ok(Some(spec)) => {
             let mut errors = Vec::new();
             if !valid_pubsub_topic(spec.topic()) {
-                errors.push(runnel_core::diagnostic(
-                    "RNL-DESTINATION-EVENTS-TOPIC-INVALID",
+                errors.push(clyote_core::diagnostic(
+                    "CLY-DESTINATION-EVENTS-TOPIC-INVALID",
                     "destination",
                     "/events/topic",
                     "events topic must be projects/PROJECT/topics/TOPIC.",
@@ -405,8 +405,8 @@ pub fn validate_events_for_pubsub(destination: &Value) -> Vec<Diagnostic> {
                 .attribute_names()
                 .any(|name| name.starts_with(RESERVED_ATTRIBUTE_PREFIX))
             {
-                errors.push(runnel_core::diagnostic(
-                    "RNL-DESTINATION-EVENTS-ATTRIBUTES-INVALID",
+                errors.push(clyote_core::diagnostic(
+                    "CLY-DESTINATION-EVENTS-ATTRIBUTES-INVALID",
                     "destination",
                     "/events/attributes",
                     "events attribute names must not start with goog, which Pub/Sub reserves.",

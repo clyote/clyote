@@ -2,9 +2,9 @@
 #[path = "support/fake_gcs.rs"]
 mod fake_gcs;
 
+use clyote_core::commit::CommitError;
+use clyote_gcs_client::StorageClient;
 use fake_gcs::FakeGcs;
-use runnel_core::commit::CommitError;
-use runnel_gcs_client::StorageClient;
 use std::time::Duration;
 
 #[test]
@@ -14,12 +14,12 @@ fn latest_read_returns_one_generation_and_enforces_the_stream_bound() {
         .state
         .lock()
         .unwrap()
-        .insert("_runnel/pipeline/example.yaml", b"example bytes");
+        .insert("_clyote/pipeline/example.yaml", b"example bytes");
     let mut client = fake.client();
     let object = client
         .read_latest_bounded(
             "example-bucket",
-            "_runnel/pipeline/example.yaml",
+            "_clyote/pipeline/example.yaml",
             32,
             Duration::from_secs(10),
         )
@@ -30,7 +30,7 @@ fn latest_read_returns_one_generation_and_enforces_the_stream_bound() {
     assert_eq!(
         client.read_latest_bounded(
             "example-bucket",
-            "_runnel/pipeline/example.yaml",
+            "_clyote/pipeline/example.yaml",
             3,
             Duration::from_secs(10)
         ),
@@ -39,7 +39,7 @@ fn latest_read_returns_one_generation_and_enforces_the_stream_bound() {
     assert_eq!(
         client.read_latest_bounded(
             "example-bucket",
-            "_runnel/pipeline/absent.yaml",
+            "_clyote/pipeline/absent.yaml",
             32,
             Duration::from_secs(10)
         ),

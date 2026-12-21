@@ -4,14 +4,14 @@
 use std::time::Duration;
 
 use crate::{Config, DESTINATION_TYPE};
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::signals;
-use runnel_core::destinations::{
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::signals;
+use clyote_core::destinations::{
     DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RunInvocation,
     RunOutputs, RunResult, SecretSource,
 };
-use runnel_gcs::GcsObjectStore;
-use runnel_gcs_client::GoogleStorageClient;
+use clyote_gcs::GcsObjectStore;
+use clyote_gcs_client::GoogleStorageClient;
 use serde_json::{Value, json};
 
 /// The Databricks destination runtime.
@@ -19,16 +19,16 @@ pub struct DatabricksRuntime;
 
 impl DestinationRuntime for DatabricksRuntime {
     /// The tables are renamed in place, on a table with column mapping.
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         struct Never;
-        impl runnel_core::execution::CancellationPort for Never {
+        impl clyote_core::execution::CancellationPort for Never {
             fn is_cancelled(&self) -> bool {
                 false
             }
@@ -55,7 +55,7 @@ impl DestinationRuntime for DatabricksRuntime {
     /// Run state needs a control bucket: the commit pointer, intents, and receipts live there.
     fn control_bucket(&self, configured: Option<String>) -> Result<Option<String>, &'static str> {
         match configured {
-            Some(bucket) if runnel_gcs::valid_gcs_bucket_name(&bucket) => Ok(Some(bucket)),
+            Some(bucket) if clyote_gcs::valid_gcs_bucket_name(&bucket) => Ok(Some(bucket)),
             Some(_) => Err("control_bucket_invalid"),
             None => Err("control_bucket_required"),
         }

@@ -10,7 +10,7 @@ pub const REDSHIFT_MAX_VARCHAR: usize = 65_535;
 /// Default `VARCHAR` length when a string schema has no `maxLength`.
 pub const REDSHIFT_DEFAULT_VARCHAR: usize = 65_535;
 
-/// Redshift column types mapped from Runnel JSON schema types.
+/// Redshift column types mapped from Clyote JSON schema types.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RedshiftType {
     Boolean,
@@ -301,7 +301,7 @@ pub fn plan_commit_batch(
         ));
 
         // 2. Batch statements for this stream.
-        let stg_name = format!("_runnel_stg_{idx}_{}", stream.stream_name);
+        let stg_name = format!("_clyote_stg_{idx}_{}", stream.stream_name);
         let stg_q = quote_ident(&stg_name);
         batch_sqls.push(format!("CREATE TEMP TABLE {stg_q} (LIKE {target_fq})"));
         batch_sqls.push(format!(

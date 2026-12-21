@@ -2,9 +2,9 @@
 //! database file the destination document names.
 use std::path::PathBuf;
 
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::{
     DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
     RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal, StoreRequest,
 };
@@ -29,7 +29,7 @@ impl DestinationRuntime for DuckDbRuntime {
         request: StoreRequest<'_>,
     ) -> Result<Option<DestinationStore>, StoreRefusal> {
         let invalid = StoreRefusal::Failed("destination_invalid");
-        let document = runnel_core::destinations::destination_document(request.destination_bytes)
+        let document = clyote_core::destinations::destination_document(request.destination_bytes)
             .ok_or(invalid)?;
         // Only the file and the engine's limits are read here; the schemas of a stage's output
         // tables are no setting of the store.
@@ -50,14 +50,14 @@ impl DestinationRuntime for DuckDbRuntime {
         Ok(Some(DestinationStore::control_only(store)))
     }
 
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let config = crate::destination_config(request.loaded).ok_or("destination_invalid")?;
         let path = std::path::Path::new(&config.path);
         // A database file that does not exist holds no table to rename.
@@ -91,7 +91,7 @@ impl DestinationRuntime for DuckDbRuntime {
     fn repair_dedup_support(
         &self,
         loaded: &ValidatedConfiguration,
-        dedup: runnel_core::commit::RepairDedup,
+        dedup: clyote_core::commit::RepairDedup,
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
@@ -99,7 +99,7 @@ impl DestinationRuntime for DuckDbRuntime {
         // An `append_deduped` stream merges each window by its key and its cursor, so what its
         // repair needs of the table is what `skip_existing` needs: the key as top-level columns.
         let dedup = if config.deduplicates() {
-            runnel_core::commit::RepairDedup::SkipExisting
+            clyote_core::commit::RepairDedup::SkipExisting
         } else {
             dedup
         };
@@ -110,15 +110,15 @@ impl DestinationRuntime for DuckDbRuntime {
         &self,
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
-    ) -> Option<runnel_core::destinations::RepairCursorColumn> {
+    ) -> Option<clyote_core::destinations::RepairCursorColumn> {
         let config = crate::destination_config(loaded)?;
         crate::apply::repair_cursor_column(&config.schema, cursor_field)
     }
 
     fn repair_table_counts(
         &self,
-        request: runnel_core::destinations::RepairCountRequest<'_>,
-    ) -> Result<Option<runnel_core::destinations::RepairTableCounts>, &'static str> {
+        request: clyote_core::destinations::RepairCountRequest<'_>,
+    ) -> Result<Option<clyote_core::destinations::RepairTableCounts>, &'static str> {
         let config = crate::destination_config(request.loaded).ok_or("destination_invalid")?;
         let path = std::path::Path::new(&config.path);
         if !path.is_file() {
@@ -214,7 +214,7 @@ impl DestinationRuntime for DuckDbRuntime {
 /// from the instance profile when an instance limit is known. Runtime settings only; the
 /// destination document and its identity are unchanged.
 fn duckdb_resources_with(
-    instance: Option<runnel_core::execution::InstanceLimits>,
+    instance: Option<clyote_core::execution::InstanceLimits>,
     config: &crate::DestinationConfig,
 ) -> crate::Resources {
     match instance {

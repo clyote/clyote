@@ -2,12 +2,12 @@
 use crate::decode::decode_committed_object;
 use crate::retained::RetainedMeter;
 use chrono::NaiveDate;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, CommitError, HistoryReadContext, visit_stream_view_for_read,
 };
-use runnel_core::date_partitioning::PARTITION_COLUMN;
-use runnel_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::date_partitioning::PARTITION_COLUMN;
+use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
+use clyote_core::mapping::OutputIdentity;
 use serde_json::Value;
 use std::time::Duration;
 

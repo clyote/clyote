@@ -4,19 +4,19 @@
 #
 # Scope, fixed by the operator's approval. Every object the scripts read, write or delete must
 # fall in one of these two places, and nothing else in the bucket is touched:
-#   project   $RUNNEL_PROOF_PROJECT, a placeholder when unset (never the gcloud default project)
-#   bucket    $RUNNEL_PROOF_BUCKET, a placeholder when unset
+#   project   $CLYOTE_PROOF_PROJECT, a placeholder when unset (never the gcloud default project)
+#   bucket    $CLYOTE_PROOF_BUCKET, a placeholder when unset
 #   data      e2e-view/                          (run output and, under each pipeline's own prefix,
-#                                                 its control records: e2e-view/<name>/_runnel/control/)
+#                                                 its control records: e2e-view/<name>/_clyote/control/)
 
-CLOUD_PROOF_PROJECT="${RUNNEL_PROOF_PROJECT:-example-project}"
-CLOUD_PROOF_BUCKET="${RUNNEL_PROOF_BUCKET:-example-bucket}"
+CLOUD_PROOF_PROJECT="${CLYOTE_PROOF_PROJECT:-example-project}"
+CLOUD_PROOF_BUCKET="${CLYOTE_PROOF_BUCKET:-example-bucket}"
 CLOUD_PROOF_DATA_PREFIX="e2e-view/"
-CLOUD_PROOF_PIPELINE_PREFIX="runnel-e2e-"
+CLOUD_PROOF_PIPELINE_PREFIX="clyote-e2e-"
 # The pipelines this proof creates. Other proofs use names with the same prefix (for example
-# runnel-e2e-pokeapi, which belongs to the Iceberg proof), so cleanup works from this list and
+# clyote-e2e-pokeapi, which belongs to the Iceberg proof), so cleanup works from this list and
 # never from a pattern. gen-configs.sh writes exactly these ids.
-CLOUD_PROOF_OWN_PIPELINES="runnel-e2e-pokemon runnel-e2e-pokemon-bulk runnel-e2e-cas runnel-e2e-failing runnel-e2e-derived runnel-e2e-derived-rss"
+CLOUD_PROOF_OWN_PIPELINES="clyote-e2e-pokemon clyote-e2e-pokemon-bulk clyote-e2e-cas clyote-e2e-failing clyote-e2e-derived clyote-e2e-derived-rss"
 # The key of the PokeAPI stream in a commit pointer: a JSON tuple of namespace and name.
 CLOUD_PROOF_STREAM_KEY='[null,"pokemon"]'
 export GOOGLE_CLOUD_PROJECT="$CLOUD_PROOF_PROJECT"
@@ -55,7 +55,7 @@ cloud_proof_require_work() {
 # Prints which binary runs and which tree the operator says built it. The binary embeds no git
 # hash, so the HEAD printed here is the tree the operator must have built before copying it.
 cloud_proof_require_binary() {
-    : "${CLOUD_PROOF_BIN:?set CLOUD_PROOF_BIN to the copied binary, for example \$HOME/runnel-proof-bin/view/runnel}"
+    : "${CLOUD_PROOF_BIN:?set CLOUD_PROOF_BIN to the copied binary, for example \$HOME/clyote-proof-bin/view/clyote}"
     [[ -x "$CLOUD_PROOF_BIN" ]] || cloud_proof_die "binary is missing or not executable: $CLOUD_PROOF_BIN"
     local head version
     head="$(git -C "$CLOUD_PROOF_REPOSITORY_ROOT" rev-parse --short HEAD)"
@@ -65,7 +65,7 @@ cloud_proof_require_binary() {
 }
 
 # Stops before any work unless both credentials work: gcloud can list the approved data
-# prefix (an empty prefix is fine), and the application-default credential that the runnel binary uses can fetch a token.
+# prefix (an empty prefix is fine), and the application-default credential that the clyote binary uses can fetch a token.
 # A listing failure inside a command substitution cannot stop a script, so the preflight is here.
 cloud_proof_require_cloud() {
     local err="$CLOUD_PROOF_WORK/preflight.err"
@@ -84,12 +84,12 @@ cloud_proof_require_cloud() {
 # A pipeline id this work may use: the approved prefix, then lowercase letters, digits, hyphens.
 cloud_proof_require_pipeline_id() {
     local id="$1"
-    [[ "$id" =~ ^runnel-e2e-[a-z0-9-]{1,80}$ ]] ||
+    [[ "$id" =~ ^clyote-e2e-[a-z0-9-]{1,80}$ ]] ||
         cloud_proof_die "pipeline id outside the approved names: $id"
 }
 
 # True when a bucket object name is inside the approved data prefix. Every pipeline writes under its
-# own output prefix, and its control records lie under that prefix in `_runnel/control/`.
+# own output prefix, and its control records lie under that prefix in `_clyote/control/`.
 cloud_proof_in_scope() {
     case "$1" in
         "$CLOUD_PROOF_DATA_PREFIX"*) return 0 ;;
@@ -105,7 +105,7 @@ cloud_proof_data_prefix_of() {
 
 # The object-name prefix of a pipeline's control records, and the name of its commit pointer.
 cloud_proof_control_prefix_of() {
-    echo "$(cloud_proof_data_prefix_of "$1")_runnel/control/pipelines/$1/"
+    echo "$(cloud_proof_data_prefix_of "$1")_clyote/control/pipelines/$1/"
 }
 cloud_proof_pointer_name_of() {
     echo "$(cloud_proof_control_prefix_of "$1")commit-pointer.json"
@@ -190,10 +190,10 @@ cloud_proof_pointer_objects() {
     while IFS= read -r path; do
         [[ -n "$path" ]] || continue
         # A segment path is a logical control path (pipelines/<id>/view-segments/...): the object lies
-        # under the pipeline's output prefix, in _runnel/control/.
+        # under the pipeline's output prefix, in _clyote/control/.
         name="$path"
         if [[ "$path" == pipelines/* ]]; then
-            name="$(cloud_proof_data_prefix_of "$(cut -d/ -f2 <<<"$path")")_runnel/control/$path"
+            name="$(cloud_proof_data_prefix_of "$(cut -d/ -f2 <<<"$path")")_clyote/control/$path"
         fi
         cloud_proof_download "$name" "$segdir/$(basename -- "$path")"
     done <"$list"
@@ -201,7 +201,7 @@ cloud_proof_pointer_objects() {
     python3 -I "$CLOUD_PROOF_SCRIPT_DIR/helpers/pointer.py" objects "$pointer" "$stream" "$segdir"
 }
 
-# One JSON object with the row count and the distinct _runnel_raw_id count of local Parquet files.
+# One JSON object with the row count and the distinct _clyote_raw_id count of local Parquet files.
 cloud_proof_parquet_stats() {
     if [[ $# -eq 0 ]]; then
         echo '{"rows":0,"distinct_raw_ids":0}'
@@ -209,7 +209,7 @@ cloud_proof_parquet_stats() {
     fi
     local list
     list="$(cloud_proof_parquet_list "$@")"
-    duckdb -json -c "SELECT count(*) AS rows, count(DISTINCT _runnel_raw_id) AS distinct_raw_ids FROM read_parquet(${list}, union_by_name = true)" |
+    duckdb -json -c "SELECT count(*) AS rows, count(DISTINCT _clyote_raw_id) AS distinct_raw_ids FROM read_parquet(${list}, union_by_name = true)" |
         python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[0]))'
 }
 
@@ -300,7 +300,7 @@ cloud_proof_list_literal_from_file() {
     cloud_proof_parquet_list ${items[@]+"${items[@]}"}
 }
 
-# Rows and distinct _runnel_raw_id of the local files listed in $1, as one JSON object.
+# Rows and distinct _clyote_raw_id of the local files listed in $1, as one JSON object.
 cloud_proof_view_stats() {
     local literal
     if [[ ! -s "$1" ]]; then
@@ -308,21 +308,21 @@ cloud_proof_view_stats() {
         return 0
     fi
     literal="$(cloud_proof_list_literal_from_file "$1")"
-    duckdb -json -c "SELECT count(*) AS rows, count(DISTINCT _runnel_raw_id) AS distinct_raw_ids FROM read_parquet(${literal}, union_by_name = true)" |
+    duckdb -json -c "SELECT count(*) AS rows, count(DISTINCT _clyote_raw_id) AS distinct_raw_ids FROM read_parquet(${literal}, union_by_name = true)" |
         jq -c '.[0]'
 }
 
-# Number of distinct _runnel_raw_id values in the files listed in $1 that the files listed in $2 lack.
+# Number of distinct _clyote_raw_id values in the files listed in $1 that the files listed in $2 lack.
 cloud_proof_ids_only_in() {
     local a b
     [[ -s "$1" ]] || { echo 0; return 0; }
     a="$(cloud_proof_list_literal_from_file "$1")"
     if [[ ! -s "$2" ]]; then
-        duckdb -json -c "SELECT count(DISTINCT _runnel_raw_id) AS n FROM read_parquet(${a}, union_by_name = true)" | jq -r '.[0].n'
+        duckdb -json -c "SELECT count(DISTINCT _clyote_raw_id) AS n FROM read_parquet(${a}, union_by_name = true)" | jq -r '.[0].n'
         return 0
     fi
     b="$(cloud_proof_list_literal_from_file "$2")"
-    duckdb -json -c "SELECT count(*) AS n FROM (SELECT DISTINCT _runnel_raw_id FROM read_parquet(${a}, union_by_name = true) EXCEPT SELECT DISTINCT _runnel_raw_id FROM read_parquet(${b}, union_by_name = true))" |
+    duckdb -json -c "SELECT count(*) AS n FROM (SELECT DISTINCT _clyote_raw_id FROM read_parquet(${a}, union_by_name = true) EXCEPT SELECT DISTINCT _clyote_raw_id FROM read_parquet(${b}, union_by_name = true))" |
         jq -r '.[0].n'
 }
 

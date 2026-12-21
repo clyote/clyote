@@ -1,6 +1,6 @@
 //! The conversion of a structured operation's JSON schema to the provider's dialect.
 
-use runnel_enrich::to_provider_schema;
+use clyote_enrich::to_provider_schema;
 use serde_json::json;
 
 #[test]

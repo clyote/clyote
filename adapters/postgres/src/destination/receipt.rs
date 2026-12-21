@@ -3,7 +3,7 @@
 //! The record is a row of the control table written in the same transaction as the rows it
 //! describes, so it exists exactly when the run committed.
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, CommitError, CommitPointer, CursorCheckpoint, ExpiredRun,
     ExternalCommittedOutput, ExternalRecordFacts, ExternalRecordRules, ExternalRecovery,
     ExternalRunExtras, ExternalTableRef, ManifestInputs, ObjectRef, RunManifest, SourceSyncMode,
@@ -29,10 +29,10 @@ pub struct PublishedStream {
 pub struct PostgresCommitRecord {
     /// Shared execution-budget observations; absent when the run recorded none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_estimate: Option<runnel_core::execution::MemoryMetrics>,
+    pub memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub source_schema_observations:
-        BTreeMap<String, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<String, clyote_core::execution::SourceSchemaObservation>,
     pub schema_version: u32,
     pub pipeline_id: String,
     pub run_id: String,
@@ -107,9 +107,9 @@ impl TerminalRecordReader for PostgresTerminalRecords {
         _now: DateTime<Utc>,
         timeout: std::time::Duration,
     ) -> Result<ExternalRecovery, CommitError> {
-        let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+        let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
         self.recover_expired_with_history(store, pipeline_id, expired, _now, timeout, &mut history)
-            .map_err(runnel_core::commit::history_compatibility_error)
+            .map_err(clyote_core::commit::history_compatibility_error)
     }
 
     fn recover_expired_with_history(
@@ -119,13 +119,13 @@ impl TerminalRecordReader for PostgresTerminalRecords {
         expired: &ExpiredRun<'_>,
         _now: DateTime<Utc>,
         timeout: std::time::Duration,
-        history: &mut runnel_core::commit::HistoryReadContext<'_>,
+        history: &mut clyote_core::commit::HistoryReadContext<'_>,
     ) -> Result<ExternalRecovery, CommitError> {
-        let pointer_path = runnel_core::commit::pointer_path(pipeline_id);
+        let pointer_path = clyote_core::commit::pointer_path(pipeline_id);
         let current = history
             .complete(store.read(&pointer_path, history.timeout(timeout)?))?
             .ok_or(CommitError::ConcurrentModification)?;
-        runnel_core::commit::check_pointer_object(&current)?;
+        clyote_core::commit::check_pointer_object(&current)?;
         let pointer: CommitPointer =
             serde_json::from_slice(&current.bytes).map_err(|_| CommitError::InvalidPointer)?;
         if !pointer.has_valid_schema_version()
@@ -157,7 +157,7 @@ impl TerminalRecordReader for PostgresTerminalRecords {
             return Err(CommitError::InvalidManifest);
         }
         let cursor_states = record.cursor_states.clone();
-        match runnel_core::commit::compare_and_swap_external_publication_with_history(
+        match clyote_core::commit::compare_and_swap_external_publication_with_history(
             store,
             &pointer_path,
             pointer,
@@ -260,7 +260,7 @@ pub(crate) fn object_ref(
     Ok(ObjectRef {
         path: path.to_owned(),
         generation,
-        sha256: runnel_core::digest::sha256_hex(bytes),
+        sha256: clyote_core::digest::sha256_hex(bytes),
         bytes: bytes.len() as u64,
         records: record.total_records,
     })

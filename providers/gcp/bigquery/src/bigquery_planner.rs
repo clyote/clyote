@@ -1,11 +1,11 @@
 //! BigQuery-specific schema projection and safe identifier handling. This module
-//! was absorbed from the former `runnel-bigquery` crate.
+//! was absorbed from the former `clyote-bigquery` crate.
 //!
 //! The planner deliberately has no cloud client dependency: schema and SQL
 //! planning must remain testable without credentials or network access.
 //!
 //! The planner is split by concern, and every public item is re-exported here
-//! at its `runnel_bigquery::bigquery_planner::<name>` path:
+//! at its `clyote_bigquery::bigquery_planner::<name>` path:
 //!
 //! - `config`: the destination document, its offline validation, write-mode
 //!   resolution, and output identities.

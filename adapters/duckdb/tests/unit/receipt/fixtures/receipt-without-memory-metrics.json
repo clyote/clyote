@@ -34,8 +34,8 @@
       },
       "target": {
         "project": "local",
-        "dataset": "runnel",
-        "table": "runnel_items"
+        "dataset": "clyote",
+        "table": "clyote_items"
       },
       "mode": "overwrite",
       "source_mode": "full_refresh",

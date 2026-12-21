@@ -4,10 +4,10 @@ use crate::client::ClickHouseClient;
 use crate::control::{append_query_id, deduplication_token, digest_parts};
 use crate::types::{ClickHouseColumn, ClickHouseType, quote_identifier};
 use chrono::SecondsFormat;
-use runnel_core::commit::WriteMode;
-use runnel_core::execution::{ExecutionError, HttpPort};
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{
+use clyote_core::commit::WriteMode;
+use clyote_core::execution::{ExecutionError, HttpPort};
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, Cell, ControlValues, LogicalType, PAYLOAD, PAYLOAD_COLUMN, RowInput,
     canonical_json,
 };
@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
 /// The column that ranks the rows of a deduplicated table.
-pub const VERSION_COLUMN: &str = "_runnel_version";
+pub const VERSION_COLUMN: &str = "_clyote_version";
 
 /// The staging table of one stream for one attempt. The name is a digest of the pipeline, the
 /// run, the attempt and the stream, so two attempts of a run never share a staging table and a

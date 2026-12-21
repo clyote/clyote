@@ -1,42 +1,42 @@
-# Example GKE Deployment for `runnel serve`. Not tested in a cluster.
+# Example GKE Deployment for `clyote serve`. Not tested in a cluster.
 # Replace `<version>@sha256:<image-digest>` in the image reference with the version tag and digest from
 # the release asset `image-digest.txt` (the release workflow never pushes `:latest`).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: runnel-serve
+  name: clyote-serve
   labels:
-    app: runnel-serve
+    app: clyote-serve
 spec:
   # Keep replicas at 1: one active run per pipeline is fenced by a lease in the commit pointer,
   # so a second replica only wastes invocations (getting `pipeline_active`).
   replicas: 1
   selector:
     matchLabels:
-      app: runnel-serve
+      app: clyote-serve
   template:
     metadata:
       labels:
-        app: runnel-serve
+        app: clyote-serve
     spec:
-      serviceAccountName: runnel-workload-identity
-      # Exceeds `runnel serve`'s 9s shutdown drain grace (which reserves up to 1s for telemetry).
+      serviceAccountName: clyote-workload-identity
+      # Exceeds `clyote serve`'s 9s shutdown drain grace (which reserves up to 1s for telemetry).
       terminationGracePeriodSeconds: 15
       securityContext:
         runAsNonRoot: true
-        # Matches the `runnel` user (UID/GID 65532) in deploy/Dockerfile.
+        # Matches the `clyote` user (UID/GID 65532) in deploy/Dockerfile.
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: runnel
-          image: "ghcr.io/juniorverli/runnel:<version>@sha256:<image-digest>"
+        - name: clyote
+          image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "serve"
             - "--pipeline"
-            - "/etc/runnel/config/pipelines/example-pipeline/pipeline.yaml"
+            - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
             - "--bind"
             - "0.0.0.0"
             - "--port"
@@ -45,36 +45,36 @@ spec:
             - name: http
               containerPort: 8080
           env:
-            # Required whenever `runnel serve` binds a non-loopback address (`0.0.0.0`).
+            # Required whenever `clyote serve` binds a non-loopback address (`0.0.0.0`).
             # At least 32 bytes of printable ASCII with no space or newline: generate it with
             # `openssl rand -base64 32 | tr -d '\n'` and store it without a trailing newline.
-            # A shorter or malformed token exits 2 (`RNL-SERVE-AUTH-TOKEN-TOO-SHORT`,
-            # `RNL-SERVE-AUTH-TOKEN-MALFORMED`). Callers send it in `X-Runnel-Token` (override header name
-            # with `RUNNEL_SERVE_AUTH_HEADER`, any name except `Authorization`), or
+            # A shorter or malformed token exits 2 (`CLY-SERVE-AUTH-TOKEN-TOO-SHORT`,
+            # `CLY-SERVE-AUTH-TOKEN-MALFORMED`). Callers send it in `X-Clyote-Token` (override header name
+            # with `CLYOTE_SERVE_AUTH_HEADER`, any name except `Authorization`), or
             # `Authorization: Bearer` when no upstream IAM proxy consumes `Authorization`.
             # Note: `POST /pubsub` stays behind this token, so Pub/Sub push and Eventarc cannot call it.
-            - name: RUNNEL_SERVE_AUTH_TOKEN
+            - name: CLYOTE_SERVE_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: runnel-serve-auth
+                  name: clyote-serve-auth
                   key: token
             # Optional during zero-downtime token rotation (same >= 32-byte requirement):
-            # - name: RUNNEL_SERVE_AUTH_PREVIOUS_TOKEN
+            # - name: CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN
             #   valueFrom:
             #     secretKeyRef:
-            #       name: runnel-serve-auth
+            #       name: clyote-serve-auth
             #       key: previous-token
-            - name: RUNNEL_INSTANCE_MEMORY_BYTES
+            - name: CLYOTE_INSTANCE_MEMORY_BYTES
               valueFrom:
                 resourceFieldRef:
-                  containerName: runnel
+                  containerName: clyote
                   resource: limits.memory
                   divisor: "1"
-            # Optional pin: sha256 of pipeline.yaml (`runnel validate` prints it).
-            # - name: RUNNEL_PIPELINE_CONFIG_SHA256
+            # Optional pin: sha256 of pipeline.yaml (`clyote validate` prints it).
+            # - name: CLYOTE_PIPELINE_CONFIG_SHA256
             #   value: "<sha256-of-pipeline-document>"
             # Required for BigQuery destinations; ignored by GCS destinations.
-            # - name: RUNNEL_CONTROL_BUCKET
+            # - name: CLYOTE_CONTROL_BUCKET
             #   value: "example-control-bucket"
           resources:
             requests:
@@ -84,7 +84,7 @@ spec:
               cpu: "1"
               memory: "512Mi"
           # `GET /healthz` and `GET /readyz` are handled on the dedicated probe pool before the
-          # serve token check (`runnel/cli/src/commands/serve/routes.rs`), so probes need no token.
+          # serve token check (`clyote/cli/src/commands/serve/routes.rs`), so probes need no token.
           livenessProbe:
             httpGet:
               path: /healthz
@@ -110,18 +110,18 @@ spec:
                 - ALL
           volumeMounts:
             # Preserves the bundle layout (`pipelines/` beside `manifests/`) so `source.manifest`
-            # (`example-source`, the folder `manifests/example-source/`) resolves inside `/etc/runnel/config`.
-            - name: runnel-config
-              mountPath: /etc/runnel/config
+            # (`example-source`, the folder `manifests/example-source/`) resolves inside `/etc/clyote/config`.
+            - name: clyote-config
+              mountPath: /etc/clyote/config
               readOnly: true
             # Writable scratch for deduplication spill, `gs://` snapshots, and binary spools.
             # Must be at least the dedup spill cap (one quarter of limits.memory by default).
             - name: tmp
               mountPath: /tmp
       volumes:
-        - name: runnel-config
+        - name: clyote-config
           configMap:
-            name: runnel-pipeline-config
+            name: clyote-pipeline-config
             items:
               - key: pipeline.yaml
                 path: pipelines/example-pipeline/pipeline.yaml
@@ -134,6 +134,6 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: runnel-workload-identity
+  name: clyote-workload-identity
   annotations:
-    iam.gke.io/gcp-service-account: "runnel-worker@<project-id>.iam.gserviceaccount.com"
+    iam.gke.io/gcp-service-account: "clyote-worker@<project-id>.iam.gserviceaccount.com"

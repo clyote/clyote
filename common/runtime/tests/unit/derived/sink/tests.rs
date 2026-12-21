@@ -135,7 +135,7 @@ fn rows_over_the_memory_budget_are_refused_with_a_registered_code() {
     let error = small.hold(0, tiny_batch()).expect_err("over the budget");
     assert!(matches!(error, ExecutionError::Budget));
     let refusal = small.refusal().expect("the refusal is kept");
-    assert_eq!(refusal.code, "RNL-TRANSFORM-LIMIT-EXCEEDED");
+    assert_eq!(refusal.code, "CLY-TRANSFORM-LIMIT-EXCEEDED");
     assert_eq!(refusal.path, "/transform/streams/surveys");
 
     // A budget that fits the batch holds it, and counts it against the next one.
@@ -146,7 +146,7 @@ fn rows_over_the_memory_budget_are_refused_with_a_registered_code() {
 
 fn spool(name: &str, max_bytes: u64) -> (std::path::PathBuf, Arc<SpoolSession>) {
     let dir = std::env::temp_dir().join(format!(
-        "runnel-capture-sink-test-{name}-{}",
+        "clyote-capture-sink-test-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -208,7 +208,7 @@ fn pages_over_the_spool_limit_are_refused_with_a_registered_code() {
         .expect_err("over the limit");
     assert!(matches!(error, ExecutionError::Budget));
     let refusal = sink.refusal().expect("the refusal is kept");
-    assert_eq!(refusal.code, "RNL-TRANSFORM-LIMIT-EXCEEDED");
+    assert_eq!(refusal.code, "CLY-TRANSFORM-LIMIT-EXCEEDED");
     assert_eq!(refusal.path, "/transform/streams/surveys");
     let _ = std::fs::remove_dir_all(dir);
 }

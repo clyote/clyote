@@ -1,4 +1,4 @@
-api_version: runnel/v1
+api_version: clyote/v1
 kind: bigquery
 config_schema:
   type: object

@@ -2,7 +2,7 @@
 use super::*;
 use crate::tests::*;
 use crate::*;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitPointer, LeasePolicy, SourceSyncMode, claim_run_with_manifest_inputs, read_run_manifest,
 };
 use serde_json::json;
@@ -12,7 +12,7 @@ const RUN: &str = "guard-run";
 const ATTEMPT: &str = "guard-attempt";
 const FIRST: &str = "[null,\"populated\"]";
 const SECOND: &str = "[null,\"empty\"]";
-const POINTER: &str = "example-bucket/_runnel/control/pipelines/conn/commit-pointer.json";
+const POINTER: &str = "example-bucket/_clyote/control/pipelines/conn/commit-pointer.json";
 type Client = BigQueryRestClient<FakeBigQueryHttp, FakeBigQueryAuth>;
 
 fn now() -> DateTime<Utc> {
@@ -24,7 +24,7 @@ fn now() -> DateTime<Utc> {
 fn config(mode: &str, guard: Option<bool>) -> crate::bigquery_planner::DestinationConfig {
     let mut document = json!({
         "type":"bigquery", "project_id":"demo-project", "dataset_id":"analytics",
-        "location":"US", "table_prefix":"runnel", "write_mode":mode,
+        "location":"US", "table_prefix":"clyote", "write_mode":mode,
         "schema":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}
     });
     if let Some(guard) = guard {
@@ -251,7 +251,7 @@ fn bigquery_opt_out_accepts_empty_overwrite_and_deduped_overwrite() {
         assert_eq!(
             matches!(
                 manifest.external_outputs[0].mode,
-                runnel_core::commit::WriteMode::OverwriteDeduped
+                clyote_core::commit::WriteMode::OverwriteDeduped
             ),
             mode == "overwrite_deduped"
         );
@@ -294,7 +294,7 @@ fn guarded_bigquery_append_accepts_populated_and_empty_streams() {
         manifest
             .external_outputs
             .iter()
-            .all(|output| output.mode == runnel_core::commit::WriteMode::Append)
+            .all(|output| output.mode == clyote_core::commit::WriteMode::Append)
     );
     assert_eq!(
         manifest

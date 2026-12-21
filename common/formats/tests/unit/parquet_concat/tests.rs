@@ -10,7 +10,7 @@ fn file(ids: &[i64], run: &str) -> Vec<u8> {
     let properties = WriterProperties::builder()
         .set_compression(parquet::basic::Compression::SNAPPY)
         .set_key_value_metadata(Some(vec![KeyValue::new(
-            "runnel.run_id".into(),
+            "clyote.run_id".into(),
             run.to_owned(),
         )]))
         .build();

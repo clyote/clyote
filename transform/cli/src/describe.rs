@@ -1,19 +1,19 @@
-//! `runnel-transform describe`: print what a `transform` stage reads and writes, offline.
+//! `clyote-transform describe`: print what a `transform` stage reads and writes, offline.
 //!
-//! The command loads the Pipeline as `runnel-transform validate` does (the same documents, the same
+//! The command loads the Pipeline as `clyote-transform validate` does (the same documents, the same
 //! diagnostics) and prints, per stage: the stage id; each input with its relation name, its origin
 //! pipeline and its stream; and each output with its SQL file, primary key, `order_by`, declared
 //! schema and the id of its output pipeline. It does not plan the SQL, writes nothing, opens no
 //! store and exits `0`; a Pipeline that does not load exits `2` with the diagnostics of
-//! `runnel-transform validate`.
+//! `clyote-transform validate`.
 //!
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use runnel_core::ValidatedConfiguration;
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use runnel_runtime::result::{Console, Process};
+use clyote_core::ValidatedConfiguration;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::result::{Console, Process};
 use serde_json::{Value, json};
 
 use crate::command::{check_pipeline, load_documents_offline};
@@ -23,18 +23,18 @@ use crate::validate::{Failure, Finding};
 /// The version of the `--json` shape.
 const SCHEMA_VERSION: u64 = 1;
 /// The code of a `--stage` that names no stage of the Pipeline.
-const STAGE_NOT_FOUND: &str = "RNL-STAGE-NOT-FOUND";
+const STAGE_NOT_FOUND: &str = "CLY-STAGE-NOT-FOUND";
 /// The joiner of a stage id and an output table name in an output pipeline id.
 const OUTPUT_ID_JOINER: &str = "--";
 
-/// The flags of `runnel-transform describe`.
+/// The flags of `clyote-transform describe`.
 #[derive(clap::Args, Clone, Default)]
 pub struct DescribeArgs {
     /// Pipeline document that holds the `transform` stage. It names its source and destination
     /// documents itself.
     #[arg(long)]
     pub pipeline: Option<PathBuf>,
-    /// The stage to describe: its key under `transform`. Without it, every Runnel Transform stage of the
+    /// The stage to describe: its key under `transform`. Without it, every Clyote Transform stage of the
     /// Pipeline is described.
     #[arg(long, value_name = "ID")]
     pub stage: Option<String>,
@@ -46,7 +46,7 @@ pub struct DescribeArgs {
 /// One input of a stage: the relation its SQL reads, and where the rows come from.
 struct Input {
     relation: String,
-    /// The origin pipeline a `runnel-view` input reads; `None` for any other source.
+    /// The origin pipeline a `clyote-view` input reads; `None` for any other source.
     origin_pipeline: Option<String>,
     stream: String,
 }
@@ -77,7 +77,7 @@ fn stage_of(loaded: &ValidatedConfiguration, id: &str) -> Result<Stage, Failure>
         .map_err(failed)?
         .ok_or_else(|| failed(crate::command::stage_required()))?;
     let pipeline =
-        runnel_core::transform::pipeline_document(&loaded.pipeline_bytes).unwrap_or(Value::Null);
+        clyote_core::transform::pipeline_document(&loaded.pipeline_bytes).unwrap_or(Value::Null);
     let origin_pipeline = loaded
         .plan
         .source_adapter_plan()
@@ -172,9 +172,9 @@ fn describe_text(stages: &[Stage], console: &mut dyn Console) {
 /// One stage for each load: the stage `--stage` names, else every stage of the map of stages. A
 /// stage loads under its own id.
 fn load(args: &DescribeArgs) -> Result<Vec<Stage>, Failure> {
-    let ids = runnel_runtime::load::stage_ids(
+    let ids = clyote_runtime::load::stage_ids(
         args.pipeline.as_deref(),
-        runnel_core::transform::Tool::Transform,
+        clyote_core::transform::Tool::Transform,
     );
     let wanted: Vec<Option<&str>> = match &args.stage {
         Some(stage) => vec![Some(stage.as_str())],
@@ -213,7 +213,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
             if args.json {
                 let value = json!({
                     "schema_version": SCHEMA_VERSION,
-                    "tool": runnel_core::product::binary::TRANSFORM,
+                    "tool": clyote_core::product::binary::TRANSFORM,
                     "stages": stages.iter().map(stage_value).collect::<Vec<_>>(),
                 });
                 console.out(&serde_json::to_string_pretty(&value).expect("description serializes"));
@@ -234,7 +234,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
     }
 }
 
-/// The process entry of `runnel-transform describe`.
+/// The process entry of `clyote-transform describe`.
 pub fn describe(args: &DescribeArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

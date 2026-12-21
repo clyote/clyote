@@ -28,9 +28,9 @@ fn plain_http_listener() -> (TcpListener, String) {
 #[cfg(feature = "biglake")]
 #[test]
 fn catalog_bearer_client_refuses_plain_http_without_connecting() {
-    use runnel_iceberg::CatalogError;
-    use runnel_iceberg::biglake::{CatalogHttpPort, CatalogMethod, ReqwestCatalogHttp};
-    use runnel_iceberg::rest::BearerToken;
+    use clyote_iceberg::CatalogError;
+    use clyote_iceberg::biglake::{CatalogHttpPort, CatalogMethod, ReqwestCatalogHttp};
+    use clyote_iceberg::rest::BearerToken;
 
     let (listener, url) = plain_http_listener();
     let token = BearerToken::new("t").unwrap();
@@ -51,8 +51,8 @@ fn catalog_bearer_client_refuses_plain_http_without_connecting() {
 #[cfg(feature = "biglake")]
 #[test]
 fn loopback_catalog_client_sends_only_to_a_loopback_address() {
-    use runnel_iceberg::CatalogError;
-    use runnel_iceberg::biglake::{CatalogHttpPort, CatalogMethod, ReqwestCatalogHttp};
+    use clyote_iceberg::CatalogError;
+    use clyote_iceberg::biglake::{CatalogHttpPort, CatalogMethod, ReqwestCatalogHttp};
 
     let (listener, url) = plain_http_listener();
     let mut client = ReqwestCatalogHttp::default().with_loopback();

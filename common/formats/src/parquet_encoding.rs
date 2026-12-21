@@ -3,7 +3,7 @@ use arrow_array::{
     Time64MicrosecondArray, TimestampMicrosecondArray, builder::StringBuilder,
 };
 use arrow_schema::{DataType, Field, Schema as ArrowSchema};
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -74,7 +74,7 @@ fn columns(json_schema: &Value, field_ids: bool) -> Result<ParquetColumns, Execu
             })
             .chain(std::iter::once(with_id(
                 Field::new(
-                    runnel_core::output_contract::PAYLOAD_COLUMN,
+                    clyote_core::output_contract::PAYLOAD_COLUMN,
                     DataType::Utf8,
                     false,
                 ),
@@ -85,7 +85,7 @@ fn columns(json_schema: &Value, field_ids: bool) -> Result<ParquetColumns, Execu
     Ok(ParquetColumns { schema, fields })
 }
 
-/// Field IDs are positional: column `index` is field `index + 1`, and `_runnel_record_json` follows the
+/// Field IDs are positional: column `index` is field `index + 1`, and `_clyote_record_json` follows the
 /// schema's properties. Iceberg matches Parquet columns to table fields by these IDs.
 fn with_field_id(field: Field, id: i64) -> Field {
     field.with_metadata(std::collections::HashMap::from([(
@@ -118,7 +118,7 @@ pub(super) fn iceberg_columns(
     columns.push((
         "string".to_string(),
         true,
-        runnel_core::output_contract::PAYLOAD_COLUMN.to_string(),
+        clyote_core::output_contract::PAYLOAD_COLUMN.to_string(),
     ));
     Ok(columns)
 }
@@ -152,12 +152,12 @@ fn parquet_fields(schema: &Value) -> Result<Vec<ParquetField>, ExecutionError> {
     properties
         .iter()
         .map(|(name, property)| {
-            if name == runnel_core::output_contract::PAYLOAD_COLUMN {
+            if name == clyote_core::output_contract::PAYLOAD_COLUMN {
                 return Err(ExecutionError::Configuration);
             }
             // The mapper's rule for a scalar and for null, so that the schema a pipeline
             // declares and the format schema the mapper compiles give the same columns.
-            let (scalar, nullable) = runnel_core::mapping::declared_scalar(schema, property)
+            let (scalar, nullable) = clyote_core::mapping::declared_scalar(schema, property)
                 .ok_or(ExecutionError::Configuration)?;
             let kind = match scalar.as_str() {
                 "boolean" => ParquetType::Boolean,
@@ -200,7 +200,7 @@ fn parquet_data_type(kind: ParquetType) -> DataType {
 }
 
 /// The columns a pipeline declares for one table, as Arrow fields: the scalar columns of its
-/// JSON schema in declared order, without the `_runnel_record_json` column the writer adds. With
+/// JSON schema in declared order, without the `_clyote_record_json` column the writer adds. With
 /// `iceberg`, each field carries the positional Iceberg field ID the Iceberg writer starts from.
 pub fn declared_table_schema(
     json_schema: &Value,
@@ -211,14 +211,14 @@ pub fn declared_table_schema(
         .schema
         .fields()
         .iter()
-        .filter(|field| field.name() != runnel_core::output_contract::PAYLOAD_COLUMN)
+        .filter(|field| field.name() != clyote_core::output_contract::PAYLOAD_COLUMN)
         .cloned()
         .collect();
     Ok(Arc::new(ArrowSchema::new(fields)))
 }
 
 /// Arrow columns for rows decoded from a committed view. `format_schema` is the physical schema
-/// of the view's objects (the mapper's), which every decoded row fills, `_runnel_record_json` included.
+/// of the view's objects (the mapper's), which every decoded row fills, `_clyote_record_json` included.
 pub fn physical_records_batch(
     format_schema: &Value,
     records: &[Value],
@@ -231,7 +231,7 @@ pub fn physical_records_batch(
 /// carrying deterministic pipeline and stream metadata.
 pub fn encode_empty_parquet(
     format_schema: &Value,
-    compression: runnel_core::execution::Compression,
+    compression: clyote_core::execution::Compression,
     pipeline_id: &str,
     stream_index: usize,
 ) -> Result<Vec<u8>, ExecutionError> {
@@ -241,17 +241,17 @@ pub fn encode_empty_parquet(
         .set_compression(codec)
         .set_key_value_metadata(Some(vec![
             parquet::file::metadata::KeyValue::new(
-                "runnel.pipeline_id".into(),
+                "clyote.pipeline_id".into(),
                 pipeline_id.to_owned(),
             ),
             parquet::file::metadata::KeyValue::new(
-                "runnel.stream_index".into(),
+                "clyote.stream_index".into(),
                 stream_index.to_string(),
             ),
-            parquet::file::metadata::KeyValue::new("runnel.empty_part".into(), "true".to_owned()),
+            parquet::file::metadata::KeyValue::new("clyote.empty_part".into(), "true".to_owned()),
             parquet::file::metadata::KeyValue::new(
-                runnel_core::output_contract::VERSION_METADATA_KEY.into(),
-                runnel_core::output_contract::CONTRACT_VERSION.to_string(),
+                clyote_core::output_contract::VERSION_METADATA_KEY.into(),
+                clyote_core::output_contract::CONTRACT_VERSION.to_string(),
             ),
         ]));
     for column in super::format_sink::PARQUET_NO_DICTIONARY_COLUMNS {
@@ -279,7 +279,7 @@ pub(super) fn parquet_batch(
     let mut payloads = StringBuilder::with_capacity(records.len(), 0);
     for record in records {
         let payload = record
-            .get(runnel_core::output_contract::PAYLOAD_COLUMN)
+            .get(clyote_core::output_contract::PAYLOAD_COLUMN)
             .and_then(Value::as_str)
             .ok_or(ExecutionError::Sink)?;
         payloads.append_value(payload);
@@ -433,9 +433,9 @@ mod tests {
         }))
         .unwrap();
         let rows = [
-            json!({"name": "é", "_runnel_record_json": "{\"id\":1}"}),
-            json!({"name": null, "_runnel_record_json": "{}"}),
-            json!({"_runnel_record_json": ""}),
+            json!({"name": "é", "_clyote_record_json": "{\"id\":1}"}),
+            json!({"name": null, "_clyote_record_json": "{}"}),
+            json!({"_clyote_record_json": ""}),
         ];
         let batch = parquet_batch(&columns.schema, &columns.fields, &rows).unwrap();
         let names = batch
@@ -465,9 +465,9 @@ mod tests {
         }))
         .unwrap();
         for row in [
-            json!({"name": 1, "_runnel_record_json": "{}"}),
-            json!({"_runnel_record_json": "{}"}),
-            json!({"name": "valid", "_runnel_record_json": null}),
+            json!({"name": 1, "_clyote_record_json": "{}"}),
+            json!({"_clyote_record_json": "{}"}),
+            json!({"name": "valid", "_clyote_record_json": null}),
             json!({"name": "valid"}),
         ] {
             assert!(matches!(

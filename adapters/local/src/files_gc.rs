@@ -1,13 +1,13 @@
 //! Orphan raw files of a local destination: files landed under
 //! `<root>/raw/<raw_path>/_files/<raw_name>/` that no committed row references, by the same rule
-//! as the Cloud Storage collector (`runnel_gcs::files_gc`), with the modification time as the age.
+//! as the Cloud Storage collector (`clyote_gcs::files_gc`), with the modification time as the age.
 //!
 //! A file is deleted only when no row of a committed part carries its `file://` path in
-//! `_runnel_file_path`, every reference check completed (a failure, the deadline or the
+//! `_clyote_file_path`, every reference check completed (a failure, the deadline or the
 //! cancellation anywhere in the traversal ends the collection with nothing deleted), and its
 //! modification time is before `now - max(min_age, 7 days)`. The sink sets the modification time
 //! when it adopts a reused file, so a reuse makes the file young again. A temporary file a crash
-//! left behind (`.runnel-file-*`) is never referenced and goes by the same age rule.
+//! left behind (`.clyote-file-*`) is never referenced and goes by the same age rule.
 //!
 //! A local file has no generation. Before it deletes a file the collector reads its size and
 //! modification time again and keeps the file when either differs from the listing; a rewrite
@@ -15,10 +15,10 @@
 //! floor makes remote: a run in progress holds files far younger than the floor.
 use crate::LocalObjectStore;
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitError, HistoryReadContext, HistoryReadDiagnostic, strike_file_references,
 };
-use runnel_core::execution::CancellationPort;
+use clyote_core::execution::CancellationPort;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,12 +26,12 @@ use std::time::Duration;
 
 /// The youngest a landed file may be to be collected, whatever `min_age` says.
 pub const FILES_MIN_AGE_FLOOR: Duration =
-    Duration::from_secs(runnel_core::maintenance::FILES_MIN_AGE_FLOOR_SECONDS);
+    Duration::from_secs(clyote_core::maintenance::FILES_MIN_AGE_FLOOR_SECONDS);
 const FILES_DIRECTORY: &str = "_files";
 const RAW_DIRECTORY: &str = "raw";
 const FILE_URI_PREFIX: &str = "file://";
 /// The largest committed part the traversal reads.
-const MAX_PART_BYTES: usize = runnel_core::commit::MAX_OBJECT_BYTES;
+const MAX_PART_BYTES: usize = clyote_core::commit::MAX_OBJECT_BYTES;
 
 /// One stream that lands files: its key in the commit pointer and its raw name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +51,7 @@ pub struct LocalFilesTarget<'a> {
     pub selected_keys: &'a [String],
 }
 
-/// Reads the `_runnel_file_path` values of one committed part (its object name and bytes).
+/// Reads the `_clyote_file_path` values of one committed part (its object name and bytes).
 pub type PathColumnReader<'a> = dyn Fn(&str, &[u8]) -> Result<Vec<String>, ()> + 'a;
 
 /// Bounds of one collection. `timeout` is the budget of the whole operation.
@@ -148,7 +148,7 @@ impl LocalObjectStore {
         now: DateTime<Utc>,
         options: &LocalFilesGcOptions<'_>,
     ) -> Result<LocalFilesGarbage, CommitError> {
-        if !runnel_core::commit::valid_segment(target.pipeline_id) {
+        if !clyote_core::commit::valid_segment(target.pipeline_id) {
             return Err(CommitError::InvalidPipelineId);
         }
         let cutoff = chrono::Duration::from_std(files_min_age(options.min_age))

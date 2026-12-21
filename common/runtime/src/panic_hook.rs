@@ -1,4 +1,4 @@
-//! The panic hook of the `runnel` and `runnel-transform` binaries. A panic writes one `runnel_panic` line
+//! The panic hook of the `clyote` and `clyote-transform` binaries. A panic writes one `clyote_panic` line
 //! on stderr in place of Rust's default text. The line names a panic's text only when that text is
 //! a string literal: a formatted panic can hold run-time data, so its text is withheld and its
 //! location is named.
@@ -93,8 +93,8 @@ fn panic_event(info: &PanicHookInfo<'_>) -> serde_json::Value {
     serde_json::json!({
         "severity": "ERROR",
         "level": "ERROR",
-        "event": "runnel_panic",
-        "message": "runnel_panic",
+        "event": "clyote_panic",
+        "message": "clyote_panic",
         "panic_message": panic_message,
         "panic_payload": panic_payload,
         "location": info

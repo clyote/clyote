@@ -6,181 +6,181 @@ use std::path::{Path, PathBuf};
 /// Run-scoped events: each carries a non-empty `run_id`. Asserted by
 /// `run::event_tests::every_run_scoped_event_carries_run_id`.
 const RUN_SCOPED_EVENTS: [&str; 27] = [
-    "runnel_run_lifecycle",
-    "runnel_run_terminal",
-    "runnel_insecure_transport",
-    "runnel_run_progress",
-    "runnel_partition_retries",
-    "runnel_quality_checks",
-    "runnel_schema_validation",
-    "runnel_schema_undeclared",
-    "runnel_schema_coerced",
-    "runnel_stream_definition_changed",
-    "runnel_run_budget_refused",
-    "runnel_run_dedup_refused",
-    "runnel_run_soft_stop",
-    "runnel_run_no_progress",
-    "runnel_child_window_partial",
-    "runnel_run_resources",
-    "runnel_iceberg_full_listing",
-    "runnel_iceberg_publication_pending",
-    "runnel_flat_parts_publication_pending",
-    "runnel_events_publication",
-    "runnel_raw_folder_refused",
-    "runnel_file_retry",
-    "runnel_secret_rotation_failed",
-    "runnel_partition_states_evicted",
-    "runnel_partition_state_budget_exceeded",
-    "runnel_cursor_beyond_ceiling",
-    "runnel_response_ignored",
+    "clyote_run_lifecycle",
+    "clyote_run_terminal",
+    "clyote_insecure_transport",
+    "clyote_run_progress",
+    "clyote_partition_retries",
+    "clyote_quality_checks",
+    "clyote_schema_validation",
+    "clyote_schema_undeclared",
+    "clyote_schema_coerced",
+    "clyote_stream_definition_changed",
+    "clyote_run_budget_refused",
+    "clyote_run_dedup_refused",
+    "clyote_run_soft_stop",
+    "clyote_run_no_progress",
+    "clyote_child_window_partial",
+    "clyote_run_resources",
+    "clyote_iceberg_full_listing",
+    "clyote_iceberg_publication_pending",
+    "clyote_flat_parts_publication_pending",
+    "clyote_events_publication",
+    "clyote_raw_folder_refused",
+    "clyote_file_retry",
+    "clyote_secret_rotation_failed",
+    "clyote_partition_states_evicted",
+    "clyote_partition_state_budget_exceeded",
+    "clyote_cursor_beyond_ceiling",
+    "clyote_response_ignored",
 ];
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
 const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
     (
-        "runnel_source_pull_failed",
+        "clyote_source_pull_failed",
         "describes a `source pull` command that wrote no manifest, not a run; it names the manifest id, the version asked for and the diagnostic code only",
     ),
     (
-        "runnel_domain_event",
+        "clyote_domain_event",
         "announces something a product did, such as a proposed taxonomy, outside any run's own progress",
     ),
-    ("runnel_serve_shutdown", "describes the process, not a run"),
+    ("clyote_serve_shutdown", "describes the process, not a run"),
     (
-        "runnel_serve_interval_skipped",
+        "clyote_serve_interval_skipped",
         "describes a skipped interval start in serve, before any run starts",
     ),
     (
-        "runnel_serve_backoff_skipped",
+        "clyote_serve_backoff_skipped",
         "describes a serve interval start skipped due to failure-streak backoff, before any run starts",
     ),
     (
-        "runnel_serve_pubsub_run_failed",
+        "clyote_serve_pubsub_run_failed",
         "describes the service's answer to a redelivered message, not a run's own progress",
     ),
     (
-        "runnel_serve_shutdown_incomplete",
+        "clyote_serve_shutdown_incomplete",
         "describes the process, not a run",
     ),
     (
-        "runnel_telemetry_unavailable",
+        "clyote_telemetry_unavailable",
         "describes the process's telemetry setup, before any run",
     ),
     (
-        "runnel_telemetry_exporter_failed",
+        "clyote_telemetry_exporter_failed",
         "describes the process's telemetry setup, before any run",
     ),
     (
-        "runnel_maintenance_pass",
+        "clyote_maintenance_pass",
         "describes a maintenance pass over a pipeline's control and raw areas, not a run",
     ),
     (
-        "runnel_maintenance_ended",
+        "clyote_maintenance_ended",
         "describes the maintenance tick thread of a service ending in a panic, not a run",
     ),
     (
-        "runnel_maintenance_skipped",
+        "clyote_maintenance_skipped",
         "describes a maintenance tick skipped because a run is active, not a run",
     ),
     (
-        "runnel_maintenance_unavailable",
+        "clyote_maintenance_unavailable",
         "describes a service that cannot run maintenance, before any run",
     ),
     (
-        "runnel_serve_listening",
+        "clyote_serve_listening",
         "describes the serve listener accepting connections, before any run; it names the address and port only",
     ),
     (
-        "runnel_serve_started",
+        "clyote_serve_started",
         "describes a serve project's process starting, before any run",
     ),
     (
-        "runnel_serve_summary",
+        "clyote_serve_summary",
         "describes the counts of every hosted pipeline when the process stops, not one run",
     ),
     (
-        "runnel_serve_after_finished",
+        "clyote_serve_after_finished",
         "describes a chained follow-up run of a serve project, not the upstream run",
     ),
     (
-        "runnel_serve_after_coalesced",
+        "clyote_serve_after_coalesced",
         "describes commits merged into one held follow-up run, not a run",
     ),
     (
-        "runnel_serve_transform_exited",
-        "describes the exit of a Runnel Transform child of a serve project, not a Runnel run",
+        "clyote_serve_transform_exited",
+        "describes the exit of a Clyote Transform child of a serve project, not a Clyote run",
     ),
     (
-        "runnel_serve_unauthorized",
+        "clyote_serve_unauthorized",
         "describes a request refused for its token before any run exists; it names the method and a fixed route label only",
     ),
     (
-        "runnel_webhook_listening",
+        "clyote_webhook_listening",
         "describes the webhook listener starting, before any run",
     ),
     (
-        "runnel_webhook_counters",
+        "clyote_webhook_counters",
         "describes the counts of the webhook listener, not one run",
     ),
     (
-        "runnel_serve_webhook_restart",
+        "clyote_serve_webhook_restart",
         "describes a serve project restarting its webhook listener, not a run",
     ),
     (
-        "runnel_serve_webhook_stopped",
+        "clyote_serve_webhook_stopped",
         "describes a serve project giving up on its webhook listener, not a run",
     ),
     (
-        "runnel_serve_runtime_unavailable",
+        "clyote_serve_runtime_unavailable",
         "describes a request the service answered 500, before or apart from any run it may have started; it names a closed reason only",
     ),
     (
-        "runnel_serve_busy",
+        "clyote_serve_busy",
         "describes a request the service answered 503 because a limit was reached, before any run starts",
     ),
     (
-        "runnel_run_start_failed",
+        "clyote_run_start_failed",
         "describes a command that could not start (exit code 2), before any run exists; it names a closed reason and a stable code only",
     ),
     (
-        "runnel_panic",
+        "clyote_panic",
         "describes the process's panic; it names a run only when the panic happened inside one",
     ),
     (
-        "runnel_destination_retry",
+        "clyote_destination_retry",
         "describes a call a destination's client repeats, below the run that made it; it names the component, the step and a closed class only",
     ),
     (
-        "runnel_destination_cleanup_failed",
+        "clyote_destination_cleanup_failed",
         "describes an error a destination swallowed because the run goes on without the answer; it names the component, the step and a closed class only",
     ),
     (
-        "runnel_step_failed",
+        "clyote_step_failed",
         "describes the step a destination or the files source stopped at, in code that holds no run; the terminal event of the run carries the run",
     ),
     (
-        "runnel_enrich_stopped",
-        "describes a runnel-enrich command that stopped or refused, which may be a command with no run (plan, cache prune); it names a run when it has one",
+        "clyote_enrich_stopped",
+        "describes a clyote-enrich command that stopped or refused, which may be a command with no run (plan, cache prune); it names a run when it has one",
     ),
     (
-        "runnel_enrich_warning",
-        "describes work of a runnel-enrich command that went on, which may be a command with no run; it names a run when it has one",
+        "clyote_enrich_warning",
+        "describes work of a clyote-enrich command that went on, which may be a command with no run; it names a run when it has one",
     ),
     (
-        "runnel_enrich_ledger_entry",
-        "describes the token ledger entry a runnel-enrich process opened, before the run it belongs to has an identifier",
+        "clyote_enrich_ledger_entry",
+        "describes the token ledger entry a clyote-enrich process opened, before the run it belongs to has an identifier",
     ),
     (
-        "runnel_transform_serve_unauthorized",
+        "clyote_transform_serve_unauthorized",
         "describes a request the transform service refused for its token before any run exists; it names the method, a fixed route label, a closed reason, the component and the step only",
     ),
     (
-        "runnel_transform_serve_rejected",
+        "clyote_transform_serve_rejected",
         "describes a request the transform service answered 400 before any run starts; it names the method, a fixed route label, a closed reason, the component and the step only",
     ),
     (
-        "runnel_transform_serve_receive_failed",
+        "clyote_transform_serve_receive_failed",
         "describes the transform service stopping because its listener failed to receive, not a run; it names a closed reason, the component and the step only",
     ),
 ];
@@ -235,7 +235,7 @@ fn enabled_table_follows_the_level() {
     assert!(!enabled_at(LogLevel::Warn, "SOMETHING"));
 }
 
-/// The names of the structured events in a source text: the `runnel_` values set under the message
+/// The names of the structured events in a source text: the `clyote_` values set under the message
 /// key, either in a `json!` object (`"message": "…"`) or by assignment
 /// (`event["message"] = Value::String("…".into())`).
 fn emitted_message_names(text: &str) -> Vec<&str> {
@@ -245,13 +245,13 @@ fn emitted_message_names(text: &str) -> Vec<&str> {
             text.match_indices(marker).filter_map(move |(at, _)| {
                 let rest = &text[at + marker.len()..];
                 let name = &rest[..rest.find('"')?];
-                name.starts_with("runnel_").then_some(name)
+                name.starts_with("clyote_").then_some(name)
             })
         })
         .collect()
 }
 
-/// Non-test Rust sources under `common/runtime`, `runnel/cli`, `transform/cli` and `enrich/cli`, as
+/// Non-test Rust sources under `common/runtime`, `clyote/cli`, `transform/cli` and `enrich/cli`, as
 /// their text.
 fn cli_source_texts() -> Vec<String> {
     fn collect(dir: &Path, texts: &mut Vec<String>) {
@@ -277,7 +277,7 @@ fn cli_source_texts() -> Vec<String> {
     let mut texts = Vec::new();
     for member in [
         "common/runtime",
-        "runnel/cli",
+        "clyote/cli",
         "transform/cli",
         "enrich/cli",
     ] {
@@ -314,7 +314,7 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         );
     }
     for (name, _) in PROCESS_SCOPED_EVENTS {
-        // An event named through a match table (`runnel_serve_busy`) has no `"message": "…"` literal,
+        // An event named through a match table (`clyote_serve_busy`) has no `"message": "…"` literal,
         // so it is found as a quoted literal anywhere in the scanned sources.
         let quoted = format!("\"{name}\"");
         assert!(
@@ -337,7 +337,7 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
 fn format_event_adds_level_event_and_readable_summary_for_all_severities() {
     let progress = serde_json::json!({
         "severity": "INFO",
-        "message": "runnel_run_progress",
+        "message": "clyote_run_progress",
         "run_id": "7a1b2c3d-1111-2222-3333-444455556666",
         "pipeline_id": "orders-sync",
         "stream": "orders",
@@ -358,17 +358,17 @@ fn format_event_adds_level_event_and_readable_summary_for_all_severities() {
     let formatted = format_event(&progress);
     assert_eq!(formatted["severity"], "INFO");
     assert_eq!(formatted["level"], "INFO");
-    assert_eq!(formatted["event"], "runnel_run_progress");
+    assert_eq!(formatted["event"], "clyote_run_progress");
     assert_eq!(
         formatted["message"],
-        "[INFO] runnel_run_progress conn=orders-sync stream=orders records=420 pages=5 checkpoints=2 dt=2026-10-18(1) files=reused:10/stored:2/skipped:1/deferred:0/failed:0/expired:0 elapsed=45s"
+        "[INFO] clyote_run_progress conn=orders-sync stream=orders records=420 pages=5 checkpoints=2 dt=2026-10-18(1) files=reused:10/stored:2/skipped:1/deferred:0/failed:0/expired:0 elapsed=45s"
     );
     // Idempotent when formatted twice.
     assert_eq!(format_event(&formatted), formatted);
 
     let failure = serde_json::json!({
         "severity": "ERROR",
-        "message": "runnel_run_lifecycle",
+        "message": "clyote_run_lifecycle",
         "run_id": "7a1b2c3d-1111-2222-3333-444455556666",
         "pipeline_id": "orders-sync",
         "phase": "run",
@@ -376,7 +376,7 @@ fn format_event_adds_level_event_and_readable_summary_for_all_severities() {
         "error_code": "execution_failed",
         "component": "http",
         "step": "sink_page",
-        "diagnostic": "RNL-SOURCE-HTTP",
+        "diagnostic": "CLY-SOURCE-HTTP",
         "http_error": { "status": 429, "category": "rate_limited" },
         "warning": "secret-canary",
         "url": "https://secret.example.invalid/token"
@@ -384,55 +384,55 @@ fn format_event_adds_level_event_and_readable_summary_for_all_severities() {
     let formatted_err = format_event(&failure);
     assert_eq!(formatted_err["severity"], "ERROR");
     assert_eq!(formatted_err["level"], "ERROR");
-    assert_eq!(formatted_err["event"], "runnel_run_lifecycle");
+    assert_eq!(formatted_err["event"], "clyote_run_lifecycle");
     let msg = formatted_err["message"].as_str().unwrap();
-    assert!(msg.starts_with("[ERROR] runnel_run_lifecycle conn=orders-sync phase=run state=failed error=execution_failed component=http step=sink_page diag=RNL-SOURCE-HTTP http=429/rate_limited run=7a1b2c3d"), "{msg}");
+    assert!(msg.starts_with("[ERROR] clyote_run_lifecycle conn=orders-sync phase=run state=failed error=execution_failed component=http step=sink_page diag=CLY-SOURCE-HTTP http=429/rate_limited run=7a1b2c3d"), "{msg}");
     assert!(!msg.contains("secret-canary"));
 
     let warn = format_event(&serde_json::json!({
         "severity": "WARNING",
-        "message": "runnel_telemetry_unavailable",
+        "message": "clyote_telemetry_unavailable",
         "reason": "feature_not_compiled"
     }));
     assert_eq!(warn["level"], "WARN");
-    assert_eq!(warn["event"], "runnel_telemetry_unavailable");
+    assert_eq!(warn["event"], "clyote_telemetry_unavailable");
     assert!(
         warn["message"]
             .as_str()
             .unwrap()
-            .starts_with("[WARN] runnel_telemetry_unavailable")
+            .starts_with("[WARN] clyote_telemetry_unavailable")
     );
 
     let debug = format_event(&serde_json::json!({
         "severity": "DEBUG",
-        "message": "runnel_run_resources",
+        "message": "clyote_run_resources",
         "run_id": "7a1b2c3d-1111",
         "instance": { "memory_limit_bytes": 536870912u64 }
     }));
     assert_eq!(debug["level"], "DEBUG");
-    assert_eq!(debug["event"], "runnel_run_resources");
+    assert_eq!(debug["event"], "clyote_run_resources");
     assert_eq!(
         debug["message"],
-        "[DEBUG] runnel_run_resources mem_limit=512MiB run=7a1b2c3d"
+        "[DEBUG] clyote_run_resources mem_limit=512MiB run=7a1b2c3d"
     );
 
     let terminal = format_event(&serde_json::json!({
         "severity": "ERROR",
-        "message": "runnel_run_terminal",
+        "message": "clyote_run_terminal",
         "run_id": "7a1b2c3d-1111",
         "pipeline_id": "orders-sync",
         "state": "failed",
         "error_code": "execution_failed",
         "component": "http",
         "step": "fetch",
-        "diagnostic": "RNL-SOURCE-HTTP",
+        "diagnostic": "CLY-SOURCE-HTTP",
         "transport_kind": "rate_limited",
         "streams_selected": 2,
         "records": 0,
         "output_objects": 0,
         "duration_ms": 420
     }));
-    assert_eq!(terminal["event"], "runnel_run_terminal");
+    assert_eq!(terminal["event"], "clyote_run_terminal");
     assert_eq!(terminal["level"], "ERROR");
     let term_msg = terminal["message"].as_str().unwrap();
     assert!(
@@ -444,17 +444,17 @@ fn format_event_adds_level_event_and_readable_summary_for_all_severities() {
 
     let backoff = format_event(&serde_json::json!({
         "severity": "WARNING",
-        "message": "runnel_serve_backoff_skipped",
+        "message": "clyote_serve_backoff_skipped",
         "pipeline_id": "orders-sync",
         "start_index": 3,
         "failure_streak": 2,
         "backoff_seconds": 60
     }));
-    assert_eq!(backoff["event"], "runnel_serve_backoff_skipped");
+    assert_eq!(backoff["event"], "clyote_serve_backoff_skipped");
     assert_eq!(backoff["level"], "WARN");
     assert_eq!(
         backoff["message"],
-        "[WARN] runnel_serve_backoff_skipped conn=orders-sync start=3 streak=2 backoff=60"
+        "[WARN] clyote_serve_backoff_skipped conn=orders-sync start=3 streak=2 backoff=60"
     );
 }
 
@@ -495,7 +495,7 @@ fn formatted_events_omit_ids_for_invalid_span_context() {
     let _guard = Context::new()
         .with_remote_span_context(SpanContext::empty_context())
         .attach();
-    let formatted = format_event(&serde_json::json!({"event": "runnel_example"}));
+    let formatted = format_event(&serde_json::json!({"event": "clyote_example"}));
     assert!(formatted.get("trace_id").is_none());
     assert!(formatted.get("span_id").is_none());
 }
@@ -504,14 +504,14 @@ fn formatted_events_omit_ids_for_invalid_span_context() {
 fn a_failed_landing_prints_its_reason_in_the_text_line_and_not_its_file_key() {
     let terminal = format_event(&serde_json::json!({
         "severity": "ERROR",
-        "message": "runnel_run_terminal",
+        "message": "clyote_run_terminal",
         "run_id": "7a1b2c3d-1111",
         "pipeline_id": "orders-sync",
         "state": "failed",
         "error_code": "execution_failed",
         "component": "sink",
         "step": "file_land",
-        "diagnostic": "RNL-FILES-WRITE-FAILED",
+        "diagnostic": "CLY-FILES-WRITE-FAILED",
         "reason": "sink_deadline",
         "file_key": "c1/a file name.opus",
         "transport_kind": "sink",
@@ -522,7 +522,7 @@ fn a_failed_landing_prints_its_reason_in_the_text_line_and_not_its_file_key() {
     }));
     let message = terminal["message"].as_str().unwrap();
     assert!(
-        message.contains("diag=RNL-FILES-WRITE-FAILED reason=sink_deadline transport=sink"),
+        message.contains("diag=CLY-FILES-WRITE-FAILED reason=sink_deadline transport=sink"),
         "{message}"
     );
     // A key may hold a space, so the one-line text leaves it to the JSON field.
@@ -533,10 +533,10 @@ fn a_failed_landing_prints_its_reason_in_the_text_line_and_not_its_file_key() {
 /// names at the top level, so `jq` on the log filters on them with no collector.
 #[test]
 fn a_failed_lifecycle_line_carries_every_closed_field_as_a_top_level_key() {
-    let failure = runnel_core::sources::failure::StepFailure {
+    let failure = clyote_core::sources::failure::StepFailure {
         component: "sink",
         step: "file_land",
-        code: "RNL-FILES-WRITE-FAILED".to_owned(),
+        code: "CLY-FILES-WRITE-FAILED".to_owned(),
         reason: Some("sink_deadline"),
         file_key: Some("c1/part-0001.csv".to_owned()),
         storage_class: None,
@@ -563,7 +563,7 @@ fn a_failed_lifecycle_line_carries_every_closed_field_as_a_top_level_key() {
     let line: serde_json::Value =
         serde_json::from_str(&format_event(&event).to_string()).expect("the line is JSON");
     for (key, expected) in [
-        ("event", "runnel_run_lifecycle"),
+        ("event", "clyote_run_lifecycle"),
         ("reason", "sink_deadline"),
         ("error_code", "execution_failed"),
         ("pipeline_id", "orders-sync"),

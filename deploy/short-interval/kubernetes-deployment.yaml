@@ -1,28 +1,28 @@
 # Example Kubernetes Deployment that pulls the feeds every 20 seconds with no CronJob: one pod runs
-# `runnel serve --serve-project`, which starts the Pipeline's run on its own timer. A CronJob
+# `clyote serve --serve-project`, which starts the Pipeline's run on its own timer. A CronJob
 # cannot fire more than once a minute. Not tested in a cluster.
 #
-# To run one `runnel run` per pull instead, replace `args` with
-#   command: ["/bin/sh", "/etc/runnel/pull-loop.sh"]
+# To run one `clyote run` per pull instead, replace `args` with
+#   command: ["/bin/sh", "/etc/clyote/pull-loop.sh"]
 # and mount deploy/short-interval/pull-loop.sh from the ConfigMap.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: runnel-transit-feeds
+  name: clyote-transit-feeds
   labels:
-    app: runnel-transit-feeds
+    app: clyote-transit-feeds
 spec:
   # One replica: a run holds a lease on the Pipeline, so a second replica only skips its ticks.
   replicas: 1
   selector:
     matchLabels:
-      app: runnel-transit-feeds
+      app: clyote-transit-feeds
   template:
     metadata:
       labels:
-        app: runnel-transit-feeds
+        app: clyote-transit-feeds
     spec:
-      serviceAccountName: runnel-workload-identity
+      serviceAccountName: clyote-workload-identity
       # Exceeds the serve project's shutdown_seconds (9 by default).
       terminationGracePeriodSeconds: 15
       securityContext:
@@ -33,12 +33,12 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: runnel
-          image: "ghcr.io/juniorverli/runnel:<version>@sha256:<image-digest>"
+        - name: clyote
+          image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "serve"
             - "--serve-project"
-            - "/etc/runnel/config/serve.yaml"
+            - "/etc/clyote/config/serve.yaml"
             - "--bind"
             - "0.0.0.0"
             - "--port"
@@ -49,15 +49,15 @@ spec:
           env:
             # Required because the process binds a non-loopback address: at least 32 bytes of
             # printable ASCII (see deploy/gcp/gke-deployment.yaml).
-            - name: RUNNEL_SERVE_AUTH_TOKEN
+            - name: CLYOTE_SERVE_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: runnel-serve-auth
+                  name: clyote-serve-auth
                   key: token
-            - name: RUNNEL_INSTANCE_MEMORY_BYTES
+            - name: CLYOTE_INSTANCE_MEMORY_BYTES
               valueFrom:
                 resourceFieldRef:
-                  containerName: runnel
+                  containerName: clyote
                   resource: limits.memory
                   divisor: "1"
           resources:
@@ -88,15 +88,15 @@ spec:
                 - ALL
           volumeMounts:
             # The bundle layout: pipelines/ beside manifests/, with serve.yaml at the root.
-            - name: runnel-config
-              mountPath: /etc/runnel/config
+            - name: clyote-config
+              mountPath: /etc/clyote/config
               readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
-        - name: runnel-config
+        - name: clyote-config
           configMap:
-            name: runnel-transit-feeds-config
+            name: clyote-transit-feeds-config
             items:
               - key: serve.yaml
                 path: serve.yaml

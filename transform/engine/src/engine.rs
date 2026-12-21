@@ -67,7 +67,7 @@ impl ObjectStoreRegistry for NoObjectStores {
     }
 }
 
-/// The most bytes of an engine planning message that leave Runnel Transform.
+/// The most bytes of an engine planning message that leave Clyote Transform.
 pub(crate) const MAX_MESSAGE_BYTES: usize = 512;
 
 /// What one query may take.

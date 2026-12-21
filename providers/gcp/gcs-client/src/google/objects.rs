@@ -1,7 +1,7 @@
 //! Streaming file objects and their metadata, over the existing SDK clients.
 use super::GoogleStorageClient;
+use clyote_core::file_download::StorageClass;
 use google_cloud_storage::streaming_source::StreamingSource;
-use runnel_core::file_download::StorageClass;
 use std::{cell::Cell, collections::HashMap, io::Read, time::Duration};
 
 /// Options for a create-only resumable upload.
@@ -286,7 +286,7 @@ impl GoogleStorageClient {
     /// The SDK retains one upload chunk until it is acknowledged and sends CRC32C with the
     /// final request. Source pieces must be at most `chunk_bytes`; use small bounded pieces
     /// (for example 64 KiB) to avoid a large source remainder beside the upload buffer.
-    /// Custom metadata, including a known `runnel-sha256`, is sent at session creation. When
+    /// Custom metadata, including a known `clyote-sha256`, is sent at session creation. When
     /// SHA-256 is computed by the source in flight, publish it afterward with `patch_metadata`.
     /// A source error never finalizes the session. A checksum mismatch removes only the
     /// generation returned by that upload. The entire operation shares `timeout`.
@@ -512,7 +512,7 @@ impl GoogleStorageClient {
                     .await
                     .map_err(storage_error)?;
                 let mut size = 0_u64;
-                let mut digest = runnel_core::digest::BodyDigest::new();
+                let mut digest = clyote_core::digest::BodyDigest::new();
                 while let Some(chunk) = response.next().await {
                     let chunk = chunk.map_err(|_| {
                         // The body broke off on the wire after the store answered.

@@ -10,12 +10,12 @@ use super::table::{
 };
 use super::{Carried, TIMEOUT};
 use crate::budget::AfterRunBudget;
-use runnel_core::ValidatedConfiguration;
-use runnel_core::execution::ObjectPort;
-use runnel_formats::ConfiguredRecordSink;
-use runnel_formats::iceberg::IcebergFieldIds;
-use runnel_iceberg::contract::CatalogSettings;
-use runnel_iceberg::publish::{check_table_bucket, ensure_table};
+use clyote_core::ValidatedConfiguration;
+use clyote_core::execution::ObjectPort;
+use clyote_formats::ConfiguredRecordSink;
+use clyote_formats::iceberg::IcebergFieldIds;
+use clyote_iceberg::contract::CatalogSettings;
+use clyote_iceberg::publish::{check_table_bucket, ensure_table};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -66,7 +66,7 @@ pub(crate) fn pre_run_field_ids_opening(
     budget: AfterRunBudget,
     open: &dyn Fn(&str, &str) -> Result<Carried, String>,
 ) -> Result<Option<BTreeMap<String, IcebergFieldIds>>, String> {
-    if !runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
+    if !clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
         return Ok(None);
     }
     let settings = settings(loaded)?;
@@ -82,7 +82,7 @@ pub(crate) fn pre_run_field_ids_opening(
     // A table that does not exist yet is created here, before the run writes anything, so the run's Parquet
     // takes the field IDs the catalog holds for the table. A run that fails after this leaves an empty table,
     // which the next run loads and appends to.
-    let destination = runnel_core::destinations::destination_document(&loaded.destination_bytes)
+    let destination = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .ok_or("destination unreadable")?;
     let partition = date_partition_policy(&destination)?;
     let mut ids = BTreeMap::new();
@@ -92,7 +92,7 @@ pub(crate) fn pre_run_field_ids_opening(
             stream_table_schema(&destination, &settings, &target.name, partition.as_ref())?;
         let partition_column = partition
             .as_ref()
-            .map(|_| runnel_core::date_partitioning::PARTITION_COLUMN);
+            .map(|_| clyote_core::date_partitioning::PARTITION_COLUMN);
         let mut lent = Lent {
             catalog: &mut *catalog,
             location: table_location(&settings, target),
@@ -113,7 +113,7 @@ pub(crate) fn pre_run_field_ids_opening(
             target.key.clone(),
             IcebergFieldIds::from_metadata(&table.metadata),
         );
-        main_runs.push(runnel_iceberg::publish::main_run_id(&table.metadata));
+        main_runs.push(clyote_iceberg::publish::main_run_id(&table.metadata));
     }
     let carried = rest.then_some(catalog);
     PRE_RUN

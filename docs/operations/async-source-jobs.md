@@ -2,7 +2,7 @@
 
 An async export writes its `Creating` intent before sending its creation request.
 Creation sends at most one HTTP attempt: a transport failure or retryable HTTP
-status such as 503 may mean the provider already created an export. Runnel does
+status such as 503 may mean the provider already created an export. Clyote does
 not resend that request, even when the requester's error handler declares a
 retry or rate-limit action. It retains `Creating` and fails the run. Resuming
 the same logical job identity fails closed without another source request.
@@ -17,7 +17,7 @@ resume polling or download without creating a new export. Polling, target
 lookup, download, and cleanup retain their compiled bounded retry policies.
 
 An explicit manifest `IGNORE` for a non-success response means no data. During
-creation, polling, target lookup, or download, Runnel persists `Skipped` before
+creation, polling, target lookup, or download, Clyote persists `Skipped` before
 returning success with no records. A skipped creation has no provider job ID;
 other skipped phases retain the existing ID and clear any download target.
 The same identity subsequently performs no job request, including after the
@@ -38,7 +38,7 @@ can be adopted using its recorded secret pins. The locator is persisted with CAS
 before any new source creation.
 
 A locator whose job record is missing, or an uncertain locator write, fails
-closed with `RNL-EXECUTION-SOURCE-JOB-CONTROL`. This includes interruption after
+closed with `CLY-EXECUTION-SOURCE-JOB-CONTROL`. This includes interruption after
 writing the locator but before creating the job record. Reconcile the run and
 provider state before choosing recovery; do not delete the binding merely to
 force creation. Resume these jobs with a runtime that understands the locator:
@@ -54,17 +54,17 @@ in its headers, parameters, body or URL, or sets a header or parameter whose
 name looks like a credential (it contains `auth`, `token`, `key`, `secret`,
 `password`, `cookie`, `session`, `credential` or `signature`).
 
-A credentialed download goes only to an origin Runnel trusts:
+A credentialed download goes only to an origin Clyote trusts:
 
 - the origin of the manifest's own download URL, when its `url` or `url_base`
   opens with a literal `https://host[:port]/`;
 - the origins listed in the pipeline's `async_download_origins`.
 
 An origin is scheme, host and port. A different port, `http`, or a host that only
-starts with a trusted name is a different origin. Runnel checks the target before
+starts with a trusted name is a different origin. Clyote checks the target before
 it builds the request, and again when a stored target is reused on recovery, so
 no credential is attached and no request is sent to an untrusted target. The
-run fails with `RNL-EXECUTION-DOWNLOAD-ORIGIN-REFUSED`. That error names no URL.
+run fails with `CLY-EXECUTION-DOWNLOAD-ORIGIN-REFUSED`. That error names no URL.
 
 A credentialed download with no trusted origin at all (a `{{ download_target }}`
 URL and no `async_download_origins`) still compiles and validates, so a manifest
@@ -82,14 +82,14 @@ the provider uses:
 
 `async_download_origins` is at most 16 entries, each a bare `https://host` or
 `https://host:port` with no path, query, fragment or credentials. The default
-port 443 is the same origin as no port. `runnel validate` reports a bad entry as
-`RNL-ASYNC-DOWNLOAD-ORIGINS-INVALID`.
+port 443 is the same origin as no port. `clyote validate` reports a bad entry as
+`CLY-ASYNC-DOWNLOAD-ORIGINS-INVALID`.
 
 A download with no credential (a pre-signed URL on another host, with
 `NoAuth` and no secret) is unchanged: it may go to any safe `https` target.
 
 The new field is absent from existing pipelines, so their document hashes and
-job identities do not change. Runnel computes a job's identity from the request
+job identities do not change. Clyote computes a job's identity from the request
 shape and configuration, not from this list. The origin list is read each time a
 plan is compiled, and a stored download target is checked against the current list
 before its request: a `Completed` job whose stored target is no longer trusted
@@ -101,7 +101,7 @@ tests against fake HTTP; it has not been exercised against a live provider.
 ## Numeric partition and job identifiers
 
 Persisted partition cursors and asynchronous job identities retain their RFC 8785
-hashes. Before using those hashes, Runnel checks that canonicalization
+hashes. Before using those hashes, Clyote checks that canonicalization
 preserves each numeric value exactly. Equivalent spellings such as `1`, `1.0`,
 and `1e0` keep the same historical hash. A value that would round or underflow,
 such as `9007199254740995` becoming `9007199254740996` or `1e-400` becoming zero,

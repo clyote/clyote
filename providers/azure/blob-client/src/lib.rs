@@ -1,4 +1,4 @@
-//! The Azure Blob Storage client: the object store's [`runnel_object_store::StorageClient`] over
+//! The Azure Blob Storage client: the object store's [`clyote_object_store::StorageClient`] over
 //! the Blob service REST API. Requests go through the product's HTTP stack (`common/http`, rustls);
 //! no Azure SDK is linked.
 //!

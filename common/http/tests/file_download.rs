@@ -1,15 +1,15 @@
 //! The raw-file download engine against a real HTTPS client and a loopback HTTPS server: every
 //! status class, a redirect chain, a truncated body, a stall and an oversize file, with an
 //! in-memory sink. Every key and certificate is made here by rcgen.
-use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
-use runnel_core::attachments::SensitiveUrl;
-use runnel_core::execution::HttpPort;
-use runnel_core::file_download::{
+use clyote_core::attachments::SensitiveUrl;
+use clyote_core::execution::HttpPort;
+use clyote_core::file_download::{
     CreatedFile, ExistingFile, FileCreate, FileFetchPolicy, FileFetchTimeouts, FileObject,
     FileReason, FileRequest, FileSink, FileSinkError, OriginPolicy, fetch_file,
 };
-use runnel_core::mapping::file_columns::FileStatus;
-use runnel_http::{ClientSettings, EgressPolicy, HttpsClient};
+use clyote_core::mapping::file_columns::FileStatus;
+use clyote_http::{ClientSettings, EgressPolicy, HttpsClient};
+use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
 use std::{
@@ -282,7 +282,7 @@ impl Fixture {
     fn fetch(
         &mut self,
         request: &FileRequest,
-    ) -> (runnel_core::file_download::FileOutcome, MemorySink) {
+    ) -> (clyote_core::file_download::FileOutcome, MemorySink) {
         let mut sink = MemorySink::default();
         let outcome = fetch_file(&mut self.client, &mut sink, &self.policy, request, None).unwrap();
         (outcome, sink)
@@ -299,7 +299,7 @@ impl Fixture {
     }
 }
 
-fn pair(outcome: &runnel_core::file_download::FileOutcome) -> (FileStatus, Option<FileReason>) {
+fn pair(outcome: &clyote_core::file_download::FileOutcome) -> (FileStatus, Option<FileReason>) {
     (outcome.status, outcome.reason)
 }
 

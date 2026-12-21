@@ -1,5 +1,5 @@
 [package]
-name = "runnel-files"
+name = "clyote-files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,16 +8,16 @@ publish = false
 description = "The `files` source family: reads Parquet, CSV, JSON/JSONL, Avro, ORC and Excel (.xlsx) objects under local or object-storage prefixes."
 
 # The `files` source family. It names no cloud storage provider: the composition root opens each
-# remote bucket through `runnel_core::sources::SourceObjectStore`, and local `file://` directories
+# remote bucket through `clyote_core::sources::SourceObjectStore`, and local `file://` directories
 # use the built-in confined directory store.
 [dependencies]
-runnel-core = { path = "../../runnel/core" }
+clyote-core = { path = "../../clyote/core" }
 serde_json.workspace = true
 hex.workspace = true
 base64.workspace = true
 chrono.workspace = true
 bytes = "1.11.0"
-# Same versions as runnel-transform-cli, runnel-formats and runnel-core, so Cargo unifies them with zero
+# Same versions as clyote-transform-cli, clyote-formats and clyote-core, so Cargo unifies them with zero
 # duplicate dependencies.
 arrow = "=59.3.3"
 parquet = { version = "59.2.0", default-features = false, features = ["arrow", "brotli", "snap", "flate2-zlib-rs", "zstd", "lz4", "simdutf8"] }

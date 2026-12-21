@@ -1,11 +1,11 @@
 # Template engine architecture (MiniJinja seam)
 
-Runnel evaluates manifest and event templates through two layers:
+Clyote evaluates manifest and event templates through two layers:
 
-1. **Native expression grammar** (`runnel/core/src/expression.rs` and `runnel/core/src/expression/`): handles common `{{ expression }}` interpolations and single-level `{% if %}` blocks directly over request, page, and record contexts using the operators and filters in `expression/syntax.rs`, `expression/filters.rs`, and `expression/contexts.rs`.
-2. **Bounded MiniJinja seam** (`runnel/core/src/template_engine/`): handles template constructs within the supported set that the native grammar does not parse directly.
+1. **Native expression grammar** (`clyote/core/src/expression.rs` and `clyote/core/src/expression/`): handles common `{{ expression }}` interpolations and single-level `{% if %}` blocks directly over request, page, and record contexts using the operators and filters in `expression/syntax.rs`, `expression/filters.rs`, and `expression/contexts.rs`.
+2. **Bounded MiniJinja seam** (`clyote/core/src/template_engine/`): handles template constructs within the supported set that the native grammar does not parse directly.
 
-Both layers share Python-compatible formatting, regex, and ISO 8601 duration helpers (`runnel/core/src/pycompat.rs`, `runnel/core/src/time.rs`). The exact inventory of supported statements, functions, filters, tests, and methods is documented in [Template engine supported set](../compatibility/template-engine-supported-set.md).
+Both layers share Python-compatible formatting, regex, and ISO 8601 duration helpers (`clyote/core/src/pycompat.rs`, `clyote/core/src/time.rs`). The exact inventory of supported statements, functions, filters, tests, and methods is documented in [Template engine supported set](../compatibility/template-engine-supported-set.md).
 
 ## Dependency and feature pin
 
@@ -14,14 +14,14 @@ Both layers share Python-compatible formatting, regex, and ISO 8601 duration hel
 - Enabled: `builtins`, `fuel`, `json`, `preserve_order`, `unstable_machinery`, `urlencode`.
 - Disabled by design: `debug` (prevents error messages from exposing variables in scope), `macros` and `multi_template` (removes `macro`, `call`, `include`, `import`, `extends`, and `block` from the grammar), `loop_controls`, `adjacent_loop_items`, `speedups`, `stacker`, `serde`, and `unicode`.
 
-Only `runnel/core/src/template_engine/` imports `minijinja`, and `runnel/core/src/expression/engine_part.rs` is its sole caller.
+Only `clyote/core/src/template_engine/` imports `minijinja`, and `clyote/core/src/expression/engine_part.rs` is its sole caller.
 
 ## Compilation, AST validation, and rewriting
 
-MiniJinja has no native hook to restrict language constructs, so Runnel parses and validates every template before execution (`Program::compile(source, names, profile)`):
+MiniJinja has no native hook to restrict language constructs, so Clyote parses and validates every template before execution (`Program::compile(source, names, profile)`):
 
-1. **Parse.** `minijinja::machinery::parse` builds the AST. Syntax errors, oversized sources, or unrepresentable literals fail with `Refusal::Invalid` (`RNL-MANIFEST-COMPONENT-UNSUPPORTED`).
-2. **Allow-list walk.** `template_engine/compile.rs` walks every statement and expression and rejects anything outside the supported set with `Refusal::Unsupported` (`RNL-TEMPLATE-UNSUPPORTED`):
+1. **Parse.** `minijinja::machinery::parse` builds the AST. Syntax errors, oversized sources, or unrepresentable literals fail with `Refusal::Invalid` (`CLY-MANIFEST-COMPONENT-UNSUPPORTED`).
+2. **Allow-list walk.** `template_engine/compile.rs` walks every statement and expression and rejects anything outside the supported set with `Refusal::Unsupported` (`CLY-TEMPLATE-UNSUPPORTED`):
    - Only text, `{{ }}`, `set`, `if`, and `for` (without `else`, filter, or `recursive`) are accepted.
    - Variables not offered by the template's context, or starting with `__`, are rejected at validation time rather than silently rendering empty.
    - Only registered macros, filters, tests, and methods in `compile.rs` are permitted; splats and arbitrary call targets are refused.
@@ -30,7 +30,7 @@ MiniJinja has no native hook to restrict language constructs, so Runnel parses a
 
 ## Execution profiles and bounds
 
-Two profiles govern which macros are registered (`runnel/core/src/template_engine.rs`):
+Two profiles govern which macros are registered (`clyote/core/src/template_engine.rs`):
 
 - `Profile::Request`: request, response, and record transformations; includes clock and UUID macros (`now_utc`, `today_utc`, `today_with_timezone`, `day_delta`, `generate_uuid`).
 - `Profile::Record`: record-only templates (event keys, conditions, and attributes); excludes clock and random macros so event derivation stays deterministic.

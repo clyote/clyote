@@ -5,16 +5,16 @@
 //! A plain `iceberg.table` is the table of the one selected stream. A `{stream}` template gives each
 //! selected stream a table of its own in the namespace, with its own schema, field IDs and snapshot.
 use chrono::NaiveDate;
-use runnel_core::ValidatedConfiguration;
-use runnel_core::date_partitioning::{DatePartitionPolicy, PartitionDate};
-use runnel_iceberg::TableSettings;
-use runnel_iceberg::contract::{table_names, with_control_columns};
-use runnel_iceberg::publish::PublishError;
+use clyote_core::ValidatedConfiguration;
+use clyote_core::date_partitioning::{DatePartitionPolicy, PartitionDate};
+use clyote_iceberg::TableSettings;
+use clyote_iceberg::contract::{table_names, with_control_columns};
+use clyote_iceberg::publish::PublishError;
 use serde_json::Value;
 
 /// Where the table is and what it holds, from the destination document.
 pub(super) fn settings(loaded: &ValidatedConfiguration) -> Result<TableSettings, String> {
-    let destination = runnel_core::destinations::destination_document(&loaded.destination_bytes)
+    let destination = clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .ok_or_else(|| "destination unreadable".to_owned())?;
     TableSettings::from_destination(&destination)
 }
@@ -33,7 +33,7 @@ pub struct StreamTarget {
 }
 
 /// The code a refused table name carries. The registry names it as the identifier rule.
-const TABLE_NAME_CODE: &str = "RNL-DESTINATION-ICEBERG-IDENTIFIER-INVALID";
+const TABLE_NAME_CODE: &str = "CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID";
 
 /// The selected streams in declaration order, each with its table. A table name that cannot be made,
 /// or that two streams share, is refused here, so the run stops before any request.

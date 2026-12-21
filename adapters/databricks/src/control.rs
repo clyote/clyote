@@ -3,13 +3,13 @@
 
 use std::{any::Any, sync::Arc};
 
-use runnel_core::commit::{SourceSyncMode, WriteMode};
-use runnel_core::destinations::{
+use clyote_core::commit::{SourceSyncMode, WriteMode};
+use clyote_core::destinations::{
     self, CheckpointBehavior, DestinationContract, DestinationFlags, DestinationOperation,
     DestinationRegistration, LoadedDestination, OperationCapabilities, StreamSelection,
 };
-use runnel_core::mapping::OutputIdentity;
-use runnel_core::{Diagnostic, diagnostic};
+use clyote_core::mapping::OutputIdentity;
+use clyote_core::{Diagnostic, diagnostic};
 use serde_json::{Value, json};
 
 use crate::planner::{self, Column};
@@ -80,7 +80,7 @@ fn text<'a>(doc: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn required<'a>(doc: &'a Value, key: &str) -> Result<&'a str, &'static str> {
-    text(doc, key).ok_or("RNL-DATABRICKS-CONFIG")
+    text(doc, key).ok_or("CLY-DATABRICKS-CONFIG")
 }
 
 fn optional<'a>(doc: &'a Value, key: &str) -> Result<Option<&'a str>, &'static str> {
@@ -90,14 +90,14 @@ fn optional<'a>(doc: &'a Value, key: &str) -> Result<Option<&'a str>, &'static s
             .as_str()
             .filter(|text| !text.is_empty())
             .map(Some)
-            .ok_or("RNL-DATABRICKS-CONFIG"),
+            .ok_or("CLY-DATABRICKS-CONFIG"),
     }
 }
 
 impl Config {
     /// Parse and check the destination document. The error is a stable code.
     pub fn parse(doc: &Value) -> Result<Self, &'static str> {
-        let host = url::Url::parse(required(doc, "host")?).map_err(|_| "RNL-DATABRICKS-HOST")?;
+        let host = url::Url::parse(required(doc, "host")?).map_err(|_| "CLY-DATABRICKS-HOST")?;
         if host.scheme() != "https"
             || host.host_str().is_none()
             || !host.username().is_empty()
@@ -106,7 +106,7 @@ impl Config {
             || host.query().is_some()
             || host.fragment().is_some()
         {
-            return Err("RNL-DATABRICKS-HOST");
+            return Err("CLY-DATABRICKS-HOST");
         }
         let credentials = match (
             optional(doc, "pat_secret")?,
@@ -118,7 +118,7 @@ impl Config {
                 id: id.into(),
                 secret: secret.into(),
             },
-            _ => return Err("RNL-DATABRICKS-AUTH-CONFIG"),
+            _ => return Err("CLY-DATABRICKS-AUTH-CONFIG"),
         };
         let bucket = required(doc, "staging_bucket")?;
         let prefix = required(doc, "staging_prefix")?;
@@ -126,31 +126,31 @@ impl Config {
             || !bucket.bytes().all(|b| {
                 b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.' | b'_')
             })
-            || !prefix.split('/').all(runnel_core::commit::valid_segment)
+            || !prefix.split('/').all(clyote_core::commit::valid_segment)
             || prefix.len() > 200
         {
-            return Err("RNL-DATABRICKS-STAGING");
+            return Err("CLY-DATABRICKS-STAGING");
         }
         let volume = optional(doc, "staging_volume")?;
         if let Some(volume) = volume {
             let path = volume
                 .strip_prefix("/Volumes/")
-                .ok_or("RNL-DATABRICKS-STAGING")?;
+                .ok_or("CLY-DATABRICKS-STAGING")?;
             if path.split('/').count() < 3
-                || !path.split('/').all(runnel_core::commit::valid_segment)
+                || !path.split('/').all(clyote_core::commit::valid_segment)
             {
-                return Err("RNL-DATABRICKS-STAGING");
+                return Err("CLY-DATABRICKS-STAGING");
             }
         }
         let publication = match optional(doc, "publication")? {
             None | Some("atomic") => Publication::Atomic,
             Some("separate") => Publication::Separate,
-            Some(_) => return Err("RNL-DATABRICKS-PUBLICATION"),
+            Some(_) => return Err("CLY-DATABRICKS-PUBLICATION"),
         };
         let variant = match optional(doc, "nested_type")? {
             None | Some("string") => false,
             Some("variant") => true,
-            Some(_) => return Err("RNL-DATABRICKS-NESTED-TYPE"),
+            Some(_) => return Err("CLY-DATABRICKS-NESTED-TYPE"),
         };
         let record_schema = doc.get("schema").cloned().unwrap_or(Value::Null);
         let columns = if record_schema.is_null() {
@@ -159,17 +159,17 @@ impl Config {
             planner::columns(&record_schema, variant)?
         };
         let mode = optional(doc, "write_mode")?
-            .map(|mode| WriteMode::parse(mode).ok_or("RNL-DATABRICKS-WRITE-MODE"))
+            .map(|mode| WriteMode::parse(mode).ok_or("CLY-DATABRICKS-WRITE-MODE"))
             .transpose()?;
         let catalog = required(doc, "catalog")?;
         let schema = required(doc, "target_schema")?;
-        let table_prefix = optional(doc, "table_prefix")?.unwrap_or("runnel");
+        let table_prefix = optional(doc, "table_prefix")?.unwrap_or("clyote");
         for name in [catalog, schema, table_prefix] {
             planner::quote_ident(name)?;
         }
         let reject_empty_overwrite = match doc.get("reject_empty_overwrite") {
             None => true,
-            Some(value) => value.as_bool().ok_or("RNL-DATABRICKS-CONFIG")?,
+            Some(value) => value.as_bool().ok_or("CLY-DATABRICKS-CONFIG")?,
         };
         Ok(Self {
             host,
@@ -225,18 +225,18 @@ impl Config {
 
 /// SHA-256 of `text`, as lowercase hex.
 pub(crate) fn digest(text: &str) -> String {
-    runnel_core::digest::sha256_hex(text)
+    clyote_core::digest::sha256_hex(text)
 }
 
 impl LoadedDestination for Config {
     fn output_identity(&self) -> OutputIdentity {
         OutputIdentity {
-            schema: runnel_core::mapping::schema_document_identity(&self.record_schema)
+            schema: clyote_core::mapping::schema_document_identity(&self.record_schema)
                 .unwrap_or_else(|| digest(&self.record_schema.to_string())),
             format: digest(&format!(
                 "databricks-{}:output-contract-v{}",
                 if self.variant { "variant" } else { "string" },
-                runnel_core::output_contract::CONTRACT_VERSION
+                clyote_core::output_contract::CONTRACT_VERSION
             )),
         }
     }
@@ -253,7 +253,7 @@ impl LoadedDestination for Config {
             Ok(mode)
         } else {
             Err(diagnostic(
-                "RNL-SYNC-DESTINATION-INCOMPATIBLE",
+                "CLY-SYNC-DESTINATION-INCOMPATIBLE",
                 "destination",
                 "/write_mode",
                 "The Databricks write mode is incompatible with the selected source sync mode.",
@@ -262,7 +262,7 @@ impl LoadedDestination for Config {
     }
 
     fn contract_mismatch(&self) -> Diagnostic {
-        config_error("RNL-DATABRICKS-CONFIG")
+        config_error("CLY-DATABRICKS-CONFIG")
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -277,7 +277,7 @@ impl DestinationContract for Contract {
         true
     }
 
-    /// The control records lie at the root of the control bucket `RUNNEL_CONTROL_BUCKET` names, as
+    /// The control records lie at the root of the control bucket `CLYOTE_CONTROL_BUCKET` names, as
     /// a Databricks run writes them. The bucket is required, as it is for a run.
     fn open_control(
         &self,
@@ -285,14 +285,14 @@ impl DestinationContract for Contract {
     ) -> Result<Option<destinations::ControlHandle>, destinations::ControlOpenError> {
         use destinations::ControlOpenError;
         let bucket = match request.configured_bucket {
-            Some(bucket) if runnel_gcs::valid_gcs_bucket_name(&bucket) => bucket,
+            Some(bucket) if clyote_gcs::valid_gcs_bucket_name(&bucket) => bucket,
             Some(_) => return Err(ControlOpenError::Invalid("control_bucket_invalid")),
             None => return Err(ControlOpenError::Invalid("control_bucket_required")),
         };
-        let client = runnel_gcs_client::GoogleStorageClient::from_environment()
+        let client = clyote_gcs_client::GoogleStorageClient::from_environment()
             .map_err(|_| ControlOpenError::Unavailable)?;
-        runnel_gcs::remember_destination_prefix(&request.loaded.pipeline_id, "");
-        let store = runnel_gcs::GcsObjectStore::new(bucket, client);
+        clyote_gcs::remember_destination_prefix(&request.loaded.pipeline_id, "");
+        let store = clyote_gcs::GcsObjectStore::new(bucket, client);
         let location = store.control_location();
         Ok(Some(destinations::ControlHandle::new(store, location)))
     }
@@ -347,7 +347,7 @@ impl DestinationContract for Contract {
             Err(code) => return vec![config_error(code)],
         };
         if !streams.is_empty() && config.columns.is_empty() {
-            return vec![config_error("RNL-DATABRICKS-RECORD-SCHEMA")];
+            return vec![config_error("CLY-DATABRICKS-RECORD-SCHEMA")];
         }
         streams
             .iter()
@@ -372,7 +372,7 @@ impl DestinationContract for Contract {
                                     })
                             })
                     });
-                (!valid).then(|| config_error("RNL-DATABRICKS-PRIMARY-KEY"))
+                (!valid).then(|| config_error("CLY-DATABRICKS-PRIMARY-KEY"))
             })
             .collect()
     }

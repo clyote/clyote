@@ -20,12 +20,12 @@ fn jwt_claims_and_fingerprint() {
     assert!(!fp.is_empty());
 
     let claims =
-        build_jwt_claims("xy12345.us-east-1", "runnel_svc", &fp, 1_700_000_000).expect("claims");
+        build_jwt_claims("xy12345.us-east-1", "clyote_svc", &fp, 1_700_000_000).expect("claims");
     assert_eq!(
         claims.iss,
-        format!("XY12345.US-EAST-1.RUNNEL_SVC.SHA256:{fp}")
+        format!("XY12345.US-EAST-1.CLYOTE_SVC.SHA256:{fp}")
     );
-    assert_eq!(claims.sub, "XY12345.US-EAST-1.RUNNEL_SVC");
+    assert_eq!(claims.sub, "XY12345.US-EAST-1.CLYOTE_SVC");
     assert_eq!(claims.iat, 1_700_000_000);
     assert_eq!(claims.exp, 1_700_000_000 + JWT_TTL_SECONDS);
 }
@@ -114,8 +114,8 @@ fn statement_generation_for_all_write_modes() {
             &[StreamLoadPlan {
                 stream: "orders".to_owned(),
                 target_table: "orders".to_owned(),
-                staging_table: "_runnel_stage_orders_run1".to_owned(),
-                stage_name: "RUNNEL_STAGE".to_owned(),
+                staging_table: "_clyote_stage_orders_run1".to_owned(),
+                stage_name: "CLYOTE_STAGE".to_owned(),
                 staged_files: vec!["orders/part-0.parquet".to_owned()],
                 columns: vec![
                     ColumnDef {
@@ -248,8 +248,8 @@ fn loopback_sql_api_async_poll_and_commit() {
         &[StreamLoadPlan {
             stream: "orders".to_owned(),
             target_table: "orders".to_owned(),
-            staging_table: "_runnel_stage_orders_run1".to_owned(),
-            stage_name: "RUNNEL_STAGE".to_owned(),
+            staging_table: "_clyote_stage_orders_run1".to_owned(),
+            stage_name: "CLYOTE_STAGE".to_owned(),
             staged_files: vec!["orders/part-0.parquet".to_owned()],
             columns: vec![ColumnDef {
                 name: "id".to_owned(),
@@ -283,7 +283,7 @@ mod run_path {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use runnel_core::commit::{CasResult, CommitControlPort, CommitError};
+    use clyote_core::commit::{CasResult, CommitControlPort, CommitError};
     use serde_json::{Value, json};
 
     use crate::columns::{Column, DescribedColumn, Kind, Origin, columns, missing_columns};
@@ -348,7 +348,7 @@ mod run_path {
         (
             Control {
                 db,
-                table: "\"ANALYTICS\".\"RAW\".\"runnel_control_objects\"".into(),
+                table: "\"ANALYTICS\".\"RAW\".\"clyote_control_objects\"".into(),
             },
             sent,
         )
@@ -411,7 +411,7 @@ mod run_path {
         for colliding in [
             ["[\"a\",\"b_c\"]", "[\"a_b\",\"c\"]"],
             ["[null,\"Orders\"]", "[null,\"orders\"]"],
-            ["[null,\"runnel_control_objects\"]", "[null,\"x\"]"],
+            ["[null,\"clyote_control_objects\"]", "[null,\"x\"]"],
         ] {
             assert_eq!(
                 target_names("", &colliding).unwrap_err(),
@@ -424,7 +424,7 @@ mod run_path {
     fn typed_columns_come_from_the_schema_and_refuse_what_they_cannot_hold() {
         let schema = json!({"type": "object", "properties": {
             "id": {"type": "integer"},
-            "price": {"type": "number", "format": "decimal", "x-runnel-precision": 10, "x-runnel-scale": 2},
+            "price": {"type": "number", "format": "decimal", "x-clyote-precision": 10, "x-clyote-scale": 2},
             "ratio": {"type": ["number", "null"]},
             "at": {"type": "string", "format": "date-time"},
             "tags": {"type": "array"},
@@ -536,7 +536,7 @@ mod run_path {
 
     #[test]
     fn the_publication_is_one_guarded_transaction_and_truncates_nothing() {
-        let ctl = "\"D\".\"S\".\"runnel_control_objects\"";
+        let ctl = "\"D\".\"S\".\"clyote_control_objects\"";
         let swap = (
             "pipelines/c/commit-pointer.json".to_owned(),
             7,
@@ -568,7 +568,7 @@ mod run_path {
         let exactly = |path: &str, generation: u32, bytes: &str| {
             format!(
                 "(SELECT COUNT(*) FROM {ctl} WHERE \"path\" = '{path}') = 1 AND (SELECT COUNT(*) FROM {ctl} WHERE \"path\" = '{path}' AND \"generation\" = {generation} AND SHA2(\"bytes\", 256) = '{}') = 1",
-                runnel_core::digest::sha256_hex(bytes)
+                clyote_core::digest::sha256_hex(bytes)
             )
         };
         let fenced = exactly("pipelines/c/commit-pointer.json", 8, pointer);
@@ -635,7 +635,7 @@ mod run_path {
         let read = store.read(path, IO).unwrap().unwrap();
         assert_eq!((read.generation, read.bytes), (4, bytes));
         let sent = sent.lock().unwrap();
-        let table = "\"ANALYTICS\".\"RAW\".\"runnel_control_objects\"";
+        let table = "\"ANALYTICS\".\"RAW\".\"clyote_control_objects\"";
         assert_eq!(
             sent[0].0,
             format!(

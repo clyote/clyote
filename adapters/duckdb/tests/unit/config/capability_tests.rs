@@ -26,7 +26,7 @@ fn native_contract_matches_resolution_and_rejects_metadata() {
             );
         }
     }
-    for (field, value) in [("column_profile", "runnel"), ("record_layout", "direct")] {
+    for (field, value) in [("column_profile", "clyote"), ("record_layout", "direct")] {
         let mut document = base.clone();
         document[field] = serde_json::json!(value);
         assert!(
@@ -70,7 +70,7 @@ fn a_repair_needs_an_append_write_mode() {
         let config = DestinationConfig::parse(&document).unwrap();
         assert_eq!(
             config.repair_write_mode_supported(),
-            Err("RNL-REPAIR-WRITE-MODE-UNSUPPORTED"),
+            Err("CLY-REPAIR-WRITE-MODE-UNSUPPORTED"),
             "{mode}"
         );
     }
@@ -84,7 +84,7 @@ fn a_repair_needs_an_append_write_mode() {
 
 #[test]
 fn a_repair_checks_the_cursor_and_key_columns_of_the_table() {
-    use runnel_core::commit::RepairDedup;
+    use clyote_core::commit::RepairDedup;
     let schema = serde_json::json!({"type":"object","properties":{
         "id":{"type":"integer"},
         "day":{"type":"string","format":"date"},
@@ -109,7 +109,7 @@ fn a_repair_checks_the_cursor_and_key_columns_of_the_table() {
     for cursor in ["id", "note", "absent"] {
         assert_eq!(
             crate::apply::repair_columns_supported(&schema, RepairDedup::Replace, cursor, &[]),
-            Err("RNL-REPAIR-CURSOR-COLUMN-TYPE"),
+            Err("CLY-REPAIR-CURSOR-COLUMN-TYPE"),
             "{cursor}"
         );
     }
@@ -121,7 +121,7 @@ fn a_repair_checks_the_cursor_and_key_columns_of_the_table() {
         for refused in [key(&["id", "inner"]), key(&["absent"])] {
             assert_eq!(
                 crate::apply::repair_columns_supported(&schema, dedup, "day", &refused),
-                Err("RNL-REPAIR-KEY-COLUMN"),
+                Err("CLY-REPAIR-KEY-COLUMN"),
                 "{refused:?}"
             );
         }

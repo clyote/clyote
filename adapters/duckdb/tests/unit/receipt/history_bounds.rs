@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::{
+use clyote_core::{
     commit::{
         ActiveRun, CasResult, ExpiredRun, HistoryReadContext, HistoryReadFailure, VersionedObject,
     },
@@ -72,7 +72,7 @@ fn history_duckdb_recovery_callback_checks_late_absence_and_shrinking_budget() {
             cursor_boundaries: BTreeMap::new(),
             resolved_secret_versions: BTreeMap::new(),
             manifest_inputs: ManifestInputs {
-                schema_version: runnel_core::commit::MANIFEST_INPUTS_SCHEMA_VERSION,
+                schema_version: clyote_core::commit::MANIFEST_INPUTS_SCHEMA_VERSION,
                 source_sha256: "a".repeat(64),
                 source_semantic_sha256: "b".repeat(64),
                 pipeline_sha256: "c".repeat(64),

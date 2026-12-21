@@ -19,8 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, Utc};
-use runnel_core::execution::{DeduplicationProgress, ExecutionError};
-use runnel_enrich::{
+use clyote_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_enrich::{
     BatchConfig, CacheKey, CachedResult, ExecItem, Executor, GlobalError, ModelError,
     ModelErrorKind, PendingCall, ResultCache, StopReason,
 };
@@ -87,9 +87,9 @@ pub struct BatchStage {
     port: Mutex<Box<dyn BatchPort>>,
     cache: Arc<dyn ResultCache>,
     /// The installation's total, which collected jobs add their cost to.
-    global: Option<Arc<dyn runnel_enrich::GlobalTokens>>,
+    global: Option<Arc<dyn clyote_enrich::GlobalTokens>>,
     /// The token limit that refused a submission, for the caller to report as a limit stop.
-    limit: Mutex<Option<runnel_enrich::LimitReached>>,
+    limit: Mutex<Option<clyote_enrich::LimitReached>>,
 }
 
 /// The store that holds the batch records failed, so the run stopped: it never pays for a result it
@@ -136,7 +136,7 @@ impl BatchStage {
 
     /// The limit that refused the last submission, once: the run ends as a limit stop, not as a
     /// failure.
-    pub fn take_limit(&self) -> Option<runnel_enrich::LimitReached> {
+    pub fn take_limit(&self) -> Option<clyote_enrich::LimitReached> {
         self.limit
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -145,7 +145,7 @@ impl BatchStage {
 
     /// Adds the cost of every collected job to the installation's total.
     #[must_use]
-    pub fn with_global(mut self, global: Option<Arc<dyn runnel_enrich::GlobalTokens>>) -> Self {
+    pub fn with_global(mut self, global: Option<Arc<dyn clyote_enrich::GlobalTokens>>) -> Self {
         self.global = global;
         self
     }
@@ -493,12 +493,12 @@ impl BatchStage {
                 match answer {
                     Ok(response) if !call.units.is_empty() => {
                         // An analysis answer is kept unit by unit, each under its own key.
-                        let pending: Vec<runnel_enrich::PendingUnit> = call
+                        let pending: Vec<clyote_enrich::PendingUnit> = call
                             .units
                             .iter()
                             .map(super::records::UnitRef::to_pending)
                             .collect();
-                        match runnel_enrich::answer_entries(&pending, &response) {
+                        match clyote_enrich::answer_entries(&pending, &response) {
                             Ok(entries) => {
                                 for (key, entry) in entries {
                                     let held = self

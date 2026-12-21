@@ -118,11 +118,11 @@ fn configured_bigquery_destination_builds_native_ddl_staging_and_write_plan() {
     let definition = config.table_definition(&key).unwrap();
     assert_eq!(
         definition["timePartitioning"],
-        json!({"type":"DAY","field":"_runnel_extracted_at"})
+        json!({"type":"DAY","field":"_clyote_extracted_at"})
     );
     assert_eq!(
         definition["clustering"]["fields"],
-        json!(["_runnel_extracted_at", "id"])
+        json!(["_clyote_extracted_at", "id"])
     );
     let staging = config.staging_definition(&key).unwrap();
     assert_eq!(
@@ -131,7 +131,7 @@ fn configured_bigquery_destination_builds_native_ddl_staging_and_write_plan() {
             .unwrap()
             .last()
             .unwrap(),
-        &json!({"name":"_runnel_stage_ordinal","type":"INT64","mode":"REQUIRED"})
+        &json!({"name":"_clyote_stage_ordinal","type":"INT64","mode":"REQUIRED"})
     );
     let plan = config
         .plan_stream(
@@ -202,12 +202,12 @@ fn staging_schema_adds_required_ordinal_and_rejects_reserved_collisions() {
     let schema_fields = definition["schema"]["fields"].as_array().unwrap();
     assert_eq!(schema_fields.len(), 3);
     assert_eq!(schema_fields[0]["name"], "id");
-    assert_eq!(schema_fields[2]["name"], "_runnel_stage_ordinal");
+    assert_eq!(schema_fields[2]["name"], "_clyote_stage_ordinal");
     assert_eq!(schema_fields[2]["type"], "INT64");
     assert_eq!(schema_fields[2]["mode"], "REQUIRED");
     assert!(
         staging_table_definition(&[FieldSchema {
-            name: "_runnel_stage_ordinal".into(),
+            name: "_clyote_stage_ordinal".into(),
             field_type: "INT64",
             mode: "REQUIRED"
         }])
@@ -216,18 +216,18 @@ fn staging_schema_adds_required_ordinal_and_rejects_reserved_collisions() {
 }
 
 #[test]
-fn generates_runnel_metadata_schema_and_rejects_collisions() {
+fn generates_clyote_metadata_schema_and_rejects_collisions() {
     let source = json!({"type":"object","properties":{"id":{"type":"integer"}}});
     let output = output_schema(&source).unwrap();
-    assert!(output["properties"].get("_runnel_raw_id").is_some());
-    assert!(output["properties"].get("_runnel_extracted_at").is_some());
-    assert!(output["properties"].get("_runnel_generation_id").is_some());
-    assert!(output["properties"].get("_runnel_metadata_json").is_some());
-    assert!(output["properties"].get("_runnel_record_json").is_some());
-    assert!(output["properties"].get("_runnel_loaded_at").is_some());
+    assert!(output["properties"].get("_clyote_raw_id").is_some());
+    assert!(output["properties"].get("_clyote_extracted_at").is_some());
+    assert!(output["properties"].get("_clyote_generation_id").is_some());
+    assert!(output["properties"].get("_clyote_metadata_json").is_some());
+    assert!(output["properties"].get("_clyote_record_json").is_some());
+    assert!(output["properties"].get("_clyote_loaded_at").is_some());
     // Every contract column is nullable: a reader finds a null in rows written before it existed.
     assert!(output.get("required").is_none());
-    let collision = json!({"type":"object","properties":{"_runnel_raw_id":{"type":"string"}}});
+    let collision = json!({"type":"object","properties":{"_clyote_raw_id":{"type":"string"}}});
     assert!(output_schema(&collision).is_err());
 }
 
@@ -280,9 +280,9 @@ fn complete_payload_is_reflected_in_physical_schema() {
     let direct_fields = project_schema(&direct).unwrap();
     let payload = direct_fields
         .iter()
-        .find(|field| field.name == "_runnel_record_json")
+        .find(|field| field.name == "_clyote_record_json")
         .unwrap();
     assert_eq!((payload.field_type, payload.mode), ("STRING", "NULLABLE"));
-    let collision = json!({"type":"object","properties":{"_runnel_record_json":{"type":"object"}}});
+    let collision = json!({"type":"object","properties":{"_clyote_record_json":{"type":"object"}}});
     assert!(output_schema(&collision).is_err());
 }

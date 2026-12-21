@@ -5,7 +5,7 @@
 //! different digest under the same version means somebody edited the labels without a version bump:
 //! the run is refused with `ENR-TAXONOMY-EDITED-WITHOUT-VERSION`.
 //!
-//! The library reads no store. The adapter in `runnel-enrich-cli` implements [`TaxonomyLockStore`] over the
+//! The library reads no store. The adapter in `clyote-enrich-cli` implements [`TaxonomyLockStore`] over the
 //! result store's create-only write; [`InMemoryLockStore`] is the fake for tests.
 
 use std::collections::BTreeMap;

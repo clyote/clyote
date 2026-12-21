@@ -50,7 +50,7 @@ jobs:
         run: dev/scripts/fetch-sources-index-base.sh
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -68,10 +68,10 @@ jobs:
         run: dev/scripts/check-host.sh
       - name: Actual date partition routing through output formats
         env:
-          RUNNEL_DATE_PARTITION_EVIDENCE_DIR: ${{ github.workspace }}/target/ci/date-partition-routing/objects
+          CLYOTE_DATE_PARTITION_EVIDENCE_DIR: ${{ github.workspace }}/target/ci/date-partition-routing/objects
         run: |
           mkdir -p target/ci/date-partition-routing/objects
-          cargo test --locked -p runnel-formats --test date_partition_routing 2>&1 | tee target/ci/date-partition-routing/tests.log
+          cargo test --locked -p clyote-formats --test date_partition_routing 2>&1 | tee target/ci/date-partition-routing/tests.log
       - name: Retain gate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -84,7 +84,7 @@ jobs:
   feature-group:
     # One group of dev/scripts/check-features.sh per job, in parallel: the matrix took about three
     # hours as one job. The group names are the ones `dev/scripts/check-features.sh list` prints;
-    # the test every_feature_group_runs_in_the_gate_matrix in runnel/cli/tests/workflow_policy.rs
+    # the test every_feature_group_runs_in_the_gate_matrix in clyote/cli/tests/workflow_policy.rs
     # fails when the two lists differ. Each job has 60 minutes; the timings behind that estimate
     # are in docs/operations/build-features.md and are partly unmeasured.
     name: feature-group (${{ matrix.group }})
@@ -108,11 +108,11 @@ jobs:
       FEATURE_GROUP: ${{ matrix.group }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Fetch the published index of main (runnel-core's tests read it)
+      - name: Fetch the published index of main (clyote-core's tests read it)
         run: dev/scripts/fetch-sources-index-base.sh
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
@@ -150,53 +150,53 @@ jobs:
     env:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
-      RUNNEL_TEST_POSTGRES_DISPOSABLE: '1'
+      CLYOTE_TEST_POSTGRES_DISPOSABLE: '1'
     services:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: runnel_test
-          POSTGRES_USER: runnel_test
-          POSTGRES_PASSWORD: runnel-test
+          POSTGRES_DB: clyote_test
+          POSTGRES_USER: clyote_test
+          POSTGRES_PASSWORD: clyote-test
         ports:
           - 5432/tcp
         options: >-
-          --health-cmd "pg_isready --username=runnel_test --dbname=runnel_test"
+          --health-cmd "pg_isready --username=clyote_test --dbname=clyote_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
       - run: dev/scripts/record-ci-environment.sh target/ci/postgres
       - name: Record actual ephemeral PostgreSQL server and image
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           source dev/scripts/ci-environment.sh
-          runnel_require_hosted_linux
+          clyote_require_hosted_linux
           docker exec ${{ job.services.postgres.id }} postgres --version > target/ci/postgres/server-version.txt
           docker inspect --format '{{.Image}}' ${{ job.services.postgres.id }} > target/ci/postgres/image-id.txt
       - name: Counted PostgreSQL source and destination correctness checks on ephemeral hosted service
         env:
-          RUNNEL_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: dev/scripts/test-postgres-local.sh --external 2>&1 | tee target/ci/postgres/tests.log
       - name: Repair proof on PostgreSQL (the table_repair cells, ignored without a server)
         env:
-          RUNNEL_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
-          cargo test --locked -p runnel --no-default-features --features http,postgres-destination,otel-otlp --test table_repair -- --ignored postgres_ --nocapture --test-threads=4 2>&1 | tee target/ci/postgres/repair-tests.log
+          cargo test --locked -p clyote --no-default-features --features http,postgres-destination,otel-otlp --test table_repair -- --ignored postgres_ --nocapture --test-threads=4 2>&1 | tee target/ci/postgres/repair-tests.log
           # 13 = the five scenarios (replace, abandon and lost connection, bounds, quality checks,
           # key-only plan) and the eight proof cells of the PostgreSQL destination.
           dev/scripts/count-executed-tests.sh 'PostgreSQL repair proof' target/ci/postgres/repair-tests.log 13
       - name: Capture PostgreSQL source RSS and separate service cgroup
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-          RUNNEL_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
-          RUNNEL_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CLYOTE_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: bash dev/scripts/measure-postgres-hosted.sh
       - name: Retain PostgreSQL evidence
         if: always()
@@ -208,45 +208,45 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      RUNNEL_TEST_MYSQL_DISPOSABLE: '1'
-      RUNNEL_TEST_MYSQL_PASSWORD: runnel-test
+      CLYOTE_TEST_MYSQL_DISPOSABLE: '1'
+      CLYOTE_TEST_MYSQL_PASSWORD: clyote-test
     services:
       mysql:
         image: mysql:8.4
         env:
-          MYSQL_ROOT_PASSWORD: runnel-test
+          MYSQL_ROOT_PASSWORD: clyote-test
           # The empty database the operator tests (serve, status, history) name.
-          MYSQL_DATABASE: runnel_test
+          MYSQL_DATABASE: clyote_test
         ports:
           - 3306/tcp
         options: >-
-          --health-cmd "mysqladmin ping --silent --host=127.0.0.1 --user=root --password=runnel-test"
+          --health-cmd "mysqladmin ping --silent --host=127.0.0.1 --user=root --password=clyote-test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/record-ci-environment.sh target/ci/mysql
       - name: Record actual ephemeral MySQL server and image
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           source dev/scripts/ci-environment.sh
-          runnel_require_hosted_linux
+          clyote_require_hosted_linux
           docker exec ${{ job.services.mysql.id }} mysqld --version > target/ci/mysql/server-version.txt
           docker inspect --format '{{.Image}}' ${{ job.services.mysql.id }} > target/ci/mysql/image-id.txt
       - name: Counted MySQL destination correctness checks on ephemeral hosted service
         env:
-          RUNNEL_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          CLYOTE_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         run: dev/scripts/test-mysql-local.sh --external 2>&1 | tee target/ci/mysql/tests.log
       - name: Repair proof on MySQL (the table_repair cells, ignored without a server)
         env:
-          RUNNEL_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          CLYOTE_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         run: |
-          cargo test --locked -p runnel --no-default-features --features http,mysql,otel-otlp --test table_repair -- --ignored mysql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mysql/repair-tests.log
+          cargo test --locked -p clyote --no-default-features --features http,mysql,otel-otlp --test table_repair -- --ignored mysql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mysql/repair-tests.log
           # 13 = the five scenarios and the eight proof cells of the MySQL destination.
           dev/scripts/count-executed-tests.sh 'MySQL repair proof' target/ci/mysql/repair-tests.log 13
       - name: Retain MySQL evidence
@@ -261,17 +261,17 @@ jobs:
     # job has no `continue-on-error`: a failure fails the workflow run. Whether it also blocks a
     # merge is the ruleset's decision (a required check named `gcs-emulator`), which this file does
     # not change, and a release tag does not read it (`require-gate` in release.yml). A pass shows
-    # that Runnel sends the conditional-write preconditions, that an independent implementation of
+    # that Clyote sends the conditional-write preconditions, that an independent implementation of
     # the contract lets exactly one racer win and that the one write-mode contract holds over the
     # store's protocol. It does not show anything about Google's service.
     runs-on: ubuntu-24.04
-    # 45 minutes: the migration proof builds the `runnel-ops` binary the way a user would, in a
-    # target directory of its own (runnel/cli/tests/support/companion_binary.rs), and the write-mode
+    # 45 minutes: the migration proof builds the `clyote-ops` binary the way a user would, in a
+    # target directory of its own (clyote/cli/tests/support/companion_binary.rs), and the write-mode
     # suite waits 100 seconds once, for the lease of the runs it killed.
     timeout-minutes: 45
     env:
-      RUNNEL_TEST_FLOCI_GCP: '1'
-      RUNNEL_FLOCI_GCP_ENDPOINT: http://127.0.0.1:4588
+      CLYOTE_TEST_FLOCI_GCP: '1'
+      CLYOTE_FLOCI_GCP_ENDPOINT: http://127.0.0.1:4588
     services:
       floci-gcp:
         # The digest is the multi-architecture image index of floci/floci-gcp 0.14.0 (amd64 and
@@ -305,14 +305,14 @@ jobs:
       - name: Cloud Storage client, commit path, race and lease against the emulator
         run: |
           {
-            cargo test --locked -p runnel-gcs-client --test emulator_gcs --test emulator_uploads -- --ignored --nocapture
-            cargo test --locked -p runnel-gcs --test emulator_conformance -- --ignored --nocapture
-            cargo test --locked -p runnel-runtime --features gcs --test emulator_flat_parts_run -- --ignored --nocapture
-            cargo test --locked -p runnel --test audit_regression -- --ignored emulator:: --nocapture
-            cargo test --locked -p runnel --test object_store_emulators -- --ignored gcs_proof:: --nocapture
-            cargo test --locked -p runnel --test object_store_emulators -- --ignored drift::gcs --nocapture
-            cargo test --locked -p runnel --test object_store_emulators -- --ignored migration::gcs --nocapture
-            cargo test --locked -p runnel --test write_modes -- --ignored gcs:: --nocapture
+            cargo test --locked -p clyote-gcs-client --test emulator_gcs --test emulator_uploads -- --ignored --nocapture
+            cargo test --locked -p clyote-gcs --test emulator_conformance -- --ignored --nocapture
+            cargo test --locked -p clyote-runtime --features gcs --test emulator_flat_parts_run -- --ignored --nocapture
+            cargo test --locked -p clyote --test audit_regression -- --ignored emulator:: --nocapture
+            cargo test --locked -p clyote --test object_store_emulators -- --ignored gcs_proof:: --nocapture
+            cargo test --locked -p clyote --test object_store_emulators -- --ignored drift::gcs --nocapture
+            cargo test --locked -p clyote --test object_store_emulators -- --ignored migration::gcs --nocapture
+            cargo test --locked -p clyote --test write_modes -- --ignored gcs:: --nocapture
           } 2>&1 | tee target/ci/gcs-emulator/tests.log
           # A test that finds no emulator returns early and counts as passed, so a skip fails the job.
           if grep -q ': skipped, ' target/ci/gcs-emulator/tests.log; then
@@ -341,24 +341,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      RUNNEL_TEST_MSSQL_DISPOSABLE: '1'
-      RUNNEL_TEST_MSSQL_PASSWORD: Runnel-Test-1
+      CLYOTE_TEST_MSSQL_DISPOSABLE: '1'
+      CLYOTE_TEST_MSSQL_PASSWORD: Clyote-Test-1
     services:
       mssql:
         image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
         env:
           ACCEPT_EULA: 'Y'
-          MSSQL_SA_PASSWORD: Runnel-Test-1
+          MSSQL_SA_PASSWORD: Clyote-Test-1
         ports:
           - 1433/tcp
         options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Runnel-Test-1 -Q 'SELECT 1' -b"
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Clyote-Test-1 -Q 'SELECT 1' -b"
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/record-ci-environment.sh target/ci/mssql
@@ -366,15 +366,15 @@ jobs:
         run: docker inspect --format '{{.Image}}' ${{ job.services.mssql.id }} > target/ci/mssql/image-id.txt
       - name: Counted SQL Server destination correctness checks on ephemeral hosted service
         env:
-          RUNNEL_TEST_MSSQL_PORT: ${{ job.services.mssql.ports['1433'] }}
+          CLYOTE_TEST_MSSQL_PORT: ${{ job.services.mssql.ports['1433'] }}
         run: dev/scripts/test-mssql-local.sh --external 2>&1 | tee target/ci/mssql/tests.log
       - name: Repair proof on SQL Server (the table_repair cells, ignored without a server)
         # Runs after a failing destination suite too, so one run shows both.
         if: ${{ !cancelled() }}
         env:
-          RUNNEL_TEST_MSSQL_PORT: ${{ job.services.mssql.ports['1433'] }}
+          CLYOTE_TEST_MSSQL_PORT: ${{ job.services.mssql.ports['1433'] }}
         run: |
-          cargo test --locked -p runnel --no-default-features --features http,mssql,otel-otlp --test table_repair -- --ignored mssql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mssql/repair-tests.log
+          cargo test --locked -p clyote --no-default-features --features http,mssql,otel-otlp --test table_repair -- --ignored mssql_ --nocapture --test-threads=4 2>&1 | tee target/ci/mssql/repair-tests.log
           # 13 = the five scenarios and the eight proof cells of the SQL Server destination.
           dev/scripts/count-executed-tests.sh 'SQL Server repair proof' target/ci/mssql/repair-tests.log 13
       - name: Retain SQL Server evidence
@@ -384,21 +384,21 @@ jobs:
           name: mssql
           path: target/ci/mssql
   repair-emulators:
-    # The repair proof on the object stores: every test of runnel/cli/tests/emulator_repair.rs, once
+    # The repair proof on the object stores: every test of clyote/cli/tests/emulator_repair.rs, once
     # for each emulator (floci-gcp for `gcs`, floci for `s3`, floci-az for `azure_blob`) and, with no
     # emulator, for `local`. This job gates a merge. The emulators are third-party implementations: a
-    # pass shows that the repair works over each store's protocol against a server Runnel did not
+    # pass shows that the repair works over each store's protocol against a server Clyote did not
     # write, and says nothing about the cloud services. The images are the multi-architecture
     # indexes of floci-gcp 0.14.0, floci 2.6.0 and floci-az 0.18.0; update a digest deliberately,
     # never by tag.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RUNNEL_TEST_FLOCI_GCP: '1'
-      RUNNEL_FLOCI_GCP_ENDPOINT: http://127.0.0.1:4588
-      RUNNEL_TEST_FLOCI_AWS: '1'
+      CLYOTE_TEST_FLOCI_GCP: '1'
+      CLYOTE_FLOCI_GCP_ENDPOINT: http://127.0.0.1:4588
+      CLYOTE_TEST_FLOCI_AWS: '1'
       FLOCI_AWS_ENDPOINT: http://127.0.0.1:4566
-      RUNNEL_TEST_FLOCI_AZ: http://127.0.0.1:4577
+      CLYOTE_TEST_FLOCI_AZ: http://127.0.0.1:4577
     services:
       floci-gcp:
         image: floci/floci-gcp@sha256:30ebee6fd89537e7be300a2d0111549c6c8a8bae5a3284ec95397db700d1f760
@@ -439,7 +439,7 @@ jobs:
           docker inspect --format '{{.Image}}' ${{ job.services.floci-gcp.id }} ${{ job.services.floci-aws.id }} ${{ job.services.floci-az.id }} > target/ci/repair-emulators/image-ids.txt
       - name: Repair proof on the emulators and on a directory
         run: |
-          cargo test --locked -p runnel --features s3,azure,crash-points --test emulator_repair -- --include-ignored --nocapture --test-threads=4 2>&1 | tee target/ci/repair-emulators/tests.log
+          cargo test --locked -p clyote --features s3,azure,crash-points --test emulator_repair -- --include-ignored --nocapture --test-threads=4 2>&1 | tee target/ci/repair-emulators/tests.log
           # A test that finds no emulator returns early and counts as passed, so a skip fails the job.
           if grep -q ': skipped, ' target/ci/repair-emulators/tests.log; then
             echo 'a repair proof test skipped itself' >&2

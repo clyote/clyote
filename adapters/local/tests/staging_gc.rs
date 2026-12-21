@@ -6,14 +6,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use chrono::Utc;
-use runnel_core::commit::{
+use clyote_core::commit::{
     ActiveRun, CasResult, CommitControlPort, CommitPointer, CommittedRun, ManifestInputs,
     ObjectRef, POINTER_SCHEMA_VERSION, SourceSyncMode, StreamView, WriteMode, parse_pointer_object,
     pointer_path,
 };
-use runnel_core::execution::ObjectPort;
-use runnel_core::mapping::OutputIdentity;
-use runnel_local::{LocalObjectStore, LocalStagingGarbage, LocalStagingGcOptions};
+use clyote_core::execution::ObjectPort;
+use clyote_core::mapping::OutputIdentity;
+use clyote_local::{LocalObjectStore, LocalStagingGarbage, LocalStagingGcOptions};
 use sha2::Digest;
 
 const CONN: &str = "conn";
@@ -35,7 +35,7 @@ impl Drop for Fixture {
 
 fn fixture() -> Fixture {
     let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-        "runnel-local-staging-gc-{}-{}",
+        "clyote-local-staging-gc-{}-{}",
         std::process::id(),
         CASE.fetch_add(1, Ordering::SeqCst)
     ));
@@ -46,7 +46,7 @@ fn fixture() -> Fixture {
 }
 
 fn part(pipeline: &str, run: &str, attempt: &str) -> String {
-    format!("_runnel/staging/{pipeline}/{run}/{attempt}/stream=items/part-00000.parquet")
+    format!("_clyote/staging/{pipeline}/{run}/{attempt}/stream=items/part-00000.parquet")
 }
 
 impl Fixture {
@@ -170,7 +170,7 @@ fn object_file(root: &Path, name: &str) -> PathBuf {
         .join(hex::encode(sha2::Sha256::digest(name.as_bytes())))
 }
 
-fn paths(objects: &[runnel_core::commit::StagedListing]) -> Vec<&str> {
+fn paths(objects: &[clyote_core::commit::StagedListing]) -> Vec<&str> {
     objects.iter().map(|object| object.path.as_str()).collect()
 }
 
@@ -228,8 +228,8 @@ fn nothing_outside_the_staging_folder_of_the_pipeline_is_removed() {
     let orphan = part(CONN, "dead-run", "a");
     let other_pipeline = part("other", "dead-run", "a");
     let raw = format!("raw/{CONN}/stream=items/part-00000.parquet");
-    let control = format!("_runnel/other/{CONN}/part-00000.parquet");
-    let stray = format!("_runnel/staging/{CONN}/notes.txt");
+    let control = format!("_clyote/other/{CONN}/part-00000.parquet");
+    let stray = format!("_clyote/staging/{CONN}/notes.txt");
     for name in [&orphan, &other_pipeline, &raw, &control, &stray] {
         fixture.put_aged(name, 2 * DAY);
     }
@@ -260,7 +260,7 @@ fn a_link_in_the_store_directory_is_not_followed() {
     // Replace the second object's file by a link to a file that lives outside the store.
     let path = object_file(&fixture.root, &outside);
     let target = fixture.root.parent().unwrap().join(format!(
-        "runnel-local-staging-gc-target-{}",
+        "clyote-local-staging-gc-target-{}",
         std::process::id()
     ));
     fs::rename(&path, &target).unwrap();

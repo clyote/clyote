@@ -19,7 +19,7 @@ impl Retirement {
         let (sender, receiver) =
             mpsc::sync_channel::<Arc<reqwest::blocking::Client>>(RETIREMENT_QUEUE);
         std::thread::Builder::new()
-            .name("runnel-http-client-retirement".into())
+            .name("clyote-http-client-retirement".into())
             .spawn(move || {
                 while let Ok(client) = receiver.recv() {
                     before_drop();

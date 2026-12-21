@@ -3,8 +3,7 @@
 use apache_avro::Schema;
 use arrow_schema::DataType;
 use bytes::Bytes;
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use runnel_core::{
+use clyote_core::{
     commit::*,
     date_partitioning::{
         self, DateFieldKind, DatePartitionError, DatePartitionPolicy, PARTITION_COLUMN,
@@ -13,7 +12,8 @@ use runnel_core::{
     execution::{DestinationFormat, ExecutionError},
     mapping::Mapper,
 };
-use runnel_formats::{deduplicate_ranked, merge_output_records};
+use clyote_formats::{deduplicate_ranked, merge_output_records};
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::json;
 #[path = "date_partitioning/support.rs"]
 mod support;
@@ -191,7 +191,7 @@ fn real_files_have_native_date_columns_matching_paths_and_reader_filters_rows() 
                 assert_eq!(
                     object.path,
                     format!(
-                        "fixture/_runnel/staging/conn/reader/attempt/stream=items/partition_date={}/part-00000.{name}",
+                        "fixture/_clyote/staging/conn/reader/attempt/stream=items/partition_date={}/part-00000.{name}",
                         row[PARTITION_COLUMN].as_str().unwrap()
                     )
                 );
@@ -241,7 +241,7 @@ fn durable_retry_crosses_midnight_without_changing_partition_or_raw_identity() {
         let first = at("2026-10-31T23:59:59Z");
         let (_, fence) = claim(&mut store, "retry", "attempt-1", first);
         let (_, original) = reserve(&mut store, "retry", "attempt-1", fence, first);
-        let map = |context: &runnel_core::mapping::RecordContext| {
+        let map = |context: &clyote_core::mapping::RecordContext| {
             let day = policy.partition(&json!({"id":1}), context).unwrap();
             mapper
                 .map_record_with_context(
@@ -279,8 +279,8 @@ fn durable_retry_crosses_midnight_without_changing_partition_or_raw_identity() {
         let retried_row = map(&retried);
         assert_eq!(retried_row[PARTITION_COLUMN], "2026-10-31");
         assert_eq!(
-            retried_row["_runnel_raw_id"],
-            original_row["_runnel_raw_id"]
+            retried_row["_clyote_raw_id"],
+            original_row["_clyote_raw_id"]
         );
         let identity = policy.output_identity(&mapper).unwrap();
         let objects = stage(
@@ -319,12 +319,12 @@ fn durable_retry_crosses_midnight_without_changing_partition_or_raw_identity() {
         let physical_original = decode(format, &store.output_bytes(&abandoned[0]));
         assert_eq!(physical_retry[0][PARTITION_COLUMN], "2026-10-31");
         assert_eq!(
-            physical_retry[0]["_runnel_raw_id"],
-            physical_original[0]["_runnel_raw_id"]
+            physical_retry[0]["_clyote_raw_id"],
+            physical_original[0]["_clyote_raw_id"]
         );
         assert_eq!(
-            physical_retry[0]["_runnel_raw_id"],
-            original_row["_runnel_raw_id"]
+            physical_retry[0]["_clyote_raw_id"],
+            original_row["_clyote_raw_id"]
         );
     }
 }
@@ -623,7 +623,7 @@ fn identity_migration_rejects_append_and_allows_explicit_full_refresh_replacemen
         );
         assert_eq!(
             old[0].path,
-            format!("fixture/_runnel/staging/conn/default/attempt/stream-00000/part-00000.{name}")
+            format!("fixture/_clyote/staging/conn/default/attempt/stream-00000/part-00000.{name}")
         );
         commit_selected_streams(
             &mut store,
@@ -791,7 +791,7 @@ fn invalid_input_and_failed_verification_keep_visible_rows_and_cursor_authoritat
 
 #[test]
 fn date_configuration_is_explicit_and_default_mapping_is_unchanged() {
-    assert!(runnel_core::destinations::OBJECT_DESTINATION_FIELDS.contains(&"date_partitioning"));
+    assert!(clyote_core::destinations::OBJECT_DESTINATION_FIELDS.contains(&"date_partitioning"));
     for (_, name) in formats() {
         let mapper = Mapper::compile(&schema(false), name).unwrap();
         assert!(
@@ -808,11 +808,11 @@ fn date_configuration_is_explicit_and_default_mapping_is_unchanged() {
         // Pinned over this literal fixture schema; format identity is unchanged while schema
         // identity reflects the simplified mapper identity document. The schema digest changed
         // with output contract version 3, because the mapping policy it hashes is now
-        // `runnel-output-mapping-v10` and names `_runnel_record_json`; the format digest hashes
+        // `clyote-output-mapping-v10` and names `_clyote_record_json`; the format digest hashes
         // only the format name.
         assert_eq!(
             mapper.identity().schema,
-            "0f1c6d517971f7da2e527d1417af0f65ad52d8e0a326e0d4d2e994828bca462e"
+            "15666cd4becdc1a72b09592a2af6ea6c473db29c85392e8b0fdb6087131ae8e2"
         );
         assert_eq!(
             mapper.identity().format,

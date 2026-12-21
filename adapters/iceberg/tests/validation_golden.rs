@@ -1,8 +1,8 @@
 //! Pins the diagnostics `table: iceberg` validation reports today, in order, so the rules can move
 //! out of the core without one diagnostic changing. Every literal here came from the code before
 //! the rules moved. Each check registers the Iceberg table format first, as the composition root does.
-use runnel_core::Diagnostic;
-use runnel_core::destinations::{DestinationContract, ObjectDestinationContract, StreamSelection};
+use clyote_core::Diagnostic;
+use clyote_core::destinations::{DestinationContract, ObjectDestinationContract, StreamSelection};
 use serde_json::{Value, json};
 
 fn stream(index: usize) -> StreamSelection {
@@ -51,7 +51,7 @@ fn triples(diagnostics: &[Diagnostic]) -> Vec<(&'static str, &str, &'static str)
 }
 
 fn assert_pinned(destination: &Value, selected: usize, expected: &[(&str, &str, &str)]) {
-    runnel_iceberg::register();
+    clyote_iceberg::register();
     let streams: Vec<StreamSelection> = (0..selected).map(stream).collect();
     let diagnostics = ObjectDestinationContract::new("test-object").validate(destination, &streams);
     assert_eq!(triples(&diagnostics), expected);
@@ -68,7 +68,7 @@ fn two_selected_streams_refuse_the_iceberg_table() {
         &iceberg_document(),
         2,
         &[(
-            "RNL-DESTINATION-ICEBERG-STREAM-COUNT",
+            "CLY-DESTINATION-ICEBERG-STREAM-COUNT",
             "/streams",
             "An Iceberg table publishes exactly one selected stream in this release.",
         )],
@@ -92,7 +92,7 @@ fn a_template_with_no_streams_or_a_wrong_placeholder_is_refused() {
         &doc,
         0,
         &[(
-            "RNL-DESTINATION-ICEBERG-STREAM-COUNT",
+            "CLY-DESTINATION-ICEBERG-STREAM-COUNT",
             "/streams",
             "An Iceberg table publishes exactly one selected stream in this release.",
         )],
@@ -103,7 +103,7 @@ fn a_template_with_no_streams_or_a_wrong_placeholder_is_refused() {
             &doc,
             1,
             &[(
-                "RNL-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
+                "CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
                 "/iceberg/table",
                 "An Iceberg table template needs exactly one {stream} placeholder, with letters, digits, underscores or hyphens around it, and at most 128 characters after expansion.",
             )],
@@ -119,7 +119,7 @@ fn avro_format_refuses_the_iceberg_table() {
         &doc,
         1,
         &[(
-            "RNL-DESTINATION-ICEBERG-FORMAT-INVALID",
+            "CLY-DESTINATION-ICEBERG-FORMAT-INVALID",
             "/format",
             "An Iceberg table writes Parquet data files.",
         )],
@@ -135,12 +135,12 @@ fn an_unknown_write_mode_is_reported_by_both_rules_iceberg_first() {
         1,
         &[
             (
-                "RNL-DESTINATION-ICEBERG-WRITE-MODE-INVALID",
+                "CLY-DESTINATION-ICEBERG-WRITE-MODE-INVALID",
                 "/write_mode",
                 "An Iceberg table supports append, append_deduped, overwrite and overwrite_deduped.",
             ),
             (
-                "RNL-DESTINATION-WRITE-MODE-INVALID",
+                "CLY-DESTINATION-WRITE-MODE-INVALID",
                 "/write_mode",
                 "Destination write_mode must be append, overwrite, append_deduped, or overwrite_deduped.",
             ),
@@ -158,12 +158,12 @@ fn append_deduped_with_deferred_compaction_is_refused_by_both_rules() {
         1,
         &[
             (
-                "RNL-DESTINATION-ICEBERG-COMPACTION-INVALID",
+                "CLY-DESTINATION-ICEBERG-COMPACTION-INVALID",
                 "/compact_every_runs",
                 "append_deduped on an Iceberg table needs compact_every_runs 1, so each snapshot is duplicate-free.",
             ),
             (
-                "RNL-DESTINATION-COMPACTION-INVALID",
+                "CLY-DESTINATION-COMPACTION-INVALID",
                 "/compact_every_runs",
                 "compact_every_runs must be a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected.",
             ),
@@ -196,17 +196,17 @@ fn iceberg_date_partitioning_validation() {
         1,
         &[
             (
-                "RNL-DESTINATION-ICEBERG-COMPACTION-INVALID",
+                "CLY-DESTINATION-ICEBERG-COMPACTION-INVALID",
                 "/compact_every_runs",
                 "append_deduped on an Iceberg table needs compact_every_runs 1, so each snapshot is duplicate-free.",
             ),
             (
-                "RNL-DESTINATION-COMPACTION-INVALID",
+                "CLY-DESTINATION-COMPACTION-INVALID",
                 "/compact_every_runs",
                 "compact_every_runs must be a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected.",
             ),
             (
-                "RNL-DESTINATION-DATE-PARTITIONING-INVALID",
+                "CLY-DESTINATION-DATE-PARTITIONING-INVALID",
                 "/stream_overrides",
                 "A stream date partition requires run-level publication and immediate compaction without continuation.",
             ),
@@ -219,7 +219,7 @@ fn iceberg_date_partitioning_validation() {
         &avro,
         1,
         &[(
-            "RNL-DESTINATION-ICEBERG-FORMAT-INVALID",
+            "CLY-DESTINATION-ICEBERG-FORMAT-INVALID",
             "/format",
             "An Iceberg table writes Parquet data files.",
         )],
@@ -232,7 +232,7 @@ fn iceberg_date_partitioning_validation() {
         &overridden,
         1,
         &[(
-            "RNL-DESTINATION-ICEBERG-PARTITIONING-INVALID",
+            "CLY-DESTINATION-ICEBERG-PARTITIONING-INVALID",
             "/stream_overrides",
             "An Iceberg table takes date_partitioning in the output block only; remove it from the stream.",
         )],
@@ -247,7 +247,7 @@ fn a_missing_iceberg_object_is_refused_and_stops_the_iceberg_checks() {
         &doc,
         1,
         &[(
-            "RNL-DESTINATION-ICEBERG-INVALID",
+            "CLY-DESTINATION-ICEBERG-INVALID",
             "/iceberg",
             "An Iceberg table requires iceberg.catalog, iceberg.namespace and iceberg.table.",
         )],
@@ -262,7 +262,7 @@ fn a_catalog_that_is_not_biglake_is_refused() {
         &doc,
         1,
         &[(
-            "RNL-DESTINATION-ICEBERG-CATALOG-INVALID",
+            "CLY-DESTINATION-ICEBERG-CATALOG-INVALID",
             "/iceberg/catalog",
             "The catalog must be biglake with an https uri and a non-empty warehouse.",
         )],
@@ -277,7 +277,7 @@ fn a_catalog_uri_that_is_not_https_is_refused() {
         &doc,
         1,
         &[(
-            "RNL-DESTINATION-ICEBERG-CATALOG-INVALID",
+            "CLY-DESTINATION-ICEBERG-CATALOG-INVALID",
             "/iceberg/catalog",
             "The catalog must be biglake with an https uri and a non-empty warehouse.",
         )],
@@ -292,7 +292,7 @@ fn an_empty_catalog_warehouse_is_refused() {
         &doc,
         1,
         &[(
-            "RNL-DESTINATION-ICEBERG-CATALOG-INVALID",
+            "CLY-DESTINATION-ICEBERG-CATALOG-INVALID",
             "/iceberg/catalog",
             "The catalog must be biglake with an https uri and a non-empty warehouse.",
         )],
@@ -309,12 +309,12 @@ fn an_empty_namespace_and_a_table_with_a_space_are_both_refused() {
         1,
         &[
             (
-                "RNL-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
+                "CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
                 "/iceberg/namespace",
                 "Iceberg namespace must be 1 to 8 levels separated by dots, each 1-128 letters, digits, underscores or hyphens.",
             ),
             (
-                "RNL-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
+                "CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID",
                 "/iceberg/table",
                 "Iceberg namespace and table names must be 1-128 letters, digits, underscores or hyphens.",
             ),
@@ -331,7 +331,7 @@ fn an_unknown_table_format_is_refused_and_skips_the_iceberg_checks() {
         &doc,
         1,
         &[(
-            "RNL-DESTINATION-TABLE-INVALID",
+            "CLY-DESTINATION-TABLE-INVALID",
             "/table",
             "Destination table must be files or iceberg.",
         )],
@@ -361,7 +361,7 @@ fn a_non_string_table_is_treated_as_absent() {
     assert_pinned(&doc, 1, &[]);
 }
 
-const CATALOG: &str = "RNL-DESTINATION-ICEBERG-CATALOG-INVALID";
+const CATALOG: &str = "CLY-DESTINATION-ICEBERG-CATALOG-INVALID";
 const REST_CATALOG: &str = "A rest catalog needs an https uri of at most 2048 bytes without userinfo, query or fragment, and a non-empty warehouse of at most 2048 bytes when given.";
 const CATALOG_PATH: &str = "/iceberg/catalog";
 const CREDENTIALS_PATH: &str = "/iceberg/catalog/credentials_ref";
@@ -384,12 +384,12 @@ fn rest_document(auth: Value, credentials_ref: Option<&str>) -> Value {
 
 #[test]
 fn a_catalog_credentials_ref_may_not_name_a_serve_token_variable() {
-    for name in runnel_core::secrets::RESERVED_VARIABLES {
+    for name in clyote_core::secrets::RESERVED_VARIABLES {
         assert_pinned(
             &rest_document(json!({"type": "bearer"}), Some(&format!("env:{name}"))),
             1,
             &[(
-                "RNL-SECRET-ENV-RESERVED",
+                "CLY-SECRET-ENV-RESERVED",
                 CREDENTIALS_PATH,
                 "A secret given as env: may not name a serve token variable.",
             )],
@@ -797,7 +797,7 @@ fn iceberg_sigv4_catalog_rules() {
     );
 }
 
-const GLUE: &str = "RNL-DESTINATION-ICEBERG-GLUE-INVALID";
+const GLUE: &str = "CLY-DESTINATION-ICEBERG-GLUE-INVALID";
 
 /// The Glue profile. Every rule is from memory of how Glue behaves and unverified on a live account.
 #[test]
@@ -848,7 +848,7 @@ fn iceberg_glue_profile_rules() {
     let mut gcs = glue_document();
     gcs["type"] = json!("gcs");
     let diagnostics: Vec<&str> = {
-        runnel_iceberg::register();
+        clyote_iceberg::register();
         let streams = [stream(0)];
         let found = ObjectDestinationContract::new("test-object").validate(&gcs, &streams);
         found.iter().map(|diagnostic| diagnostic.code).collect()
@@ -864,7 +864,7 @@ fn iceberg_glue_profile_rules() {
         let mut named = glue_document();
         named["iceberg"][name] = json!(value);
         let expected_path = format!("/iceberg/{name}");
-        runnel_iceberg::register();
+        clyote_iceberg::register();
         let found = ObjectDestinationContract::new("test-object").validate(&named, &[stream(0)]);
         assert!(
             found.iter().any(|diagnostic| diagnostic.code == GLUE
@@ -886,7 +886,7 @@ fn iceberg_glue_profile_rules() {
 /// The validation of an `azure_blob` destination, whose namespace is the container and which has
 /// no `bucket`. The contract names the container as its namespace field, as the destination does.
 fn assert_pinned_azure(destination: &Value, expected: &[(&str, &str, &str)]) {
-    runnel_iceberg::register();
+    clyote_iceberg::register();
     let diagnostics = ObjectDestinationContract::new("test-object")
         .with_namespace_field("container")
         .validate(destination, &[stream(0)]);
@@ -953,7 +953,7 @@ fn iceberg_biglake_is_refused_for_an_azure_destination() {
 }
 
 const NAMESPACE_MESSAGE: &str = "Iceberg namespace must be 1 to 8 levels separated by dots, each 1-128 letters, digits, underscores or hyphens.";
-const IDENTIFIER: &str = "RNL-DESTINATION-ICEBERG-IDENTIFIER-INVALID";
+const IDENTIFIER: &str = "CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID";
 
 /// A rest catalog takes a namespace of up to eight levels separated by dots; every level is an
 /// identifier. A table name stays one identifier.

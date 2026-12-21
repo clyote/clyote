@@ -3,13 +3,13 @@
   "stages": [
     {
       "audio": {
-        "content_type": "_runnel_file_content_type",
+        "content_type": "_clyote_file_content_type",
         "max_bytes": 104857600,
         "max_seconds": 3600,
-        "path": "_runnel_file_path",
-        "sha256": "_runnel_file_sha256",
-        "size": "_runnel_file_bytes",
-        "status": "_runnel_file_status",
+        "path": "_clyote_file_path",
+        "sha256": "_clyote_file_sha256",
+        "size": "_clyote_file_bytes",
+        "status": "_clyote_file_status",
         "status_in": [
           "stored",
           "reused"
@@ -25,7 +25,7 @@
           "max_output_tokens_per_item": 8192
         },
         "global": {
-          "key": "RUNNEL_TOKEN_LIMIT",
+          "key": "CLYOTE_TOKEN_LIMIT",
           "ledger": "<LEDGER>",
           "limit": 1000000,
           "period": "month",
@@ -157,7 +157,7 @@
               "reads": "operation.transcript"
             }
           ],
-          "order_by": "_runnel_enrich_enriched_at",
+          "order_by": "_clyote_enrich_enriched_at",
           "pipeline_id": "herbarium-memos-enriched--memo_enrichment",
           "primary_key": [
             "survey_id",
@@ -166,37 +166,37 @@
           "schema": {
             "additionalProperties": false,
             "properties": {
-              "_runnel_enrich_cost_usd": {
+              "_clyote_enrich_cost_usd": {
                 "minimum": 0,
                 "type": [
                   "number",
                   "null"
                 ]
               },
-              "_runnel_enrich_digest": {
+              "_clyote_enrich_digest": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "_runnel_enrich_enriched_at": {
+              "_clyote_enrich_enriched_at": {
                 "format": "date-time",
                 "type": "string"
               },
-              "_runnel_enrich_errors_json": {
+              "_clyote_enrich_errors_json": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "_runnel_enrich_input_tokens": {
+              "_clyote_enrich_input_tokens": {
                 "minimum": 0,
                 "type": [
                   "integer",
                   "null"
                 ]
               },
-              "_runnel_enrich_mode": {
+              "_clyote_enrich_mode": {
                 "enum": [
                   "online",
                   "batch",
@@ -207,26 +207,26 @@
                   "null"
                 ]
               },
-              "_runnel_enrich_model": {
+              "_clyote_enrich_model": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "_runnel_enrich_model_version": {
+              "_clyote_enrich_model_version": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "_runnel_enrich_output_tokens": {
+              "_clyote_enrich_output_tokens": {
                 "minimum": 0,
                 "type": [
                   "integer",
                   "null"
                 ]
               },
-              "_runnel_enrich_status": {
+              "_clyote_enrich_status": {
                 "enum": [
                   "succeeded",
                   "partial",
@@ -362,7 +362,7 @@
             "required": [
               "survey_id",
               "memo_id",
-              "_runnel_enrich_status",
+              "_clyote_enrich_status",
               "growth_topic_taxonomy_version",
               "visit_reason_taxonomy_version"
             ],
@@ -373,5 +373,5 @@
       ]
     }
   ],
-  "tool": "runnel-enrich"
+  "tool": "clyote-enrich"
 }

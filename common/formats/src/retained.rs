@@ -1,7 +1,7 @@
 //! Estimated heap retained by a deduplicating sink, charged against its buffer limit. The
-//! estimate of one value is `runnel_core::execution::retained_value_bytes`, the one the runtime
+//! estimate of one value is `clyote_core::execution::retained_value_bytes`, the one the runtime
 //! charges everywhere else.
-use runnel_core::execution::{DestinationBufferMetrics, ExecutionError};
+use clyote_core::execution::{DestinationBufferMetrics, ExecutionError};
 
 /// Running total of the estimated heap a sink retains, with its peak and limit.
 #[derive(Clone, Copy, Debug)]

@@ -1,4 +1,4 @@
-//! `runnel-enrich taxonomy drift`: the next taxonomy version, when the labels stop covering the items.
+//! `clyote-enrich taxonomy drift`: the next taxonomy version, when the labels stop covering the items.
 //!
 //! Every committed run leaves the stats of its classifications in the store ([`crate::stats`]). The
 //! check sums the stats of the active taxonomy version over the configured window, and acts only
@@ -12,17 +12,17 @@
 //! The command exits with `0` when the check ran (a draft was written, one was already there, or
 //! there was nothing to do), `2` when it refuses before reading the store (invalid documents, no
 //! approved taxonomy yet), and `3` when the store fails or the event could not be sent after the
-//! draft was written. `runnel-enrich run` makes the same check after a commit for each classification that
+//! draft was written. `clyote-enrich run` makes the same check after a commit for each classification that
 //! sets `drift`, and only warns when it fails.
 
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::CommitControlPort;
-use runnel_enrich::drift::{Sums, Verdict, judge, seed_draft, sum, window_days};
-use runnel_enrich::{CreateOutcome, Diagnostic, Drift, Taxonomy};
-use runnel_runtime::result::{Console, start_failed};
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::CommitControlPort;
+use clyote_enrich::drift::{Sums, Verdict, judge, seed_draft, sum, window_days};
+use clyote_enrich::{CreateOutcome, Diagnostic, Drift, Taxonomy};
+use clyote_runtime::result::{Console, start_failed};
 use serde_json::{Value, json};
 
 use super::{Documents, Target, failed, refuse, select};
@@ -202,8 +202,8 @@ pub fn production_announcer()
     |loaded, key, version, data| {
         #[cfg(feature = "events")]
         {
-            runnel_runtime::events::announce(loaded, EVENT_TYPE, key, version, data)
-                .map(|sent| sent == runnel_runtime::events::Announced::Sent)
+            clyote_runtime::events::announce(loaded, EVENT_TYPE, key, version, data)
+                .map(|sent| sent == clyote_runtime::events::Announced::Sent)
                 .map_err(|error| error.code().to_owned())
         }
         #[cfg(not(feature = "events"))]
@@ -277,7 +277,7 @@ pub fn check<C: CommitControlPort + Send>(
     let today = now.format(DAY_FORMAT).to_string();
     let days = window_days(&today, settings.drift.window_days).unwrap_or_default();
     let next_version = approved.version.saturating_add(1);
-    let store_object = runnel_enrich::draft_path(&loaded.pipeline_id, &approved.name, next_version);
+    let store_object = clyote_enrich::draft_path(&loaded.pipeline_id, &approved.name, next_version);
     let mut checked = Checked {
         status: Status::Exists,
         event: Event::NotDue,
@@ -371,7 +371,7 @@ pub(crate) fn after_run<C: CommitControlPort + Send>(
 }
 
 /// Reports what a drift check found. The share, the version and the object of the draft are in the
-/// result of `runnel-enrich taxonomy drift`; the log line says only that a draft exists.
+/// result of `clyote-enrich taxonomy drift`; the log line says only that a draft exists.
 fn report(checked: &Checked) {
     if checked.status == Status::Proposed {
         notice::warning(Warning::TaxonomyDrifted, Some("drift_check"));
@@ -515,6 +515,6 @@ pub fn execute_with(
     );
     match checked.event {
         Event::Failed(_) => super::EXIT_FAILED,
-        _ => runnel_runtime::exit::EXIT_SUCCESS,
+        _ => clyote_runtime::exit::EXIT_SUCCESS,
     }
 }

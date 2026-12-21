@@ -1,4 +1,4 @@
-//! The integration test executable of `runnel-kafka`, next to the standalone `broker` target
+//! The integration test executable of `clyote-kafka`, next to the standalone `broker` target
 //! (see `Cargo.toml` for why).
 //!
 //! Cargo links one executable for every file of `tests/`, so the crate turns the automatic

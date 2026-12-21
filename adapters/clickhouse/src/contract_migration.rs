@@ -1,5 +1,5 @@
 //! The columns an output contract version renames in the tables of a ClickHouse destination: the
-//! check a run makes before it writes, and the in-place rename of `runnel-ops migrate`.
+//! check a run makes before it writes, and the in-place rename of `clyote-ops migrate`.
 //!
 //! ClickHouse keeps no commit pointer and records no version, so the column names a table holds
 //! are the version it was written under. A table that still has an old name is refused by a run,
@@ -8,9 +8,9 @@
 use crate::client::ClickHouseClient;
 use crate::sink::target_table_name;
 use crate::types::quote_identifier;
-use runnel_core::commit::{MIGRATION_REQUIRED, RunFailure, STEPS};
-use runnel_core::destinations::TableRename;
-use runnel_core::execution::HttpPort;
+use clyote_core::commit::{MIGRATION_REQUIRED, RunFailure, STEPS};
+use clyote_core::destinations::TableRename;
+use clyote_core::execution::HttpPort;
 use std::collections::BTreeMap;
 
 /// The cause of a table that has both the old and the new name of a column.

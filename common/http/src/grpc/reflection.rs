@@ -6,10 +6,10 @@
 //! build a descriptor pool from what came back. The exchange is bounded in files, bytes and time.
 use super::codec::RawCodec;
 use bytes::Bytes;
+use clyote_core::execution::GrpcFailure;
 use prost::Message;
 use prost_reflect::DescriptorPool;
 use prost_types::FileDescriptorProto;
-use runnel_core::execution::GrpcFailure;
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,

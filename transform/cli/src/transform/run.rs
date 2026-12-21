@@ -1,6 +1,6 @@
 //! The run path of the `transform` block.
 //!
-//! A pipeline with a block reads the committed view of another pipeline (a `runnel-view`
+//! A pipeline with a block reads the committed view of another pipeline (a `clyote-view`
 //! source) or the Parquet objects under a storage prefix (a `files` source). The run is the *input
 //! run*. Its sink spools every page and writes nothing. When the source has read everything, the
 //! sink's finish runs the stage: every output's SQL and every destination schema check complete
@@ -14,7 +14,7 @@
 //! grow with the number of rows.
 //!
 //! The commit protocol (output pipelines `<pipeline>--<table>`, keys, lease, replay) is the
-//! shared derived-output runner's, `runnel_runtime::derived`. This module keeps what is Runnel Transform's:
+//! shared derived-output runner's, `clyote_runtime::derived`. This module keeps what is Clyote Transform's:
 //! the `transform` block read as a [`TransformPlan`], and the stage as a closure over DataFusion,
 //! [`SqlProducer`].
 
@@ -25,23 +25,23 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{CommitControlPort, LeasePolicy, RunFailure, RunManifest};
-use runnel_core::execution::{
+use clyote_core::commit::{CommitControlPort, LeasePolicy, RunFailure, RunManifest};
+use clyote_core::execution::{
     CancellationPort, Clock, DeduplicationProgress, ExecutionError, HttpPort, Limits, SecretPort,
 };
-use runnel_core::transform::TransformBlock;
-use runnel_core::{ValidatedConfiguration, ValidationFailure};
-use runnel_runtime::derived::Block;
-pub use runnel_runtime::derived::output::{
+use clyote_core::transform::TransformBlock;
+use clyote_core::{ValidatedConfiguration, ValidationFailure};
+use clyote_runtime::derived::Block;
+pub use clyote_runtime::derived::output::{
     OutputConfig, OutputDocuments, OutputSpec, destination_value, output_documents, output_run_id,
     owner_marker_path, refuse, stream_names,
 };
-use runnel_runtime::derived::run::{self as derived, Emit, Inputs, OutputProducer, Relations};
-pub use runnel_runtime::derived::run::{
+use clyote_runtime::derived::run::{self as derived, Emit, Inputs, OutputProducer, Relations};
+pub use clyote_runtime::derived::run::{
     NestedRun, NoHttp, NoSecrets, OutputRetry, OutputRunner, StageContext, refused,
 };
-use runnel_runtime::derived::spool::Spooled;
-use runnel_transform::Limits as TransformLimits;
+use clyote_runtime::derived::spool::Spooled;
+use clyote_transform::Limits as TransformLimits;
 
 use super::shared::SharedControl;
 use super::sink::Captured;
@@ -77,7 +77,7 @@ pub struct Stage<C> {
 }
 
 impl<C> Stage<C> {
-    /// The shared runner's stage, with Runnel Transform's SQL as the producer of each output's rows.
+    /// The shared runner's stage, with Clyote Transform's SQL as the producer of each output's rows.
     fn into_derived(self) -> derived::Stage<C> {
         derived::Stage {
             block: Block::TRANSFORM,
@@ -208,7 +208,7 @@ impl OutputProducer for SqlProducer {
     }
 
     /// The output's SQL over the spooled input, read batch by batch, with each result batch
-    /// checked and handed to `emit` as the query makes it. The input's size has Runnel Transform's own
+    /// checked and handed to `emit` as the query makes it. The input's size has Clyote Transform's own
     /// limits, in rows and bytes of tables; the memory budget bounds the query's working memory.
     fn produce_streaming(
         &mut self,
@@ -228,11 +228,11 @@ impl OutputProducer for SqlProducer {
             max_memory_bytes: self.memory_bytes,
             ..LIMITS
         };
-        let relations: BTreeMap<String, Arc<dyn runnel_transform::Relation>> = inputs
+        let relations: BTreeMap<String, Arc<dyn clyote_transform::Relation>> = inputs
             .spooled()
             .iter()
             .map(|(name, spooled)| {
-                let relation: Arc<dyn runnel_transform::Relation> =
+                let relation: Arc<dyn clyote_transform::Relation> =
                     Arc::new(SpooledRelation(spooled.clone()));
                 (name.clone(), relation)
             })
@@ -281,12 +281,12 @@ impl OutputProducer for SqlProducer {
 /// it.
 struct SpooledRelation(Spooled);
 
-impl runnel_transform::Relation for SpooledRelation {
+impl clyote_transform::Relation for SpooledRelation {
     fn schema(&self) -> SchemaRef {
         self.0.schema()
     }
 
-    fn scan(&self) -> runnel_transform::Batches {
+    fn scan(&self) -> clyote_transform::Batches {
         Box::new(
             self.0
                 .scan()
@@ -295,15 +295,15 @@ impl runnel_transform::Relation for SpooledRelation {
     }
 }
 
-/// Whether the loaded pipeline has an `enrich` block, which Runnel Enrich runs and Runnel Transform refuses.
+/// Whether the loaded pipeline has an `enrich` block, which Clyote Enrich runs and Clyote Transform refuses.
 pub fn has_enrich(loaded: &ValidatedConfiguration) -> bool {
-    runnel_core::transform::pipeline_document(&loaded.pipeline_bytes)
+    clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
         .is_some_and(|pipeline| pipeline.get("enrich").is_some())
 }
 
 /// Whether the loaded pipeline has a `transform` block.
 pub fn has_block(loaded: &ValidatedConfiguration) -> bool {
-    runnel_core::transform::pipeline_document(&loaded.pipeline_bytes)
+    clyote_core::transform::pipeline_document(&loaded.pipeline_bytes)
         .is_some_and(|pipeline| pipeline.get("transform").is_some())
 }
 
@@ -311,7 +311,7 @@ pub fn has_block(loaded: &ValidatedConfiguration) -> bool {
 pub fn plan_of(
     loaded: &ValidatedConfiguration,
 ) -> Result<Option<TransformPlan>, ValidationFailure> {
-    let Some(pipeline) = runnel_core::transform::pipeline_document(&loaded.pipeline_bytes) else {
+    let Some(pipeline) = clyote_core::transform::pipeline_document(&loaded.pipeline_bytes) else {
         return Ok(None);
     };
     let Some(block) = pipeline.get("transform") else {
@@ -319,7 +319,7 @@ pub fn plan_of(
     };
     let destination = destination_value(loaded);
     let parsed: TransformBlock =
-        runnel_core::transform::parse(block, &pipeline).map_err(ValidationFailure)?;
+        clyote_core::transform::parse(block, &pipeline).map_err(ValidationFailure)?;
     let kind = TargetKind::for_destination(&loaded.destination_bytes);
     let dir = loaded.pipeline_dir.as_deref().unwrap_or(Path::new("."));
     let mut outputs = Vec::with_capacity(parsed.outputs.len());
@@ -331,23 +331,23 @@ pub fn plan_of(
             .cloned()
             .ok_or_else(|| {
                 refuse(
-                    "RNL-TRANSFORM-TARGET-MISSING",
+                    "CLY-TRANSFORM-TARGET-MISSING",
                     &at,
                     "An output table has no destination table schema to check its rows against.",
                 )
             })?;
         if let Some(column) = &output.order_by
-            && !runnel_core::transform::order_column_is_typed(&schema, column)
+            && !clyote_core::transform::order_column_is_typed(&schema, column)
         {
             return Err(refuse(
-                "RNL-TRANSFORM-ORDER-INVALID",
+                "CLY-TRANSFORM-ORDER-INVALID",
                 &format!("{at}/order_by"),
                 "order_by names one column that the output's stream schema declares as an integer or a date-time string.",
             ));
         }
         let sql = read_sql(dir, &dir.join(&output.sql_path)).ok_or_else(|| {
             refuse(
-                "RNL-TRANSFORM-SQL-UNREADABLE",
+                "CLY-TRANSFORM-SQL-UNREADABLE",
                 &format!("{at}/sql"),
                 "The SQL file of an output is not a readable text file of at most 1 MiB.",
             )
@@ -383,11 +383,11 @@ pub fn output_configurations(
     loaded: &ValidatedConfiguration,
     plan: &TransformPlan,
 ) -> Result<Vec<OutputConfig>, ValidationFailure> {
-    runnel_runtime::derived::output::output_configurations(
+    clyote_runtime::derived::output::output_configurations(
         Block::TRANSFORM,
         loaded,
         &plan.outputs,
-        loaded.source_type == runnel_files::SOURCE_TYPE,
+        loaded.source_type == clyote_files::SOURCE_TYPE,
     )
 }
 

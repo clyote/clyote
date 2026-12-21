@@ -4,8 +4,8 @@
 //! references. Repeated physical rows are intentional. Output is decoded and checked
 //! as each object is uploaded, then discarded; no output view is retained in memory.
 use super::*;
-use runnel_core::commit::{self, PreparedStream, SourceSyncMode, WriteMode};
-use runnel_core::execution::{DeduplicationProgress, DestinationFormat};
+use clyote_core::commit::{self, PreparedStream, SourceSyncMode, WriteMode};
+use clyote_core::execution::{DeduplicationProgress, DestinationFormat};
 use std::time::Instant;
 
 const TIMEOUT: Duration = Duration::from_secs(900);
@@ -29,10 +29,10 @@ impl OutputValidation {
         self.paths.update(path.as_bytes());
         let rows = match self.format {
             DestinationFormat::Avro => {
-                runnel_formats::decode_avro_records(bytes, OBJECT_LIMIT, self.max_records)
+                clyote_formats::decode_avro_records(bytes, OBJECT_LIMIT, self.max_records)
             }
             DestinationFormat::Parquet => {
-                runnel_formats::decode_parquet_records(bytes, OBJECT_LIMIT, self.max_records)
+                clyote_formats::decode_parquet_records(bytes, OBJECT_LIMIT, self.max_records)
             }
             DestinationFormat::Csv => {
                 unreachable!("the maintenance gate covers Avro and Parquet only")
@@ -48,7 +48,7 @@ impl OutputValidation {
         for mut row in rows {
             let object = row.as_object_mut().expect("output row is an object");
             assert_eq!(
-                object.remove("_runnel_partition_date"),
+                object.remove("_clyote_partition_date"),
                 Some(Value::String("2026-10-01".into()))
             );
             assert_eq!(
@@ -87,8 +87,8 @@ fn load_pair(
     name: &str,
     format: &str,
 ) -> (
-    runnel_core::ValidatedConfiguration,
-    runnel_core::ValidatedConfiguration,
+    clyote_core::ValidatedConfiguration,
+    clyote_core::ValidatedConfiguration,
 ) {
     // Use the same source and pipeline bytes for both configurations.
     drop(load(name, "full_refresh", format, "append"));
@@ -112,7 +112,7 @@ fn load_pair(
 
 fn seed(
     store: &MemoryStore,
-    source: &runnel_core::ValidatedConfiguration,
+    source: &clyote_core::ValidatedConfiguration,
     pages: usize,
 ) -> (String, ObjectRef) {
     // Keep this host/cgroup workload within the CLI's default input-object budget.
@@ -184,12 +184,12 @@ fn seed(
             .as_ref()
             .unwrap()
             .clone();
-        assert_eq!(runnel_core::digest::sha256_hex(&shared), template.sha256);
+        assert_eq!(clyote_core::digest::sha256_hex(&shared), template.sha256);
         (1..pages)
             .map(|i| {
                 state.next_generation += 1;
                 let generation = state.next_generation;
-                let path = format!("_runnel/staging/{PIPELINE_ID}/{run}/{attempt}/copy-{i:05}");
+                let path = format!("_clyote/staging/{PIPELINE_ID}/{run}/{attempt}/copy-{i:05}");
                 assert!(
                     state
                         .outputs
@@ -255,10 +255,10 @@ fn run(format: &str, default_batch: bool) {
         .unwrap();
     let expected = match format {
         DestinationFormat::Avro => {
-            runnel_formats::decode_avro_records(&template_bytes, OBJECT_LIMIT, PAGE_SIZE)
+            clyote_formats::decode_avro_records(&template_bytes, OBJECT_LIMIT, PAGE_SIZE)
         }
         DestinationFormat::Parquet => {
-            runnel_formats::decode_parquet_records(&template_bytes, OBJECT_LIMIT, PAGE_SIZE)
+            clyote_formats::decode_parquet_records(&template_bytes, OBJECT_LIMIT, PAGE_SIZE)
         }
         DestinationFormat::Csv => unreachable!("the maintenance gate covers Avro and Parquet only"),
         DestinationFormat::Orc => unreachable!("the maintenance gate covers Avro and Parquet only"),
@@ -270,12 +270,12 @@ fn run(format: &str, default_batch: bool) {
     assert_eq!(expected.len(), PAGE_SIZE);
     drop(template_bytes);
     let batch = if default_batch {
-        runnel_formats::BatchLimits::run_default()
+        clyote_formats::BatchLimits::run_default()
     } else {
         // Bounded output objects keep the ordinary memory gate's verifier small.
-        runnel_formats::BatchLimits {
+        clyote_formats::BatchLimits {
             records: PAGE_SIZE,
-            ..runnel_formats::BatchLimits::run_default()
+            ..clyote_formats::BatchLimits::run_default()
         }
     };
     store.0.lock().unwrap().maintenance_validation = Some(OutputValidation {
@@ -347,7 +347,7 @@ fn run(format: &str, default_batch: bool) {
     .unwrap()
     .unwrap();
     let mapper = target.plan.mapper_of(0).unwrap();
-    let mapping = runnel_formats::RepartitionMapping::new(
+    let mapping = clyote_formats::RepartitionMapping::new(
         &source_document,
         &plan.source_identity,
         mapper.identity_document(),
@@ -364,7 +364,7 @@ fn run(format: &str, default_batch: bool) {
     let mut output_bytes = 0u64;
     let mut output_files = 0usize;
     // Bind the fixture operation and its effective limits just as the saved CLI plan does.
-    let binding = runnel_core::digest::sha256_hex(
+    let binding = clyote_core::digest::sha256_hex(
         serde_json::to_vec(&(
             &plan,
             "maintenance",
@@ -404,7 +404,7 @@ fn run(format: &str, default_batch: bool) {
                 mapper.identity_document(),
                 TIMEOUT,
             )?;
-            let mut writer = runnel_formats::RepartitionWriter::new(
+            let mut writer = clyote_formats::RepartitionWriter::new(
                 mapping,
                 store.clone(),
                 destination,
@@ -594,7 +594,7 @@ fn fixture_rejects_wrong_generation_and_changed_bytes() {
     let reference = ObjectRef {
         path: path.into(),
         generation,
-        sha256: runnel_core::digest::sha256_hex(&bytes),
+        sha256: clyote_core::digest::sha256_hex(&bytes),
         bytes: bytes.len() as u64,
         records: 1,
     };

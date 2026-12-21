@@ -4,7 +4,7 @@ mod fixture_pipeline;
 #[cfg(feature = "iceberg")]
 use super::AfterRunBudget;
 use super::{Publications, publications};
-use runnel_core::commit::{IdleRun, RunManifest};
+use clyote_core::commit::{IdleRun, RunManifest};
 
 fn manifest(idle: Option<IdleRun>) -> RunManifest {
     let mut manifest: RunManifest = serde_json::from_value(serde_json::json!({
@@ -83,19 +83,19 @@ fn an_idle_run_publishes_only_what_is_pending_for_the_newest_committed_run() {
 #[cfg(all(feature = "events", feature = "iceberg"))]
 #[test]
 fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleaves() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject,
     };
-    use runnel_core::destinations::{
+    use clyote_core::destinations::{
         DestinationFlags, DestinationRegistration, ObjectDestinationContract,
     };
-    use runnel_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
-    use runnel_core::execution::{
+    use clyote_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
+    use clyote_core::execution::{
         Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled,
         ObjectPort, SecretPort, SecretValue,
     };
-    use runnel_iceberg::TableObjectRead;
-    use runnel_iceberg::rest::{BearerToken, CatalogHttpPort, CatalogHttpResponse, CatalogMethod};
+    use clyote_iceberg::TableObjectRead;
+    use clyote_iceberg::rest::{BearerToken, CatalogHttpPort, CatalogHttpResponse, CatalogMethod};
     use serde_json::{Value, json};
     use std::collections::{BTreeMap, HashMap, VecDeque};
     use std::sync::{Arc, Mutex, Once};
@@ -103,7 +103,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
 
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        let _ = runnel_core::destinations::register(DestinationRegistration {
+        let _ = clyote_core::destinations::register(DestinationRegistration {
             destination_type: "memory-objects",
             contract: Arc::new(ObjectDestinationContract::new("memory-objects")),
             flags: DestinationFlags {
@@ -112,7 +112,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
             },
             terminal_records: None,
         });
-        let _ = runnel_iceberg::register();
+        let _ = clyote_iceberg::register();
     });
 
     #[derive(Default)]
@@ -204,7 +204,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
             if stored.generation != object.generation
                 || stored.bytes.len() > max_bytes
                 || stored.bytes.len() as u64 != object.bytes
-                || runnel_core::digest::sha256_hex(&stored.bytes) != object.sha256
+                || clyote_core::digest::sha256_hex(&stored.bytes) != object.sha256
             {
                 return Err(CommitError::InvalidPreparedOutput);
             }
@@ -289,7 +289,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
             body: Option<Vec<u8>>,
             _: &str,
             _: Duration,
-        ) -> Result<CatalogHttpResponse, runnel_iceberg::CatalogError> {
+        ) -> Result<CatalogHttpResponse, clyote_iceberg::CatalogError> {
             const META: &str = "gs://fixture-bucket/warehouse/items/metadata/00000.metadata.json";
             let reply = |status: u16, val: Value| CatalogHttpResponse {
                 status,
@@ -401,10 +401,10 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
         }
     }
 
-    let dir = std::env::temp_dir().join(format!("runnel-runtime-idle-cap-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clyote-runtime-idle-cap-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = json!({
-        "api_version": "runnel/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
+        "api_version": "clyote/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
         "base_url": "https://api.example.com/",
         "check": {"stream_names": ["items"]},
         "streams": [{
@@ -455,7 +455,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
     let mut dest_doc: Value = serde_json::from_slice(&loaded.destination_bytes).unwrap();
     dest_doc["events"] = json!({
         "topic": "projects/example-project/topics/items",
-        "source": "urn:runnel:example-org:pipelines:example-pipeline",
+        "source": "urn:clyote:example-org:pipelines:example-pipeline",
         "key": "{{ record['id'] }}"
     });
     loaded.destination_bytes = serde_json::to_vec(&dest_doc).unwrap();
@@ -464,7 +464,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
 
     let mut store = FakeStore::default();
     let catalog = FakeCatalog::default();
-    let policy = runnel_core::commit::object_run_lease_policy(60).unwrap();
+    let policy = clyote_core::commit::object_run_lease_policy(60).unwrap();
     let mut clock = FixedClock("2026-09-27T00:00:00Z".parse().unwrap());
     let mut publisher = FakePublisher {
         fail: true,
@@ -483,7 +483,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
         "a1",
         "w1",
         &Limits::default(),
-        runnel_formats::BatchLimits::run_default(),
+        clyote_formats::BatchLimits::run_default(),
         store.clone(),
         &mut store,
         &mut FakeHttp(VecDeque::from([(
@@ -593,7 +593,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
                 "a2",
                 "wa",
                 &Limits::default(),
-                runnel_formats::BatchLimits::run_default(),
+                clyote_formats::BatchLimits::run_default(),
                 store_for_a.clone(),
                 &mut store_for_a,
                 &mut FakeHttp(VecDeque::from([(
@@ -635,7 +635,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
 #[cfg(feature = "iceberg")]
 #[test]
 fn the_catalog_a_biglake_retry_opens_ends_by_the_budget_of_the_retry() {
-    use runnel_core::destinations::{
+    use clyote_core::destinations::{
         DestinationFlags, DestinationRegistration, ObjectDestinationContract,
     };
     use serde_json::json;
@@ -643,7 +643,7 @@ fn the_catalog_a_biglake_retry_opens_ends_by_the_budget_of_the_retry() {
     use std::time::Duration;
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        let _ = runnel_core::destinations::register(DestinationRegistration {
+        let _ = clyote_core::destinations::register(DestinationRegistration {
             destination_type: "memory-objects",
             contract: Arc::new(ObjectDestinationContract::new("memory-objects")),
             flags: DestinationFlags {
@@ -652,12 +652,12 @@ fn the_catalog_a_biglake_retry_opens_ends_by_the_budget_of_the_retry() {
             },
             terminal_records: None,
         });
-        let _ = runnel_iceberg::register();
+        let _ = clyote_iceberg::register();
     });
-    let dir = std::env::temp_dir().join(format!("runnel-runtime-biglake-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clyote-runtime-biglake-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = json!({
-        "api_version": "runnel/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
+        "api_version": "clyote/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
         "base_url": "https://api.example.com/",
         "check": {"stream_names": ["items"]},
         "streams": [{
@@ -698,23 +698,23 @@ fn the_catalog_a_biglake_retry_opens_ends_by_the_budget_of_the_retry() {
     // The catalog the retry opens, counting the calls that reach it.
     #[derive(Default)]
     struct Reached(Arc<std::sync::Mutex<Vec<(&'static str, Duration)>>>);
-    impl runnel_iceberg::IcebergCatalog for Reached {
+    impl clyote_iceberg::IcebergCatalog for Reached {
         fn ensure_namespace(
             &mut self,
             _: &str,
             timeout: Duration,
-        ) -> Result<(), runnel_iceberg::CatalogError> {
+        ) -> Result<(), clyote_iceberg::CatalogError> {
             self.0.lock().unwrap().push(("ensure_namespace", timeout));
-            Err(runnel_iceberg::CatalogError::Transport)
+            Err(clyote_iceberg::CatalogError::Transport)
         }
         fn load_table(
             &mut self,
             _: &str,
             _: &str,
             timeout: Duration,
-        ) -> Result<Option<runnel_iceberg::LoadedTable>, runnel_iceberg::CatalogError> {
+        ) -> Result<Option<clyote_iceberg::LoadedTable>, clyote_iceberg::CatalogError> {
             self.0.lock().unwrap().push(("load_table", timeout));
-            Err(runnel_iceberg::CatalogError::Transport)
+            Err(clyote_iceberg::CatalogError::Transport)
         }
         fn create_table(
             &mut self,
@@ -724,9 +724,9 @@ fn the_catalog_a_biglake_retry_opens_ends_by_the_budget_of_the_retry() {
             _: &serde_json::Value,
             _: &serde_json::Value,
             timeout: Duration,
-        ) -> Result<runnel_iceberg::LoadedTable, runnel_iceberg::CatalogError> {
+        ) -> Result<clyote_iceberg::LoadedTable, clyote_iceberg::CatalogError> {
             self.0.lock().unwrap().push(("create_table", timeout));
-            Err(runnel_iceberg::CatalogError::Transport)
+            Err(clyote_iceberg::CatalogError::Transport)
         }
         fn commit(
             &mut self,
@@ -735,9 +735,9 @@ fn the_catalog_a_biglake_retry_opens_ends_by_the_budget_of_the_retry() {
             _: Vec<serde_json::Value>,
             _: Vec<serde_json::Value>,
             timeout: Duration,
-        ) -> Result<runnel_iceberg::CommitOutcome, runnel_iceberg::CatalogError> {
+        ) -> Result<clyote_iceberg::CommitOutcome, clyote_iceberg::CatalogError> {
             self.0.lock().unwrap().push(("commit", timeout));
-            Err(runnel_iceberg::CatalogError::Transport)
+            Err(clyote_iceberg::CatalogError::Transport)
         }
     }
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));

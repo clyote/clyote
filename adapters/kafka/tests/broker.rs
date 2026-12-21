@@ -1,7 +1,7 @@
 //! Run-level proofs of the Kafka destination against a disposable broker on this machine.
 //!
-//! Every test is ignored by default and needs `RUNNEL_TEST_KAFKA_DISPOSABLE=1` and
-//! `RUNNEL_TEST_KAFKA_PORT`, the loopback port of a broker that takes plain connections and may be
+//! Every test is ignored by default and needs `CLYOTE_TEST_KAFKA_DISPOSABLE=1` and
+//! `CLYOTE_TEST_KAFKA_PORT`, the loopback port of a broker that takes plain connections and may be
 //! thrown away (Apache Kafka or Redpanda; `dev/scripts/test-kafka-local.sh` starts one). The broker
 //! must not create a topic on first use: a test that needs a topic creates it, and the test of a
 //! missing topic needs the broker to refuse it. A fake transport stands in for the source, so
@@ -17,10 +17,10 @@ mod incremental_run;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use clyote_core::output_contract::{PAYLOAD_COLUMN, RAW_ID_COLUMN};
+use clyote_kafka::KafkaDestinationRuntime;
 use rskafka::client::ClientBuilder;
 use rskafka::client::partition::UnknownTopicHandling;
-use runnel_core::output_contract::{PAYLOAD_COLUMN, RAW_ID_COLUMN};
-use runnel_kafka::KafkaDestinationRuntime;
 use serde_json::{Value, json};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -28,15 +28,15 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 /// The loopback port of the disposable broker.
 fn broker_port() -> u16 {
     assert_eq!(
-        std::env::var("RUNNEL_TEST_KAFKA_DISPOSABLE").as_deref(),
+        std::env::var("CLYOTE_TEST_KAFKA_DISPOSABLE").as_deref(),
         Ok("1"),
-        "set RUNNEL_TEST_KAFKA_DISPOSABLE=1 for an owned disposable broker"
+        "set CLYOTE_TEST_KAFKA_DISPOSABLE=1 for an owned disposable broker"
     );
-    std::env::var("RUNNEL_TEST_KAFKA_PORT")
+    std::env::var("CLYOTE_TEST_KAFKA_PORT")
         .ok()
         .and_then(|port| port.parse::<u16>().ok())
         .filter(|port| *port != 0)
-        .expect("RUNNEL_TEST_KAFKA_PORT must be an explicit nonzero port")
+        .expect("CLYOTE_TEST_KAFKA_PORT must be an explicit nonzero port")
 }
 
 fn address() -> String {
@@ -46,7 +46,7 @@ fn address() -> String {
 /// A topic name no other test and no earlier run of this one uses.
 fn unique_topic(label: &str) -> String {
     format!(
-        "runnel-test-{label}-{}-{}",
+        "clyote-test-{label}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
@@ -156,8 +156,8 @@ const START: i64 = 1_780_000_000;
 #[test]
 #[ignore = "needs a disposable broker; see dev/scripts/test-kafka-local.sh"]
 fn a_run_delivers_every_record_as_one_keyed_message() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_kafka::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_kafka::register_destination();
     let admin = Admin::new();
     let topic = unique_topic("keyed");
     admin.create_topic(&topic, 1);
@@ -190,8 +190,8 @@ fn a_run_delivers_every_record_as_one_keyed_message() {
                 .find(|(header, _)| header == name)
                 .map(|(_, value)| String::from_utf8(value.clone()).unwrap())
         };
-        assert_eq!(header("runnel_run_id").as_deref(), Some("run-1"));
-        assert_eq!(header("runnel_stream").as_deref(), Some("items"));
+        assert_eq!(header("clyote_run_id").as_deref(), Some("run-1"));
+        assert_eq!(header("clyote_stream").as_deref(), Some("items"));
     }
 }
 
@@ -199,8 +199,8 @@ fn a_run_delivers_every_record_as_one_keyed_message() {
 #[test]
 #[ignore = "needs a disposable broker; see dev/scripts/test-kafka-local.sh"]
 fn a_compressed_run_reads_back_the_same_messages() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_kafka::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_kafka::register_destination();
     let admin = Admin::new();
     for codec in ["gzip", "snappy"] {
         let topic = unique_topic(codec);
@@ -225,8 +225,8 @@ fn a_compressed_run_reads_back_the_same_messages() {
 #[test]
 #[ignore = "needs a disposable broker; see dev/scripts/test-kafka-local.sh"]
 fn an_unkeyed_run_spreads_over_the_partitions() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_kafka::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_kafka::register_destination();
     let admin = Admin::new();
     let topic = unique_topic("unkeyed");
     admin.create_topic(&topic, 3);
@@ -258,8 +258,8 @@ fn an_unkeyed_run_spreads_over_the_partitions() {
 #[test]
 #[ignore = "needs a disposable broker that does not create topics on first use"]
 fn a_missing_topic_ends_the_run_as_a_failed_write() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_kafka::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_kafka::register_destination();
     let topic = unique_topic("missing");
     let documents = buffered_run::Documents::new("kafka-broker-missing");
     let loaded = documents.load(&destination(&topic, json!({})));
@@ -281,8 +281,8 @@ fn a_missing_topic_ends_the_run_as_a_failed_write() {
 #[test]
 #[ignore = "waits for a connection to be refused; run with the other broker tests"]
 fn an_unreachable_broker_ends_the_run_as_a_failed_write() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_kafka::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_kafka::register_destination();
     // Port 1 of the loopback interface has no listener on a machine that runs this fixture.
     let dead = 1;
     let document = json!({

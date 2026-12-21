@@ -1,5 +1,5 @@
 //! The world of a run test: an origin pipeline committed to a local directory (its rows carry the
-//! landed audio's columns), an enrich pipeline over it with a local destination, and the `runnel-enrich`
+//! landed audio's columns), an enrich pipeline over it with a local destination, and the `clyote-enrich`
 //! binary. Everything is a file in a directory of the test; the model is the fake Vertex.
 #![allow(dead_code)]
 
@@ -10,13 +10,13 @@ use std::sync::Once;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{self, LeasePolicy, TerminalStatus};
-use runnel_core::execution::{
+use clyote_core::commit::{self, LeasePolicy, TerminalStatus};
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled,
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink};
-use runnel_local::LocalObjectStore;
-use runnel_runtime::derived::run::NoSecrets;
+use clyote_formats::{BatchLimits, ConfiguredRecordSink};
+use clyote_local::LocalObjectStore;
+use clyote_runtime::derived::run::NoSecrets;
 use serde_json::{Value, json};
 
 pub const ORIGIN_PIPELINE: &str = "origin-survey_memos";
@@ -24,11 +24,11 @@ const MAX_BYTES: usize = 2 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The audio columns of the origin rows: the names the block's `audio` setting defaults to.
-pub const PATH: &str = "_runnel_file_path";
-pub const SHA256: &str = "_runnel_file_sha256";
-pub const CONTENT_TYPE: &str = "_runnel_file_content_type";
-pub const SIZE: &str = "_runnel_file_bytes";
-pub const STATUS: &str = "_runnel_file_status";
+pub const PATH: &str = "_clyote_file_path";
+pub const SHA256: &str = "_clyote_file_sha256";
+pub const CONTENT_TYPE: &str = "_clyote_file_content_type";
+pub const SIZE: &str = "_clyote_file_bytes";
+pub const STATUS: &str = "_clyote_file_status";
 
 /// One memo of the origin.
 #[derive(Clone)]
@@ -87,7 +87,7 @@ pub enum VersionColumn {
     Plain,
     /// `{type: string, nullable: true}`, what the stub writer of `taxonomy approve` writes.
     Nullable,
-    /// `{type: [string, "null"]}`, what `runnel-enrich describe` prints.
+    /// `{type: [string, "null"]}`, what `clyote-enrich describe` prints.
     Union,
 }
 
@@ -97,7 +97,7 @@ pub struct Settings {
     pub pipeline_id: String,
     pub endpoint: String,
     pub ops: Ops,
-    /// `budget.max_tokens` with `period: day`. Every stage declares one, as `runnel-enrich validate`
+    /// `budget.max_tokens` with `period: day`. Every stage declares one, as `clyote-enrich validate`
     /// requires; the default is far above what a test spends.
     pub max_tokens: Option<u64>,
     /// `budget.period`, as the document spells it.
@@ -205,7 +205,7 @@ impl World {
                     "survey_id": format!("conv-{}", memo.id),
                     "memo_id": memo.id,
                     PATH: format!("file://{}", file.display()),
-                    SHA256: runnel_core::digest::sha256_hex(&bytes),
+                    SHA256: clyote_core::digest::sha256_hex(&bytes),
                     CONTENT_TYPE: "audio/wav",
                     SIZE: bytes.len(),
                     STATUS: memo.status,
@@ -222,7 +222,7 @@ impl World {
         self.write_manifest(
             "origin-source",
             &json!({
-                "api_version": "runnel/v1",
+                "api_version": "clyote/v1",
                 "kind": "manifest",
                 "id": "origin-source",
                 "version": "0.1.0",
@@ -243,7 +243,7 @@ impl World {
         let documents = [(
             "pipeline.json",
             json!({
-                "api_version": "runnel/v1",
+                "api_version": "clyote/v1",
                 "kind": "pipeline",
                 "id": ORIGIN_PIPELINE,
                 "source": {"manifest": "origin-source"},
@@ -264,9 +264,9 @@ impl World {
         for (file, document) in &documents {
             std::fs::write(dir.join(file), document.to_string()).expect("write the document");
         }
-        let origin = runnel_core::load_pipeline(
+        let origin = clyote_core::load_pipeline(
             &dir.join("pipeline.json"),
-            runnel_core::LoadScope::All,
+            clyote_core::LoadScope::All,
             None,
         )
         .unwrap_or_else(|error| panic!("the origin does not load: {error:?}"));
@@ -321,7 +321,7 @@ impl World {
         self.write_manifest(
             "origin-view",
             &format!(
-                "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: {ORIGIN_PIPELINE}\n  path: {}\n  format: parquet\nstreams:\n  - name: survey_memos\n",
+                "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: {ORIGIN_PIPELINE}\n  path: {}\n  format: parquet\nstreams:\n  - name: survey_memos\n",
                 self.origin().display()
             ),
         );
@@ -367,14 +367,14 @@ impl World {
             Ops::Full => (
                 FULL_OPERATIONS.to_owned(),
                 format!("{BASE_PROPERTIES}{FULL_PROPERTIES}"),
-                "[survey_id, memo_id, _runnel_enrich_status, visit_reason_taxonomy_version]",
+                "[survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version]",
             ),
             Ops::Summaries => (
                 SUMMARY_OPERATIONS.to_owned(),
                 format!(
                     "{BASE_PROPERTIES}        transcript: {{type: string}}\n        summary: {{type: string}}\n"
                 ),
-                "[survey_id, memo_id, _runnel_enrich_status]",
+                "[survey_id, memo_id, _clyote_enrich_status]",
             ),
             Ops::Smart => (
                 SMART_OPERATIONS
@@ -387,19 +387,19 @@ impl World {
                             .unwrap_or_default(),
                     ),
                 format!("{BASE_PROPERTIES}{SMART_PROPERTIES}"),
-                "[survey_id, memo_id, _runnel_enrich_status, growth_topic_taxonomy_version]",
+                "[survey_id, memo_id, _clyote_enrich_status, growth_topic_taxonomy_version]",
             ),
             Ops::TranscriptOnly => (
                 TRANSCRIPT_OPERATIONS.to_owned(),
                 format!("{BASE_PROPERTIES}        transcript: {{type: string}}\n"),
-                "[survey_id, memo_id, _runnel_enrich_status]",
+                "[survey_id, memo_id, _clyote_enrich_status]",
             ),
             Ops::SmartWaiting => (
                 SMART_WAITING_OPERATIONS.to_owned(),
                 format!(
                     "{BASE_PROPERTIES}{SMART_WAITING_PROPERTIES}        growth_topic_taxonomy_version: {version_property}\n"
                 ),
-                "[survey_id, memo_id, _runnel_enrich_status, growth_topic_taxonomy_version]",
+                "[survey_id, memo_id, _clyote_enrich_status, growth_topic_taxonomy_version]",
             ),
         };
         let schema = match &settings.stream_schema {
@@ -434,7 +434,7 @@ impl World {
 {budget}  outputs:
     memo_enrichment:
       primary_key: [survey_id, memo_id]
-      order_by: _runnel_enrich_enriched_at
+      order_by: _clyote_enrich_enriched_at
       operations:
 {operations}{schema}",
             mode = settings.mode,
@@ -443,7 +443,7 @@ impl World {
             attempts = settings.max_attempts,
         );
         let text = format!(
-            "api_version: runnel/v1
+            "api_version: clyote/v1
 kind: pipeline
 id: {id}
 source:
@@ -462,26 +462,26 @@ enrich:
         file
     }
 
-    /// `runnel-enrich <args> --pipeline <file>` in this world.
+    /// `clyote-enrich <args> --pipeline <file>` in this world.
     pub fn enrich(&self, args: &[&str], pipeline: &Path) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"));
         command
             .args(args)
             .arg("--pipeline")
             .arg(pipeline)
-            .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-            .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
             .current_dir(&self.dir)
             .stdin(Stdio::null());
         command
     }
 
-    /// Runs `runnel-enrich run --json` and returns its result with the exit code.
+    /// Runs `clyote-enrich run --json` and returns its result with the exit code.
     pub fn run(&self, pipeline: &Path, key: &str) -> (Option<i32>, Value, String) {
         let output = self
             .enrich(&["run", "--json", "--idempotency-key", key], pipeline)
             .output()
-            .expect("run runnel-enrich");
+            .expect("run clyote-enrich");
         parsed(output)
     }
 }
@@ -517,13 +517,13 @@ pub fn parsed(output: Output) -> (Option<i32>, Value, String) {
 
 const BASE_PROPERTIES: &str = "        survey_id: {type: string}
         memo_id: {type: string}
-        _runnel_enrich_status: {type: string}
-        _runnel_enrich_errors_json: {type: string}
-        _runnel_enrich_cost_usd: {type: number}
-        _runnel_enrich_enriched_at: {type: string, format: date-time}
+        _clyote_enrich_status: {type: string}
+        _clyote_enrich_errors_json: {type: string}
+        _clyote_enrich_cost_usd: {type: number}
+        _clyote_enrich_enriched_at: {type: string, format: date-time}
 ";
 
-const FULL_PROPERTIES: &str = "        _runnel_file_path: {type: string}
+const FULL_PROPERTIES: &str = "        _clyote_file_path: {type: string}
         transcript: {type: string}
         summary: {type: string}
         sentiment: {type: string}
@@ -542,7 +542,7 @@ const SMART_WAITING_PROPERTIES: &str = "        transcript: {type: string}
         growth_topic_other_suggestion: {type: string}
 ";
 
-const SMART_PROPERTIES: &str = "        _runnel_file_path: {type: string}
+const SMART_PROPERTIES: &str = "        _clyote_file_path: {type: string}
         transcript: {type: string}
         summary: {type: string}
         growth_topic: {type: string, nullable: true}
@@ -646,7 +646,7 @@ static REGISTER: Once = Once::new();
 
 fn register() {
     REGISTER.call_once(|| {
-        runnel_local::register_local().expect("the local destination registers");
+        clyote_local::register_local().expect("the local destination registers");
     });
 }
 
@@ -699,7 +699,7 @@ impl Clock for FixedTime {
 /// The binary `name` of `package`, built beside the test binary when it is not there. The chain test
 /// runs it as a child process: the enrichment tool links no transform code.
 pub fn sibling_binary(package: &str, name: &str) -> PathBuf {
-    let enrich = PathBuf::from(env!("CARGO_BIN_EXE_runnel-enrich"));
+    let enrich = PathBuf::from(env!("CARGO_BIN_EXE_clyote-enrich"));
     let directory = enrich.parent().expect("the binary directory");
     let binary = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     if !binary.exists() {
@@ -716,11 +716,11 @@ pub fn sibling_binary(package: &str, name: &str) -> PathBuf {
     binary
 }
 
-/// Every row of the stream's committed view in the local directory `root`, as `runnel-view` decodes
+/// Every row of the stream's committed view in the local directory `root`, as `clyote-view` decodes
 /// it.
 pub fn view_rows(root: &Path, pipeline: &str, stream: &str) -> Vec<Value> {
-    use runnel_core::commit::{CommitControlPort, ObjectRef, ViewCursor, read_view_increment};
-    use runnel_core::execution::DestinationFormat;
+    use clyote_core::commit::{CommitControlPort, ObjectRef, ViewCursor, read_view_increment};
+    use clyote_core::execution::DestinationFormat;
     let mut store = LocalObjectStore::open_existing(root.to_owned()).expect("open the store");
     let key = serde_json::to_string(&(None::<&str>, stream)).expect("a stream key");
     let mut rows = Vec::new();
@@ -731,7 +731,7 @@ pub fn view_rows(root: &Path, pipeline: &str, stream: &str) -> Vec<Value> {
         TIMEOUT,
         None::<&ViewCursor>,
         |store, identity, batch: &[ObjectRef]| {
-            let schema = runnel_core::commit::read_schema_document(
+            let schema = clyote_core::commit::read_schema_document(
                 store,
                 pipeline,
                 &identity.schema,
@@ -744,7 +744,7 @@ pub fn view_rows(root: &Path, pipeline: &str, stream: &str) -> Vec<Value> {
                     .read_output(object, 64 << 20, TIMEOUT)
                     .map_err(|e| format!("{e:?}"))?;
                 rows.extend(
-                    runnel_formats::decode_committed_records(
+                    clyote_formats::decode_committed_records(
                         DestinationFormat::Parquet,
                         &bytes,
                         &schema,

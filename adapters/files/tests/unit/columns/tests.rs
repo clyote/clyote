@@ -8,7 +8,7 @@ const GS: &[&str] = &["gs"];
 
 /// A document with one stream, `orders`, that declares `columns`.
 fn with_columns(columns: Value) -> Value {
-    json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+    json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
         {"name": "orders", "path": "gs://raw-bucket/exports/orders/", "columns": columns},
     ]})
 }
@@ -71,7 +71,7 @@ fn a_stream_declares_its_columns_in_order_with_nullable_true_by_default() {
 #[test]
 fn a_stream_without_columns_declares_none() {
     let plan = compile_document(
-        &json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+        &json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
             {"name": "orders", "path": "gs://raw-bucket/exports/orders/"}]}),
         GS,
     )
@@ -88,7 +88,7 @@ fn a_stream_without_columns_declares_none() {
 #[test]
 fn only_the_streams_that_declare_columns_have_a_declared_schema() {
     let plan = compile_document(
-        &json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+        &json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
             {"name": "orders", "path": "gs://raw-bucket/exports/orders/",
              "columns": [{"name": "order_id", "type": "integer"}]},
             {"name": "customers", "path": "gs://raw-bucket/exports/customers/"},
@@ -134,7 +134,7 @@ fn columns_that_are_not_a_list_of_1_to_1024_entries_are_refused() {
     ] {
         assert_eq!(
             refusal(columns.clone()),
-            ("RNL-FILES-COLUMNS-INVALID", "/streams/0/columns".to_owned()),
+            ("CLY-FILES-COLUMNS-INVALID", "/streams/0/columns".to_owned()),
             "{columns}"
         );
     }
@@ -149,7 +149,7 @@ fn an_entry_that_is_not_an_object_or_has_a_bad_nullable_is_refused() {
     assert_eq!(
         refusal(json!(["a"])),
         (
-            "RNL-FILES-COLUMNS-INVALID",
+            "CLY-FILES-COLUMNS-INVALID",
             "/streams/0/columns/0".to_owned()
         )
     );
@@ -160,7 +160,7 @@ fn an_entry_that_is_not_an_object_or_has_a_bad_nullable_is_refused() {
                 {"name": "b", "type": "string", "nullable": nullable},
             ])),
             (
-                "RNL-FILES-COLUMNS-INVALID",
+                "CLY-FILES-COLUMNS-INVALID",
                 "/streams/0/columns/1/nullable".to_owned()
             ),
             "{nullable}"
@@ -173,7 +173,7 @@ fn an_entry_with_another_field_is_refused_as_an_unknown_field() {
     assert_eq!(
         refusal(json!([{"name": "a", "type": "string", "default": "x"}])),
         (
-            "RNL-FILES-FIELD-UNKNOWN",
+            "CLY-FILES-FIELD-UNKNOWN",
             "/streams/0/columns/0/default".to_owned()
         )
     );
@@ -192,14 +192,14 @@ fn an_empty_or_unusable_name_is_refused() {
         assert_eq!(
             refusal(json!([{"name": name, "type": "string"}])),
             (
-                "RNL-FILES-COLUMN-NAME-INVALID",
+                "CLY-FILES-COLUMN-NAME-INVALID",
                 "/streams/0/columns/0/name".to_owned()
             ),
             "{name}"
         );
     }
     let missing = refusal(json!([{"type": "string"}]));
-    assert_eq!(missing.0, "RNL-FILES-COLUMN-NAME-INVALID");
+    assert_eq!(missing.0, "CLY-FILES-COLUMN-NAME-INVALID");
     let longest = "n".repeat(256);
     assert!(
         compile_document(
@@ -219,7 +219,7 @@ fn a_duplicate_name_is_refused_at_the_second_entry() {
             {"name": "a", "type": "integer"},
         ])),
         (
-            "RNL-FILES-COLUMN-DUPLICATE",
+            "CLY-FILES-COLUMN-DUPLICATE",
             "/streams/0/columns/2/name".to_owned()
         )
     );
@@ -251,7 +251,7 @@ fn an_unknown_type_is_refused() {
         assert_eq!(
             refusal(json!([{"name": "a", "type": column_type}])),
             (
-                "RNL-FILES-COLUMN-TYPE-UNKNOWN",
+                "CLY-FILES-COLUMN-TYPE-UNKNOWN",
                 "/streams/0/columns/0/type".to_owned()
             ),
             "{column_type}"
@@ -259,13 +259,13 @@ fn an_unknown_type_is_refused() {
     }
     assert_eq!(
         refusal(json!([{"name": "a"}])).0,
-        "RNL-FILES-COLUMN-TYPE-UNKNOWN"
+        "CLY-FILES-COLUMN-TYPE-UNKNOWN"
     );
 }
 
 #[test]
 fn a_refusal_names_the_stream_it_is_in() {
-    let document = json!({"api_version": "runnel/v1", "kind": "files", "format": "parquet", "streams": [
+    let document = json!({"api_version": "clyote/v1", "kind": "files", "format": "parquet", "streams": [
         {"name": "orders", "path": "gs://raw-bucket/exports/orders/"},
         {"name": "customers", "path": "gs://raw-bucket/exports/customers/",
          "columns": [{"name": "id", "type": "uuid"}]},

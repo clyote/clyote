@@ -59,7 +59,7 @@ mkdir "$out"
 printf 'connector.name=memory\n' >"$out/memory.properties"
 # Trino runs as an unprivileged user inside the container.
 chmod 644 "$out/memory.properties"
-password="RunnelFixture_$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+password="ClyoteFixture_$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
 
 container=
 cleanup() {

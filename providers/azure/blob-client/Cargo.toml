@@ -1,5 +1,5 @@
 [package]
-name = "runnel-azure-blob-client"
+name = "clyote-azure-blob-client"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -8,9 +8,9 @@ rust-version.workspace = true
 description = "The Azure Blob Storage client: the object store's client port over the Blob service REST API, with Shared Key signing, shared access signatures and Microsoft Entra ID tokens, through the product's HTTP stack."
 
 [dependencies]
-runnel-core = { path = "../../../runnel/core" }
-runnel-http = { path = "../../../common/http" }
-runnel-object-store = { path = "../../../common/object-store" }
+clyote-core = { path = "../../../clyote/core" }
+clyote-http = { path = "../../../common/http" }
+clyote-object-store = { path = "../../../common/object-store" }
 base64.workspace = true
 chrono.workspace = true
 # HMAC-SHA256 for Shared Key signing. Version 0.13.0 is already in Cargo.lock, for the same digest

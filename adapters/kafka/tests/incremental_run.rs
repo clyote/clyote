@@ -18,14 +18,14 @@ mod incremental_run;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use clyote_core::commit::{RunFailure, RunManifest};
+use clyote_core::output_contract::RAW_ID_COLUMN;
+use clyote_kafka::{
+    KafkaDestinationConfig, KafkaDestinationRuntime, OutgoingMessage, ProduceFailure, TopicProducer,
+};
 use incremental_run::{
     Documents, SourceHttp, fail_next_pointer_write, failure_code, properties, record,
     register_local_control, run_attempt, succeeded,
-};
-use runnel_core::commit::{RunFailure, RunManifest};
-use runnel_core::output_contract::RAW_ID_COLUMN;
-use runnel_kafka::{
-    KafkaDestinationConfig, KafkaDestinationRuntime, OutgoingMessage, ProduceFailure, TopicProducer,
 };
 use serde_json::{Value, json};
 
@@ -127,9 +127,9 @@ fn setup(
 ) -> (
     Documents,
     std::path::PathBuf,
-    runnel_core::ValidatedConfiguration,
+    clyote_core::ValidatedConfiguration,
 ) {
-    let _ = runnel_kafka::register_destination();
+    let _ = clyote_kafka::register_destination();
     register_local_control();
     let documents = Documents::new(label);
     let control = documents.directory("control");
@@ -144,7 +144,7 @@ struct Run {
 
 fn go(
     topic: &Topic,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt: &str,
     start: i64,
@@ -389,7 +389,7 @@ fn a_cancel_during_the_publication_stops_before_the_next_batch() {
         &mut http,
     );
     assert_eq!(
-        runnel_core::commit::run_outcome_state(&result).0,
+        clyote_core::commit::run_outcome_state(&result).0,
         "cancelled"
     );
     assert_eq!(topic.ids().len(), 1, "no batch is sent after the cancel");
@@ -399,7 +399,7 @@ fn a_cancel_during_the_publication_stops_before_the_next_batch() {
 /// names the setting that is missing.
 #[test]
 fn an_incremental_selection_without_a_control_location_names_the_setting() {
-    let _ = runnel_kafka::register_destination();
+    let _ = clyote_kafka::register_destination();
     let documents = Documents::new("kafka-no-control");
     let destination = json!({
         "type": "kafka",
@@ -414,7 +414,7 @@ fn an_incremental_selection_without_a_control_location_names_the_setting() {
         .err()
         .expect("an incremental selection needs a control location");
     let text = format!("{failure:?}");
-    assert!(text.contains("RNL-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
+    assert!(text.contains("CLY-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
     assert!(text.contains("/control"), "{text}");
 
     // The same document runs a full refresh as before.

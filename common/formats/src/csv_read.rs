@@ -9,7 +9,7 @@
 use super::decimal;
 use super::parquet_encoding::ParquetColumns;
 use arrow_schema::{DataType, TimeUnit};
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use serde_json::Value;
 
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
@@ -238,7 +238,7 @@ pub(crate) fn visit_csv_records(
     columns: &ParquetColumns,
     max_bytes: usize,
     max_records: usize,
-    progress: &mut dyn runnel_core::execution::DeduplicationProgress,
+    progress: &mut dyn clyote_core::execution::DeduplicationProgress,
     visit: &mut dyn FnMut(Value) -> Result<(), ExecutionError>,
 ) -> Result<(), ExecutionError> {
     if bytes.len() > max_bytes || max_records == 0 {
@@ -286,7 +286,7 @@ pub(crate) fn decode_csv_records_with_progress(
     schema: &Value,
     max_bytes: usize,
     max_records: usize,
-    progress: &mut dyn runnel_core::execution::DeduplicationProgress,
+    progress: &mut dyn clyote_core::execution::DeduplicationProgress,
     meter: &mut crate::retained::RetainedMeter,
 ) -> Result<Vec<Value>, ExecutionError> {
     let columns = crate::parquet_encoding::parquet_columns(schema)?;
@@ -298,7 +298,7 @@ pub(crate) fn decode_csv_records_with_progress(
         max_records,
         progress,
         &mut |record| {
-            meter.charge(runnel_core::execution::retained_value_bytes(&record))?;
+            meter.charge(clyote_core::execution::retained_value_bytes(&record))?;
             records.push(record);
             Ok(())
         },

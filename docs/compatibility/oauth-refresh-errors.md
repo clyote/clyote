@@ -1,7 +1,7 @@
 # OAuth refresh failure classification
 
-Runnel uses classifier fields to promote recognized token
-endpoint failures to `config_error`. The existing `RNL-EXECUTION-OAUTH-TOKEN-ENDPOINT`
+Clyote uses classifier fields to promote recognized token
+endpoint failures to `config_error`. The existing `CLY-EXECUTION-OAUTH-TOKEN-ENDPOINT`
 code, `FAIL` action, HTTP status and actual exchange-attempt count remain the
 diagnostic contract. No provider payload or configured message is retained.
 
@@ -23,7 +23,7 @@ The three fields are `refresh_token_error_status_codes`,
 A match needs the exact HTTP status and an exact string value at the exact
 top-level JSON key. No nested lookup, JSON pointer, substring, case folding or
 template evaluation applies. Malformed/non-object JSON and non-string values
-do not match. Runnel's existing strict JSON parser also rejects duplicate keys.
+do not match. Clyote's existing strict JSON parser also rejects duplicate keys.
 Nonmatching replies keep their existing status-based diagnostic; in particular,
 401/403 already have a generic configuration-error classification.
 
@@ -49,9 +49,9 @@ component definition. Invalid value shapes are refused offline. The map is
 not stored in the compiled classifier, rendered, sent, logged or included in
 execution diagnostics. It does not trigger secret resolution.
 
-Runnel always emits its fixed canonical OAuth failure message. A configured
+Clyote always emits its fixed canonical OAuth failure message. A configured
 message selected by provider-code/description/error keys, with provider detail
-appended, is outside Runnel's supported subset, consistent with its existing
+appended, is outside Clyote's supported subset, consistent with its existing
 `ResponseRule.error_message` policy. Accepting the map does not claim
 custom-message output parity.
 

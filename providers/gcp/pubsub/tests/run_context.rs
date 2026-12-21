@@ -11,10 +11,10 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use buffered_run::{RunHttp, Sent, at, properties, raw_id, records, run};
-use runnel_core::output_contract::{
+use clyote_core::output_contract::{
     EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, RAW_ID_COLUMN,
 };
-use runnel_pubsub::destination::PubSubDestinationRuntime;
+use clyote_pubsub::destination::PubSubDestinationRuntime;
 use serde_json::{Value, json};
 
 /// The attributes of every message the run published, in order.
@@ -30,7 +30,7 @@ fn published(sent: &[Sent]) -> Vec<Value> {
 }
 
 fn run_once(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     start: i64,
@@ -67,11 +67,11 @@ fn run_once(
 /// message.
 #[test]
 fn the_messages_of_two_runs_carry_the_context_of_their_run() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_pubsub::destination::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_pubsub::destination::register_destination();
     let documents = buffered_run::Documents::new("pubsub");
     let loaded = documents.load(&format!(
-        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:RUNNEL_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
+        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     const FIRST: i64 = 1_780_000_000;
@@ -128,11 +128,11 @@ fn the_messages_of_two_runs_carry_the_context_of_their_run() {
 /// cannot follow.
 #[test]
 fn a_topic_is_not_compared_for_schema_drift() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_pubsub::destination::register_destination();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_pubsub::destination::register_destination();
     let documents = buffered_run::Documents::new("pubsub-drift");
     let loaded = documents.load(&format!(
-        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:RUNNEL_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
+        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     assert!(!loaded.plan.schema_drift_checked());

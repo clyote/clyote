@@ -49,7 +49,7 @@ fn a_literal_panic_writes_one_line_with_its_text_and_location() {
     let events = own_events(&text);
     assert_eq!(events.len(), 1, "{text}");
     let event = &events[0];
-    assert_eq!(event["message"], "runnel_panic");
+    assert_eq!(event["message"], "clyote_panic");
     assert_eq!(event["severity"], "ERROR");
     assert_eq!(event["panic_payload"], "static");
     assert_eq!(event["panic_message"], "panic-hook literal text");
@@ -115,7 +115,7 @@ fn a_panic_outside_a_run_carries_no_pipeline_or_run() {
 }
 
 /// Set in a child process, which runs only this test, so the panic happens in a process of its own.
-const CHILD_MARKER: &str = "RUNNEL_PANIC_HOOK_CHILD";
+const CHILD_MARKER: &str = "CLYOTE_PANIC_HOOK_CHILD";
 
 #[test]
 fn a_panic_in_a_child_process_writes_one_line_and_exits_101() {
@@ -136,7 +136,7 @@ fn a_panic_in_a_child_process_writes_one_line_and_exits_101() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     let events: Vec<Value> = stderr
         .lines()
-        .filter(|line| line.contains("runnel_panic"))
+        .filter(|line| line.contains("clyote_panic"))
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(events.len(), 1, "{stderr}");

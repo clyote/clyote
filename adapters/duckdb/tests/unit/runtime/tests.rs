@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::execution::InstanceLimits;
+use clyote_core::execution::InstanceLimits;
 
 fn instance(mib: u64) -> InstanceLimits {
     InstanceLimits {
@@ -10,7 +10,7 @@ fn instance(mib: u64) -> InstanceLimits {
 
 fn duckdb_destination(resources: crate::Resources) -> crate::DestinationConfig {
     crate::DestinationConfig {
-        path: "/data/runnel.duckdb".to_owned(),
+        path: "/data/clyote.duckdb".to_owned(),
         table_prefix: String::new(),
         write_mode: "append".to_owned(),
         schema: serde_json::json!({"type": "object"}),

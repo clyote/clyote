@@ -1,5 +1,5 @@
 [package]
-name = "runnel-gcp-auth"
+name = "clyote-gcp-auth"
 publish = false
 version.workspace = true
 edition.workspace = true

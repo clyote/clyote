@@ -4,14 +4,14 @@ use crate::*;
 use std::collections::VecDeque;
 
 fn read_success(
-    store: &mut impl runnel_core::commit::CommitControlPort,
+    store: &mut impl clyote_core::commit::CommitControlPort,
     pipeline: &str,
     run: &str,
     attempt: &str,
     timeout: std::time::Duration,
-) -> Result<Option<crate::bigquery_control::BigQueryQuerySuccess>, runnel_core::commit::CommitError>
+) -> Result<Option<crate::bigquery_control::BigQueryQuerySuccess>, clyote_core::commit::CommitError>
 {
-    let mut history = runnel_core::commit::HistoryReadContext::new(timeout, None);
+    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
     crate::bigquery_control::read_bigquery_query_success_with_history(
         store,
         pipeline,
@@ -25,11 +25,11 @@ fn read_success(
 #[test]
 fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cleanup_failure() {
     use crate::bigquery_control::BigQueryTableRef;
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CursorCheckpoint, CursorIdentity, LeasePolicy, SourceSyncMode, WriteMode,
         claim_run_with_manifest_inputs,
     };
-    use runnel_core::mapping::OutputIdentity;
+    use clyote_core::mapping::OutputIdentity;
 
     let now = DateTime::parse_from_rfc3339("2026-09-28T12:00:00Z")
         .unwrap()
@@ -69,7 +69,7 @@ fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cle
         responses: VecDeque::from([
             BigQueryHttpResponse {
                 status: 200,
-                body: br#"{"jobReference":{"jobId":"runnel_job_123"}}"#.to_vec(),
+                body: br#"{"jobReference":{"jobId":"clyote_job_123"}}"#.to_vec(),
             },
             BigQueryHttpResponse {
                 status: 200,
@@ -117,7 +117,7 @@ fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cle
                 cursor_meaning: None,
             },
             sync_mode: SourceSyncMode::Incremental,
-            kind: runnel_core::commit::CursorStateKind::Datetime,
+            kind: clyote_core::commit::CursorStateKind::Datetime,
             value: serde_json::json!({"updated_at":"2026-09-28T12:00:00Z"}),
             previous: None,
         },
@@ -136,7 +136,7 @@ fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cle
                 now,
                 project: "project",
                 dataset: "dataset",
-                job_id: "runnel_job_123",
+                job_id: "clyote_job_123",
                 location: "US",
                 staging_tables: &staging_tables,
                 query: "INSERT INTO `project.dataset.target` (`id`) SELECT `id` FROM `project.dataset.stage_attempt_1`",
@@ -150,15 +150,15 @@ fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cle
         )
         .unwrap();
     assert!(receipt.publication.cleanup_pending);
-    assert_eq!(receipt.publication.job_id, "runnel_job_123");
-    assert_eq!(receipt.publication.success.success.job_id, "runnel_job_123");
+    assert_eq!(receipt.publication.job_id, "clyote_job_123");
+    assert_eq!(receipt.publication.success.success.job_id, "clyote_job_123");
     assert_eq!(
         receipt.commit.record_path,
         "bigquery-commits/conn/run-1/attempt-1.json"
     );
-    let pointer_path = "example-bucket/_runnel/control/pipelines/conn/commit-pointer.json";
+    let pointer_path = "example-bucket/_clyote/control/pipelines/conn/commit-pointer.json";
     let pointer = &store.client().control[pointer_path];
-    let pointer: runnel_core::commit::CommitPointer =
+    let pointer: clyote_core::commit::CommitPointer =
         serde_json::from_slice(&pointer.bytes).unwrap();
     assert!(pointer.active_run.is_none());
     assert!(pointer.external_streams.contains_key("[null,\"items\"]"));
@@ -177,7 +177,7 @@ fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cle
         .unwrap()
         .unwrap()
         .job_id,
-        "runnel_job_123"
+        "clyote_job_123"
     );
     // The staging cleanup's transport failure is retried, then tolerated.
     assert_eq!(client.http.requests.len(), 5);
@@ -193,7 +193,7 @@ fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cle
 #[test]
 fn configured_bigquery_publication_stages_and_commits_multiple_streams_together() {
     use crate::bigquery_control::resolve_bigquery_stream_view;
-    use runnel_core::commit::{LeasePolicy, SourceSyncMode, claim_run_with_manifest_inputs};
+    use clyote_core::commit::{LeasePolicy, SourceSyncMode, claim_run_with_manifest_inputs};
 
     let now = DateTime::parse_from_rfc3339("2026-09-29T12:00:00Z")
         .unwrap()
@@ -203,7 +203,7 @@ fn configured_bigquery_publication_stages_and_commits_multiple_streams_together(
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -410,7 +410,7 @@ fn configured_bigquery_publication_stages_and_commits_multiple_streams_together(
         serde_json::from_slice(client.http.requests[4].3.as_ref().expect("staging payload"))
             .unwrap();
     assert_eq!(staged["rows"][0]["json"]["id"], "42");
-    assert_eq!(staged["rows"][0]["json"]["_runnel_stage_ordinal"], 0);
+    assert_eq!(staged["rows"][0]["json"]["_clyote_stage_ordinal"], 0);
     let second_staged: Value =
         serde_json::from_slice(client.http.requests[9].3.as_ref().unwrap()).unwrap();
     assert_eq!(second_staged["rows"][0]["json"]["id"], "43");
@@ -455,7 +455,7 @@ fn configured_bigquery_publication_stages_and_commits_multiple_streams_together(
 
 #[test]
 fn configured_bigquery_adapter_publishes_all_five_mode_pairs_offline() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CursorCheckpoint, CursorIdentity, LeasePolicy, SourceSyncMode,
         claim_run_with_manifest_inputs,
     };
@@ -494,7 +494,7 @@ fn configured_bigquery_adapter_publishes_all_five_mode_pairs_offline() {
             "project_id":"demo-project",
             "dataset_id":"analytics",
             "location":"US",
-            "table_prefix":"runnel",
+            "table_prefix":"clyote",
             "write_mode":write_mode,
             "schema":{
                 "type":"object",
@@ -605,7 +605,7 @@ fn configured_bigquery_adapter_publishes_all_five_mode_pairs_offline() {
                             cursor_meaning: None,
                         },
                         sync_mode: SourceSyncMode::Incremental,
-                        kind: runnel_core::commit::CursorStateKind::Datetime,
+                        kind: clyote_core::commit::CursorStateKind::Datetime,
                         value: serde_json::json!({"updated_at":"2026-09-29T12:00:00Z"}),
                         previous: None,
                     }),
@@ -638,7 +638,7 @@ fn configured_bigquery_adapter_publishes_all_five_mode_pairs_offline() {
         assert!(query.contains("ROW_NUMBER()"), "{write_mode}");
         assert_eq!(query.contains("CREATE TEMP TABLE"), deduped, "{write_mode}");
         assert_eq!(
-            query.contains("_runnel_source_priority"),
+            query.contains("_clyote_source_priority"),
             incremental && deduped,
             "{write_mode}"
         );
@@ -647,8 +647,8 @@ fn configured_bigquery_adapter_publishes_all_five_mode_pairs_offline() {
             target.project, target.table
         )));
         assert!(query.contains(&format!("`{}`.`analytics`.`{stage}`", target.project)));
-        let pointer: runnel_core::commit::CommitPointer = serde_json::from_slice(
-            &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+        let pointer: clyote_core::commit::CommitPointer = serde_json::from_slice(
+            &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
                 .bytes,
         )
         .unwrap();
@@ -664,7 +664,7 @@ fn configured_bigquery_adapter_publishes_all_five_mode_pairs_offline() {
 
 #[test]
 fn configured_bigquery_preflight_rejects_invalid_pair_and_byte_budget_before_effects() {
-    use runnel_core::commit::SourceSyncMode;
+    use clyote_core::commit::SourceSyncMode;
 
     let now = DateTime::parse_from_rfc3339("2026-09-29T12:00:00Z")
         .unwrap()
@@ -675,7 +675,7 @@ fn configured_bigquery_preflight_rejects_invalid_pair_and_byte_budget_before_eff
             "project_id":"demo-project",
             "dataset_id":"analytics",
             "location":"US",
-            "table_prefix":"runnel",
+            "table_prefix":"clyote",
             "write_mode":write_mode,
             "schema":{
                 "type":"object",
@@ -771,7 +771,7 @@ fn configured_bigquery_preflight_rejects_invalid_pair_and_byte_budget_before_eff
 
 #[test]
 fn configured_bigquery_target_creation_failure_keeps_cursor_and_table_pointer_unpublished() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CursorCheckpoint, CursorIdentity, LeasePolicy, SourceSyncMode,
         claim_run_with_manifest_inputs,
     };
@@ -784,7 +784,7 @@ fn configured_bigquery_target_creation_failure_keeps_cursor_and_table_pointer_un
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -877,7 +877,7 @@ fn configured_bigquery_target_creation_failure_keeps_cursor_and_table_pointer_un
                         cursor_meaning: None,
                     },
                     sync_mode: SourceSyncMode::Incremental,
-                    kind: runnel_core::commit::CursorStateKind::Datetime,
+                    kind: clyote_core::commit::CursorStateKind::Datetime,
                     value: serde_json::json!({"updated_at":"2026-09-29T12:00:00Z"}),
                     previous: None,
                 }),
@@ -900,8 +900,8 @@ fn configured_bigquery_target_creation_failure_keeps_cursor_and_table_pointer_un
     assert_eq!(client.http.requests[1].0, BigQueryHttpMethod::Post);
     assert_eq!(client.http.requests[2].0, BigQueryHttpMethod::Get);
     assert_eq!(client.http.requests[3].0, BigQueryHttpMethod::Delete);
-    let pointer: runnel_core::commit::CommitPointer = serde_json::from_slice(
-        &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+    let pointer: clyote_core::commit::CommitPointer = serde_json::from_slice(
+        &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
             .bytes,
     )
     .unwrap();
@@ -915,7 +915,7 @@ fn configured_bigquery_target_creation_failure_keeps_cursor_and_table_pointer_un
 
 #[test]
 fn configured_bigquery_query_submission_and_completion_failures_keep_authority_unchanged() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CursorCheckpoint, CursorIdentity, LeasePolicy, SourceSyncMode,
         claim_run_with_manifest_inputs,
     };
@@ -928,7 +928,7 @@ fn configured_bigquery_query_submission_and_completion_failures_keep_authority_u
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -1072,7 +1072,7 @@ fn configured_bigquery_query_submission_and_completion_failures_keep_authority_u
                         cursor_meaning: None,
                     },
                     sync_mode: SourceSyncMode::Incremental,
-                    kind: runnel_core::commit::CursorStateKind::Datetime,
+                    kind: clyote_core::commit::CursorStateKind::Datetime,
                     value: serde_json::json!({"updated_at":"2026-09-29T12:00:00Z"}),
                     previous: None,
                 }),
@@ -1094,8 +1094,8 @@ fn configured_bigquery_query_submission_and_completion_failures_keep_authority_u
             BigQueryApiError::JobFailed
         };
         assert_eq!(result, Err(expected_error), "{failure_phase}");
-        let pointer: runnel_core::commit::CommitPointer = serde_json::from_slice(
-            &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+        let pointer: clyote_core::commit::CommitPointer = serde_json::from_slice(
+            &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
                 .bytes,
         )
         .unwrap();
@@ -1213,7 +1213,7 @@ fn configured_bigquery_query_submission_and_completion_failures_keep_authority_u
                                 cursor_meaning: None,
                             },
                             sync_mode: SourceSyncMode::Incremental,
-                            kind: runnel_core::commit::CursorStateKind::Datetime,
+                            kind: clyote_core::commit::CursorStateKind::Datetime,
                             value: serde_json::json!({"updated_at":"2026-09-29T12:00:00Z"}),
                             previous: None,
                         }),
@@ -1271,7 +1271,7 @@ fn configured_bigquery_query_submission_and_completion_failures_keep_authority_u
 
 #[test]
 fn configured_bigquery_stage_failure_never_publishes_cursor_or_table_reference() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CursorCheckpoint, CursorIdentity, LeasePolicy, SourceSyncMode,
         claim_run_with_manifest_inputs,
     };
@@ -1284,7 +1284,7 @@ fn configured_bigquery_stage_failure_never_publishes_cursor_or_table_reference()
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -1390,7 +1390,7 @@ fn configured_bigquery_stage_failure_never_publishes_cursor_or_table_reference()
                         cursor_meaning: None,
                     },
                     sync_mode: SourceSyncMode::Incremental,
-                    kind: runnel_core::commit::CursorStateKind::Datetime,
+                    kind: clyote_core::commit::CursorStateKind::Datetime,
                     value: serde_json::json!({"updated_at":"2026-09-29T11:00:00Z"}),
                     previous: None,
                 }),
@@ -1411,8 +1411,8 @@ fn configured_bigquery_stage_failure_never_publishes_cursor_or_table_reference()
     assert_eq!(client.http.requests.len(), 4);
     assert_eq!(client.http.requests[2].0, BigQueryHttpMethod::Post);
     assert_eq!(client.http.requests[3].0, BigQueryHttpMethod::Delete);
-    let pointer: runnel_core::commit::CommitPointer = serde_json::from_slice(
-        &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+    let pointer: clyote_core::commit::CommitPointer = serde_json::from_slice(
+        &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
             .bytes,
     )
     .unwrap();
@@ -1435,7 +1435,7 @@ fn ownership_test_config() -> crate::bigquery_planner::DestinationConfig {
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{
             "type":"object",
@@ -1447,7 +1447,7 @@ fn ownership_test_config() -> crate::bigquery_planner::DestinationConfig {
 }
 
 fn ownership_test_stream(stream_key: &str) -> BigQueryStreamInput {
-    use runnel_core::commit::{CursorCheckpoint, CursorIdentity, SourceSyncMode};
+    use clyote_core::commit::{CursorCheckpoint, CursorIdentity, SourceSyncMode};
     BigQueryStreamInput {
         source_schema_observation: None,
         stream_key: stream_key.into(),
@@ -1469,7 +1469,7 @@ fn ownership_test_stream(stream_key: &str) -> BigQueryStreamInput {
                 cursor_meaning: None,
             },
             sync_mode: SourceSyncMode::Incremental,
-            kind: runnel_core::commit::CursorStateKind::Datetime,
+            kind: clyote_core::commit::CursorStateKind::Datetime,
             value: serde_json::json!({"updated_at":"2026-09-29T12:00:00Z"}),
             previous: None,
         }),
@@ -1486,14 +1486,14 @@ fn claim_bigquery_test_run(
     let mut inputs = test_manifest_inputs();
     inputs.destination_type = "bigquery".into();
     inputs.destination_bucket.clear();
-    runnel_core::commit::claim_run_with_manifest_inputs(
+    clyote_core::commit::claim_run_with_manifest_inputs(
         store,
         "conn",
         run_id,
         &format!("{run_id}-attempt"),
         "worker-1",
         now,
-        runnel_core::commit::LeasePolicy::new(
+        clyote_core::commit::LeasePolicy::new(
             Duration::from_secs(60),
             Duration::from_secs(5),
             Duration::from_secs(1),
@@ -1567,8 +1567,8 @@ fn configured_bigquery_refuses_unowned_target_before_any_dml() {
                 .iter()
                 .any(|request| request.0 == BigQueryHttpMethod::Post)
         );
-        let pointer: runnel_core::commit::CommitPointer = serde_json::from_slice(
-            &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+        let pointer: clyote_core::commit::CommitPointer = serde_json::from_slice(
+            &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
                 .bytes,
         )
         .unwrap();
@@ -1672,8 +1672,8 @@ fn configured_bigquery_ownership_assert_failure_publishes_nothing() {
         .unwrap();
     assert!(assert_at < query.find("INSERT INTO").unwrap());
     assert_eq!(client.http.requests[5].0, BigQueryHttpMethod::Delete);
-    let pointer: runnel_core::commit::CommitPointer = serde_json::from_slice(
-        &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+    let pointer: clyote_core::commit::CommitPointer = serde_json::from_slice(
+        &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
             .bytes,
     )
     .unwrap();
@@ -1696,8 +1696,8 @@ fn configured_bigquery_ownership_assert_failure_publishes_nothing() {
 #[test]
 fn configured_bigquery_requires_explicit_adoption_when_committed_target_differs() {
     use crate::bigquery_control::BigQueryTableRef;
-    use runnel_core::commit::{SourceSyncMode, WriteMode};
-    use runnel_core::mapping::OutputIdentity;
+    use clyote_core::commit::{SourceSyncMode, WriteMode};
+    use clyote_core::mapping::OutputIdentity;
 
     let now = DateTime::parse_from_rfc3339("2026-09-29T12:00:00Z")
         .unwrap()
@@ -1710,13 +1710,13 @@ fn configured_bigquery_requires_explicit_adoption_when_committed_target_differs(
     let previous = BigQueryTableRef {
         project: "demo-project".into(),
         dataset: "analytics".into(),
-        table: "runnel_legacyname".into(),
+        table: "clyote_legacyname".into(),
     };
     let (schema, format) = config.output_identity().unwrap();
     let mut previous_client = BigQueryRestClient::new(
         FakeBigQueryHttp {
             responses: VecDeque::from([
-                ok(br#"{"jobReference":{"jobId":"runnel_job_legacy"}}"#.to_vec()),
+                ok(br#"{"jobReference":{"jobId":"clyote_job_legacy"}}"#.to_vec()),
                 ok(br#"{"status":{"state":"DONE"}}"#.to_vec()),
                 status(204),
             ]),
@@ -1737,10 +1737,10 @@ fn configured_bigquery_requires_explicit_adoption_when_committed_target_differs(
                 now,
                 project: "demo-project",
                 dataset: "analytics",
-                job_id: "runnel_job_legacy",
+                job_id: "clyote_job_legacy",
                 location: "US",
                 staging_tables: &["stage_legacy".to_owned()],
-                query: "INSERT INTO `demo-project`.`analytics`.`runnel_legacyname` (`id`) SELECT `id` FROM `demo-project`.`analytics`.`stage_legacy`",
+                query: "INSERT INTO `demo-project`.`analytics`.`clyote_legacyname` (`id`) SELECT `id` FROM `demo-project`.`analytics`.`stage_legacy`",
             },
             Default::default(),
             std::collections::BTreeMap::from([(
@@ -1793,11 +1793,11 @@ fn configured_bigquery_requires_explicit_adoption_when_committed_target_differs(
     assert_eq!(error, BigQueryApiError::TableAdoptionRequired);
     assert_eq!(
         error.diagnostic_code(),
-        Some("RNL-BIGQUERY-TABLE-ADOPTION-REQUIRED")
+        Some("CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED")
     );
     assert!(client.http.requests.is_empty(), "no provider effect");
-    let pointer: runnel_core::commit::CommitPointer = serde_json::from_slice(
-        &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+    let pointer: clyote_core::commit::CommitPointer = serde_json::from_slice(
+        &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
             .bytes,
     )
     .unwrap();
@@ -1814,8 +1814,8 @@ fn configured_bigquery_requires_explicit_adoption_when_committed_target_differs(
 #[test]
 fn committed_target_check_allows_only_state_reset_as_adoption() {
     use crate::bigquery_control::{BigQueryStreamView, BigQueryTableRef};
-    use runnel_core::commit::{CommitPointer, SourceSyncMode, WriteMode};
-    use runnel_core::mapping::OutputIdentity;
+    use clyote_core::commit::{CommitPointer, SourceSyncMode, WriteMode};
+    use clyote_core::mapping::OutputIdentity;
 
     let identity = OutputIdentity {
         schema: "a".repeat(64),
@@ -1824,7 +1824,7 @@ fn committed_target_check_allows_only_state_reset_as_adoption() {
     let derived = BigQueryTableRef {
         project: "demo-project".into(),
         dataset: "analytics".into(),
-        table: "runnel_0123456789abcdef0123456789abcdef".into(),
+        table: "clyote_0123456789abcdef0123456789abcdef".into(),
     };
     let proposed = std::collections::BTreeMap::from([(
         "s".to_owned(),
@@ -1854,11 +1854,11 @@ fn committed_target_check_allows_only_state_reset_as_adoption() {
     // keeping the cursor would switch the stream to an empty table.
     for committed in [
         BigQueryTableRef {
-            table: "runnel_legacyname".into(),
+            table: "clyote_legacyname".into(),
             ..derived.clone()
         },
         BigQueryTableRef {
-            table: "runnel_v2_0123456789abcdef0123456789abcdef".into(),
+            table: "clyote_v2_0123456789abcdef0123456789abcdef".into(),
             ..derived.clone()
         },
         BigQueryTableRef {
@@ -1885,7 +1885,7 @@ fn committed_target_check_allows_only_state_reset_as_adoption() {
 #[test]
 fn bigquery_submission_persists_intent_first_and_retries_same_intent() {
     use crate::bigquery_control::read_bigquery_query_intent;
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         CursorCheckpoint, CursorIdentity, LeasePolicy, SourceSyncMode,
         claim_run_with_manifest_inputs,
     };
@@ -1916,13 +1916,13 @@ fn bigquery_submission_persists_intent_first_and_retries_same_intent() {
     .unwrap();
     let query = "INSERT INTO `p.d.target` (`id`) SELECT `id` FROM `p.d.stage`";
     let existing_job = format!(
-        r#"{{"jobReference":{{"jobId":"runnel_job_123"}},"configuration":{{"query":{{"query":"{query}"}}}},"status":{{"state":"DONE"}}}}"#
+        r#"{{"jobReference":{{"jobId":"clyote_job_123"}},"configuration":{{"query":{{"query":"{query}"}}}},"status":{{"state":"DONE"}}}}"#
     );
     let http = FakeBigQueryHttp {
         responses: VecDeque::from([
             BigQueryHttpResponse {
                 status: 200,
-                body: br#"{"jobReference":{"jobId":"runnel_job_123"}}"#.to_vec(),
+                body: br#"{"jobReference":{"jobId":"clyote_job_123"}}"#.to_vec(),
             },
             BigQueryHttpResponse {
                 status: 409,
@@ -1949,7 +1949,7 @@ fn bigquery_submission_persists_intent_first_and_retries_same_intent() {
                 cursor_meaning: None,
             },
             sync_mode: SourceSyncMode::Incremental,
-            kind: runnel_core::commit::CursorStateKind::Datetime,
+            kind: clyote_core::commit::CursorStateKind::Datetime,
             value: serde_json::json!({"updated_at":"2026-09-28T12:00:00Z"}),
             previous: None,
         },
@@ -1965,7 +1965,7 @@ fn bigquery_submission_persists_intent_first_and_retries_same_intent() {
             generation,
             now,
             "project",
-            "runnel_job_123",
+            "clyote_job_123",
             "US",
             query,
             proposed_cursor_states.clone(),
@@ -1983,7 +1983,7 @@ fn bigquery_submission_persists_intent_first_and_retries_same_intent() {
             generation,
             now + chrono::Duration::seconds(1),
             "project",
-            "runnel_job_123",
+            "clyote_job_123",
             "US",
             query,
             proposed_cursor_states.clone(),
@@ -2013,14 +2013,14 @@ fn bigquery_submission_persists_intent_first_and_retries_same_intent() {
 const ADDITIVE_STREAM: &str = "[null,\"items\"]";
 
 /// An append destination whose optional column sorts after every column the table has
-/// (including `_runnel_record_json`), so BigQuery can append it.
+/// (including `_clyote_record_json`), so BigQuery can append it.
 fn additive_test_config(properties: Value) -> crate::bigquery_planner::DestinationConfig {
     crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
         "project_id":"demo-project",
         "dataset_id":"analytics",
         "location":"US",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append",
         "schema":{"type":"object","required":["id"],"properties":properties}
     }))
@@ -2065,7 +2065,7 @@ fn additive_run(
             vec![BigQueryStreamInput {
                 source_schema_observation: None,
                 stream_key: ADDITIVE_STREAM.into(),
-                source_mode: runnel_core::commit::SourceSyncMode::FullRefresh,
+                source_mode: clyote_core::commit::SourceSyncMode::FullRefresh,
                 primary_keys: vec!["id".into()],
                 cursor_field: None,
                 records: vec![(serde_json::json!({"id":42}), metadata)],
@@ -2125,9 +2125,9 @@ fn additive_responses(
     responses
 }
 
-fn additive_pointer(store: &GcsObjectStore<FakeStorage>) -> runnel_core::commit::CommitPointer {
+fn additive_pointer(store: &GcsObjectStore<FakeStorage>) -> clyote_core::commit::CommitPointer {
     serde_json::from_slice(
-        &store.client().control["example-bucket/_runnel/control/pipelines/conn/commit-pointer.json"]
+        &store.client().control["example-bucket/_clyote/control/pipelines/conn/commit-pointer.json"]
             .bytes,
     )
     .unwrap()
@@ -2334,7 +2334,7 @@ fn bigquery_append_without_a_recorded_schema_document_stays_refused() {
     )
     .0
     .unwrap();
-    // A pointer written by an older Runnel has no schema document: the change is not proved.
+    // A pointer written by an older Clyote has no schema document: the change is not proved.
     store
         .client_mut()
         .control

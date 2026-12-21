@@ -41,7 +41,7 @@ fn a_null_in_a_key_column_names_the_output_and_the_column() {
         10,
     )
     .expect_err("null key");
-    assert_eq!(found.code, "RNL-TRANSFORM-PRIMARY-KEY-NULL");
+    assert_eq!(found.code, "CLY-TRANSFORM-PRIMARY-KEY-NULL");
     assert_eq!(found.path, "/transform/outputs/surveys/columns/name");
     assert!(check_output(Block::TRANSFORM, "surveys", &key(&["id"]), &batches, 10).is_ok());
 }
@@ -57,7 +57,7 @@ fn a_key_column_the_output_lacks_is_refused_like_a_null() {
         10,
     )
     .expect_err("no column");
-    assert_eq!(found.code, "RNL-TRANSFORM-PRIMARY-KEY-NULL");
+    assert_eq!(found.code, "CLY-TRANSFORM-PRIMARY-KEY-NULL");
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn nan_and_infinity_are_refused_and_null_floats_pass() {
         let batches = [batch(vec![Some(1)], vec![Some("a")], vec![Some(bad)])];
         let found = check_output(Block::TRANSFORM, "surveys", &key(&["id"]), &batches, 10)
             .expect_err("non-finite");
-        assert_eq!(found.code, "RNL-TRANSFORM-NON-FINITE-NUMBER");
+        assert_eq!(found.code, "CLY-TRANSFORM-NON-FINITE-NUMBER");
         assert_eq!(found.path, "/transform/outputs/surveys/columns/ratio");
     }
     let batches = [batch(vec![Some(1)], vec![Some("a")], vec![None])];
@@ -82,7 +82,7 @@ fn more_rows_than_the_record_limit_is_refused() {
     )];
     let found = check_output(Block::TRANSFORM, "surveys", &key(&["id"]), &batches, 2)
         .expect_err("too many rows");
-    assert_eq!(found.code, "RNL-TRANSFORM-LIMIT-EXCEEDED");
+    assert_eq!(found.code, "CLY-TRANSFORM-LIMIT-EXCEEDED");
     assert!(check_output(Block::TRANSFORM, "surveys", &key(&["id"]), &batches, 3).is_ok());
 }
 
@@ -91,7 +91,7 @@ fn the_merge_budget_counts_the_committed_view_with_the_new_rows() {
     assert!(check_merge_budget(Block::TRANSFORM, "surveys", 5, 5, 100, 10, 100).is_ok());
     let over_rows =
         check_merge_budget(Block::TRANSFORM, "surveys", 6, 5, 100, 10, 100).expect_err("rows");
-    assert_eq!(over_rows.code, "RNL-TRANSFORM-LIMIT-EXCEEDED");
+    assert_eq!(over_rows.code, "CLY-TRANSFORM-LIMIT-EXCEEDED");
     assert!(check_merge_budget(Block::TRANSFORM, "surveys", 1, 1, 101, 10, 100).is_err());
 }
 
@@ -99,6 +99,6 @@ fn the_merge_budget_counts_the_committed_view_with_the_new_rows() {
 fn held_memory_over_the_budget_is_refused_with_a_registered_code() {
     assert!(check_memory("/transform/outputs", 100, 100).is_ok());
     let found = check_memory("/transform/outputs", 101, 100).expect_err("over");
-    assert_eq!(found.code, "RNL-TRANSFORM-LIMIT-EXCEEDED");
+    assert_eq!(found.code, "CLY-TRANSFORM-LIMIT-EXCEEDED");
     assert_eq!(found.path, "/transform/outputs");
 }

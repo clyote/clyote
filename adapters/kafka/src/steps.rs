@@ -5,7 +5,7 @@
 //! thread that runs the destination, and the command that started the run prints them beside the
 //! outcome: `component: kafka`, `step`, and `reason`. Nothing noted holds a topic, a broker
 //! address, a login, a message or a broker's text.
-use runnel_core::sources::failure::note_reason;
+use clyote_core::sources::failure::note_reason;
 
 /// The component that stopped, as the failed run's event names it.
 pub(crate) const COMPONENT: &str = "kafka";

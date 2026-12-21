@@ -1,9 +1,9 @@
 //! Bounded native GCS CAS and exact-version-loss probes. Ignored by default. Never use
 //! ambient identity or infer that this isolated storage probe certifies GCS.
+use clyote_core::commit::{CasResult, CommitError, ObjectRef};
+use clyote_gcs_client::{GoogleStorageClient, StorageClient};
 use google_cloud_auth::credentials::service_account;
 use google_cloud_storage::client::{Storage, StorageControl};
-use runnel_core::commit::{CasResult, CommitError, ObjectRef};
-use runnel_gcs_client::{GoogleStorageClient, StorageClient};
 use sha2::{Digest, Sha256};
 use std::{
     env,
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BODY: &[u8] = b"runnel-conformance-cas-v1\n";
+const BODY: &[u8] = b"clyote-conformance-cas-v1\n";
 
 pub(crate) struct Approved {
     pub(crate) bucket: String,
@@ -75,9 +75,9 @@ pub(crate) fn preflight(scenario: Scenario) -> Result<Approved, &'static str> {
         Scenario::ExactVersionLoss => "gcs-exact-version-loss-v1",
         Scenario::FailedVerification => "gcs-failed-verification-v1",
     };
-    if required("RUNNEL_CONFORMANCE_INVOKE")? != invoke
-        || required("RUNNEL_CONFORMANCE_EFFECTS")? != "disposable-writes-and-owned-cleanup"
-        || required("RUNNEL_CONFORMANCE_BUDGET_ENFORCED")? != "operator-controlled"
+    if required("CLYOTE_CONFORMANCE_INVOKE")? != invoke
+        || required("CLYOTE_CONFORMANCE_EFFECTS")? != "disposable-writes-and-owned-cleanup"
+        || required("CLYOTE_CONFORMANCE_BUDGET_ENFORCED")? != "operator-controlled"
     {
         return Err("explicit invocation, effects and budget control required");
     }
@@ -99,17 +99,17 @@ pub(crate) fn preflight(scenario: Scenario) -> Result<Approved, &'static str> {
             return Err("provider endpoint or trust override forbidden");
         }
     }
-    let project = required("RUNNEL_CONFORMANCE_SCOPE")?;
-    let identity = required("RUNNEL_CONFORMANCE_IDENTITY")?;
-    let path = required("RUNNEL_CONFORMANCE_CREDENTIAL_FILE")?;
+    let project = required("CLYOTE_CONFORMANCE_SCOPE")?;
+    let identity = required("CLYOTE_CONFORMANCE_IDENTITY")?;
+    let path = required("CLYOTE_CONFORMANCE_CREDENTIAL_FILE")?;
     let adc = required("GOOGLE_APPLICATION_CREDENTIALS")?;
     if std::fs::canonicalize(&path).ok() != std::fs::canonicalize(&adc).ok() {
         return Err("explicit credential file mismatch");
     }
     // Capture once; each retained runtime will build from this exact immutable JSON.
     let credential_json = read_validated_credentials(&path, &project, &identity)?;
-    let bucket = required("RUNNEL_CONFORMANCE_BUCKET")?;
-    if !bucket.starts_with("runnel-conformance-")
+    let bucket = required("CLYOTE_CONFORMANCE_BUCKET")?;
+    if !bucket.starts_with("clyote-conformance-")
         || bucket.len() > 63
         || !bucket
             .bytes()
@@ -117,18 +117,18 @@ pub(crate) fn preflight(scenario: Scenario) -> Result<Approved, &'static str> {
     {
         return Err("invalid disposable bucket name");
     }
-    let project_number = required("RUNNEL_CONFORMANCE_PROJECT_NUMBER")?;
+    let project_number = required("CLYOTE_CONFORMANCE_PROJECT_NUMBER")?;
     if !project_number.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid project number");
     }
-    let location = required("RUNNEL_CONFORMANCE_REGION")?;
+    let location = required("CLYOTE_CONFORMANCE_REGION")?;
     if !location
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || b == b'-')
     {
         return Err("invalid location");
     }
-    let run_id = required("RUNNEL_CONFORMANCE_RUN_ID")?;
+    let run_id = required("CLYOTE_CONFORMANCE_RUN_ID")?;
     if !(16..=32).contains(&run_id.len())
         || !run_id
             .bytes()
@@ -136,16 +136,16 @@ pub(crate) fn preflight(scenario: Scenario) -> Result<Approved, &'static str> {
     {
         return Err("invalid run id");
     }
-    let seconds = required("RUNNEL_CONFORMANCE_MAX_SECONDS")?
+    let seconds = required("CLYOTE_CONFORMANCE_MAX_SECONDS")?
         .parse::<u64>()
         .map_err(|_| "invalid runtime bound")?;
-    let bytes = required("RUNNEL_CONFORMANCE_MAX_BYTES")?
+    let bytes = required("CLYOTE_CONFORMANCE_MAX_BYTES")?
         .parse::<u64>()
         .map_err(|_| "invalid byte bound")?;
-    let rows = required("RUNNEL_CONFORMANCE_MAX_ROWS")?
+    let rows = required("CLYOTE_CONFORMANCE_MAX_ROWS")?
         .parse::<u64>()
         .map_err(|_| "invalid row bound")?;
-    let cost = required("RUNNEL_CONFORMANCE_MAX_COST")?;
+    let cost = required("CLYOTE_CONFORMANCE_MAX_COST")?;
     let (amount, currency) = cost.split_once(' ').ok_or("invalid cost bound")?;
     let amount = amount.parse::<f64>().map_err(|_| "invalid cost bound")?;
     if !amount.is_finite()
@@ -155,7 +155,7 @@ pub(crate) fn preflight(scenario: Scenario) -> Result<Approved, &'static str> {
     {
         return Err("invalid cost bound");
     }
-    let retention = required("RUNNEL_CONFORMANCE_RETENTION")?
+    let retention = required("CLYOTE_CONFORMANCE_RETENTION")?
         .parse::<u64>()
         .map_err(|_| "invalid retention bound")?;
     if !(1..=31_536_000).contains(&retention) {
@@ -208,12 +208,12 @@ fn quota_override_refuses_before_credentials_or_provider_initialization() {
     child
         .args(["--ignored", "quota_override_refusal_child"])
         .env_clear()
-        .env("RUNNEL_CONFORMANCE_INVOKE", "gcs-stale-cas-v1")
+        .env("CLYOTE_CONFORMANCE_INVOKE", "gcs-stale-cas-v1")
         .env(
-            "RUNNEL_CONFORMANCE_EFFECTS",
+            "CLYOTE_CONFORMANCE_EFFECTS",
             "disposable-writes-and-owned-cleanup",
         )
-        .env("RUNNEL_CONFORMANCE_BUDGET_ENFORCED", "operator-controlled")
+        .env("CLYOTE_CONFORMANCE_BUDGET_ENFORCED", "operator-controlled")
         .env("GOOGLE_CLOUD_QUOTA_PROJECT", "synthetic-unapproved-project");
     if let Some(value) = std::env::var_os("DYLD_LIBRARY_PATH") {
         child.env("DYLD_LIBRARY_PATH", value);
@@ -308,7 +308,7 @@ pub(crate) fn checked_bucket(
         "bucket location mismatch"
     );
     assert_eq!(
-        bucket.labels.get("runnel-conformance").map(String::as_str),
+        bucket.labels.get("clyote-conformance").map(String::as_str),
         Some("disposable"),
         "disposable label missing"
     );
@@ -353,7 +353,7 @@ fn bind_both<C: Clone, S, T>(
 fn captured_credentials_survive_source_replacement_and_removal_without_client_io() {
     use std::{fs::OpenOptions, io::Write, sync::Arc};
     let name = format!(
-        "runnel-identity-fixture-{}-{}",
+        "clyote-identity-fixture-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -476,7 +476,7 @@ fn run_native_probe(scenario: Scenario) {
         Scenario::ExactVersionLoss => "exact-version-loss-v1",
         Scenario::FailedVerification => unreachable!("separate publication driver"),
     };
-    let key = format!("runnel-conformance/{}/{suffix}", approved.run_id);
+    let key = format!("clyote-conformance/{}/{suffix}", approved.run_id);
     // Refuse any existing live or noncurrent version under the exact run prefix.
     let empty = runtime
         .block_on(async {

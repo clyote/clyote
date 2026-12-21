@@ -6,7 +6,7 @@
 //! ```
 //!
 //! (`raw_path` and `raw_name` default to the pipeline ID and the stream's name; see
-//! `runnel_core::raw_names`), and only committed objects ever appear there. The commit pointer stays the one source of truth:
+//! `clyote_core::raw_names`), and only committed objects ever appear there. The commit pointer stays the one source of truth:
 //! the published prefix mirrors each stream's committed view.
 //!
 //! Names are deterministic. The `<number>` counts within its folder: the stream's root, or one `dt=`
@@ -25,8 +25,8 @@
 //! second publisher or a run that finishes what a crashed one began writes nothing twice and never
 //! overwrites. Names of a replaced list are deleted only after the new list is complete, so a
 //! reader can briefly see both, never neither.
-use runnel_core::Diagnostic;
-use runnel_core::commit::{
+use clyote_core::Diagnostic;
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectRef, StagedListing, StreamView,
     parse_pointer_object, pointer_path, view_len, view_objects_range,
 };
@@ -62,10 +62,10 @@ pub(crate) const MAX_LISTED_OBJECTS: usize = 1_000_000;
 const STAGED_DAY_PREFIX: &str = "partition_date=";
 const LAYOUT_POINTER: &str = "/layout";
 const EMPTY_PART_POINTER: &str = "/empty_part";
-const LAYOUT_INVALID: &str = "RNL-DESTINATION-LAYOUT-INVALID";
-const LAYOUT_WITH_ICEBERG: &str = "RNL-DESTINATION-LAYOUT-WITH-ICEBERG";
-const EMPTY_PART_INVALID: &str = "RNL-DESTINATION-EMPTY-PART-INVALID";
-const PREFIX_RESERVED: &str = "RNL-DESTINATION-PREFIX-RESERVED";
+const LAYOUT_INVALID: &str = "CLY-DESTINATION-LAYOUT-INVALID";
+const LAYOUT_WITH_ICEBERG: &str = "CLY-DESTINATION-LAYOUT-WITH-ICEBERG";
+const EMPTY_PART_INVALID: &str = "CLY-DESTINATION-EMPTY-PART-INVALID";
+const PREFIX_RESERVED: &str = "CLY-DESTINATION-PREFIX-RESERVED";
 
 fn refusal(code: &'static str, path: &str, message: &'static str) -> Diagnostic {
     Diagnostic {
@@ -130,12 +130,12 @@ pub fn validate_layout(destination: &Value) -> Vec<Diagnostic> {
     if destination
         .get("prefix")
         .and_then(Value::as_str)
-        .is_some_and(runnel_core::commit::hidden_area::reserved_prefix)
+        .is_some_and(clyote_core::commit::hidden_area::reserved_prefix)
     {
         errors.push(refusal(
             PREFIX_RESERVED,
             "/prefix",
-            "A prefix may not start with _runnel, the hidden area.",
+            "A prefix may not start with _clyote, the hidden area.",
         ));
     }
     errors
@@ -155,7 +155,7 @@ pub struct EmptyPart {
 pub struct FlatStream {
     pub key: String,
     /// The stream's folder below `raw/<raw_path>/`: its `raw_name`, or by default its
-    /// percent-encoded name (`runnel_core::raw_names::default_raw_name`).
+    /// percent-encoded name (`clyote_core::raw_names::default_raw_name`).
     pub dir: String,
     /// When `empty_part` is enabled, the zero-row Parquet part to publish for a committed empty view.
     pub empty_part: Option<EmptyPart>,
@@ -164,7 +164,7 @@ pub struct FlatStream {
 /// The default folder of a stream: its name, or `<namespace>.<name>`, percent-encoded outside
 /// `[A-Za-z0-9_-]`, the same spelling the staged directory uses after its `stream=`.
 pub fn raw_stream_dir(namespace: Option<&str>, name: &str) -> String {
-    runnel_core::raw_names::default_raw_name(namespace, name)
+    clyote_core::raw_names::default_raw_name(namespace, name)
 }
 
 /// `[<prefix>/]raw/<raw_path>/<raw_name>/`: everything a stream publishes lies under it.
@@ -524,7 +524,7 @@ pub trait PublishedObjectPort {
     }
 }
 
-impl<C: runnel_gcs_client::StorageClient> PublishedObjectPort for crate::GcsObjectStore<C> {
+impl<C: clyote_gcs_client::StorageClient> PublishedObjectPort for crate::GcsObjectStore<C> {
     fn copy_create_only(
         &mut self,
         source: &ObjectRef,
@@ -595,7 +595,7 @@ impl<C: runnel_gcs_client::StorageClient> PublishedObjectPort for crate::GcsObje
         timeout: Duration,
     ) -> Result<u64, CommitError> {
         // The object port's put is create-only and already accepts an identical object.
-        runnel_core::execution::ObjectPort::put(self, name, bytes, timeout)
+        clyote_core::execution::ObjectPort::put(self, name, bytes, timeout)
             .map_err(|_| CommitError::StoreFailure)
     }
 }
@@ -664,7 +664,7 @@ where
             outcome: publish_stream(control, data, target, stream, &committed, timeout).map_err(
                 |error| match error {
                     Failure::NameTaken => NAME_TAKEN,
-                    Failure::Commit(error) => runnel_core::commit::safe_commit_error(&error),
+                    Failure::Commit(error) => clyote_core::commit::safe_commit_error(&error),
                 },
             ),
         })
@@ -772,7 +772,7 @@ fn publish_empty_part_object<D: PublishedObjectPort + ?Sized>(
     timeout: Duration,
 ) -> Result<(u64, u64), Failure> {
     let expected_len = bytes.len() as u64;
-    let expected_sha = runnel_core::digest::sha256_hex(bytes);
+    let expected_sha = clyote_core::digest::sha256_hex(bytes);
     if data.holds_exactly(name, expected_len, &expected_sha, timeout)? {
         return Ok((0, 1));
     }
@@ -816,7 +816,7 @@ where
         return Ok(FlatPartsOutcome::Stale);
     }
     let empty = StreamView {
-        identity: runnel_core::mapping::OutputIdentity {
+        identity: clyote_core::mapping::OutputIdentity {
             schema: String::new(),
             format: String::new(),
         },

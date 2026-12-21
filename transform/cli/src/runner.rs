@@ -3,20 +3,20 @@
 //! [`run_transform_pipeline`] opens each output's Iceberg catalog before the run, runs the input
 //! run whose finish writes every output table through [`output_runner`], and retries pending
 //! output publications when an outer run finishes idle. The output runner and the publication
-//! driver are the shared derived-output runner's (`runnel_runtime::derived::publication`). Both
+//! driver are the shared derived-output runner's (`clyote_runtime::derived::publication`). Both
 //! entries are generic over the ports so tests can run with in-memory stores and fake publishers.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_core::commit::{CommitControlPort, RunFailure, TerminalStatus};
-use runnel_core::destinations::RunResult;
-use runnel_core::execution::{CancellationPort, Clock, HttpPort, Limits, ObjectPort, SecretPort};
-use runnel_core::{ValidatedConfiguration, ValidationFailure};
-pub use runnel_runtime::derived::publication::{
+use clyote_core::commit::{CommitControlPort, RunFailure, TerminalStatus};
+use clyote_core::destinations::RunResult;
+use clyote_core::execution::{CancellationPort, Clock, HttpPort, Limits, ObjectPort, SecretPort};
+use clyote_core::{ValidatedConfiguration, ValidationFailure};
+pub use clyote_runtime::derived::publication::{
     Catalogs, ProductionPublication, PublicationDriver, output_runner, output_runner_with,
 };
-use runnel_runtime::derived::publication::{
+use clyote_runtime::derived::publication::{
     output_needs_publication, output_retry_shared, output_runner_reporting, retry_idle_outputs,
 };
 
@@ -31,7 +31,7 @@ pub struct Invocation<'a> {
     pub owner: &'a str,
     pub limits: &'a Limits,
     pub deadline_seconds: u64,
-    /// The memory budget of the stage, in bytes (`runnel_runtime::resources::transform_memory_bytes`).
+    /// The memory budget of the stage, in bytes (`clyote_runtime::resources::transform_memory_bytes`).
     pub memory_bytes: u64,
 }
 
@@ -107,7 +107,7 @@ where
         .iter()
         .any(|output| output_needs_publication(&output.loaded))
         .then(|| plan.clone());
-    let lease_policy = runnel_core::commit::object_run_lease_policy(deadline_seconds)?;
+    let lease_policy = clyote_core::commit::object_run_lease_policy(deadline_seconds)?;
     let deadline = Duration::from_secs(deadline_seconds);
     let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
     let mut shared_control = SharedControl::new(control);
@@ -176,7 +176,7 @@ pub fn run_transform_pipeline_tables<C>(
     invocation: Invocation<'_>,
     control: C,
     output_secrets: Box<
-        dyn Fn() -> Result<Box<dyn runnel_core::execution::SecretBackend>, &'static str>,
+        dyn Fn() -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str>,
     >,
     http: &mut impl HttpPort,
     secrets: &mut impl SecretPort,
@@ -199,11 +199,11 @@ where
         .map_err(transform_invalid)?
         .ok_or(RunFailure::Execution("transform_invalid"))?;
     let outputs = output_configurations(loaded, &plan).map_err(transform_invalid)?;
-    let committed = runnel_runtime::derived::table::CommittedTables::default();
+    let committed = clyote_runtime::derived::table::CommittedTables::default();
     let stage = Stage {
         plan,
         outputs,
-        runner: runnel_runtime::derived::table::runtime_runner(
+        runner: clyote_runtime::derived::table::runtime_runner(
             output_secrets,
             Arc::clone(&committed),
         ),
@@ -224,7 +224,7 @@ where
         secrets,
         clock,
         cancellation,
-        runnel_core::commit::object_run_lease_policy(deadline_seconds)?,
+        clyote_core::commit::object_run_lease_policy(deadline_seconds)?,
     )?;
     // The input run writes no table: the result names the tables its output runs committed.
     if let Ok(mut tables) = committed.lock() {

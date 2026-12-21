@@ -10,15 +10,15 @@ use std::time::Duration;
 
 use base64::Engine;
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use mysql_async::prelude::Queryable;
-use mysql_async::{Conn, Opts, OptsBuilder, Row, Value as MysqlValue};
-use runnel_core::commit::{CursorStateKind, SourceSyncMode};
-use runnel_core::execution::{ExecutionError, ExecutionOutcome, Mode, SyncMode};
-use runnel_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
-use runnel_core::sources::{
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::execution::{ExecutionError, ExecutionOutcome, Mode, SyncMode};
+use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition,
 };
+use mysql_async::prelude::Queryable;
+use mysql_async::{Conn, Opts, OptsBuilder, Row, Value as MysqlValue};
 use serde_json::{Map, Value, json};
 
 use crate::sql;
@@ -88,7 +88,7 @@ impl SourceAdapter for MysqlSource {
         &self,
         source_document: &Value,
         pipeline: &Value,
-    ) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+    ) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
         compile_document(source_document, pipeline)
     }
 
@@ -102,8 +102,8 @@ fn diag(
     document: &'static str,
     path: impl Into<String>,
     message: &'static str,
-) -> runnel_core::Diagnostic {
-    runnel_core::diagnostic(code, document, path, message)
+) -> clyote_core::Diagnostic {
+    clyote_core::diagnostic(code, document, path, message)
 }
 
 fn reject_unknown(
@@ -112,7 +112,7 @@ fn reject_unknown(
     document: &'static str,
     path: &str,
     code: &'static str,
-) -> Result<(), runnel_core::Diagnostic> {
+) -> Result<(), clyote_core::Diagnostic> {
     let map = object
         .as_object()
         .ok_or_else(|| diag(code, document, path, "Expected an object."))?;
@@ -132,14 +132,14 @@ fn reject_unknown(
 fn compile_document(
     document: &Value,
     pipeline: &Value,
-) -> Result<SourceDocumentPlan, runnel_core::Diagnostic> {
+) -> Result<SourceDocumentPlan, clyote_core::Diagnostic> {
     let config = pipeline
         .get("config")
         .and_then(Value::as_object)
         .cloned()
         .ok_or_else(|| {
             diag(
-                "RNL-MYSQL-CONFIG-INVALID",
+                "CLY-MYSQL-CONFIG-INVALID",
                 "pipeline",
                 "/config",
                 "Pipeline requires a MySQL config object.",
@@ -158,7 +158,7 @@ fn compile_document(
         .unwrap_or("verify-full");
     if !matches!(ssl_mode, "verify-full" | "disable") {
         return Err(diag(
-            "RNL-MYSQL-SSL-MODE-INVALID",
+            "CLY-MYSQL-SSL-MODE-INVALID",
             "pipeline",
             "/config/ssl_mode",
             "ssl_mode must be verify-full or disable.",
@@ -172,7 +172,7 @@ fn compile_document(
         .is_some_and(|reference| !reference.trim().is_empty());
     if !has_password_ref {
         return Err(diag(
-            "RNL-MYSQL-PASSWORD-REFERENCE-MISSING",
+            "CLY-MYSQL-PASSWORD-REFERENCE-MISSING",
             "pipeline",
             "/secrets/password",
             "MySQL password must be supplied through source.secrets.password.",
@@ -184,7 +184,7 @@ fn compile_document(
         .filter(|db| sql::valid_identifier(db))
         .ok_or_else(|| {
             diag(
-                "RNL-MYSQL-IDENTIFIER-INVALID",
+                "CLY-MYSQL-IDENTIFIER-INVALID",
                 "pipeline",
                 "/config/database",
                 "MySQL database name must be a valid identifier.",
@@ -196,21 +196,21 @@ fn compile_document(
         &["api_version", "kind", "streams"],
         "source",
         "",
-        "RNL-MYSQL-SOURCE-INVALID",
+        "CLY-MYSQL-SOURCE-INVALID",
     )?;
     if let Some(api_version) = document.get("api_version")
-        && api_version.as_str() != Some(runnel_core::product::document::API_VERSION)
+        && api_version.as_str() != Some(clyote_core::product::document::API_VERSION)
     {
         return Err(diag(
-            "RNL-MYSQL-SOURCE-INVALID",
+            "CLY-MYSQL-SOURCE-INVALID",
             "source",
             "/api_version",
-            "Source api_version must be runnel/v1.",
+            "Source api_version must be clyote/v1.",
         ));
     }
     if document.get("kind").and_then(Value::as_str) != Some(SOURCE_TYPE) {
         return Err(diag(
-            "RNL-MYSQL-SOURCE-INVALID",
+            "CLY-MYSQL-SOURCE-INVALID",
             "source",
             "/kind",
             "Source kind must be mysql.",
@@ -226,7 +226,7 @@ fn compile_document(
         .filter(|s| !s.is_empty() && s.len() <= MAX_STREAMS)
         .ok_or_else(|| {
             diag(
-                "RNL-MYSQL-STREAMS-INVALID",
+                "CLY-MYSQL-STREAMS-INVALID",
                 "source",
                 "/streams",
                 "MySQL source must define between 1 and 256 streams.",
@@ -250,7 +250,7 @@ fn compile_document(
             ],
             "source",
             &path,
-            "RNL-MYSQL-STREAM-INVALID",
+            "CLY-MYSQL-STREAM-INVALID",
         )?;
         let name = item
             .get("name")
@@ -258,7 +258,7 @@ fn compile_document(
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 diag(
-                    "RNL-MYSQL-STREAM-INVALID",
+                    "CLY-MYSQL-STREAM-INVALID",
                     "source",
                     format!("{path}/name"),
                     "Stream name must be a non-empty string.",
@@ -266,7 +266,7 @@ fn compile_document(
             })?;
         if !valid_identifier(name) {
             return Err(diag(
-                "RNL-MYSQL-IDENTIFIER-INVALID",
+                "CLY-MYSQL-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/name"),
                 "Stream name must be a safe SQL identifier.",
@@ -274,7 +274,7 @@ fn compile_document(
         }
         if !names.insert(name.to_owned()) {
             return Err(diag(
-                "RNL-MYSQL-STREAM-DUPLICATE",
+                "CLY-MYSQL-STREAM-DUPLICATE",
                 "source",
                 format!("{path}/name"),
                 "Duplicate MySQL stream name.",
@@ -284,7 +284,7 @@ fn compile_document(
             None => name,
             Some(v) => v.as_str().ok_or_else(|| {
                 diag(
-                    "RNL-MYSQL-STREAM-INVALID",
+                    "CLY-MYSQL-STREAM-INVALID",
                     "source",
                     format!("{path}/table"),
                     "Stream table must be a string.",
@@ -293,7 +293,7 @@ fn compile_document(
         };
         if !valid_identifier(table) {
             return Err(diag(
-                "RNL-MYSQL-IDENTIFIER-INVALID",
+                "CLY-MYSQL-IDENTIFIER-INVALID",
                 "source",
                 format!("{path}/table"),
                 "Stream table must be a safe SQL identifier.",
@@ -308,7 +308,7 @@ fn compile_document(
             Some(v) if v.is_object() => Some(v.clone()),
             Some(_) => {
                 return Err(diag(
-                    "RNL-MYSQL-SCHEMA-INVALID",
+                    "CLY-MYSQL-SCHEMA-INVALID",
                     "source",
                     format!("{path}/json_schema"),
                     "Stream json_schema must be a JSON Schema object.",
@@ -346,7 +346,7 @@ fn compile_document(
     }
 
     let selected_streams = parse_selection(pipeline, &streams)?;
-    runnel_core::sources::columns::apply_column_selections(
+    clyote_core::sources::columns::apply_column_selections(
         pipeline,
         &selected_streams,
         &mut streams,
@@ -366,7 +366,7 @@ fn compile_document(
 fn parse_primary_key(
     value: Option<&Value>,
     stream_path: &str,
-) -> Result<Vec<Vec<String>>, runnel_core::Diagnostic> {
+) -> Result<Vec<Vec<String>>, clyote_core::Diagnostic> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -375,7 +375,7 @@ fn parse_primary_key(
         .filter(|a| !a.is_empty() && a.len() <= 16)
         .ok_or_else(|| {
             diag(
-                "RNL-MYSQL-PRIMARY-KEY-INVALID",
+                "CLY-MYSQL-PRIMARY-KEY-INVALID",
                 "source",
                 format!("{stream_path}/primary_key"),
                 "primary_key must be a non-empty array of column names.",
@@ -389,7 +389,7 @@ fn parse_primary_key(
             .filter(|s| valid_identifier(s) && seen.insert((*s).to_owned()))
             .ok_or_else(|| {
                 diag(
-                    "RNL-MYSQL-PRIMARY-KEY-INVALID",
+                    "CLY-MYSQL-PRIMARY-KEY-INVALID",
                     "source",
                     format!("{stream_path}/primary_key"),
                     "Each primary_key column must be a distinct safe SQL identifier.",
@@ -403,7 +403,7 @@ fn parse_primary_key(
 fn parse_cursor_field(
     value: Option<&Value>,
     stream_path: &str,
-) -> Result<Option<String>, runnel_core::Diagnostic> {
+) -> Result<Option<String>, clyote_core::Diagnostic> {
     let Some(value) = value else {
         return Ok(None);
     };
@@ -412,7 +412,7 @@ fn parse_cursor_field(
         .filter(|s| valid_identifier(s))
         .ok_or_else(|| {
             diag(
-                "RNL-MYSQL-CURSOR-INVALID",
+                "CLY-MYSQL-CURSOR-INVALID",
                 "source",
                 format!("{stream_path}/cursor_field"),
                 "cursor_field must be a safe SQL identifier.",
@@ -425,12 +425,12 @@ fn parse_cursor_kind(
     value: Option<&Value>,
     has_cursor: bool,
     stream_path: &str,
-) -> Result<Option<CursorKind>, runnel_core::Diagnostic> {
+) -> Result<Option<CursorKind>, clyote_core::Diagnostic> {
     match (value, has_cursor) {
         (None, false) => Ok(None),
         (None, true) => Ok(Some(CursorKind::Incrementing)),
         (Some(_), false) => Err(diag(
-            "RNL-MYSQL-CURSOR-KIND-INVALID",
+            "CLY-MYSQL-CURSOR-KIND-INVALID",
             "source",
             format!("{stream_path}/cursor_kind"),
             "cursor_kind requires cursor_field.",
@@ -439,7 +439,7 @@ fn parse_cursor_kind(
             Some("incrementing") => Ok(Some(CursorKind::Incrementing)),
             Some("datetime") => Ok(Some(CursorKind::Datetime)),
             _ => Err(diag(
-                "RNL-MYSQL-CURSOR-KIND-INVALID",
+                "CLY-MYSQL-CURSOR-KIND-INVALID",
                 "source",
                 format!("{stream_path}/cursor_kind"),
                 "cursor_kind must be incrementing or datetime.",
@@ -451,7 +451,7 @@ fn parse_cursor_kind(
 fn parse_selection(
     pipeline: &Value,
     streams: &[SourceStreamDefinition],
-) -> Result<Vec<SelectedSourceStream>, runnel_core::Diagnostic> {
+) -> Result<Vec<SelectedSourceStream>, clyote_core::Diagnostic> {
     let Some(entries) = pipeline.get("streams").and_then(Value::as_array) else {
         return Ok((0..streams.len())
             .map(|source_index| SelectedSourceStream {
@@ -462,7 +462,7 @@ fn parse_selection(
     };
     if entries.is_empty() {
         return Err(diag(
-            "RNL-MYSQL-SELECTION-INVALID",
+            "CLY-MYSQL-SELECTION-INVALID",
             "pipeline",
             "/streams",
             "Pipeline must select at least one stream.",
@@ -474,7 +474,7 @@ fn parse_selection(
         let path = format!("/streams/{idx}");
         let name = entry.get("name").and_then(Value::as_str).ok_or_else(|| {
             diag(
-                "RNL-MYSQL-SELECTION-INVALID",
+                "CLY-MYSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Selected stream must have a string name.",
@@ -482,7 +482,7 @@ fn parse_selection(
         })?;
         let source_index = streams.iter().position(|s| s.name == name).ok_or_else(|| {
             diag(
-                "RNL-MYSQL-SELECTION-INVALID",
+                "CLY-MYSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Selected stream is not declared in the MySQL source document.",
@@ -490,7 +490,7 @@ fn parse_selection(
         })?;
         if !seen.insert(source_index) {
             return Err(diag(
-                "RNL-MYSQL-SELECTION-INVALID",
+                "CLY-MYSQL-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
                 "Duplicate selected stream in pipeline.",
@@ -501,7 +501,7 @@ fn parse_selection(
             Some("incremental") => {
                 if streams[source_index].cursor_field.is_none() {
                     return Err(diag(
-                        "RNL-MYSQL-SELECTION-INVALID",
+                        "CLY-MYSQL-SELECTION-INVALID",
                         "pipeline",
                         format!("{path}/sync_mode"),
                         "Incremental sync_mode requires cursor_field on the stream.",
@@ -511,7 +511,7 @@ fn parse_selection(
             }
             Some(_) => {
                 return Err(diag(
-                    "RNL-MYSQL-SELECTION-INVALID",
+                    "CLY-MYSQL-SELECTION-INVALID",
                     "pipeline",
                     format!("{path}/sync_mode"),
                     "sync_mode must be full_refresh or incremental.",
@@ -785,9 +785,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
         let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
         // Only the columns the pipeline lists are selected; none listed reads them all.
-        let selected_columns = runnel_core::sources::columns::from_plan(query)?;
+        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list =
-            runnel_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
+            clyote_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
         let (query_sql, params): (String, Vec<MysqlValue>) = if incremental {
             let cursor_col = sql::quote(cursor_field.ok_or(ExecutionError::Configuration)?);
             match &committed_cursor {
@@ -1089,7 +1089,7 @@ fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
 fn check_cdc(
     runtime: &tokio::runtime::Runtime,
     conn: &mut Conn,
-    selected: &[runnel_core::execution::SelectedStreamDescriptor],
+    selected: &[clyote_core::execution::SelectedStreamDescriptor],
     plan: &[Value],
 ) -> Result<(), ExecutionError> {
     let mut session = crate::cdc::ConnSession { runtime, conn };
@@ -1118,7 +1118,7 @@ mod tests {
     fn mysql_source_compiles_and_rejects_missing_password_secret() {
         let _ = register_source();
         let doc = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "mysql",
             "streams": [{
                 "name": "orders",
@@ -1132,7 +1132,7 @@ mod tests {
             "streams": [{ "name": "orders", "sync_mode": "incremental" }]
         });
         let err = compile_document(&doc, &missing_secret).expect_err("must require secret");
-        assert_eq!(err.code, "RNL-MYSQL-PASSWORD-REFERENCE-MISSING");
+        assert_eq!(err.code, "CLY-MYSQL-PASSWORD-REFERENCE-MISSING");
 
         let valid = json!({
             "config": {
@@ -1158,7 +1158,7 @@ mod tests {
     fn listed_columns_are_validated_offline_and_reach_the_plan() {
         let _ = register_source();
         let doc = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "mysql",
             "streams": [{
                 "name": "orders",
@@ -1193,10 +1193,10 @@ mod tests {
                 .is_none()
         );
         for (columns, code) in [
-            (json!(["id", "updated_at", "nope"]), "RNL-COLUMNS-UNKNOWN"),
-            (json!(["updated_at"]), "RNL-COLUMNS-KEY-OMITTED"),
-            (json!(["id"]), "RNL-COLUMNS-KEY-OMITTED"),
-            (json!([]), "RNL-COLUMNS-INVALID"),
+            (json!(["id", "updated_at", "nope"]), "CLY-COLUMNS-UNKNOWN"),
+            (json!(["updated_at"]), "CLY-COLUMNS-KEY-OMITTED"),
+            (json!(["id"]), "CLY-COLUMNS-KEY-OMITTED"),
+            (json!([]), "CLY-COLUMNS-INVALID"),
         ] {
             let error = compile_document(&doc, &pipeline(columns)).unwrap_err();
             assert_eq!(error.code, code);
@@ -1204,22 +1204,22 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs a disposable loopback MySQL: RUNNEL_TEST_MYSQL_DISPOSABLE=1, RUNNEL_TEST_MYSQL_PORT and RUNNEL_TEST_MYSQL_PASSWORD"]
+    #[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
     fn mysql_source_reads_real_mysql_full_refresh_and_incremental() {
-        use runnel_core::execution::{
+        use clyote_core::execution::{
             Clock, HttpPort, HttpRequest, HttpResponse, Limits, RecordSink, SecretPort,
             SecretValue, SelectedStreamDescriptor,
         };
         assert_eq!(
-            std::env::var("RUNNEL_TEST_MYSQL_DISPOSABLE").as_deref(),
+            std::env::var("CLYOTE_TEST_MYSQL_DISPOSABLE").as_deref(),
             Ok("1")
         );
-        let port: u16 = std::env::var("RUNNEL_TEST_MYSQL_PORT")
+        let port: u16 = std::env::var("CLYOTE_TEST_MYSQL_PORT")
             .unwrap()
             .parse()
             .unwrap();
-        let password = std::env::var("RUNNEL_TEST_MYSQL_PASSWORD").unwrap();
-        let db = format!("runnel_src_{}", std::process::id());
+        let password = std::env::var("CLYOTE_TEST_MYSQL_PASSWORD").unwrap();
+        let db = format!("clyote_src_{}", std::process::id());
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1316,7 +1316,7 @@ mod tests {
 
         let _ = register_source();
         let doc = json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "mysql",
             "streams": [{
                 "name": "orders",
@@ -1340,7 +1340,7 @@ mod tests {
         let cfg = conn_doc["config"].as_object().unwrap().clone();
         let secret_refs = BTreeMap::from([(
             "password".into(),
-            runnel_core::secrets::SecretRef::from_backend("env:MYSQL_PASSWORD".into()),
+            clyote_core::secrets::SecretRef::from_backend("env:MYSQL_PASSWORD".into()),
         )]);
         let limits = Limits::default();
         let selected = vec![SelectedStreamDescriptor {

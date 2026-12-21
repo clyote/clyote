@@ -5,15 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine;
-use runnel_core::commit::WriteMode;
+use clyote_core::commit::WriteMode;
 use serde_json::{Value, json};
 
 /// The table property that names the pipeline and stream a target belongs to.
-pub(crate) const OWNER_PROPERTY: &str = "runnel.owner";
+pub(crate) const OWNER_PROPERTY: &str = "clyote.owner";
 /// The staged column that orders the rows of one attempt, so that the last row of a key wins.
-pub(crate) const ORDINAL: &str = "_runnel_stage_ordinal";
+pub(crate) const ORDINAL: &str = "_clyote_stage_ordinal";
 /// The column the common Parquet writer appends to every row. Destination columns never use it.
-pub(crate) const PAYLOAD: &str = runnel_core::output_contract::PAYLOAD_COLUMN;
+pub(crate) const PAYLOAD: &str = clyote_core::output_contract::PAYLOAD_COLUMN;
 /// The table property that turns on catalog-managed commits, which the atomic publication needs.
 const CATALOG_MANAGED: &str = "'delta.feature.catalogManaged' = 'supported'";
 /// The longest statement text the destination submits.
@@ -84,8 +84,8 @@ impl Kind {
                     let scale = spec["scale"]
                         .as_u64()
                         .filter(|scale| *scale <= 38)
-                        .ok_or("RNL-DATABRICKS-DECIMAL")?;
-                    Self::Decimal(u8::try_from(scale).map_err(|_| "RNL-DATABRICKS-DECIMAL")?)
+                        .ok_or("CLY-DATABRICKS-DECIMAL")?;
+                    Self::Decimal(u8::try_from(scale).map_err(|_| "CLY-DATABRICKS-DECIMAL")?)
                 }
                 None => Self::Double,
             },
@@ -105,7 +105,7 @@ impl Kind {
                 }
             }
             Some("null") => Self::String,
-            _ => return Err("RNL-DATABRICKS-COLUMN-TYPE"),
+            _ => return Err("CLY-DATABRICKS-COLUMN-TYPE"),
         })
     }
 
@@ -219,12 +219,12 @@ impl Column {
 /// The destination columns of a record schema, in its property order.
 pub(crate) fn columns(schema: &Value, variant: bool) -> Result<Vec<Column>, &'static str> {
     if schema["type"] != "object" {
-        return Err("RNL-DATABRICKS-RECORD-SCHEMA");
+        return Err("CLY-DATABRICKS-RECORD-SCHEMA");
     }
     let fields = schema["properties"]
         .as_object()
         .filter(|fields| !fields.is_empty() && fields.len() <= MAX_COLUMNS)
-        .ok_or("RNL-DATABRICKS-RECORD-SCHEMA")?;
+        .ok_or("CLY-DATABRICKS-RECORD-SCHEMA")?;
     let required: BTreeSet<&str> = schema["required"]
         .as_array()
         .into_iter()
@@ -236,11 +236,11 @@ pub(crate) fn columns(schema: &Value, variant: bool) -> Result<Vec<Column>, &'st
     for (name, definition) in fields {
         quote_ident(name)?;
         let lower = name.to_ascii_lowercase();
-        if runnel_core::output_contract::is_reserved_column(&lower)
+        if clyote_core::output_contract::is_reserved_column(&lower)
             || lower == ORDINAL
             || !seen.insert(lower)
         {
-            return Err("RNL-DATABRICKS-COLUMN-NAME");
+            return Err("CLY-DATABRICKS-COLUMN-NAME");
         }
         let nullable = definition["type"]
             .as_array()
@@ -257,7 +257,7 @@ pub(crate) fn columns(schema: &Value, variant: bool) -> Result<Vec<Column>, &'st
 /// The payload column and the control columns of the output contract, in the order of the contract.
 /// They are nullable: a row carries each of them, but the table does not demand it.
 pub(crate) fn contract_columns() -> Vec<Column> {
-    use runnel_core::output_contract::{
+    use clyote_core::output_contract::{
         CONTROL_COLUMNS, LogicalType, PAYLOAD as PAYLOAD_DEFINITION,
     };
     std::iter::once(&PAYLOAD_DEFINITION)
@@ -282,7 +282,7 @@ pub(crate) fn table_columns(declared: &[Column]) -> Vec<Column> {
 /// A name quoted as one identifier. A backtick inside it is doubled, so it cannot end the name.
 pub(crate) fn quote_ident(name: &str) -> Result<String, &'static str> {
     if name.is_empty() || name.len() > 255 || name.chars().any(char::is_control) {
-        return Err("RNL-DATABRICKS-IDENTIFIER");
+        return Err("CLY-DATABRICKS-IDENTIFIER");
     }
     Ok(format!("`{}`", name.replace('`', "``")))
 }
@@ -305,7 +305,7 @@ pub(crate) fn path_literal(path: &str) -> Result<String, &'static str> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b':' | b'_' | b'.' | b'-'))
         || path.split('/').any(|segment| matches!(segment, "." | ".."))
     {
-        return Err("RNL-DATABRICKS-STAGING-PATH");
+        return Err("CLY-DATABRICKS-STAGING-PATH");
     }
     Ok(format!("'{path}'"))
 }
@@ -319,7 +319,7 @@ pub(crate) fn copy_into(stage: &str, folder: &str, files: &[&str]) -> Result<Str
             .iter()
             .any(|file| file.contains('/') || !file.ends_with(".parquet"))
     {
-        return Err("RNL-DATABRICKS-STAGING-FILES");
+        return Err("CLY-DATABRICKS-STAGING-FILES");
     }
     let from = path_literal(folder)?;
     let names = files
@@ -333,7 +333,7 @@ pub(crate) fn copy_into(stage: &str, folder: &str, files: &[&str]) -> Result<Str
 }
 
 /// The record schema of the staged Parquet files: every column of the table as a string, the
-/// ordinal as an integer. The common writer adds `_runnel_record_json` itself, from the record's
+/// ordinal as an integer. The common writer adds `_clyote_record_json` itself, from the record's
 /// own value of it, so the schema does not list it.
 pub(crate) fn stage_schema(columns: &[Column]) -> Value {
     let mut properties = serde_json::Map::new();
@@ -412,7 +412,7 @@ pub(crate) fn schema_additions(
         {
             Some((name, before))
                 if name.as_str() == column.name && normalized(before) == normalized(&sql_type) => {}
-            Some(_) => return Err("RNL-DATABRICKS-SCHEMA-MISMATCH"),
+            Some(_) => return Err("CLY-DATABRICKS-SCHEMA-MISMATCH"),
             None => additions.push(format!("{} {sql_type}", quote_ident(&column.name)?)),
         }
     }
@@ -465,7 +465,7 @@ pub(crate) fn publish_sql(
                 .any(|column| column.name == *key && column.key_compatible())
         })
     {
-        return Err("RNL-DATABRICKS-PRIMARY-KEY");
+        return Err("CLY-DATABRICKS-PRIMARY-KEY");
     }
     let key_names = keys
         .iter()

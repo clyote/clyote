@@ -3,11 +3,11 @@
 use super::*;
 use crate::GcsObjectStore;
 use crate::tests::FakeStorage;
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommittedRun, POINTER_SCHEMA_VERSION, SourceSyncMode, VersionedObject, WriteMode,
 };
-use runnel_core::execution::ObjectPort;
-use runnel_core::mapping::OutputIdentity;
+use clyote_core::execution::ObjectPort;
+use clyote_core::mapping::OutputIdentity;
 use serde_json::json;
 use sha2::Digest;
 
@@ -27,12 +27,12 @@ impl Shared {
     }
 }
 
-impl runnel_gcs_client::StorageClient for Shared {
+impl clyote_gcs_client::StorageClient for Shared {
     fn check_write_access(
         &mut self,
         bucket: &str,
         timeout: Duration,
-    ) -> Result<(), runnel_core::execution::ExecutionError> {
+    ) -> Result<(), clyote_core::execution::ExecutionError> {
         self.fake().check_write_access(bucket, timeout)
     }
     fn put(
@@ -41,7 +41,7 @@ impl runnel_gcs_client::StorageClient for Shared {
         object: &str,
         data: Vec<u8>,
         timeout: Duration,
-    ) -> Result<u64, runnel_core::execution::ExecutionError> {
+    ) -> Result<u64, clyote_core::execution::ExecutionError> {
         self.fake().put(bucket, object, data, timeout)
     }
     fn read_control(
@@ -95,7 +95,7 @@ impl runnel_gcs_client::StorageClient for Shared {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<StagedListing>, runnel_gcs_client::ListingFailure> {
+    ) -> Result<Vec<StagedListing>, clyote_gcs_client::ListingFailure> {
         self.fake()
             .list_objects_limited_counted(bucket, prefix, max_objects, timeout)
     }
@@ -105,7 +105,7 @@ impl runnel_gcs_client::StorageClient for Shared {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, CommitError> {
         self.fake()
             .list_sized_objects(bucket, prefix, max_objects, timeout)
     }
@@ -183,7 +183,7 @@ pub(crate) fn stage(store: &mut Store, run: &str, part: usize, day: Option<&str>
         .map(|day| format!("partition_date={day}/"))
         .unwrap_or_default();
     let path =
-        format!("{PREFIX}/_runnel/staging/{CONN}/{run}/a/stream=items/{day}part-{part:05}.parquet");
+        format!("{PREFIX}/_clyote/staging/{CONN}/{run}/a/stream=items/{day}part-{part:05}.parquet");
     let bytes = format!("{run}-{part}").into_bytes();
     let generation = ObjectPort::put(store, &path, bytes.clone(), T).unwrap();
     ObjectRef {
@@ -334,7 +334,7 @@ fn only_committed_objects_are_published_with_sequential_deterministic_names() {
     assert_eq!(raw(&store)[2].1, b"r3-0");
     // The record lives in the hidden area, never under the raw prefix.
     assert!(store.client().fake().control.contains_key(&format!(
-        "{BUCKET}/_runnel/control/pipelines/{CONN}/flat-parts/items.json"
+        "{BUCKET}/_clyote/control/pipelines/{CONN}/flat-parts/items.json"
     )));
 }
 
@@ -371,7 +371,7 @@ fn a_publication_cut_short_after_the_commit_is_finished_by_the_next_one_under_th
         Some("r1"),
         T
     ));
-    // The next run (or `runnel-ops flat-parts`) finishes it: the first name is checked, not copied again.
+    // The next run (or `clyote-ops flat-parts`) finishes it: the first name is checked, not copied again.
     assert_eq!(
         publish(&mut store),
         Ok(FlatPartsOutcome::Published {
@@ -594,7 +594,7 @@ fn handle(store: &Store) -> Store {
     GcsObjectStore::new(BUCKET.to_owned(), store.client().clone())
 }
 
-/// Prune with the record and the listing of `store`, as `runnel-ops flat-parts --prune` runs it.
+/// Prune with the record and the listing of `store`, as `clyote-ops flat-parts --prune` runs it.
 fn prune_beside(store: &Store) -> Result<u64, CommitError> {
     let streams = streams();
     let mut control = handle(store);
@@ -875,7 +875,7 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
         "sales.orders%20v2"
     );
     let staged =
-        "pre/_runnel/staging/conn/r/a/stream=items/partition_date=2026-11-20/part-00003.avro";
+        "pre/_clyote/staging/conn/r/a/stream=items/partition_date=2026-11-20/part-00003.avro";
     let name = part_name(&prefix, staged, 12).unwrap();
     assert_eq!(name, "pre/raw/conn/items/dt=2026-11-20/part-00000012.avro");
     assert_eq!(published_sequence(&prefix, &name), Some(12));
@@ -899,8 +899,8 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
         assert_eq!(published_sequence(&prefix, other), None, "{other}");
     }
     for refused in [
-        "pre/_runnel/staging/conn/r/a/stream=items/part-00000.json",
-        "pre/_runnel/staging/conn/r/a/stream=items/partition_date=26-11-20/part-00000.avro",
+        "pre/_clyote/staging/conn/r/a/stream=items/part-00000.json",
+        "pre/_clyote/staging/conn/r/a/stream=items/partition_date=26-11-20/part-00000.avro",
     ] {
         assert_eq!(
             part_name(&prefix, refused, 0),
@@ -931,15 +931,15 @@ fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
     for value in [json!("flat"), json!(true), json!(null)] {
         let mut wrong = base.clone();
         wrong["layout"] = value;
-        assert_eq!(codes(&wrong), ["RNL-DESTINATION-LAYOUT-INVALID"]);
+        assert_eq!(codes(&wrong), ["CLY-DESTINATION-LAYOUT-INVALID"]);
     }
     let mut iceberg = flat.clone();
     iceberg["table"] = json!("iceberg");
-    assert_eq!(codes(&iceberg), ["RNL-DESTINATION-LAYOUT-WITH-ICEBERG"]);
-    for prefix in ["_runnel", "_runnel/x"] {
+    assert_eq!(codes(&iceberg), ["CLY-DESTINATION-LAYOUT-WITH-ICEBERG"]);
+    for prefix in ["_clyote", "_clyote/x"] {
         let mut reserved = base.clone();
         reserved["prefix"] = json!(prefix);
-        assert_eq!(codes(&reserved), ["RNL-DESTINATION-PREFIX-RESERVED"]);
+        assert_eq!(codes(&reserved), ["CLY-DESTINATION-PREFIX-RESERVED"]);
     }
     // The hidden area's directories are inside it; naming a prefix after one cannot collide.
     for prefix in [
@@ -973,7 +973,7 @@ fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
     ] {
         assert_eq!(
             codes(&invalid),
-            ["RNL-DESTINATION-EMPTY-PART-INVALID"],
+            ["CLY-DESTINATION-EMPTY-PART-INVALID"],
             "{invalid}"
         );
     }
@@ -1288,7 +1288,7 @@ mod compaction_tests {
     }
 
     fn sha(bytes: &[u8]) -> String {
-        runnel_core::digest::sha256_hex(bytes)
+        clyote_core::digest::sha256_hex(bytes)
     }
 
     /// The compacted file of day `day` holding `bytes`, relative to `raw/`.
@@ -1335,11 +1335,11 @@ mod compaction_tests {
 
     fn snapshot(store: &Store) -> (Vec<u8>, Vec<u8>) {
         let fake = store.client().fake();
-        let pointer = fake.control[&format!("{BUCKET}/_runnel/control/{}", pointer_path(CONN))]
+        let pointer = fake.control[&format!("{BUCKET}/_clyote/control/{}", pointer_path(CONN))]
             .bytes
             .clone();
         let state = fake.control
-            [&format!("{BUCKET}/_runnel/control/{}", state_path(CONN, "items"))]
+            [&format!("{BUCKET}/_clyote/control/{}", state_path(CONN, "items"))]
             .bytes
             .clone();
         (pointer, state)

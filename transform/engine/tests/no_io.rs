@@ -5,8 +5,8 @@ mod common;
 
 use std::path::PathBuf;
 
+use clyote_transform::TransformError;
 use common::*;
-use runnel_transform::TransformError;
 
 fn scratch_file(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("transform-no-io");

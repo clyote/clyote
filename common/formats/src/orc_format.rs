@@ -1,7 +1,7 @@
 //! The ORC part format: one Apache ORC file per part, written by the `orc-rust` library.
 //!
 //! The columns are the Parquet columns of the stream's schema, in the same order: the declared
-//! properties and the control columns of the target schema, then `_runnel_record_json`. Every value is
+//! properties and the control columns of the target schema, then `_clyote_record_json`. Every value is
 //! the value the Parquet writer stores, with two exceptions the writer library cannot store. A
 //! decimal is written as its decimal text and a time of day as its `HH:MM:SS` text, both in an ORC
 //! `string` column, so neither loses a digit. The mapping is listed in the destination reference.
@@ -18,9 +18,9 @@ use arrow_array::{
     Array, ArrayRef, Decimal128Array, RecordBatch, StringArray, Time64MicrosecondArray,
 };
 use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit};
+use clyote_core::execution::{Compression, DestinationConfig, ExecutionError};
 use orc_rust::arrow_writer::{ArrowWriter, ArrowWriterBuilder};
 use orc_rust::compression::CompressionType;
-use runnel_core::execution::{Compression, DestinationConfig, ExecutionError};
 use serde_json::Value;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};

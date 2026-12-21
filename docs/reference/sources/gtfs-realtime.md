@@ -20,8 +20,8 @@ alerts. It is an `api` source, so a Pipeline names it by id like any manifest; t
 
 The publisher serves each feed as one protobuf message, `transit_realtime.FeedMessage`, and replaces
 it with a new snapshot every few seconds. It is a snapshot the publisher replaces, not a stream it
-keeps open, so Runnel pulls it at short intervals. Each pull is one `GET`, read whole by the
-[`protobuf` decoder](../runnel-manifest.md#the-protobuf-decoder) through the descriptor
+keeps open, so Clyote pulls it at short intervals. Each pull is one `GET`, read whole by the
+[`protobuf` decoder](../clyote-manifest.md#the-protobuf-decoder) through the descriptor
 `gtfs-realtime.pb`, and the `entity` list is the records.
 
 The header time of the feed is not part of an entity. The decoder's `carry` option copies it into
@@ -62,24 +62,24 @@ parameter needs a manifest of its own. The three URLs are the publisher's: the m
 
 Set `schedule: "* * * * *"` and `interval_seconds: 20` in the Pipeline document (any divisor of
 60 from 1 to 60 works), and host the Pipeline with one long-lived
-`runnel serve --serve-project serve.yaml`. The process holds a timer for each listed Pipeline and
+`clyote serve --serve-project serve.yaml`. The process holds a timer for each listed Pipeline and
 starts the run in itself, so nothing starts or stops between two pulls and no scheduler or local
 timer is needed. [Cadences under one minute](../../operations/cloud-run-scheduling.md#cadences-under-one-minute-with-interval_seconds)
 has the rules and [multi-pipeline serve](../../architecture/multi-pipeline-serve-2026-11-21.md)
 the process. `deploy/short-interval/` has a worked example: the Pipeline, the serve project, a
-systemd service, a systemd timer with one `runnel run` per pull, a Kubernetes Deployment that
+systemd service, a systemd timer with one `clyote run` per pull, a Kubernetes Deployment that
 needs no CronJob (a CronJob cannot fire more than once a minute) and a loop script. See its
 [README](../../../deploy/short-interval/README.md) for which to use.
 
 - **A pull that finds nothing new.** Each stream sets `conditional_get`, so the first request of a
   run sends the `ETag` and `Last-Modified` of the response the last run committed. A publisher that
-  answers `304 Not Modified` ends the read before the body is downloaded, and `runnel run --json`
+  answers `304 Not Modified` ends the read before the body is downloaded, and `clyote run --json`
   lists the stream under `not_modified`; a publisher that answers `200` whatever it is sent costs
   the download. Whether a publisher sends validators and answers `304` is unverified: no run
   against a real feed was made. Either way the filter of the manifest keeps the unchanged snapshot
   from writing records. On an object-store destination the run is then idle: it claims the lease and
   releases it, and writes no commit record, run record or history entry
-  ([the idle run](../../architecture/idle-run-note.md)); `runnel run --json` reports
+  ([the idle run](../../architecture/idle-run-note.md)); `clyote run --json` reports
   `idle: true`. It cannot write nothing at all, because the claim is what keeps two runs of one
   Pipeline apart. For another kind of destination, read its page first: the idle path is that of
   the object-store commit protocol.

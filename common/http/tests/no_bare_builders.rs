@@ -1,4 +1,4 @@
-//! Guard: every production reqwest client is built by `runnel_http::hardened_*`.
+//! Guard: every production reqwest client is built by `clyote_http::hardened_*`.
 //!
 //! Std only. It scans product, common, source and destination sources and fails on any bare client builder outside
 //! `common/http/src/hardened.rs`. Files under a `tests/` directory, files named `tests.rs` or
@@ -21,7 +21,7 @@ fn production_sources() -> Vec<(String, PathBuf)> {
     let crates = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .expect("crates directory");
     let mut sources = Vec::new();
-    for area in ["runnel", "transform", "common", "sources", "destinations"] {
+    for area in ["clyote", "transform", "common", "sources", "destinations"] {
         for entry in fs::read_dir(crates.join(area)).expect("read crate area") {
             let src = entry.expect("crate entry").path().join("src");
             if !src.is_dir() {
@@ -103,7 +103,7 @@ fn production_clients_are_built_only_by_the_hardened_builder() {
     assert!(
         hits.is_empty(),
         "bare reqwest client builders outside {HARDENED_FILE}; build them with \
-         runnel_http::hardened_blocking_client or hardened_blocking_builder:\n{}",
+         clyote_http::hardened_blocking_client or hardened_blocking_builder:\n{}",
         hits.join("\n")
     );
 }
@@ -177,7 +177,7 @@ fn no_production_code_can_turn_certificate_verification_off() {
 const INSECURE_LIST_OWNERS: [&str; 3] = [
     "common/http/src/client_policy.rs",
     "common/http/src/lib.rs",
-    "runnel/cli/src/commands/mod.rs",
+    "clyote/cli/src/commands/mod.rs",
 ];
 
 #[test]
@@ -203,7 +203,7 @@ fn an_insecure_host_list_reaches_only_the_source_client() {
     assert!(
         users
             .iter()
-            .any(|display| display == "runnel/cli/src/commands/mod.rs"),
+            .any(|display| display == "clyote/cli/src/commands/mod.rs"),
         "the composition root must be where the source client is given its list: {users:?}"
     );
 }

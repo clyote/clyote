@@ -9,17 +9,17 @@ mod fixture;
 #[path = "support/responder.rs"]
 mod responder;
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use clyote_enrich::stats::OperationRunStats;
+use clyote_enrich_cli::documents::LOCAL;
+use clyote_enrich_cli::stats;
+use clyote_enrich_cli::store::{ProcessStores, ResultStore};
 use fake_vertex::{FakeVertex, Reply, Seen};
 use fixture::{Memo, Ops, Settings, World, parsed};
-use runnel_enrich::stats::OperationRunStats;
-use runnel_enrich_cli::documents::LOCAL;
-use runnel_enrich_cli::stats;
-use runnel_enrich_cli::store::{ProcessStores, ResultStore};
 use serde_json::{Value, json};
 
 const PIPELINE: &str = "surveys-topic";
@@ -162,7 +162,7 @@ impl Scenario {
             self.world
                 .enrich(&all, &self.pipeline())
                 .output()
-                .expect("run runnel-enrich"),
+                .expect("run clyote-enrich"),
         )
     }
 
@@ -411,7 +411,7 @@ fn a_run_with_drift_settings_makes_the_check_itself_once_it_commits() {
     let s = Scenario::new("drift-run-end", OTHERS, Some(DRIFT));
     let (code, result, stderr) = s.run("key-1");
     assert_eq!(code, Some(0), "{result} {stderr}");
-    assert!(stderr.contains("runnel_enrich_warning"), "{stderr}");
+    assert!(stderr.contains("clyote_enrich_warning"), "{stderr}");
     assert!(
         stderr.contains("\"reason\":\"taxonomy_drifted\""),
         "{stderr}"
@@ -449,7 +449,7 @@ fn the_window_leaves_out_older_days_and_only_the_active_version_counts() {
         c.classified = 100;
         c.other = 100;
         c.labels = [("other".to_owned(), 100)].into();
-        c.suggestions = vec![runnel_enrich::stats::Suggestion {
+        c.suggestions = vec![clyote_enrich::stats::Suggestion {
             text: "Tire blowout".to_owned(),
             count: 100,
         }];
@@ -507,7 +507,7 @@ fn the_daily_total_counts_the_spend_of_the_day_and_not_only_the_current_run() {
     let mut s = Scenario::new("cap-tokens", OTHERS, None);
     assert_eq!(s.run("key-1").0, Some(0));
     let (_, tokens) =
-        runnel_enrich_cli::spend::spent_on(&s.store(), PIPELINE, today().parse().unwrap()).unwrap();
+        clyote_enrich_cli::spend::spent_on(&s.store(), PIPELINE, today().parse().unwrap()).unwrap();
     assert_eq!(
         tokens,
         ROWS as u64 * 3 * (responder::INPUT_TOKENS + responder::OUTPUT_TOKENS)
@@ -565,7 +565,7 @@ fn drift_drafts_from_the_recorded_stats_and_calls_no_model_so_it_spends_no_token
     assert_eq!(s.run("key-1").0, Some(0));
     let calls_before = s._fake.seen().len();
     let (_, spent_before) =
-        runnel_enrich_cli::spend::spent_on(&s.store(), PIPELINE, today().parse().unwrap()).unwrap();
+        clyote_enrich_cli::spend::spent_on(&s.store(), PIPELINE, today().parse().unwrap()).unwrap();
 
     // Even with an installation total that nothing could be paid from, the draft is written.
     let ledger = s.world.dir.join("ledger");
@@ -582,13 +582,13 @@ fn drift_drafts_from_the_recorded_stats_and_calls_no_model_so_it_spends_no_token
         &s.pipeline(),
     );
     command
-        .env("RUNNEL_TOKEN_LIMIT", "1")
-        .env("RUNNEL_TOKEN_LEDGER", &ledger);
-    let (code, result, stderr) = parsed(command.output().expect("run runnel-enrich"));
+        .env("CLYOTE_TOKEN_LIMIT", "1")
+        .env("CLYOTE_TOKEN_LEDGER", &ledger);
+    let (code, result, stderr) = parsed(command.output().expect("run clyote-enrich"));
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "proposed", "{result}");
     assert_eq!(s._fake.seen().len(), calls_before, "drift called no model");
     let (_, spent_after) =
-        runnel_enrich_cli::spend::spent_on(&s.store(), PIPELINE, today().parse().unwrap()).unwrap();
+        clyote_enrich_cli::spend::spent_on(&s.store(), PIPELINE, today().parse().unwrap()).unwrap();
     assert_eq!(spent_after, spent_before, "drift spent no tokens");
 }

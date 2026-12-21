@@ -8,7 +8,7 @@ name: Full sweep
 # call this workflow yet. Every job keeps its logs as a workflow artifact, and `sweep` is the one
 # result: it fails when any job failed. See docs/operations/release-sweep.md.
 #
-# An emulator pass shows that Runnel's commit protocol works against a third-party implementation of
+# An emulator pass shows that Clyote's commit protocol works against a third-party implementation of
 # a storage service; it says nothing about the real service. The emulator scripts start their
 # container with Podman, which the hosted runner image is expected to provide (unverified here).
 on:
@@ -45,17 +45,17 @@ jobs:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
       SHARD: ${{ matrix.shard }}
-      RUNNEL_SWEEP_LOG_DIR: ${{ github.workspace }}/target/ci/sweep/package-tests
+      CLYOTE_SWEEP_LOG_DIR: ${{ github.workspace }}/target/ci/sweep/package-tests
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
-      - name: Fetch the published index of main (runnel-core's tests read it)
+      - name: Fetch the published index of main (clyote-core's tests read it)
         run: dev/scripts/fetch-sources-index-base.sh
       - name: Test each package with all features
         run: dev/scripts/sweep-package-tests.sh "$SHARD" 4
@@ -72,24 +72,24 @@ jobs:
     env:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
-      RUNNEL_TEST_POSTGRES_DISPOSABLE: '1'
+      CLYOTE_TEST_POSTGRES_DISPOSABLE: '1'
     services:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: runnel_test
-          POSTGRES_USER: runnel_test
-          POSTGRES_PASSWORD: runnel-test
+          POSTGRES_DB: clyote_test
+          POSTGRES_USER: clyote_test
+          POSTGRES_PASSWORD: clyote-test
         ports:
           - 5432/tcp
         options: >-
-          --health-cmd "pg_isready --username=runnel_test --dbname=runnel_test"
+          --health-cmd "pg_isready --username=clyote_test --dbname=clyote_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
@@ -98,21 +98,21 @@ jobs:
         # A service container takes no server arguments, so this one is started here. The test
         # connects as `postgres` to the database `postgres`.
         run: |
-          docker run --detach --rm --name runnel-postgres-cdc --env POSTGRES_PASSWORD=runnel-cdc-test \
+          docker run --detach --rm --name clyote-postgres-cdc --env POSTGRES_PASSWORD=clyote-cdc-test \
             --publish 127.0.0.1:55432:5432 postgres:17-alpine -c wal_level=logical -c max_replication_slots=4 -c max_wal_senders=4 >/dev/null
           for _ in $(seq 1 60); do
             # Over TCP: the temporary server of the first start listens on its socket only.
-            if docker exec runnel-postgres-cdc pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then exit 0; fi
+            if docker exec clyote-postgres-cdc pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then exit 0; fi
             sleep 1
           done
-          docker logs runnel-postgres-cdc >&2
+          docker logs clyote-postgres-cdc >&2
           echo 'the logical-replication PostgreSQL did not become ready' >&2
           exit 1
       - name: PostgreSQL source and destination suites against the service container
         env:
-          RUNNEL_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
-          RUNNEL_TEST_PG_CDC_PORT: '55432'
-          RUNNEL_TEST_PG_CDC_PASSWORD: runnel-cdc-test
+          CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CLYOTE_TEST_PG_CDC_PORT: '55432'
+          CLYOTE_TEST_PG_CDC_PASSWORD: clyote-cdc-test
         run: |
           mkdir -p target/ci/sweep
           dev/scripts/test-postgres-local.sh --external 2>&1 | tee target/ci/sweep/postgres.log
@@ -120,7 +120,7 @@ jobs:
         run: grep -q '^test cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc ' target/ci/sweep/postgres.log
       - name: Stop the logical-replication PostgreSQL
         if: always()
-        run: docker rm --force runnel-postgres-cdc >/dev/null 2>&1 || true
+        run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true
       - name: Retain the PostgreSQL logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -132,31 +132,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RUNNEL_TEST_MYSQL_DISPOSABLE: '1'
-      RUNNEL_TEST_MYSQL_PASSWORD: runnel-test
+      CLYOTE_TEST_MYSQL_DISPOSABLE: '1'
+      CLYOTE_TEST_MYSQL_PASSWORD: clyote-test
     services:
       mysql:
         image: mysql:8.4
         env:
-          MYSQL_ROOT_PASSWORD: runnel-test
+          MYSQL_ROOT_PASSWORD: clyote-test
           # The empty database the operator tests (serve, status, history) name.
-          MYSQL_DATABASE: runnel_test
+          MYSQL_DATABASE: clyote_test
         ports:
           - 3306/tcp
         options: >-
-          --health-cmd "mysqladmin ping --silent --host=127.0.0.1 --user=root --password=runnel-test"
+          --health-cmd "mysqladmin ping --silent --host=127.0.0.1 --user=root --password=clyote-test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
       - name: MySQL destination suite against the service container
         env:
-          RUNNEL_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          CLYOTE_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         run: dev/scripts/test-mysql-local.sh --external 2>&1 | tee target/ci/sweep/mysql.log
       - name: Retain the MySQL logs
         if: always()
@@ -169,31 +169,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      RUNNEL_TEST_MSSQL_DISPOSABLE: '1'
-      RUNNEL_TEST_MSSQL_PASSWORD: Runnel-Test-1
+      CLYOTE_TEST_MSSQL_DISPOSABLE: '1'
+      CLYOTE_TEST_MSSQL_PASSWORD: Clyote-Test-1
     services:
       mssql:
         # The same image as the `mssql` job of gate.yml.
         image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
         env:
           ACCEPT_EULA: 'Y'
-          MSSQL_SA_PASSWORD: Runnel-Test-1
+          MSSQL_SA_PASSWORD: Clyote-Test-1
         ports:
           - 1433/tcp
         options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Runnel-Test-1 -Q 'SELECT 1' -b"
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Clyote-Test-1 -Q 'SELECT 1' -b"
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
       - name: SQL Server destination suite against the service container
         env:
-          RUNNEL_TEST_MSSQL_PORT: ${{ job.services.mssql.ports['1433'] }}
+          CLYOTE_TEST_MSSQL_PORT: ${{ job.services.mssql.ports['1433'] }}
         run: |
           mkdir -p target/ci/sweep
           dev/scripts/test-mssql-local.sh --external 2>&1 | tee target/ci/sweep/mssql.log
@@ -225,10 +225,10 @@ jobs:
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
       - name: ClickHouse write modes and recovery against the service container
         env:
-          RUNNEL_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse.ports['8123'] }}
+          CLYOTE_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse.ports['8123'] }}
         run: |
           mkdir -p target/ci/sweep
-          cargo test --locked -p runnel-clickhouse --test clickhouse_tests -- --ignored --exact integration_write_modes_and_recovery_against_clickhouse --nocapture 2>&1 | tee target/ci/sweep/clickhouse.log
+          cargo test --locked -p clyote-clickhouse --test clickhouse_tests -- --ignored --exact integration_write_modes_and_recovery_against_clickhouse --nocapture 2>&1 | tee target/ci/sweep/clickhouse.log
           dev/scripts/count-executed-tests.sh 'ClickHouse integration' target/ci/sweep/clickhouse.log 1
       - name: Retain the ClickHouse logs
         if: always()
@@ -241,8 +241,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      RUNNEL_TEST_KAFKA_DISPOSABLE: '1'
-      RUNNEL_TEST_KAFKA_PORT: '19092'
+      CLYOTE_TEST_KAFKA_DISPOSABLE: '1'
+      CLYOTE_TEST_KAFKA_PORT: '19092'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show active-toolchain || rustup toolchain install
@@ -251,16 +251,16 @@ jobs:
         # The same image and arguments as `--local-podman` of dev/scripts/test-kafka-local.sh: the
         # broker advertises the loopback address and port it listens on, and creates no topic on first use.
         run: |
-          docker run --detach --rm --name runnel-kafka-test --memory 768m \
+          docker run --detach --rm --name clyote-kafka-test --memory 768m \
             --publish 127.0.0.1:19092:19092 docker.io/redpandadata/redpanda:v24.3.7 \
             redpanda start --mode dev-container --smp 1 --memory 512M --reserve-memory 0M \
             --kafka-addr 0.0.0.0:19092 --advertise-kafka-addr 127.0.0.1:19092 \
             --set redpanda.auto_create_topics_enabled=false >/dev/null
           for _ in $(seq 1 90); do
-            if docker exec runnel-kafka-test rpk cluster info --brokers 127.0.0.1:19092 >/dev/null 2>&1; then exit 0; fi
+            if docker exec clyote-kafka-test rpk cluster info --brokers 127.0.0.1:19092 >/dev/null 2>&1; then exit 0; fi
             sleep 1
           done
-          docker logs runnel-kafka-test >&2
+          docker logs clyote-kafka-test >&2
           echo 'the broker did not become ready' >&2
           exit 1
       - name: Kafka destination suite against the broker
@@ -269,7 +269,7 @@ jobs:
           dev/scripts/test-kafka-local.sh --external 2>&1 | tee target/ci/sweep/kafka.log
       - name: Stop the broker
         if: always()
-        run: docker rm --force runnel-kafka-test >/dev/null 2>&1 || true
+        run: docker rm --force clyote-kafka-test >/dev/null 2>&1 || true
       - name: Retain the Kafka logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -280,7 +280,7 @@ jobs:
   full-profile:
     # The ignored `full_` tests, which wait for the 90 second lease of a killed run or run a long
     # scenario: the five of the audit regression battery (`dev/scripts/gate.sh battery`, about four
-    # minutes) and the two that kill a streaming `runnel run` between staging and commit (about 100
+    # minutes) and the two that kill a streaming `clyote run` between staging and commit (about 100
     # seconds each, run side by side) and the one of the write-mode suite (`local`, every pair and format in
     # one test, about two minutes). They do not run in every Gate; a release runs them here.
     runs-on: ubuntu-24.04
@@ -292,7 +292,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space
         env:
-          RUNNEL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/free-ci-disk.sh
       - run: rustup show active-toolchain || rustup toolchain install
       - run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
@@ -301,17 +301,17 @@ jobs:
         run: |
           mkdir -p target/ci/sweep
           dev/scripts/gate.sh battery 2>&1 | tee target/ci/sweep/battery.log
-          # 5 = the `full_` tests of runnel/cli/tests/audit_regression/{failures,overwrite_and_checkpoint,paths}.rs.
+          # 5 = the `full_` tests of clyote/cli/tests/audit_regression/{failures,overwrite_and_checkpoint,paths}.rs.
           dev/scripts/count-executed-tests.sh 'Audit regression battery (full profile)' target/ci/sweep/battery.log 5
       - name: Streaming run killed between staging and commit
         run: |
-          cargo test --locked -p runnel --test streaming_source_run -- --ignored full_a_kill --nocapture --test-threads=2 2>&1 | tee target/ci/sweep/streaming-kill.log
+          cargo test --locked -p clyote --test streaming_source_run -- --ignored full_a_kill --nocapture --test-threads=2 2>&1 | tee target/ci/sweep/streaming-kill.log
           # 2 = full_a_kill_between_staging_and_commit_{leaves_no_committed_row_missing,converges_under_deduplication}.
           dev/scripts/count-executed-tests.sh 'Streaming kill between staging and commit' target/ci/sweep/streaming-kill.log 2
       - name: Write-mode suite, resume after a crash
         run: |
-          cargo test --locked -p runnel --test write_modes -- --ignored full_local --nocapture 2>&1 | tee target/ci/sweep/write-modes.log
-          # 1 = full_local_resumes_after_a_crash of runnel/cli/tests/write_modes/local.rs: one thread for each pair and format waits for the lease together.
+          cargo test --locked -p clyote --test write_modes -- --ignored full_local --nocapture 2>&1 | tee target/ci/sweep/write-modes.log
+          # 1 = full_local_resumes_after_a_crash of clyote/cli/tests/write_modes/local.rs: one thread for each pair and format waits for the lease together.
           dev/scripts/count-executed-tests.sh 'Write-mode suite (resume after a crash)' target/ci/sweep/write-modes.log 1
       - name: Retain the full profile logs
         if: always()

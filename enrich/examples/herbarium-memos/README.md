@@ -13,10 +13,10 @@
 - `limits.max_calls_per_run`: the most model calls one run may make. The window waits for later runs.
 - `budget.max_tokens` (with `period: day`): the most tokens, input plus output, the stage may use in a day.
 
-`runnel-enrich plan --json` prints the count of each reason under `skipped_reasons`. The bucket names in these files are placeholders, and `started_at` must be the name the origin commits its start time under.
+`clyote-enrich plan --json` prints the count of each reason under `skipped_reasons`. The bucket names in these files are placeholders, and `started_at` must be the name the origin commits its start time under.
 
 ## Memo skip list key and source type
 
 - **Key to use:** the raw survey_memos stream names the memo `id` and the survey `surveyId`, so the pipeline uses `input_key: id` against the list's `list_key: memo_id`. The example's source, outputs and output schema follow the raw names (`surveyId`, `id`). In the exported analysis list, `unit_id` for `herbarium_growth_cause` and `herbarium_pollination_check` is the Herbarium `memo_uid` (`memo_id`), never `survey_id`. Because one survey can have multiple survey_memos, skipping on `survey_id` would suppress unanalyzed survey_memos.
 - **Source type for GCS Parquet:** `files` (`kind: files`, `format: parquet`) pointing at the GCS prefix holding `analyzed_memos.parquet` (columns `pipeline`, `unit_id`, `survey_date`, `survey_id`, `memo_id`), selected as a separate stream with `sync_mode: full_refresh` and referenced by `skip.stream`. For a local CSV or Parquet file beside the pipeline document, set `skip.path` instead.
-- **Location (production layout):** one bucket, empty prefix. The survey_memos are read from `gs://example-bucket/raw/herbarium/survey_memos/` and the list from `gs://example-bucket/raw/skip_lists/analyzed_survey_memos/`, for example `part-00000000.parquet`. Upload the Parquet file only: the `files` source needs no Runnel commit and writes no `_runnel/` record.
+- **Location (production layout):** one bucket, empty prefix. The survey_memos are read from `gs://example-bucket/raw/herbarium/survey_memos/` and the list from `gs://example-bucket/raw/skip_lists/analyzed_survey_memos/`, for example `part-00000000.parquet`. Upload the Parquet file only: the `files` source needs no Clyote commit and writes no `_clyote/` record.

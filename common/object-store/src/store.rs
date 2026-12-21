@@ -1,7 +1,7 @@
 //! The object store: the control store and the output object store over a [`StorageClient`].
 //! Every object destination shares it; a provider supplies only the client.
 use crate::client::{ListingFailure, StorageClient};
-use runnel_core::{
+use clyote_core::{
     commit::hidden_area::{control_object_name, hidden_root, logical_control_path},
     commit::{CasResult, CommitControlPort, CommitError, VersionedObject},
     execution::{ExecutionError, ObjectPort},
@@ -14,16 +14,16 @@ pub struct StagingGarbage {
     /// Objects the listing of the pipeline's staging prefix held.
     pub listed: u64,
     /// Unreferenced objects, when nothing was deleted.
-    pub found: Vec<runnel_core::commit::StagedListing>,
-    pub deleted: Vec<runnel_core::commit::StagedListing>,
+    pub found: Vec<clyote_core::commit::StagedListing>,
+    pub deleted: Vec<clyote_core::commit::StagedListing>,
     /// Already gone, or rewritten since it was listed.
-    pub skipped: Vec<runnel_core::commit::StagedListing>,
-    pub failed: Vec<runnel_core::commit::StagedListing>,
+    pub skipped: Vec<clyote_core::commit::StagedListing>,
+    pub failed: Vec<clyote_core::commit::StagedListing>,
     /// Unreferenced objects whose deletion never began because the shared deadline passed or
     /// the operation was cancelled; they are untouched.
-    pub not_attempted: Vec<runnel_core::commit::StagedListing>,
+    pub not_attempted: Vec<clyote_core::commit::StagedListing>,
     /// Why deletion stopped early, when it did.
-    pub stopped: Option<runnel_core::commit::HistoryReadDiagnostic>,
+    pub stopped: Option<clyote_core::commit::HistoryReadDiagnostic>,
 }
 
 /// Bounds of one staging collection. `timeout` is the budget of the whole operation (listing,
@@ -36,20 +36,20 @@ pub struct StagingGcOptions<'a> {
     /// history or any deletion, since the unused objects could not be told apart.
     pub max_listed_objects: usize,
     /// Observed between storage calls; a call in flight ends within the remaining budget.
-    pub cancellation: Option<&'a dyn runnel_core::execution::CancellationPort>,
+    pub cancellation: Option<&'a dyn clyote_core::execution::CancellationPort>,
 }
 
 pub struct ObjectStore<C> {
     pub bucket: String,
-    /// The hidden root control records live under: `[<prefix>/]_runnel`.
+    /// The hidden root control records live under: `[<prefix>/]_clyote`.
     pub control_root: String,
     pub client: C,
     /// Where this store lands raw files, when the run's pipeline declares any.
-    file_sinks: Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>>,
+    file_sinks: Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>>,
 }
 
 impl<C: StorageClient> ObjectStore<C> {
-    /// A store of `bucket` whose control records lie under `_runnel/` at the bucket root: the
+    /// A store of `bucket` whose control records lie under `_clyote/` at the bucket root: the
     /// right root for a destination without a prefix and for a data-only store. A destination
     /// with a prefix opens its control store with [`Self::in_prefix`].
     pub fn new(bucket: String, client: C) -> Self {
@@ -61,7 +61,7 @@ impl<C: StorageClient> ObjectStore<C> {
         }
     }
 
-    /// The same store with its control records under `[<prefix>/]_runnel/`, the destination's own
+    /// The same store with its control records under `[<prefix>/]_clyote/`, the destination's own
     /// hidden root.
     #[must_use]
     pub fn in_prefix(mut self, prefix: &str) -> Self {
@@ -92,7 +92,7 @@ impl<C: StorageClient> ObjectStore<C> {
     #[must_use]
     pub fn with_file_sinks(
         mut self,
-        sinks: std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>,
+        sinks: std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>,
     ) -> Self {
         self.file_sinks = Some(sinks);
         self
@@ -140,12 +140,12 @@ impl<C: StorageClient> ObjectStore<C> {
         Ok(object.bytes)
     }
 
-    /// The pipeline's staged objects (under `<prefix>/_runnel/staging/<pipeline>/`) that nothing
+    /// The pipeline's staged objects (under `<prefix>/_clyote/staging/<pipeline>/`) that nothing
     /// references and that were last written before `now - min_age`; with `delete`, each is
     /// deleted at the generation listed (an object rewritten since is kept). One monotonic
     /// budget and the cancellation signal cover the listing, the reference traversal and the
     /// deletions: once either trips, no further call starts, and nothing is deleted unless
-    /// every reference check completed. See [`runnel_core::commit::unreferenced_staging`].
+    /// every reference check completed. See [`clyote_core::commit::unreferenced_staging`].
     pub fn collect_staging_garbage(
         &mut self,
         pipeline_id: &str,
@@ -167,17 +167,17 @@ impl<C: StorageClient> ObjectStore<C> {
         now: chrono::DateTime<chrono::Utc>,
         options: &StagingGcOptions<'_>,
     ) -> Result<StagingGarbage, ListingFailure> {
-        if !runnel_core::commit::valid_segment(pipeline_id) {
+        if !clyote_core::commit::valid_segment(pipeline_id) {
             return Err(CommitError::InvalidPipelineId.into());
         }
         // The pointer that names what is referenced lies under the same prefix as the staging.
         self.set_control_prefix(prefix);
         let staging = format!(
             "{}/{pipeline_id}/",
-            runnel_core::commit::hidden_area::staging_root(prefix)
+            clyote_core::commit::hidden_area::staging_root(prefix)
         );
         let mut history =
-            runnel_core::commit::HistoryReadContext::new(options.timeout, options.cancellation);
+            clyote_core::commit::HistoryReadContext::new(options.timeout, options.cancellation);
         history.check()?;
         let call_timeout = history.timeout(options.timeout)?;
         let found = self.client.list_objects_limited_counted(
@@ -198,7 +198,7 @@ impl<C: StorageClient> ObjectStore<C> {
             listed: listed.len() as u64,
             ..StagingGarbage::default()
         };
-        let garbage = runnel_core::commit::unreferenced_staging_with_history(
+        let garbage = clyote_core::commit::unreferenced_staging_with_history(
             self,
             pipeline_id,
             &listed,
@@ -243,7 +243,7 @@ impl<C: StorageClient> ObjectStore<C> {
 const VERIFY_RESERVE: Duration = Duration::from_secs(10);
 
 impl<C: StorageClient> ObjectPort for ObjectStore<C> {
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.file_sinks.clone()
     }
 
@@ -320,7 +320,7 @@ pub fn require_pipeline(
     pipeline_id: &str,
     timeout: Duration,
 ) -> Result<(), PipelineLookup> {
-    match control.read(&runnel_core::commit::pointer_path(pipeline_id), timeout) {
+    match control.read(&clyote_core::commit::pointer_path(pipeline_id), timeout) {
         Ok(Some(_)) => Ok(()),
         Ok(None) => Err(PipelineLookup::NotFound {
             location: location.to_owned(),
@@ -386,7 +386,7 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, CommitError> {
         let name = control_object_name(&self.control_root, prefix);
         let mut listed =
             self.client
@@ -417,7 +417,7 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
 
     fn verify_output(
         &mut self,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         timeout: Duration,
     ) -> Result<(), CommitError> {
         self.client
@@ -430,7 +430,7 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
 
     fn verify_outputs(
         &mut self,
-        objects: &[runnel_core::commit::ObjectRef],
+        objects: &[clyote_core::commit::ObjectRef],
         timeout: Duration,
     ) -> Result<(), CommitError> {
         let named = objects
@@ -443,7 +443,7 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
 
     fn read_output(
         &mut self,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {
@@ -458,8 +458,8 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
 
 /// The reference with its object name: a control record's path moves under the hidden area's
 /// `control/` directory.
-fn named(root: &str, object: &runnel_core::commit::ObjectRef) -> runnel_core::commit::ObjectRef {
-    runnel_core::commit::ObjectRef {
+fn named(root: &str, object: &clyote_core::commit::ObjectRef) -> clyote_core::commit::ObjectRef {
+    clyote_core::commit::ObjectRef {
         path: control_object_name(root, &object.path).into_owned(),
         ..object.clone()
     }
@@ -467,13 +467,13 @@ fn named(root: &str, object: &runnel_core::commit::ObjectRef) -> runnel_core::co
 
 /// A bucket of objects that other writers put there, read by a source family: its listing, with
 /// generations and update times, and exact generations of its objects.
-impl<C: StorageClient> runnel_core::sources::SourceObjectStore for ObjectStore<C> {
+impl<C: StorageClient> clyote_core::sources::SourceObjectStore for ObjectStore<C> {
     fn list(
         &mut self,
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
         self.client
             .list_objects_limited(&self.bucket, prefix, max_objects, timeout)
     }

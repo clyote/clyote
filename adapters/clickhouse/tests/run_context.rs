@@ -12,8 +12,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use buffered_run::{RunHttp, at, properties, raw_id, records, run};
-use runnel_clickhouse::run::ClickHouseRuntime;
-use runnel_core::output_contract::{
+use clyote_clickhouse::run::ClickHouseRuntime;
+use clyote_core::output_contract::{
     EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, RAW_ID_COLUMN,
 };
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ struct Server {
 }
 
 fn run_once(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     server: &Arc<Mutex<Server>>,
     run_id: &'static str,
     attempt_id: &str,
@@ -48,12 +48,12 @@ fn run_once(
                 .find(|(key, _)| key == "query")
                 .map_or_else(|| body.clone(), |(_, value)| value.into_owned());
             let mut server = state.lock().unwrap();
-            let answer = if statement.starts_with("INSERT INTO `db`.`runnel_stg_") {
+            let answer = if statement.starts_with("INSERT INTO `db`.`clyote_stg_") {
                 server
                     .staged
                     .extend(body.lines().map(|line| serde_json::from_str(line).unwrap()));
                 String::new()
-            } else if statement.starts_with("INSERT INTO `db`.`runnel_control`") {
+            } else if statement.starts_with("INSERT INTO `db`.`clyote_control`") {
                 let marker: Value = serde_json::from_str(body.trim()).unwrap();
                 let payload: Value =
                     serde_json::from_str(marker["payload"].as_str().unwrap()).unwrap();
@@ -70,9 +70,9 @@ fn run_once(
                     .filter(|published| published.as_str() != run_id)
                     .count();
                 format!("{others}\n")
-            } else if statement.starts_with("SELECT count() FROM `db`.`runnel_stg_") {
+            } else if statement.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
                 format!("{}\n", server.staged.len())
-            } else if statement.starts_with("SELECT count() FROM `db`.`runnel_control`")
+            } else if statement.starts_with("SELECT count() FROM `db`.`clyote_control`")
                 || statement.starts_with("SELECT count() FROM (SELECT run_id")
             {
                 "0\n".to_owned()
@@ -98,11 +98,11 @@ fn run_once(
 /// offset of a row in the extraction is part of its id.
 #[test]
 fn the_rows_of_two_runs_carry_the_context_of_their_run() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_clickhouse::register();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
     let documents = buffered_run::Documents::new("clickhouse");
     let loaded = documents.load(&format!(
-        "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: runnel\nuser_secret: env:RUNNEL_TEST_CLICKHOUSE_USER\npassword_secret: env:RUNNEL_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: overwrite\nschema: {}\n",
+        "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: clyote\nuser_secret: env:CLYOTE_TEST_CLICKHOUSE_USER\npassword_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: overwrite\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     let server = Arc::new(Mutex::new(Server::default()));
@@ -144,11 +144,11 @@ fn the_rows_of_two_runs_carry_the_context_of_their_run() {
 /// the run published, read back from the control table: the rows, the table and the output.
 #[test]
 fn a_replay_of_a_finished_run_reports_what_the_run_published() {
-    runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
-    let _ = runnel_clickhouse::register();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
     let documents = buffered_run::Documents::new("clickhouse-replay");
     let loaded = documents.load(&format!(
-        "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: runnel\nuser_secret: env:RUNNEL_TEST_CLICKHOUSE_USER\npassword_secret: env:RUNNEL_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: overwrite\nschema: {}\n",
+        "type: clickhouse\nurl: https://clickhouse.example:8443\ndatabase: db\ntable_prefix: clyote\nuser_secret: env:CLYOTE_TEST_CLICKHOUSE_USER\npassword_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: overwrite\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     // The control table as the server holds it: status, run and payload of every row.
@@ -170,11 +170,11 @@ fn a_replay_of_a_finished_run_reports_what_the_run_published() {
                     .find(|(key, _)| key == "query")
                     .map_or_else(|| body.clone(), |(_, value)| value.into_owned());
                 let mut rows = rows.lock().unwrap();
-                let answer = if statement.starts_with("INSERT INTO `db`.`runnel_stg_") {
+                let answer = if statement.starts_with("INSERT INTO `db`.`clyote_stg_") {
                     *staged.lock().unwrap() += body.lines().count();
                     counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     String::new()
-                } else if statement.starts_with("INSERT INTO `db`.`runnel_control`") {
+                } else if statement.starts_with("INSERT INTO `db`.`clyote_control`") {
                     let row: Value = serde_json::from_str(body.trim()).unwrap();
                     rows.push((
                         row["status"].as_str().unwrap().to_owned(),
@@ -189,7 +189,7 @@ fn a_replay_of_a_finished_run_reports_what_the_run_published() {
                             .filter(|(status, _, _)| status == "succeeded")
                             .count()
                     )
-                } else if statement.starts_with("SELECT status, payload FROM `db`.`runnel_control`")
+                } else if statement.starts_with("SELECT status, payload FROM `db`.`clyote_control`")
                 {
                     rows.iter()
                         .filter(|(status, _, _)| status == "publishing" || status == "published")
@@ -197,7 +197,7 @@ fn a_replay_of_a_finished_run_reports_what_the_run_published() {
                             format!("{}\n", json!({"status": status, "payload": payload}))
                         })
                         .collect()
-                } else if statement.starts_with("SELECT count() FROM `db`.`runnel_stg_") {
+                } else if statement.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
                     format!("{}\n", staged.lock().unwrap())
                 } else if statement.contains("uniqExact(run_id)")
                     || statement.starts_with("SELECT count() FROM (SELECT run_id")

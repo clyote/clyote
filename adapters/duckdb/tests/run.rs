@@ -4,8 +4,8 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use runnel_core::commit::TerminalStatus;
-use runnel_core::execution::{
+use clyote_core::commit::TerminalStatus;
+use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort,
     SecretValue,
 };
@@ -70,7 +70,7 @@ impl Workspace {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("runnel-{name}-{nonce}"));
+        let dir = std::env::temp_dir().join(format!("clyote-{name}-{nonce}"));
         std::fs::create_dir_all(&dir).unwrap();
         Self { dir }
     }
@@ -96,7 +96,7 @@ fn limits() -> Limits {
     }
 }
 
-const SOURCE: &str = r#"api_version: runnel/v1
+const SOURCE: &str = r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -119,7 +119,7 @@ streams:
       required: [id, name]
 "#;
 
-fn load(workspace: &Workspace, database: &std::path::Path) -> runnel_core::ValidatedConfiguration {
+fn load(workspace: &Workspace, database: &std::path::Path) -> clyote_core::ValidatedConfiguration {
     load_with(workspace, database, "")
 }
 
@@ -127,8 +127,8 @@ fn load_with(
     workspace: &Workspace,
     database: &std::path::Path,
     extra_destination: &str,
-) -> runnel_core::ValidatedConfiguration {
-    runnel_duckdb::register().unwrap();
+) -> clyote_core::ValidatedConfiguration {
+    clyote_duckdb::register().unwrap();
     let source = workspace.dir.join("source.yaml");
     let pipeline = workspace.dir.join("pipeline.yaml");
     let destination = workspace.dir.join("destination.yaml");
@@ -141,7 +141,7 @@ fn load_with(
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: runnel\nwrite_mode: overwrite\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n  required: [id, name]\n{extra_destination}",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: overwrite\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n  required: [id, name]\n{extra_destination}",
             database.to_string_lossy()
         ),
     )
@@ -151,15 +151,15 @@ fn load_with(
 }
 
 fn run(
-    loaded: &runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     requests: &Arc<AtomicUsize>,
     attempt: &str,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
     let mut http = FakeHttp {
         requests: requests.clone(),
     };
-    runnel_duckdb::run_duckdb_with_ports(
+    clyote_duckdb::run_duckdb_with_ports(
         loaded,
         "run-1",
         attempt,
@@ -168,13 +168,13 @@ fn run(
         control,
         &mut http,
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     )
 }
 
-fn count(control: &runnel_duckdb::DuckDbControlStore, table: &str) -> i64 {
+fn count(control: &clyote_duckdb::DuckDbControlStore, table: &str) -> i64 {
     control
         .connection()
         .lock()
@@ -190,7 +190,7 @@ fn a_failed_publication_is_retried_from_staging_without_new_source_requests() {
     let workspace = Workspace::new("retry");
     let database = workspace.dir.join("out.duckdb");
     let loaded = load(&workspace, &database);
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
 
     // The output table refuses every row, so the publication fails after the extraction
@@ -199,19 +199,19 @@ fn a_failed_publication_is_retried_from_staging_without_new_source_requests() {
         .connection()
         .lock()
         .unwrap()
-        .execute_batch("CREATE TABLE runnel_items (id BIGINT CHECK (id < 0));")
+        .execute_batch("CREATE TABLE clyote_items (id BIGINT CHECK (id < 0));")
         .unwrap();
     let failure = run(&loaded, &mut control, &requests, "attempt-1").unwrap_err();
     assert_eq!(failure.safe_code(), "execution_failed");
     assert_eq!(requests.load(Ordering::SeqCst), 1);
-    assert_eq!(count(&control, "runnel_staging_rows"), 3);
+    assert_eq!(count(&control, "clyote_staging_rows"), 3);
 
     // The failure left no terminal outcome, so the same run_id is claimable.
     control
         .connection()
         .lock()
         .unwrap()
-        .execute_batch("DROP TABLE runnel_items;")
+        .execute_batch("DROP TABLE clyote_items;")
         .unwrap();
     let (manifest, reused) = run(&loaded, &mut control, &requests, "attempt-2").unwrap();
     assert!(!reused);
@@ -221,14 +221,14 @@ fn a_failed_publication_is_retried_from_staging_without_new_source_requests() {
         1,
         "the retry must not call the source again"
     );
-    assert_eq!(count(&control, "runnel_items"), 3);
-    assert_eq!(count(&control, "runnel_staging_rows"), 0);
-    assert_eq!(count(&control, "runnel_staging_manifest"), 0);
+    assert_eq!(count(&control, "clyote_items"), 3);
+    assert_eq!(count(&control, "clyote_staging_rows"), 0);
+    assert_eq!(count(&control, "clyote_staging_manifest"), 0);
 }
 
 // ---- Checkpoint commits ----
 
-const INCREMENTAL_SOURCE: &str = r#"api_version: runnel/v1
+const INCREMENTAL_SOURCE: &str = r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -271,7 +271,7 @@ struct DailyHttp {
     ahead_days: i64,
     /// Move the commit pointer behind the run's back before answering this day,
     /// as another holder taking the lease over would.
-    tamper_on: Option<(String, runnel_duckdb::SharedConnection)>,
+    tamper_on: Option<(String, clyote_duckdb::SharedConnection)>,
     /// Answer every day with no record, as a quiet stretch of a backfill.
     empty: bool,
     /// Answer only this day with its record, every other day with none.
@@ -300,7 +300,7 @@ impl HttpPort for DailyHttp {
                 .lock()
                 .unwrap()
                 .execute(
-                    "UPDATE runnel_control_objects SET generation = generation + 1 WHERE path = 'pipelines/events-pipeline/commit-pointer.json'",
+                    "UPDATE clyote_control_objects SET generation = generation + 1 WHERE path = 'pipelines/events-pipeline/commit-pointer.json'",
                     [],
                 )
                 .unwrap();
@@ -331,8 +331,8 @@ fn load_incremental(
     database: &std::path::Path,
     pipeline_extra: &str,
     sync_mode: &str,
-) -> Result<runnel_core::ValidatedConfiguration, runnel_core::ValidationFailure> {
-    runnel_duckdb::register().unwrap();
+) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
+    clyote_duckdb::register().unwrap();
     let source = workspace.dir.join("events-source.yaml");
     let pipeline = workspace.dir.join("events-pipeline.yaml");
     let destination = workspace.dir.join("events-destination.yaml");
@@ -347,7 +347,7 @@ fn load_incremental(
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: runnel\nwrite_mode: append_deduped\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n  required: [id, updated_at]\n",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: append_deduped\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n  required: [id, updated_at]\n",
             database.to_string_lossy()
         ),
     )
@@ -356,22 +356,22 @@ fn load_incremental(
 }
 
 fn run_events(
-    loaded: &runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     run_id: &str,
     http: &mut DailyHttp,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
     run_events_within(loaded, control, run_id, http, &limits())
 }
 
 fn run_events_within(
-    loaded: &runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     run_id: &str,
     http: &mut DailyHttp,
     limits: &Limits,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
-    runnel_duckdb::run_duckdb_with_ports(
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
+    clyote_duckdb::run_duckdb_with_ports(
         loaded,
         run_id,
         &format!("attempt-{run_id}"),
@@ -380,17 +380,17 @@ fn run_events_within(
         control,
         http,
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     )
 }
 
-fn event_ids(control: &runnel_duckdb::DuckDbControlStore) -> Vec<i64> {
+fn event_ids(control: &clyote_duckdb::DuckDbControlStore) -> Vec<i64> {
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     let mut statement = connection
-        .prepare("SELECT CAST(json_extract_string(_runnel_record_json, '$.id') AS BIGINT) FROM runnel_events ORDER BY 1")
+        .prepare("SELECT CAST(json_extract_string(_clyote_record_json, '$.id') AS BIGINT) FROM clyote_events ORDER BY 1")
         .unwrap();
     statement
         .query_map([], |row| row.get(0))
@@ -399,15 +399,15 @@ fn event_ids(control: &runnel_duckdb::DuckDbControlStore) -> Vec<i64> {
         .unwrap()
 }
 
-fn committed_cursor(control: &mut runnel_duckdb::DuckDbControlStore) -> Option<String> {
-    use runnel_core::commit::CommitControlPort;
+fn committed_cursor(control: &mut clyote_duckdb::DuckDbControlStore) -> Option<String> {
+    use clyote_core::commit::CommitControlPort;
     let object = control
         .read(
             "pipelines/events-pipeline/commit-pointer.json",
             Duration::from_secs(1),
         )
         .unwrap()?;
-    let pointer: runnel_core::commit::CommitPointer =
+    let pointer: clyote_core::commit::CommitPointer =
         serde_json::from_slice(&object.bytes).unwrap();
     pointer
         .cursor_states
@@ -427,7 +427,7 @@ fn checkpoint_commits_keep_finished_intervals_when_a_later_interval_fails() {
         "incremental",
     )
     .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
 
     // The third daily interval fails: the first two were committed already.
@@ -475,7 +475,7 @@ fn checkpoint_commits_keep_finished_intervals_when_a_later_interval_fails() {
 fn plain_append_checkpoint_resume_does_not_repeat_inclusive_boundary_record() {
     let workspace = Workspace::new("checkpoint-plain-append");
     let database = workspace.dir.join("out.duckdb");
-    runnel_duckdb::register().unwrap();
+    clyote_duckdb::register().unwrap();
     let source = workspace.dir.join("events-source.yaml");
     let pipeline = workspace.dir.join("events-pipeline.yaml");
     let destination = workspace.dir.join("events-destination.yaml");
@@ -488,14 +488,14 @@ fn plain_append_checkpoint_resume_does_not_repeat_inclusive_boundary_record() {
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: runnel\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n  required: [id, updated_at]\n",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n  required: [id, updated_at]\n",
             database.to_string_lossy()
         ),
     )
     .unwrap();
     let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
         .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
 
     let mut failing = DailyHttp {
@@ -561,7 +561,7 @@ fn a_backfill_longer_than_the_partition_limit_finishes_over_checkpointed_runs() 
         "incremental",
     )
     .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let two_windows = Limits {
         partitions: 2,
@@ -623,7 +623,7 @@ fn quiet_windows_after_a_record_still_move_the_backfill_forward() {
         "incremental",
     )
     .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut cursors = Vec::new();
     for run in 1..=3 {
@@ -667,7 +667,7 @@ fn a_successful_run_of_quiet_windows_commits_the_last_windows_end() {
         "incremental",
     )
     .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (manifest, _) =
         run_events(&loaded, &mut control, "run-1", &mut daily(&requests, true)).unwrap();
@@ -690,7 +690,7 @@ fn a_partition_limit_that_only_rereads_the_last_window_stops_before_any_request(
         "incremental",
     )
     .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let one_window = Limits {
         partitions: 1,
@@ -731,7 +731,7 @@ fn a_stream_without_checkpoints_still_fails_before_reading_windows_it_cannot_hol
     let database = workspace.dir.join("out.duckdb");
     let loaded = load_incremental(&workspace, &database, "", "incremental")
         .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let outcome = run_events_within(
         &loaded,
@@ -760,7 +760,7 @@ fn an_empty_window_checkpoints_its_end_when_its_request_carried_the_end() {
         "incremental",
     )
     .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut quiet = daily(&requests, true);
     quiet.fail_on = Some("2024-01-03".to_owned());
@@ -779,7 +779,7 @@ fn run_granularity_commits_nothing_when_a_later_interval_fails() {
     let database = workspace.dir.join("out.duckdb");
     let loaded = load_incremental(&workspace, &database, "", "incremental")
         .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let mut failing = DailyHttp {
         requests: Arc::new(std::sync::Mutex::new(Vec::new())),
         fail_on: Some("2024-01-03".to_owned()),
@@ -798,7 +798,7 @@ fn run_granularity_commits_nothing_when_a_later_interval_fails() {
             .connection()
             .lock()
             .unwrap()
-            .query_row("SELECT COUNT(*) FROM runnel_events", [], |row| row
+            .query_row("SELECT COUNT(*) FROM clyote_events", [], |row| row
                 .get::<_, i64>(0))
             .is_err()
     );
@@ -846,14 +846,14 @@ fn a_failed_checkpoint_transaction_leaves_no_rows_and_no_cursor() {
         "incremental",
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     // The cursor table has the wrong shape, so the cursor write fails after the
     // rows were applied inside the same checkpoint transaction.
     control
         .connection()
         .lock()
         .unwrap()
-        .execute_batch("CREATE TABLE runnel__runnel_state (unrelated INTEGER);")
+        .execute_batch("CREATE TABLE clyote__clyote_state (unrelated INTEGER);")
         .unwrap();
     let mut http = DailyHttp {
         requests: Arc::new(std::sync::Mutex::new(Vec::new())),
@@ -870,7 +870,7 @@ fn a_failed_checkpoint_transaction_leaves_no_rows_and_no_cursor() {
             .connection()
             .lock()
             .unwrap()
-            .query_row("SELECT COUNT(*) FROM runnel_events", [], |row| row
+            .query_row("SELECT COUNT(*) FROM clyote_events", [], |row| row
                 .get::<_, i64>(0))
             .is_err(),
         "the output table and its rows must have rolled back"
@@ -889,7 +889,7 @@ fn a_checkpoint_is_skipped_when_the_source_returned_records_beyond_the_interval(
         "incremental",
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     // Every window answers with records dated two days later, so the running
     // maximum is past the interval end and committing it could skip days.
     let mut http = DailyHttp {
@@ -907,7 +907,7 @@ fn a_checkpoint_is_skipped_when_the_source_returned_records_beyond_the_interval(
             .connection()
             .lock()
             .unwrap()
-            .query_row("SELECT COUNT(*) FROM runnel_events", [], |row| row
+            .query_row("SELECT COUNT(*) FROM clyote_events", [], |row| row
                 .get::<_, i64>(0))
             .is_err(),
         "no checkpoint may have been committed"
@@ -929,7 +929,7 @@ fn a_run_that_leaves_windows_never_moves_the_cursor_past_the_last_window_it_read
         "incremental",
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let mut ahead = daily(&Arc::new(std::sync::Mutex::new(Vec::new())), false);
     ahead.ahead_days = 2;
     let (manifest, _) = run_events_within(
@@ -975,7 +975,7 @@ fn a_backfill_without_an_end_bound_still_moves_on_over_runs_that_leave_windows()
         &workspace.dir.join("events-destination.yaml"),
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut cursors = Vec::new();
     for run in 1..=3 {
@@ -1041,7 +1041,7 @@ fn windows_read_in_parallel_still_stop_the_cursor_at_the_last_window_read() {
         &workspace.dir.join("events-destination.yaml"),
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let mut ahead = daily(&Arc::new(std::sync::Mutex::new(Vec::new())), false);
     ahead.ahead_days = 2;
     let (manifest, _) = run_events_within(
@@ -1075,7 +1075,7 @@ fn a_checkpointed_run_that_succeeds_publishes_every_row_once() {
         "incremental",
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let mut http = DailyHttp {
         requests: Arc::new(std::sync::Mutex::new(Vec::new())),
         fail_on: None,
@@ -1106,7 +1106,7 @@ fn a_checkpoint_from_a_holder_whose_lease_was_taken_over_is_refused() {
         "incremental",
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     // After the first interval is committed, the pointer generation moves while
     // the second interval is read, so this holder's checkpoint carries a stale
     // generation.
@@ -1149,11 +1149,11 @@ impl HttpPort for EmptyHttp {
 }
 
 fn run_empty(
-    loaded: &runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     run_id: &str,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
-    runnel_duckdb::run_duckdb_with_ports(
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
+    clyote_duckdb::run_duckdb_with_ports(
         loaded,
         run_id,
         "attempt-1",
@@ -1162,9 +1162,9 @@ fn run_empty(
         control,
         &mut EmptyHttp,
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     )
 }
 
@@ -1173,18 +1173,18 @@ fn an_empty_overwrite_is_rejected_by_default_and_keeps_the_previous_table() {
     let workspace = Workspace::new("empty-overwrite");
     let database = workspace.dir.join("out.duckdb");
     let loaded = load(&workspace, &database);
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
     let (first, _) = run(&loaded, &mut control, &requests, "attempt-1").unwrap();
     assert_eq!(first.status, TerminalStatus::Succeeded);
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
 
     let second = run_empty(&loaded, &mut control, "run-2");
     assert!(!matches!(
         second,
         Ok((ref manifest, _)) if manifest.status == TerminalStatus::Succeeded
     ));
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
 }
 
 #[test]
@@ -1192,12 +1192,12 @@ fn an_empty_overwrite_replaces_the_table_when_explicitly_allowed() {
     let workspace = Workspace::new("empty-overwrite-allowed");
     let database = workspace.dir.join("out.duckdb");
     let loaded = load_with(&workspace, &database, "reject_empty_overwrite: false\n");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
     run(&loaded, &mut control, &requests, "attempt-1").unwrap();
     let (second, _) = run_empty(&loaded, &mut control, "run-2").unwrap();
     assert_eq!(second.status, TerminalStatus::Succeeded);
-    assert_eq!(count(&control, "runnel_items"), 0);
+    assert_eq!(count(&control, "clyote_items"), 0);
 }
 
 #[test]
@@ -1214,7 +1214,7 @@ fn a_run_puts_the_destinations_resource_limits_in_force_on_the_writer_pipeline()
         ),
     );
     // Opened plainly, as a caller that does not know the destination's settings does.
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
     run(&loaded, &mut control, &requests, "attempt-1").unwrap();
 
@@ -1223,7 +1223,7 @@ fn a_run_puts_the_destinations_resource_limits_in_force_on_the_writer_pipeline()
     assert_eq!(effective.memory_limit, "256.0 MiB");
     assert_eq!(effective.max_temp_directory_size, "512.0 MiB");
     assert_eq!(effective.temp_directory, spill.to_string_lossy());
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
 }
 
 #[test]
@@ -1246,11 +1246,11 @@ fn required_datetime_cursor_failures_after_a_valid_page_preserve_committed_rows_
     }
     let workspace = Workspace::new("required-cursor");
     let database = workspace.dir.join("out.duckdb");
-    runnel_duckdb::register().unwrap();
+    clyote_duckdb::register().unwrap();
     let source_path = workspace.dir.join("source.json");
     let pipeline_path = workspace.dir.join("pipeline.json");
     let destination_path = workspace.dir.join("destination.json");
-    let source = json!({"api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+    let source = json!({"api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
         "base_url":"https://example.invalid/",
         "config_schema":{"type":"object","additionalProperties":false,"properties":{}},
         "check":{"stream_names":["events"]},
@@ -1261,7 +1261,7 @@ fn required_datetime_cursor_failures_after_a_valid_page_preserve_committed_rows_
                 "start":{"datetime":"2024-01-01T00:00:00Z","format":"%Y-%m-%dT%H:%M:%S%z"}},
             "schema":{"type":"object","properties":{"id":{"type":"integer"},"updated_at":{"type":"string","format":"date-time"}},"additionalProperties":true}}]});
     let pipeline = json!({"id":"required-cursor","streams":[{"name":"events","sync_mode":"incremental"}],"config":{}});
-    let destination = json!({"type":"duckdb","path":database,"table_prefix":"runnel","write_mode":"append_deduped",
+    let destination = json!({"type":"duckdb","path":database,"table_prefix":"clyote","write_mode":"append_deduped",
         "schema":{"type":"object","required":["id","updated_at"],"properties":{"id":{"type":"integer"},"updated_at":{"type":"string","format":"date-time"}}}});
     for (path, value) in [
         (&source_path, source),
@@ -1271,10 +1271,10 @@ fn required_datetime_cursor_failures_after_a_valid_page_preserve_committed_rows_
         std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
     }
     let loaded = fixture_pipeline::load(&source_path, &pipeline_path, &destination_path).unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let execute =
-        |control: &mut runnel_duckdb::DuckDbControlStore, run_id: &str, pages: Vec<Value>| {
-            runnel_duckdb::run_duckdb_with_ports(
+        |control: &mut clyote_duckdb::DuckDbControlStore, run_id: &str, pages: Vec<Value>| {
+            clyote_duckdb::run_duckdb_with_ports(
                 &loaded,
                 run_id,
                 &format!("attempt-{run_id}"),
@@ -1283,25 +1283,25 @@ fn required_datetime_cursor_failures_after_a_valid_page_preserve_committed_rows_
                 control,
                 &mut Pages(pages.into()),
                 &mut NoSecrets,
-                &mut runnel_core::execution::SystemClock::default(),
+                &mut clyote_core::execution::SystemClock::default(),
                 &NotCancelled,
-                runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+                clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
             )
         };
     execute(&mut control,"baseline",vec![json!({"records":[{"id":1,"updated_at":"2026-10-29T10:00:00.123456Z","nested":{"kept":[1,true,null]}}]})]).unwrap();
-    let snapshot = |control: &runnel_duckdb::DuckDbControlStore| {
+    let snapshot = |control: &clyote_duckdb::DuckDbControlStore| {
         let conn = control.connection();
         let conn = conn.lock().unwrap();
         let data: String = conn
             .query_row(
-                "SELECT CAST(_runnel_record_json AS VARCHAR) FROM runnel_events",
+                "SELECT CAST(_clyote_record_json AS VARCHAR) FROM clyote_events",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
         let state: String = conn
             .query_row(
-                "SELECT CAST(cursor_state AS VARCHAR) FROM runnel__runnel_state",
+                "SELECT CAST(cursor_state AS VARCHAR) FROM clyote__clyote_state",
                 [],
                 |row| row.get(0),
             )
@@ -1335,7 +1335,7 @@ fn required_datetime_cursor_failures_after_a_valid_page_preserve_committed_rows_
             manifest.safe_error_code.as_deref(),
             Some("execution_failed")
         );
-        assert_eq!(count(&control, "runnel_events"), 1);
+        assert_eq!(count(&control, "clyote_events"), 1);
         assert_eq!(
             snapshot(&control),
             baseline,
@@ -1344,7 +1344,7 @@ fn required_datetime_cursor_failures_after_a_valid_page_preserve_committed_rows_
     }
     let (manifest,_) = execute(&mut control,"valid-next",vec![json!({"records":[{"id":1,"updated_at":"2026-10-29T12:00:00.654321+01:00","nested":{"updated":true}}]})]).unwrap();
     assert_eq!(manifest.status, TerminalStatus::Succeeded);
-    assert_eq!(count(&control, "runnel_events"), 1);
+    assert_eq!(count(&control, "clyote_events"), 1);
     assert_ne!(snapshot(&control), baseline);
 }
 
@@ -1394,8 +1394,8 @@ fn load_items(
     database: &std::path::Path,
     write_mode: &str,
     schema: &str,
-) -> runnel_core::ValidatedConfiguration {
-    runnel_duckdb::register().unwrap();
+) -> clyote_core::ValidatedConfiguration {
+    clyote_duckdb::register().unwrap();
     let source = workspace.dir.join("items-source.yaml");
     let pipeline = workspace.dir.join("items-pipeline.yaml");
     let destination = workspace.dir.join("items-destination.yaml");
@@ -1408,7 +1408,7 @@ fn load_items(
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: runnel\nwrite_mode: {write_mode}\nschema:\n{schema}",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: {write_mode}\nschema:\n{schema}",
             database.to_string_lossy()
         ),
     )
@@ -1422,8 +1422,8 @@ fn load_events(
     workspace: &Workspace,
     database: &std::path::Path,
     schema: &str,
-) -> runnel_core::ValidatedConfiguration {
-    runnel_duckdb::register().unwrap();
+) -> clyote_core::ValidatedConfiguration {
+    clyote_duckdb::register().unwrap();
     let source = workspace.dir.join("events-source.yaml");
     let pipeline = workspace.dir.join("events-pipeline.yaml");
     let destination = workspace.dir.join("events-destination.yaml");
@@ -1436,7 +1436,7 @@ fn load_events(
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: runnel\nwrite_mode: append_deduped\nschema:\n{schema}",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: append_deduped\nschema:\n{schema}",
             database.to_string_lossy()
         ),
     )
@@ -1446,12 +1446,12 @@ fn load_events(
 }
 
 fn run_items(
-    loaded: &runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     run_id: &str,
     http: &mut impl HttpPort,
-) -> Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure> {
-    runnel_duckdb::run_duckdb_with_ports(
+) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
+    clyote_duckdb::run_duckdb_with_ports(
         loaded,
         run_id,
         &format!("attempt-{run_id}"),
@@ -1460,19 +1460,19 @@ fn run_items(
         control,
         http,
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     )
 }
 
 /// The identity the pointer's external view of `stream` was written under.
 fn view_identity(
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     pipeline: &str,
     stream: &str,
-) -> runnel_core::mapping::OutputIdentity {
-    use runnel_core::commit::CommitControlPort;
+) -> clyote_core::mapping::OutputIdentity {
+    use clyote_core::commit::CommitControlPort;
     let object = control
         .read(
             &format!("pipelines/{pipeline}/commit-pointer.json"),
@@ -1480,7 +1480,7 @@ fn view_identity(
         )
         .unwrap()
         .unwrap();
-    let pointer: runnel_core::commit::CommitPointer =
+    let pointer: clyote_core::commit::CommitPointer =
         serde_json::from_slice(&object.bytes).unwrap();
     // The view is keyed by the stream's JSON key, `[namespace, "name"]`.
     let key = format!("\"{stream}\"");
@@ -1496,7 +1496,7 @@ fn view_identity(
 
 /// Whether a run stopped without publishing: an error, or a terminal outcome that is not success.
 fn stopped(
-    result: Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure>,
+    result: Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure>,
 ) -> bool {
     match result {
         Err(_) => true,
@@ -1504,7 +1504,7 @@ fn stopped(
     }
 }
 
-fn count_where(control: &runnel_duckdb::DuckDbControlStore, table: &str, predicate: &str) -> i64 {
+fn count_where(control: &clyote_duckdb::DuckDbControlStore, table: &str, predicate: &str) -> i64 {
     control
         .connection()
         .lock()
@@ -1521,7 +1521,7 @@ fn count_where(control: &runnel_duckdb::DuckDbControlStore, table: &str, predica
 fn duckdb_append_accepts_added_optional_columns() {
     let workspace = Workspace::new("append-evolves");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
 
     let first = load_items(&workspace, &database, "append", ITEMS_V1);
@@ -1535,7 +1535,7 @@ fn duckdb_append_accepts_added_optional_columns() {
     )
     .unwrap();
     assert_eq!(manifest.status, TerminalStatus::Succeeded);
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
     let first_view = view_identity(&mut control, "items-pipeline", "items");
 
     // Run 2 adds one optional column: no DDL, its rows append to the same table.
@@ -1551,12 +1551,12 @@ fn duckdb_append_accepts_added_optional_columns() {
         "{:?}",
         manifest.safe_error_code
     );
-    assert_eq!(count(&control, "runnel_items"), 4);
+    assert_eq!(count(&control, "clyote_items"), 4);
     assert_eq!(
         count_where(
             &control,
-            "runnel_items",
-            "json_extract(_runnel_record_json, '$.note') IS NULL"
+            "clyote_items",
+            "json_extract(_clyote_record_json, '$.note') IS NULL"
         ),
         3,
         "run 1's rows have no note"
@@ -1564,8 +1564,8 @@ fn duckdb_append_accepts_added_optional_columns() {
     assert_eq!(
         count_where(
             &control,
-            "runnel_items",
-            "json_extract(_runnel_record_json, '$.note') IS NOT NULL"
+            "clyote_items",
+            "json_extract(_clyote_record_json, '$.note') IS NOT NULL"
         ),
         1,
         "run 2's row carries the new column"
@@ -1576,10 +1576,10 @@ fn duckdb_append_accepts_added_optional_columns() {
     assert_ne!(view, first_view);
     assert_eq!(
         view.schema,
-        runnel_core::mapping::schema_document_identity(&items_v2_document()).unwrap()
+        clyote_core::mapping::schema_document_identity(&items_v2_document()).unwrap()
     );
     assert!(
-        runnel_core::commit::external_evolution_proof(
+        clyote_core::commit::external_evolution_proof(
             &mut control,
             "items-pipeline",
             &first_view,
@@ -1592,13 +1592,13 @@ fn duckdb_append_accepts_added_optional_columns() {
 
     // The status path reports both runs.
     for run_id in ["run-1", "run-2"] {
-        match runnel_core::commit::inspect_run_status(
+        match clyote_core::commit::inspect_run_status(
             &mut control,
             "items-pipeline",
             run_id,
             Duration::from_secs(1),
         ) {
-            Ok(Some(runnel_core::commit::RunInspection::Terminal(status))) => {
+            Ok(Some(clyote_core::commit::RunInspection::Terminal(status))) => {
                 assert_eq!(status.status, TerminalStatus::Succeeded, "{run_id}");
             }
             other => panic!("{run_id}: unexpected status {other:?}"),
@@ -1610,7 +1610,7 @@ fn duckdb_append_accepts_added_optional_columns() {
 fn duckdb_append_refuses_type_change_and_required_columns() {
     let workspace = Workspace::new("append-refuses");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
     let fake = || FakeHttp {
         requests: requests.clone(),
@@ -1622,7 +1622,7 @@ fn duckdb_append_refuses_type_change_and_required_columns() {
     let second = load_items(&workspace, &database, "append", ITEMS_V2);
     let (manifest, _) = run_items(&second, &mut control, "run-2", &mut fake()).unwrap();
     assert_eq!(manifest.status, TerminalStatus::Succeeded);
-    assert_eq!(count(&control, "runnel_items"), 6);
+    assert_eq!(count(&control, "clyote_items"), 6);
     let view = view_identity(&mut control, "items-pipeline", "items");
 
     // A retyped and a new required column are breaking changes of the schema: the run is refused
@@ -1637,10 +1637,10 @@ fn duckdb_append_refuses_type_change_and_required_columns() {
         assert_eq!(manifest.status, TerminalStatus::Failed, "{what}");
         assert_eq!(
             manifest.safe_error_code.as_deref(),
-            Some("RNL-SCHEMA-DRIFT-BREAKING"),
+            Some("CLY-SCHEMA-DRIFT-BREAKING"),
             "{what}"
         );
-        assert_eq!(count(&control, "runnel_items"), 6, "{what}");
+        assert_eq!(count(&control, "clyote_items"), 6, "{what}");
         assert_eq!(
             view_identity(&mut control, "items-pipeline", "items"),
             view,
@@ -1657,7 +1657,7 @@ fn duckdb_append_refuses_type_change_and_required_columns() {
         TerminalStatus::Succeeded,
         "a removed column"
     );
-    assert_eq!(count(&control, "runnel_items"), 9, "a removed column");
+    assert_eq!(count(&control, "clyote_items"), 9, "a removed column");
 }
 
 const ITEMS_NUMBER: &str = "  type: object\n  properties:\n    id: {type: integer}\n    name: {type: string}\n    note: {type: number}\n  required: [id, name]\n";
@@ -1665,8 +1665,8 @@ const ITEMS_INTEGER: &str = ITEMS_RETYPED;
 
 /// What the runs of this thread noted since the last call: `(code, field, outcome)`.
 fn noted_drift() -> Vec<(String, String, String)> {
-    let mut all = runnel_core::schema_drift::take_applied();
-    all.extend(runnel_core::schema_drift::take_refused());
+    let mut all = clyote_core::schema_drift::take_applied();
+    all.extend(clyote_core::schema_drift::take_refused());
     all.into_iter()
         .map(|d| (d.code.to_owned(), d.field, d.outcome.to_owned()))
         .collect()
@@ -1676,13 +1676,13 @@ fn drift(code: &str, field: &str, outcome: &str) -> (String, String, String) {
     (code.to_owned(), field.to_owned(), outcome.to_owned())
 }
 
-fn has_note_column(control: &runnel_duckdb::DuckDbControlStore) -> bool {
+fn has_note_column(control: &clyote_duckdb::DuckDbControlStore) -> bool {
     let found: i64 = control
         .connection()
         .lock()
         .unwrap()
         .query_row(
-            "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'runnel_items' AND column_name = 'note'",
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'clyote_items' AND column_name = 'note'",
             [],
             |row| row.get(0),
         )
@@ -1693,7 +1693,7 @@ fn has_note_column(control: &runnel_duckdb::DuckDbControlStore) -> bool {
 fn run_failed(
     workspace: &Workspace,
     database: &std::path::Path,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     run_id: &str,
     schema: &str,
 ) -> bool {
@@ -1707,7 +1707,7 @@ fn run_failed(
 fn duckdb_an_additive_change_is_applied_by_default_and_refused_when_the_policy_says() {
     let workspace = Workspace::new("drift-additive");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     assert!(!run_failed(
         &workspace,
         &database,
@@ -1727,9 +1727,9 @@ fn duckdb_an_additive_change_is_applied_by_default_and_refused_when_the_policy_s
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-ADDITIVE", "note", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-ADDITIVE", "note", "refused")]
     );
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
     assert!(!has_note_column(&control));
 
     assert!(!run_failed(
@@ -1741,9 +1741,9 @@ fn duckdb_an_additive_change_is_applied_by_default_and_refused_when_the_policy_s
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-ADDITIVE", "note", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-ADDITIVE", "note", "applied")]
     );
-    assert_eq!(count(&control, "runnel_items"), 6);
+    assert_eq!(count(&control, "clyote_items"), 6);
     assert!(has_note_column(&control));
 }
 
@@ -1751,7 +1751,7 @@ fn duckdb_an_additive_change_is_applied_by_default_and_refused_when_the_policy_s
 fn duckdb_a_removed_column_is_kept_by_default_and_refused_when_the_policy_says() {
     let workspace = Workspace::new("drift-removal");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     assert!(!run_failed(
         &workspace,
         &database,
@@ -1771,9 +1771,9 @@ fn duckdb_a_removed_column_is_kept_by_default_and_refused_when_the_policy_says()
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-REMOVAL", "note", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-REMOVAL", "note", "refused")]
     );
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
 
     assert!(!run_failed(
         &workspace,
@@ -1784,9 +1784,9 @@ fn duckdb_a_removed_column_is_kept_by_default_and_refused_when_the_policy_says()
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-REMOVAL", "note", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-REMOVAL", "note", "applied")]
     );
-    assert_eq!(count(&control, "runnel_items"), 6);
+    assert_eq!(count(&control, "clyote_items"), 6);
     assert!(
         has_note_column(&control),
         "a kept column stays in the table"
@@ -1797,7 +1797,7 @@ fn duckdb_a_removed_column_is_kept_by_default_and_refused_when_the_policy_says()
 fn duckdb_a_widening_is_refused_by_default_and_a_breaking_change_is_refused_under_every_policy() {
     let workspace = Workspace::new("drift-widening");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     assert!(!run_failed(
         &workspace,
         &database,
@@ -1816,14 +1816,14 @@ fn duckdb_a_widening_is_refused_by_default_and_a_breaking_change_is_refused_unde
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "note", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "note", "refused")]
     );
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
 
     // A string column that becomes an integer loses values: breaking, whatever the policy.
     let workspace = Workspace::new("drift-breaking");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     assert!(!run_failed(
         &workspace,
         &database,
@@ -1840,22 +1840,22 @@ fn duckdb_a_widening_is_refused_by_default_and_a_breaking_change_is_refused_unde
         "run-2",
         &everything
     ));
-    let refused = runnel_core::schema_drift::take_refused();
+    let refused = clyote_core::schema_drift::take_refused();
     assert_eq!(refused.len(), 1, "{refused:?}");
-    assert_eq!(refused[0].code, "RNL-SCHEMA-DRIFT-BREAKING");
+    assert_eq!(refused[0].code, "CLY-SCHEMA-DRIFT-BREAKING");
     assert_eq!(refused[0].old_type.as_deref(), Some("string"));
     assert_eq!(refused[0].new_type.as_deref(), Some("integer"));
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
 }
 
 /// The type of a column of the items table, as DuckDB spells it.
-fn item_column_type(control: &runnel_duckdb::DuckDbControlStore, column: &str) -> String {
+fn item_column_type(control: &clyote_duckdb::DuckDbControlStore, column: &str) -> String {
     control
         .connection()
         .lock()
         .unwrap()
         .query_row(
-            "SELECT data_type FROM duckdb_columns() WHERE table_name = 'runnel_items' AND column_name = ?",
+            "SELECT data_type FROM duckdb_columns() WHERE table_name = 'clyote_items' AND column_name = ?",
             [column],
             |row| row.get(0),
         )
@@ -1863,11 +1863,11 @@ fn item_column_type(control: &runnel_duckdb::DuckDbControlStore, column: &str) -
 }
 
 /// The `id` and the `note` of every row of the items table, the note as text.
-fn id_notes(control: &runnel_duckdb::DuckDbControlStore) -> Vec<(i64, Option<String>)> {
+fn id_notes(control: &clyote_duckdb::DuckDbControlStore) -> Vec<(i64, Option<String>)> {
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     let mut statement = connection
-        .prepare("SELECT id, CAST(note AS VARCHAR) FROM runnel_items ORDER BY id")
+        .prepare("SELECT id, CAST(note AS VARCHAR) FROM clyote_items ORDER BY id")
         .unwrap();
     statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
@@ -1892,7 +1892,7 @@ const WITH_TEXT_NOTE: &str = r#"{"results":[{"id":3,"name":"three","note":"high"
 fn run_body(
     workspace: &Workspace,
     database: &std::path::Path,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     write_mode: &str,
     run_id: &str,
     schema: &str,
@@ -1913,7 +1913,7 @@ fn run_body(
 fn duckdb_a_widening_retypes_the_column_when_the_policy_allows_and_keeps_the_rows() {
     let workspace = Workspace::new("drift-widen-apply");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     assert!(!run_body(
         &workspace,
         &database,
@@ -1938,7 +1938,7 @@ fn duckdb_a_widening_retypes_the_column_when_the_policy_allows_and_keeps_the_row
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "note", "refused")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "note", "refused")]
     );
     assert_eq!(item_column_type(&control, "note"), "BIGINT");
     assert_eq!(id_notes(&control).len(), 2);
@@ -1955,7 +1955,7 @@ fn duckdb_a_widening_retypes_the_column_when_the_policy_allows_and_keeps_the_row
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "note", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "note", "applied")]
     );
     assert_eq!(item_column_type(&control, "note"), "DOUBLE");
     assert_eq!(
@@ -1968,7 +1968,7 @@ fn duckdb_a_widening_retypes_the_column_when_the_policy_allows_and_keeps_the_row
 fn duckdb_an_integer_that_becomes_text_keeps_its_digits_and_the_rows_stay() {
     let workspace = Workspace::new("drift-widen-text");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     assert!(!run_body(
         &workspace,
         &database,
@@ -1991,7 +1991,7 @@ fn duckdb_an_integer_that_becomes_text_keeps_its_digits_and_the_rows_stay() {
     ));
     assert_eq!(
         noted_drift(),
-        vec![drift("RNL-SCHEMA-DRIFT-WIDENING", "note", "applied")]
+        vec![drift("CLY-SCHEMA-DRIFT-WIDENING", "note", "applied")]
     );
     assert_eq!(item_column_type(&control, "note"), "VARCHAR");
     assert_eq!(
@@ -2004,7 +2004,7 @@ fn duckdb_an_integer_that_becomes_text_keeps_its_digits_and_the_rows_stay() {
 fn duckdb_an_overwrite_takes_an_approved_widening_and_holds_only_the_last_run() {
     let workspace = Workspace::new("drift-widen-overwrite");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     assert!(!run_body(
         &workspace,
         &database,
@@ -2033,8 +2033,8 @@ fn duckdb_an_overwrite_takes_an_approved_widening_and_holds_only_the_last_run() 
 fn duckdb_a_widening_that_would_change_how_values_read_fails_and_changes_nothing() {
     let workspace = Workspace::new("drift-widen-conflict");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
-    let decimal = "  type: object\n  properties:\n    id: {type: integer}\n    name: {type: string}\n    note: {type: number, format: decimal, x-runnel-precision: 10, x-runnel-scale: 2}\n  required: [id, name]\n";
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let decimal = "  type: object\n  properties:\n    id: {type: integer}\n    name: {type: string}\n    note: {type: number, format: decimal, x-clyote-precision: 10, x-clyote-scale: 2}\n  required: [id, name]\n";
     assert!(!run_body(
         &workspace,
         &database,
@@ -2067,7 +2067,7 @@ fn duckdb_a_widening_that_would_change_how_values_read_fails_and_changes_nothing
 fn duckdb_evolved_run_recovers_after_a_crash() {
     let workspace = Workspace::new("evolved-crash");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let daily = |fail_on: Option<&str>| DailyHttp {
         requests: requests.clone(),
@@ -2100,7 +2100,7 @@ fn duckdb_evolved_run_recovers_after_a_crash() {
     assert_eq!(event_ids(&control), [1, 2]);
     assert_eq!(
         view_identity(&mut control, "events-pipeline", "events").schema,
-        runnel_core::mapping::schema_document_identity(&events_v2_document()).unwrap()
+        clyote_core::mapping::schema_document_identity(&events_v2_document()).unwrap()
     );
 
     // A failed run id is terminal, so the restart is a new run. It resumes from the
@@ -2108,7 +2108,7 @@ fn duckdb_evolved_run_recovers_after_a_crash() {
     let (manifest, _) = run_events(&second, &mut control, "run-3", &mut daily(None)).unwrap();
     assert_eq!(manifest.status, TerminalStatus::Succeeded);
     assert_eq!(event_ids(&control), [1, 2, 3, 4]);
-    assert_eq!(count(&control, "runnel_events"), 4);
+    assert_eq!(count(&control, "clyote_events"), 4);
     assert_eq!(
         committed_cursor(&mut control).as_deref(),
         Some("2024-01-04")
@@ -2119,7 +2119,7 @@ fn duckdb_evolved_run_recovers_after_a_crash() {
 fn external_evolution_needs_a_recorded_document() {
     let workspace = Workspace::new("evolution-unrecorded");
     let database = workspace.dir.join("out.duckdb");
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
 
     let first = load_items(&workspace, &database, "append", ITEMS_V1);
@@ -2140,7 +2140,7 @@ fn external_evolution_needs_a_recorded_document() {
         .lock()
         .unwrap()
         .execute_batch(&format!(
-            "DELETE FROM runnel_control_objects WHERE path = 'pipelines/items-pipeline/schemas/{}.json';",
+            "DELETE FROM clyote_control_objects WHERE path = 'pipelines/items-pipeline/schemas/{}.json';",
             view.schema
         ))
         .unwrap();
@@ -2158,7 +2158,7 @@ fn external_evolution_needs_a_recorded_document() {
     .unwrap();
     assert_eq!(manifest.status, TerminalStatus::Failed);
     assert_eq!(manifest.safe_error_code.as_deref(), Some("commit_failed"));
-    assert_eq!(count(&control, "runnel_items"), 3);
+    assert_eq!(count(&control, "clyote_items"), 3);
     assert_eq!(view_identity(&mut control, "items-pipeline", "items"), view);
 }
 
@@ -2176,7 +2176,7 @@ impl HttpPort for ConformanceHttp {
             status: 200,
             headers: BTreeMap::new(),
             body: serde_json::to_vec(
-                &serde_json::json!({"results": runnel_core::output_contract::conformance::records()}),
+                &serde_json::json!({"results": clyote_core::output_contract::conformance::records()}),
             )
             .unwrap(),
         })
@@ -2186,10 +2186,10 @@ impl HttpPort for ConformanceHttp {
 /// Every column of `table`, read back by name into no database's native types: instants as
 /// microseconds since the epoch, JSON columns parsed.
 fn normalized_rows(
-    control: &runnel_duckdb::DuckDbControlStore,
+    control: &clyote_duckdb::DuckDbControlStore,
     table: &str,
-) -> Vec<runnel_core::output_contract::conformance::NormalizedRow> {
-    use runnel_core::output_contract::{CONTROL_COLUMNS, LogicalType, PAYLOAD, conformance};
+) -> Vec<clyote_core::output_contract::conformance::NormalizedRow> {
+    use clyote_core::output_contract::{CONTROL_COLUMNS, LogicalType, PAYLOAD, conformance};
     let mut names = vec!["id".to_owned(), "name".to_owned()];
     let mut selects = vec!["id".to_owned(), "name".to_owned()];
     let mut kinds = vec![None, None];
@@ -2234,13 +2234,13 @@ fn normalized_rows(
 
 #[test]
 fn conforms_to_output_contract() {
-    use runnel_core::output_contract::conformance;
+    use clyote_core::output_contract::conformance;
     let workspace = Workspace::new("conformance");
     let database = workspace.dir.join("out.duckdb");
     let loaded = load(&workspace, &database);
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let before = chrono::Utc::now().timestamp_micros();
-    let (manifest, _) = runnel_duckdb::run_duckdb_with_ports(
+    let (manifest, _) = clyote_duckdb::run_duckdb_with_ports(
         &loaded,
         "run-1",
         "attempt-run-1",
@@ -2249,9 +2249,9 @@ fn conforms_to_output_contract() {
         &mut control,
         &mut ConformanceHttp,
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     )
     .unwrap();
     let after = chrono::Utc::now().timestamp_micros();
@@ -2267,7 +2267,7 @@ fn conforms_to_output_contract() {
         not_before_micros: before,
         not_after_micros: after,
     };
-    let rows = normalized_rows(&control, "runnel_items");
+    let rows = normalized_rows(&control, "clyote_items");
     conformance::verify(&facts, &rows).unwrap_or_else(|violation| panic!("{violation}"));
 }
 
@@ -2277,8 +2277,8 @@ fn a_retried_attempt_writes_the_raw_ids_of_a_run_that_was_not_retried() {
         let workspace = Workspace::new("conformance-retry");
         let database = workspace.dir.join("out.duckdb");
         let loaded = load(&workspace, &database);
-        let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
-        runnel_duckdb::run_duckdb_with_ports(
+        let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+        clyote_duckdb::run_duckdb_with_ports(
             &loaded,
             "run-1",
             attempt,
@@ -2287,14 +2287,14 @@ fn a_retried_attempt_writes_the_raw_ids_of_a_run_that_was_not_retried() {
             &mut control,
             &mut ConformanceHttp,
             &mut NoSecrets,
-            &mut runnel_core::execution::SystemClock::default(),
+            &mut clyote_core::execution::SystemClock::default(),
             &NotCancelled,
-            runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+            clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
         )
         .unwrap();
-        normalized_rows(&control, "runnel_items")
+        normalized_rows(&control, "clyote_items")
             .into_iter()
-            .map(|row| row.columns["_runnel_raw_id"].clone())
+            .map(|row| row.columns["_clyote_raw_id"].clone())
             .collect::<Vec<_>>()
     };
     assert_eq!(raw_ids("attempt-1"), raw_ids("attempt-2"));
@@ -2311,7 +2311,7 @@ fn the_rows_of_every_checkpointed_unit_carry_their_own_contract_values() {
         "incremental",
     )
     .unwrap();
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let mut http = DailyHttp {
         requests: Arc::new(std::sync::Mutex::new(Vec::new())),
         fail_on: None,
@@ -2324,7 +2324,7 @@ fn the_rows_of_every_checkpointed_unit_carry_their_own_contract_values() {
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     let mut statement = connection
-        .prepare("SELECT _runnel_raw_id, epoch_us(_runnel_loaded_at), _runnel_generation_id FROM runnel_events ORDER BY CAST(json_extract_string(_runnel_record_json, '$.id') AS BIGINT)")
+        .prepare("SELECT _clyote_raw_id, epoch_us(_clyote_loaded_at), _clyote_generation_id FROM clyote_events ORDER BY CAST(json_extract_string(_clyote_record_json, '$.id') AS BIGINT)")
         .unwrap();
     let rows: Vec<(String, i64, Option<i64>)> = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
@@ -2347,7 +2347,7 @@ fn the_rows_of_every_checkpointed_unit_carry_their_own_contract_values() {
 /// The fixture every deduplicating destination keeps: rows already committed, rows of the run, and
 /// the rows that must remain, for each write mode with and without a cursor.
 const WINNER_PARITY: &str =
-    include_str!("../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 /// A column the records of the fixture never carry. DuckDB deduplicates `append_deduped` only for an
 /// incremental stream, and an incremental stream declares a cursor field; a stream "without a
@@ -2394,8 +2394,8 @@ fn parity_incremental(kind: &str, field: &str) -> serde_json::Value {
 
 /// Run `rows` as one run of the `items` stream and say it succeeded.
 fn parity_run(
-    loaded: &runnel_core::ValidatedConfiguration,
-    control: &mut runnel_duckdb::DuckDbControlStore,
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut clyote_duckdb::DuckDbControlStore,
     run_id: &str,
     rows: &serde_json::Value,
     label: &str,
@@ -2403,7 +2403,7 @@ fn parity_run(
     let mut http = ParityHttp {
         body: serde_json::to_vec(&serde_json::json!({ "records": rows })).unwrap(),
     };
-    let (manifest, _) = runnel_duckdb::run_duckdb_with_ports(
+    let (manifest, _) = clyote_duckdb::run_duckdb_with_ports(
         loaded,
         run_id,
         &format!("attempt-{run_id}"),
@@ -2412,9 +2412,9 @@ fn parity_run(
         control,
         &mut http,
         &mut NoSecrets,
-        &mut runnel_core::execution::SystemClock::default(),
+        &mut clyote_core::execution::SystemClock::default(),
         &NotCancelled,
-        runnel_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
     )
     .unwrap_or_else(|failure| panic!("{label}: {run_id} failed: {failure:?}"));
     assert_eq!(
@@ -2459,7 +2459,7 @@ fn parity_remaining(case: &serde_json::Value, write_mode: &str, with_cursor: boo
 
     let workspace = Workspace::new("winner-parity");
     let database = workspace.dir.join("out.duckdb");
-    runnel_duckdb::register().unwrap();
+    clyote_duckdb::register().unwrap();
     let mut properties = serde_json::Map::new();
     properties.insert("id".to_owned(), json!({"type": "integer"}));
     properties.insert("name".to_owned(), json!({"type": "string"}));
@@ -2475,14 +2475,14 @@ fn parity_remaining(case: &serde_json::Value, write_mode: &str, with_cursor: boo
     if let Some(incremental) = incremental {
         stream["incremental"] = incremental;
     }
-    let source = json!({"api_version": "runnel/v1", "kind": "manifest", "id": "fixture-source",
+    let source = json!({"api_version": "clyote/v1", "kind": "manifest", "id": "fixture-source",
         "version": "0.1.0", "base_url": "https://example.invalid/",
         "config_schema": {"type": "object", "additionalProperties": false, "properties": {}},
         "check": {"stream_names": ["items"]},
         "streams": [stream]});
     let pipeline = json!({"id": "winner-parity",
         "streams": [{"name": "items", "sync_mode": sync_mode}], "config": {}});
-    let destination = json!({"type": "duckdb", "path": database, "table_prefix": "runnel",
+    let destination = json!({"type": "duckdb", "path": database, "table_prefix": "clyote",
         "write_mode": write_mode,
         "schema": {"type": "object", "properties": properties}});
     let source_path = workspace.dir.join("source.json");
@@ -2497,7 +2497,7 @@ fn parity_remaining(case: &serde_json::Value, write_mode: &str, with_cursor: boo
     }
     let loaded = fixture_pipeline::load(&source_path, &pipeline_path, &destination_path)
         .unwrap_or_else(|failure| panic!("{label}: configuration invalid: {failure:?}"));
-    let mut control = runnel_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     for (run_id, key) in [("run-1", "committed"), ("run-2", "current_run")] {
         assert!(
             case[key].is_array(),
@@ -2509,7 +2509,7 @@ fn parity_remaining(case: &serde_json::Value, write_mode: &str, with_cursor: boo
     let connection = connection.lock().unwrap();
     let mut names: Vec<String> = {
         let mut statement = connection
-            .prepare("SELECT \"name\" FROM runnel_items")
+            .prepare("SELECT \"name\" FROM clyote_items")
             .unwrap();
         statement
             .query_map([], |row| row.get::<_, String>(0))

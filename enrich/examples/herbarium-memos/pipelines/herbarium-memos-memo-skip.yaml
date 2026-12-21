@@ -1,4 +1,4 @@
-api_version: runnel/v1
+api_version: clyote/v1
 kind: pipeline
 id: herbarium-memos-memo-skip
 source:
@@ -23,11 +23,11 @@ enrich:
       input_key: id
       list_key: memo_id
     audio:
-      path: _runnel_file_path
-      sha256: _runnel_file_sha256
-      content_type: _runnel_file_content_type
-      size: _runnel_file_bytes
-      status: _runnel_file_status
+      path: _clyote_file_path
+      sha256: _clyote_file_sha256
+      content_type: _clyote_file_content_type
+      size: _clyote_file_bytes
+      status: _clyote_file_status
       status_in: [stored, reused]
       max_bytes: 104857600
       max_seconds: 3600
@@ -54,7 +54,7 @@ enrich:
     outputs:
       memo_enrichment:
         primary_key: [surveyId, id]
-        order_by: _runnel_enrich_enriched_at
+        order_by: _clyote_enrich_enriched_at
         operations:
           transcript:
             kind: transcription
@@ -89,11 +89,11 @@ enrich:
             on_version_change: {reclassify: since, since: "2026-11-01"}
         schema:
           type: object
-          required: [surveyId, id, _runnel_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]
+          required: [surveyId, id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]
           properties:
             surveyId: {type: string}
             id: {type: string}
-            _runnel_file_path: {type: string}
+            _clyote_file_path: {type: string}
             transcript: {type: string}
             transcript_language: {type: string}
             transcript_duration_seconds: {type: number}
@@ -106,8 +106,8 @@ enrich:
             growth_topic: {type: [string, "null"]}
             growth_topic_other_suggestion: {type: [string, "null"]}
             growth_topic_taxonomy_version: {type: [string, "null"]}
-            _runnel_enrich_status: {type: string}
-            _runnel_enrich_errors_json: {type: string}
-            _runnel_enrich_cost_usd: {type: number}
-            _runnel_enrich_enriched_at: {type: string, format: date-time}
+            _clyote_enrich_status: {type: string}
+            _clyote_enrich_errors_json: {type: string}
+            _clyote_enrich_cost_usd: {type: number}
+            _clyote_enrich_enriched_at: {type: string, format: date-time}
   

@@ -6,19 +6,19 @@
 //! `iceberg-rest` feature (experimental).
 use std::time::Duration;
 
-use runnel_azure_blob::{
+use clyote_azure_blob::{
     AzureBlobClient, AzureBlobConfig, ObjectStore, azure_blob_run_manifest_uri,
     destination_prefix_of, remember_destination_prefix,
 };
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus};
-use runnel_core::destinations::{
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
+use clyote_core::destinations::{
     DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
     RunInvocation, RunOutputs, RunResult, SecretSource, StoreRefusal, StoreRequest,
 };
-use runnel_core::execution::SecretBackend;
+use clyote_core::execution::SecretBackend;
 use serde_json::Value;
 
-use runnel_runtime::object::{
+use clyote_runtime::object::{
     events_prepare_run, publish_after_run, publish_after_run_with_objects, run_with_ports,
 };
 
@@ -66,7 +66,7 @@ impl DestinationRuntime for AzureBlobRuntime {
         // commit, so a client that cannot be built refuses the run and never leaves a committed
         // run unpublished.
         let mut publication_objects =
-            if runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
+            if clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
                 Some(ObjectStore::new(
                     destination.bucket.clone(),
                     client(&config, secret.as_deref(), step::CLIENT_PUBLICATION)?,
@@ -97,7 +97,7 @@ impl DestinationRuntime for AzureBlobRuntime {
             &mut DynSecrets(secrets),
             &mut DynClock(clock),
             &DynCancellation(cancellation),
-            runnel_core::commit::object_run_lease_policy(deadline_seconds)
+            clyote_core::commit::object_run_lease_policy(deadline_seconds)
                 .map_err(noted_commit(COMPONENT, step::LEASE_POLICY))?,
         )
         .map_err(noted(COMPONENT, step::RUN))?;
@@ -158,15 +158,15 @@ impl DestinationRuntime for AzureBlobRuntime {
     /// A repair commits each window through the commit pointer, as a live checkpoint does.
     fn repair_support(
         &self,
-        _loaded: &runnel_core::ValidatedConfiguration,
+        _loaded: &clyote_core::ValidatedConfiguration,
     ) -> Result<(), &'static str> {
         Ok(())
     }
 
     fn validate_document(&self, destination: &Value) -> Result<(), &'static str> {
-        AzureBlobConfig::parse(destination).map_err(|_| "RNL-DESTINATION-CONFIG-INVALID")?;
+        AzureBlobConfig::parse(destination).map_err(|_| "CLY-DESTINATION-CONFIG-INVALID")?;
         jsonschema::validator_for(&destination["schema"])
-            .map_err(|_| "RNL-DESTINATION-CONFIG-INVALID")?;
+            .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID")?;
         Ok(())
     }
 
@@ -190,7 +190,7 @@ impl DestinationRuntime for AzureBlobRuntime {
             }
         };
         let client = config
-            .build_client(secret.as_deref(), runnel_http::current_egress_policy)
+            .build_client(secret.as_deref(), clyote_http::current_egress_policy)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_CLIENT, CHECK_FAILED))?;
         let mut store = ObjectStore::new(config.container().to_owned(), client);
         store
@@ -237,9 +237,9 @@ impl DestinationRuntime for AzureBlobRuntime {
 }
 
 /// The registered code of a destination document that is refused.
-const CONFIG_INVALID: &str = "RNL-DESTINATION-CONFIG-INVALID";
+const CONFIG_INVALID: &str = "CLY-DESTINATION-CONFIG-INVALID";
 /// The registered code of a destination check that is refused.
-const CHECK_FAILED: &str = "RNL-DESTINATION-CHECK-FAILED";
+const CHECK_FAILED: &str = "CLY-DESTINATION-CHECK-FAILED";
 
 /// The client of one store, built from the document and the resolved secret. Each store gets its
 /// own client: a client holds its own token cache and connection. `at` is the step a failure is
@@ -250,7 +250,7 @@ fn client(
     at: &'static str,
 ) -> Result<AzureBlobClient, RunFailure> {
     config
-        .build_client(secret, runnel_http::current_egress_policy)
+        .build_client(secret, clyote_http::current_egress_policy)
         .map_err(|error| refused(COMPONENT, at, error.code()))
 }
 

@@ -1,7 +1,7 @@
 //! What the HTTPS adapter hands the core for the faults a status table cannot show (matrix rows
 //! H11, H14, H45 and H49): a redirect that is not followed, a destination the egress policy
 //! refuses, a name that does not resolve, and a body that ends early. The core's own tests
-//! (`runnel/core/tests/unit/execution/retry/status_table_tests.rs`) script the errors this adapter returns and prove what
+//! (`clyote/core/tests/unit/execution/retry/status_table_tests.rs`) script the errors this adapter returns and prove what
 //! each one does to a run.
 use super::*;
 
@@ -104,7 +104,7 @@ fn h45_a_name_that_does_not_resolve_is_a_transport_failure_not_an_egress_refusal
 #[test]
 fn a_name_that_does_not_resolve_leaves_the_closed_cause_dns_beside_the_failure() {
     let mut client = HttpsClient::new().unwrap();
-    let _ = runnel_core::execution::take_transport_cause();
+    let _ = clyote_core::execution::take_transport_cause();
     assert_eq!(
         client
             .send(
@@ -116,11 +116,11 @@ fn a_name_that_does_not_resolve_leaves_the_closed_cause_dns_beside_the_failure()
         Some(ExecutionError::Http)
     );
     assert_eq!(
-        runnel_core::execution::take_transport_cause(),
-        Some(runnel_core::execution::TransportCause::Dns)
+        clyote_core::execution::take_transport_cause(),
+        Some(clyote_core::execution::TransportCause::Dns)
     );
     assert_eq!(
-        runnel_core::execution::take_transport_cause(),
+        clyote_core::execution::take_transport_cause(),
         None,
         "reading the cause forgets it"
     );

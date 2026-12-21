@@ -46,7 +46,7 @@ fn an_empty_result_still_carries_the_declared_schema() {
 fn several_outputs_run_over_the_same_inputs() {
     let inputs: BTreeMap<_, _> = inputs_of(fixture_batch());
 
-    let out = runnel_transform::run(
+    let out = clyote_transform::run(
         &inputs,
         &[
             ("survey_readings", SURVEY_READINGS_SQL),

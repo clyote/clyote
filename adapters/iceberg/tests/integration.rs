@@ -1,4 +1,4 @@
-//! The integration test executable of `runnel-iceberg`, next to the standalone live proofs
+//! The integration test executable of `clyote-iceberg`, next to the standalone live proofs
 //! `iceberg_live` and `rest_live` (see `Cargo.toml` for why).
 //!
 //! Cargo links one executable for every file of `tests/`, so the crate turns the automatic

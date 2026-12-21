@@ -4,7 +4,7 @@
   cadence-client.py SERVICE_URL OUT_JSONL [TICKS] [INTERVAL_SECONDS] [OVERLAP_TICK]
 
 Every INTERVAL_SECONDS (default 30) it sends `POST /run` to the extract service with a fresh
-`x-runnel-idempotency-key`, TICKS times (default 40, so 20 minutes). Half an interval after each tick
+`x-clyote-idempotency-key`, TICKS times (default 40, so 20 minutes). Half an interval after each tick
 it replays the key of that tick, which the service answers from the stored run without reading the
 source: the cost of a run that finds nothing new. At OVERLAP_TICK it sends two fresh requests at once.
 One JSON line per request goes to OUT_JSONL: start time (UTC), kind, HTTP status, total time, time to
@@ -41,7 +41,7 @@ def post(kind, key, tick):
         [
             "curl", "-s", "-m", "900", "-X", "POST",
             "-H", "Authorization: Bearer " + token,
-            "-H", "x-runnel-idempotency-key: " + key,
+            "-H", "x-clyote-idempotency-key: " + key,
             "-o", "/dev/stdout", "-w", "\n" + fmt, url + "/run",
         ],
         capture_output=True, text=True,

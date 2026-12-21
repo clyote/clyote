@@ -2,9 +2,9 @@
 //! endpoint must pass `loopback_endpoint`, so nothing reaches the public API, and the production
 //! port refuses plain HTTP before it connects.
 
-use runnel_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
-use runnel_gcp_auth::{GoogleAccessToken, GoogleAuthError, GoogleTokenPort};
-use runnel_pubsub::{PubSubHttpPort, PubSubPublisher, ReqwestPubSubHttp};
+use clyote_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
+use clyote_gcp_auth::{GoogleAccessToken, GoogleAuthError, GoogleTokenPort};
+use clyote_pubsub::{PubSubHttpPort, PubSubPublisher, ReqwestPubSubHttp};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -15,7 +15,7 @@ use std::time::Duration;
 use tiny_http::{Response, Server, StatusCode};
 
 const TOPIC: &str = "projects/example-project/topics/call-events";
-const SOURCE: &str = "urn:runnel:example-org:pipelines:example-pipeline";
+const SOURCE: &str = "urn:clyote:example-org:pipelines:example-pipeline";
 
 struct Token;
 
@@ -87,7 +87,7 @@ fn message(key: &str) -> EventMessage {
         ("ce-specversion", "1.0".to_owned()),
         ("ce-id", format!("event-{key}")),
         ("ce-source", SOURCE.to_owned()),
-        ("ce-type", "runnel.row_written".to_owned()),
+        ("ce-type", "clyote.row_written".to_owned()),
         ("content-type", "application/json".to_owned()),
     ]
     .into_iter()
@@ -135,7 +135,7 @@ fn one_publish_is_one_authorised_request_to_the_topic_path() {
             "ce-specversion": "1.0",
             "ce-id": "event-2",
             "ce-source": SOURCE,
-            "ce-type": "runnel.row_written",
+            "ce-type": "clyote.row_written",
             "content-type": "application/json"
         }),
         "the binding attributes arrive as sent, with no other attribute"

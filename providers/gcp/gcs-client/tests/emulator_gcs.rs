@@ -1,24 +1,24 @@
 //! The Cloud Storage client and its conditional writes against the `floci-gcp` emulator.
 //!
-//! What a pass shows: Runnel sends the preconditions it should (`ifGenerationMatch`,
+//! What a pass shows: Clyote sends the preconditions it should (`ifGenerationMatch`,
 //! `ifMetagenerationMatch`) through the real SDK transports, and an implementation of the Cloud
-//! Storage contract that Runnel did not write refuses the stale writers and lets exactly one racer
+//! Storage contract that Clyote did not write refuses the stale writers and lets exactly one racer
 //! win. It says nothing about Google's service.
 //!
 //! Every test is ignored by default and also returns early, printing why, unless
-//! `RUNNEL_TEST_FLOCI_GCP` is set and `GET /_floci/health` answers. Start the emulator
+//! `CLYOTE_TEST_FLOCI_GCP` is set and `GET /_floci/health` answers. Start the emulator
 //! (`docker.io/floci/floci-gcp`, port 4588) and run:
 //!
 //! ```text
-//! RUNNEL_TEST_FLOCI_GCP=1 cargo test -p runnel-gcs-client --test emulator_gcs -- --ignored
+//! CLYOTE_TEST_FLOCI_GCP=1 cargo test -p clyote-gcs-client --test emulator_gcs -- --ignored
 //! ```
 //!
-//! `RUNNEL_FLOCI_GCP_ENDPOINT` overrides `http://127.0.0.1:4588`; the value must pass
-//! `runnel_gcp_auth::loopback_endpoint`, the same check the shipping composition applies. Each
+//! `CLYOTE_FLOCI_GCP_ENDPOINT` overrides `http://127.0.0.1:4588`; the value must pass
+//! `clyote_gcp_auth::loopback_endpoint`, the same check the shipping composition applies. Each
 //! test creates its own bucket and removes every object and the bucket afterwards. Payloads are
 //! tiny because the emulator keeps objects in memory.
-use runnel_core::commit::{CasResult, CommitError};
-use runnel_gcs_client::{GoogleStorageClient, ObjectError, StorageClient};
+use clyote_core::commit::{CasResult, CommitError};
+use clyote_gcs_client::{GoogleStorageClient, ObjectError, StorageClient};
 use std::{
     collections::{BTreeSet, HashMap},
     sync::Barrier,

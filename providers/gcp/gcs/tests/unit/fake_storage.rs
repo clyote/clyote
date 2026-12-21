@@ -1,8 +1,8 @@
 //! The in-memory Cloud Storage client the adapters' unit tests share. The BigQuery adapter includes
 //! this file by path, so one fake serves both.
-use runnel_core::commit::{CasResult, CommitError, VersionedObject};
-use runnel_core::execution::ExecutionError;
-use runnel_gcs_client::StorageClient;
+use clyote_core::commit::{CasResult, CommitError, VersionedObject};
+use clyote_core::execution::ExecutionError;
+use clyote_gcs_client::StorageClient;
 use sha2::Digest;
 use std::time::Duration;
 
@@ -115,7 +115,7 @@ impl StorageClient for FakeStorage {
         bucket: &str,
         prefix: &str,
         _: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
         let scope = format!("{bucket}/");
         let mut listed = self
             .output
@@ -123,7 +123,7 @@ impl StorageClient for FakeStorage {
             .filter_map(|(key, object)| {
                 let path = key.strip_prefix(&scope)?;
                 path.starts_with(prefix)
-                    .then(|| runnel_core::commit::StagedListing {
+                    .then(|| clyote_core::commit::StagedListing {
                         path: path.to_owned(),
                         generation: object.generation,
                         // Written long ago, unless a test says otherwise.
@@ -146,10 +146,10 @@ impl StorageClient for FakeStorage {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::StagedListing>, runnel_gcs_client::ListingFailure> {
+    ) -> Result<Vec<clyote_core::commit::StagedListing>, clyote_gcs_client::ListingFailure> {
         let listed = self.list_objects(bucket, prefix, timeout)?;
         if let Some(after) = self.fail_listing_after {
-            return Err(runnel_gcs_client::ListingFailure::new(
+            return Err(clyote_gcs_client::ListingFailure::new(
                 CommitError::StoreFailure,
                 after.min(listed.len()) as u64,
             ));
@@ -166,14 +166,14 @@ impl StorageClient for FakeStorage {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, CommitError> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, CommitError> {
         let listed = self.list_objects(bucket, prefix, timeout)?;
         if listed.len() > max_objects {
             return Err(CommitError::StagingLimitExceeded);
         }
         Ok(listed
             .into_iter()
-            .map(|object| runnel_core::commit::ListedObject {
+            .map(|object| clyote_core::commit::ListedObject {
                 bytes: self.output[&format!("{bucket}/{}", object.path)]
                     .bytes
                     .len() as u64,
@@ -317,7 +317,7 @@ impl StorageClient for FakeStorage {
     fn verify_output_control(
         &mut self,
         bucket: &str,
-        expected: &runnel_core::commit::ObjectRef,
+        expected: &clyote_core::commit::ObjectRef,
         _: Duration,
     ) -> Result<(), CommitError> {
         let object = self
@@ -336,7 +336,7 @@ impl StorageClient for FakeStorage {
     fn read_output_control(
         &mut self,
         bucket: &str,
-        expected: &runnel_core::commit::ObjectRef,
+        expected: &clyote_core::commit::ObjectRef,
         max_bytes: usize,
         _: Duration,
     ) -> Result<Vec<u8>, CommitError> {

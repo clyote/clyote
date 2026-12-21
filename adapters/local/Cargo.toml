@@ -1,5 +1,5 @@
 [package]
-name = "runnel-local"
+name = "clyote-local"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
-runnel-core = { path = "../../runnel/core" }
+clyote-core = { path = "../../clyote/core" }
 sha2.workspace = true
 hex.workspace = true
 chrono.workspace = true

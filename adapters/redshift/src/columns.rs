@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use chrono::SecondsFormat;
-use runnel_core::output_contract::{
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, Cell, ContractColumn, ControlValues, LogicalType, PAYLOAD, is_reserved_column,
 };
 use serde_json::{Map, Value};
@@ -314,11 +314,11 @@ fn decimal_shape(schema: &Value, format: Option<&str>) -> ColumnKind {
         return ColumnKind::Double;
     }
     let precision = schema
-        .get("x-runnel-precision")
+        .get("x-clyote-precision")
         .and_then(Value::as_u64)
         .filter(|precision| (1..=38).contains(precision));
     let scale = schema
-        .get("x-runnel-scale")
+        .get("x-clyote-scale")
         .and_then(Value::as_u64)
         .filter(|scale| precision.is_some_and(|precision| *scale <= precision));
     match (

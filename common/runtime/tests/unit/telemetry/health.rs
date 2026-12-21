@@ -66,7 +66,7 @@ fn the_first_failure_writes_a_line_and_the_rest_wait_a_minute() {
     let line = health
         .failure(Signal::Logs, FailureReason::Other, 3, at(0))
         .expect("the first failure of a signal is written");
-    assert_eq!(line["message"], "runnel_telemetry_exporter_failed");
+    assert_eq!(line["message"], "clyote_telemetry_exporter_failed");
     assert_eq!(line["severity"], "WARNING");
     assert_eq!(line["signal"], "logs");
     assert_eq!(line["reason"], "other");
@@ -217,7 +217,7 @@ fn a_failing_exporter_is_counted_without_its_error_text() {
     let logger = provider.logger("test");
     for _ in 0..3 {
         let mut record = logger.create_log_record();
-        record.set_event_name("runnel_test_event");
+        record.set_event_name("clyote_test_event");
         logger.emit(record);
     }
     assert_eq!(health.failure_count(Signal::Logs, FailureReason::Other), 3);
@@ -280,26 +280,26 @@ fn the_counters_are_observed_with_closed_labels() {
         );
     };
     expect(
-        "runnel.telemetry.export.failures",
+        "clyote.telemetry.export.failures",
         2,
         &[("reason", "timeout"), ("signal", "logs")],
     );
     expect(
-        "runnel.telemetry.export.failures",
+        "clyote.telemetry.export.failures",
         1,
         &[("reason", "other"), ("signal", "traces")],
     );
     expect(
-        "runnel.telemetry.export.items_lost",
+        "clyote.telemetry.export.items_lost",
         6,
         &[("signal", "logs")],
     );
     expect(
-        "runnel.telemetry.export.items_lost",
+        "clyote.telemetry.export.items_lost",
         1,
         &[("signal", "traces")],
     );
-    expect("runnel.telemetry.queue.dropped", 20, &[("signal", "logs")]);
+    expect("clyote.telemetry.queue.dropped", 20, &[("signal", "logs")]);
     // A series with nothing to report is not observed.
     assert!(
         !seen

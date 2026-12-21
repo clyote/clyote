@@ -10,7 +10,7 @@ fn schema() -> Value {
             "name": {"type": "string"},
             "note": {"type": ["string", "null"]},
             "price": {"type": "number"},
-            "exact": {"type": "number", "format": "decimal", "x-runnel-precision": 20, "x-runnel-scale": 4},
+            "exact": {"type": "number", "format": "decimal", "x-clyote-precision": 20, "x-clyote-scale": 4},
             "active": {"type": "boolean"},
             "born": {"type": "string", "format": "date"},
             "seen_at": {"type": "string", "format": "date-time"},
@@ -128,10 +128,10 @@ fn hostile_and_reserved_names_are_refused_with_their_pointer() {
         "",
         "a\0b",
         PAYLOAD_COLUMN,
-        runnel_core::output_contract::RETIRED_ORDINAL_COLUMN,
-        runnel_core::output_contract::RAW_ID_COLUMN,
-        runnel_core::output_contract::RESERVED_CDC_PREFIX,
-        "_runnel_anything",
+        clyote_core::output_contract::RETIRED_ORDINAL_COLUMN,
+        clyote_core::output_contract::RAW_ID_COLUMN,
+        clyote_core::output_contract::RESERVED_CDC_PREFIX,
+        "_clyote_anything",
     ] {
         let schema = json!({"type": "object", "properties": {name: {"type": "string"}}});
         assert!(project_columns(&schema).is_err(), "name {name:?}");
@@ -167,10 +167,10 @@ fn encode(record: &Value, ordinal: u64) -> Result<String, EncodeError> {
     let columns = project_columns(&schema()).unwrap();
     let encoder = RowEncoder::new(&columns);
     let mut out = Vec::new();
-    let context = runnel_core::output_contract::conformance::context();
-    let canonical = runnel_core::output_contract::canonical_json(record).unwrap();
-    let control = runnel_core::output_contract::ControlValues::derive(
-        &runnel_core::output_contract::RowInput {
+    let context = clyote_core::output_contract::conformance::context();
+    let canonical = clyote_core::output_contract::canonical_json(record).unwrap();
+    let control = clyote_core::output_contract::ControlValues::derive(
+        &clyote_core::output_contract::RowInput {
             context: Some(&context),
             stream_index: 0,
             record_index: usize::try_from(ordinal).unwrap(),
@@ -209,7 +209,7 @@ fn a_row_has_every_column_the_payload_the_control_columns_and_the_ordinal() {
     assert_eq!(cell(&row, "note"), "\\N");
     assert!(row.ends_with("\t3\n"), "{row}");
     let raw_id =
-        runnel_core::output_contract::conformance::expected(3, "{\"id\":7,\"name\":\"a\"}")
+        clyote_core::output_contract::conformance::expected(3, "{\"id\":7,\"name\":\"a\"}")
             .raw_id
             .to_string();
     assert!(row.contains(&raw_id), "{row}");
@@ -313,12 +313,12 @@ fn a_retried_attempt_encodes_the_same_bytes() {
     let columns = project_columns(&schema()).unwrap();
     let encoder = RowEncoder::new(&columns);
     let record = json!({"id": 1, "name": "a"});
-    let canonical = runnel_core::output_contract::canonical_json(&record).unwrap();
+    let canonical = clyote_core::output_contract::canonical_json(&record).unwrap();
     let encode_under = |attempt: &str| {
-        let mut context = runnel_core::output_contract::conformance::context();
+        let mut context = clyote_core::output_contract::conformance::context();
         context.attempt_id = attempt.to_owned();
-        let control = runnel_core::output_contract::ControlValues::derive(
-            &runnel_core::output_contract::RowInput {
+        let control = clyote_core::output_contract::ControlValues::derive(
+            &clyote_core::output_contract::RowInput {
                 context: Some(&context),
                 stream_index: 0,
                 record_index: 4,

@@ -7,18 +7,18 @@
 use super::Carried;
 use super::credential::{CREDENTIAL_INVALID, credential, sigv4_credentials};
 use super::table::{settings, stream_targets};
-use runnel_core::ValidatedConfiguration;
-use runnel_core::execution::SecretPort;
+use clyote_core::ValidatedConfiguration;
+use clyote_core::execution::SecretPort;
 #[cfg(feature = "biglake")]
-use runnel_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
 #[cfg(feature = "biglake")]
-use runnel_gcs::biglake_warehouse::biglake_project;
+use clyote_gcs::biglake_warehouse::biglake_project;
 #[cfg(feature = "biglake")]
-use runnel_iceberg::biglake::{biglake_catalog, biglake_http};
-use runnel_iceberg::contract::{CatalogSettings, RestAuth};
-use runnel_iceberg::rest::{CatalogHttpPort, ReqwestCatalogHttp, RestCatalog};
-use runnel_iceberg::sigv4::SigV4Signer;
-use runnel_iceberg::{CatalogError, CommitOutcome, IcebergCatalog, LoadedTable};
+use clyote_iceberg::biglake::{biglake_catalog, biglake_http};
+use clyote_iceberg::contract::{CatalogSettings, RestAuth};
+use clyote_iceberg::rest::{CatalogHttpPort, ReqwestCatalogHttp, RestCatalog};
+use clyote_iceberg::sigv4::SigV4Signer;
+use clyote_iceberg::{CatalogError, CommitOutcome, IcebergCatalog, LoadedTable};
 use serde_json::Value;
 use std::time::Duration;
 
@@ -81,7 +81,7 @@ pub fn prepare_catalog_with<H>(
 where
     H: CatalogHttpPort + Send + 'static,
 {
-    if !runnel_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
+    if !clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
         return Ok(None);
     }
     let settings = settings(loaded)?;

@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::{
+use clyote_core::{
     attachments::{Collection, RecordProvenance, inventory_record},
     commit::{CasResult, CommitError, VersionedObject},
     execution::{ExecutionError, HttpResponse, HttpStreamResponse},
@@ -128,7 +128,7 @@ impl BinaryObjectSink for Sink {
 }
 fn item() -> (
     AttachmentDescriptor,
-    runnel_core::attachments::ParentInventory,
+    clyote_core::attachments::ParentInventory,
 ) {
     let d = AttachmentDescriptor {
         resource: "images".into(),
@@ -301,7 +301,7 @@ fn parent_gap_does_not_store_urls_or_object_paths() {
     let mut parent = p.summary();
     parent
         .pending
-        .push(runnel_core::attachments::PendingReason::CountMismatch);
+        .push(clyote_core::attachments::PendingReason::CountMismatch);
     let mut store = Store {
         lose_reply: true,
         ..Default::default()

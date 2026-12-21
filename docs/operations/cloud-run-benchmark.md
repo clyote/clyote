@@ -11,8 +11,8 @@ baseline, so a result without a separately agreed measured baseline is marked
 Use an approved disposable GCP project, region, bucket, retention policy, and spend
 limit. None is selected by this repository. Install Terraform 1.6 or later, the
 Google Terraform provider, `gcloud`, and Rust for the benchmark utility. Build and
-publish a container pinned by digest. The Job image runs `runnel run`; the Service
-image runs `runnel serve`, which accepts authenticated `POST /run` requests at the
+publish a container pinned by digest. The Job image runs `clyote run`; the Service
+image runs `clyote serve`, which accepts authenticated `POST /run` requests at the
 Cloud Run platform boundary and calls the same CLI/core transaction.
 
 The repository [Dockerfile](../../deploy/Dockerfile) builds the locked runtime binary as a
@@ -20,8 +20,8 @@ non-root image and carries no pipeline configuration: the deployment supplies it
 publication:
 
 ```sh
-docker build --tag runnel-runtime:local .
-docker run --rm runnel-runtime:local --help
+docker build --tag clyote-runtime:local .
+docker run --rm clyote-runtime:local --help
 ```
 
 Create four different service accounts before planning:
@@ -46,7 +46,7 @@ The Terraform variables require four distinct identities. It never selects the
 default Compute or Cloud Run service account, grants unauthenticated invocation, or
 sets a nonzero minimum instance count. GCS conditional IAM is pipeline scoped;
 the exact configured destination prefix must remain beneath the same pipeline
-namespace, as required by the Runnel commit contract.
+namespace, as required by the Clyote commit contract.
 
 The source, pipeline, and destination paths are container-local paths. Package
 reviewed immutable configuration with the benchmark image or its deployment bundle;
@@ -74,7 +74,7 @@ comparison.
 
 ```sh
 cargo run --release --manifest-path dev/benchmarks/cloud-run/Cargo.toml -- \
-  plan dev/benchmarks/cloud-run/example-workload.json /tmp/runnel-trial-plan.json
+  plan dev/benchmarks/cloud-run/example-workload.json /tmp/clyote-trial-plan.json
 ```
 
 Create a separate Terraform variable file and isolated state workspace for each
@@ -86,10 +86,10 @@ the scheduler, benchmark, runtime, and deployment identity emails, and exact sec
 IDs. Run formatting and static validation only:
 
 ```sh
-terraform -chdir=<runnel-deploy>/gcp fmt -check
-terraform -chdir=<runnel-deploy>/gcp init -backend=false
-terraform -chdir=<runnel-deploy>/gcp validate
-terraform -chdir=<runnel-deploy>/gcp plan -var-file=/path/to/approved.tfvars
+terraform -chdir=<clyote-deploy>/gcp fmt -check
+terraform -chdir=<clyote-deploy>/gcp init -backend=false
+terraform -chdir=<clyote-deploy>/gcp validate
+terraform -chdir=<clyote-deploy>/gcp plan -var-file=/path/to/approved.tfvars
 ```
 
 Use a distinct Terraform workspace or backend key for each pipeline and preserve
@@ -110,7 +110,7 @@ For each topology, launch all 20 independently provisioned pipeline trials as on
 concurrent wave: execute
 the Job candidates with the dedicated benchmark identity and invoke the Service candidates
 with authenticated HTTP `POST /run` requests using the scheduler identity. Include
-an explicit stable `x-runnel-idempotency-key` for each pipeline and topology. Use
+an explicit stable `x-clyote-idempotency-key` for each pipeline and topology. Use
 the profile's grouping arrangement, then repeat the normal 15-minute cadence when
 projecting monthly cost; cadence does not mean spacing the 20 benchmark invocations
 15 minutes apart. Finish one topology's wave before starting the other so the
@@ -171,7 +171,7 @@ target. The output is an internal benchmark artifact; it is not a public cost cl
 
 ## 512 MiB profile trial (operator-run)
 
-The memory gate judges the shipped `runnel run` inside a 512 MiB cgroup. This trial asks the
+The memory gate judges the shipped `clyote run` inside a 512 MiB cgroup. This trial asks the
 same question of a Cloud Run candidate at 512 MiB. Only a maintainer with access can run it: it needs an
 approved project, billing and the deployment identities in
 [Prerequisites and identity boundaries](#prerequisites-and-identity-boundaries). No command in
@@ -179,7 +179,7 @@ this repository runs it, and this page records no result.
 
 1. Set the candidate's memory to 512 MiB in each pipeline's variable file:
    `job_memory = "512Mi"` and `service_memory = "512Mi"`. The variables are defined in
-   `gcp/variables.tf` of the deployment repository (`runnel-deploy`): `job_memory` at line 166 and `service_memory` at
+   `gcp/variables.tf` of the deployment repository (`clyote-deploy`): `job_memory` at line 166 and `service_memory` at
    line 200, both defaulting to `"1Gi"`. Keep `job_cpu` and `service_cpu` at `"1"` (lines 160
    and 194). Use the variable files, workspaces and plan checks of
    [Workload and trial matrix](#workload-and-trial-matrix).
@@ -191,7 +191,7 @@ this repository runs it, and this page records no result.
 3. For each trial, read two figures for its execution window:
    * the peak of `run.googleapis.com/container/memory/usage` in Cloud Monitoring. That metric is
      sampled every 60 seconds, so a window with no observation is incomplete, not a pass;
-   * `process_peak_rss_kib` from the terminal `runnel_run_lifecycle` event. It is recorded for
+   * `process_peak_rss_kib` from the terminal `clyote_run_lifecycle` event. It is recorded for
      comparison with the gate's child RSS and does not decide the trial.
 4. Accept the trial only if both hold for every trial:
    * the Cloud Monitoring peak is under 409 MiB, which is 80% of 512 MiB, the memory target of

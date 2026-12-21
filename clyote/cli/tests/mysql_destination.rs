@@ -1,0 +1,348 @@
+#![cfg(all(feature = "http", feature = "mysql"))]
+//! The `clyote` binary writes a loopback HTTP source's fictional records into a disposable MySQL
+//! server, twice, and the table holds exactly one run's rows after each.
+//!
+//! Ignored by default: it needs `CLYOTE_TEST_MYSQL_DISPOSABLE=1`, `CLYOTE_TEST_MYSQL_PORT` and
+//! `CLYOTE_TEST_MYSQL_PASSWORD`, the disposable server the MySQL destination tests use (account
+//! `root`; the local script generates the password for the run).
+
+#[path = "support/document_args.rs"]
+mod document_args;
+
+use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    path::PathBuf,
+    process::{Command, Output},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+struct Workspace(PathBuf);
+
+impl Workspace {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("clyote-mysql-e2e-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn write(&self, name: &str, contents: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn password() -> String {
+    std::env::var("CLYOTE_TEST_MYSQL_PASSWORD").expect("CLYOTE_TEST_MYSQL_PASSWORD")
+}
+
+fn server_port() -> u16 {
+    assert_eq!(
+        std::env::var("CLYOTE_TEST_MYSQL_DISPOSABLE").as_deref(),
+        Ok("1"),
+        "set CLYOTE_TEST_MYSQL_DISPOSABLE=1 for an owned disposable fixture"
+    );
+    std::env::var("CLYOTE_TEST_MYSQL_PORT")
+        .ok()
+        .and_then(|port| port.parse::<u16>().ok())
+        .filter(|port| *port != 0)
+        .expect("CLYOTE_TEST_MYSQL_PORT must be an explicit nonzero port")
+}
+
+/// A blocking administrator on its own pipeline.
+struct Admin {
+    runtime: tokio::runtime::Runtime,
+    conn: Conn,
+}
+
+fn admin(port: u16) -> Admin {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let options: Opts = OptsBuilder::default()
+        .ip_or_hostname("127.0.0.1")
+        .tcp_port(port)
+        .user(Some("root"))
+        .pass(Some(password()))
+        .prefer_socket(false)
+        .ssl_opts(None::<mysql_async::SslOpts>)
+        .into();
+    let conn = runtime.block_on(Conn::new(options)).unwrap();
+    Admin { runtime, conn }
+}
+
+impl Admin {
+    fn run(&mut self, sql: &str) {
+        self.runtime
+            .block_on(self.conn.query_drop(sql))
+            .unwrap_or_else(|error| panic!("{sql}: {error}"));
+    }
+
+    fn rows(&mut self, sql: &str) -> Vec<Vec<Option<String>>> {
+        let rows: Vec<mysql_async::Row> = self
+            .runtime
+            .block_on(self.conn.query(sql))
+            .unwrap_or_else(|error| panic!("{sql}: {error}"));
+        rows.into_iter()
+            .map(|row| {
+                (0..row.len())
+                    .map(|index| row.get::<Option<String>, _>(index).unwrap())
+                    .collect()
+            })
+            .collect()
+    }
+}
+
+/// A database of the test's own, dropped whatever the outcome.
+struct Database {
+    name: String,
+    port: u16,
+}
+
+impl Database {
+    fn new(port: u16) -> Self {
+        let name = format!("e2e_{}", uuid::Uuid::new_v4().simple());
+        admin(port).run(&format!("CREATE DATABASE `{name}`"));
+        Self { name, port }
+    }
+}
+
+impl Drop for Database {
+    fn drop(&mut self) {
+        admin(self.port).run(&format!("DROP DATABASE IF EXISTS `{}`", self.name));
+    }
+}
+
+/// A plain HTTP source on loopback that answers every request with the same page of fictional
+/// records, until `stop` is set.
+fn source_server(stop: Arc<AtomicBool>, served: Arc<AtomicUsize>) -> (u16, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        for socket in listener.incoming() {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let Ok(mut socket) = socket else { continue };
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") && head.len() < 8192 {
+                if socket.read_exact(&mut byte).is_err() {
+                    break;
+                }
+                head.push(byte[0]);
+            }
+            served.fetch_add(1, Ordering::SeqCst);
+            let body = br#"[{"id":1,"name":"Ada Example","joined":"2024-03-01T10:00:00Z","score":1.5},{"id":2,"name":"Bo Sample","joined":"2024-03-02T11:30:00Z","score":2.25},{"id":3,"name":"Cy Placeholder","joined":"2024-03-03T12:45:00Z","score":null}]"#;
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+            let _ = socket.write_all(body);
+            let _ = socket.flush();
+        }
+    });
+    (port, handle)
+}
+
+/// A native manifest of one stream over the loopback source.
+fn source(port: u16) -> String {
+    format!(
+        "api_version: clyote/v1
+kind: manifest
+id: people-source
+version: 0.1.0
+base_url: http://127.0.0.1:{port}/
+check: {{stream_names: [people]}}
+streams:
+  - name: people
+    path: people
+    method: GET
+    primary_key: [id]
+    records_path: []
+    schema:
+      type: object
+      properties:
+        id: {{type: integer}}
+        name: {{type: string}}
+        joined: {{type: string, format: date-time}}
+        score: {{type: [number, \"null\"]}}
+      required: [id, name]
+"
+    )
+}
+
+fn run(workspace: &Workspace, source_port: u16, mysql_port: u16, database: &str) -> Output {
+    let source = workspace.write("source.yaml", &source(source_port));
+    let pipeline = workspace.write(
+        "pipeline.yaml",
+        &format!(
+            "id: people-pipeline\nlimits:\n  max_retries: 0\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{source_port}\"]\nstreams:\n  - name: people\n    sync_mode: full_refresh\n"
+        ),
+    );
+    let destination = workspace.write(
+        "destination.yaml",
+        &format!(
+            "type: mysql\nhost: 127.0.0.1\nport: {mysql_port}\ndatabase: {database}\nuser: root\npassword_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\nallow_plain_loopback: true\ntable_prefix: clyote\nwrite_mode: overwrite\nschema: {{type: object, properties: {{id: {{type: integer}}, name: {{type: string}}, joined: {{type: string, format: date-time}}, score: {{type: [number, \"null\"]}}}}, required: [id, name]}}\n"
+        ),
+    );
+    let args = document_args::expand(&[
+        "run".to_owned(),
+        "--json".to_owned(),
+        "--source".to_owned(),
+        source.to_string_lossy().into_owned(),
+        "--pipeline".to_owned(),
+        pipeline.to_string_lossy().into_owned(),
+        "--destination".to_owned(),
+        destination.to_string_lossy().into_owned(),
+    ]);
+    Command::new(env!("CARGO_BIN_EXE_clyote"))
+        .args(args)
+        .env("CLYOTE_TEST_MYSQL_PASSWORD", password())
+        .env_remove("CLYOTE_TEST_EGRESS_STRICT")
+        .env_remove("CLYOTE_CONTROL_BUCKET")
+        .output()
+        .expect("run the Clyote CLI")
+}
+
+fn rendered(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn people(port: u16, database: &str) -> Vec<(String, String, Option<String>)> {
+    admin(port)
+        .rows(&format!(
+            "SELECT CAST(id AS CHAR), name, CAST(score AS CHAR) FROM `{database}`.`clyote_people` ORDER BY id"
+        ))
+        .into_iter()
+        .map(|row| (row[0].clone().unwrap(), row[1].clone().unwrap(), row[2].clone()))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
+fn the_binary_writes_a_loopback_source_into_mysql_twice() {
+    let port = server_port();
+    let database = Database::new(port);
+    let workspace = Workspace::new();
+    let stop = Arc::new(AtomicBool::new(false));
+    let served = Arc::new(AtomicUsize::new(0));
+    let (source_port, server) = source_server(stop.clone(), served.clone());
+
+    let expected = vec![
+        (
+            "1".to_owned(),
+            "Ada Example".to_owned(),
+            Some("1.500000000000000000000000000000".to_owned()),
+        ),
+        (
+            "2".to_owned(),
+            "Bo Sample".to_owned(),
+            Some("2.250000000000000000000000000000".to_owned()),
+        ),
+        ("3".to_owned(), "Cy Placeholder".to_owned(), None),
+    ];
+    for attempt in 1..=2 {
+        let output = run(&workspace, source_port, port, &database.name);
+        let text = rendered(&output);
+        assert!(output.status.success(), "run {attempt}: {text}");
+        assert!(text.contains("mysql_outputs"), "run {attempt}: {text}");
+        assert!(
+            !text.contains(&password()),
+            "run {attempt}: the password is in the output"
+        );
+        // Overwrite: the second run replaces the first run's rows, it does not add to them.
+        assert_eq!(
+            people(port, &database.name),
+            expected,
+            "after run {attempt}"
+        );
+    }
+    assert!(
+        served.load(Ordering::SeqCst) >= 2,
+        "each run read the source"
+    );
+
+    // The control state is in the same database: one terminal record per run.
+    let outcomes = admin(port).rows(&format!(
+        "SELECT CAST(COUNT(*) AS CHAR) FROM `{}`.`clyote_control_objects` WHERE path LIKE 'mysql-commits/%'",
+        database.name
+    ));
+    assert_eq!(
+        outcomes[0][0].as_deref(),
+        Some("2"),
+        "one terminal record per run"
+    );
+
+    stop.store(true, Ordering::SeqCst);
+    let _ = std::net::TcpStream::connect(("127.0.0.1", source_port));
+    server.join().unwrap();
+}
+
+#[test]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
+fn the_binary_names_the_refusal_of_a_table_it_does_not_own() {
+    let port = server_port();
+    let database = Database::new(port);
+    // Somebody else's table of the name the destination would use.
+    let mut client = admin(port);
+    client.run(&format!(
+        "CREATE TABLE `{name}`.`clyote_people` (id BIGINT, name TEXT) ENGINE=InnoDB",
+        name = database.name
+    ));
+    client.run(&format!(
+        "INSERT INTO `{name}`.`clyote_people` VALUES (7, 'theirs')",
+        name = database.name
+    ));
+    let workspace = Workspace::new();
+    let stop = Arc::new(AtomicBool::new(false));
+    let served = Arc::new(AtomicUsize::new(0));
+    let (source_port, server) = source_server(stop.clone(), served.clone());
+
+    let output = run(&workspace, source_port, port, &database.name);
+    let text = rendered(&output);
+    // Exit 3: the run failed after it started. The cause is named, the password is not.
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(
+        text.contains("CLY-MYSQL-DESTINATION-TABLE-NOT-OWNED"),
+        "the refusal is named: {text}"
+    );
+    assert!(!text.contains(&password()), "the password is in the output");
+    // The table is theirs, and unchanged.
+    let rows = client.rows(&format!(
+        "SELECT CAST(id AS CHAR), name FROM `{}`.`clyote_people`",
+        database.name
+    ));
+    assert_eq!(
+        rows,
+        vec![vec![Some("7".to_owned()), Some("theirs".to_owned())]]
+    );
+
+    stop.store(true, Ordering::SeqCst);
+    let _ = std::net::TcpStream::connect(("127.0.0.1", source_port));
+    server.join().unwrap();
+}

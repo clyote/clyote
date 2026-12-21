@@ -1,7 +1,7 @@
-//! `runnel-enrich plan`: what a run of the pipeline would call and cost, with nothing paid and nothing
+//! `clyote-enrich plan`: what a run of the pipeline would call and cost, with nothing paid and nothing
 //! written.
 //!
-//! The command reads the pipeline and its input like `runnel-enrich run` does, through the same input
+//! The command reads the pipeline and its input like `clyote-enrich run` does, through the same input
 //! run, and stops at the stage: the stage estimates the window instead of calling the model, and
 //! ends the run uncommitted. The run's own records (its lease, its outcome) go to memory, over the
 //! destination's real control state, which is only read: the window is the one the next run would
@@ -10,8 +10,8 @@
 //! a local estimate, and the output is priced at the most each call
 //! may return, so the dollar figure is an upper bound.
 
-use runnel_core::destinations::DestinationStore;
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_core::destinations::DestinationStore;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -20,17 +20,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
-use runnel_core::commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject};
-use runnel_core::execution::{DeduplicationProgress, ExecutionError, NeverCancelled, SystemClock};
-use runnel_enrich::{EnrichBlock, Executor, MemoryCache, PlanEstimate, ResultCache, RunOptions};
-use runnel_runtime::composition;
-use runnel_runtime::derived::Block;
-use runnel_runtime::derived::convert::batches_to_rows;
-use runnel_runtime::derived::output::{OutputSpec, output_configurations};
-use runnel_runtime::derived::publication::{ProductionPublication, output_runner_shared};
-use runnel_runtime::derived::run::{NoHttp, OutputProducer, Relations, Stage, run_derived};
-use runnel_runtime::limits;
-use runnel_runtime::result::{Console, Process, start_failed};
+use clyote_core::commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject};
+use clyote_core::execution::{DeduplicationProgress, ExecutionError, NeverCancelled, SystemClock};
+use clyote_enrich::{EnrichBlock, Executor, MemoryCache, PlanEstimate, ResultCache, RunOptions};
+use clyote_runtime::composition;
+use clyote_runtime::derived::Block;
+use clyote_runtime::derived::convert::batches_to_rows;
+use clyote_runtime::derived::output::{OutputSpec, output_configurations};
+use clyote_runtime::derived::publication::{ProductionPublication, output_runner_shared};
+use clyote_runtime::derived::run::{NoHttp, OutputProducer, Relations, Stage, run_derived};
+use clyote_runtime::limits;
+use clyote_runtime::result::{Console, Process, start_failed};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -60,7 +60,7 @@ pub struct PlanArgs {
     /// Print the estimate as JSON.
     #[arg(long)]
     pub json: bool,
-    /// Estimate a backfill of these analysis fields (comma-separated), as `runnel-enrich run --backfill`
+    /// Estimate a backfill of these analysis fields (comma-separated), as `clyote-enrich run --backfill`
     /// would run it: the input from its start, and only the rows that lack one of them.
     #[arg(long, value_delimiter = ',')]
     pub backfill: Vec<String>,
@@ -215,7 +215,7 @@ impl OutputProducer for PlanProducer {
         options.backfill = self.backfill.clone();
         let executor = Executor::new(&self.block, table, plan.operations.clone(), options)
             .map_err(|_| ExecutionError::Configuration)?;
-        let visited: Vec<runnel_enrich::ExecItem> = match &self.backfill {
+        let visited: Vec<clyote_enrich::ExecItem> = match &self.backfill {
             None => window.items,
             Some(_) => {
                 let needed = executor
@@ -239,7 +239,7 @@ impl OutputProducer for PlanProducer {
                 self.cache.as_ref(),
                 model
                     .as_mut()
-                    .map(|model| &mut **model as &mut dyn runnel_enrich::Model),
+                    .map(|model| &mut **model as &mut dyn clyote_enrich::Model),
             )
             .map_err(|_| {
                 notice::stopped(Stop::INPUT_FAILED, None, Some("estimate"));
@@ -316,7 +316,7 @@ fn table_value(block: &EnrichBlock, stage: &str, found: &TableEstimate) -> Value
     })
 }
 
-/// The process entry of `runnel-enrich plan`.
+/// The process entry of `clyote-enrich plan`.
 pub fn plan(args: &PlanArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }
@@ -351,7 +351,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     crate::validate::warn_if_unpriced(&valid, console);
     let loaded = &valid.loaded;
     notice::begin(&loaded.pipeline_id, None);
-    let limits = limits::run_limits(&runnel_core::read_pipeline_limits(args.pipeline.as_deref()));
+    let limits = limits::run_limits(&clyote_core::read_pipeline_limits(args.pipeline.as_deref()));
     let (bucket, prefix) = loaded
         .plan
         .destination()
@@ -384,7 +384,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
             json,
             None,
             None,
-            "RNL-SECRET-BACKEND-UNAVAILABLE",
+            "CLY-SECRET-BACKEND-UNAVAILABLE",
             None,
         );
     };
@@ -401,7 +401,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
             );
         }
     };
-    let content_identity = loaded.source_type == runnel_files::SOURCE_TYPE;
+    let content_identity = loaded.source_type == clyote_files::SOURCE_TYPE;
     let outputs = match output_configurations(Block::ENRICH, loaded, &specs, content_identity) {
         Ok(outputs) => outputs,
         Err(failure) => {
@@ -458,12 +458,12 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         Overlay::fresh()
     };
     let mut clock = SystemClock::default();
-    let lease = match runnel_core::commit::object_run_lease_policy(limits.elapsed.as_secs()) {
+    let lease = match clyote_core::commit::object_run_lease_policy(limits.elapsed.as_secs()) {
         Ok(lease) => lease,
         Err(_) => return start_failed(console, json, None, None, "deadline_invalid", None),
     };
     let key = format!("plan-{}", Uuid::new_v4());
-    let run_id = runnel_runtime::invocation::chained_run_id(&loaded.pipeline_id, &key, 1);
+    let run_id = clyote_runtime::invocation::chained_run_id(&loaded.pipeline_id, &key, 1);
     // The run ends cancelled by design once the stage has its estimate: only `found` matters.
     let _ = run_derived(
         loaded,
@@ -527,7 +527,7 @@ fn report(
         input_tokens: input,
         output_tokens: output,
         cost: usd,
-        retries: runnel_enrich::RetryReasons::default(),
+        retries: clyote_enrich::RetryReasons::default(),
         stop_reason: None,
     });
     let counted: u64 = found.iter().map(|f| f.estimate.count_token_calls).sum();
@@ -551,7 +551,7 @@ fn report(
                 "count_token_calls": counted,
                 "estimated_tokens": tokens,
                 "max_tokens": total,
-                "period": period.map(runnel_enrich::Period::name),
+                "period": period.map(clyote_enrich::Period::name),
                 "over_max_tokens": total.is_some_and(|cap| tokens > cap),
                 "max_items_per_run": limit,
                 "input_items": input_items,
@@ -608,7 +608,7 @@ fn report(
         && calls > cap
     {
         let rest = skips.over_run_cap;
-        if block.mode == runnel_enrich::Mode::Batch {
+        if block.mode == clyote_enrich::Mode::Batch {
             console.out(&format!(
                 "  Over enrich.{pipeline}.limits.max_calls_per_run ({cap}): a job holds {cap} call(s); {rest} row(s) wait for a later submission."
             ));

@@ -1,4 +1,4 @@
-//! `runnel-enrich validate`: the offline check of an enrich pipeline. The tests run the real `runnel-enrich`
+//! `clyote-enrich validate`: the offline check of an enrich pipeline. The tests run the real `clyote-enrich`
 //! binary over a copy of the example project (`enrich/examples/herbarium-memos`) and read its exit
 //! code, its standard output and its standard error.
 
@@ -52,16 +52,16 @@ impl Project {
     }
 
     fn enrich(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_runnel-enrich"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
             .args(args)
             .arg("--pipeline")
             .arg(self.dir.join(PIPELINE))
-            .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-            .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
             .current_dir(&self.dir)
             .stdin(Stdio::null())
             .output()
-            .expect("run runnel-enrich")
+            .expect("run clyote-enrich")
     }
 
     fn validate_json(&self) -> Output {
@@ -124,7 +124,7 @@ fn a_drift_policy_value_that_is_not_one_is_refused_in_the_stage_output() {
     assert!(
         codes(&findings)
             .iter()
-            .any(|code| code.starts_with("RNL-SCHEMA-DRIFT-POLICY")),
+            .any(|code| code.starts_with("CLY-SCHEMA-DRIFT-POLICY")),
         "{findings:?}"
     );
 }
@@ -181,7 +181,7 @@ fn the_example_validates_and_reports_each_operation_digest() {
             ),
         ]
     );
-    // A runnel-view input has no columns offline, and the report says so.
+    // A clyote-view input has no columns offline, and the report says so.
     let warnings = report["warnings"].as_array().unwrap();
     assert_eq!(codes(warnings), ["ENR-INPUT-SCHEMA-UNDECLARED"]);
     // The loader's own report is kept.
@@ -209,7 +209,7 @@ fn a_valid_pipeline_prints_a_summary_without_json() {
 fn describe_prints_the_complete_table_schema_and_skips_the_schema_check() {
     let project = Project::new("describe-schema");
     // A stage whose table schema would fail the check still describes the schema to copy.
-    project.edit("          required: [survey_id, memo_id, _runnel_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]\n", "          required: [survey_id]\n");
+    project.edit("          required: [survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]\n", "          required: [survey_id]\n");
     assert_eq!(project.validate_json().status.code(), Some(2));
     let output = project.enrich(&["describe", "--json", "--table", "memo_enrichment"]);
     let description = succeeded(&output);
@@ -218,7 +218,7 @@ fn describe_prints_the_complete_table_schema_and_skips_the_schema_check() {
     assert_eq!(schema["additionalProperties"], false);
     assert_eq!(schema["required"].as_array().unwrap().len(), 5);
     assert!(schema["properties"]["growth_topic_taxonomy_version"].is_object());
-    assert!(schema["properties"]["_runnel_enrich_cost_usd"].is_object());
+    assert!(schema["properties"]["_clyote_enrich_cost_usd"].is_object());
 }
 
 #[test]
@@ -260,8 +260,8 @@ fn a_failure_prints_the_diagnostics_as_text_without_json() {
 fn a_classification_that_lacks_its_taxonomy_version_column_fails() {
     let project = Project::new("required");
     project.edit(
-        "required: [survey_id, memo_id, _runnel_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]",
-        "required: [survey_id, memo_id, _runnel_enrich_status, growth_topic_taxonomy_version]",
+        "required: [survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]",
+        "required: [survey_id, memo_id, _clyote_enrich_status, growth_topic_taxonomy_version]",
     );
     let findings = failure(&project.validate_json());
     assert_eq!(codes(&findings), ["ENR-REQUIRED-COLUMN-MISSING"]);
@@ -289,17 +289,17 @@ fn a_pipeline_without_an_enrich_stage_fails_and_names_the_other_tools() {
         findings[0]["message"]
             .as_str()
             .unwrap()
-            .contains("`runnel run`")
+            .contains("`clyote run`")
     );
 }
 
 #[test]
 fn a_bad_document_fails_with_the_loader_code() {
     let project = Project::new("bad-document");
-    project.edit("api_version: runnel/v1", "api_version: runnel/v9");
+    project.edit("api_version: clyote/v1", "api_version: clyote/v9");
     let findings = failure(&project.validate_json());
     assert!(
-        codes(&findings).iter().all(|c| c.starts_with("RNL-")),
+        codes(&findings).iter().all(|c| c.starts_with("CLY-")),
         "{findings:?}"
     );
 }
@@ -370,15 +370,15 @@ fn a_taxonomy_file_that_does_not_exist_yet_is_a_warning() {
 fn validation_takes_no_network_and_no_store() {
     // The example's bucket does not exist and no credentials are set: validate never reaches them.
     let project = Project::new("offline");
-    let output = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
         .args(["validate", "--json", "--pipeline"])
         .arg(project.dir.join(PIPELINE))
         .env("GOOGLE_APPLICATION_CREDENTIALS", "/nonexistent")
         .env("HTTPS_PROXY", "http://127.0.0.1:9")
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
         .stdin(Stdio::null())
         .output()
-        .expect("run runnel-enrich");
+        .expect("run clyote-enrich");
     succeeded(&output);
 }
 
@@ -392,15 +392,15 @@ fn an_invalid_log_level_is_refused_with_exit_code_2() {
 #[test]
 fn memo_skip_example_with_files_source_validates() {
     let project = Project::new("memo-skip-files");
-    let output = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"))
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
         .args(["validate", "--json", "--pipeline"])
         .arg(project.dir.join("pipelines/herbarium-memos-memo-skip.yaml"))
-        .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-        .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
         .current_dir(&project.dir)
         .stdin(Stdio::null())
         .output()
-        .expect("run runnel-enrich");
+        .expect("run clyote-enrich");
     let report = succeeded(&output);
     assert_eq!(report["source_type"], "files");
     assert!(report.get("warnings").is_none(), "{report}");
@@ -413,15 +413,15 @@ fn the_population_examples_validate_with_their_lists_recency_media_floor_and_run
         ("pipelines/pollination-check-analysis.yaml", "files", false),
     ] {
         let project = Project::new(&format!("population-{}", file.len()));
-        let output = Command::new(env!("CARGO_BIN_EXE_runnel-enrich"))
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"))
             .args(["validate", "--json", "--pipeline"])
             .arg(project.dir.join(file))
-            .env_remove("RUNNEL_PIPELINE_CONFIG_SHA256")
-            .env_remove("RUNNEL_ENRICH_LOG_LEVEL")
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_ENRICH_LOG_LEVEL")
             .current_dir(&project.dir)
             .stdin(Stdio::null())
             .output()
-            .expect("run runnel-enrich");
+            .expect("run clyote-enrich");
         let report = succeeded(&output);
         assert_eq!(report["source_type"], adapter, "{file}: {report}");
         assert!(report.get("warnings").is_none(), "{file}: {report}");

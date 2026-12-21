@@ -8,7 +8,7 @@ unset AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3
 export AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true
 aws_s3() { aws --region "$AWS_REGION" s3api "$@"; }
 work=$(mktemp -d)
-bucket="runnel-proof-$(date +%s)-$(openssl rand -hex 6)"
+bucket="clyote-proof-$(date +%s)-$(openssl rand -hex 6)"
 created=0
 remove_bucket() {
     aws_s3 list-object-versions --bucket "$bucket" --output json |

@@ -1,44 +1,44 @@
 [package]
-name = "runnel-runtime"
+name = "clyote-runtime"
 publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 autotests = false
 rust-version.workspace = true
-description = "Shared runtime plumbing and post-commit publication for the runnel and runnel-transform binaries."
+description = "Shared runtime plumbing and post-commit publication for the clyote and clyote-transform binaries."
 
 [features]
 default = []
 # Correlate structured logs and propagate the run context into domain event publication.
-otel = ["dep:opentelemetry", "runnel-core/otel", "runnel-pubsub?/otel"]
+otel = ["dep:opentelemetry", "clyote-core/otel", "clyote-pubsub?/otel"]
 otel-otlp = ["otel", "dep:opentelemetry-otlp", "opentelemetry/logs", "dep:opentelemetry_sdk", "dep:tracing", "dep:reqwest", "dep:rustls"]
 # Cloud secret backend: Secret Manager.
-secrets = ["dep:runnel-secret-manager"]
+secrets = ["dep:clyote-secret-manager"]
 # AWS Secrets Manager references (`awssm:`): a read-only secret backend over the shared HTTP stack with
 # AWS Signature Version 4 and no AWS SDK.
-aws-secrets = ["dep:runnel-aws-secrets"]
-# The derived-output runner (`runnel_runtime::derived`): the input run, the output pipelines and the
+aws-secrets = ["dep:clyote-aws-secrets"]
+# The derived-output runner (`clyote_runtime::derived`): the input run, the output pipelines and the
 # commit protocol for tools that write tables derived from a pipeline's committed rows. Arrow and the
 # format crate only; no SQL engine.
-derived = ["dep:arrow", "dep:runnel-formats"]
+derived = ["dep:arrow", "dep:clyote-formats"]
 # GCS client and dedup sink helpers.
-gcs = ["dep:runnel-formats", "dep:runnel-gcs", "dep:runnel-gcp-auth", "dep:runnel-gcs-client"]
+gcs = ["dep:clyote-formats", "dep:clyote-gcs", "dep:clyote-gcp-auth", "dep:clyote-gcs-client"]
 # The object run path and store for the local directory destination.
-localfs = ["dep:runnel-formats", "dep:runnel-local"]
+localfs = ["dep:clyote-formats", "dep:clyote-local"]
 # The object run path alone, for a destination that brings its own client (Azure Blob Storage).
-object = ["dep:runnel-formats"]
+object = ["dep:clyote-formats"]
 # Iceberg table field IDs and snapshot publication through a generic REST catalog: no Google Cloud
 # crate. The object run path alone carries it, so a destination that brings its own client (Amazon
 # S3, Azure Blob Storage) publishes with this feature and nothing of Google's.
-iceberg-rest = ["object", "runnel-iceberg/publish", "runnel-iceberg/rest", "runnel-iceberg/sigv4"]
+iceberg-rest = ["object", "clyote-iceberg/publish", "clyote-iceberg/rest", "clyote-iceberg/sigv4"]
 # The BigLake REST catalog: Google's application default credentials as the bearer and Cloud Storage
 # for the table's metadata objects. It adds the Google Cloud crates to `iceberg-rest`.
-biglake = ["iceberg-rest", "gcs", "runnel-iceberg/biglake"]
+biglake = ["iceberg-rest", "gcs", "clyote-iceberg/biglake"]
 # Both: every catalog this crate publishes to.
 iceberg = ["iceberg-rest", "biglake"]
 # Domain event publication to Pub/Sub after a committed run.
-events = ["gcs", "dep:runnel-pubsub", "runnel-core/events"]
+events = ["gcs", "dep:clyote-pubsub", "clyote-core/events"]
 
 [dependencies]
 clap.workspace = true
@@ -55,20 +55,20 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 uuid.workspace = true
-# Same version as runnel-transform and runnel-transform-cli, so Cargo unifies them into one Arrow. `chrono-tz` lets the JSON
+# Same version as clyote-transform and clyote-transform-cli, so Cargo unifies them into one Arrow. `chrono-tz` lets the JSON
 # writer render a `UTC` timestamp column, which the output rows convert.
 # `ipc_compression` compresses the spool files of a derived run (`derived::spool`).
 arrow = { version = "=59.3.3", features = ["chrono-tz", "ipc_compression"], optional = true }
-runnel-core = { path = "../../runnel/core" }
-runnel-formats = { path = "../formats", optional = true }
-runnel-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
-runnel-gcs-client = { path = "../../providers/gcp/gcs-client", optional = true }
-runnel-pubsub = { path = "../../providers/gcp/pubsub", optional = true }
-runnel-secret-manager = { path = "../../providers/gcp/secret-manager", optional = true }
-runnel-aws-secrets = { path = "../../providers/aws/secrets", optional = true }
-runnel-gcs = { path = "../../providers/gcp/gcs", default-features = false, optional = true }
-runnel-iceberg = { path = "../../adapters/iceberg", default-features = false }
-runnel-local = { path = "../../adapters/local", optional = true }
+clyote-core = { path = "../../clyote/core" }
+clyote-formats = { path = "../formats", optional = true }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", optional = true }
+clyote-pubsub = { path = "../../providers/gcp/pubsub", optional = true }
+clyote-secret-manager = { path = "../../providers/gcp/secret-manager", optional = true }
+clyote-aws-secrets = { path = "../../providers/aws/secrets", optional = true }
+clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false, optional = true }
+clyote-iceberg = { path = "../../adapters/iceberg", default-features = false }
+clyote-local = { path = "../../adapters/local", optional = true }
 
 [dev-dependencies]
 futures-executor = "0.3"
@@ -94,8 +94,8 @@ path = "tests/emulator_flat_parts_run.rs"
 required-features = ["gcs"]
 
 # The events cloud proof: a real Pub/Sub topic in a development project, with the GCS control store.
-# Ignored unless RUNNEL_LIVE_EVENTS=1; dev/scripts/cloud-events-proof.sh creates and removes its topics.
-# standalone: reads RUNNEL_LIVE_EVENTS, spawns its own test binary and talks to a live Pub/Sub topic
+# Ignored unless CLYOTE_LIVE_EVENTS=1; dev/scripts/cloud-events-proof.sh creates and removes its topics.
+# standalone: reads CLYOTE_LIVE_EVENTS, spawns its own test binary and talks to a live Pub/Sub topic
 [[test]]
 name = "events_live"
 path = "tests/events_live.rs"

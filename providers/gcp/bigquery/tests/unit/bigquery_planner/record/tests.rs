@@ -11,7 +11,7 @@ fn instant(text: &str) -> DateTime<chrono::Utc> {
 
 /// The row a run writes for the single declared column `id`, under the test context with `edit`.
 fn row_under(
-    edit: impl FnOnce(&mut runnel_core::mapping::RecordContext),
+    edit: impl FnOnce(&mut clyote_core::mapping::RecordContext),
     ordinal: usize,
 ) -> Result<Value, RecordError> {
     let schema = json!({"type":"object","properties":{"id":{"type":"integer"}}});
@@ -27,25 +27,25 @@ fn output_rows_are_retry_stable() {
     let retry = row_under(|context| context.attempt_id = "attempt-2".into(), 7).unwrap();
     assert_eq!(first, retry);
     assert!(
-        first["_runnel_raw_id"]
+        first["_clyote_raw_id"]
             .as_str()
             .unwrap()
             .parse::<uuid::Uuid>()
             .is_ok()
     );
-    assert_eq!(first["_runnel_generation_id"], "1");
+    assert_eq!(first["_clyote_generation_id"], "1");
     assert_eq!(
-        first["_runnel_metadata_json"],
+        first["_clyote_metadata_json"],
         json!({"field_changes": [], "origin_type": "run", "run_id": "run-1"})
     );
     // Another position or another run is another row.
     assert_ne!(
-        first["_runnel_raw_id"],
-        row_under(|_| {}, 8).unwrap()["_runnel_raw_id"]
+        first["_clyote_raw_id"],
+        row_under(|_| {}, 8).unwrap()["_clyote_raw_id"]
     );
     assert_ne!(
-        first["_runnel_raw_id"],
-        row_under(|context| context.run_id = "run-2".into(), 7).unwrap()["_runnel_raw_id"]
+        first["_clyote_raw_id"],
+        row_under(|context| context.run_id = "run-2".into(), 7).unwrap()["_clyote_raw_id"]
     );
     assert_eq!(
         row_under(|context| context.run_id = String::new(), 7)
@@ -115,13 +115,13 @@ fn configured_bigquery_record_mapper_keeps_nested_json_native_and_adds_metadata(
         .unwrap();
     assert_eq!(row["payload"], json!({"nested":true}));
     assert!(
-        row["_runnel_raw_id"]
+        row["_clyote_raw_id"]
             .as_str()
             .unwrap()
             .parse::<uuid::Uuid>()
             .is_ok()
     );
-    assert_eq!(row["_runnel_extracted_at"], "2026-09-29 12:00:00");
+    assert_eq!(row["_clyote_extracted_at"], "2026-09-29 12:00:00");
 }
 
 #[test]
@@ -179,14 +179,14 @@ fn maps_the_contract_columns_with_their_bigquery_types() {
         0,
     )
     .unwrap();
-    assert_eq!(direct["_runnel_generation_id"], "7");
-    assert_eq!(direct["_runnel_extracted_at"], "2024-01-01 00:00:00");
+    assert_eq!(direct["_clyote_generation_id"], "7");
+    assert_eq!(direct["_clyote_extracted_at"], "2024-01-01 00:00:00");
     // The metadata is a native JSON object with exactly the contract's keys.
-    runnel_core::output_contract::conformance::check_meta_shape(&direct["_runnel_metadata_json"])
+    clyote_core::output_contract::conformance::check_meta_shape(&direct["_clyote_metadata_json"])
         .unwrap();
     // The payload is text, so a number past a double survives.
     assert_eq!(
-        serde_json::from_str::<Value>(direct["_runnel_record_json"].as_str().unwrap()).unwrap(),
+        serde_json::from_str::<Value>(direct["_clyote_record_json"].as_str().unwrap()).unwrap(),
         json!({"id":1})
     );
 }
@@ -212,11 +212,11 @@ fn an_output_record_preserves_undeclared_fields_and_nulls_values_its_columns_can
     assert!(row.get("amount").is_none());
     assert!(row.get("added_later").is_none());
     assert_eq!(
-        serde_json::from_str::<Value>(row["_runnel_record_json"].as_str().unwrap()).unwrap(),
+        serde_json::from_str::<Value>(row["_clyote_record_json"].as_str().unwrap()).unwrap(),
         json!({"id":1,"amount":"n/a","added_later":true})
     );
     assert_eq!(
-        row["_runnel_metadata_json"],
+        row["_clyote_metadata_json"],
         json!({"field_changes":[{"change_type":"nulled","field_name":"amount","reason_type":"type_mismatch"}],"origin_type":"run","run_id":"run-1"})
     );
     // A required column, or a key field (here the cursor that ranks dedup winners), still
@@ -236,7 +236,7 @@ fn an_output_record_preserves_undeclared_fields_and_nulls_values_its_columns_can
     assert!(
         map_output_record(
             &schema,
-            &json!({"id":1,"_runnel_metadata_json":{}}),
+            &json!({"id":1,"_clyote_metadata_json":{}}),
             &values,
             &["id"]
         )
@@ -248,7 +248,7 @@ fn an_output_record_preserves_undeclared_fields_and_nulls_values_its_columns_can
 fn durable_context_keeps_extraction_and_raw_identity_when_a_new_attempt_writes_later() {
     let extracted = instant("2026-10-01T03:04:05+03:00");
     let edit = |attempt: &'static str| {
-        move |context: &mut runnel_core::mapping::RecordContext| {
+        move |context: &mut clyote_core::mapping::RecordContext| {
             context.generation_id = 7;
             context.extracted_at = extracted;
             context.loaded_at = extracted;
@@ -257,9 +257,9 @@ fn durable_context_keeps_extraction_and_raw_identity_when_a_new_attempt_writes_l
     };
     let first = row_under(edit("attempt-1"), 9).unwrap();
     let replay = row_under(edit("attempt-2"), 9).unwrap();
-    assert_eq!(first["_runnel_generation_id"], "7");
+    assert_eq!(first["_clyote_generation_id"], "7");
     assert_eq!(first, replay);
-    assert_eq!(replay["_runnel_extracted_at"], "2026-10-01 00:04:05");
+    assert_eq!(replay["_clyote_extracted_at"], "2026-10-01 00:04:05");
 }
 
 #[test]
@@ -274,34 +274,34 @@ fn the_metadata_object_has_the_contract_keys_and_records_a_nulled_value() {
         &[],
     )
     .unwrap();
-    let meta = &row["_runnel_metadata_json"];
-    runnel_core::output_contract::conformance::check_meta_shape(meta).unwrap();
+    let meta = &row["_clyote_metadata_json"];
+    clyote_core::output_contract::conformance::check_meta_shape(meta).unwrap();
     assert_eq!(meta["run_id"], "run");
     assert_eq!(
         meta["field_changes"],
         json!([{"change_type":"nulled","field_name":"amount","reason_type":"type_mismatch"}])
     );
     assert_eq!(
-        serde_json::from_str::<Value>(row["_runnel_record_json"].as_str().unwrap()).unwrap(),
+        serde_json::from_str::<Value>(row["_clyote_record_json"].as_str().unwrap()).unwrap(),
         json!({"amount":"bad","undeclared":{"n":1}})
     );
     // A source field named like a contract column is refused, not left out.
     assert_eq!(
         map_output_record(
             &json!({"type":"object","properties":{"id":{"type":"integer"}}}),
-            &json!({"id":1,"_runnel_record_json":{}}),
+            &json!({"id":1,"_clyote_record_json":{}}),
             &metadata,
             &[]
         )
         .unwrap_err()
         .path,
-        "/_runnel_record_json"
+        "/_clyote_record_json"
     );
 }
 
 #[test]
 fn durable_record_ids_are_scoped_to_pipeline_and_stable_stream_identity() {
-    let raw_id = |edit: &dyn Fn(&mut runnel_core::mapping::RecordContext)| {
+    let raw_id = |edit: &dyn Fn(&mut clyote_core::mapping::RecordContext)| {
         let mut context = crate::tests::test_context(
             "same-explicit-invocation",
             "stream-a",
@@ -316,7 +316,7 @@ fn durable_record_ids_are_scoped_to_pipeline_and_stable_stream_identity() {
             &metadata,
             &[],
         )
-        .unwrap()["_runnel_raw_id"]
+        .unwrap()["_clyote_raw_id"]
             .clone()
     };
     let first = raw_id(&|_| {});
@@ -349,7 +349,7 @@ fn complete_payload_keeps_numbers_outside_the_native_bigquery_json_domain() {
         crate::tests::output_metadata("run", ITEMS, 0, instant("2026-10-01T00:00:00Z")).unwrap();
     let row = map_output_record(&schema, &source, &metadata, &[]).unwrap();
     assert_eq!(row["amount"], "99999999999999999999999999999.123456789");
-    let payload = row["_runnel_record_json"].as_str().unwrap();
+    let payload = row["_clyote_record_json"].as_str().unwrap();
     assert!(payload.contains("99999999999999999999999999999.123456789"));
     assert!(payload.contains("922337203685477580701"));
     assert_eq!(serde_json::from_str::<Value>(payload).unwrap(), source);

@@ -6,22 +6,22 @@
 //! - Full refresh only. A tab has no cursor, so `incremental` is refused.
 //! - Every value is a string. A short row yields null for its missing cells.
 //! - Access is read-only, through the process's Application Default Credentials, the same
-//!   provider every Google adapter shares (`runnel-gcp-auth`). A machine user (a service account) works without a key in
+//!   provider every Google adapter shares (`clyote-gcp-auth`). A machine user (a service account) works without a key in
 //!   the pipeline; the spreadsheet must be shared with that account.
 //!
 //! Compilation is offline, so the source document declares each tab's columns instead of
 //! discovering them. The first row of a tab must name exactly those columns, or the run fails
 //! before any data is read. Duplicate headers are not renamed.
-use runnel_core::Diagnostic;
-use runnel_core::execution::{
+use clyote_core::Diagnostic;
+use clyote_core::execution::{
     CancellationPort, Clock, ExecutionError, ExecutionOutcome, HttpMethod, HttpPort, HttpRequest,
     HttpTransportOptions, LeaseSupervisor, Mode, RecordSink, SyncMode,
 };
-use runnel_core::sources::{
+use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition,
 };
-use runnel_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
+use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -573,7 +573,7 @@ fn reject_unknown(
 fn invalid(path: &str, message: &'static str) -> Diagnostic {
     Diagnostic {
         http_error: None,
-        code: "RNL-GOOGLE-SHEETS-INVALID",
+        code: "CLY-GOOGLE-SHEETS-INVALID",
         document: "source",
         path: path.into(),
         message,

@@ -5,10 +5,10 @@ Stage herbarium-memos-enriched
   Limits:
     Per call: input not limited, output at most 8,192 tokens a call.
     Stage (enrich.herbarium-memos-enriched.budget.max_tokens): 50,000,000 tokens, period day; used 0, remaining 50,000,000.
-    Installation (RUNNEL_TOKEN_LIMIT): 1,000,000 tokens, period month, ledger <LEDGER>; used 0, remaining 1,000,000.
+    Installation (CLYOTE_TOKEN_LIMIT): 1,000,000 tokens, period month, ledger <LEDGER>; used 0, remaining 1,000,000.
   Output memo_enrichment -> pipeline herbarium-memos-enriched--memo_enrichment
     Primary key: survey_id, memo_id
-    Order by: _runnel_enrich_enriched_at
+    Order by: _clyote_enrich_enriched_at
     Operation transcript (transcription) reads audio
       Model and cost: gemini-2.5-flash, online USD 0.3 text in, 1 audio in, 2.5 out per million tokens; batch no price declared
     Operation sentiment (sentiment) reads operation.transcript
@@ -23,37 +23,37 @@ Stage herbarium-memos-enriched
       {
         "additionalProperties": false,
         "properties": {
-          "_runnel_enrich_cost_usd": {
+          "_clyote_enrich_cost_usd": {
             "minimum": 0,
             "type": [
               "number",
               "null"
             ]
           },
-          "_runnel_enrich_digest": {
+          "_clyote_enrich_digest": {
             "type": [
               "string",
               "null"
             ]
           },
-          "_runnel_enrich_enriched_at": {
+          "_clyote_enrich_enriched_at": {
             "format": "date-time",
             "type": "string"
           },
-          "_runnel_enrich_errors_json": {
+          "_clyote_enrich_errors_json": {
             "type": [
               "string",
               "null"
             ]
           },
-          "_runnel_enrich_input_tokens": {
+          "_clyote_enrich_input_tokens": {
             "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
-          "_runnel_enrich_mode": {
+          "_clyote_enrich_mode": {
             "enum": [
               "online",
               "batch",
@@ -64,26 +64,26 @@ Stage herbarium-memos-enriched
               "null"
             ]
           },
-          "_runnel_enrich_model": {
+          "_clyote_enrich_model": {
             "type": [
               "string",
               "null"
             ]
           },
-          "_runnel_enrich_model_version": {
+          "_clyote_enrich_model_version": {
             "type": [
               "string",
               "null"
             ]
           },
-          "_runnel_enrich_output_tokens": {
+          "_clyote_enrich_output_tokens": {
             "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
-          "_runnel_enrich_status": {
+          "_clyote_enrich_status": {
             "enum": [
               "succeeded",
               "partial",
@@ -219,7 +219,7 @@ Stage herbarium-memos-enriched
         "required": [
           "survey_id",
           "memo_id",
-          "_runnel_enrich_status",
+          "_clyote_enrich_status",
           "growth_topic_taxonomy_version",
           "visit_reason_taxonomy_version"
         ],

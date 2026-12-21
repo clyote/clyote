@@ -1,12 +1,12 @@
 //! Durable terminal receipts and their validation.
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, CommitError, CursorCheckpoint, ExpiredRun, ExternalCommittedOutput,
     ExternalRecordFacts, ExternalRecordRules, ExternalRecovery, ExternalRunExtras,
     ExternalTableRef, ManifestInputs, ObjectRef, RunManifest, SourceSyncMode, TerminalRecordReader,
     TerminalRunStatus, external_run_manifest, valid_digest, validate_external_record,
 };
-use runnel_core::digest::sha256_hex;
+use clyote_core::digest::sha256_hex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -19,12 +19,12 @@ use crate::{DESTINATION_TYPE, MSSQL_COMMIT_PREFIX};
 pub struct MssqlCommitRecord {
     /// Shared execution-budget observations; receipts from older builds have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_estimate: Option<runnel_core::execution::MemoryMetrics>,
+    pub memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination_buffer_peak_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub source_schema_observations:
-        BTreeMap<String, runnel_core::execution::SourceSchemaObservation>,
+        BTreeMap<String, clyote_core::execution::SourceSchemaObservation>,
     pub schema_version: u32,
     pub pipeline_id: String,
     pub run_id: String,
@@ -92,7 +92,7 @@ impl TerminalRecordReader for MssqlTerminalRecords {
         _now: DateTime<Utc>,
         timeout: std::time::Duration,
     ) -> Result<ExternalRecovery, CommitError> {
-        use runnel_core::commit::{CommitPointer, check_pointer_object, pointer_path};
+        use clyote_core::commit::{CommitPointer, check_pointer_object, pointer_path};
         let current = store
             .read(&pointer_path(pipeline_id), timeout)?
             .ok_or(CommitError::ConcurrentModification)?;

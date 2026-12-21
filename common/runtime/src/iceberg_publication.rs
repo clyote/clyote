@@ -8,7 +8,7 @@
 //! publication is idempotent.
 //!
 //! The snapshot is the stream's whole committed view, read from the commit pointer, so every
-//! publication converges on the Runnel table: a retry writes nothing, and a publication that failed
+//! publication converges on the Clyote table: a retry writes nothing, and a publication that failed
 //! is completed by the next successful run, which publishes the full view again. A failure does not
 //! change the run's committed outcome, which stays succeeded; it is reported as pending.
 //!
@@ -21,7 +21,7 @@
 //! writes), `publish` (the snapshots after the commit), `outcome` (what a publication reports) and
 //! `maintain` (expiring snapshots) and `failure` (the closed step and reason class a stopped run or a
 //! pending snapshot names).
-use runnel_iceberg::IcebergCatalog;
+use clyote_iceberg::IcebergCatalog;
 use std::time::Duration;
 
 mod catalog;

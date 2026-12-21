@@ -6,7 +6,7 @@
 //! reference), and `{version}` is the `VersionId` the service assigned: 32 to 64 hexadecimal
 //! digits and hyphens. A value read reports the resolved reference, always with its version.
 
-use runnel_core::secrets::{SecretSyntax, register_syntax};
+use clyote_core::secrets::{SecretSyntax, register_syntax};
 use std::sync::Arc;
 
 /// The text every reference starts with.

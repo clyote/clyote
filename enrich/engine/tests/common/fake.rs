@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use runnel_enrich::{
+use clyote_enrich::{
     AudioInput, EnrichBlock, ExecItem, Model, ModelError, ModelErrorKind, ModelPart, ModelRequest,
     ModelResponse, PlannedOperation, Pricing, TokenCount, Usage, operation_digest, parse_enrich,
     parse_taxonomy,
@@ -248,19 +248,19 @@ pub fn plans(block: &EnrichBlock) -> Vec<PlannedOperation> {
     for operation in &block.outputs[0].operations {
         let prompt_text = match (&operation.kind, operation.name.as_str()) {
             (_, "summary") => Some(summary_prompt.clone()),
-            (runnel_enrich::OperationKind::Structured { .. }, _) => {
+            (clyote_enrich::OperationKind::Structured { .. }, _) => {
                 Some("Analyse the call.\n\nBe precise.".to_owned())
             }
             _ => None,
         };
         let (labels, identity) = match &operation.kind {
-            runnel_enrich::OperationKind::Classification(c) => match &c.taxonomy {
-                runnel_enrich::TaxonomyRef::Manual {
+            clyote_enrich::OperationKind::Classification(c) => match &c.taxonomy {
+                clyote_enrich::TaxonomyRef::Manual {
                     name,
                     version,
                     labels,
                 } => (Some(labels.clone()), Some(format!("{name}@{version}"))),
-                runnel_enrich::TaxonomyRef::File { .. } => (
+                clyote_enrich::TaxonomyRef::File { .. } => (
                     Some(taxonomy.labels.clone()),
                     Some(taxonomy.identity().to_string()),
                 ),
@@ -268,8 +268,8 @@ pub fn plans(block: &EnrichBlock) -> Vec<PlannedOperation> {
             _ => (None, None),
         };
         let taxonomy_identity =
-            matches!(&operation.kind, runnel_enrich::OperationKind::Classification(c)
-            if matches!(c.taxonomy, runnel_enrich::TaxonomyRef::File { .. }))
+            matches!(&operation.kind, clyote_enrich::OperationKind::Classification(c)
+            if matches!(c.taxonomy, clyote_enrich::TaxonomyRef::File { .. }))
             .then(|| taxonomy.identity());
         out.push(PlannedOperation {
             digest: operation_digest(
@@ -300,8 +300,8 @@ pub fn only_operations(keep: &[&str]) -> EnrichBlock {
     })
 }
 
-pub fn errors_of(row: &runnel_enrich::EnrichedRow) -> Vec<(String, String, bool)> {
-    let text = row.columns["_runnel_enrich_errors_json"].as_str().unwrap();
+pub fn errors_of(row: &clyote_enrich::EnrichedRow) -> Vec<(String, String, bool)> {
+    let text = row.columns["_clyote_enrich_errors_json"].as_str().unwrap();
     let list: Vec<Value> = serde_json::from_str(text).unwrap();
     list.iter()
         .map(|e| {
@@ -314,6 +314,6 @@ pub fn errors_of(row: &runnel_enrich::EnrichedRow) -> Vec<(String, String, bool)
         .collect()
 }
 
-pub fn column_map(row: &runnel_enrich::EnrichedRow) -> BTreeMap<String, Value> {
+pub fn column_map(row: &clyote_enrich::EnrichedRow) -> BTreeMap<String, Value> {
     row.columns.clone()
 }

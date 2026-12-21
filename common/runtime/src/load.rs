@@ -1,16 +1,16 @@
 //! Shared pipeline loading (offline and with ports) plus compiled-adapter checks for the
-//! `runnel` and `runnel-transform` binaries.
+//! `clyote` and `clyote-transform` binaries.
 use std::path::Path;
 
-use runnel_core::execution::{Clock, HttpPort, Limits, SecretPort};
-use runnel_core::{LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure};
+use clyote_core::execution::{Clock, HttpPort, Limits, SecretPort};
+use clyote_core::{LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure};
 
 /// The Pipeline document a command was given. A command without one is refused before any
 /// effect: `--pipeline` is the one way to name a pipeline.
 pub fn required_pipeline(pipeline: Option<&Path>) -> Result<&Path, ValidationFailure> {
     pipeline.ok_or_else(|| {
-        ValidationFailure(vec![runnel_core::diagnostic(
-            "RNL-CLI-PIPELINE-REQUIRED",
+        ValidationFailure(vec![clyote_core::diagnostic(
+            "CLY-CLI-PIPELINE-REQUIRED",
             "pipeline",
             "",
             "Provide --pipeline.",
@@ -25,7 +25,7 @@ pub fn load_pipeline(
     register: impl FnOnce(),
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     register();
-    runnel_core::load_pipeline(required_pipeline(pipeline)?, LoadScope::All, None)
+    clyote_core::load_pipeline(required_pipeline(pipeline)?, LoadScope::All, None)
 }
 
 /// Registers via `register`, loads the pipeline with caller-supplied ports for dynamic HTTP
@@ -45,7 +45,7 @@ pub fn load_executable_pipeline(
 }
 
 /// [`load_executable_pipeline`], with the pipeline's selection narrowed to `stream` when one is
-/// named (see `runnel_core::load_pipeline_stream`).
+/// named (see `clyote_core::load_pipeline_stream`).
 #[allow(clippy::too_many_arguments)]
 pub fn load_executable_stream(
     pipeline: Option<&Path>,
@@ -66,8 +66,8 @@ pub fn load_executable_stream(
         limits,
     });
     let loaded = match stream {
-        Some(stream) => runnel_core::load_pipeline_stream(path, scope, ports, stream)?,
-        None => runnel_core::load_pipeline(path, scope, ports)?,
+        Some(stream) => clyote_core::load_pipeline_stream(path, scope, ports, stream)?,
+        None => clyote_core::load_pipeline(path, scope, ports)?,
     };
     require_compiled_adapters_for_source(loaded.plan.source_type(), &loaded.destination_type)?;
     Ok(loaded)
@@ -77,29 +77,29 @@ pub fn load_executable_stream(
 /// of the Pipeline document, offline: the configuration the tool's companion reads.
 pub fn load_stage(
     pipeline: Option<&Path>,
-    tool: runnel_core::transform::Tool,
+    tool: clyote_core::transform::Tool,
     stage: Option<&str>,
     register: impl FnOnce(),
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     register();
-    runnel_core::load_stage(required_pipeline(pipeline)?, tool, stage)
+    clyote_core::load_stage(required_pipeline(pipeline)?, tool, stage)
 }
 
 /// The ids of the stages of `tool` that the Pipeline document holds, in the order of the document.
 /// Empty when it holds none, and when the document cannot be read: the load that follows reports
 /// that.
 #[must_use]
-pub fn stage_ids(pipeline: Option<&Path>, tool: runnel_core::transform::Tool) -> Vec<String> {
+pub fn stage_ids(pipeline: Option<&Path>, tool: clyote_core::transform::Tool) -> Vec<String> {
     let Ok(path) = required_pipeline(pipeline) else {
         return Vec::new();
     };
     let Some(document) = std::fs::read(path)
         .ok()
-        .and_then(|bytes| runnel_core::transform::pipeline_document(&bytes))
+        .and_then(|bytes| clyote_core::transform::pipeline_document(&bytes))
     else {
         return Vec::new();
     };
-    runnel_core::transform::stages(&document, tool)
+    clyote_core::transform::stages(&document, tool)
         .into_iter()
         .map(|entry| entry.id.to_owned())
         .collect()
@@ -110,7 +110,7 @@ pub fn stage_ids(pipeline: Option<&Path>, tool: runnel_core::transform::Tool) ->
 /// resolves anything while it loads.
 pub fn load_executable_stage(
     pipeline: Option<&Path>,
-    tool: runnel_core::transform::Tool,
+    tool: clyote_core::transform::Tool,
     stage: Option<&str>,
     register: impl FnOnce(),
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
@@ -123,7 +123,7 @@ pub fn load_executable_stage(
 /// build left either out.
 pub fn require_compiled_adapters(destination_type: &str) -> Result<(), ValidationFailure> {
     require_compiled_adapters_for_source(
-        runnel_core::sources::SourceType::API.as_str(),
+        clyote_core::sources::SourceType::API.as_str(),
         destination_type,
     )
 }
@@ -135,8 +135,8 @@ pub fn require_compiled_adapters_for_source(
     source_type: &str,
     destination_type: &str,
 ) -> Result<(), ValidationFailure> {
-    use runnel_core::adapters::{not_compiled_diagnostic, source_not_compiled};
-    let source_diag = if source_type == runnel_core::sources::SourceType::API.as_str() {
+    use clyote_core::adapters::{not_compiled_diagnostic, source_not_compiled};
+    let source_diag = if source_type == clyote_core::sources::SourceType::API.as_str() {
         source_not_compiled().map(|message| not_compiled_diagnostic("source", "", message))
     } else {
         None
@@ -144,7 +144,7 @@ pub fn require_compiled_adapters_for_source(
     let diagnostics = source_diag
         .into_iter()
         .chain(
-            runnel_core::destinations::not_compiled(destination_type)
+            clyote_core::destinations::not_compiled(destination_type)
                 .map(|message| not_compiled_diagnostic("destination", "/type", message)),
         )
         .collect::<Vec<_>>();
@@ -161,17 +161,17 @@ pub fn operator_configuration_code(failure: &ValidationFailure) -> &'static str 
     if failure
         .0
         .iter()
-        .any(|diagnostic| diagnostic.code == "RNL-TYPE-NOT-COMPILED")
+        .any(|diagnostic| diagnostic.code == "CLY-TYPE-NOT-COMPILED")
     {
-        "RNL-TYPE-NOT-COMPILED"
+        "CLY-TYPE-NOT-COMPILED"
     } else if failure
         .0
         .iter()
-        .any(|diagnostic| diagnostic.code == "RNL-PIPELINE-DESTINATION-REQUIRED")
+        .any(|diagnostic| diagnostic.code == "CLY-PIPELINE-DESTINATION-REQUIRED")
     {
-        "RNL-PIPELINE-DESTINATION-REQUIRED"
+        "CLY-PIPELINE-DESTINATION-REQUIRED"
     } else {
-        "RNL-CONFIGURATION-INVALID"
+        "CLY-CONFIGURATION-INVALID"
     }
 }
 

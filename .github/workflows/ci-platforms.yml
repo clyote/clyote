@@ -2,7 +2,7 @@ name: Platform tests
 # One job per distributed target: Linux x86_64, Linux arm64 and macOS arm64 (deploy/release-binaries.txt
 # lists what is shipped). Each builds every shipped binary and the cloud-free `local` profile, then
 # runs the library tests and the local-mode run. The full workspace tests run on Linux x86_64 in
-# gate.yml. `RUNNERS` in runnel/cli/tests/workflow_policy.rs holds the same three labels.
+# gate.yml. `RUNNERS` in clyote/cli/tests/workflow_policy.rs holds the same three labels.
 on:
   pull_request:
   push:
@@ -66,9 +66,9 @@ jobs:
             platform-macos-arm64-
       - name: Check the local dependency tree
         run: |
-          cargo tree --locked -p runnel --no-default-features --features local \
+          cargo tree --locked -p clyote --no-default-features --features local \
             --edges normal,build --prefix none --format '{p}' > local-dependencies.txt
-          if grep -E '^(google-cloud-[^ ]+|runnel-(gcp-auth|gcs|gcs-client|secret-manager|pubsub|bigquery|sheets)) ' local-dependencies.txt; then
+          if grep -E '^(google-cloud-[^ ]+|clyote-(gcp-auth|gcs|gcs-client|secret-manager|pubsub|bigquery|sheets)) ' local-dependencies.txt; then
             echo "Cloud dependencies found in the local profile" >&2
             exit 1
           fi
@@ -83,20 +83,20 @@ jobs:
             cargo build --locked --package "$package"
             test -x "target/debug/$binary"
           done < deploy/release-binaries.txt
-      - name: Test runnel-core
+      - name: Test clyote-core
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p runnel-core --lib
-      - name: Test runnel-runtime
+        run: cargo test --locked -p clyote-core --lib
+      - name: Test clyote-runtime
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p runnel-runtime --lib
+        run: cargo test --locked -p clyote-runtime --lib
       - name: Build the local CLI
         if: ${{ !cancelled() }}
-        run: cargo build --locked -p runnel --no-default-features --features local
+        run: cargo build --locked -p clyote --no-default-features --features local
       - name: Publish loopback API records into DuckDB and read state
         if: ${{ !cancelled() }}
         run: |
           export LD_LIBRARY_PATH="$DUCKDB_LIB_DIR"
           export DYLD_LIBRARY_PATH="$DUCKDB_LIB_DIR"
-          cargo test --locked -p runnel --no-default-features --features local \
+          cargo test --locked -p clyote --no-default-features --features local \
             --test http_error_conformance -- \
             local_composition::local_cli_persists_output_reuses_run_and_inspects_control_without_cloud --exact

@@ -3,8 +3,8 @@
 
 use crate::client::ClickHouseClient;
 use crate::types::quote_identifier;
-use runnel_core::commit::CursorCheckpoint;
-use runnel_core::execution::HttpPort;
+use clyote_core::commit::CursorCheckpoint;
+use clyote_core::execution::HttpPort;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -131,7 +131,7 @@ pub fn deduplication_token(pipeline_id: &str, run_key: &str, stream_key: &str) -
 /// contain the attempt, so a retry names the statement an earlier attempt sent.
 pub fn append_query_id(pipeline_id: &str, run_id: &str, stream_key: &str) -> String {
     format!(
-        "runnel-append-{}",
+        "clyote-append-{}",
         &digest_parts(&[pipeline_id, run_id, stream_key])[..32]
     )
 }

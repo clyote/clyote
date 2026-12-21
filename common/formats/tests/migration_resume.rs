@@ -2,7 +2,7 @@
 //!
 //! A migration that stopped after it stored a rewritten part is run again: it rewrites the part a
 //! second time, and the store accepts a part that exists already only when it holds exactly those
-//! bytes (`write_part` in `runnel-core` verifies it by its digest). The core tests rewrite with a
+//! bytes (`write_part` in `clyote-core` verifies it by its digest). The core tests rewrite with a
 //! function of fixed bytes; this one uses `rename_columns` on parts the Avro sink wrote, whose
 //! container header and sync marker the Avro library draws at random. Without a rewrite that is the
 //! same bytes every time, the second attempt fails on the part the first stored and the destination
@@ -10,15 +10,15 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_core::commit::store_contract::MemoryObjectStore;
-use runnel_core::commit::{
+use clyote_core::commit::store_contract::MemoryObjectStore;
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectMigration, ObjectRef,
     POINTER_SCHEMA_VERSION, STEPS, Step, StreamView, migrate_object_streams, migrated_part_path,
     pointer_path, record_output_schema, step_from,
 };
-use runnel_core::execution::{Compression, ExecutionError, ObjectPort, RecordSink};
-use runnel_core::mapping::{OutputIdentity, schema_document_identity};
-use runnel_formats::{AvroRecordSink, BatchLimits, rename_columns};
+use clyote_core::execution::{Compression, ExecutionError, ObjectPort, RecordSink};
+use clyote_core::mapping::{OutputIdentity, schema_document_identity};
+use clyote_formats::{AvroRecordSink, BatchLimits, rename_columns};
 use serde_json::{Value, json};
 
 const T: Duration = Duration::from_secs(5);
@@ -67,15 +67,15 @@ fn current_parts() -> StoredParts {
     sink.page(
         0,
         &[
-            json!({"id": 1, "name": "Ada", "_runnel_record_json": "{\"a\":1}"}),
-            json!({"id": 2, "name": "Grace", "_runnel_record_json": "{}"}),
-            json!({"id": 3, "name": "Linus", "_runnel_record_json": "{\"n\":3}"}),
+            json!({"id": 1, "name": "Ada", "_clyote_record_json": "{\"a\":1}"}),
+            json!({"id": 2, "name": "Grace", "_clyote_record_json": "{}"}),
+            json!({"id": 3, "name": "Linus", "_clyote_record_json": "{\"n\":3}"}),
         ],
     )
     .unwrap();
     sink.page(
         2,
-        &[json!({"id": 10, "name": "Edsger", "_runnel_record_json": "{\"x\":true}"})],
+        &[json!({"id": 10, "name": "Edsger", "_clyote_record_json": "{\"x\":true}"})],
     )
     .unwrap();
     sink.finish().unwrap();
@@ -124,7 +124,7 @@ fn v2_destination(parts: &[(String, Vec<u8>)]) -> V2Destination {
             ObjectRef {
                 path: path.clone(),
                 generation,
-                sha256: runnel_core::digest::sha256_hex(&retired),
+                sha256: clyote_core::digest::sha256_hex(&retired),
                 bytes: retired.len() as u64,
                 records,
             },

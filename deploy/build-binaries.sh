@@ -5,9 +5,9 @@
 #   deploy/build-binaries.sh <output-directory>
 #
 # Environment:
-#   RUNNEL_FEATURES      replaces the default features of the `runnel` package (see
+#   CLYOTE_FEATURES      replaces the default features of the `clyote` package (see
 #                        docs/operations/build-features.md); empty keeps the package default.
-#   RUNNEL_OPS_FEATURES  the same for `runnel-ops`.
+#   CLYOTE_OPS_FEATURES  the same for `clyote-ops`.
 #   BINARY_LIST          the list file; defaults to release-binaries.txt beside this script.
 #   CARGO                the cargo command; defaults to `cargo`. The tests replace it.
 #   CARGO_TARGET_DIR     where cargo writes; defaults to `target` under the repository root.
@@ -16,7 +16,7 @@
 # through the environment, so the same script builds the fat-LTO release image and the no-LTO test image.
 #
 # One exception to the release profile of Cargo.toml (fat LTO, one codegen unit), listed in
-# release_settings_of below: runnel-transform-cli is built with thin LTO and 16 codegen units, the values of
+# release_settings_of below: clyote-transform-cli is built with thin LTO and 16 codegen units, the values of
 # the release-dev profile. That binary links the DataFusion SQL engine, and rustc with fat LTO and one codegen
 # unit over it was killed for lack of memory on a 16 GB builder (release dry run, arm64). An override of the
 # caller (CARGO_PROFILE_RELEASE_LTO, CARGO_PROFILE_RELEASE_CODEGEN_UNITS) wins over the exception. The binary
@@ -38,8 +38,8 @@ target_dir=${CARGO_TARGET_DIR:-$repository/target}
 
 features_of() {
   case $1 in
-    runnel) printf '%s' "${RUNNEL_FEATURES:-}" ;;
-    runnel-ops) printf '%s' "${RUNNEL_OPS_FEATURES:-}" ;;
+    clyote) printf '%s' "${CLYOTE_FEATURES:-}" ;;
+    clyote-ops) printf '%s' "${CLYOTE_OPS_FEATURES:-}" ;;
     *) printf '' ;;
   esac
 }
@@ -48,7 +48,7 @@ features_of() {
 # The only entry, and the reason for it, is in the header of this script.
 release_settings_of() {
   case $1 in
-    runnel-transform-cli) printf '%s' 'thin 16' ;;
+    clyote-transform-cli) printf '%s' 'thin 16' ;;
     *) printf '' ;;
   esac
 }

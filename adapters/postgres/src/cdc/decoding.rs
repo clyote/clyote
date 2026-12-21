@@ -1,7 +1,7 @@
 //! The text of the `test_decoding` output: the table prefix of a change, its commit position and
 //! time, and the column values it lists.
 
-use runnel_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
+use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use serde_json::{Map, Value, json};
 
 /// The change text after `table schema.table: `. The server quotes a name that is not plain

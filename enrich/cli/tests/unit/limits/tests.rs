@@ -56,7 +56,7 @@ fn without_usage_the_view_is_the_limits_only() {
         [
             "Per call: input not limited, output at most 8,192 tokens a call.",
             "Stage (enrich.surveys.budget.max_tokens): 50,000,000 tokens, period day.",
-            "Installation: no total set (RUNNEL_TOKEN_LIMIT is not set).",
+            "Installation: no total set (CLYOTE_TOKEN_LIMIT is not set).",
         ]
     );
 }
@@ -92,7 +92,7 @@ fn with_usage_each_total_shows_what_is_used_and_what_remains() {
                 "used_usd": 0.5,
             },
             "global": {
-                "key": "RUNNEL_TOKEN_LIMIT",
+                "key": "CLYOTE_TOKEN_LIMIT",
                 "limit": 200000000,
                 "period": "month",
                 "ledger": "gs://shared/ledgers",
@@ -106,7 +106,7 @@ fn with_usage_each_total_shows_what_is_used_and_what_remains() {
         [
             "Per call: input not limited, output at most 8,192 tokens a call.",
             "Stage (enrich.surveys.budget.max_tokens): 50,000,000 tokens, period day; used 1,250,000, remaining 48,750,000 (about USD 0.50 used).",
-            "Installation (RUNNEL_TOKEN_LIMIT): 200,000,000 tokens, period month, ledger gs://shared/ledgers; used 4,980,000, remaining 195,020,000.",
+            "Installation (CLYOTE_TOKEN_LIMIT): 200,000,000 tokens, period month, ledger gs://shared/ledgers; used 4,980,000, remaining 195,020,000.",
         ]
     );
 }

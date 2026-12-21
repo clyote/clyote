@@ -6,13 +6,13 @@
 use crate::fixture_pipeline;
 use crate::tests::{FakeBigQueryAuth, FakeStorage};
 use crate::*;
-use runnel_core::commit::TerminalStatus;
-use runnel_core::execution::{
+use clyote_core::commit::TerminalStatus;
+use clyote_core::execution::{
     ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled, SecretPort,
     SecretValue,
 };
-use runnel_gcp_auth::BigQueryAccessToken;
-use runnel_gcs::GcsObjectStore;
+use clyote_gcp_auth::BigQueryAccessToken;
+use clyote_gcs::GcsObjectStore;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -172,7 +172,7 @@ impl SecretPort for NoSecrets {
 }
 
 struct TestClock;
-impl runnel_core::execution::Clock for TestClock {
+impl clyote_core::execution::Clock for TestClock {
     fn now(&self) -> chrono::DateTime<chrono::Utc> {
         chrono::DateTime::parse_from_rfc3339("2026-10-28T12:00:00Z")
             .unwrap()
@@ -189,17 +189,17 @@ const STREAM: &str = "[null,\"items\"]";
 /// The destination document of a run: the columns it declares and the lines after them.
 fn destination(write_mode: &str, properties: &str, extra: &str) -> String {
     format!(
-        "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: runnel\nwrite_mode: {write_mode}\nschema:\n  type: object\n  required: [id]\n  properties: {properties}\n{extra}"
+        "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: {write_mode}\nschema:\n  type: object\n  required: [id]\n  properties: {properties}\n{extra}"
     )
 }
 
 fn load(
     destination: &str,
-) -> Result<runnel_core::ValidatedConfiguration, runnel_core::ValidationFailure> {
+) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
     bigquery_control::register().unwrap();
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
-        "runnel-bigquery-drift-{}-{}",
+        "clyote-bigquery-drift-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));
@@ -207,7 +207,7 @@ fn load(
     std::fs::write(
         root.join("manifest.json"),
         r#"{
-          "api_version":"runnel/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
+          "api_version":"clyote/v1","kind":"manifest","id":"fixture-source","version":"0.1.0",
           "base_url":"https://example.invalid/",
           "check":{"stream_names":["items"]},
           "streams":[{"name":"items","path":"items","records_path":["items"],
@@ -234,10 +234,10 @@ fn load(
 /// A run's end: how it ended, what the provider and the source saw, and what the drift check
 /// noted.
 struct Run {
-    result: Result<(runnel_core::commit::RunManifest, bool), runnel_core::commit::RunFailure>,
+    result: Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure>,
     events: Vec<Event>,
-    applied: Vec<runnel_core::schema_drift::DriftDiagnostic>,
-    refused: Vec<runnel_core::schema_drift::DriftDiagnostic>,
+    applied: Vec<clyote_core::schema_drift::DriftDiagnostic>,
+    refused: Vec<clyote_core::schema_drift::DriftDiagnostic>,
 }
 
 /// The provider's tables and the control store, kept across the runs of a test.
@@ -260,8 +260,8 @@ impl World {
         self.runs += 1;
         let loaded = load(destination).unwrap_or_else(|failure| panic!("invalid: {failure:?}"));
         self.state.borrow_mut().events.clear();
-        runnel_core::schema_drift::take_applied();
-        runnel_core::schema_drift::take_refused();
+        clyote_core::schema_drift::take_applied();
+        clyote_core::schema_drift::take_refused();
         let mut client =
             BigQueryRestClient::new(Provider(Rc::clone(&self.state)), FakeBigQueryAuth);
         let result = run_bigquery_with_ports(
@@ -285,8 +285,8 @@ impl World {
         Run {
             result,
             events: self.state.borrow().events.clone(),
-            applied: runnel_core::schema_drift::take_applied(),
-            refused: runnel_core::schema_drift::take_refused(),
+            applied: clyote_core::schema_drift::take_applied(),
+            refused: clyote_core::schema_drift::take_refused(),
         }
     }
 
@@ -299,7 +299,7 @@ impl World {
             .iter()
             .find(|(key, _)| key.ends_with("/commit-pointer.json"))?
             .1;
-        let pointer: runnel_core::commit::CommitPointer =
+        let pointer: clyote_core::commit::CommitPointer =
             serde_json::from_slice(&pointer.bytes).ok()?;
         Some(
             pointer
@@ -391,7 +391,7 @@ fn an_additive_change_is_applied_by_one_table_patch() {
     let run = world.run(&destination("append", ID_NOTE_STRING, ""));
     succeeded(&run);
     assert_eq!(run.applied.len(), 1, "{run:?}");
-    assert_eq!(run.applied[0].code, "RNL-SCHEMA-DRIFT-ADDITIVE");
+    assert_eq!(run.applied[0].code, "CLY-SCHEMA-DRIFT-ADDITIVE");
     assert_eq!(run.applied[0].field, "z_note");
     assert_eq!(run.applied[0].outcome, "applied");
     assert!(run.refused.is_empty(), "{run:?}");
@@ -424,7 +424,7 @@ fn an_additive_change_the_policy_refuses_writes_nothing() {
     ));
     assert_refused_before_any_write(
         &run,
-        "RNL-SCHEMA-DRIFT-ADDITIVE",
+        "CLY-SCHEMA-DRIFT-ADDITIVE",
         "z_note",
         committed.clone(),
     );
@@ -447,7 +447,7 @@ fn a_removed_field_is_refused_when_the_policy_says_refuse() {
     ));
     assert_refused_before_any_write(
         &run,
-        "RNL-SCHEMA-DRIFT-REMOVAL",
+        "CLY-SCHEMA-DRIFT-REMOVAL",
         "z_note",
         committed.clone(),
     );
@@ -467,7 +467,7 @@ fn a_removed_field_is_refused_by_default_because_the_destination_cannot_keep_it(
     let run = world.run(&destination("append", ID, ""));
     assert_refused_before_any_write(
         &run,
-        "RNL-SCHEMA-DRIFT-REMOVAL",
+        "CLY-SCHEMA-DRIFT-REMOVAL",
         "z_note",
         committed.clone(),
     );
@@ -486,7 +486,7 @@ fn a_widening_is_refused_by_default_and_writes_nothing() {
     let run = world.run(&destination("append", ID_NOTE_STRING, ""));
     assert_refused_before_any_write(
         &run,
-        "RNL-SCHEMA-DRIFT-WIDENING",
+        "CLY-SCHEMA-DRIFT-WIDENING",
         "z_note",
         committed.clone(),
     );
@@ -508,7 +508,7 @@ fn a_breaking_change_is_refused_in_append_and_in_overwrite() {
         let run = world.run(&destination(write_mode, ID_NOTE_BOOLEAN, ""));
         assert_refused_before_any_write(
             &run,
-            "RNL-SCHEMA-DRIFT-BREAKING",
+            "CLY-SCHEMA-DRIFT-BREAKING",
             "z_note",
             committed.clone(),
         );
@@ -530,7 +530,7 @@ fn a_policy_the_manifest_does_not_list_fails_validation() {
         };
         let report = format!("{failure:?}");
         assert!(
-            report.contains("RNL-SCHEMA-DRIFT-POLICY-UNSUPPORTED") && report.contains(key),
+            report.contains("CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED") && report.contains(key),
             "{extra}: {report}"
         );
     }

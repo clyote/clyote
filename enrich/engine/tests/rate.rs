@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use runnel_enrich::{Aimd, Clock, TokenBucket, VirtualClock};
+use clyote_enrich::{Aimd, Clock, TokenBucket, VirtualClock};
 
 #[test]
 fn a_bucket_starts_full_and_refills_at_the_per_minute_rate() {

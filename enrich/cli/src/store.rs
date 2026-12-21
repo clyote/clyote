@@ -1,13 +1,13 @@
 //! The store a run keeps its state in: the destination's own bucket or directory.
 //!
 //! One store holds the commit protocol's control records (pointers, manifests, leases), the data
-//! objects of each output table, and what Runnel Enrich keeps beside them: the result cache and the taxonomy
-//! locks. Runnel Enrich's own records lie in the destination's control area,
-//! `[<prefix>/]_runnel/control/enrich/`, as the layout rules name control records, so a reader
+//! objects of each output table, and what Clyote Enrich keeps beside them: the result cache and the taxonomy
+//! locks. Clyote Enrich's own records lie in the destination's control area,
+//! `[<prefix>/]_clyote/control/enrich/`, as the layout rules name control records, so a reader
 //! pointed at `raw/` never meets them.
 //!
 //! - `<hidden>/control/enrich/shared/cache/<operation>/<result_id>.json`: one paid result, written
-//!   create-only. The name is the content (see `runnel_enrich::result_id`), not the pipeline, so a new
+//!   create-only. The name is the content (see `clyote_enrich::result_id`), not the pipeline, so a new
 //!   pipeline over the same input, or a relanded audio file, finds the results already paid for.
 //!   Local destinations keep the same logical keys in the durable paid-result directory.
 //! - `<hidden>/control/enrich/<pipeline>/taxonomies/<name>/v<N>.lock.json`: the version lock of a taxonomy.
@@ -17,16 +17,16 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::CommitControlPort;
-use runnel_core::commit::hidden_area::{control_object_name, hidden_root, logical_control_path};
-use runnel_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
-use runnel_core::execution::SecretBackend;
-use runnel_enrich::{
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::CommitControlPort;
+use clyote_core::commit::hidden_area::{control_object_name, hidden_root, logical_control_path};
+use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
+use clyote_core::execution::SecretBackend;
+use clyote_enrich::{
     CacheError, CacheKey, CachedResult, CreateOutcome, LockStoreError, MAX_CACHED_RESULT_BYTES,
     ResultCache, TaxonomyLockStore,
 };
-use runnel_runtime::composition;
+use clyote_runtime::composition;
 
 use crate::local_paid::LocalPaid;
 
@@ -74,7 +74,7 @@ impl ProcessStores {
         .ok_or("storage_failed")
     }
 
-    /// The store of a destination for reading only, as `runnel-enrich plan` reads the state of a pipeline:
+    /// The store of a destination for reading only, as `clyote-enrich plan` reads the state of a pipeline:
     /// `None` when the destination holds nothing yet (a local directory that does not exist), so
     /// planning creates nothing.
     pub fn open_existing(
@@ -102,7 +102,7 @@ impl ProcessStores {
         // runtimes are registered here too. Idempotent.
         crate::documents::register();
         let runtime =
-            runnel_core::destinations::runtime(destination_type).ok_or("destination_invalid")?;
+            clyote_core::destinations::runtime(destination_type).ok_or("destination_invalid")?;
         let secrets = secret_backend;
         runtime
             .open_store(StoreRequest {
@@ -113,7 +113,7 @@ impl ProcessStores {
                 secrets: &secrets,
             })
             .map_err(|refusal| match refusal {
-                StoreRefusal::Unsupported => runnel_core::destinations::OPERATION_UNSUPPORTED,
+                StoreRefusal::Unsupported => clyote_core::destinations::OPERATION_UNSUPPORTED,
                 StoreRefusal::Failed(code) => code,
             })
     }
@@ -143,7 +143,7 @@ pub(crate) fn secret_backend() -> Result<Box<dyn SecretBackend>, &'static str> {
 /// Notes the destination prefix of the pipeline with the destination's runtime, so the URIs it
 /// reports for a run name it.
 pub fn remember_prefix(loaded: &ValidatedConfiguration, prefix: &str) {
-    if let Some(runtime) = runnel_core::destinations::runtime(&loaded.destination_type) {
+    if let Some(runtime) = clyote_core::destinations::runtime(&loaded.destination_type) {
         runtime.remember_prefix(&loaded.pipeline_id, prefix);
     }
 }
@@ -152,12 +152,12 @@ pub fn remember_prefix(loaded: &ValidatedConfiguration, prefix: &str) {
 pub struct ResultStore<C> {
     store: Mutex<C>,
     pub(crate) local_paid: Option<LocalPaid>,
-    /// `[<prefix>/]_runnel`, where Runnel Enrich's records live.
+    /// `[<prefix>/]_clyote`, where Clyote Enrich's records live.
     root: String,
 }
 
 impl<C: CommitControlPort> ResultStore<C> {
-    /// Runnel Enrich's records of the destination with `prefix`, in `store`.
+    /// Clyote Enrich's records of the destination with `prefix`, in `store`.
     pub fn new(store: C, prefix: &str) -> Self {
         Self {
             store: Mutex::new(store),
@@ -228,8 +228,8 @@ impl<C: CommitControlPort> ResultStore<C> {
             text.as_bytes().to_vec(),
             STORE_TIMEOUT,
         ) {
-            Ok(runnel_core::commit::CasResult::Written { generation }) => Ok(Some(generation)),
-            Ok(runnel_core::commit::CasResult::Conflict) => Ok(None),
+            Ok(clyote_core::commit::CasResult::Written { generation }) => Ok(Some(generation)),
+            Ok(clyote_core::commit::CasResult::Conflict) => Ok(None),
             Err(error) => Err(format!("write failed: {error:?}")),
         }
     }
@@ -257,7 +257,7 @@ impl<C: CommitControlPort> ResultStore<C> {
             found.sort();
             found.dedup();
             if found.len() > MAX_LISTED_OBJECTS {
-                return Err("too many Runnel Enrich objects to list".to_owned());
+                return Err("too many Clyote Enrich objects to list".to_owned());
             }
             return Ok(found);
         }
@@ -281,7 +281,7 @@ impl<C: CommitControlPort> ResultStore<C> {
         found.sort();
         found.dedup();
         if found.len() > MAX_LISTED_OBJECTS {
-            return Err("too many Runnel Enrich objects to list".to_owned());
+            return Err("too many Clyote Enrich objects to list".to_owned());
         }
         Ok(found)
     }
@@ -344,7 +344,7 @@ impl ResultStore<DestinationStore> {
     pub fn for_process(store: DestinationStore, prefix: &str) -> Self {
         // A store in a local directory keeps the paid results of a run beside it.
         let local_paid = store.directory().map(|directory| {
-            let suffix = runnel_core::digest::sha256_hex(hidden_root(prefix));
+            let suffix = clyote_core::digest::sha256_hex(hidden_root(prefix));
             LocalPaid::new(directory.join(format!(".enrich-paid-{suffix}")))
         });
         Self {

@@ -1,10 +1,10 @@
 # Example of an experimental gRPC streaming source: the server keeps one server-streaming call open
-# and sends one ReadingBatch message per event, and Runnel commits the readings in micro-batches.
+# and sends one ReadingBatch message per event, and Clyote commits the readings in micro-batches.
 # The service is made up and lives at example.com, a domain reserved for documentation (RFC 2606).
-# The test in runnel/cli/tests/streaming_grpc_run.rs points this manifest at a local test server and
+# The test in clyote/cli/tests/streaming_grpc_run.rs points this manifest at a local test server and
 # runs it. feed.proto defines the messages and feed.pb is its compiled descriptor set.
 # docs/reference/streaming-grpc.md explains every field.
-api_version: runnel/v1
+api_version: clyote/v1
 kind: manifest
 id: grpc-feed
 version: 0.1.0

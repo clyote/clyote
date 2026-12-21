@@ -1,5 +1,5 @@
 [package]
-name = "runnel-snowflake"
+name = "clyote-snowflake"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -8,8 +8,8 @@ rust-version.workspace = true
 description = "The Snowflake destination: SQL API v2 client, planner, control records and publication."
 
 [dependencies]
-runnel-core = { path = "../../runnel/core" }
-runnel-http = { path = "../../common/http" }
+clyote-core = { path = "../../clyote/core" }
+clyote-http = { path = "../../common/http" }
 reqwest.workspace = true
 uuid.workspace = true
 serde.workspace = true

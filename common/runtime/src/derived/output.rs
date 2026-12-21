@@ -1,6 +1,6 @@
 //! The output pipelines of a derived output: one synthetic pipeline per output table.
 //!
-//! A tool that derives tables from another pipeline's committed rows (Runnel Transform with SQL, Runnel Enrich with
+//! A tool that derives tables from another pipeline's committed rows (Clyote Transform with SQL, Clyote Enrich with
 //! enrichment) writes each output table through a nested run of its own, under the pipeline ID
 //! `<pipeline>--<table>`. This module reads the output definition ([`OutputSpec`]), builds the
 //! one Pipeline of each nested run, with the document of its source family attached, and names the
@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use runnel_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
+use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -20,9 +20,9 @@ use super::family::SOURCE_TYPE;
 const OUTPUT_ID_JOINER: &str = "--";
 /// Destination fields that belong to the Pipeline's `output` block.
 /// The pipeline-owned destination fields, from the one list the document model owns.
-const OUTPUT_FIELDS: &[&str] = runnel_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS;
+const OUTPUT_FIELDS: &[&str] = clyote_core::documents::PIPELINE_OWNED_DESTINATION_FIELDS;
 
-/// One output table of a derived output, read: the text that defines its rows (the SQL of a Runnel Transform
+/// One output table of a derived output, read: the text that defines its rows (the SQL of a Clyote Transform
 /// block) and the destination schema its rows are checked against.
 #[derive(Clone)]
 pub struct OutputSpec {
@@ -61,10 +61,10 @@ impl OutputSpec {
     /// or `date-time`. `None` without an order column.
     fn order_kind(&self) -> Option<&'static str> {
         let column = self.order_by.as_deref()?;
-        match runnel_core::dedup::declared_cursor(&self.schema, column)? {
-            runnel_core::dedup::CursorType::Integer => Some("integer"),
-            runnel_core::dedup::CursorType::DateTime => Some("date-time"),
-            runnel_core::dedup::CursorType::Date => None,
+        match clyote_core::dedup::declared_cursor(&self.schema, column)? {
+            clyote_core::dedup::CursorType::Integer => Some("integer"),
+            clyote_core::dedup::CursorType::DateTime => Some("date-time"),
+            clyote_core::dedup::CursorType::Date => None,
         }
     }
 }
@@ -79,7 +79,7 @@ pub struct OutputConfig {
 /// The loaded destination document as a JSON value. The loaded bytes are the document as written,
 /// JSON or YAML. `Null` when they are not a document.
 pub fn destination_value(loaded: &ValidatedConfiguration) -> Value {
-    runnel_core::destinations::destination_document(&loaded.destination_bytes)
+    clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .unwrap_or(Value::Null)
 }
 
@@ -89,7 +89,7 @@ pub fn refuse(code: &'static str, path: &str, message: &'static str) -> Validati
     ValidationFailure(vec![Diagnostic {
         code,
         document: "pipeline",
-        path: runnel_core::transform::retarget(path),
+        path: clyote_core::transform::retarget(path),
         message,
         http_error: None,
     }])
@@ -128,16 +128,16 @@ pub fn output_configurations(
         .iter()
         .map(|output| {
             let pipeline_id = format!("{}{OUTPUT_ID_JOINER}{}", loaded.pipeline_id, output.table);
-            if !runnel_core::commit::valid_segment(&pipeline_id) {
+            if !clyote_core::commit::valid_segment(&pipeline_id) {
                 return Err(refuse(
-                    "RNL-TRANSFORM-OUTPUT-PIPELINE-INVALID",
+                    "CLY-TRANSFORM-OUTPUT-PIPELINE-INVALID",
                     &block.output_path(&output.table),
                     "The pipeline ID joined with the output table name is not a valid pipeline ID: it is too long or holds a character a pipeline ID does not allow.",
                 ));
             }
             let documents =
                 output_documents_for(&pipeline_id, &destination, output, outputs.len() > 1);
-            let mut output_loaded = runnel_core::load_pipeline_with_family(
+            let mut output_loaded = clyote_core::load_pipeline_with_family(
                 &documents.pipeline,
                 Path::new("derived-pipeline.json"),
                 &documents.family,
@@ -197,7 +197,7 @@ pub fn output_documents_for(
         config["order_kind"] = json!(kind);
     }
     let family = json!({
-        "api_version": runnel_core::product::document::API_VERSION,
+        "api_version": clyote_core::product::document::API_VERSION,
         "kind": "source",
         "id": SOURCE_TYPE,
         "type": SOURCE_TYPE,
@@ -250,7 +250,7 @@ pub fn output_documents_for(
     let pipeline = Map::from_iter([
         (
             "api_version".to_owned(),
-            json!(runnel_core::product::document::API_VERSION),
+            json!(clyote_core::product::document::API_VERSION),
         ),
         ("kind".to_owned(), json!("pipeline")),
         ("id".to_owned(), json!(pipeline_id)),
@@ -281,7 +281,7 @@ fn to_bytes(value: &Value) -> Vec<u8> {
 pub fn output_run_id(pipeline_id: &str, window: &str, definition: &str, n: u32) -> String {
     Uuid::new_v5(
         &Uuid::NAMESPACE_URL,
-        format!("runnel:derived:{pipeline_id}:window:{window}:definition:{definition}:attempt:{n}")
+        format!("clyote:derived:{pipeline_id}:window:{window}:definition:{definition}:attempt:{n}")
             .as_bytes(),
     )
     .to_string()

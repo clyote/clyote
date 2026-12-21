@@ -12,7 +12,7 @@ use crate::bigquery_planner::{
 
 /// Fixed, identifiable SQL for the no-op job that burns a job ID during
 /// recovery so a delayed submission of the real query is rejected.
-pub const JOB_ID_CLAIM_SQL: &str = "SELECT 1 AS runnel_job_id_claim";
+pub const JOB_ID_CLAIM_SQL: &str = "SELECT 1 AS clyote_job_id_claim";
 
 impl DestinationConfig {
     /// Plan the configured destination operation for one selected stream.
@@ -132,7 +132,7 @@ pub fn query_job_id(run_id: &str, attempt_id: &str, purpose: &str) -> Result<Str
         });
     }
     let mut digest = Sha256::new();
-    digest.update(b"runnel-bigquery-job-v1\0");
+    digest.update(b"clyote-bigquery-job-v1\0");
     for part in [run_id, attempt_id, purpose] {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part.as_bytes());
@@ -142,7 +142,7 @@ pub fn query_job_id(run_id: &str, attempt_id: &str, purpose: &str) -> Result<Str
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    Ok(format!("runnel_{hex}"))
+    Ok(format!("clyote_{hex}"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,7 +225,7 @@ pub fn plan_write(
         WriteMode::FullRefreshOverwriteDeduped => {
             let ranked = deduped_select(&staging_source, columns, primary_key, cursor, false)?;
             format!(
-                "CREATE TEMP TABLE `_runnel_replacement` AS {ranked};\nDELETE FROM {target_sql} WHERE TRUE;\nINSERT INTO {target_sql} ({select_columns}) SELECT {select_columns} FROM `_runnel_replacement`;"
+                "CREATE TEMP TABLE `_clyote_replacement` AS {ranked};\nDELETE FROM {target_sql} WHERE TRUE;\nINSERT INTO {target_sql} ({select_columns}) SELECT {select_columns} FROM `_clyote_replacement`;"
             )
         }
         WriteMode::IncrementalAppendDeduped => {
@@ -241,13 +241,13 @@ pub fn plan_write(
                     .collect::<Result<Vec<_>, _>>()?
                     .join(", ")
             );
-            let touched = format!("{key} IN (SELECT `_runnel_key` FROM `_runnel_delta_keys`)");
+            let touched = format!("{key} IN (SELECT `_clyote_key` FROM `_clyote_delta_keys`)");
             let union = format!(
-                "(SELECT {select_columns}, 0 AS `_runnel_source_priority`, 0 AS `{ROW_ORDINAL_COLUMN}` FROM {target_sql} WHERE {touched} UNION ALL SELECT {select_columns}, 1 AS `_runnel_source_priority`, `{ROW_ORDINAL_COLUMN}` FROM {staging_source})"
+                "(SELECT {select_columns}, 0 AS `_clyote_source_priority`, 0 AS `{ROW_ORDINAL_COLUMN}` FROM {target_sql} WHERE {touched} UNION ALL SELECT {select_columns}, 1 AS `_clyote_source_priority`, `{ROW_ORDINAL_COLUMN}` FROM {staging_source})"
             );
             let ranked = deduped_select(&union, columns, primary_key, cursor, true)?;
             format!(
-                "CREATE TEMP TABLE `_runnel_delta_keys` AS SELECT DISTINCT {key} AS `_runnel_key` FROM {staging_source};\nCREATE TEMP TABLE `_runnel_replacement` AS {ranked};\nDELETE FROM {target_sql} WHERE {touched};\nINSERT INTO {target_sql} ({select_columns}) SELECT {select_columns} FROM `_runnel_replacement`;"
+                "CREATE TEMP TABLE `_clyote_delta_keys` AS SELECT DISTINCT {key} AS `_clyote_key` FROM {staging_source};\nCREATE TEMP TABLE `_clyote_replacement` AS {ranked};\nDELETE FROM {target_sql} WHERE {touched};\nINSERT INTO {target_sql} ({select_columns}) SELECT {select_columns} FROM `_clyote_replacement`;"
             )
         }
     };
@@ -280,8 +280,8 @@ pub fn combine_transaction_plans(plans: &[QueryPlan]) -> Result<String, SchemaEr
         // BigQuery temporary tables are scoped to a query job, so each stream
         // must use a distinct name in the combined multi-statement script.
         let body = plan.body.replace(
-            "`_runnel_replacement`",
-            &format!("`_runnel_replacement_{index}`"),
+            "`_clyote_replacement`",
+            &format!("`_clyote_replacement_{index}`"),
         );
         sql.push_str(&body);
         sql.push('\n');

@@ -6,7 +6,7 @@ fn compiled_feature_constants_match_runtime_crate_features() {
 
 #[test]
 fn commit_protocol_reexports_the_canonical_object_ref() {
-    let object = runnel_core::commit::ObjectRef {
+    let object = clyote_core::commit::ObjectRef {
         path: "raw/part.parquet".into(),
         generation: 1,
         sha256: "a".repeat(64),

@@ -1,13 +1,13 @@
 //! The BigQuery destination: REST client, planner, control records and publication. The adapter
-//! reads the ADC token provider from `runnel-gcp-auth`, and keeps its control records in the GCS
-//! control store of `runnel-gcs`. Construction is lazy and errors never retain provider chains.
+//! reads the ADC token provider from `clyote-gcp-auth`, and keeps its control records in the GCS
+//! control store of `clyote-gcs`. Construction is lazy and errors never retain provider chains.
 //!
 //! - `bigquery_planner`: the pure BigQuery planner (identifiers, schema, write SQL)
 //!   that tests without a network.
 //! - `bigquery_rest`: the BigQuery REST client and its HTTP port.
 //! - `bigquery_collector`: bounded record collection for a publication.
 //! - `bigquery_publication`: publication orchestration under the run lease.
-//! - `bigquery_control`: BigQuery control records in the Runnel commit pointer.
+//! - `bigquery_control`: BigQuery control records in the Clyote commit pointer.
 //! - `bigquery_run`: the BigQuery run, from durable-intent recovery through
 //!   publication.
 mod bigquery_collector;

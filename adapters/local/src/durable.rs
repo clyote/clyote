@@ -1,6 +1,6 @@
 //! Durable file-system steps: a directory entry survives a crash only after the directory itself
 //! has been synced, so every step that creates, renames or removes an entry syncs its directory.
-use runnel_core::object_failure::{class_of_io, cleanup_failed};
+use clyote_core::object_failure::{class_of_io, cleanup_failed};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
@@ -9,7 +9,7 @@ use std::path::Path;
 pub(crate) const COMPONENT: &str = "local";
 
 /// The clean-ups of the store and of its file sink that go on after they fail, as the steps of the
-/// event that says so (`runnel_destination_cleanup_failed`).
+/// event that says so (`clyote_destination_cleanup_failed`).
 pub(crate) mod step {
     /// The temporary file of a raw file that the link or the sink's own failure left behind.
     pub const FILE_TEMP_REMOVE: &str = "file_temp_remove";
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn data_integrity_local_readback_requires_a_successful_directory_sync() {
         let path =
-            std::env::temp_dir().join(format!("runnel-local-dir-sync-{}", std::process::id()));
+            std::env::temp_dir().join(format!("clyote-local-dir-sync-{}", std::process::id()));
         let mut store = LocalObjectStore::new(path.clone()).unwrap();
         let timeout = Duration::from_secs(2);
         super::FAIL_OBJECT_DIRECTORY_SYNCS.with(|remaining| remaining.set(10));
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn an_independently_opened_reader_does_not_confirm_a_rename_no_sync_made_durable() {
-        let path = std::env::temp_dir().join(format!("runnel-local-reader-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("clyote-local-reader-{}", std::process::id()));
         let mut writer = LocalObjectStore::new(path.clone()).unwrap();
         let mut reader = independent_reader(&path);
         let timeout = Duration::from_secs(2);
@@ -212,7 +212,7 @@ mod tests {
     /// is between its rename and its directory sync. The disk cannot sync for the reader either.
     #[test]
     fn a_reader_that_reads_between_the_rename_and_its_sync_does_not_confirm_the_rename() {
-        let path = std::env::temp_dir().join(format!("runnel-local-pause-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("clyote-local-pause-{}", std::process::id()));
         let mut writer = LocalObjectStore::new(path.clone()).unwrap();
         let reader = std::rc::Rc::new(std::cell::RefCell::new(independent_reader(&path)));
         let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -240,11 +240,11 @@ mod tests {
     /// the writer syncs first, and the failing sync stops the write before it renames anything.
     #[test]
     fn a_marker_that_cannot_be_created_or_looked_up_fails_closed() {
-        let path = std::env::temp_dir().join(format!("runnel-local-loop-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("clyote-local-loop-{}", std::process::id()));
         let mut writer = LocalObjectStore::new(path.clone()).unwrap();
         let mut reader = independent_reader(&path);
         let timeout = Duration::from_secs(2);
-        let marker = path.join(".runnel-unsynced");
+        let marker = path.join(".clyote-unsynced");
         std::os::unix::fs::symlink(&marker, &marker).unwrap();
         super::FAIL_OBJECT_DIRECTORY_SYNCS.with(|remaining| remaining.set(2));
         let write = writer.compare_and_swap("pointer", None, b"visible".to_vec(), timeout);
@@ -261,7 +261,7 @@ mod tests {
     }
 
     fn marker_path(path: &std::path::Path) -> std::path::PathBuf {
-        path.join(".runnel-unsynced")
+        path.join(".clyote-unsynced")
     }
 
     fn fail_syncs(count: usize) {
@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn the_marker_is_there_while_the_rename_syncs_and_gone_after_it_succeeded() {
-        let path = std::env::temp_dir().join(format!("runnel-local-order-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("clyote-local-order-{}", std::process::id()));
         let mut writer = LocalObjectStore::new(path.clone()).unwrap();
         let during = std::rc::Rc::new(std::cell::Cell::new(false));
         let hook_during = during.clone();
@@ -302,7 +302,7 @@ mod tests {
     /// A marker that cannot be removed or looked up fails the write before it renames anything.
     #[test]
     fn a_marker_the_writer_cannot_clear_stops_the_write_before_the_rename() {
-        let path = std::env::temp_dir().join(format!("runnel-local-stuck-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("clyote-local-stuck-{}", std::process::id()));
         let mut writer = LocalObjectStore::new(path.clone()).unwrap();
         let mut reader = independent_reader(&path);
         // A directory with an entry cannot be removed as a file: the marker is stuck.
@@ -323,7 +323,7 @@ mod tests {
             })
             .count();
         std::fs::remove_dir_all(path).unwrap();
-        assert_eq!(write, Err(runnel_core::commit::CommitError::StoreFailure));
+        assert_eq!(write, Err(clyote_core::commit::CommitError::StoreFailure));
         assert_eq!(read, Ok(None));
         assert_eq!(objects, 0, "nothing was installed");
     }
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn after_a_failed_sync_each_handle_recovers_or_refuses_without_returning_an_unsynced_object() {
         let timeout = Duration::from_secs(2);
-        let base = std::env::temp_dir().join(format!("runnel-local-crash-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("clyote-local-crash-{}", std::process::id()));
         // A read-only handle with a disk that cannot sync: no object, and a message that says a
         // writable run is needed. The marker stays.
         let path = base.join("a");
@@ -343,7 +343,7 @@ mod tests {
         fail_syncs(0);
         assert_eq!(
             refused,
-            Err(runnel_core::commit::CommitError::DurabilityUnconfirmed)
+            Err(clyote_core::commit::CommitError::DurabilityUnconfirmed)
         );
         assert!(marker_path(&path).exists());
         // The same handle once the disk syncs: the entry is durable, the object is returned, and
@@ -373,7 +373,7 @@ mod tests {
         fail_syncs(10);
         let blocked = writer.create_immutable("other", b"y".to_vec(), timeout);
         fail_syncs(0);
-        assert_eq!(blocked, Err(runnel_core::commit::CommitError::StoreFailure));
+        assert_eq!(blocked, Err(clyote_core::commit::CommitError::StoreFailure));
         assert!(writer.read("other", timeout).unwrap().is_none());
         writer
             .create_immutable("other", b"y".to_vec(), timeout)
@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn a_read_that_made_the_directory_durable_does_not_leave_later_reads_exposed_to_sync_failures()
     {
-        let path = std::env::temp_dir().join(format!("runnel-local-clear-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("clyote-local-clear-{}", std::process::id()));
         let mut store = LocalObjectStore::new(path.clone()).unwrap();
         let timeout = Duration::from_secs(2);
         super::FAIL_OBJECT_DIRECTORY_SYNCS.with(|remaining| remaining.set(2));

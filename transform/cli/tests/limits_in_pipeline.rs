@@ -1,4 +1,4 @@
-//! `runnel-transform run` refuses removed limit and batching resource flags naming the
+//! `clyote-transform run` refuses removed limit and batching resource flags naming the
 //! Pipeline keys, keeps `--memory-limit-bytes`, and uses the Pipeline's `limits` and
 //! `resources`.
 
@@ -60,10 +60,10 @@ impl Drop for Workspace {
 }
 
 fn transform(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_runnel-transform"))
+    Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
         .args(args)
         .output()
-        .expect("runnel-transform executes")
+        .expect("clyote-transform executes")
 }
 
 #[test]
@@ -77,11 +77,11 @@ fn removed_limit_and_resource_flags_exit_64_and_name_pipeline_key() {
         assert_eq!(
             output.status.code(),
             Some(64),
-            "expected exit 64 for `runnel-transform run {flag} 10`:\n{stderr}"
+            "expected exit 64 for `clyote-transform run {flag} 10`:\n{stderr}"
         );
         assert!(
             stderr.contains(key),
-            "expected stderr for `runnel-transform run {flag} 10` to name `{key}`:\n{stderr}"
+            "expected stderr for `clyote-transform run {flag} 10` to name `{key}`:\n{stderr}"
         );
     }
 }
@@ -107,8 +107,8 @@ fn transform_run_uses_pipeline_resources_and_refuses_pipeline_memory_limit_bytes
     ws.write(
         "../manifests/upstream/manifest.yaml",
         &format!(
-            r#"api_version: runnel/v1
-kind: runnel-view
+            r#"api_version: clyote/v1
+kind: clyote-view
 origin:
   pipeline_id: upstream
   path: {}
@@ -121,7 +121,7 @@ streams:
     );
     let conn_mem = ws.write(
         "conn-mem.yaml",
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: pipeline
 id: transform-mem
 source:
@@ -163,10 +163,10 @@ resources:
     );
 
     // Oversized batch_bytes + record_bytes in Pipeline resources is rejected against
-    // `--memory-limit-bytes`, proving `runnel-transform run` reads Pipeline `resources`.
+    // `--memory-limit-bytes`, proving `clyote-transform run` reads Pipeline `resources`.
     let conn_res = ws.write(
         "conn-res.yaml",
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: pipeline
 id: transform-res
 source:
@@ -212,6 +212,6 @@ resources:
     assert_eq!(out_res.status.code(), Some(2), "{combined_res}");
     assert!(
         combined_res.contains("resources_invalid"),
-        "expected runnel-transform run to apply Pipeline resources and refuse 8x(batch+record) > memory:\n{combined_res}"
+        "expected clyote-transform run to apply Pipeline resources and refuse 8x(batch+record) > memory:\n{combined_res}"
     );
 }

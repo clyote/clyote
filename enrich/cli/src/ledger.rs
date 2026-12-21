@@ -1,14 +1,14 @@
 //! The installation's token ledger: one total of input plus output tokens for every Pipeline that
 //! one person or machine hosts, set by environment variables of the deployment contract.
 //!
-//! - `RUNNEL_TOKEN_LIMIT`: the total. Without it there is no installation total.
-//! - `RUNNEL_TOKEN_LIMIT_PERIOD`: `day` or `month` (UTC), optional. Without it the total never restarts.
-//! - `RUNNEL_TOKEN_LEDGER`: where the running total lives, an absolute directory or
+//! - `CLYOTE_TOKEN_LIMIT`: the total. Without it there is no installation total.
+//! - `CLYOTE_TOKEN_LIMIT_PERIOD`: `day` or `month` (UTC), optional. Without it the total never restarts.
+//! - `CLYOTE_TOKEN_LEDGER`: where the running total lives, an absolute directory or
 //!   `gs://<bucket>[/<prefix>]`. Required when the limit is set.
 //!
 //! One record per invocation, `enrich/shared/tokens/<period key>/<invocation id>.json` under the ledger's
-//! control area (`<ledger>/[<prefix>/]_runnel/control/`), holds `{reserved, used}`. Only the
-//! invocation that owns a record writes it, with compare-and-swap, except `runnel-enrich ledger release`.
+//! control area (`<ledger>/[<prefix>/]_clyote/control/`), holds `{reserved, used}`. Only the
+//! invocation that owns a record writes it, with compare-and-swap, except `clyote-enrich ledger release`.
 //!
 //! **Reservation.** Before a call the invocation adds the call's estimate to `reserved` and writes
 //! it, then lists the period's records and sums `used + reserved` over all of them. When the sum
@@ -28,26 +28,26 @@
 //! the job (or sees it fail) settles the entry: `reserved` becomes zero and `used` the tokens the job
 //! reported. The entry is keyed by the job, so the invocation that submitted it may be long gone.
 //! A job that failed leaves no readable usage and settles at zero; a charge the provider made for it
-//! is not visible to Runnel Enrich. `runnel-enrich ledger release --entry job-<id>` takes back a hold
+//! is not visible to Clyote Enrich. `clyote-enrich ledger release --entry job-<id>` takes back a hold
 //! that nobody settled.
 //!
 //! **A crash** leaves its reservation counted at its estimate: the ledger over-counts a crashed call
-//! rather than losing it. `runnel-enrich ledger release --entry ID` takes a dead invocation's
+//! rather than losing it. `clyote-enrich ledger release --entry ID` takes a dead invocation's
 //! reservations back.
 //!
 //! **Unreachable.** When the limit is set and the ledger cannot be read or written, no call is made
 //! (`ENR-TOKEN-LEDGER-UNREACHABLE`).
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::{DateTime, Datelike, Utc};
-use runnel_core::commit::CommitControlPort;
-use runnel_enrich::{GlobalError, GlobalTokens, Level, LimitReached, Period};
-use runnel_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
-use runnel_runtime::result::{Console, Process};
+use clyote_core::commit::CommitControlPort;
+use clyote_enrich::{GlobalError, GlobalTokens, Level, LimitReached, Period};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
+use clyote_runtime::result::{Console, Process};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -55,9 +55,9 @@ use crate::documents::{GCS, LOCAL};
 use crate::notice;
 use crate::store::{ProcessStores, ResultStore};
 
-pub const ENV_LIMIT: &str = runnel_core::product::env::TOKEN_LIMIT;
-pub const ENV_PERIOD: &str = runnel_core::product::env::TOKEN_LIMIT_PERIOD;
-pub const ENV_LEDGER: &str = runnel_core::product::env::TOKEN_LEDGER;
+pub const ENV_LIMIT: &str = clyote_core::product::env::TOKEN_LIMIT;
+pub const ENV_PERIOD: &str = clyote_core::product::env::TOKEN_LIMIT_PERIOD;
+pub const ENV_LEDGER: &str = clyote_core::product::env::TOKEN_LEDGER;
 
 /// The name a batch job's entry starts with: `job-<job id>`.
 pub const JOB_ENTRY_PREFIX: &str = "job-";
@@ -123,7 +123,7 @@ pub struct Refusal {
 }
 
 impl GlobalConfig {
-    /// Reads the three variables through `get`. `None` when `RUNNEL_TOKEN_LIMIT` is not set.
+    /// Reads the three variables through `get`. `None` when `CLYOTE_TOKEN_LIMIT` is not set.
     ///
     /// # Errors
     /// A variable that cannot be read (`ENR-TOKEN-LEDGER-INVALID`), or a limit with no ledger
@@ -232,8 +232,8 @@ pub fn open(config: &GlobalConfig, invocation: &str, now: DateTime<Utc>) -> Arc<
     }
 }
 
-/// Opens the installation's ledger when `RUNNEL_TOKEN_LIMIT` is set, and prints the entry's id, which
-/// `runnel-enrich ledger release` takes.
+/// Opens the installation's ledger when `CLYOTE_TOKEN_LIMIT` is set, and prints the entry's id, which
+/// `clyote-enrich ledger release` takes.
 ///
 /// # Errors
 /// A variable that cannot be read, or a limit with no ledger.
@@ -309,7 +309,7 @@ impl<C: CommitControlPort + Send> Ledger<C> {
                     return Ok(());
                 }
                 None => {
-                    // Another writer got there first: `runnel-enrich ledger release`. Its record is the
+                    // Another writer got there first: `clyote-enrich ledger release`. Its record is the
                     // base; this invocation's own figures are the ones it wrote last.
                     own.1 = self.store.read_versioned(&self.path)?.map(|(_, g)| g);
                 }
@@ -547,18 +547,18 @@ pub enum LedgerCommand {
     Release(ReleaseArgs),
 }
 
-/// The process entry of `runnel-enrich ledger`.
+/// The process entry of `clyote-enrich ledger`.
 pub fn ledger(command: &LedgerCommand) -> ExitCode {
     match command {
         LedgerCommand::Release(args) => release(args),
     }
 }
 
-/// The flags of `runnel-enrich ledger release`.
+/// The flags of `clyote-enrich ledger release`.
 #[derive(clap::Args, Clone)]
 pub struct ReleaseArgs {
     /// The ledger entry whose reservations are taken back: the name of its record, without `.json`,
-    /// as `runnel-enrich run` prints it on standard error when it starts.
+    /// as `clyote-enrich run` prints it on standard error when it starts.
     #[arg(long, value_name = "ID")]
     pub entry: String,
     /// Print the result as JSON.
@@ -594,7 +594,7 @@ fn release_with(
                 refuse(
                     console,
                     "ENR-TOKEN-LEDGER-REQUIRED",
-                    "Set RUNNEL_TOKEN_LEDGER to the ledger to release from.",
+                    "Set CLYOTE_TOKEN_LEDGER to the ledger to release from.",
                 );
                 return EXIT_NOT_STARTED;
             };

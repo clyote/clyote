@@ -17,13 +17,13 @@ mod incremental_run;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use clyote_core::commit::{RunFailure, RunManifest};
+use clyote_core::execution::HttpMethod;
+use clyote_sheets::destination::SheetsDestinationRuntime;
 use incremental_run::{
     Documents, SourceHttp, fail_next_pointer_write, failure_code, properties, record,
     register_local_control, run_attempt, succeeded,
 };
-use runnel_core::commit::{RunFailure, RunManifest};
-use runnel_core::execution::HttpMethod;
-use runnel_sheets::destination::SheetsDestinationRuntime;
 use serde_json::{Value, json};
 
 type RunResult = Result<(RunManifest, bool), RunFailure>;
@@ -37,7 +37,7 @@ fn destination(control: &Path) -> String {
         "type": "sheets",
         "spreadsheet_id": "sheet_1",
         "api_root": "https://sheets.example/v4",
-        "access_token_secret": "env:RUNNEL_TEST_SHEETS_TOKEN",
+        "access_token_secret": "env:CLYOTE_TEST_SHEETS_TOKEN",
         "write_mode": "append",
         "control": {"type": "local", "path": control.to_str().unwrap()},
         "schema": {"type": "object", "properties": properties()},
@@ -50,9 +50,9 @@ fn setup(
 ) -> (
     Documents,
     std::path::PathBuf,
-    runnel_core::ValidatedConfiguration,
+    clyote_core::ValidatedConfiguration,
 ) {
-    let _ = runnel_sheets::destination::register_destination();
+    let _ = clyote_sheets::destination::register_destination();
     register_local_control();
     let documents = Documents::new(label);
     let control = documents.directory("control");
@@ -110,7 +110,7 @@ fn accepting() -> buffered_run::Answer {
 }
 
 fn go(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt: &str,
     start: i64,
@@ -330,13 +330,13 @@ fn a_retry_after_the_write_succeeded_and_the_pointer_failed_writes_again() {
 /// names the setting that is missing.
 #[test]
 fn an_incremental_selection_without_a_control_location_names_the_setting() {
-    let _ = runnel_sheets::destination::register_destination();
+    let _ = clyote_sheets::destination::register_destination();
     let documents = Documents::new("sheets-no-control");
     let destination = json!({
         "type": "sheets",
         "spreadsheet_id": "sheet_1",
         "api_root": "https://sheets.example/v4",
-        "access_token_secret": "env:RUNNEL_TEST_SHEETS_TOKEN",
+        "access_token_secret": "env:CLYOTE_TEST_SHEETS_TOKEN",
         "write_mode": "append",
         "schema": {"type": "object", "properties": properties()},
     })
@@ -346,7 +346,7 @@ fn an_incremental_selection_without_a_control_location_names_the_setting() {
         .err()
         .expect("an incremental selection needs a control location");
     let text = format!("{failure:?}");
-    assert!(text.contains("RNL-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
+    assert!(text.contains("CLY-SYNC-DESTINATION-INCOMPATIBLE"), "{text}");
     assert!(text.contains("/control"), "{text}");
 
     // The same document runs a full refresh as before.
@@ -417,7 +417,7 @@ fn a_cancel_during_the_write_stops_before_the_rows_are_sent() {
     );
     let sent = writes(&http.destination_requests.lock().unwrap());
     assert_eq!(
-        runnel_core::commit::run_outcome_state(&result).0,
+        clyote_core::commit::run_outcome_state(&result).0,
         "cancelled"
     );
     assert!(sent.is_empty(), "no write is sent after the cancel");
@@ -439,7 +439,7 @@ fn the_memory_budget_reserves_the_rows_the_run_buffers() {
     );
     let manifest = succeeded(run.result);
     let reserved = (buffered_run::limits().total_bytes * 2)
-        .min(runnel_core::execution::DEFAULT_MEMORY_BYTES / 2);
+        .min(clyote_core::execution::DEFAULT_MEMORY_BYTES / 2);
     let memory = manifest
         .memory_estimate
         .expect("the run reports its memory");

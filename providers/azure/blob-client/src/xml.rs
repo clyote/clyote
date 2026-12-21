@@ -1,5 +1,5 @@
 //! Reading the XML the Blob service returns (listings and error bodies), and writing a block list.
-//! The reader looks up the few elements Runnel needs; it is not a general XML parser.
+//! The reader looks up the few elements Clyote needs; it is not a general XML parser.
 
 /// The text of the first `<tag>` element in `xml`, with entities decoded.
 pub(crate) fn text_of(xml: &str, tag: &str) -> Option<String> {

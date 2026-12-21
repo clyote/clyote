@@ -1,6 +1,6 @@
-//! The texts a classification reads, as `runnel-enrich taxonomy propose` finds them.
+//! The texts a classification reads, as `clyote-enrich taxonomy propose` finds them.
 //!
-//! The pipeline's input is read from the start, through the same input run `runnel-enrich plan` uses but
+//! The pipeline's input is read from the start, through the same input run `clyote-enrich plan` uses but
 //! over a store that remembers nothing, so the cursor of the pipeline neither limits the texts
 //! nor moves. Each input row becomes an item, and its text is what the classification reads for it:
 //! an input column, or the result of the operation before it, taken from the result cache. A result
@@ -10,16 +10,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
-use runnel_core::execution::{
+use clyote_core::execution::{
     DeduplicationProgress, ExecutionError, Limits, NeverCancelled, SystemClock,
 };
-use runnel_enrich::{Candidate, EnrichBlock, Executor, ResultCache, RunOptions};
-use runnel_runtime::composition;
-use runnel_runtime::derived::Block;
-use runnel_runtime::derived::convert::batches_to_rows;
-use runnel_runtime::derived::output::{OutputSpec, output_configurations};
-use runnel_runtime::derived::publication::{ProductionPublication, output_runner_shared};
-use runnel_runtime::derived::run::{NoHttp, OutputProducer, Relations, Stage, run_derived};
+use clyote_enrich::{Candidate, EnrichBlock, Executor, ResultCache, RunOptions};
+use clyote_runtime::composition;
+use clyote_runtime::derived::Block;
+use clyote_runtime::derived::convert::batches_to_rows;
+use clyote_runtime::derived::output::{OutputSpec, output_configurations};
+use clyote_runtime::derived::publication::{ProductionPublication, output_runner_shared};
+use clyote_runtime::derived::run::{NoHttp, OutputProducer, Relations, Stage, run_derived};
 use uuid::Uuid;
 
 use crate::enrich::refuse_row;
@@ -28,7 +28,7 @@ use crate::plan::Overlay;
 use crate::plans::{TablePlan, WindowFilter};
 use crate::run::{output_specs, tables};
 use crate::validate::Valid;
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 
 /// The memory the run may buffer for the input: the run's own budget for a stage.
 const READ_MEMORY_BYTES: u64 = 1 << 30;
@@ -134,12 +134,12 @@ pub(crate) fn collect(
 ) -> Result<Vec<Candidate>, &'static str> {
     let loaded = &valid.loaded;
     let specs = output_specs(loaded, valid).map_err(|_| "configuration_invalid")?;
-    let content_identity = loaded.source_type == runnel_files::SOURCE_TYPE;
+    let content_identity = loaded.source_type == clyote_files::SOURCE_TYPE;
     let outputs = output_configurations(Block::ENRICH, loaded, &specs, content_identity)
         .map_err(|_| "configuration_invalid")?;
     let plan = tables(valid).remove(table).ok_or("configuration_invalid")?;
     let Ok(mut secrets) = composition::secrets() else {
-        return Err("RNL-SECRET-BACKEND-UNAVAILABLE");
+        return Err("CLY-SECRET-BACKEND-UNAVAILABLE");
     };
     let found = Arc::new(Mutex::new(Vec::new()));
     let stage = Stage {
@@ -165,10 +165,10 @@ pub(crate) fn collect(
         now: Box::new(chrono::Utc::now),
         memory_bytes: READ_MEMORY_BYTES,
     };
-    let lease = runnel_core::commit::object_run_lease_policy(limits.elapsed.as_secs())
+    let lease = clyote_core::commit::object_run_lease_policy(limits.elapsed.as_secs())
         .map_err(|_| "deadline_invalid")?;
     let key = format!("propose-{}", Uuid::new_v4());
-    let run_id = runnel_runtime::invocation::chained_run_id(&loaded.pipeline_id, &key, 1);
+    let run_id = clyote_runtime::invocation::chained_run_id(&loaded.pipeline_id, &key, 1);
     // The run ends cancelled by design once the texts are read: only `found` matters.
     let _ = run_derived(
         loaded,

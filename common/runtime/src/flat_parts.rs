@@ -1,15 +1,15 @@
 //! Publication following a checkpoint or final commit of a GCS destination with `layout: flat_parts`: the committed objects
 //! of each selected stream are copied inside the bucket to `<prefix>/raw/<pipeline>/<stream>/`,
-//! where a plain external table reads them (see `runnel_gcs::flat_parts`).
+//! where a plain external table reads them (see `clyote_gcs::flat_parts`).
 //!
 //! The publication follows the commit and never changes the run's outcome. A publication that
 //! fails, or a process that dies between the commit and the publication, leaves the stream pending;
 //! the next run of the pipeline, idle or not, finishes it under the same names, and so does
-//! `runnel-ops flat-parts`.
-use runnel_core::ValidatedConfiguration;
-use runnel_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
-use runnel_gcs::GcsObjectStore;
-use runnel_gcs::flat_parts::{
+//! `clyote-ops flat-parts`.
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
+use clyote_gcs::GcsObjectStore;
+use clyote_gcs::flat_parts::{
     EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, PublishedObjectPort,
     StreamPublication, declares_empty_part, declares_flat_parts, flat_parts_pending,
     publish_flat_parts,
@@ -24,17 +24,17 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// The reason a publication names when its budget ran out before it started.
 pub use crate::budget::BUDGET_EXHAUSTED;
 /// The test-only variable that makes a run stop dead at a named point, as a crash does.
-pub const ABORT_ENV: &str = runnel_core::product::env::TEST_ABORT_AT;
+pub const ABORT_ENV: &str = clyote_core::product::env::TEST_ABORT_AT;
 /// The point after a run's first staged upload, before its commit.
 pub const ABORT_AFTER_UPLOAD: &str = "after_upload";
 /// The point after a run's commit, before its flat parts publication.
 pub const ABORT_BEFORE_PUBLICATION: &str = "before_flat_parts";
 /// The test-only variable that makes a run wait for good at a named point, so a test can kill it
 /// there with a signal. `after_upload:N` waits after the Nth staged part of the process.
-pub const HOLD_ENV: &str = runnel_core::product::env::TEST_HOLD_AT;
+pub const HOLD_ENV: &str = clyote_core::product::env::TEST_HOLD_AT;
 const HOLD_AFTER_UPLOAD_PREFIX: &str = "after_upload:";
 /// The WARNING line a held process prints once, so a test knows the point was reached.
-pub const HOLD_MESSAGE: &str = "runnel_test_hold";
+pub const HOLD_MESSAGE: &str = "clyote_test_hold";
 
 /// Stop the process at `point` when [`ABORT_ENV`] names it. Test only: a crash that no handler
 /// sees, so what the run left behind is what a killed instance leaves.
@@ -42,7 +42,7 @@ pub fn abort_at(point: &str) {
     if std::env::var(ABORT_ENV).is_ok_and(|value| value == point) {
         eprintln!(
             "{}",
-            serde_json::json!({"severity":"WARNING","message":"runnel_test_abort","point":point})
+            serde_json::json!({"severity":"WARNING","message":"clyote_test_abort","point":point})
         );
         std::process::abort();
     }
@@ -79,7 +79,7 @@ pub struct AbortAfterUpload<O> {
     hold_after: Option<u64>,
 }
 
-/// The staged parts of this process so far. A streaming `runnel run` makes one port for each
+/// The staged parts of this process so far. A streaming `clyote run` makes one port for each
 /// micro-batch it commits, so the count belongs to the process and not to the port.
 static STAGED_PARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -93,7 +93,7 @@ impl<O> AbortAfterUpload<O> {
     }
 }
 
-impl<O: runnel_core::execution::ObjectPort> runnel_core::execution::ObjectPort
+impl<O: clyote_core::execution::ObjectPort> clyote_core::execution::ObjectPort
     for AbortAfterUpload<O>
 {
     fn put(
@@ -101,7 +101,7 @@ impl<O: runnel_core::execution::ObjectPort> runnel_core::execution::ObjectPort
         path: &str,
         bytes: Vec<u8>,
         timeout: Duration,
-    ) -> Result<u64, runnel_core::execution::ExecutionError> {
+    ) -> Result<u64, clyote_core::execution::ExecutionError> {
         let generation = self.inner.put(path, bytes, timeout)?;
         if self.armed {
             abort_at(ABORT_AFTER_UPLOAD);
@@ -118,23 +118,23 @@ impl<O: runnel_core::execution::ObjectPort> runnel_core::execution::ObjectPort
     }
 
     /// The wrapped store's raw-file sinks: the wrapper changes nothing but the crash point.
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.inner.file_sinks()
     }
 }
 
 /// Whether the run's destination asks for flat parts.
 pub fn declares(loaded: &ValidatedConfiguration) -> bool {
-    runnel_core::destinations::destination_document(&loaded.destination_bytes)
+    clyote_core::destinations::destination_document(&loaded.destination_bytes)
         .is_some_and(|destination| declares_flat_parts(&destination))
 }
 
 /// The selected streams of the run, each with its key, raw name and optional zero-row Parquet part.
 pub fn selected_streams(
     loaded: &ValidatedConfiguration,
-) -> Result<Vec<FlatStream>, runnel_core::execution::ExecutionError> {
+) -> Result<Vec<FlatStream>, clyote_core::execution::ExecutionError> {
     let empty_part_enabled =
-        runnel_core::destinations::destination_document(&loaded.destination_bytes)
+        clyote_core::destinations::destination_document(&loaded.destination_bytes)
             .is_some_and(|destination| declares_empty_part(&destination));
     let destination = loaded.plan.destination();
     loaded
@@ -143,8 +143,8 @@ pub fn selected_streams(
         .map(|(source_index, key, dir)| {
             let empty_part = if empty_part_enabled {
                 let destination =
-                    destination.ok_or(runnel_core::execution::ExecutionError::Configuration)?;
-                let bytes = runnel_formats::encode_empty_parquet(
+                    destination.ok_or(clyote_core::execution::ExecutionError::Configuration)?;
+                let bytes = clyote_formats::encode_empty_parquet(
                     destination.schema_of(source_index),
                     destination.compression,
                     &loaded.pipeline_id,
@@ -194,7 +194,7 @@ impl AfterCommit {
 pub fn pending_event(run_id: &str, stream: Option<&str>, reason: &str) -> serde_json::Value {
     serde_json::json!({
         "severity": "WARNING",
-        "message": "runnel_flat_parts_publication_pending",
+        "message": "clyote_flat_parts_publication_pending",
         "run_id": run_id,
         "stream": stream,
         "reason": reason,
@@ -229,7 +229,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
     run_id: &str,
     mut open_data: impl FnMut() -> Result<D, &'static str> + 'static,
 ) -> Option<crate::progress::CheckpointPublication> {
-    if loaded.commit_granularity != runnel_core::CommitGranularity::Window || !declares(loaded) {
+    if loaded.commit_granularity != clyote_core::CommitGranularity::Window || !declares(loaded) {
         return None;
     }
     let destination = loaded.plan.destination()?;
@@ -377,7 +377,7 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
     let mut control = budget.bound(control);
     let mut data = budget.bound(data);
     // A completed publication record can name this run even if a later checkpoint copy failed.
-    if loaded.commit_granularity != runnel_core::CommitGranularity::Window
+    if loaded.commit_granularity != clyote_core::CommitGranularity::Window
         && let Some(idle) = &manifest.idle
         && !flat_parts_pending(
             &mut control,
@@ -429,7 +429,7 @@ fn publish_view(
             pending_events: vec![pending_event(
                 run_id,
                 None,
-                runnel_core::commit::safe_commit_error(&error),
+                clyote_core::commit::safe_commit_error(&error),
             )],
         },
     }

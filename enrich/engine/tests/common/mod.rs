@@ -82,7 +82,7 @@ pub fn enrich_of(pipeline: &Value) -> &Value {
 }
 
 /// The `(code, path)` pairs of the diagnostics.
-pub fn found(diagnostics: &[runnel_enrich::Diagnostic]) -> Vec<(&'static str, String)> {
+pub fn found(diagnostics: &[clyote_enrich::Diagnostic]) -> Vec<(&'static str, String)> {
     diagnostics
         .iter()
         .map(|d| (d.code, d.path.clone()))

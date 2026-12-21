@@ -1,9 +1,9 @@
 # HTTP API (`api`) source
 
-The `api` source type reads an HTTP API described by a manifest. Any API is a source once a manifest describes it; Runnel never executes custom code from a manifest.
+The `api` source type reads an HTTP API described by a manifest. Any API is a source once a manifest describes it; Clyote never executes custom code from a manifest.
 
-- [Create a connector from documentation](../../operations/connector-from-documentation.md): `runnel manifest create`, `manifest import --from openapi` and the MCP prompt `create_connector`.
-- [Manifest reference](../runnel-manifest.md): authentication, pagination, record path, cursor and schemas.
+- [Create a connector from documentation](../../operations/connector-from-documentation.md): `clyote manifest create`, `manifest import --from openapi` and the MCP prompt `create_connector`.
+- [Manifest reference](../clyote-manifest.md): authentication, pagination, record path, cursor and schemas.
 - [Streaming forms](../streaming-webhooks.md) and [gRPC streaming](../streaming-grpc.md): reading a stream where an API offers one.
 
 ## At a glance

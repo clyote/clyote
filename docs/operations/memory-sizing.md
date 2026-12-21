@@ -28,7 +28,7 @@ The Linux cgroup gate [below](#linux-cgroup-gate) is the only measurement here t
 can.
 
 ```sh
-cargo test -p runnel-memory-benchmark --locked -- --nocapture
+cargo test -p clyote-memory-benchmark --locked -- --nocapture
 ```
 
 Each `memory-proof` line reports one run. The test fails, and prints the numbers,
@@ -59,7 +59,7 @@ below adds headroom for them.
 ## Linux allocator measurement (2026-11-26)
 
 The same offline suite was run on Linux aarch64:
-`cargo test -p runnel-memory-benchmark --locked -- --test-threads=1 --nocapture`.
+`cargo test -p clyote-memory-benchmark --locked -- --test-threads=1 --nocapture`.
 All 42 non-ignored tests passed and printed 58 `memory-proof` lines. The
 allocator peaks are the requested bytes above the baseline; they are not RSS.
 
@@ -103,7 +103,7 @@ claiming a current process RSS or provider result.
 
 **Volume scaling (host, 2026-10-29).**
 [`measure-duckdb-memory.sh`](../../dev/scripts/measure-duckdb-memory.sh) loads `PAGES` pages of 1,000 rows
-(about 600 bytes of JSON each) through the same `run_duckdb_with_ports` that `runnel run` calls, at `PAGES`
+(about 600 bytes of JSON each) through the same `run_duckdb_with_ports` that `clyote run` calls, at `PAGES`
 and at four times it, under `/usr/bin/time`, with the engine's default limits and with
 `memory_limit_bytes: 134217728` and `threads: 2`. Every run asserts its exact row count in the table and
 the manifest. Peak resident set on macOS ARM64 (release build, brew libduckdb 1.5.6):
@@ -182,7 +182,7 @@ above, and from `max_partitions` (the count of partitions).
   retained. A row that would pass the budget fails the run with a budget error before
   any child request or page, so no partial publication follows. It is a fixed bound,
   not a pipeline option. Streams with a parent run serially:
-  `parallel_streams_supported` (`runnel/core/src/execution/runner.rs`) refuses
+  `parallel_streams_supported` (`clyote/core/src/execution/runner.rs`) refuses
   the parallel path for any stream that resolves a parent, so one run never holds two
   copies of a parent for concurrent children. The partitions of one such child can be
   read at once (`partitions.concurrency`), over the one copy of the parent. A number is charged for its retained digits too (the
@@ -204,7 +204,7 @@ above, and from `max_partitions` (the count of partitions).
   1.65 MiB of retained heap when whole (1,728,092 bytes), and about 72.7 KiB
   (74,492 bytes) when only the fields its child reads are kept (a 23x reduction),
   measured again on 2026-10-28 with numeric text included, from the `parent-cache-proof` line of
-  `cargo test -p runnel-core --lib parent_rows -- --nocapture`. Before this change
+  `cargo test -p clyote-core --lib parent_rows -- --nocapture`. Before this change
   the cache held a whole-row clone, and every child that read it cloned them again. Those
   are estimates of retained bytes, not allocator or RSS readings; the allocator-measured
   runs above do not include a wide-parent scenario.
@@ -245,7 +245,7 @@ pressure upload returns an execution error before final publication; already
 staged attempt objects remain unreachable unless an earlier checkpoint published
 them through the existing fenced commit protocol.
 
-The focused `runnel-formats` test
+The focused `clyote-formats` test
 `many_small_streams_keep_aggregate_buffers_bounded_and_finish_exactly` interleaves
 128 streams over three rounds in both formats, with a 32 KiB override, prints the
 observed retained-format peak, verifies the bound after each page, then decodes all
@@ -315,11 +315,11 @@ committed and 10,000 new rows are refused and 5,000 + 5,000 are not (31 MiB; the
 row, not the average.
 
 What a user sees when the buffer is exceeded, with no spill directory: while the run's rows arrive,
-`RNL-EXECUTION-DEDUP-BUFFER-EXCEEDED`; while the merge decodes the committed view or ranks the
-winners, `RNL-RUN-BUDGET`. Either one ends the run before anything is staged, so nothing is
-published. A shipped `runnel` run uses a spill directory by default (the system's temporary
+`CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`; while the merge decodes the committed view or ranks the
+winners, `CLY-RUN-BUDGET`. Either one ends the run before anything is staged, so nothing is
+published. A shipped `clyote` run uses a spill directory by default (the system's temporary
 directory, when writable), so the refusal is what an in-memory run meets: a destination with
-`incremental_merge: true` and no `RUNNEL_DEDUP_SPILL_DIR`, or a host with no writable directory.
+`incremental_merge: true` and no `CLYOTE_DEDUP_SPILL_DIR`, or a host with no writable directory.
 
 ## One response, many bytes
 
@@ -415,7 +415,7 @@ that would not fit; it does not make them finish.
 All of these are additive: an option left unset keeps the previous behavior, and an
 invalid value stops the process before any effect.
 
-**Run memory envelope.** `runnel run` and `runnel serve` accept
+**Run memory envelope.** `clyote run` and `clyote serve` accept
 `--memory-limit-bytes` (default from the instance memory, see the profile table below;
 4 MiB to 64 GiB), `resources.batch_records` (1,000), `resources.batch_bytes` (1 MiB) and `resources.record_bytes` (8 MiB). The first is the
 estimated heap a run may retain at once across decoded batches, queued chunks,
@@ -429,11 +429,11 @@ plus a record over one eighth of the limit) is refused as `resources_invalid`
 (`run`) or at startup (`serve`).
 
 **Instance-derived defaults.** Without an explicit option, the defaults follow the memory
-and CPUs of the instance the process runs in. The instance is `RUNNEL_INSTANCE_MEMORY_BYTES`
+and CPUs of the instance the process runs in. The instance is `CLYOTE_INSTANCE_MEMORY_BYTES`
 (see the [deployment contract](deployment-contract.md#environment-variables)), else the cgroup
 v2 `memory.max`, else the cgroup v1 `memory.limit_in_bytes`; with no limit found, every default
 stays at the figures above (run budget 256 MiB, dedup buffer 64 MiB, DuckDB its own defaults).
-The formulas are in `runnel/core/src/execution/profile.rs`. A quarter of the memory is
+The formulas are in `clyote/core/src/execution/profile.rs`. A quarter of the memory is
 the run budget, between 72 MiB (the smallest budget that validates with the default batch and
 record sizes) and 256 MiB. The dedup buffer is the smaller of an eighth of the instance,
 clamped to 16 to 256 MiB, and three quarters of the actual run budget. DuckDB's
@@ -452,9 +452,9 @@ limit would fall under 64 MiB. Its temp cap is an eighth of the memory, at least
 **What a run reserves before its first request.** A run holds the destination's whole writer buffer
 limit in the run budget from the start, and keeps `2 x (resources.batch_bytes + resources.record_bytes)` free for the
 reader the run is blocked on; a run whose budget cannot hold both stops before it reads anything
-(`execution_failed`, with a `runnel_run_budget_refused` event naming `limit: "destination_buffer"` and
+(`execution_failed`, with a `clyote_run_budget_refused` event naming `limit: "destination_buffer"` and
 the figures). The writer buffer limit is a pure function of the run budget,
-`min(64 MiB, budget / 2)` (`runnel_formats::buffer_limit_for_run_budget`), taken by every
+`min(64 MiB, budget / 2)` (`clyote_formats::buffer_limit_for_run_budget`), taken by every
 destination except where the deduplicating modes take the smaller of the instance ceiling and three
 quarters of the actual run budget (`ResourceProfile::dedup_buffer_for_run_budget`). Validation keeps
 `2 x (batch + record)` to a quarter of the budget, so either reservation fits with the head reserve.
@@ -484,9 +484,9 @@ arrives is never held whole; a page it must buffer (see [One response, many byte
 is charged its body and its decoded tree against what the writer leaves of the budget, and a page of tiny
 objects costs about 700 bytes of heap per object, so at 256 MiB the largest buffered page of them is about
 50,000 objects (a little over 1 MiB of text). A record or page that does not fit ends the run with
-`RNL-RUN-BUDGET`, a `runnel_run_budget_refused` event with the limit (`memory` or `record`), the
+`CLY-RUN-BUDGET`, a `clyote_run_budget_refused` event with the limit (`memory` or `record`), the
 figures and the setting to change, and no partial publication. A combination of options that validation
-refuses (`resources.record_bytes: 16777216` at 256 MiB) stops `runnel run` before anything starts, as
+refuses (`resources.record_bytes: 16777216` at 256 MiB) stops `clyote run` before anything starts, as
 `resources_invalid` with a `message` that names the setting to lower and the memory it would need.
 
 These values are derived by formula. The hosted Linux gate is the only measurement of them, and
@@ -498,23 +498,23 @@ field the document leaves unset (see DuckDB below). Under `serve`, each child de
 of the instance (the memory divided by `--max-active-runs`), so with two runs on 1 GiB each child
 gets a 128 MiB budget.
 
-**Service admission.** `runnel serve --max-active-runs N` (default 1) bounds the
+**Service admission.** `clyote serve --max-active-runs N` (default 1) bounds the
 extraction children alive at once; a request beyond it gets `503` with
 `{"code":"service_busy"}` and `Retry-After: 5`, without spawning anything (see
 [Cloud Run scheduling](cloud-run-scheduling.md)). `serve` runs every request in its
-own `runnel run` process, so `--memory-limit-bytes` there is the whole service's
+own `clyote run` process, so `--memory-limit-bytes` there is the whole service's
 figure and each child receives its share, `limit / N`. Without it each child derives its
 defaults from its share of the detected instance (see Instance-derived defaults), and keeps
 the 256 MiB default only when no instance limit is found, so for N above 1 set it where none is found.
 
-**Process memory in the logs.** The terminal `runnel_run_lifecycle` event
+**Process memory in the logs.** The terminal `clyote_run_lifecycle` event
 (and the same event `serve` forwards) carries `process_peak_rss_kib` on Linux: the
 kernel's peak resident set of the run process (`VmHWM`). It is a different
 number from `destination_buffer_peak_bytes` (an estimate for the output format
 buffers), from `memory_estimate` (the run budget's counters, see below) and from the cgroup
 peak.
 
-**Estimated memory in the output.** `runnel dry-run --json` and `runnel check --json` carry
+**Estimated memory in the output.** `clyote dry-run --json` and `clyote check --json` carry
 `memory_estimate`, the run budget's counters: `limit_bytes`, `peak_bytes`, `waits`, `wait_micros`,
 `forced_admissions`, `rejections`, `streamed_pages`, `buffered_pages`, `selected_pages`. They are
 estimates of retained heap, not RSS, and they sit beside `process_peak_rss_kib`, never in place of
@@ -536,13 +536,13 @@ memory (clamped to 16 to 256 MiB) and three quarters of the actual run budget: 6
 512 MiB, 128 MiB at 1 GiB, and 192 MiB from 2 GiB with default budgets. Without a known
 instance limit it uses the plain writer rule, up to 64 MiB. This implements option 1 of the dedup ceiling decision below
 for instances up to 1 GiB. By default `append_deduped` and `overwrite_deduped` spill to local files under
-`RUNNEL_DEDUP_SPILL_DIR` or the system's temporary directory (see Dedup spill below). The in-memory merge
+`CLYOTE_DEDUP_SPILL_DIR` or the system's temporary directory (see Dedup spill below). The in-memory merge
 applies when no writable temporary directory is available or when `incremental_merge: true` is set without
-`RUNNEL_DEDUP_SPILL_DIR`, in which case a committed view larger than the buffer is refused rather than spilled.
+`CLYOTE_DEDUP_SPILL_DIR`, in which case a committed view larger than the buffer is refused rather than spilled.
 For a large load, append objects and deduplicate in the warehouse, or use the spill merge below on disk-backed storage.
 
 **Dedup spill.** The same two modes merge through local spill files instead (option 2
-of the decision below): under `RUNNEL_DEDUP_SPILL_DIR` when it is set (see the
+of the decision below): under `CLYOTE_DEDUP_SPILL_DIR` when it is set (see the
 [deployment contract](deployment-contract.md#environment-variables)), and under the system's
 temporary directory when it is not and the process can write there. The in-memory merge above is
 what a run does with no directory it can write, and what a destination with
@@ -559,12 +559,12 @@ same buffer limit, so its memory does not follow the committed view; the output 
 own buffers as before. One committed object, compressed, and one decoded batch of it must still fit
 the buffer. The record and byte quotas (`records`, and `total_bytes` of merged JSON per stream: up to
 256 MiB in memory, up to the quota itself when the merge spills) apply as in memory. A view that
-grows past 256 MiB therefore keeps merging while the spill files fit `RUNNEL_DEDUP_SPILL_MAX_BYTES`, and
-stops at `RNL-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` after that. The spill files may hold `RUNNEL_DEDUP_SPILL_MAX_BYTES` at once
-(a quarter of the instance memory by default, at most 1 GiB: 128 MiB at 512 MiB, 256 MiB at 1 GiB); past it the run fails with `RNL-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` and publishes
+grows past 256 MiB therefore keeps merging while the spill files fit `CLYOTE_DEDUP_SPILL_MAX_BYTES`, and
+stops at `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` after that. The spill files may hold `CLYOTE_DEDUP_SPILL_MAX_BYTES` at once
+(a quarter of the instance memory by default, at most 1 GiB: 128 MiB at 512 MiB, 256 MiB at 1 GiB); past it the run fails with `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` and publishes
 nothing. The files hold record contents and nothing else, in a per-run subdirectory created `0700`
 with files `0600`, removed on success, failure and cancellation (not after the process is killed by
-a signal). With `RUNNEL_DEDUP_SPILL_DIR` unset, spill mode still runs using the system's temporary directory when writable (except for `incremental_merge: true`, which stays in memory unless the variable is set). Spill mode publishes the same rows in the same order; object boundaries can differ, because
+a signal). With `CLYOTE_DEDUP_SPILL_DIR` unset, spill mode still runs using the system's temporary directory when writable (except for `incremental_merge: true`, which stays in memory unless the variable is set). Spill mode publishes the same rows in the same order; object boundaries can differ, because
 the writer receives the winners in chunks.
 
 **Cloud Run caveat.** Cloud Run's local filesystem is backed by the instance's memory unless a
@@ -602,7 +602,7 @@ identity, but the digest of the Pipeline's `destination` block covers every fiel
 changes `destination_sha256` like any other edit (apply Terraform again for a
 digest-pinned deployment). An unset field takes the instance-derived value of the table above:
 the memory limit, the threads and the temp cap. The derivation applies only when an instance limit
-is known, from a container limit (cgroup) or `RUNNEL_INSTANCE_MEMORY_BYTES`; with none, DuckDB keeps
+is known, from a container limit (cgroup) or `CLYOTE_INSTANCE_MEMORY_BYTES`; with none, DuckDB keeps
 its own defaults: 80% of the machine's RAM, one thread per core, and spill files beside the
 database. The derived values are runtime settings, never written into the document, so they do not
 change `destination_sha256`. A field the document sets is kept, even when it is larger than the
@@ -620,7 +620,7 @@ out-of-memory or full temp directory (read from `destinations/duckdb/src/sink.rs
 not run in a test): every engine error while extraction stages records becomes
 `ExecutionError::Sink`, which ends the run `execution_failed`. A full temp directory gives the same
 code, because the engine's own message is discarded. `storage_failed` is the code only when the
-database cannot be opened (`runnel/cli/src/runtimes/duckdb.rs`), not for a run that outgrows
+database cannot be opened (`clyote/cli/src/runtimes/duckdb.rs`), not for a run that outgrows
 the instance. A publication failure on the database after the extraction is durable is released
 for retry, not ended, because its message starts with `database_`. No cgroup measurement of
 DuckDB exists: the host figures above show the resident set can pass the memory limit.
@@ -640,15 +640,15 @@ dev/scripts/memory-cgroup-gate.sh build        # compile once, in the production
 dev/scripts/memory-cgroup-gate.sh run 512      # then measure; also: run 1024
 ```
 
-`build` compiles a release test binary and the production `runnel` binary with the Rust image the
+`build` compiles a release test binary and the production `clyote` binary with the Rust image the
 [Dockerfile](../../deploy/Dockerfile) uses and spends nothing the measurement counts. The binary is built
-with `--no-default-features --features http,gcs` by default. Set `GATE_RUNNEL_FEATURES` to
+with `--no-default-features --features http,gcs` by default. Set `GATE_CLYOTE_FEATURES` to
 replace that list. The CLI defaults also include `localfs` and `secrets`. No workload reads BigQuery or PostgreSQL (whose TLS now uses rustls, so it needs no OpenSSL headers). `run` starts each workload in a fresh `debian:bookworm-slim` container (the
 production runtime base) with the limit, no swap, one CPU and a memory-backed `/tmp`, so the process
 tree and its temporary files count. It needs Docker with cgroup v2 and a kernel that has `memory.peak`
 (5.19 or later), and holds the pinned images, which `dev/scripts/memory-cgroup-gate.sh pull` fetches; `run` itself never pulls.
-The Rust [`runnel-ci memory`](../../dev/tools/runnel-ci/README.md) command then judges the evidence, which `run` keeps
-under `target/memory-gate/evidence-<limit>`. `runnel-ci memory-report` renders each release's numbers from that evidence; see [release numbers](release-numbers.md).
+The Rust [`clyote-ci memory`](../../dev/tools/clyote-ci/README.md) command then judges the evidence, which `run` keeps
+under `target/memory-gate/evidence-<limit>`. `clyote-ci memory-report` renders each release's numbers from that evidence; see [release numbers](release-numbers.md).
 
 A workload passes only if all of these hold, **with no exemption for any workload**:
 
@@ -665,8 +665,8 @@ A workload passes only if all of these hold, **with no exemption for any workloa
 
 The workloads go through real TLS to a local provider and the production HTTPS client, with the real
 executor and Avro or Parquet writers. They are not warmed up: the process pays for everything it
-loads. A workload whose process is `production-binary` runs the shipped `runnel` as a child of its
-test binary (`runnel dry-run --json` or `runnel run --json`, trusting only the provider's certificate
+loads. A workload whose process is `production-binary` runs the shipped `clyote` as a child of its
+test binary (`clyote dry-run --json` or `clyote run --json`, trusting only the provider's certificate
 through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds it, the fake GCS the
 `run` workload writes to, and `/tmp`.
 
@@ -676,8 +676,8 @@ through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds i
 | `gate_gzip_jsonl`, `gate_zip_jsonl` | the same rows as one gzip member or one ZIP archive (four files) per page |
 | `gate_parents_extra_fields` | `25 x pages` parents, each handing a field to a child request of five records |
 | `gate_multi_worker`, `gate_multi_worker_pressure`, `gate_multi_worker_pressure_refused` | four streams, four workers; the second on ordinary JSON whose cursor reads an index of the body, so each page is held whole, under the smallest budget (4 MiB) with pages of 1,000 rows of 512 bytes of text; the third with 4 KiB of text per row, a body over the budget, refused |
-| `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `runnel dry-run` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
-| `gate_cli_run_gcs` | the shipped `runnel run` of the default build on the same gzip JSON lines as `gate_cli_gzip_jsonl` (40 and 160 pages): extraction, Avro staging, publication and commit to a fake Cloud Storage in the same cgroup (`RUNNEL_GCS_LOOPBACK_ENDPOINT`, anonymous credentials) |
+| `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `clyote dry-run` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
+| `gate_cli_run_gcs` | the shipped `clyote run` of the default build on the same gzip JSON lines as `gate_cli_gzip_jsonl` (40 and 160 pages): extraction, Avro staging, publication and commit to a fake Cloud Storage in the same cgroup (`CLYOTE_GCS_LOOPBACK_ENDPOINT`, anonymous credentials) |
 | `gate_dedup_overwrite_avro`, `gate_dedup_overwrite_refused` | the bounded dedup mode at 10,000 rows (a tenth repeating keys) and at 40,000 rows, which the default budget refuses |
 | `gate_dedup_append_avro`, `gate_dedup_append_refused` | `append_deduped` at the 512 MiB instance budgets (128 MiB run, 64 MiB buffer), in memory: a committed view of 5,000 rows merged with 5,000 new rows, a tenth of them replacing committed ids; and a view of 40,000 rows with 10,000 new rows, which the buffer refuses |
 | `gate_async_export`, `gate_async_export_refused` | an asynchronous export whose 40,000-row report is held whole, and the same at 160,000 rows, refused |
@@ -697,7 +697,7 @@ aarch64, release build, one run per workload; evidence in
 the archived measurement summaries,
 `integration-gate-512-summary.json` and `-1024-`). The gate passed at 512 MiB and at 1 GiB: 32
 runs, no OOM event, 26 extractions and 6 refusals in each. The cgroup column is `memory.peak`;
-the resident set is the test binary's, or the child's for the `runnel` rows.
+the resident set is the test binary's, or the child's for the `clyote` rows.
 
 | Workload | cgroup peak | Peak resident set | Allocator heap | Records |
 | --- | --- | --- | --- | --- |
@@ -708,8 +708,8 @@ the resident set is the test binary's, or the child's for the `runnel` rows.
 | `gate_parents_extra_fields`, 40 / 160 | 27.7 / 30.9 MiB | 23 / 25 MiB | 1.4 / 5.4 MiB | 5,000 / 20,000 |
 | `gate_multi_worker`, 40 / 160 | 28.0 / 28.2 MiB | 24 / 24 MiB | 2.2 MiB | 40,000 / 160,000 |
 | `gate_multi_worker_pressure`, 40 / 160 | 37.4 / 37.5 MiB | 32 / 33 MiB | 5.6 MiB | 40,000 / 160,000 |
-| `gate_cli_gzip_jsonl` (`runnel`), 40 / 160 | 41.5 / 41.6 MiB | 23 / 23 MiB | n/a | 40,000 / 160,000 |
-| `gate_cli_dense_json` (`runnel`) | 48.0 MiB | 23 MiB | n/a | 1 |
+| `gate_cli_gzip_jsonl` (`clyote`), 40 / 160 | 41.5 / 41.6 MiB | 23 / 23 MiB | n/a | 40,000 / 160,000 |
+| `gate_cli_dense_json` (`clyote`) | 48.0 MiB | 23 MiB | n/a | 1 |
 | `gate_dense_json_page` (ordinary JSON, unchanged manifest) | **34.5 MiB** | 27 MiB | 0.94 MiB | 1 |
 | `gate_json_items_page` | 34.3 MiB | 26 MiB | 0.94 MiB | 1 |
 | `gate_gzip_json_page`, `gate_wide_skipped_object_page` | 26.3 / 32.3 MiB | 23 / 29 MiB | 0.30 / 6.3 MiB | 1 |
@@ -727,7 +727,7 @@ The two `append_deduped` rows were added on 2026-11-13 and have no cgroup figure
 
 The audit's headline case is fixed for the unchanged ordinary-JSON manifest: the 4 MiB dense page that
 took 398.5 MiB of cgroup memory (337 MiB of heap) now takes 34.5 MiB (0.94 MiB of heap), through the test
-binary and, as 48.0 MiB of cgroup memory with a 23 MiB child, through the shipped `runnel`. Nothing about
+binary and, as 48.0 MiB of cgroup memory with a 23 MiB child, through the shipped `clyote`. Nothing about
 the margin changed and nothing is exempt. A process that serves a trivial run already holds about 24 MiB
 resident, so the streamed workloads' 27 to 42 MiB are mostly the process, and the fourfold runs did not
 move it.
@@ -740,15 +740,15 @@ by about 70 MiB, which is the room the default 256 MiB budget leaves. A pipeline
 
 **What the gate does not cover.** Read this before treating a pass as a certificate.
 
-- **`runnel run` is covered against a fake GCS; `runnel serve` admission, BigQuery and DuckDB are not.**
-  `gate_cli_run_gcs` runs the production `runnel run` (the staged-output sink, the commit protocol
+- **`clyote run` is covered against a fake GCS; `clyote serve` admission, BigQuery and DuckDB are not.**
+  `gate_cli_run_gcs` runs the production `clyote run` (the staged-output sink, the commit protocol
   and the real HTTPS source client) in a container against a fake provider and a fake Cloud
-  Storage. `runnel serve` admission and its spawned child, the BigQuery destination (it needs the
+  Storage. `clyote serve` admission and its spawned child, the BigQuery destination (it needs the
   cloud) and the DuckDB destination (it needs a Linux `libduckdb` that is not available without an
   installation) are covered by the in-process workloads and by the unit and integration tests, not
   by a production process under a cgroup. The fake keeps every staged object in memory inside the
   same cgroup (`fake_gcs_retained_bytes` in the result line), so the cgroup peak of that row
-  overstates the `runnel` process by that amount; the child's own peak is `process_peak_rss_kib`.
+  overstates the `clyote` process by that amount; the child's own peak is `process_peak_rss_kib`.
 - **The DuckDB destination is measured on the host only**, above: its resident set grows with the rows.
 - **BigQuery runs against fakes**: the collector and stager are measured by tests (one batch held per
   stream, 64 MiB for a guarded overwrite), not under a cgroup with a real REST client.
@@ -769,7 +769,7 @@ with the cells of `dev/benchmarks/memory/matrix-cells.tsv`; the workloads are `m
 
 ### What each figure measures
 
-- **Linux cells** run the shipped `runnel run` (release build with `http,gcs`) as a child of the test
+- **Linux cells** run the shipped `clyote run` (release build with `http,gcs`) as a child of the test
   binary in a Docker container with a memory limit (512 MiB or 1 GiB), no swap, one CPU, and `/tmp` on tmpfs,
   as the gate does (Docker 29.6 on a Linux 6.8 kernel under colima on macOS, aarch64). The source is a scripted
   TLS provider in the test process, and the destination is a fake Cloud Storage in the same process.
@@ -827,39 +827,39 @@ run again after the spill cap changed.
 
 | Cell | The run | Before: result, wall / CPU s | Before: RSS / cgroup MiB | After 512 MiB: result, wall / CPU s | After: RSS / cgroup MiB | After 1 GiB: result, wall s | After: RSS / cgroup MiB |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `a-n1e3` | 1,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | ok 0.4 s / 0.1 CPU | 30.3 / 48.2 | ok 0.4 s / 0.1 CPU | 29.9 / 48.4 | ok 0.4 s | 29.9 / 48.4 |
-| `a-n1e4` | 10,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | ok 0.8 s / 0.2 CPU | 35.7 / 55.0 | ok 0.3 s / 0.1 CPU | 35.8 / 57.0 | ok 0.5 s | 36.2 / 56.6 |
-| `a-n1e5` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | ok 16.9 s / 2.1 CPU | 47.5 / 94.3 | ok 11.5 s / 1.2 CPU | 48.7 / 92.7 | ok 11.5 s | 48.6 / 92.6 |
-| `a-n1e6` | 1,000,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | refused 60.3 s | 49.5 / 266.7 | ok 14.9 s / 12.0 CPU | 50.3 / 288.8 | ok 24.4 s | 48.9 / 274.4 |
-| `a-n1e5-avro` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, avro, runnel | ok 16.3 s / 1.8 CPU | 33.4 / 93.3 | ok 1.9 s / 1.5 CPU | 33.0 / 92.0 | ok 11.2 s | 33.4 / 92.2 |
-| `a-n5e6-ceiling` | 5,000,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | not run | - | refused 11.7 s | 50.5 / 272.6 | refused 8.6 s | 49.9 / 259.3 |
-| `b-w2k-n1e5` | 100,000 x 2000 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | ok 22.8 s / 7.7 CPU | 66.0 / 297.1 | ok 8.6 s / 6.0 CPU | 65.3 / 294.2 | ok 17.7 s | 66.9 / 295.3 |
-| `b-w20k-n1e4` | 10,000 x 20000 B flat, jsonstatic, page 838, offset, append, parquet, runnel | ok 26.6 s / 6.8 CPU | 71.0 / 337.9 | ok 7.8 s / 5.3 CPU | 69.5 / 313.5 | ok 17.7 s | 69.2 / 310.2 |
-| `b-w20k-n1e3` | 1,000 x 20000 B flat, jsonstatic, page 838, offset, append, parquet, runnel | ok 1.8 s / 0.5 CPU | 64.8 / 110.3 | ok 1.1 s / 0.7 CPU | 65.3 / 112.9 | ok 1.1 s | 64.1 / 113.7 |
-| `b-w1m-flat-n200` | 200 x 1000000 B flat, jsonstatic, page 16, offset, append, parquet, runnel | ok 10.6 s / 5.0 CPU | 93.6 / 360.8 | ok 8.3 s / 5.5 CPU | 93.4 / 331.1 | ok 6.8 s | 97.5 / 339.4 |
-| `c-flat` | 50,000 x 2000 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | ok 20.4 s / 3.2 CPU | 67.1 / 203.8 | ok 3.3 s / 2.2 CPU | 66.0 / 200.7 | ok 3.9 s | 65.1 / 200.0 |
-| `c-nested` | 50,000 x 2000 B nested, jsonstatic, page 1000, offset, append, parquet, runnel | refused 30.5 s | 40.8 / 73.7 | ok 2.1 s / 1.6 CPU | 40.8 / 77.4 | ok 2.8 s | 40.6 / 79.3 |
-| `c-dense` | 50,000 x 2000 B dense, jsonstatic, page 1000, offset, append, parquet, runnel | refused 31.5 s | 36.0 / 56.6 | ok 3.2 s / 2.6 CPU | 39.8 / 67.4 | ok 15.1 s | 39.9 / 68.9 |
-| `c-arrays` | 50,000 x 2000 B arrays, jsonstatic, page 1000, offset, append, parquet, runnel | refused 30.3 s | 38.7 / 61.9 | ok 1.8 s / 1.5 CPU | 38.9 / 68.3 | ok 12.6 s | 39.2 / 69.3 |
-| `c-nested-1m` | 100 x 1000000 B nested, jsonstatic, page 16, offset, append, parquet, runnel | ok 6.8 s / 3.9 CPU | 89.4 / 255.1 | ok 12.8 s / 2.0 CPU | 90.2 / 236.8 | ok 2.3 s | 86.9 / 236.7 |
-| `c-dense-1m` | 100 x 1000000 B dense, jsonstatic, page 16, offset, append, parquet, runnel | refused 0.4 s | 31.2 / 64.9 | refused 0.3 s | 31.2 / 65.5 | refused 0.2 s | 31.2 / 65.9 |
-| `d-json-dynamic` | 100,000 x 200 B flat, jsondynamic, page 1000, offset, append, parquet, runnel | ok 16.7 s / 2.0 CPU | 48.8 / 96.2 | ok 1.3 s / 0.9 CPU | 50.2 / 93.0 | ok 0.9 s | 49.8 / 93.2 |
-| `d-jsonl` | 100,000 x 200 B flat, jsonl, page 1000, offset, append, parquet, runnel | ok 16.6 s / 2.0 CPU | 47.6 / 94.1 | ok 1.2 s / 0.8 CPU | 47.2 / 90.9 | ok 0.9 s | 47.4 / 90.5 |
-| `d-csv` | 100,000 x 200 B flat, csv, page 1000, offset, append, parquet, runnel | refused 0.5 s | 27.7 / 44.3 | ok 11.3 s / 0.9 CPU | 48.9 / 101.0 | ok 11.7 s | 50.5 / 103.2 |
-| `d-gzip` | 100,000 x 200 B flat, gzip, page 1000, offset, append, parquet, runnel | ok 16.7 s / 1.8 CPU | 48.6 / 96.2 | ok 1.1 s / 0.7 CPU | 48.1 / 92.2 | ok 1.8 s | 47.7 / 92.0 |
-| `e-page100` | 100,000 x 200 B flat, jsonstatic, page 100, offset, append, parquet, runnel | ok 49.5 s / 3.1 CPU | 47.6 / 95.2 | ok 11.6 s / 1.1 CPU | 47.4 / 90.4 | ok 12.7 s | 47.9 / 91.7 |
-| `e-page10000` | 100,000 x 200 B flat, jsonstatic, page 10000, offset, append, parquet, runnel | ok 16.3 s / 1.8 CPU | 48.7 / 97.4 | ok 1.1 s / 0.7 CPU | 49.7 / 94.0 | ok 11.9 s | 48.2 / 92.2 |
-| `e-page10000-w2k` | 100,000 x 2000 B flat, jsonstatic, page 8388, offset, append, parquet, runnel | ok 30.6 s / 7.8 CPU | 65.1 / 311.0 | ok 14.9 s / 3.6 CPU | 64.8 / 325.5 | ok 8.3 s | 64.9 / 324.6 |
-| `f-cursor-body` | 100,000 x 200 B flat, jsonstatic, page 1000, cursorbody, append, parquet, runnel | ok 16.5 s / 1.9 CPU | 48.2 / 94.8 | ok 11.0 s / 0.7 CPU | 47.6 / 90.9 | ok 1.1 s | 47.4 / 90.8 |
-| `f-cursor-header` | 100,000 x 200 B flat, jsonstatic, page 1000, cursorheader, append, parquet, runnel | ok 15.9 s / 1.4 CPU | 48.7 / 94.6 | ok 11.0 s / 0.7 CPU | 47.2 / 92.9 | ok 1.0 s | 48.7 / 100.9 |
-| `f-substream` | 100,000 x 200 B flat, jsonstatic, page 1000, substream, append, parquet, runnel | refused 47.2 s | 48.2 / 95.1 | ok 11.4 s / 0.9 CPU | 47.4 / 90.2 | ok 1.4 s | 47.3 / 89.9 |
-| `g-overwrite` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, overwrite, parquet, runnel | ok 17.3 s / 2.8 CPU | 48.8 / 98.6 | ok 11.0 s / 0.7 CPU | 48.6 / 93.2 | ok 1.0 s | 48.5 / 92.4 |
-| `g-dedup-n1e4` | 10,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped, parquet, runnel | ok 1.3 s / 0.4 CPU | 67.7 / 92.0 | ok 0.7 s / 0.2 CPU | 69.0 / 92.3 | ok 0.7 s | 69.3 / 92.6 |
-| `g-dedup-n1e5` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped, parquet, runnel | refused 2.5 s | 79.4 / 96.4 | refused 0.8 s | 85.7 / 241.4 | refused 1.0 s | 144.8 / 260.0 |
-| `g-dedup-spill-n1e5` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped+spill, parquet, runnel | ok 18.0 s / 3.0 CPU | 79.4 / 242.9 | refused 1.3 s | 52.1 / 249.8 | ok 13.3 s | 110.3 / 428.9 |
-| `h-parquet-runnel` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, runnel | ok 17.2 s / 2.3 CPU | 47.7 / 95.4 | ok 1.8 s / 1.3 CPU | 47.7 / 91.5 | ok 1.0 s | 48.6 / 91.3 |
-| `h-avro-runnel` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, avro, runnel | ok 17.2 s / 2.4 CPU | 33.0 / 91.1 | ok 1.9 s / 1.4 CPU | 33.0 / 92.2 | ok 1.1 s | 33.0 / 90.7 |
-| `g-dedup-spill-n4e4` | 40,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped+spill, parquet, runnel | not run | - | ok 1.9 s / 1.3 CPU | 78.6 / 237.8 | ok 1.8 s | 117.4 / 234.7 |
+| `a-n1e3` | 1,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | ok 0.4 s / 0.1 CPU | 30.3 / 48.2 | ok 0.4 s / 0.1 CPU | 29.9 / 48.4 | ok 0.4 s | 29.9 / 48.4 |
+| `a-n1e4` | 10,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | ok 0.8 s / 0.2 CPU | 35.7 / 55.0 | ok 0.3 s / 0.1 CPU | 35.8 / 57.0 | ok 0.5 s | 36.2 / 56.6 |
+| `a-n1e5` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | ok 16.9 s / 2.1 CPU | 47.5 / 94.3 | ok 11.5 s / 1.2 CPU | 48.7 / 92.7 | ok 11.5 s | 48.6 / 92.6 |
+| `a-n1e6` | 1,000,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | refused 60.3 s | 49.5 / 266.7 | ok 14.9 s / 12.0 CPU | 50.3 / 288.8 | ok 24.4 s | 48.9 / 274.4 |
+| `a-n1e5-avro` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, avro, clyote | ok 16.3 s / 1.8 CPU | 33.4 / 93.3 | ok 1.9 s / 1.5 CPU | 33.0 / 92.0 | ok 11.2 s | 33.4 / 92.2 |
+| `a-n5e6-ceiling` | 5,000,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | not run | - | refused 11.7 s | 50.5 / 272.6 | refused 8.6 s | 49.9 / 259.3 |
+| `b-w2k-n1e5` | 100,000 x 2000 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | ok 22.8 s / 7.7 CPU | 66.0 / 297.1 | ok 8.6 s / 6.0 CPU | 65.3 / 294.2 | ok 17.7 s | 66.9 / 295.3 |
+| `b-w20k-n1e4` | 10,000 x 20000 B flat, jsonstatic, page 838, offset, append, parquet, clyote | ok 26.6 s / 6.8 CPU | 71.0 / 337.9 | ok 7.8 s / 5.3 CPU | 69.5 / 313.5 | ok 17.7 s | 69.2 / 310.2 |
+| `b-w20k-n1e3` | 1,000 x 20000 B flat, jsonstatic, page 838, offset, append, parquet, clyote | ok 1.8 s / 0.5 CPU | 64.8 / 110.3 | ok 1.1 s / 0.7 CPU | 65.3 / 112.9 | ok 1.1 s | 64.1 / 113.7 |
+| `b-w1m-flat-n200` | 200 x 1000000 B flat, jsonstatic, page 16, offset, append, parquet, clyote | ok 10.6 s / 5.0 CPU | 93.6 / 360.8 | ok 8.3 s / 5.5 CPU | 93.4 / 331.1 | ok 6.8 s | 97.5 / 339.4 |
+| `c-flat` | 50,000 x 2000 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | ok 20.4 s / 3.2 CPU | 67.1 / 203.8 | ok 3.3 s / 2.2 CPU | 66.0 / 200.7 | ok 3.9 s | 65.1 / 200.0 |
+| `c-nested` | 50,000 x 2000 B nested, jsonstatic, page 1000, offset, append, parquet, clyote | refused 30.5 s | 40.8 / 73.7 | ok 2.1 s / 1.6 CPU | 40.8 / 77.4 | ok 2.8 s | 40.6 / 79.3 |
+| `c-dense` | 50,000 x 2000 B dense, jsonstatic, page 1000, offset, append, parquet, clyote | refused 31.5 s | 36.0 / 56.6 | ok 3.2 s / 2.6 CPU | 39.8 / 67.4 | ok 15.1 s | 39.9 / 68.9 |
+| `c-arrays` | 50,000 x 2000 B arrays, jsonstatic, page 1000, offset, append, parquet, clyote | refused 30.3 s | 38.7 / 61.9 | ok 1.8 s / 1.5 CPU | 38.9 / 68.3 | ok 12.6 s | 39.2 / 69.3 |
+| `c-nested-1m` | 100 x 1000000 B nested, jsonstatic, page 16, offset, append, parquet, clyote | ok 6.8 s / 3.9 CPU | 89.4 / 255.1 | ok 12.8 s / 2.0 CPU | 90.2 / 236.8 | ok 2.3 s | 86.9 / 236.7 |
+| `c-dense-1m` | 100 x 1000000 B dense, jsonstatic, page 16, offset, append, parquet, clyote | refused 0.4 s | 31.2 / 64.9 | refused 0.3 s | 31.2 / 65.5 | refused 0.2 s | 31.2 / 65.9 |
+| `d-json-dynamic` | 100,000 x 200 B flat, jsondynamic, page 1000, offset, append, parquet, clyote | ok 16.7 s / 2.0 CPU | 48.8 / 96.2 | ok 1.3 s / 0.9 CPU | 50.2 / 93.0 | ok 0.9 s | 49.8 / 93.2 |
+| `d-jsonl` | 100,000 x 200 B flat, jsonl, page 1000, offset, append, parquet, clyote | ok 16.6 s / 2.0 CPU | 47.6 / 94.1 | ok 1.2 s / 0.8 CPU | 47.2 / 90.9 | ok 0.9 s | 47.4 / 90.5 |
+| `d-csv` | 100,000 x 200 B flat, csv, page 1000, offset, append, parquet, clyote | refused 0.5 s | 27.7 / 44.3 | ok 11.3 s / 0.9 CPU | 48.9 / 101.0 | ok 11.7 s | 50.5 / 103.2 |
+| `d-gzip` | 100,000 x 200 B flat, gzip, page 1000, offset, append, parquet, clyote | ok 16.7 s / 1.8 CPU | 48.6 / 96.2 | ok 1.1 s / 0.7 CPU | 48.1 / 92.2 | ok 1.8 s | 47.7 / 92.0 |
+| `e-page100` | 100,000 x 200 B flat, jsonstatic, page 100, offset, append, parquet, clyote | ok 49.5 s / 3.1 CPU | 47.6 / 95.2 | ok 11.6 s / 1.1 CPU | 47.4 / 90.4 | ok 12.7 s | 47.9 / 91.7 |
+| `e-page10000` | 100,000 x 200 B flat, jsonstatic, page 10000, offset, append, parquet, clyote | ok 16.3 s / 1.8 CPU | 48.7 / 97.4 | ok 1.1 s / 0.7 CPU | 49.7 / 94.0 | ok 11.9 s | 48.2 / 92.2 |
+| `e-page10000-w2k` | 100,000 x 2000 B flat, jsonstatic, page 8388, offset, append, parquet, clyote | ok 30.6 s / 7.8 CPU | 65.1 / 311.0 | ok 14.9 s / 3.6 CPU | 64.8 / 325.5 | ok 8.3 s | 64.9 / 324.6 |
+| `f-cursor-body` | 100,000 x 200 B flat, jsonstatic, page 1000, cursorbody, append, parquet, clyote | ok 16.5 s / 1.9 CPU | 48.2 / 94.8 | ok 11.0 s / 0.7 CPU | 47.6 / 90.9 | ok 1.1 s | 47.4 / 90.8 |
+| `f-cursor-header` | 100,000 x 200 B flat, jsonstatic, page 1000, cursorheader, append, parquet, clyote | ok 15.9 s / 1.4 CPU | 48.7 / 94.6 | ok 11.0 s / 0.7 CPU | 47.2 / 92.9 | ok 1.0 s | 48.7 / 100.9 |
+| `f-substream` | 100,000 x 200 B flat, jsonstatic, page 1000, substream, append, parquet, clyote | refused 47.2 s | 48.2 / 95.1 | ok 11.4 s / 0.9 CPU | 47.4 / 90.2 | ok 1.4 s | 47.3 / 89.9 |
+| `g-overwrite` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, overwrite, parquet, clyote | ok 17.3 s / 2.8 CPU | 48.8 / 98.6 | ok 11.0 s / 0.7 CPU | 48.6 / 93.2 | ok 1.0 s | 48.5 / 92.4 |
+| `g-dedup-n1e4` | 10,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped, parquet, clyote | ok 1.3 s / 0.4 CPU | 67.7 / 92.0 | ok 0.7 s / 0.2 CPU | 69.0 / 92.3 | ok 0.7 s | 69.3 / 92.6 |
+| `g-dedup-n1e5` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped, parquet, clyote | refused 2.5 s | 79.4 / 96.4 | refused 0.8 s | 85.7 / 241.4 | refused 1.0 s | 144.8 / 260.0 |
+| `g-dedup-spill-n1e5` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped+spill, parquet, clyote | ok 18.0 s / 3.0 CPU | 79.4 / 242.9 | refused 1.3 s | 52.1 / 249.8 | ok 13.3 s | 110.3 / 428.9 |
+| `h-parquet-clyote` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, parquet, clyote | ok 17.2 s / 2.3 CPU | 47.7 / 95.4 | ok 1.8 s / 1.3 CPU | 47.7 / 91.5 | ok 1.0 s | 48.6 / 91.3 |
+| `h-avro-clyote` | 100,000 x 200 B flat, jsonstatic, page 1000, offset, append, avro, clyote | ok 17.2 s / 2.4 CPU | 33.0 / 91.1 | ok 1.9 s / 1.4 CPU | 33.0 / 92.2 | ok 1.1 s | 33.0 / 90.7 |
+| `g-dedup-spill-n4e4` | 40,000 x 200 B flat, jsonstatic, page 1000, offset, append_deduped+spill, parquet, clyote | not run | - | ok 1.9 s / 1.3 CPU | 78.6 / 237.8 | ok 1.8 s | 117.4 / 234.7 |
 
 ### Cells at a 256 MiB instance (2026-11-19)
 
@@ -867,8 +867,8 @@ The question: the product target is a 256 MiB container, yet every cell was refu
 256 MiB profile while the 512 MiB profile ran them at 43 to 54 MiB of RSS. The refusal was the writer buffer
 reservation (see [Resource controls](#resource-controls)): 64 MiB plus 18 MiB kept free is 82 MiB, over the
 72 MiB budget. The run ended `execution_failed` with no event, before its first request. With the writer
-limit following the budget (36 MiB at 72 MiB) the same cells run. The shipped `runnel run` (release,
-`http,gcs`) with `RUNNEL_INSTANCE_MEMORY_BYTES` set to 256 MiB, default settings, one process per cell
+limit following the budget (36 MiB at 72 MiB) the same cells run. The shipped `clyote run` (release,
+`http,gcs`) with `CLYOTE_INSTANCE_MEMORY_BYTES` set to 256 MiB, default settings, one process per cell
 (`dev/benchmarks/memory/matrix-cells.tsv`, cells `i-256-*`); the peak is `/usr/bin/time -l` on macOS ARM64 with
 `MallocLargeCache=0`:
 
@@ -928,14 +928,14 @@ figure is a cgroup measurement: a run in a 256 MiB container on the hosted gate 
 | `g-dedup-n1e4` | committed, 14.8, 0.1, 17 | committed, 14.8, 0.1, 8 |
 | `g-dedup-n1e5` | Execution(DedupBufferExceeded), 44.4, 0.3, 43 | Execution(DedupBufferExceeded), 48.0, 0.2, 8 |
 | `g-dedup-spill-n1e5` | Execution(DedupBufferExceeded), 44.4, 0.3, 43 | Execution(DedupBufferExceeded), 48.0, 0.2, 8 |
-| `h-parquet-runnel` | committed, 2.8, 1.1, 106 | committed, 2.7, 0.7, 7 |
-| `h-avro-runnel` | committed, 2.5, 1.2, 106 | committed, 2.4, 0.9, 7 |
+| `h-parquet-clyote` | committed, 2.8, 1.1, 106 | committed, 2.7, 0.7, 7 |
+| `h-avro-clyote` | committed, 2.5, 1.2, 106 | committed, 2.4, 0.9, 7 |
 
 The pointer reads of a run go from one for each batch to a constant 7 whatever the number of batches. The heap is unchanged: the fixes below are about time and diagnosis.
 
 ### Causes, in the order of the cells each explains
 
-1. **A read of the commit pointer for every batch** (`runnel/core/src/execution/runner/read_window.rs`,
+1. **A read of the commit pointer for every batch** (`clyote/core/src/execution/runner/read_window.rs`,
    `map_judged_records`, through `LeaseSupervisor::record_context`, `execution/lease.rs`, to
    `commit/metadata.rs::read_record_context`). A batch is 1,000 records or 1 MiB of estimated heap, so wide records
    and tiny nested objects make thousands of reads: 7,156 for 50,000 dense records of 2 KB. It explains every slow
@@ -947,7 +947,7 @@ The pointer reads of a run go from one for each batch to a constant 7 whatever t
    Fixed in `2e354c2b`.
 3. **A refusal leaves only `execution_failed`** (`execution/execute_commit.rs` lines 511 and 707 write the closed
    outcome code set that `commit/recovery.rs` accepts). A record over `resources.record_bytes`, a quota, the memory budget and the
-   dedup buffer all looked alike; the registered `RNL-EXECUTION-DEDUP-BUFFER-EXCEEDED` reached no output. Changing the
+   dedup buffer all looked alike; the registered `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED` reached no output. Changing the
    outcome set changes what a run records, so the cause goes to an event. Fixed in `2a842876`, `99cf58ca`, `0aaa55bb`.
 4. **A spill cap above what the instance can hold** (`common/runtime/src/resources.rs`). The spill cap
    defaulted to 1 GiB while Cloud Run's local filesystem is memory. Fixed in `8896086c`.
@@ -972,13 +972,13 @@ The pointer reads of a run go from one for each batch to a constant 7 whatever t
 ### Dedup spill on Cloud Run: options
 
 The in-memory merge is bounded (an eighth of the instance) and refuses with
-`RNL-EXECUTION-DEDUP-BUFFER-EXCEEDED`. The spill merge is flat in memory but writes sorted runs to a directory, which
+`CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`. The spill merge is flat in memory but writes sorted runs to a directory, which
 on Cloud Run is memory: `g-dedup-spill-n1e5` held about 270 MiB of spill, 79 MiB of RSS and a 433 MiB cgroup peak at
-512 MiB before the cap; it is now refused at the 128 MiB cap with `RNL-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`. Spill
+512 MiB before the cap; it is now refused at the 128 MiB cap with `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`. Spill
 therefore only moves the ceiling from an eighth of the instance to a quarter of it. Options for a spill that does not
 use the container's memory:
 
-1. **A mounted volume** (Cloud Run volume mount on Filestore or GCS FUSE): no code change, `RUNNEL_DEDUP_SPILL_DIR` on the
+1. **A mounted volume** (Cloud Run volume mount on Filestore or GCS FUSE): no code change, `CLYOTE_DEDUP_SPILL_DIR` on the
    mount and a cap set explicitly. GCS FUSE is slow for the many small sequential files of a merge, and Filestore is
    infrastructure per pipeline.
 2. **Sorted runs in the object store.** Write each sorted run as an object under the attempt's staging path (the commit
@@ -1074,9 +1074,9 @@ runtime limit or default. The options are:
    on local storage, then merge by primary key. This makes dedup memory flat like
    the streaming modes. Cloud Run's local filesystem is in memory unless a volume
    is mounted, so this needs a mounted volume to help. **Implemented and enabled by default:**
-   see Dedup spill under GCS deduplication. Runs spill under `RUNNEL_DEDUP_SPILL_DIR` when set,
+   see Dedup spill under GCS deduplication. Runs spill under `CLYOTE_DEDUP_SPILL_DIR` when set,
    or under the system's temporary directory when unset and writable (except `incremental_merge: true`,
-   which stays in memory unless `RUNNEL_DEDUP_SPILL_DIR` is set). Options 1 and 3 apply when a run
+   which stays in memory unless `CLYOTE_DEDUP_SPILL_DIR` is set). Options 1 and 3 apply when a run
    uses the in-memory merge.
 3. **Keep the current ceiling and size instances for it.** Use 8 GiB and 2 vCPU for
    dedup pipelines that can reach the maximum budget.
@@ -1085,14 +1085,14 @@ The removed input clones lower peak memory during compaction. The choices above
 remain relevant because dedup still buffers the bounded input and winner rows.
 
 **Decision (spill mode):** option 2 is enabled by default, spilling under
-`RUNNEL_DEDUP_SPILL_DIR` when set or the system's temporary directory otherwise (except
+`CLYOTE_DEDUP_SPILL_DIR` when set or the system's temporary directory otherwise (except
 `incremental_merge: true`, which stays in memory unless the variable is set). The allocator benchmark (`dev/benchmarks/memory`, debug build, 2026-11-13) measured the golden
 `append_deduped` input (10,000 committed rows, 10,000 new rows, a tenth overlapping): with a 4 MiB
 buffer the in-memory mode refuses it, and spill mode publishes the same 19,000 rows (the pinned
 digest) at a heap peak of 6.2 MiB, against 48 MiB for the in-memory merge with its 64 MiB default
 buffer; with a view four times larger the spill peak stays at 6.2 MiB. These are heap figures from
 the counting allocator, not RSS, cgroup or Cloud Run figures. Choosing a disk-backed volume for
-`RUNNEL_DEDUP_SPILL_DIR` on Cloud Run (where `/tmp` is memory-backed) remains a deployment decision.
+`CLYOTE_DEDUP_SPILL_DIR` on Cloud Run (where `/tmp` is memory-backed) remains a deployment decision.
 
 **Decision (dedup budget):** the committed-view read is now bounded by the sink's remaining
 budget, and the dedup buffer defaults to an eighth of the instance memory for instances up to

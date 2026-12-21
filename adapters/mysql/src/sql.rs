@@ -1,17 +1,17 @@
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use clyote_core::commit::CommitError;
 use mysql_async::Value as Parameter;
-use runnel_core::commit::CommitError;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
 const INVALID: CommitError = CommitError::InvalidPreparedOutput;
-pub const KEY: &str = "_runnel_key";
-pub use runnel_core::output_contract::PAYLOAD_COLUMN as PAYLOAD;
-use runnel_core::output_contract::{
+pub const KEY: &str = "_clyote_key";
+pub use clyote_core::output_contract::PAYLOAD_COLUMN as PAYLOAD;
+use clyote_core::output_contract::{
     CONTROL_COLUMNS, ContractColumn, LogicalType, PAYLOAD as PAYLOAD_CONTRACT,
 };
-pub const CURSOR: &str = "_runnel_cursor_rank";
-const ORDINAL: &str = "_runnel_stage_ordinal";
+pub const CURSOR: &str = "_clyote_cursor_rank";
+const ORDINAL: &str = "_clyote_stage_ordinal";
 
 pub fn valid_identifier(name: &str) -> bool {
     !name.is_empty()
@@ -94,11 +94,11 @@ impl Kind {
                 // Only a number declared with `format: decimal` carries a precision and a scale.
                 let declared = schema.get("format").and_then(Value::as_str) == Some("decimal");
                 let precision = schema
-                    .get("x-runnel-precision")
+                    .get("x-clyote-precision")
                     .and_then(Value::as_u64)
                     .filter(|_| declared);
                 let scale = schema
-                    .get("x-runnel-scale")
+                    .get("x-clyote-scale")
                     .and_then(Value::as_u64)
                     .filter(|_| declared);
                 let (precision, scale) = match (precision, scale) {
@@ -261,7 +261,7 @@ pub fn columns(schema: &Value) -> Result<Vec<Column>, CommitError> {
     if let Some(properties) = schema.get("properties") {
         for (name, field) in properties.as_object().ok_or(INVALID)? {
             if !valid_identifier(name)
-                || runnel_core::output_contract::is_reserved_column(&name.to_ascii_lowercase())
+                || clyote_core::output_contract::is_reserved_column(&name.to_ascii_lowercase())
                 || !names.insert(name.to_lowercase())
             {
                 return Err(INVALID);
@@ -427,14 +427,14 @@ pub fn move_rows(
         .collect::<Vec<_>>()
         .join(", ");
     let incoming = (0..columns.len())
-        .map(|index| format!("_runnel_ranked.incoming_{index}"))
+        .map(|index| format!("_clyote_ranked.incoming_{index}"))
         .collect::<Vec<_>>()
         .join(", ");
     let mut sql = format!(
-        "INSERT INTO {target} ({list}) SELECT {incoming} FROM (SELECT {source_columns}, ROW_NUMBER() OVER (PARTITION BY {key} ORDER BY {cursor} DESC, {ordinal} DESC) AS winner_rank FROM {stage}) AS _runnel_ranked WHERE _runnel_ranked.winner_rank = 1"
+        "INSERT INTO {target} ({list}) SELECT {incoming} FROM (SELECT {source_columns}, ROW_NUMBER() OVER (PARTITION BY {key} ORDER BY {cursor} DESC, {ordinal} DESC) AS winner_rank FROM {stage}) AS _clyote_ranked WHERE _clyote_ranked.winner_rank = 1"
     );
     if update {
-        let incoming_cursor = format!("_runnel_ranked.incoming_{}", columns.len() - 1);
+        let incoming_cursor = format!("_clyote_ranked.incoming_{}", columns.len() - 1);
         let old_cursor = format!("{target}.{cursor}");
         let condition = format!("{old_cursor} IS NULL OR {incoming_cursor} >= {old_cursor}");
         // MySQL evaluates assignments left-to-right. Update the rank after all data columns.
@@ -444,7 +444,7 @@ pub fn move_rows(
             .filter(|(_, column)| **column != key)
             .map(|(index, column)| {
                 format!(
-                    "{column} = IF({condition}, _runnel_ranked.incoming_{index}, {target}.{column})"
+                    "{column} = IF({condition}, _clyote_ranked.incoming_{index}, {target}.{column})"
                 )
             })
             .collect::<Vec<_>>();
@@ -502,7 +502,7 @@ pub fn repair_delete_window(
 fn repair_ranked(stage: &str, keys: &[String]) -> String {
     let partition: Vec<String> = keys.iter().map(|key| quote(key)).collect();
     format!(
-        "(SELECT {stage_q}.*, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {} DESC) AS runnel_rank FROM {stage_q}) AS runnel_winner",
+        "(SELECT {stage_q}.*, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {} DESC) AS clyote_rank FROM {stage_q}) AS clyote_winner",
         partition.join(", "),
         quote(ORDINAL),
         stage_q = quote(stage)
@@ -520,10 +520,10 @@ fn same_key(left: &str, right: &str, keys: &[String]) -> String {
 /// goes, so the staged row takes its place.
 pub fn repair_delete_changed(stage: &str, target: &str, keys: &[String]) -> String {
     format!(
-        "DELETE runnel_existing FROM {} AS runnel_existing JOIN {} ON runnel_winner.runnel_rank = 1 AND {} WHERE NOT (runnel_existing.{payload} <=> runnel_winner.{payload})",
+        "DELETE clyote_existing FROM {} AS clyote_existing JOIN {} ON clyote_winner.clyote_rank = 1 AND {} WHERE NOT (clyote_existing.{payload} <=> clyote_winner.{payload})",
         quote(target),
         repair_ranked(stage, keys),
-        same_key("runnel_existing", "runnel_winner", keys),
+        same_key("clyote_existing", "clyote_winner", keys),
         payload = quote(PAYLOAD)
     )
 }
@@ -539,14 +539,14 @@ pub fn repair_insert_absent(
     let names = names(columns, false);
     let winner: Vec<String> = names
         .iter()
-        .map(|name| format!("runnel_winner.{name}"))
+        .map(|name| format!("clyote_winner.{name}"))
         .collect();
     format!(
-        "INSERT INTO {t} ({}) SELECT {} FROM {} WHERE runnel_winner.runnel_rank = 1 AND NOT EXISTS (SELECT 1 FROM {t} AS runnel_existing WHERE {})",
+        "INSERT INTO {t} ({}) SELECT {} FROM {} WHERE clyote_winner.clyote_rank = 1 AND NOT EXISTS (SELECT 1 FROM {t} AS clyote_existing WHERE {})",
         names.join(", "),
         winner.join(", "),
         repair_ranked(stage, keys),
-        same_key("runnel_existing", "runnel_winner", keys),
+        same_key("clyote_existing", "clyote_winner", keys),
         t = quote(target)
     )
 }

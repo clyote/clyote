@@ -1,8 +1,8 @@
 //! Shared Key authorization of Blob service requests: the string to sign and its HMAC-SHA256
 //! signature, as the Blob service REST API defines them.
 use base64::Engine as _;
+use clyote_core::execution::ExecutionError;
 use hmac::{Hmac, KeyInit, Mac};
-use runnel_core::execution::ExecutionError;
 use sha2::Sha256;
 use std::collections::BTreeMap;
 

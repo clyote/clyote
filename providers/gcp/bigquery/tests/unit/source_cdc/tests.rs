@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::SourceSyncMode;
-use runnel_core::execution::{
+use clyote_core::commit::SourceSyncMode;
+use clyote_core::execution::{
     Clock, ExecutionError, ExecutionOutcome, HttpMethod, HttpPort, HttpRequest, HttpResponse,
     Limits, Mode, RecordSink, SecretPort, SecretValue, SelectedStreamDescriptor,
 };
-use runnel_core::sources::SourceRunContext;
+use clyote_core::sources::SourceRunContext;
 use serde_json::{Value, json};
 
 use super::*;
@@ -228,7 +228,7 @@ fn snapshot_is_pinned_polled_and_read_through_its_last_page() {
     let ids: Vec<_> = run.records.iter().map(|r| r["id"].clone()).collect();
     assert_eq!(ids, vec![json!(1), json!(2)]);
     for record in &run.records {
-        assert_eq!(record["_runnel_cdc_op"], json!("r"));
+        assert_eq!(record["_clyote_cdc_op"], json!("r"));
         assert_eq!(
             record[CDC_CURSOR_COLUMN],
             json!("2026-06-10T11:50:00.000000Z")
@@ -302,15 +302,15 @@ fn resume_reads_half_open_intervals_of_at_most_one_day() {
         ]
     );
     assert_eq!(run.records.len(), 2);
-    assert_eq!(run.records[0]["_runnel_cdc_op"], json!("c"));
+    assert_eq!(run.records[0]["_clyote_cdc_op"], json!("c"));
     assert_eq!(
         run.records[0][CDC_CURSOR_COLUMN],
         json!("2026-06-08T06:00:00.000000Z")
     );
-    assert_eq!(run.records[0]["_runnel_cdc_deleted_at"], Value::Null);
-    assert_eq!(run.records[1]["_runnel_cdc_op"], json!("d"));
+    assert_eq!(run.records[0]["_clyote_cdc_deleted_at"], Value::Null);
+    assert_eq!(run.records[1]["_clyote_cdc_op"], json!("d"));
     assert_eq!(
-        run.records[1]["_runnel_cdc_deleted_at"],
+        run.records[1]["_clyote_cdc_deleted_at"],
         run.records[1][CDC_CURSOR_COLUMN]
     );
     assert!(run.records[0].get("_CHANGE_TYPE").is_none());
@@ -408,7 +408,7 @@ fn a_full_refresh_selection_reads_a_snapshot_and_not_the_changes_after_a_committ
     );
     run.result.expect("full refresh");
     assert_eq!(run.seen, vec![SNAPSHOT_SQL.to_owned()]);
-    assert_eq!(run.records[0]["_runnel_cdc_op"], json!("r"));
+    assert_eq!(run.records[0]["_clyote_cdc_op"], json!("r"));
 }
 
 #[test]

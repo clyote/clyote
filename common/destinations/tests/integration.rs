@@ -1,4 +1,4 @@
-//! The one integration test executable of `runnel-destinations`.
+//! The one integration test executable of `clyote-destinations`.
 //!
 //! Cargo links one executable for every file of `tests/`, so the test files are modules of this
 //! file and `Cargo.toml` sets `autotests = false`. To add a test, put the file next to this one and

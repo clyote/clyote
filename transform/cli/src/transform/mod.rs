@@ -1,9 +1,9 @@
 //! The composition root's side of the `transform` block.
 //!
-//! Runnel Transform runs every output's SQL over named Arrow batches, one list of batches per input stream.
+//! Clyote Transform runs every output's SQL over named Arrow batches, one list of batches per input stream.
 //! Each result is then checked against its destination table schema, so the caller receives either
 //! every output, checked, or one diagnostic and nothing. No output reaches a commit on a failure.
-//! Runnel Transform itself reads no file and opens no connection; the reserved `_runnel_*` columns are
+//! Clyote Transform itself reads no file and opens no connection; the reserved `_clyote_*` columns are
 //! checked here, and for an Iceberg destination so are the field IDs, from the destination schema
 //! the caller supplies.
 //!
@@ -16,13 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::{Schema, SchemaRef};
-use runnel_core::Diagnostic;
-use runnel_transform::{LimitKind, Limits, TransformError};
+use clyote_core::Diagnostic;
+use clyote_transform::{LimitKind, Limits, TransformError};
 
-pub use runnel_runtime::derived::{convert, family, guard, shared, sink, spool};
+pub use clyote_runtime::derived::{convert, family, guard, shared, sink, spool};
 pub mod run;
-pub use runnel_runtime::derived::target::TargetKind;
-use runnel_runtime::derived::target::{check_target, output_path, reserved_column, reserved_name};
+pub use clyote_runtime::derived::target::TargetKind;
+use clyote_runtime::derived::target::{check_target, output_path, reserved_column, reserved_name};
 #[cfg(test)]
 #[path = "../../tests/unit/transform/tests.rs"]
 mod tests;
@@ -58,7 +58,7 @@ pub fn check_targets(
     for table in outputs.keys() {
         let target = targets.get(table).ok_or_else(|| {
             diagnostic(
-                "RNL-TRANSFORM-TARGET-MISSING",
+                "CLY-TRANSFORM-TARGET-MISSING",
                 output_path(table),
                 "An output table has no destination table schema to check its rows against.",
             )
@@ -109,7 +109,7 @@ pub fn run_outputs_cancellable(
         .iter()
         .map(|(table, sql)| (table.as_str(), sql.as_str()))
         .collect();
-    let ran = runnel_transform::run_cancellable(inputs, &requested, limits, max_query, cancel)
+    let ran = clyote_transform::run_cancellable(inputs, &requested, limits, max_query, cancel)
         .map_err(|error| match error {
             TransformError::Cancelled { .. } => Stop::Cancelled,
             other => Stop::Refused(engine_diagnostic(other)),
@@ -133,7 +133,7 @@ pub enum StreamStop<E> {
     Emit(E),
 }
 
-/// What [`runnel_transform::run_streaming`] returns to [`stream_output`]: the engine's error, or a stop
+/// What [`clyote_transform::run_streaming`] returns to [`stream_output`]: the engine's error, or a stop
 /// raised while a result batch was handed on.
 enum Streamed<E> {
     Engine(TransformError),
@@ -156,7 +156,7 @@ impl<E> From<TransformError> for Streamed<E> {
 pub fn stream_output<E>(
     table: &str,
     sql: &str,
-    inputs: &BTreeMap<String, std::sync::Arc<dyn runnel_transform::Relation>>,
+    inputs: &BTreeMap<String, std::sync::Arc<dyn clyote_transform::Relation>>,
     target: &SchemaRef,
     kind: TargetKind,
     limits: &Limits,
@@ -165,7 +165,7 @@ pub fn stream_output<E>(
     mut emit: impl FnMut(RecordBatch) -> Result<(), E>,
 ) -> Result<(), StreamStop<E>> {
     check_target(table, target, kind).map_err(StreamStop::Refused)?;
-    let ran = runnel_transform::run_streaming(
+    let ran = clyote_transform::run_streaming(
         inputs,
         &[(table, sql)],
         limits,
@@ -254,7 +254,7 @@ fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Dia
 }
 
 /// Prints one line that names why the SQL of an output failed, below the diagnostic. The text is
-/// Runnel Transform's: the engine's planning message (columns, functions and SQL fragments, at most 512
+/// Clyote Transform's: the engine's planning message (columns, functions and SQL fragments, at most 512
 /// bytes), or only the class of an error raised while the query ran over the input. It never holds a
 /// value of the input. The line goes to standard error and nowhere else: the structured log and the
 /// run outcome carry the registered code only.
@@ -295,7 +295,7 @@ fn engine_diagnostic(error: TransformError) -> Diagnostic {
         TransformError::Sql { output, message } => {
             emit_detail(format!("transform output {output}: SQL: {message}"));
             diagnostic(
-                "RNL-TRANSFORM-SQL-INVALID",
+                "CLY-TRANSFORM-SQL-INVALID",
                 format!("{}/sql", output_path(&output)),
                 "The output SQL does not parse, plan or run as one SELECT over the input streams.",
             )
@@ -305,13 +305,13 @@ fn engine_diagnostic(error: TransformError) -> Diagnostic {
                 "transform output {output}: the SQL reads relation {relation}, which is not an input stream of this run"
             ));
             diagnostic(
-                "RNL-TRANSFORM-INPUT-INVALID",
+                "CLY-TRANSFORM-INPUT-INVALID",
                 format!("{}/sql", output_path(&output)),
                 "The SQL reads a relation that is not an input stream.",
             )
         }
         TransformError::Schema { relation, .. } => diagnostic(
-            "RNL-TRANSFORM-INPUT-INVALID",
+            "CLY-TRANSFORM-INPUT-INVALID",
             format!("/streams/{relation}"),
             "An input stream has no batches, or its batches do not share one schema.",
         ),
@@ -320,13 +320,13 @@ fn engine_diagnostic(error: TransformError) -> Diagnostic {
                 "transform input {relation}: the stream could not be read: {message}"
             ));
             diagnostic(
-                "RNL-TRANSFORM-INPUT-INVALID",
+                "CLY-TRANSFORM-INPUT-INVALID",
                 format!("/streams/{relation}"),
                 "An input stream could not be read.",
             )
         }
         TransformError::InvalidRequest { .. } => diagnostic(
-            "RNL-TRANSFORM-INPUT-INVALID",
+            "CLY-TRANSFORM-INPUT-INVALID",
             "/transform".to_owned(),
             "The transform request is malformed: its outputs or input names are not valid.",
         ),
@@ -342,24 +342,24 @@ fn engine_diagnostic(error: TransformError) -> Diagnostic {
                 .map_or_else(|| "/transform".to_owned(), output_path);
             match kind {
                 LimitKind::Duration => diagnostic(
-                    "RNL-TRANSFORM-STAGE-TIMEOUT",
+                    "CLY-TRANSFORM-STAGE-TIMEOUT",
                     path,
                     "A query ran longer than the time the run's lease leaves it, so the stage stopped before any output committed.",
                 ),
                 _ => diagnostic(
-                    "RNL-TRANSFORM-LIMIT-EXCEEDED",
+                    "CLY-TRANSFORM-LIMIT-EXCEEDED",
                     path,
                     "The transform exceeded its row or memory limit, so it stopped without output.",
                 ),
             }
         }
         TransformError::Engine { output, .. } => diagnostic(
-            "RNL-TRANSFORM-ENGINE-FAILED",
+            "CLY-TRANSFORM-ENGINE-FAILED",
             output_path(&output),
             "The SQL engine failed for a reason that is not the SQL or the input.",
         ),
         TransformError::Cancelled { output } => diagnostic(
-            "RNL-TRANSFORM-CANCELLED",
+            "CLY-TRANSFORM-CANCELLED",
             output_path(&output),
             "The transform was cancelled before any output committed.",
         ),
@@ -390,7 +390,7 @@ fn limit_detail(kind: LimitKind, max: u64, actual: Option<u64>, output: Option<&
 }
 
 fn mismatch(table: &str, message: &'static str) -> Diagnostic {
-    diagnostic("RNL-TRANSFORM-SCHEMA-MISMATCH", output_path(table), message)
+    diagnostic("CLY-TRANSFORM-SCHEMA-MISMATCH", output_path(table), message)
 }
 
 pub fn diagnostic(code: &'static str, path: String, message: &'static str) -> Diagnostic {

@@ -1,9 +1,9 @@
-//! Control port overlay for `runnel-enrich run --backfill`.
+//! Control port overlay for `clyote-enrich run --backfill`.
 use std::time::Duration;
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 
-/// Control port for `runnel-enrich run --backfill`: keeps the input pipeline's control records in an
+/// Control port for `clyote-enrich run --backfill`: keeps the input pipeline's control records in an
 /// in-memory overlay so its cursor is neither read nor moved, while routing output-table commits,
 /// output verification, view reads and `flat_parts` cleanup to the real destination store.
 pub(super) struct BackfillControl {
@@ -30,7 +30,7 @@ impl BackfillControl {
     }
 }
 
-impl runnel_core::commit::CommitControlPort for BackfillControl {
+impl clyote_core::commit::CommitControlPort for BackfillControl {
     fn object_namespace(&self) -> Option<&str> {
         self.real.object_namespace()
     }
@@ -39,7 +39,7 @@ impl runnel_core::commit::CommitControlPort for BackfillControl {
         &mut self,
         path: &str,
         timeout: Duration,
-    ) -> Result<Option<runnel_core::commit::VersionedObject>, runnel_core::commit::CommitError>
+    ) -> Result<Option<clyote_core::commit::VersionedObject>, clyote_core::commit::CommitError>
     {
         if self.is_input_path(path) {
             self.memory.read(path, timeout)
@@ -53,7 +53,7 @@ impl runnel_core::commit::CommitControlPort for BackfillControl {
         path: &str,
         bytes: Vec<u8>,
         timeout: Duration,
-    ) -> Result<u64, runnel_core::commit::CommitError> {
+    ) -> Result<u64, clyote_core::commit::CommitError> {
         if self.is_input_path(path) {
             self.memory.create_immutable(path, bytes, timeout)
         } else {
@@ -67,7 +67,7 @@ impl runnel_core::commit::CommitControlPort for BackfillControl {
         expected_generation: Option<u64>,
         bytes: Vec<u8>,
         timeout: Duration,
-    ) -> Result<runnel_core::commit::CasResult, runnel_core::commit::CommitError> {
+    ) -> Result<clyote_core::commit::CasResult, clyote_core::commit::CommitError> {
         if self.is_input_path(path) {
             self.memory
                 .compare_and_swap(path, expected_generation, bytes, timeout)
@@ -79,9 +79,9 @@ impl runnel_core::commit::CommitControlPort for BackfillControl {
 
     fn verify_output(
         &mut self,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         timeout: Duration,
-    ) -> Result<(), runnel_core::commit::CommitError> {
+    ) -> Result<(), clyote_core::commit::CommitError> {
         self.real.verify_output(object, timeout)
     }
 
@@ -91,18 +91,18 @@ impl runnel_core::commit::CommitControlPort for BackfillControl {
 
     fn verify_outputs(
         &mut self,
-        objects: &[runnel_core::commit::ObjectRef],
+        objects: &[clyote_core::commit::ObjectRef],
         timeout: Duration,
-    ) -> Result<(), runnel_core::commit::CommitError> {
+    ) -> Result<(), clyote_core::commit::CommitError> {
         self.real.verify_outputs(objects, timeout)
     }
 
     fn read_output(
         &mut self,
-        object: &runnel_core::commit::ObjectRef,
+        object: &clyote_core::commit::ObjectRef,
         max_bytes: usize,
         timeout: Duration,
-    ) -> Result<Vec<u8>, runnel_core::commit::CommitError> {
+    ) -> Result<Vec<u8>, clyote_core::commit::CommitError> {
         self.real.read_output(object, max_bytes, timeout)
     }
 
@@ -115,7 +115,7 @@ impl runnel_core::commit::CommitControlPort for BackfillControl {
         prefix: &str,
         max_objects: usize,
         timeout: Duration,
-    ) -> Result<Vec<runnel_core::commit::ListedObject>, runnel_core::commit::CommitError> {
+    ) -> Result<Vec<clyote_core::commit::ListedObject>, clyote_core::commit::CommitError> {
         self.real.list_objects(prefix, max_objects, timeout)
     }
 
@@ -124,7 +124,7 @@ impl runnel_core::commit::CommitControlPort for BackfillControl {
         path: &str,
         generation: u64,
         timeout: Duration,
-    ) -> Result<bool, runnel_core::commit::CommitError> {
+    ) -> Result<bool, clyote_core::commit::CommitError> {
         self.real
             .delete_object_generation(path, generation, timeout)
     }

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use runnel_enrich::diagnostics::{lookup, registry};
+use clyote_enrich::diagnostics::{lookup, registry};
 
 const HEADER: &str = "code\tfamily\tcrate\tsummary\taction";
 const MAX_TEXT_CHARS: usize = 160;
@@ -67,7 +67,7 @@ fn the_file_is_well_formed_and_sorted() {
         assert!(
             matches!(
                 entry.krate.as_str(),
-                "runnel-enrich-engine" | "runnel-enrich-cli"
+                "clyote-enrich-engine" | "clyote-enrich-cli"
             ),
             "{}: crate {}",
             entry.code,

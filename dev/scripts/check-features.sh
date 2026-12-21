@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Feature-matrix check for the adapters the `runnel` binary can leave out.
+# Feature-matrix check for the adapters the `clyote` binary can leave out.
 #
 #   dev/scripts/check-features.sh            # every group, in the order below (same as `all`)
 #   dev/scripts/check-features.sh all
@@ -17,38 +17,38 @@
 # profiles, which are built, tested and linted (`check_full`: `cargo build`, `cargo test`, `cargo
 # clippy`). The full profiles are chosen so that every feature-gated test runs in at least one of
 # them. Per package:
-#   runnel            small host (`http,localfs`), default, every feature (`--all-features`), and
+#   clyote            small host (`http,localfs`), default, every feature (`--all-features`), and
 #                     two sets that only a build with the feature OFF runs: `gcs` without `http`
 #                     (the `not(http)` tests) and `http,otel` (the `otel` without `otel-otlp` test)
-#   runnel-runtime, runnel-core, runnel-transform-cli, runnel-enrich-cli, runnel-iceberg,
-#   runnel-postgres, runnel-gcs, runnel-bigquery, runnel-pubsub, runnel-duckdb, runnel-mysql
+#   clyote-runtime, clyote-core, clyote-transform-cli, clyote-enrich-cli, clyote-iceberg,
+#   clyote-postgres, clyote-gcs, clyote-bigquery, clyote-pubsub, clyote-duckdb, clyote-mysql
 #                     the default features and `--all-features`
 #   the other packages  once (they have no features)
 # A test gated on a feature (`required-features`, an inner `#![cfg(feature = ...)]`) runs under
 # `--all-features`; a test gated on the absence of a feature runs under the default features or one
-# of the two extra `runnel` sets. docs/operations/build-features.md lists both and the reason.
+# of the two extra `clyote` sets. docs/operations/build-features.md lists both and the reason.
 #
 # Groups, in the order `all` runs them:
 #   profiles         the cloud-free `local` profile, then every combination of `http`, `gcs` and
 #                    `bigquery`, then the tested profiles `small` and `default` (full: `gcs`,
 #                    `small` and `default`; the rest type-checked)
 #   cloud-crates     the `view`, `events`, telemetry and Sheets builds; each Google Cloud crate and
-#                    `runnel-iceberg`; the `s3` build with the Iceberg REST catalog; the
+#                    `clyote-iceberg`; the `s3` build with the Iceberg REST catalog; the
 #                    dependency-tree proofs that a build lists only the Google Cloud crates it
 #                    names, among them that `s3` with `iceberg-rest` lists none
-#   databases        the PostgreSQL and MySQL builds of `runnel` (source, IAM, destination), and
-#                    `runnel-postgres` and `runnel-mysql`
-#   adapters         the all-adapters build, the `gcp` and DuckDB builds, and `runnel-duckdb`
-#   every-feature    `runnel --all-features`
+#   databases        the PostgreSQL and MySQL builds of `clyote` (source, IAM, destination), and
+#                    `clyote-postgres` and `clyote-mysql`
+#   adapters         the all-adapters build, the `gcp` and DuckDB builds, and `clyote-duckdb`
+#   every-feature    `clyote --all-features`
 #   single-adapters  one build of each of `clickhouse`, `snowflake`, `redshift`, `pubsub`,
 #                    `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone (all of them
 #                    type-checked only: the group has no full profile)
-#   transform        `runnel-transform`, `runnel-transform-cli` with and without `events`,
+#   transform        `clyote-transform`, `clyote-transform-cli` with and without `events`,
 #                    `iceberg-rest` and `iceberg`, and the dependency tree of the transform tool
 #                    (`dev/scripts/check-transform-tree.sh`)
 #   enrich-runtime-core
-#                    `runnel-enrich-engine`, `runnel-enrich-cli`, `runnel-runtime` and
-#                    `runnel-core`
+#                    `clyote-enrich-engine`, `clyote-enrich-cli`, `clyote-runtime` and
+#                    `clyote-core`
 #
 # Two proofs run before the checks of any group, so each group job states them again, and stop the
 # script when they fail, because the builds that follow would say nothing useful: every shipped
@@ -129,13 +129,13 @@ check_full() {
     fail "clippy failed: $label"
 }
 
-# Returns non-zero, after printing why, when the runnel tree of the feature set names a Google Cloud
+# Returns non-zero, after printing why, when the clyote tree of the feature set names a Google Cloud
 # crate. The caller decides whether that stops the script.
 check_cloud_free_tree() {
   local feature_set=$1 tree
-  tree=$(cargo tree --locked -p runnel --no-default-features --features "$feature_set" --prefix none) ||
+  tree=$(cargo tree --locked -p clyote --no-default-features --features "$feature_set" --prefix none) ||
     return 1
-  if grep -E '(^|[[:space:]])(runnel-gcp-auth|runnel-gcs|runnel-gcs-client|runnel-secret-manager|runnel-pubsub|runnel-bigquery|runnel-sheets) v|google-cloud-' <<<"$tree" >/dev/null; then
+  if grep -E '(^|[[:space:]])(clyote-gcp-auth|clyote-gcs|clyote-gcs-client|clyote-secret-manager|clyote-pubsub|clyote-bigquery|clyote-sheets) v|google-cloud-' <<<"$tree" >/dev/null; then
     echo "$feature_set profile unexpectedly includes GCP dependencies" >&2
     return 1
   fi
@@ -200,34 +200,34 @@ check_post_quantum() {
 # The two proofs that stop the script. Every group job runs them again; they cost a few seconds.
 proofs() {
   echo "== every shipped binary that links rustls prefers the post-quantum hybrid group" >&2
-  check_post_quantum "runnel default" -p runnel
+  check_post_quantum "clyote default" -p clyote
   for features in http gcs secrets gcp sheets bigquery postgres postgres-iam mysql iceberg-rest iceberg events otel-otlp local; do
-    check_post_quantum "runnel --features $features" -p runnel --no-default-features --features "$features"
+    check_post_quantum "clyote --features $features" -p clyote --no-default-features --features "$features"
   done
-  check_post_quantum "runnel-ops default" -p runnel-ops
-  check_post_quantum "runnel-ops gcs" -p runnel-ops --no-default-features --features gcs
-  check_post_quantum "runnel-ops http" -p runnel-ops --no-default-features --features http
-  check_post_quantum "runnel-transform-cli default" -p runnel-transform-cli
-  check_post_quantum "runnel-transform-cli events" -p runnel-transform-cli --features events
-  check_post_quantum "runnel-transform-cli iceberg" -p runnel-transform-cli --features iceberg
-  check_post_quantum "runnel-enrich-cli default" -p runnel-enrich-cli
-  check_post_quantum "runnel-enrich-cli events" -p runnel-enrich-cli --features events
+  check_post_quantum "clyote-ops default" -p clyote-ops
+  check_post_quantum "clyote-ops gcs" -p clyote-ops --no-default-features --features gcs
+  check_post_quantum "clyote-ops http" -p clyote-ops --no-default-features --features http
+  check_post_quantum "clyote-transform-cli default" -p clyote-transform-cli
+  check_post_quantum "clyote-transform-cli events" -p clyote-transform-cli --features events
+  check_post_quantum "clyote-transform-cli iceberg" -p clyote-transform-cli --features iceberg
+  check_post_quantum "clyote-enrich-cli default" -p clyote-enrich-cli
+  check_post_quantum "clyote-enrich-cli events" -p clyote-enrich-cli --features events
 
-  echo "== runnel cloud-free local profile" >&2
+  echo "== clyote cloud-free local profile" >&2
   check_cloud_free_tree local || exit 1
 }
 
-# Type-checks `runnel` with no default features and each feature set named, one set per argument.
-check_runnel_types() {
+# Type-checks `clyote` with no default features and each feature set named, one set per argument.
+check_clyote_types() {
   local features
   for features in "$@"; do
-    echo "== runnel --no-default-features --features '${features}' (type-check)" >&2
-    check_types runnel --no-default-features --features "$features"
+    echo "== clyote --no-default-features --features '${features}' (type-check)" >&2
+    check_types clyote --no-default-features --features "$features"
   done
 }
 
 group_profiles() {
-  check_types runnel --no-default-features --features local
+  check_types clyote --no-default-features --features local
 
   # Every combination is type-checked. One is also built and tested: `gcs` alone, the only
   # combination that has `gcs` and no `http`, so the only one that runs the tests of a build
@@ -235,152 +235,152 @@ group_profiles() {
   # does not run.
   for features in "${combinations[@]}"; do
     if [[ $features == gcs ]]; then
-      echo "== runnel --no-default-features --features '${features}' (full: the build without http)" >&2
-      check_full runnel --no-default-features --features "$features"
+      echo "== clyote --no-default-features --features '${features}' (full: the build without http)" >&2
+      check_full clyote --no-default-features --features "$features"
     else
-      echo "== runnel --no-default-features --features '${features}' (type-check)" >&2
-      check_types runnel --no-default-features --features "$features"
+      echo "== clyote --no-default-features --features '${features}' (type-check)" >&2
+      check_types clyote --no-default-features --features "$features"
     fi
   done
 
-  echo "== runnel tested profiles of docs/operations/build-features.md: small host and default (full)" >&2
-  check_full runnel --no-default-features --features http,localfs
-  check_full runnel
+  echo "== clyote tested profiles of docs/operations/build-features.md: small host and default (full)" >&2
+  check_full clyote --no-default-features --features http,localfs
+  check_full clyote
 }
 
 group_cloud_crates() {
-  echo "== runnel view source (runnel-view over the GCS control store)" >&2
-  check_types runnel --no-default-features --features http,gcs,view
+  echo "== clyote view source (clyote-view over the GCS control store)" >&2
+  check_types clyote --no-default-features --features http,gcs,view
 
-  echo "== runnel local directory destination with the view source, with no cloud adapter" >&2
+  echo "== clyote local directory destination with the view source, with no cloud adapter" >&2
   check_cloud_free_tree http,localfs,view ||
     failures+=("http,localfs,view profile unexpectedly includes GCP dependencies")
-  check_types runnel --no-default-features --features http,localfs,view
+  check_types clyote --no-default-features --features http,localfs,view
 
-  echo "== runnel events (domain events to Pub/Sub after a committed GCS run)" >&2
-  check_types runnel --no-default-features --features http,events
+  echo "== clyote events (domain events to Pub/Sub after a committed GCS run)" >&2
+  check_types clyote --no-default-features --features http,events
 
-  echo "== runnel opt-in telemetry and the Sheets source, each alone" >&2
+  echo "== clyote opt-in telemetry and the Sheets source, each alone" >&2
   # `http,otel` is built and tested: it is the one build with `otel` and without `otel-otlp`.
-  check_full runnel --no-default-features --features http,otel
-  check_types runnel --no-default-features --features http,otel-otlp
-  check_types runnel --no-default-features --features http,secrets,sheets
+  check_full clyote --no-default-features --features http,otel
+  check_types clyote --no-default-features --features http,otel-otlp
+  check_types clyote --no-default-features --features http,secrets,sheets
 
-  echo "== runnel protobuf response decoder, without the gRPC transport" >&2
-  check_types runnel --no-default-features --features http,localfs,protobuf
+  echo "== clyote protobuf response decoder, without the gRPC transport" >&2
+  check_types clyote --no-default-features --features http,localfs,protobuf
 
   echo "== the Google Cloud crates, one thing each (default features and all features)" >&2
-  check_full runnel-gcp-auth
-  check_full runnel-gcs-client
-  check_full runnel-secret-manager
-  check_full runnel-pubsub
-  check_full runnel-pubsub --all-features
-  check_full runnel-gcs
-  check_full runnel-gcs --all-features
-  check_full runnel-bigquery
-  check_full runnel-bigquery --all-features
-  check_full runnel-sheets
-  check_full runnel-iceberg
-  check_full runnel-iceberg --all-features
-  check_types runnel-iceberg --features biglake,publish
-  check_types runnel-iceberg --features rest,publish,sigv4
+  check_full clyote-gcp-auth
+  check_full clyote-gcs-client
+  check_full clyote-secret-manager
+  check_full clyote-pubsub
+  check_full clyote-pubsub --all-features
+  check_full clyote-gcs
+  check_full clyote-gcs --all-features
+  check_full clyote-bigquery
+  check_full clyote-bigquery --all-features
+  check_full clyote-sheets
+  check_full clyote-iceberg
+  check_full clyote-iceberg --all-features
+  check_types clyote-iceberg --features biglake,publish
+  check_types clyote-iceberg --features rest,publish,sigv4
 
-  echo "== runnel with the Iceberg REST catalog and no Google Cloud crate (Amazon S3 destination)" >&2
-  check_types runnel --no-default-features --features s3,iceberg-rest
+  echo "== clyote with the Iceberg REST catalog and no Google Cloud crate (Amazon S3 destination)" >&2
+  check_types clyote --no-default-features --features s3,iceberg-rest
 
   echo "== dependency-tree proofs: a build lists only the Google Cloud crates it names" >&2
-  TREE_ARGS=(-p runnel-gcs)
-  check_tree "runnel-gcs" runnel-gcs runnel-gcs-client -- runnel-bigquery runnel-pubsub runnel-sheets runnel-iceberg
-  TREE_ARGS=(-p runnel)
-  check_tree "runnel default build (GCS only)" runnel-gcs runnel-gcs-client runnel-secret-manager -- runnel-bigquery runnel-pubsub runnel-sheets
-  TREE_ARGS=(-p runnel --no-default-features --features http,events)
-  check_tree "runnel with events" runnel-gcs runnel-pubsub -- runnel-bigquery runnel-sheets
-  TREE_ARGS=(-p runnel --no-default-features --features http,gcs,bigquery)
-  check_tree "runnel with bigquery" runnel-gcs runnel-bigquery -- runnel-pubsub runnel-sheets
-  TREE_ARGS=(-p runnel --no-default-features --features http,gcs,sheets)
-  check_tree "runnel with sheets" runnel-gcs runnel-sheets -- runnel-bigquery runnel-pubsub
-  TREE_ARGS=(-p runnel --no-default-features --features s3,iceberg-rest)
-  check_tree "runnel with s3 and iceberg-rest" runnel-s3 runnel-iceberg -- runnel-gcs runnel-gcs-client runnel-gcp-auth runnel-secret-manager runnel-pubsub runnel-bigquery runnel-sheets
-  TREE_ARGS=(-p runnel-iceberg --features rest,publish,sigv4)
-  check_tree "runnel-iceberg without biglake" runnel-iceberg -- runnel-gcs runnel-gcs-client runnel-gcp-auth
-  TREE_ARGS=(-p runnel-runtime --no-default-features --features iceberg-rest)
-  check_tree "runnel-runtime with iceberg-rest" runnel-iceberg -- runnel-gcs runnel-gcs-client runnel-gcp-auth
+  TREE_ARGS=(-p clyote-gcs)
+  check_tree "clyote-gcs" clyote-gcs clyote-gcs-client -- clyote-bigquery clyote-pubsub clyote-sheets clyote-iceberg
+  TREE_ARGS=(-p clyote)
+  check_tree "clyote default build (GCS only)" clyote-gcs clyote-gcs-client clyote-secret-manager -- clyote-bigquery clyote-pubsub clyote-sheets
+  TREE_ARGS=(-p clyote --no-default-features --features http,events)
+  check_tree "clyote with events" clyote-gcs clyote-pubsub -- clyote-bigquery clyote-sheets
+  TREE_ARGS=(-p clyote --no-default-features --features http,gcs,bigquery)
+  check_tree "clyote with bigquery" clyote-gcs clyote-bigquery -- clyote-pubsub clyote-sheets
+  TREE_ARGS=(-p clyote --no-default-features --features http,gcs,sheets)
+  check_tree "clyote with sheets" clyote-gcs clyote-sheets -- clyote-bigquery clyote-pubsub
+  TREE_ARGS=(-p clyote --no-default-features --features s3,iceberg-rest)
+  check_tree "clyote with s3 and iceberg-rest" clyote-s3 clyote-iceberg -- clyote-gcs clyote-gcs-client clyote-gcp-auth clyote-secret-manager clyote-pubsub clyote-bigquery clyote-sheets
+  TREE_ARGS=(-p clyote-iceberg --features rest,publish,sigv4)
+  check_tree "clyote-iceberg without biglake" clyote-iceberg -- clyote-gcs clyote-gcs-client clyote-gcp-auth
+  TREE_ARGS=(-p clyote-runtime --no-default-features --features iceberg-rest)
+  check_tree "clyote-runtime with iceberg-rest" clyote-iceberg -- clyote-gcs clyote-gcs-client clyote-gcp-auth
 }
 
 group_databases() {
-  echo "== runnel --no-default-features --features postgres (type-check)" >&2
-  check_types runnel --no-default-features --features postgres
+  echo "== clyote --no-default-features --features postgres (type-check)" >&2
+  check_types clyote --no-default-features --features postgres
 
-  echo "== runnel --no-default-features --features postgres-iam (type-check)" >&2
-  check_types runnel --no-default-features --features postgres-iam
+  echo "== clyote --no-default-features --features postgres-iam (type-check)" >&2
+  check_types clyote --no-default-features --features postgres-iam
 
-  check_runnel_types postgres-destination http,postgres-destination http,gcs,postgres,postgres-destination mysql http,mysql
+  check_clyote_types postgres-destination http,postgres-destination http,gcs,postgres,postgres-destination mysql http,mysql
 
-  echo "== runnel-postgres (source only, with the destination, and with every feature)" >&2
-  check_full runnel-postgres
-  check_types runnel-postgres --features destination
-  check_full runnel-postgres --all-features
+  echo "== clyote-postgres (source only, with the destination, and with every feature)" >&2
+  check_full clyote-postgres
+  check_types clyote-postgres --features destination
+  check_full clyote-postgres --all-features
 
-  echo "== runnel-mysql (default features and all features)" >&2
-  check_full runnel-mysql
-  check_full runnel-mysql --all-features
+  echo "== clyote-mysql (default features and all features)" >&2
+  check_full clyote-mysql
+  check_full clyote-mysql --all-features
 }
 
 group_adapters() {
-  echo "== runnel (all adapters: the former default feature set)" >&2
-  check_types runnel --no-default-features --features http,gcs,bigquery,postgres,iceberg
+  echo "== clyote (all adapters: the former default feature set)" >&2
+  check_types clyote --no-default-features --features http,gcs,bigquery,postgres,iceberg
 
-  check_runnel_types gcp http,gcp,duckdb duckdb http,duckdb postgres,duckdb http,gcs,bigquery,postgres,duckdb
+  check_clyote_types gcp http,gcp,duckdb duckdb http,duckdb postgres,duckdb http,gcs,bigquery,postgres,duckdb
 
-  echo "== runnel-duckdb (default features and all features)" >&2
-  check_full runnel-duckdb
-  check_full runnel-duckdb --all-features
+  echo "== clyote-duckdb (default features and all features)" >&2
+  check_full clyote-duckdb
+  check_full clyote-duckdb --all-features
 }
 
 group_every_feature() {
-  echo "== runnel with every feature at once (full)" >&2
-  check_full runnel --all-features
+  echo "== clyote with every feature at once (full)" >&2
+  check_full clyote --all-features
 }
 
 group_single_adapters() {
-  echo "== runnel with the destination and source features that the matrix did not build alone (type-check)" >&2
-  check_runnel_types clickhouse snowflake redshift pubsub kafka sheets files mssql s3 azure
+  echo "== clyote with the destination and source features that the matrix did not build alone (type-check)" >&2
+  check_clyote_types clickhouse snowflake redshift pubsub kafka sheets files mssql s3 azure
 }
 
 group_transform() {
-  echo "== runnel-transform library (third-party crates only: no clap, no parquet, no runnel crate)" >&2
-  check_full runnel-transform
+  echo "== clyote-transform library (third-party crates only: no clap, no parquet, no clyote crate)" >&2
+  check_full clyote-transform
 
-  echo "== runnel-transform-cli (default and all features in full; GCS only, events, iceberg-rest, iceberg, and events+iceberg type-checked)" >&2
-  check_full runnel-transform-cli
-  check_types runnel-transform-cli --features events
-  check_types runnel-transform-cli --features iceberg-rest
-  check_types runnel-transform-cli --features iceberg
-  check_types runnel-transform-cli --features events,iceberg
-  check_full runnel-transform-cli --all-features
+  echo "== clyote-transform-cli (default and all features in full; GCS only, events, iceberg-rest, iceberg, and events+iceberg type-checked)" >&2
+  check_full clyote-transform-cli
+  check_types clyote-transform-cli --features events
+  check_types clyote-transform-cli --features iceberg-rest
+  check_types clyote-transform-cli --features iceberg
+  check_types clyote-transform-cli --features events,iceberg
+  check_full clyote-transform-cli --all-features
 
-  echo "== runnel-transform-cli and runnel-runtime stay off forbidden crates and gate HTTP" >&2
+  echo "== clyote-transform-cli and clyote-runtime stay off forbidden crates and gate HTTP" >&2
   run dev/scripts/check-transform-tree.sh || fail "check-transform-tree.sh failed"
 }
 
 group_enrich_runtime_core() {
-  echo "== runnel-runtime (default and all features in full; gcs, localfs and iceberg-rest type-checked)" >&2
-  check_full runnel-runtime --no-default-features
-  check_types runnel-runtime --no-default-features --features gcs
-  check_types runnel-runtime --no-default-features --features localfs
-  check_types runnel-runtime --no-default-features --features iceberg-rest
-  check_full runnel-runtime --all-features
+  echo "== clyote-runtime (default and all features in full; gcs, localfs and iceberg-rest type-checked)" >&2
+  check_full clyote-runtime --no-default-features
+  check_types clyote-runtime --no-default-features --features gcs
+  check_types clyote-runtime --no-default-features --features localfs
+  check_types clyote-runtime --no-default-features --features iceberg-rest
+  check_full clyote-runtime --all-features
 
-  echo "== runnel-enrich engine and CLI (offline enrichment tool)" >&2
-  check_full runnel-enrich-engine
-  check_full runnel-enrich-cli
-  check_types runnel-enrich-cli --features events
-  check_full runnel-enrich-cli --all-features
+  echo "== clyote-enrich engine and CLI (offline enrichment tool)" >&2
+  check_full clyote-enrich-engine
+  check_full clyote-enrich-cli
+  check_types clyote-enrich-cli --features events
+  check_full clyote-enrich-cli --all-features
 
-  echo "== runnel-core (default and all features in full; protobuf type-checked)" >&2
-  check_full runnel-core
-  check_types runnel-core --features protobuf
-  check_full runnel-core --all-features
+  echo "== clyote-core (default and all features in full; protobuf type-checked)" >&2
+  check_full clyote-core
+  check_types clyote-core --features protobuf
+  check_full clyote-core --all-features
 }
 
 # The group names, in the order `all` runs them. A group's function is `group_` and its name with

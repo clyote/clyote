@@ -1,17 +1,17 @@
 # Repair state contract
 
-Status: implemented for `runnel repair`. The design and its
+Status: implemented for `clyote repair`. The design and its
 reasons are in [the repair design note](../architecture/repair-design-2026-12-05.md); the commands are in
 [Repair a stream's history](repair.md).
 
 This page is the contract of the state a repair keeps: where it lives, its fields, how its identity is made,
 which commands read and write it, and the rules no code path may break. The word `repair` names the
-capability in one place: the command group `runnel repair`, the pointer field `repairs`, the run IDs
-`repair-…`, the control object `repair-yield.json` and the diagnostic family `RNL-REPAIR-*`. A rename is a
+capability in one place: the command group `clyote repair`, the pointer field `repairs`, the run IDs
+`repair-…`, the control object `repair-yield.json` and the diagnostic family `CLY-REPAIR-*`. A rename is a
 replacement of that word.
 
 Control paths on this page are logical, as on [Commit pointer archive](../operations/commit-pointer-archive.md):
-in a bucket, `pipelines/<pipeline_id>/…` is the object `[<prefix>/]_runnel/pipelines/<pipeline_id>/…`.
+in a bucket, `pipelines/<pipeline_id>/…` is the object `[<prefix>/]_clyote/pipelines/<pipeline_id>/…`.
 
 ## Where the state lives
 
@@ -22,10 +22,10 @@ A repair keeps its state in two places and nowhere else.
 | The commit pointer, `pipelines/<pipeline_id>/commit-pointer.json`, field `repairs` | Every repair of the pipeline that is open or complete: its range, its identity and its progress. | Only the holder of the pipeline's lease, in the same compare-and-swap that commits a repair window. |
 | The commit pointer, field `active_run.repair_id` | The repair whose run holds the lease now, if any. | The claim of a repair run. |
 | The commit pointer, field `repair_id` of each `history` entry | The repair that committed that entry, if any. Archived entries keep it. | The commit of a repair window. |
-| `pipelines/<pipeline_id>/repair-yield.json` | A request from a live run that found a repair holding the lease. | A live run (`runnel run`, a `runnel serve` tick). Read by repair runs. |
+| `pipelines/<pipeline_id>/repair-yield.json` | A request from a live run that found a repair holding the lease. | A live run (`clyote run`, a `clyote serve` tick). Read by repair runs. |
 
 On a table destination (`duckdb`, `postgres`, `mysql`, `mssql`) the commit pointer is a row of the
-control table the destination already keeps for its cursor and its lease (`runnel_control_objects`, in the database
+control table the destination already keeps for its cursor and its lease (`clyote_control_objects`, in the database
 file, the target schema or the database), and a window's rows are committed in the same transaction as the compare-and-swap of that row. Nothing
 else changes in this contract: the fields, the rules and the pointer version are the ones above. A table destination
 does not use `repair-yield.json`; a live run that finds a repair holding the lease fails with `pipeline_active`
@@ -44,7 +44,7 @@ The field `repairs`, the field `active_run.repair_id` and the field `repair_id` 
 only at pointer version 11 (`POINTER_SCHEMA_VERSION_REPAIRS`). The first repair claim raises the pointer to
 version 11, and the version is never lowered. A binary that predates version 11 refuses the pointer instead of
 dropping the fields on its next write, as for every earlier version
-(`runnel/core/src/commit/archive.rs`, `schema_version_valid_through`). After the first repair of a pipeline,
+(`clyote/core/src/commit/archive.rs`, `schema_version_valid_through`). After the first repair of a pipeline,
 every binary that runs, inspects or collects that pipeline must know version 11.
 
 ## The `repairs` field
@@ -111,7 +111,7 @@ The key is the SHA-256 of the canonical JSON (RFC 8785, as `canonical_sha256_hex
 }
 ```
 
-- The key holds the explicit range, never a default. `runnel repair run` takes `--from` and `--to` explicitly,
+- The key holds the explicit range, never a default. `clyote repair run` takes `--from` and `--to` explicitly,
   so the same command names the same repair, whenever it runs.
 - The key holds the meaning of the stream's cursor (`cursor_definition_sha256`, not the manifest digest or
   version) and the output identity. A change of what the cursor means or of the output identity gives a new
@@ -250,7 +250,7 @@ exactly when `done_through = to`; `completed_at` is set exactly when `status` is
 overlapping ranges. For the pointer as a whole it checks that `active_run.repair_id` names an entry and that the run
 ID is `repair-<id>-<runs>` of that entry, that the `repair_id` of a history entry is spelled as an ID, and that the
 three fields exist only at version 11. A pointer that breaks one of these is refused as `control_state_invalid`
-(the commit error `RNL-COMMIT-INVALID-POINTER`).
+(the commit error `CLY-COMMIT-INVALID-POINTER`).
 
 ## The yield request
 
@@ -297,7 +297,7 @@ No code path may break these rules. Each has a test in the design note's plan.
   are equal, so a repair never starts under a cursor nobody judged; the first claim records it in
   `live_cursor_at_creation`. Nothing else reads it: the windows are cut from `from`, `to`, `--step` and
   `done_through` alone. A stream with no committed cursor has no live position, and its repair is refused
-  (`RNL-REPAIR-NO-LIVE-CURSOR`). For a stream whose cursor is kept for each partition, a run also reads each
+  (`CLY-REPAIR-NO-LIVE-CURSOR`). For a stream whose cursor is kept for each partition, a run also reads each
   partition's own value, to read that partition only up to it, and never writes one.
 - **R3. Progress and rows commit together.** A window's objects join the stream's view in the same
   compare-and-swap that moves `done_through` past the window. There is no second write that could be lost
@@ -353,22 +353,22 @@ A record that cannot be read or does not match the pipeline fails the settle wit
 
 | Command | Reads | Writes |
 | --- | --- | --- |
-| `runnel repair plan` | The pointer (`repairs`, `cursor_states`, the stream's view and its segments). With `--count data`, the cursor column of the view's objects. | Nothing. |
-| `runnel repair run` | The pointer, `repair-yield.json`, the superseded record, and for `replace` the objects of the view that hold rows of a window's period. | The claim (`active_run`, the entry, `runs`), one compare-and-swap per committed window, the terminal record; for `replace` also the superseded record, and the delete of the objects it names. |
-| `runnel repair list` | The pointer. | Nothing. |
-| `runnel repair abandon` | The pointer, and the superseded record. | One compare-and-swap that removes the entry, on a pointer no run holds. Before it: the delete of the objects the superseded record names that the view does not hold, and of the staged parts `repair-<id>-<n>` that no view holds (best effort). It takes no lease: while any run holds the pipeline it is refused (`RNL-REPAIR-RUNNING` for the repair's own run, `pipeline_active` for another). |
-| `runnel status --run-id repair-r7-2` | The run as for any run, with `repair_id`. | Nothing. |
-| `runnel state reset` | Unchanged. It clears the live cursor and may release the view identity; it leaves `repairs` as they are. The next repair run then refuses with `RNL-REPAIR-NO-LIVE-CURSOR` or `RNL-REPAIR-IDENTITY-MISMATCH`, and the operator abandons the repair. | Unchanged. |
-| `runnel run` | It sees `active_run.repair_id` when its claim finds a repair holding the lease. | `repair-yield.json` in that case only. Never `repairs`. |
-| `runnel-ops gc` | Unchanged. Repair objects are in the view and the history like any committed object. | Unchanged. |
+| `clyote repair plan` | The pointer (`repairs`, `cursor_states`, the stream's view and its segments). With `--count data`, the cursor column of the view's objects. | Nothing. |
+| `clyote repair run` | The pointer, `repair-yield.json`, the superseded record, and for `replace` the objects of the view that hold rows of a window's period. | The claim (`active_run`, the entry, `runs`), one compare-and-swap per committed window, the terminal record; for `replace` also the superseded record, and the delete of the objects it names. |
+| `clyote repair list` | The pointer. | Nothing. |
+| `clyote repair abandon` | The pointer, and the superseded record. | One compare-and-swap that removes the entry, on a pointer no run holds. Before it: the delete of the objects the superseded record names that the view does not hold, and of the staged parts `repair-<id>-<n>` that no view holds (best effort). It takes no lease: while any run holds the pipeline it is refused (`CLY-REPAIR-RUNNING` for the repair's own run, `pipeline_active` for another). |
+| `clyote status --run-id repair-r7-2` | The run as for any run, with `repair_id`. | Nothing. |
+| `clyote state reset` | Unchanged. It clears the live cursor and may release the view identity; it leaves `repairs` as they are. The next repair run then refuses with `CLY-REPAIR-NO-LIVE-CURSOR` or `CLY-REPAIR-IDENTITY-MISMATCH`, and the operator abandons the repair. | Unchanged. |
+| `clyote run` | It sees `active_run.repair_id` when its claim finds a repair holding the lease. | `repair-yield.json` in that case only. Never `repairs`. |
+| `clyote-ops gc` | Unchanged. Repair objects are in the view and the history like any committed object. | Unchanged. |
 
-There is no `runnel state export`: the one command of `runnel state` is `reset`, and a pointer that holds
-`repairs` keeps them, at version 11, through a reset. `runnel-ops export` reads the objects
+There is no `clyote state export`: the one command of `clyote state` is `reset`, and a pointer that holds
+`repairs` keeps them, at version 11, through a reset. `clyote-ops export` reads the objects
 the view lists, so it exports the rows a repair added like any other; it never reads `repairs`.
 
 ## Limits
 
 - At most 64 entries in `repairs.entries`. A claim that would add a 65th is refused
-  (`RNL-REPAIR-LIMIT`). Abandon a complete repair to make room.
+  (`CLY-REPAIR-LIMIT`). Abandon a complete repair to make room.
 - An entry is at most 2 KiB of JSON. It shares the pointer's 1 MiB bound with everything else.
 - A range has at most 100,000 windows at the step of any run.

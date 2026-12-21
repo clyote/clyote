@@ -5,7 +5,7 @@
 //! after the data objects are verified, through the fenced commit.
 use super::parquet_encoding::iceberg_columns;
 use apache_avro::{Codec, Schema, Writer, types::Value as AvroValue};
-use runnel_core::execution::ExecutionError;
+use clyote_core::execution::ExecutionError;
 use serde_json::{Value, json};
 
 /// One live Parquet data file of the table, as its committed object.
@@ -19,10 +19,10 @@ pub struct IcebergDataFile {
     pub partition_day: Option<i32>,
 }
 
-/// The field ID of the one partition field Runnel writes. Iceberg numbers partition fields from 1000.
+/// The field ID of the one partition field Clyote writes. Iceberg numbers partition fields from 1000.
 pub const PARTITION_FIELD_ID: i64 = 1000;
 
-/// The partition spec of a snapshot's files. Runnel writes spec ID 0 only: either no partition, or
+/// The partition spec of a snapshot's files. Clyote writes spec ID 0 only: either no partition, or
 /// one `identity` field on a date column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartitionSpec<'a> {
@@ -218,7 +218,7 @@ pub struct DataManifestEntry {
     pub file_sequence_number: i64,
 }
 
-/// Decode unpartitioned data manifests written by Runnel. Deleted entries and unfamiliar
+/// Decode unpartitioned data manifests written by Clyote. Deleted entries and unfamiliar
 /// shapes are refused so a caller cannot silently publish an incomplete live set.
 pub fn decode_data_manifest(bytes: &[u8]) -> Result<Vec<DataManifestEntry>, ExecutionError> {
     let reader = apache_avro::Reader::new(bytes).map_err(|_| ExecutionError::Configuration)?;
@@ -278,53 +278,53 @@ pub fn decode_data_manifest(bytes: &[u8]) -> Result<Vec<DataManifestEntry>, Exec
     }).collect()
 }
 
-/// The first reserved field ID of the `_runnel_*` control columns. The reserved block is
-/// `RUNNEL_FIELD_ID_BASE` through `RUNNEL_FIELD_ID_END`, inclusive: 100 IDs, far above the IDs that
+/// The first reserved field ID of the `_clyote_*` control columns. The reserved block is
+/// `CLYOTE_FIELD_ID_BASE` through `CLYOTE_FIELD_ID_END`, inclusive: 100 IDs, far above the IDs that
 /// user columns take (they count up from 1), so no user column reaches it.
-pub const RUNNEL_FIELD_ID_BASE: i64 = 1_000_000_000;
-/// The last reserved field ID; see `RUNNEL_FIELD_ID_BASE`.
-pub const RUNNEL_FIELD_ID_END: i64 = RUNNEL_FIELD_ID_BASE + 99;
+pub const CLYOTE_FIELD_ID_BASE: i64 = 1_000_000_000;
+/// The last reserved field ID; see `CLYOTE_FIELD_ID_BASE`.
+pub const CLYOTE_FIELD_ID_END: i64 = CLYOTE_FIELD_ID_BASE + 99;
 
 /// The contract columns, with their fixed field IDs. An ID, once given to a name, stays with it
-/// across versions, and an ID given up is never handed out again: `RUNNEL_FIELD_ID_BASE + 3` is
+/// across versions, and an ID given up is never handed out again: `CLYOTE_FIELD_ID_BASE + 3` is
 /// unused and stays unused. The names are the contract's own.
-const RUNNEL_FIELD_IDS: [(&str, i64); 6] = [
+const CLYOTE_FIELD_IDS: [(&str, i64); 6] = [
     (
-        runnel_core::output_contract::RAW_ID_COLUMN,
-        RUNNEL_FIELD_ID_BASE,
+        clyote_core::output_contract::RAW_ID_COLUMN,
+        CLYOTE_FIELD_ID_BASE,
     ),
     (
-        runnel_core::output_contract::GENERATION_ID_COLUMN,
-        RUNNEL_FIELD_ID_BASE + 1,
+        clyote_core::output_contract::GENERATION_ID_COLUMN,
+        CLYOTE_FIELD_ID_BASE + 1,
     ),
     (
-        runnel_core::output_contract::EXTRACTED_AT_COLUMN,
-        RUNNEL_FIELD_ID_BASE + 2,
+        clyote_core::output_contract::EXTRACTED_AT_COLUMN,
+        CLYOTE_FIELD_ID_BASE + 2,
     ),
     (
-        runnel_core::output_contract::META_COLUMN,
-        RUNNEL_FIELD_ID_BASE + 4,
+        clyote_core::output_contract::META_COLUMN,
+        CLYOTE_FIELD_ID_BASE + 4,
     ),
     (
-        runnel_core::output_contract::PAYLOAD_COLUMN,
-        RUNNEL_FIELD_ID_BASE + 5,
+        clyote_core::output_contract::PAYLOAD_COLUMN,
+        CLYOTE_FIELD_ID_BASE + 5,
     ),
     (
-        runnel_core::output_contract::LOADED_AT_COLUMN,
-        RUNNEL_FIELD_ID_BASE + 6,
+        clyote_core::output_contract::LOADED_AT_COLUMN,
+        CLYOTE_FIELD_ID_BASE + 6,
     ),
 ];
 
-/// The reserved field ID of a `_runnel_*` control column, or `None` for any other name.
+/// The reserved field ID of a `_clyote_*` control column, or `None` for any other name.
 pub fn reserved_field_id(name: &str) -> Option<i64> {
-    RUNNEL_FIELD_IDS
+    CLYOTE_FIELD_IDS
         .iter()
         .find(|(reserved, _)| *reserved == name)
         .map(|(_, id)| *id)
 }
 
 /// Iceberg field IDs by column name: the table's IDs for the columns it already has, the reserved ID
-/// of each `_runnel_*` control column, and the next unused ID for each other new column. An ID that
+/// of each `_clyote_*` control column, and the next unused ID for each other new column. An ID that
 /// was ever used is never handed out again, so a removed column's data stays readable under its own
 /// ID. User columns never take an ID in the reserved block.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -386,7 +386,7 @@ impl IcebergFieldIds {
         let recorded = metadata
             .get("last-column-id")
             .and_then(Value::as_i64)
-            .filter(|id| *id < RUNNEL_FIELD_ID_BASE)
+            .filter(|id| *id < CLYOTE_FIELD_ID_BASE)
             .unwrap_or(0);
         let reserved_last = ids
             .values()
@@ -401,7 +401,7 @@ impl IcebergFieldIds {
         }
     }
 
-    /// The ID of `name`: its existing ID, its reserved ID when it is a `_runnel_*` control column, or
+    /// The ID of `name`: its existing ID, its reserved ID when it is a `_clyote_*` control column, or
     /// the next unused ID that is outside the reserved block.
     pub fn assign(&mut self, name: &str) -> i64 {
         if let Some(id) = self.ids.get(name) {
@@ -415,7 +415,7 @@ impl IcebergFieldIds {
             None => {
                 let mut next = self.last + 1;
                 if is_reserved_id(next) {
-                    next = RUNNEL_FIELD_ID_END + 1;
+                    next = CLYOTE_FIELD_ID_END + 1;
                 }
                 self.last = next;
                 next
@@ -432,9 +432,9 @@ impl IcebergFieldIds {
     }
 }
 
-/// Whether `id` lies in the reserved block of the `_runnel_*` control columns.
+/// Whether `id` lies in the reserved block of the `_clyote_*` control columns.
 fn is_reserved_id(id: i64) -> bool {
-    (RUNNEL_FIELD_ID_BASE..=RUNNEL_FIELD_ID_END).contains(&id)
+    (CLYOTE_FIELD_ID_BASE..=CLYOTE_FIELD_ID_END).contains(&id)
 }
 
 /// The Iceberg struct schema for `json_schema`, with field IDs from `ids`. Columns are visited in
@@ -454,7 +454,7 @@ pub fn iceberg_schema_with_ids(
 }
 
 /// The Iceberg struct schema of the destination's columns: field IDs in order, with the reserved
-/// IDs for `_runnel_*` columns, and `_runnel_record_json` last. The catalog takes this form when it creates
+/// IDs for `_clyote_*` columns, and `_clyote_record_json` last. The catalog takes this form when it creates
 /// a table.
 pub fn iceberg_schema(json_schema: &Value) -> Result<Value, ExecutionError> {
     iceberg_schema_with_ids(json_schema, &mut IcebergFieldIds::default())
@@ -674,7 +674,7 @@ fn encode_snapshot_with_diff(
 }
 
 /// One Parquet data file holding `records`, with Iceberg field IDs, as the Iceberg destination
-/// writes it. Each record carries its columns and `_runnel_record_json`.
+/// writes it. Each record carries its columns and `_clyote_record_json`.
 pub fn encode_iceberg_parquet(
     json_schema: &Value,
     records: &[Value],

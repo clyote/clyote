@@ -1,9 +1,9 @@
-//! The telemetry table of `runnel-transform`: every visible command is covered once, by the
+//! The telemetry table of `clyote-transform`: every visible command is covered once, by the
 //! wrapper, by its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 
 use clap::CommandFactory;
-use runnel_runtime::telemetry::{
+use clyote_runtime::telemetry::{
     CommandTelemetry, invoked_path, paths_where, telemetry_of, verify_table,
 };
 
@@ -17,7 +17,7 @@ fn selected(words: &[&str]) -> Option<&'static CommandTelemetry> {
 #[test]
 fn every_visible_command_has_exactly_one_telemetry_entry() {
     verify_table("transform", COMMAND_ANNOTATIONS, COMMAND_TELEMETRY).unwrap_or_else(|errors| {
-        panic!("runnel-transform telemetry drifted:\n{}", errors.join("\n"))
+        panic!("clyote-transform telemetry drifted:\n{}", errors.join("\n"))
     });
 }
 
@@ -46,7 +46,7 @@ fn only_run_and_serve_keep_their_own_span_and_two_commands_only_print() {
 fn the_wrapper_observes_the_command_clap_selects() {
     assert_eq!(
         selected(&[
-            "runnel-transform",
+            "clyote-transform",
             "develop",
             "--input",
             "in.parquet",
@@ -60,7 +60,7 @@ fn the_wrapper_observes_the_command_clap_selects() {
     );
     assert_eq!(
         selected(&[
-            "runnel-transform",
+            "clyote-transform",
             "--json",
             "validate",
             "--pipeline",
@@ -72,10 +72,10 @@ fn the_wrapper_observes_the_command_clap_selects() {
         })
     );
     assert_eq!(
-        selected(&["runnel-transform", "run", "--pipeline", "p.yaml"]),
+        selected(&["clyote-transform", "run", "--pipeline", "p.yaml"]),
         Some(&CommandTelemetry::Own)
     );
-    assert_eq!(selected(&["runnel-transform", "no-such-command"]), None);
+    assert_eq!(selected(&["clyote-transform", "no-such-command"]), None);
 }
 
 #[test]

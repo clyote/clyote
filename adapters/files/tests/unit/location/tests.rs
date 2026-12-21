@@ -27,7 +27,7 @@ fn a_location_with_a_credential_is_refused() {
         "gs://bucket/exports/?X-Goog-Signature=abc",
         "gs://bucket/exports/#part",
     ] {
-        assert_eq!(code(text), "RNL-FILES-PATH-CREDENTIALS", "{text}");
+        assert_eq!(code(text), "CLY-FILES-PATH-CREDENTIALS", "{text}");
     }
 }
 
@@ -46,11 +46,11 @@ fn a_malformed_location_is_refused() {
         "gs://bucket/exp\\orts/",
         "gs://bucket/exp\u{7}orts/",
     ] {
-        assert_eq!(code(text), "RNL-FILES-PATH-INVALID", "{text:?}");
+        assert_eq!(code(text), "CLY-FILES-PATH-INVALID", "{text:?}");
     }
     assert_eq!(
         code(&format!("gs://bucket/{}/", "a".repeat(1024))),
-        "RNL-FILES-PATH-INVALID"
+        "CLY-FILES-PATH-INVALID"
     );
 }
 
@@ -61,7 +61,7 @@ fn a_store_this_build_does_not_read_is_refused() {
         "https://bucket/exports/",
         "file://bucket/x/",
     ] {
-        assert_eq!(code(text), "RNL-FILES-SCHEME-UNSUPPORTED", "{text}");
+        assert_eq!(code(text), "CLY-FILES-SCHEME-UNSUPPORTED", "{text}");
     }
 }
 
@@ -152,11 +152,11 @@ fn an_s3_bucket_the_service_would_refuse_is_invalid_offline() {
         "s3://raw-bucket/exports//orders/",
         "s3://raw-bucket/../exports/",
     ] {
-        assert_eq!(code_in(ALL, text), "RNL-FILES-PATH-INVALID", "{text}");
+        assert_eq!(code_in(ALL, text), "CLY-FILES-PATH-INVALID", "{text}");
     }
     assert_eq!(
         code_in(ALL, &format!("s3://{}/", "a".repeat(64))),
-        "RNL-FILES-PATH-INVALID"
+        "CLY-FILES-PATH-INVALID"
     );
 }
 
@@ -173,11 +173,11 @@ fn an_az_container_the_service_would_refuse_is_invalid_offline() {
         "az://raw-container/exports",
         "az://raw-container/./exports/",
     ] {
-        assert_eq!(code_in(ALL, text), "RNL-FILES-PATH-INVALID", "{text}");
+        assert_eq!(code_in(ALL, text), "CLY-FILES-PATH-INVALID", "{text}");
     }
     assert_eq!(
         code_in(ALL, &format!("az://{}/", "a".repeat(64))),
-        "RNL-FILES-PATH-INVALID"
+        "CLY-FILES-PATH-INVALID"
     );
 }
 
@@ -190,7 +190,7 @@ fn an_s3_or_az_location_with_a_credential_is_refused() {
         "az://account@raw-container/exports/",
         "az://raw-container/exports/?sv=2022-11-02&sig=abc",
     ] {
-        assert_eq!(code_in(ALL, text), "RNL-FILES-PATH-CREDENTIALS", "{text}");
+        assert_eq!(code_in(ALL, text), "CLY-FILES-PATH-CREDENTIALS", "{text}");
     }
 }
 
@@ -203,12 +203,12 @@ fn a_store_whose_feature_is_not_compiled_in_is_refused_and_names_the_feature() {
         ("az://raw-container/exports/", "azure feature"),
     ] {
         let refusal = parse(text, "/streams/0/path", &build).expect_err(text);
-        assert_eq!(refusal.code, "RNL-FILES-SCHEME-UNSUPPORTED", "{text}");
+        assert_eq!(refusal.code, "CLY-FILES-SCHEME-UNSUPPORTED", "{text}");
         assert_eq!(refusal.path, "/streams/0/path");
         assert!(refusal.message.contains(feature), "{}", refusal.message);
     }
     let refusal = parse("gs://raw-bucket/exports/", "", &["file"]).expect_err("gs");
-    assert_eq!(refusal.code, "RNL-FILES-SCHEME-UNSUPPORTED");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEME-UNSUPPORTED");
     assert!(
         refusal.message.contains("gcs feature"),
         "{}",
@@ -216,7 +216,7 @@ fn a_store_whose_feature_is_not_compiled_in_is_refused_and_names_the_feature() {
     );
     // A scheme that no build reads says which ones exist.
     let refusal = parse("https://raw-bucket/exports/", "", ALL).expect_err("https");
-    assert_eq!(refusal.code, "RNL-FILES-SCHEME-UNSUPPORTED");
+    assert_eq!(refusal.code, "CLY-FILES-SCHEME-UNSUPPORTED");
     assert!(refusal.message.contains("az://"), "{}", refusal.message);
 }
 

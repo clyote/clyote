@@ -2,10 +2,10 @@
 //! stream name goes through [`quote_ident`]; every value goes in as a bind parameter, except
 //! integers the destination computed itself. Nothing here runs a statement.
 use super::types::{Column, ColumnKind, PAYLOAD_COLUMN, STAGE_ORDINAL_COLUMN};
-use runnel_core::output_contract::CONTROL_COLUMNS;
+use clyote_core::output_contract::CONTROL_COLUMNS;
 
 /// The alias of the ranking column the deduplicating statements add and then drop.
-const RANK_COLUMN: &str = "_runnel_rank";
+const RANK_COLUMN: &str = "_clyote_rank";
 
 /// A PostgreSQL identifier, quoted so that no character of `name` can end it or start a
 /// statement: a double quote is doubled and everything else, a semicolon or a space included, is
@@ -19,16 +19,16 @@ pub(crate) fn qualified(schema: &str, table: &str) -> String {
     format!("{}.{}", quote_ident(schema), quote_ident(table))
 }
 
-/// The session's temporary table of one stream: `pg_temp."runnel_stage_<index>"`.
+/// The session's temporary table of one stream: `pg_temp."clyote_stage_<index>"`.
 pub(crate) fn stage_name(index: usize) -> String {
-    format!("runnel_stage_{index}")
+    format!("clyote_stage_{index}")
 }
 
 pub(crate) fn stage_qualified(index: usize) -> String {
     format!("pg_temp.{}", quote_ident(&stage_name(index)))
 }
 
-/// The contract columns every row carries after the declared columns: `_runnel_record_json`, then the
+/// The contract columns every row carries after the declared columns: `_clyote_record_json`, then the
 /// control columns in the order of the contract, each with its SQL type. All are nullable.
 fn contract_definitions() -> Vec<(String, String)> {
     let mut parts = vec![(PAYLOAD_COLUMN.to_owned(), ColumnKind::Jsonb.sql())];
@@ -127,7 +127,7 @@ pub(crate) fn create_table_sql(target: &str, columns: &[Column], keys: &[String]
 
 /// The marker a table carries in its comment when the destination created it for a pipeline.
 pub(crate) fn ownership_marker(pipeline_id: &str) -> String {
-    format!("runnel:v1:{pipeline_id}")
+    format!("clyote:v1:{pipeline_id}")
 }
 
 /// `COMMENT ON TABLE` takes a literal, not a bind parameter. The marker is built from a
@@ -175,8 +175,8 @@ pub(crate) fn key_index_name(table: &str, keys: &[String]) -> String {
         material.extend_from_slice(key.as_bytes());
     }
     format!(
-        "runnel_key_{}",
-        &runnel_core::digest::sha256_hex(&material)[..24]
+        "clyote_key_{}",
+        &clyote_core::digest::sha256_hex(&material)[..24]
     )
 }
 
@@ -256,13 +256,13 @@ pub(crate) fn upsert_winners_sql(
         Some(cursor) => {
             let cursor = quote_ident(cursor);
             format!(
-                " WHERE runnel_target.{cursor} IS NULL OR (EXCLUDED.{cursor} IS NOT NULL AND EXCLUDED.{cursor} >= runnel_target.{cursor})"
+                " WHERE clyote_target.{cursor} IS NULL OR (EXCLUDED.{cursor} IS NOT NULL AND EXCLUDED.{cursor} >= clyote_target.{cursor})"
             )
         }
         None => String::new(),
     };
     format!(
-        "INSERT INTO {target} AS runnel_target ({}) {} ON CONFLICT ({}) DO UPDATE SET {}{takes_over}",
+        "INSERT INTO {target} AS clyote_target ({}) {} ON CONFLICT ({}) DO UPDATE SET {}{takes_over}",
         names.join(", "),
         winners_sql(index, columns, keys, cursor),
         key_list.join(", "),
@@ -354,9 +354,9 @@ pub(crate) fn repair_delete_changed_sql(
 ) -> String {
     let payload = quote_ident(PAYLOAD_COLUMN);
     format!(
-        "DELETE FROM {target} AS runnel_existing USING ({}) AS runnel_winner WHERE {} AND runnel_existing.{payload} IS DISTINCT FROM runnel_winner.{payload}",
+        "DELETE FROM {target} AS clyote_existing USING ({}) AS clyote_winner WHERE {} AND clyote_existing.{payload} IS DISTINCT FROM clyote_winner.{payload}",
         repair_winners_sql(index, columns, keys),
-        same_key("runnel_existing", "runnel_winner", keys)
+        same_key("clyote_existing", "clyote_winner", keys)
     )
 }
 
@@ -369,11 +369,11 @@ pub(crate) fn repair_insert_absent_sql(
     keys: &[String],
 ) -> String {
     format!(
-        "INSERT INTO {target} ({}) SELECT {} FROM ({}) AS runnel_winner WHERE NOT EXISTS (SELECT 1 FROM {target} AS runnel_existing WHERE {})",
+        "INSERT INTO {target} ({}) SELECT {} FROM ({}) AS clyote_winner WHERE NOT EXISTS (SELECT 1 FROM {target} AS clyote_existing WHERE {})",
         column_names(columns).join(", "),
         select_list(columns),
         repair_winners_sql(index, columns, keys),
-        same_key("runnel_existing", "runnel_winner", keys)
+        same_key("clyote_existing", "clyote_winner", keys)
     )
 }
 

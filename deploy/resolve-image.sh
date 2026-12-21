@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Resolve a release tag of the Runnel image to a digest, verify the signature the release workflow
+# Resolve a release tag of the Clyote image to a digest, verify the signature the release workflow
 # made, and print one digest-pinned reference. Example only, not run: nothing in this repository
 # has run it against a registry.
 #
 #   deploy/resolve-image.sh [--ops] [--mirror <registry/path>] <version>
 #
 #   <version>   the release version without the leading `v`, for example 0.1.9.
-#   --ops       resolve the `<version>-ops` image (entrypoint `runnel-ops`) instead of the runtime image.
+#   --ops       resolve the `<version>-ops` image (entrypoint `clyote-ops`) instead of the runtime image.
 #   --mirror    copy the verified image, by digest, to <registry/path> (for example an Artifact Registry
 #               repository, which Cloud Run reads and ghcr.io it does not) and print the mirror reference.
 #               The signature is verified on the source before the copy. The copy keeps the digest, but the
@@ -14,9 +14,11 @@
 #               verify against the ghcr.io reference, which this script printed to standard error, not the mirror.
 #
 # Environment:
-#   RUNNEL_IMAGE_REPOSITORY  the source repository, `<owner>/<name>` as GitHub writes it. Default
-#                            juniorverli/runnel. The image path is that value in lower case on ghcr.io, and
-#                            the signature identity is built from the same value, as release.yml does.
+#   CLYOTE_IMAGE_REPOSITORY   the image repository, `<owner>/<name>`. Default clyote/clyote. The image path is
+#                             that value in lower case on ghcr.io. The image name is pinned in release.yml and
+#                             does not follow the name of the source repository.
+#   CLYOTE_SOURCE_REPOSITORY  the GitHub repository whose release workflow signed the image, `<owner>/<name>` as
+#                             GitHub writes it. Default clyote/clyote-cli. The signature identity is built from it.
 #   DOCKER                   the docker command (needs `buildx imagetools`); default `docker`.
 #   COSIGN                   the cosign command; default `cosign`.
 #
@@ -70,9 +72,14 @@ if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
   exit 2
 fi
 
-repository=${RUNNEL_IMAGE_REPOSITORY:-juniorverli/runnel}
+repository=${CLYOTE_IMAGE_REPOSITORY:-clyote/clyote}
 if [[ ! $repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
-  echo "resolve-image: RUNNEL_IMAGE_REPOSITORY must look like <owner>/<name>" >&2
+  echo "resolve-image: CLYOTE_IMAGE_REPOSITORY must look like <owner>/<name>" >&2
+  exit 2
+fi
+source_repository=${CLYOTE_SOURCE_REPOSITORY:-clyote/clyote-cli}
+if [[ ! $source_repository =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+  echo "resolve-image: CLYOTE_SOURCE_REPOSITORY must look like <owner>/<name>" >&2
   exit 2
 fi
 docker=${DOCKER:-docker}
@@ -92,7 +99,7 @@ reference="${image}@${digest}"
 
 echo "resolve-image: verifying the signature of ${reference}" >&2
 "$cosign" verify "$reference" \
-  --certificate-identity-regexp "^https://github.com/${repository}/.github/workflows/release.yml@refs/tags/v" \
+  --certificate-identity-regexp "^https://github.com/${source_repository}/.github/workflows/release.yml@refs/tags/v" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" >&2
 
 if [[ -n $mirror ]]; then

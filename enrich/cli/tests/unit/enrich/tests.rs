@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::{DataType, Field, Schema};
-use runnel_core::commit::hidden_area::hidden_root;
-use runnel_core::execution::{DeduplicationProgress, ExecutionError};
-use runnel_enrich::{
+use clyote_core::commit::hidden_area::hidden_root;
+use clyote_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_enrich::{
     CacheError, CacheKey, CachedResult, EnrichBlock, Model, ModelError, ModelErrorKind,
     ModelRequest, ModelResponse, ResultCache, TokenCount,
 };
-use runnel_runtime::derived::output::OutputSpec;
-use runnel_runtime::derived::run::{OutputProducer, Relations};
+use clyote_runtime::derived::output::OutputSpec;
+use clyote_runtime::derived::run::{OutputProducer, Relations};
 use serde_json::json;
 
 use super::*;
@@ -124,7 +124,7 @@ fn analysis_documents(dir: &std::path::Path, mode: &str) -> std::path::PathBuf {
     std::fs::write(
         dir.join("manifests/view/manifest.yaml"),
         format!(
-            "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: origin\n  path: {}\n  format: parquet\nstreams:\n  - name: survey_memos\n",
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: origin\n  path: {}\n  format: parquet\nstreams:\n  - name: survey_memos\n",
             dest.display()
         ),
     )
@@ -139,7 +139,7 @@ fn analysis_documents(dir: &std::path::Path, mode: &str) -> std::path::PathBuf {
     std::fs::write(
         &pipeline,
         format!(
-            r#"api_version: runnel/v1
+            r#"api_version: clyote/v1
 kind: pipeline
 id: surveys-test
 source:
@@ -173,13 +173,13 @@ enrich:
             automatic: [summary]
         schema:
           type: object
-          required: [memo_id, _runnel_enrich_status]
+          required: [memo_id, _clyote_enrich_status]
           properties:
             memo_id: {{type: string}}
             analysis_summary: {{type: [string, "null"]}}
-            _runnel_enrich_status: {{type: string}}
-            _runnel_enrich_errors_json: {{type: string}}
-            _runnel_enrich_enriched_at: {{type: string, format: date-time}}
+            _clyote_enrich_status: {{type: string}}
+            _clyote_enrich_errors_json: {{type: string}}
+            _clyote_enrich_enriched_at: {{type: string, format: date-time}}
 "#
         ),
     )
@@ -190,11 +190,11 @@ enrich:
 fn input_relations(count: usize) -> Relations {
     let schema = Arc::new(Schema::new(vec![
         Field::new("memo_id", DataType::Utf8, false),
-        Field::new("_runnel_file_path", DataType::Utf8, false),
-        Field::new("_runnel_file_sha256", DataType::Utf8, false),
-        Field::new("_runnel_file_content_type", DataType::Utf8, false),
-        Field::new("_runnel_file_bytes", DataType::Int64, false),
-        Field::new("_runnel_file_status", DataType::Utf8, false),
+        Field::new("_clyote_file_path", DataType::Utf8, false),
+        Field::new("_clyote_file_sha256", DataType::Utf8, false),
+        Field::new("_clyote_file_content_type", DataType::Utf8, false),
+        Field::new("_clyote_file_bytes", DataType::Int64, false),
+        Field::new("_clyote_file_status", DataType::Utf8, false),
     ]));
     let ids: Vec<String> = (0..count).map(|i| format!("r{i:02}")).collect();
     let paths: Vec<String> = (0..count)
@@ -283,13 +283,13 @@ fn batch_stage_renews_lease_during_slow_cache_lookup_and_submit() {
         "memo_analysis",
         json!({
             "type": "object",
-            "required": ["memo_id", "_runnel_enrich_status"],
+            "required": ["memo_id", "_clyote_enrich_status"],
             "properties": {
                 "memo_id": {"type": "string"},
                 "analysis_summary": {"type": ["string", "null"]},
-                "_runnel_enrich_status": {"type": "string"},
-                "_runnel_enrich_errors_json": {"type": "string"},
-                "_runnel_enrich_enriched_at": {"type": "string", "format": "date-time"}
+                "_clyote_enrich_status": {"type": "string"},
+                "_clyote_enrich_errors_json": {"type": "string"},
+                "_clyote_enrich_enriched_at": {"type": "string", "format": "date-time"}
             }
         }),
     );
@@ -332,7 +332,7 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
         .clone();
     // Build a valid cached hit so analysis_needs_call returns false for all rows and execute() is skipped.
     let units =
-        runnel_enrich::analysis_units(&valid.block.model, &valid.block.outputs[0].operations[0])
+        clyote_enrich::analysis_units(&valid.block.model, &valid.block.outputs[0].operations[0])
             .unwrap();
     let _ = unit_digest;
     let checkpoints = Arc::new(AtomicUsize::new(0));
@@ -345,7 +345,7 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
                 "values": {"summary": "done"},
             }),
             model_version: "gemini-2.5-flash".to_owned(),
-            usage: runnel_enrich::Usage::default(),
+            usage: clyote_enrich::Usage::default(),
             cost_usd: 0.0,
         }),
         checkpoints: Arc::clone(&checkpoints),
@@ -366,13 +366,13 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
         "memo_analysis",
         json!({
             "type": "object",
-            "required": ["memo_id", "_runnel_enrich_status"],
+            "required": ["memo_id", "_clyote_enrich_status"],
             "properties": {
                 "memo_id": {"type": "string"},
                 "analysis_summary": {"type": ["string", "null"]},
-                "_runnel_enrich_status": {"type": "string"},
-                "_runnel_enrich_errors_json": {"type": "string"},
-                "_runnel_enrich_enriched_at": {"type": "string", "format": "date-time"}
+                "_clyote_enrich_status": {"type": "string"},
+                "_clyote_enrich_errors_json": {"type": "string"},
+                "_clyote_enrich_enriched_at": {"type": "string", "format": "date-time"}
             }
         }),
     );

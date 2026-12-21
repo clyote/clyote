@@ -3,7 +3,7 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-pub use runnel_core::digest::sha256_hex;
+pub use clyote_core::digest::sha256_hex;
 
 /// Compute HMAC-SHA256(key, data) in pure Rust using `sha2::Sha256`.
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {

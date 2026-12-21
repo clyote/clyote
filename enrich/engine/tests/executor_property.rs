@@ -8,12 +8,12 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::AtomicBool;
 
-use common::fake::{self, Fake, error, request_tag};
-use proptest::prelude::*;
-use runnel_enrich::{
+use clyote_enrich::{
     Executor, MemoryCache, ModelErrorKind, ModelRequest, RunContext, RunOptions, RunOutcome,
     VirtualClock,
 };
+use common::fake::{self, Fake, error, request_tag};
+use proptest::prelude::*;
 
 /// Whether the model fails this call for good. A pure function of the seed and what is asked, so
 /// that every run of a case sees the same failures.

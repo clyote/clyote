@@ -7,9 +7,9 @@ use super::sql::{
     drop_not_null_sql, ownership_marker, qualified, quote_ident,
 };
 use super::types::{Column, ColumnKind, PAYLOAD_COLUMN};
+use clyote_core::output_contract::CONTROL_COLUMNS;
+use clyote_core::schema_drift::{Change, DriftClass};
 use postgres::Transaction;
-use runnel_core::output_contract::CONTROL_COLUMNS;
-use runnel_core::schema_drift::{Change, DriftClass};
 use std::collections::BTreeMap;
 
 /// Create the target schema when it is absent. Serialized by an advisory lock that guards this DDL
@@ -21,7 +21,7 @@ pub(crate) fn ensure_schema(
     transaction
         .query_one(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-            &[&format!("runnel:ddl:{schema}")],
+            &[&format!("clyote:ddl:{schema}")],
         )
         .map_err(|error| super::refusal::saw(&error, "database_schema_failed"))?;
     let exists = transaction

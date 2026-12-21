@@ -11,7 +11,7 @@
 //! Scenarios run one at a time under `SERIAL`, and each resets the peak before its measured run. A
 //! reported peak is the highest live heap during the run minus the live heap when it started.
 //!
-//! Run `cargo test -p runnel-transform --locked --test memory -- --nocapture` to print the measured numbers.
+//! Run `cargo test -p clyote-transform --locked --test memory -- --nocapture` to print the measured numbers.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use arrow::array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
-use runnel_transform::{Batches, Limits, Relation, TransformError};
+use clyote_transform::{Batches, Limits, Relation, TransformError};
 
 // ---------------------------------------------------------------------------
 // Named thresholds. If one trips, find what started to hold rows; never delete the assertion.
@@ -217,7 +217,7 @@ fn streaming_peak(rows: usize) -> usize {
     let relation: Arc<dyn Relation> = Arc::new(Generated { rows });
     let inputs = BTreeMap::from([("items".to_owned(), relation)]);
     let mut received: BTreeMap<String, usize> = BTreeMap::new();
-    runnel_transform::run_streaming(
+    clyote_transform::run_streaming(
         &inputs,
         &[
             ("items_clean", PROJECTION),
@@ -237,7 +237,7 @@ fn streaming_peak(rows: usize) -> usize {
     peak_since(baseline)
 }
 
-/// The finding: Runnel Transform held its whole input and each whole output, so its memory grew with the
+/// The finding: Clyote Transform held its whole input and each whole output, so its memory grew with the
 /// number of rows. A streaming run reads and hands over a few batches at a time, so four times the
 /// rows must not take more than `STREAMING_PEAK_RATIO` times the heap.
 #[test]
@@ -275,7 +275,7 @@ fn held_peak(rows: usize) -> usize {
         .map(|index| items_batch(index * BATCH_ROWS, BATCH_ROWS))
         .collect();
     let inputs = BTreeMap::from([("items".to_owned(), batches)]);
-    let outputs = runnel_transform::run(
+    let outputs = clyote_transform::run(
         &inputs,
         &[
             ("items_clean", PROJECTION),

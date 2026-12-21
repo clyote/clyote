@@ -1,6 +1,6 @@
 # Run status and Cloud Run logs
 
-`runnel status` is a read-only lookup scoped to the pipeline's commit pointer. It
+`clyote status` is a read-only lookup scoped to the pipeline's commit pointer. It
 requires the Pipeline document (`--pipeline`) and, to look up one run, its logical Run ID (`--run-id`).
 Without `--run-id` it lists the newest runs instead (see [the list](#listing-the-newest-runs)).
 The pipeline ID and control location (GCS bucket and prefix, BigQuery control bucket,
@@ -8,7 +8,7 @@ or local DuckDB database path) are read from the Pipeline document. A pipeline w
 pointer there is refused with `pipeline_not_found` (exit 2), never reported as an unknown run:
 
 ```sh
-cargo run --locked -p runnel -- status \
+cargo run --locked -p clyote -- status \
   --pipeline PIPELINE_FILE \
   --run-id 00000000-0000-5000-8000-000000000000 \
   --json
@@ -16,7 +16,7 @@ cargo run --locked -p runnel -- status \
 
 DuckDB permits either one process to read and write a database file, or multiple
 processes to read it in read-only mode. A separate `status` process therefore
-cannot inspect the file while `runnel run` still holds its writer connection;
+cannot inspect the file while `clyote run` still holds its writer connection;
 run status after the extraction process exits.
 
 The result reports `pending` while that Run ID is the pointer's active owner, with
@@ -33,7 +33,7 @@ attempts ended this way the outcome is final. A run that ended on its own
 own deadline) keeps its outcome, and BigQuery runs keep their own intent
 recovery. An attempt that checkpointed windows before it was killed keeps them
 published; the retried attempt's manifest lists only its own objects.
-A missing Run ID returns `RNL-STATUS-RUN-NOT-FOUND` (`404 run_not_found` over HTTP); malformed or inconsistent pointer state
+A missing Run ID returns `CLY-STATUS-RUN-NOT-FOUND` (`404 run_not_found` over HTTP); malformed or inconsistent pointer state
 returns a safe error. Status never starts a run, recovers an expired lease, writes a
 manifest, or scans bucket prefixes. It does not require the source or destination
 configuration and does not access Secret Manager. It reads the pipeline pointer
@@ -50,8 +50,8 @@ History lookup, recovery and claim each have a shared monotonic deadline across
 nested archive reads. A stopped lookup can report `history_error` with an
 allowlisted failure, segment sequence, verified segment count and elapsed
 milliseconds. Run errors and lifecycle logs preserve this safe context without
-control-store paths or stored values. Use `runnel-ops history audit` for a read-only
-pointer/archive-chain check, as described in the archive runbook. That command ships in the separate `runnel-ops` binary, which the `ops` image target builds.
+control-store paths or stored values. Use `clyote-ops history audit` for a read-only
+pointer/archive-chain check, as described in the archive runbook. That command ships in the separate `clyote-ops` binary, which the `ops` image target builds.
 
 Run lifecycle events are emitted as one-line JSON on stderr with fields
 `run_id`, `invocation_id`, optional committed `attempt_id`, `pipeline_id`,
@@ -73,20 +73,20 @@ measured number, distinct from the estimated `destination_buffer_peak_bytes` (se
 jsonPayload.run_id="00000000-0000-5000-8000-000000000000"
 ```
 
-While a GCS run extracts, a `runnel_run_progress` event per stream reports how far
+While a GCS run extracts, a `clyote_run_progress` event per stream reports how far
 it got: `run_id`, `pipeline_id`, `stream_sha256`, `records` and `pages` handed to
 the destination so far, `checkpoints` committed (`commit_granularity:
 window`), and `elapsed_seconds`. It is emitted at each checkpoint, at most
 once a minute otherwise, and when the stream's output is finished. A stream that
 read the windows its run could hold and left the rest for the next run emits one
 with `windows_remaining: true`; that run still succeeds, and its run record and
-`runnel run --json` result carry `windows_remaining: true` on every destination. A backfill
-that stops making progress shows as events whose counts stop growing. `runnel
+`clyote run --json` result carry `windows_remaining: true` on every destination. A backfill
+that stops making progress shows as events whose counts stop growing. `clyote
 serve` forwards these events with the lifecycle events.
 
 A run stopped by a budget (its outcome code is `execution_failed`, as for any failure of the
-extraction) emits one `runnel_run_budget_refused` event at `ERROR` severity before it ends. It carries
-`code: RNL-RUN-BUDGET`, `run_id`, `pipeline_id`, `stream_sha256` and `stream_index`, and the `limit`
+extraction) emits one `clyote_run_budget_refused` event at `ERROR` severity before it ends. It carries
+`code: CLY-RUN-BUDGET`, `run_id`, `pipeline_id`, `stream_sha256` and `stream_index`, and the `limit`
 that stopped the run: `memory` (the run's retained-memory budget refused an admission), `record` (one
 record is larger than `resources.record_bytes`, or a page passed the record or response limit while it was read),
 `records`, `pages`, `requests` or `partitions` (a quota at its ceiling). `remedy` names the setting that
@@ -98,7 +98,7 @@ A run whose budget cannot hold the destination's writer buffer and the 2 x (`res
 kept free for the reader stops before its first request with the same event and `limit: "destination_buffer"`:
 it has no `stream_sha256` or `stream_index`, and carries `destination_buffer_bytes`, `head_reserve_bytes` and
 `required_memory_bytes` (the budget that admits it) beside `memory_limit_bytes`.
-Filter with `jsonPayload.message="runnel_run_budget_refused"`.
+Filter with `jsonPayload.message="clyote_run_budget_refused"`.
 
 A pipeline with no `limits` block runs with `max_requests` 100, `max_pages` 100, `max_records` 100,000
 and `max_partitions` 1,000; the ceilings the loader accepts are 10,000, 10,000, 1,000,000 and 10,000.
@@ -106,15 +106,15 @@ A fan-out over more than 1,000 parents (or more requests than the limit) therefo
 budget allows and then stops with this event, `limit: partitions` or `requests`, and `remedy` naming
 the setting. It is not a quiet end of the run: set `limits.max_partitions` and `limits.max_requests`
 for a stream that has a large parent. A parent state larger than the 64 KiB a stream keeps for its
-partitions is trimmed (first the partitions the parent no longer lists, then those with the oldest cursor), and `runnel_partition_states_evicted` says so; the
+partitions is trimmed (first the partitions the parent no longer lists, then those with the oldest cursor), and `clyote_partition_states_evicted` says so; the
 partition read again after that starts from its first page, so its records can repeat, not vanish.
 A parent whose kept rows exceed `resources.parent_cache_bytes` (64 MiB by default) is refused, not
 read in a stream; see [memory sizing](memory-sizing.md#parent-stream-rows).
 
 A deduplicating run (`append_deduped`, `overwrite_deduped`) its destination refuses emits one
-`runnel_run_dedup_refused` event at `ERROR` severity: `code` is the registered code of the refusal,
-`RNL-EXECUTION-DEDUP-BUFFER-EXCEEDED` (the in-memory buffer is full and no spill directory is set),
-`RNL-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` or `RNL-EXECUTION-DEDUP-SPILL-UNUSABLE`, with `dedup_buffer_limit_bytes`
+`clyote_run_dedup_refused` event at `ERROR` severity: `code` is the registered code of the refusal,
+`CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED` (the in-memory buffer is full and no spill directory is set),
+`CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` or `CLY-EXECUTION-DEDUP-SPILL-UNUSABLE`, with `dedup_buffer_limit_bytes`
 (an eighth of the instance memory by default), `spill_configured`, the `remedy` and the records read so far.
 The outcome code is `execution_failed`, as for any failure of the run.
 
@@ -123,9 +123,9 @@ When a successful extraction evicts per-partition cursor entries to respect the
 per-stream counts. GCS, BigQuery and DuckDB persist the total in the successful
 run record, so recovery and reused invocation results retain it. Zero is omitted
 from durable records for compatibility with earlier readers and golden records.
-`runnel run --json` includes the count and `partition_state_warning`; source `read`
+`clyote run --json` includes the count and `partition_state_warning`; source `read`
 prints a safe warning.
-GCS progress emits a warning event after extraction. `runnel serve` preserves the
+GCS progress emits a warning event after extraction. `clyote serve` preserves the
 count and fixed warning in progress logs and successful run responses. No partition identifier or
 cursor value is included. These counts describe eviction operations, not unique
 partitions over the pipeline's lifetime.
@@ -133,18 +133,18 @@ partitions over the pipeline's lifetime.
 An evicted partition starts again from the configured start date when it returns.
 Plain `append` can therefore contain repeated records; use `append_deduped` and
 stable primary keys when repeats must collapse. This preserves the replay-safe
-policy: Runnel does not automatically switch to a global cursor, which could skip
+policy: Clyote does not automatically switch to a global cursor, which could skip
 older records in newly discovered partitions. Partitioned streams do not use
 window checkpoints; a failed run does not publish their candidate eviction state.
 
 ```text
-jsonPayload.message="runnel_run_progress" jsonPayload.run_id="00000000-0000-5000-8000-000000000000"
+jsonPayload.message="clyote_run_progress" jsonPayload.run_id="00000000-0000-5000-8000-000000000000"
 ```
 
 A Job execution reference uses Cloud Run's `CLOUD_RUN_JOB` and
 `CLOUD_RUN_EXECUTION` environment values. A Service reference uses its service name
 and revision. The reference helps locate the relevant Cloud Run resource; logs are
-diagnostic evidence only. Confirm a successful extraction through `runnel status`
+diagnostic evidence only. Confirm a successful extraction through `clyote status`
 and its pointer-reachable outcome, not from a log line alone.
 
 Numeric partition identifiers used for incremental state that would change value
@@ -158,7 +158,7 @@ for the compatibility and replay guidance.
 ## Listing the newest runs
 
 ```sh
-runnel status --pipeline PIPELINE_FILE --limit 20 --json
+clyote status --pipeline PIPELINE_FILE --limit 20 --json
 ```
 
 The list holds up to `--limit` runs (1 to 100, default 10), newest first, each with `run_id`,
@@ -168,7 +168,7 @@ terminal record of each listed run, and the archive segments only when the point
 holds fewer runs than asked for. A run that found nothing new stores no record, so it is not listed.
 `exit_code` is derived from the stored outcome (`succeeded` 0, `failed` 3, `cancelled` 4) and is not
 a stored field. For the committed state of each stream (the last run, the output schema and the
-cursor) use `runnel state show --pipeline PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
+cursor) use `clyote state show --pipeline PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
 
 ## Runs with nothing new
 
@@ -189,19 +189,19 @@ record is idle.
 
 What an idle run reports:
 
-- `runnel run --json`: `status: "succeeded"`, `idle: true`, `reused: false`, `manifest: null`,
-  `outputs: []`, exit code `0`. `runnel serve` answers `POST /run` and `POST /pubsub` with `200` and
+- `clyote run --json`: `status: "succeeded"`, `idle: true`, `reused: false`, `manifest: null`,
+  `outputs: []`, exit code `0`. `clyote serve` answers `POST /run` and `POST /pubsub` with `200` and
   keeps `idle: true`.
 - The terminal lifecycle event (`phase: run`) has `state: "idle"` and no committed `attempt_id`, one
   event per selected stream with its `stream_sha256`.
-- `runnel status` and `GET /status` report `pending` while it runs and `RNL-STATUS-RUN-NOT-FOUND` (`404 run_not_found` over HTTP) after, because
+- `clyote status` and `GET /status` report `pending` while it runs and `CLY-STATUS-RUN-NOT-FOUND` (`404 run_not_found` over HTTP) after, because
   it stored no record. Its answer and its lifecycle event are the evidence that it ran.
 - The same idempotency key runs again: there is no stored outcome to return. It is idle again, or it
   commits what arrived since.
 - It publishes no Iceberg snapshot and no events of its own. It does retry what an earlier run left
   pending (a snapshot not in the catalog, events not yet published), deciding from the reads every
   run makes before it starts, so with nothing pending it makes no extra request. When it publishes
-  something, `runnel run --json`, the service answer and the terminal lifecycle event carry
+  something, `clyote run --json`, the service answer and the terminal lifecycle event carry
   `published` with `iceberg_snapshots` and `events` counts; the run stays `idle`.
 
 Recovery before a run reads the newest terminal record's stored run record instead of rebuilding
@@ -211,13 +211,13 @@ belongs to another attempt, is still materialized.
 ## Log levels
 
 The structured events on stderr share one process-wide level. Set it with the global
-`--log-level` flag, which may come before or after the subcommand, or with `RUNNEL_LOG_LEVEL`;
+`--log-level` flag, which may come before or after the subcommand, or with `CLYOTE_LOG_LEVEL`;
 the flag wins. The names are `error`, `warn`, `info` (the default) and `debug`, in any letter
-case. Any other value, and an empty one, makes `runnel` exit 2 with `RNL-LOG-LEVEL-INVALID`
+case. Any other value, and an empty one, makes `clyote` exit 2 with `CLY-LOG-LEVEL-INVALID`
 before any other effect.
 
-The global `--quiet` flag (`-q`), or `RUNNEL_QUIET=1`, sets the level to `error`. Either one wins
-over `RUNNEL_LOG_LEVEL`, and `--log-level` on the command line wins over both.
+The global `--quiet` flag (`-q`), or `CLYOTE_QUIET=1`, sets the level to `error`. Either one wins
+over `CLYOTE_LOG_LEVEL`, and `--log-level` on the command line wins over both.
 
 An event prints when its `severity` is at or above the level:
 
@@ -234,35 +234,35 @@ field stays named `severity`, so existing filters keep working. At `error`, a su
 prints no lifecycle line and a failed run prints its `ERROR` line.
 
 Once per run, before its `started` lifecycle event, a `DEBUG` event named
-`runnel_run_resources` states the memory envelope the run runs under: `run_id`,
+`clyote_run_resources` states the memory envelope the run runs under: `run_id`,
 `instance_memory_bytes` (`null` when no instance limit is known), `run_memory_bytes`,
 `batch_bytes` and `record_bytes`. These are estimates of retained heap in bytes, not process
-memory; see [Memory sizing](memory-sizing.md). `runnel serve` runs each of its `run` children at
+memory; see [Memory sizing](memory-sizing.md). `clyote serve` runs each of its `run` children at
 the service's level, and it forwards only the lifecycle, progress, Iceberg full-listing, Iceberg pending and events
 publication events, not this one.
 
 When the Source lists `network.insecure_http_hosts`, each run also writes one `WARNING` event named
-`runnel_insecure_transport` before its first lifecycle event: `run_id`, `pipeline_id`,
+`clyote_insecure_transport` before its first lifecycle event: `run_id`, `pipeline_id`,
 `insecure_http_hosts` (the entries as written, no URL, path, query or secret) and
 `insecure_transport_warning`, the sentence that says credentials and data travel unencrypted, the
-server's identity is not verified and anyone on the network path can read or change them. `runnel serve`
+server's identity is not verified and anyone on the network path can read or change them. `clyote serve`
 forwards it. The run's `--json` result then carries `insecure_transport: true`. See
 [egress](egress.md#plain-http-for-named-hosts).
 
-Run events carry `run_id`: the lifecycle events, the progress events, `runnel_run_resources`,
-`runnel_insecure_transport`, `runnel_iceberg_full_listing` and `runnel_events_publication`. The Iceberg event is written once for each Iceberg
+Run events carry `run_id`: the lifecycle events, the progress events, `clyote_run_resources`,
+`clyote_insecure_transport`, `clyote_iceberg_full_listing` and `clyote_events_publication`. The Iceberg event is written once for each Iceberg
 table whose publication listed every live file, with `table` and `reason`. `reason` is `view_rewritten`,
 `no_view_digest`, `no_base_snapshot`, `manifest_list_unreadable` or `manifest_list_inconsistent` (all `WARNING`, to
 alert on), or `carry_limit` (`INFO`, the planned regroup at 256 manifests). See
 [the Iceberg destination](../compatibility/iceberg-destination.md).
 
-While a table's Iceberg snapshot is not in the catalog, the run writes one `runnel_iceberg_publication_pending` event
+While a table's Iceberg snapshot is not in the catalog, the run writes one `clyote_iceberg_publication_pending` event
 (`WARNING`) for that table, with `table`, `step` (`publish`) and `reason`, and the run's events wait for it. `reason` is the closed class
 of the cause (`credential`, `catalog`, `storage`, `conflict`, `schema`, `config`, `budget`, `setup` or `other`), with no value and
 no sentence. A pending table without a `table` names the whole publication. The next successful run
 publishes the snapshot and the events.
 
-The events publication event (`runnel_events_publication`) is written after each publication of a destination's
+The events publication event (`clyote_events_publication`) is written after each publication of a destination's
 `events` block. It carries the published count, `skipped` with `skip_reason` (the first skipped row's code),
 `pending_runs` and `pending_rows`, `cursor_run_id` (the run the event cursor names after the publication), and
 `error_code` and `error_object` (the SHA-256 digest of the committed object that stopped it) when the publication stopped.
@@ -271,17 +271,17 @@ While the snapshot is pending, the run logs the same event name with `pending` s
 stopped, or the snapshot is pending, to alert on, and `INFO` otherwise. See [destination events](../destination-events.md#when-events-are-published).
 
 Events that describe the service or the process, not a run, carry no `run_id`:
-`runnel_serve_shutdown` (`NOTICE`) and `runnel_serve_shutdown_incomplete` (`WARNING`), both
-written by `runnel serve` when it stops, `runnel_serve_interval_skipped` (`INFO`), written with
+`clyote_serve_shutdown` (`NOTICE`) and `clyote_serve_shutdown_incomplete` (`WARNING`), both
+written by `clyote serve` when it stops, `clyote_serve_interval_skipped` (`INFO`), written with
 `pipeline_id` and `start_index` each time a scheduled `interval_seconds` start is skipped because the
-service's previous run still holds the run slot, `runnel_serve_backoff_skipped` (`WARNING`), written with `pipeline_id`, `start_index`, `failure_streak` and `backoff_seconds` each time a scheduled start falls inside the failure backoff that follows failed runs, and `runnel_serve_pubsub_run_failed` (`WARNING`),
+service's previous run still holds the run slot, `clyote_serve_backoff_skipped` (`WARNING`), written with `pipeline_id`, `start_index`, `failure_streak` and `backoff_seconds` each time a scheduled start falls inside the failure backoff that follows failed runs, and `clyote_serve_pubsub_run_failed` (`WARNING`),
 written each time `POST /pubsub` answers a redelivery of a failed or cancelled run with
-`run_already_failed`. The failed run's own lifecycle events carry its `run_id`. `runnel_serve_unauthorized` (`WARNING`)
+`run_already_failed`. The failed run's own lifecycle events carry its `run_id`. `clyote_serve_unauthorized` (`WARNING`)
 is written when a request fails the token check and is answered `401`. It carries `method`, `route` (`/run`, `/pubsub`,
 `/status` or `other`) and `reason` (`token_rejected`), never the request's own path, query or a header. It goes through the
 level filter like every event, so `--log-level error` hides it. At most 5 are written per second, and the next
-one carries `suppressed`, the count of the refused requests that were not logged. `runnel-transform serve` writes the event
-`runnel_transform_serve_unauthorized` (`WARNING`) with `component`, `step`, `reason` and the route `/commit` or `other`; its `400` answers and
+one carries `suppressed`, the count of the refused requests that were not logged. `clyote-transform serve` writes the event
+`clyote_transform_serve_unauthorized` (`WARNING`) with `component`, `step`, `reason` and the route `/commit` or `other`; its `400` answers and
 a receive failure have their own events, listed in [Transform run and service signals](observability.md#transform-run-and-service-signals).
 
 Probe configuration for Cloud Run: set the startup probe on `GET /readyz` and the liveness probe on
@@ -310,7 +310,7 @@ the service accepts. See [Cloud Run scheduling](cloud-run-scheduling.md) for the
 
 ## Exit codes and panics
 
-`runnel run` and `runnel serve`'s child runs exit with one of these codes:
+`clyote run` and `clyote serve`'s child runs exit with one of these codes:
 
 | Code | Meaning |
 | --- | --- |
@@ -323,15 +323,15 @@ the service accepts. See [Cloud Run scheduling](cloud-run-scheduling.md) for the
 
 Exit code `101` is Rust's status for an uncaught panic. The process writes no run outcome for it.
 Panics on worker threads do not exit `101`: the run catches them, fails with `execution_failed`
-and exits `3`. They still write the `runnel_panic` line described below.
+and exits `3`. They still write the `clyote_panic` line described below.
 
-A panic writes one line on stderr instead of Rust's default text. The line is a `runnel_panic`
+A panic writes one line on stderr instead of Rust's default text. The line is a `clyote_panic`
 event at severity `ERROR`, and it is written at every level, even `error`:
 
 | Field | Value |
 | --- | --- |
-| `message` | `runnel_panic` |
-| `event` | `runnel_panic`, the same name, so a filter on `event` finds every event |
+| `message` | `clyote_panic` |
+| `event` | `clyote_panic`, the same name, so a filter on `event` finds every event |
 | `level` | `ERROR` |
 | `panic_message` | The panic text, at most 512 bytes. Only a panic written with a plain string literal carries it; a panic whose text is formatted at run time, such as `expect` or `unwrap` on a `Result`, carries `null`, because the formatted text can hold data. |
 | `panic_payload` | `static` for a string literal, `formatted` for run-time text, `other` for a payload that is not text |
@@ -339,7 +339,7 @@ event at severity `ERROR`, and it is written at every level, even `error`:
 | `run_id` | The run ID, when the panic happened inside a run after the run ID was chosen |
 | `pipeline_id` | The pipeline ID, when the panic happened inside a run |
 
-`runnel serve` forwards `runnel_panic` with those fields, so a child's panic appears in the
+`clyote serve` forwards `clyote_panic` with those fields, so a child's panic appears in the
 service log. A stack overflow, an abort or a signal writes no such line; expiry recovers those
 runs in the same way.
 
@@ -351,7 +351,7 @@ On GCS the lease lasts 90 seconds, and on DuckDB the run deadline plus 60 second
 with 2 seconds of tolerated clock skew. After that, recovery records the run `failed` with
 `execution_failed`. On those three destinations it also records `ended_by_expiry`, so the same
 Run ID runs again, up to three attempts (see [Run status](#run-status-and-cloud-run-logs)).
-A commit that completed before the panic keeps its committed outcome, and `runnel status` shows it.
+A commit that completed before the panic keeps its committed outcome, and `clyote status` shows it.
 
 ## Considered and deferred
 
@@ -362,16 +362,16 @@ so a transient failure heals without a later raw commit. It was deferred, becaus
 The facts, from the code:
 
 - The only re-run rule is for an attempt that ended by an expired lease, recorded by recovery:
-  `runnel/core/src/commit/recovery.rs` writes `ended_by_expiry` only for destinations whose
+  `clyote/core/src/commit/recovery.rs` writes `ended_by_expiry` only for destinations whose
   `retries_expired_runs` flag is set (GCS and DuckDB; BigQuery is not).
-- A stored `failed` or `cancelled` run is reused: `runnel/core/src/commit/run.rs:294` returns it unless
+- A stored `failed` or `cancelled` run is reused: `clyote/core/src/commit/run.rs:294` returns it unless
   `ended_by_expiry` is set.
 - The claim refuses a stored terminal run unless it is expiry-retriable:
-  `runnel/core/src/commit/lease.rs:205-215`.
+  `clyote/core/src/commit/lease.rs:205-215`.
 - A new attempt replaces the stored manifest only when that manifest ended by expiry:
-  `runnel/core/src/commit/run_manifest.rs:631-640`.
+  `clyote/core/src/commit/run_manifest.rs:631-640`.
 - Expiry re-runs stop after `MAX_EXPIRED_ATTEMPTS = 3`, counted over the run's expired outcomes:
-  `runnel/core/src/commit/recovery.rs`.
+  `clyote/core/src/commit/recovery.rs`.
 
 Such a change would need: a rule scoped to `pubsub-` idempotency keys (the serve parent passes a flag to its run child),
 BigQuery left out, a rerun gate at the claim, at the reuse decision and at the manifest replacement, the three-attempt
@@ -446,7 +446,7 @@ alerts by. It is derived from `stop_reason` when there is one, and otherwise fro
 
 ### Can this failure be retried
 
-The same `error` object, and the JSON a failed `runnel run --json` prints (its error object and the
+The same `error` object, and the JSON a failed `clyote run --json` prints (its error object and the
 stored result of a failed key), also carry two fields for a scheduler that must decide whether to run
 again. They are written to the output only; nothing about them is stored in the run record.
 
@@ -460,7 +460,7 @@ this field, or a stored failure that predates it) is read as `retryable`, as bef
 [result classifier](orchestrators.md#the-result-classifier) reads the field, so a `config` or `input`
 failure is not retried with a new key.
 
-`runnel serve` forwards `http_error` with only its `status`, `category`, `action`,
+`clyote serve` forwards `http_error` with only its `status`, `category`, `action`,
 `attempts`, `retry_exhausted` and `stop_reason` fields, `error` with only `kind`, `retryable` and `retry_class`, and
 `component`, `step`, `diagnostic`, `transport_kind` and `reason` when each is a closed identifier
 or code. It forwards `file_key` only when it is 1 to 256 bytes of printable ASCII (see
@@ -470,17 +470,17 @@ names its `step` and a closed `reason` class the same way; see
 The failing stream name and the transport cause are not in the terminal event: a failure
 is written once per selected stream, and the persisted record does not keep the cause (that
 needs a record change, which is deferred). The cause of each attempt that got no answer is in
-the telemetry instead: the `cause` attribute of `runnel.http.requests` and
-`runnel.http.request.duration` and the `runnel.request.cause` attribute of the request span,
+the telemetry instead: the `cause` attribute of `clyote.http.requests` and
+`clyote.http.request.duration` and the `clyote.request.cause` attribute of the request span,
 one of `dns`, `connect`, `tls`, `timeout`, `reset` or `other` (see
 [Observability](observability.md#metrics)).
 
 ## File landing failures
 
 A pipeline that lands raw files (a stream with a `files` block) stops with
-`RNL-FILES-WRITE-FAILED` when the destination cannot write or finish a new file, with
-`RNL-FILES-EXISTING-UNREADABLE` when it cannot read or record an object already at a file's key,
-and with `RNL-FILES-SINK-UNAVAILABLE` when it cannot open a sink at all. The failed terminal and
+`CLY-FILES-WRITE-FAILED` when the destination cannot write or finish a new file, with
+`CLY-FILES-EXISTING-UNREADABLE` when it cannot read or record an object already at a file's key,
+and with `CLY-FILES-SINK-UNAVAILABLE` when it cannot open a sink at all. The failed terminal and
 lifecycle events of such a run carry up to four more fields beside `component`, `step` and `diagnostic`:
 
 - `reason`, a closed label of the answer that stopped the file (the table below). It is the
@@ -496,9 +496,9 @@ lifecycle events of such a run carry up to four more fields beside `component`, 
 - `worker_errors`, how many of the file workers of the page ended in an error. The event keeps the
   first error; this says whether it was the only one.
 
-None of the four is present on a run that failed for another reason. `runnel serve` in
-single-pipeline mode forwards `storage_class`, `worker_errors` and the `runnel_file_retry` event of
-its `run` child to its own log (see [the serve relay](observability.md#runnel-serve-the-child-the-relay-and-the-events-of-the-service)),
+None of the four is present on a run that failed for another reason. `clyote serve` in
+single-pipeline mode forwards `storage_class`, `worker_errors` and the `clyote_file_retry` event of
+its `run` child to its own log (see [the serve relay](observability.md#clyote-serve-the-child-the-relay-and-the-events-of-the-service)),
 and the child's own OTLP export carries them too. In hosted multi-pipeline mode, which runs in
 process, they are in the service log.
 
@@ -506,7 +506,7 @@ process, they are in the service log.
 | --- | --- | --- |
 | `sink_deadline` | A call to the object store ran out of its time: 30 s for a metadata read or update, 300 s for reading an object to record its digest, or what is left of the file timeout for the upload. The call may have taken effect. | Look for a slow or blocked path between the run and the store (egress, proxy, store latency in that window). If the object was uploaded, the next run finds it and records its digest. |
 | `sink_storage` | The object store answered a call with an error. | Check the store's status, quota and the run's permissions for that bucket and prefix, then run again. |
-| `sink_client` | No storage client could be built to open the sink, so the run stopped before it landed a file (with `RNL-FILES-SINK-UNAVAILABLE`). | Check that the run can load its credentials, for example that the instance's metadata endpoint answers. |
+| `sink_client` | No storage client could be built to open the sink, so the run stopped before it landed a file (with `CLY-FILES-SINK-UNAVAILABLE`). | Check that the run can load its credentials, for example that the instance's metadata endpoint answers. |
 | `sink_not_found` | The object, or the directory of its path, was gone when the sink needed it. | Look for something else that removes objects under the stream directory, such as a lifecycle rule or a cleanup job, and run again. |
 | `sink_invalid` | The sink refused a request as input: a name or path outside its area, a name held by something other than a file, or an object larger than the bound of the digest read. | Check the destination path and that nothing else writes under the stream directory. |
 | `sink_exists` | Another writer created or replaced the object while this run worked on it. | Run one run per pipeline at a time. |
@@ -533,23 +533,23 @@ What the run retries before it stops:
   sink still holds every byte it read of the body (the first 768 KiB). The repeats share the time
   left for the file. Any other class (`unauthenticated`, `forbidden`, `not_found`, `precondition`,
   `other`), an error of the source, or a body read past 768 KiB stops the run at once;
-  `storage_class` and the counter `runnel.file.attempts{stage="upload", result="failed"}` say why.
-- Every repeat is said: one `runnel_file_retry` warning for each, and the counters
-  `runnel.file.retries` and `runnel.file.attempts` (see [File landing signals](observability.md#file-landing-signals)).
+  `storage_class` and the counter `clyote.file.attempts{stage="upload", result="failed"}` say why.
+- Every repeat is said: one `clyote_file_retry` warning for each, and the counters
+  `clyote.file.retries` and `clyote.file.attempts` (see [File landing signals](observability.md#file-landing-signals)).
 - Any other landing failure stops the run at once. A run that stopped leaves its uploaded objects,
   and the next run adopts them without a source call.
 
 ## Records the mapper refuses
 
 A record that cannot be written under the stream's schema (a required field it lacks, a value that
-does not fit its column, a field named like a Runnel column, a record that is not an object) stops
-the run. The run's outcome code is the refusal's own registered code, one of `RNL-MAPPING-REQUIRED`,
-`RNL-MAPPING-INCOMPATIBLE`, `RNL-MAPPING-PAYLOAD-COLLISION`, `RNL-MAPPING-METADATA-COLLISION`,
-`RNL-MAPPING-PAYLOAD-INVALID`, `RNL-MAPPING-METADATA-INVALID` or `RNL-MAPPING-RECORD-INVALID`, not
-`execution_failed`; the run record stores it, so `runnel status` and a replay of the same idempotency
+does not fit its column, a field named like a Clyote column, a record that is not an object) stops
+the run. The run's outcome code is the refusal's own registered code, one of `CLY-MAPPING-REQUIRED`,
+`CLY-MAPPING-INCOMPATIBLE`, `CLY-MAPPING-PAYLOAD-COLLISION`, `CLY-MAPPING-METADATA-COLLISION`,
+`CLY-MAPPING-PAYLOAD-INVALID`, `CLY-MAPPING-METADATA-INVALID` or `CLY-MAPPING-RECORD-INVALID`, not
+`execution_failed`; the run record stores it, so `clyote status` and a replay of the same idempotency
 key report it too. The cursor does not move.
 
-The failed `runnel_run_terminal` and `runnel_run_lifecycle` events and the `Failure:` line of the text output say where it stopped, and never the value:
+The failed `clyote_run_terminal` and `clyote_run_lifecycle` events and the `Failure:` line of the text output say where it stopped, and never the value:
 
 - `stream`, the stream's name.
 - `field`, the JSON pointer of the column the refusal names (`/id`, `/items/0/id`; a `/` in a name is
@@ -558,10 +558,10 @@ The failed `runnel_run_terminal` and `runnel_run_lifecycle` events and the `Fail
 - `record_ordinal`, the record's zero-based position among the records of its stream, as the run numbers them.
 
 ```bash
-jq -R -c 'fromjson? | select(.event == "runnel_run_terminal" and (.error_code // "" | startswith("RNL-MAPPING-"))) | {run_id, error_code, stream, field, record_ordinal}' run.log
+jq -R -c 'fromjson? | select(.event == "clyote_run_terminal" and (.error_code // "" | startswith("CLY-MAPPING-"))) | {run_id, error_code, stream, field, record_ordinal}' run.log
 ```
 
-Only the `RNL-MAPPING-*` codes become the outcome code. A record that the date partitioning or a
+Only the `CLY-MAPPING-*` codes become the outcome code. A record that the date partitioning or a
 deduplicating write refuses keeps its own outcome (`execution_failed`, or the deduplication code a
 repair reports) and names its code in `diagnostic`; the same three fields say where it stopped. A run
 that ends on a mapping code counts under `error_class` `other` (see
@@ -569,7 +569,7 @@ that ends on a mapping code counts under `error_class` `other` (see
 
 ## Reset one stream cursor
 
-Use `runnel state reset` only when you intend to replay an incremental stream, or to let it continue under a
+Use `clyote state reset` only when you intend to replay an incremental stream, or to let it continue under a
 new identity (see [Continuing under a new identity](#continuing-under-a-new-identity)). The stored key is the
 JSON tuple `[namespace-or-null, stream-name]`; the confirmation value must exactly match that serialized key.
 Reset refuses any pipeline with an active run, including one whose lease deadline has passed.
@@ -588,7 +588,7 @@ exact stream key, and timestamp in the same generation-fenced update, without re
 value.
 
 ```sh
-cargo run --locked -p runnel -- state reset \
+cargo run --locked -p clyote -- state reset \
   --pipeline PIPELINE_FILE \
   --stream-key items \
   --confirm items
@@ -609,7 +609,7 @@ longer shows what that attempt cleared.
 
 Source data may replay from its configured start after reset. For an append stream, rows already in the folder
 replay as duplicates unless they are removed or ignored first. State remains absent until a complete
-selected-stream incremental commit advances it. Run `runnel status` and inspect the pipeline pointer's
+selected-stream incremental commit advances it. Run `clyote status` and inspect the pipeline pointer's
 `state_reset_audits` for the durable audit history. Older audits move into the
 [commit pointer archive](commit-pointer-archive.md).
 
@@ -693,8 +693,8 @@ Old records without observations remain readable and do not invent counts.
 
 The mapper writes a value as null when its JSON type is not the one its optional column declares
 (see the [output contract](../reference/output-contract.md)); the row keeps the value in
-`_runnel_record_json` and lists the change in `_runnel_metadata_json`. A run counts these values
-beside the observations, and `runnel run --json` reports both as `schema_validation`, by stream key:
+`_clyote_record_json` and lists the change in `_clyote_metadata_json`. A run counts these values
+beside the observations, and `clyote run --json` reports both as `schema_validation`, by stream key:
 
 ```json
 {
@@ -713,8 +713,8 @@ beside the observations, and `runnel run --json` reports both as `schema_validat
 `nulled_by_field` lists at most 20 declared field names, the ones with most values;
 `nulled_in_other_fields` counts the values of the rest and is left out when it is 0. A stream the
 run validated nothing of is absent. The numbers are the run's own: unlike the observations they are
-not stored in the run record, so a result read back later (`runnel status`) does not carry them. The
-`runnel_schema_validation` event and the `runnel.schema.records` and `runnel.schema.field_changes`
+not stored in the run record, so a result read back later (`clyote status`) does not carry them. The
+`clyote_schema_validation` event and the `clyote.schema.records` and `clyote.schema.field_changes`
 metrics report the same counts (see [Observability](observability.md)), and the
 [`valid_records`](../reference/quality-checks.md) check stops a commit that holds too many invalid
 records. A run with a record that did not match or a value written as null prints a line naming the

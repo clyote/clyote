@@ -1,5 +1,5 @@
-//! The `runnel-enrich` binary: the enrichment tool. `runnel-enrich run` enriches what Runnel committed, `runnel-enrich plan`
-//! estimates a run, and `runnel-enrich validate` checks a pipeline's `enrich` stage offline.
+//! The `clyote-enrich` binary: the enrichment tool. `clyote-enrich run` enriches what Clyote committed, `clyote-enrich plan`
+//! estimates a run, and `clyote-enrich validate` checks a pipeline's `enrich` stage offline.
 
 #[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]
@@ -8,36 +8,36 @@ mod command_telemetry_tests;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use runnel_enrich_cli::cache_prune::{CacheCommand, cache};
-use runnel_enrich_cli::describe::{DescribeArgs, describe};
-use runnel_enrich_cli::eval::{EvalArgs, eval};
-use runnel_enrich_cli::ledger::{LedgerCommand, ledger};
-use runnel_enrich_cli::plan::{PlanArgs, plan};
-use runnel_enrich_cli::run::{RunArgs, run};
-use runnel_enrich_cli::status::{StatusArgs, status};
-use runnel_enrich_cli::taxonomy::{TaxonomyCommand, taxonomy};
-use runnel_enrich_cli::validate::{ValidateArgs, validate};
-use runnel_runtime::cli as bootstrap;
-use runnel_runtime::panic_hook;
-use runnel_runtime::telemetry::{CommandTelemetry, observed};
+use clyote_enrich_cli::cache_prune::{CacheCommand, cache};
+use clyote_enrich_cli::describe::{DescribeArgs, describe};
+use clyote_enrich_cli::eval::{EvalArgs, eval};
+use clyote_enrich_cli::ledger::{LedgerCommand, ledger};
+use clyote_enrich_cli::plan::{PlanArgs, plan};
+use clyote_enrich_cli::run::{RunArgs, run};
+use clyote_enrich_cli::status::{StatusArgs, status};
+use clyote_enrich_cli::taxonomy::{TaxonomyCommand, taxonomy};
+use clyote_enrich_cli::validate::{ValidateArgs, validate};
+use clyote_runtime::cli as bootstrap;
+use clyote_runtime::panic_hook;
+use clyote_runtime::telemetry::{CommandTelemetry, observed};
 
 #[derive(Parser)]
 #[command(
-    name = runnel_core::product::binary::ENRICH,
+    name = clyote_core::product::binary::ENRICH,
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Enrich what Runnel committed: transcribe, summarize, score and classify each row with a model"
+    about = "Enrich what Clyote committed: transcribe, summarize, score and classify each row with a model"
 )]
 struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
-    /// `debug`. Overrides `RUNNEL_ENRICH_LOG_LEVEL`.
+    /// `debug`. Overrides `CLYOTE_ENRICH_LOG_LEVEL`.
     #[arg(long, alias = "log_level", global = true, value_name = "LEVEL")]
     log_level: Option<String>,
     /// Emit machine-readable JSON on stdout and errors on stderr.
     #[arg(long, global = true)]
     json: bool,
-    /// Suppress non-error progress and info logs on stderr (mirrors `RUNNEL_ENRICH_QUIET=1`).
+    /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_ENRICH_QUIET=1`).
     #[arg(long, short = 'q', global = true)]
     quiet: bool,
     #[command(subcommand)]
@@ -46,7 +46,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Enrich what Runnel committed: call the model for each input row and write each output table
+    /// Enrich what Clyote committed: call the model for each input row and write each output table
     /// to the pipeline's GCS or local destination. Exit codes: 0 succeeded, 2 could not start, 3
     /// failed (budget, breaker, credentials), 4 cancelled.
     Run(Box<RunArgs>),
@@ -75,7 +75,7 @@ enum Command {
         #[command(subcommand)]
         command: CacheCommand,
     },
-    /// Manage the installation's token ledger (`RUNNEL_TOKEN_LIMIT`): `release` takes back the
+    /// Manage the installation's token ledger (`CLYOTE_TOKEN_LIMIT`): `release` takes back the
     /// reservations of a run that died.
     Ledger {
         #[command(subcommand)]
@@ -103,9 +103,9 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for every visible leaf command of `runnel-enrich`.
-const COMMAND_ANNOTATIONS: &[runnel_runtime::help::CommandAnnotation] = {
-    use runnel_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
+/// Effect and document annotations for every visible leaf command of `clyote-enrich`.
+const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
+    use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
         Ann {
             path: &["run"],
@@ -214,11 +214,11 @@ const COMMAND_ANNOTATIONS: &[runnel_runtime::help::CommandAnnotation] = {
     ]
 };
 
-/// The telemetry of every visible leaf command of `runnel-enrich`, by its path, beside
+/// The telemetry of every visible leaf command of `clyote-enrich`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `enrich.` and its path with dots and `_`
 /// for `-`; `run`, `plan` and `eval` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
-const COMMAND_TELEMETRY: &runnel_runtime::telemetry::CommandTable = &[
+const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["run"], CommandTelemetry::Own),
     (&["plan"], CommandTelemetry::Own),
     (&["status"], observed("enrich.status")),
@@ -247,7 +247,7 @@ const COMMAND_TELEMETRY: &runnel_runtime::telemetry::CommandTable = &[
 ];
 
 fn main() -> ExitCode {
-    // Before any other effect, so a panic anywhere writes its `runnel_panic` line.
+    // Before any other effect, so a panic anywhere writes its `clyote_panic` line.
     panic_hook::install();
     if let Some(code) =
         bootstrap::answer_version_json(env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"))
@@ -274,9 +274,9 @@ fn main() -> ExitCode {
 /// `run`, `plan` and `eval` open their own spans here.
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
-        Command::Run(args) => runnel_runtime::telemetry::command("enrich.run", || run(&args)),
-        Command::Plan(args) => runnel_runtime::telemetry::command("enrich.plan", || plan(&args)),
-        Command::Eval(args) => runnel_runtime::telemetry::command("enrich.eval", || eval(&args)),
+        Command::Run(args) => clyote_runtime::telemetry::command("enrich.run", || run(&args)),
+        Command::Plan(args) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
+        Command::Eval(args) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
         Command::Status(args) => status(&args),
         Command::Validate(args) => validate(&args),
         Command::Describe(args) => describe(&args),
@@ -284,15 +284,15 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Cache { command } => cache(&command),
         Command::Ledger { command } => ledger(&command),
         Command::Completions { shell } => {
-            let subcommands = runnel_runtime::help::top_level_subcommands(&Cli::command());
+            let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();
-            runnel_runtime::exit::print_shell_completions(
-                runnel_core::product::binary::ENRICH,
+            clyote_runtime::exit::print_shell_completions(
+                clyote_core::product::binary::ENRICH,
                 &shell,
                 &names,
             )
         }
-        Command::Help { path } => runnel_runtime::help::run_help_command(
+        Command::Help { path } => clyote_runtime::help::run_help_command(
             &Cli::command(),
             COMMAND_ANNOTATIONS,
             &path,
@@ -304,13 +304,13 @@ fn dispatch(cli: Cli) -> ExitCode {
 #[cfg(test)]
 mod help_drift_tests {
     use clap::CommandFactory;
-    use runnel_runtime::help::verify_tree;
+    use clyote_runtime::help::verify_tree;
 
     use super::{COMMAND_ANNOTATIONS, Cli};
 
     #[test]
     fn u14_t24_enrich_help_tree_has_no_drift() {
         verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
-            .unwrap_or_else(|errors| panic!("runnel-enrich help drifted:\n{}", errors.join("\n")));
+            .unwrap_or_else(|errors| panic!("clyote-enrich help drifted:\n{}", errors.join("\n")));
     }
 }

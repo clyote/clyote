@@ -1,7 +1,7 @@
 //! S3 provider conformance tests against a local Floci AWS emulator (`http://127.0.0.1:4566`).
 //!
 //! Run with:
-//! `RUNNEL_TEST_FLOCI_AWS=1 rcargo test --locked --offline -p runnel-s3-client --test emulator_s3 -- --ignored`
+//! `CLYOTE_TEST_FLOCI_AWS=1 rcargo test --locked --offline -p clyote-s3-client --test emulator_s3 -- --ignored`
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use runnel_core::commit::CasResult;
-use runnel_core::digest::sha256_hex;
-use runnel_object_store::StorageClient;
-use runnel_s3_client::S3StorageClient;
+use clyote_core::commit::CasResult;
+use clyote_core::digest::sha256_hex;
+use clyote_object_store::StorageClient;
+use clyote_s3_client::S3StorageClient;
 
 /// One byte above the client's 8 MiB multipart threshold, so `put` takes the multipart upload path.
 const ABOVE_MULTIPART_THRESHOLD: usize = 8 * 1024 * 1024 + 1;
@@ -40,7 +40,7 @@ fn create_bucket(endpoint: &str) -> String {
 }
 
 fn emulator_client() -> Option<S3StorageClient> {
-    if std::env::var("RUNNEL_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
+    if std::env::var("CLYOTE_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
         return None;
     }
     let endpoint =
@@ -49,7 +49,7 @@ fn emulator_client() -> Option<S3StorageClient> {
 }
 
 #[test]
-#[ignore = "needs floci AWS S3 emulator (RUNNEL_TEST_FLOCI_AWS=1)"]
+#[ignore = "needs floci AWS S3 emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
 fn s3_conditional_write_copy_delete_and_list_conformance() {
     let Some(mut client) = emulator_client() else {
         return;
@@ -125,7 +125,7 @@ fn s3_conditional_write_copy_delete_and_list_conformance() {
 }
 
 #[test]
-#[ignore = "needs floci AWS S3 emulator (RUNNEL_TEST_FLOCI_AWS=1)"]
+#[ignore = "needs floci AWS S3 emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
 fn s3_sixteen_conditional_writers_fifty_rounds_one_winner() {
     let Some(_) = emulator_client() else {
         return;
@@ -161,7 +161,7 @@ fn s3_sixteen_conditional_writers_fifty_rounds_one_winner() {
 }
 
 #[test]
-#[ignore = "needs floci AWS S3 emulator (RUNNEL_TEST_FLOCI_AWS=1)"]
+#[ignore = "needs floci AWS S3 emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
 fn s3_multipart_upload_and_write_access_check_conformance() {
     let Some(mut client) = emulator_client() else {
         return;
@@ -213,7 +213,7 @@ fn s3_multipart_upload_and_write_access_check_conformance() {
 }
 
 #[test]
-#[ignore = "needs floci AWS S3 emulator (RUNNEL_TEST_FLOCI_AWS=1)"]
+#[ignore = "needs floci AWS S3 emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
 fn s3_listing_respects_prefix_and_limit() {
     let Some(mut client) = emulator_client() else {
         return;
@@ -242,6 +242,6 @@ fn s3_listing_respects_prefix_and_limit() {
     let capped = client.list_objects_limited(&bucket, "list/", 5, timeout);
     assert_eq!(
         capped,
-        Err(runnel_core::commit::CommitError::StagingLimitExceeded)
+        Err(clyote_core::commit::CommitError::StagingLimitExceeded)
     );
 }

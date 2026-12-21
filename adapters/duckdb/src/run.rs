@@ -1,13 +1,13 @@
 //! Local DuckDB run orchestration using the shared fenced source coordinator.
 
 use crate::{DuckDbControlStore, DuckDbPublishReceipt, destination_config};
-use runnel_core::commit::{
+use clyote_core::commit::{
     CommitControlPort, CommitError, CommitPointer, EvolutionProof, ExternalTableRef, PriorRun,
     RunFailure, TerminalStatus, WriteMode, compare_and_swap_external_publication,
     external_evolution_proof, finish_failed_run, materialize_run_manifest,
     record_external_output_schema, release_run_for_retry, safe_commit_error, safe_execution_error,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     CancellationPort, Clock, CommittedExecutionError, ExecutionError, HttpPort, Limits, SecretPort,
 };
 use std::{collections::BTreeMap, time::Duration};
@@ -17,8 +17,8 @@ use std::{collections::BTreeMap, time::Duration};
 /// run deadline plus a minute for the final commit.
 pub fn duckdb_run_lease_policy(
     run_deadline_seconds: u64,
-) -> Result<runnel_core::commit::LeasePolicy, CommitError> {
-    runnel_core::commit::LeasePolicy::new(
+) -> Result<clyote_core::commit::LeasePolicy, CommitError> {
+    clyote_core::commit::LeasePolicy::new(
         Duration::from_secs(run_deadline_seconds.saturating_add(60)),
         Duration::from_secs(10),
         Duration::from_secs(2),
@@ -33,7 +33,7 @@ pub fn duckdb_run_lease_policy(
 /// process exit between that transaction and pointer publication.
 #[allow(clippy::too_many_arguments)]
 pub fn run_duckdb_with_ports(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
@@ -43,8 +43,8 @@ pub fn run_duckdb_with_ports(
     secrets: &mut impl SecretPort,
     clock: &mut impl Clock,
     cancellation: &impl CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-) -> Result<(runnel_core::commit::RunManifest, bool), RunFailure> {
+    lease_policy: clyote_core::commit::LeasePolicy,
+) -> Result<(clyote_core::commit::RunManifest, bool), RunFailure> {
     let result = run_unnoted(
         loaded,
         run_id,
@@ -69,7 +69,7 @@ pub fn run_duckdb_with_ports(
 /// The run of [`run_duckdb_with_ports`], before a failure is noted under its step.
 #[allow(clippy::too_many_arguments)]
 fn run_unnoted(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     owner: &str,
@@ -79,8 +79,8 @@ fn run_unnoted(
     secrets: &mut impl SecretPort,
     clock: &mut impl Clock,
     cancellation: &impl CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
-) -> Result<(runnel_core::commit::RunManifest, bool), RunFailure> {
+    lease_policy: clyote_core::commit::LeasePolicy,
+) -> Result<(clyote_core::commit::RunManifest, bool), RunFailure> {
     if loaded.destination_type != "duckdb" {
         return Err(RunFailure::Execution("destination_adapter_unavailable"));
     }
@@ -98,8 +98,8 @@ fn run_unnoted(
     // A lease held by another instance counts as expired only past the tolerated clock skew.
     let expired_before = lease_policy.expired_before(clock.now());
     let mut history =
-        runnel_core::commit::HistoryReadContext::new(Duration::from_secs(10), Some(cancellation));
-    match runnel_core::commit::prior_terminal_with_history(
+        clyote_core::commit::HistoryReadContext::new(Duration::from_secs(10), Some(cancellation));
+    match clyote_core::commit::prior_terminal_with_history(
         control,
         &loaded.pipeline_id,
         run_id,
@@ -107,7 +107,7 @@ fn run_unnoted(
         &mut history,
     )? {
         // A run whose instance stopped before its end is run again, as a new attempt.
-        Some(PriorRun::Terminal(manifest)) if !runnel_core::commit::ended_by_expiry(&manifest) => {
+        Some(PriorRun::Terminal(manifest)) if !clyote_core::commit::ended_by_expiry(&manifest) => {
             return Ok((*manifest, true));
         }
         Some(PriorRun::Terminal(_)) => {}
@@ -115,7 +115,7 @@ fn run_unnoted(
         Some(_) => return Err(RunFailure::Execution("control_state_invalid")),
         None => {}
     }
-    runnel_core::commit::recover_before_run_with_history(
+    clyote_core::commit::recover_before_run_with_history(
         control,
         &loaded.pipeline_id,
         expired_before,
@@ -166,7 +166,7 @@ fn run_unnoted(
         if repair.dedup.compares_keys() {
             sink = sink.with_required_primary_keys(true);
         }
-    } else if loaded.commit_granularity == runnel_core::CommitGranularity::Window {
+    } else if loaded.commit_granularity == clyote_core::CommitGranularity::Window {
         // Checkpoints advance the views before the final publication, so their proofs are
         // read here, from the pointer as the run starts.
         let proofs = pointer_continuation_proofs(
@@ -202,7 +202,7 @@ fn run_unnoted(
     // A checkpointed run already keeps its finished intervals and resumes from
     // the committed cursor, so it keeps no staging of its own.
     let checkpointed =
-        repair.is_some() || loaded.commit_granularity == runnel_core::CommitGranularity::Window;
+        repair.is_some() || loaded.commit_granularity == clyote_core::CommitGranularity::Window;
     let execution = loaded.plan.execute_or_resume_selected_streams(
         control,
         &loaded.pipeline_id,
@@ -235,12 +235,12 @@ fn run_unnoted(
             let publication_timeout = control
                 .supervise_lease(context.source_completed_at, context.publisher_budget)
                 .map_err(CommittedExecutionError::Commit)?;
-            let pointer_path = runnel_core::commit::pointer_path(&context.pipeline_id);
+            let pointer_path = clyote_core::commit::pointer_path(&context.pipeline_id);
             let pointer_object = control
                 .read(&pointer_path, Duration::from_secs(10))
                 .map_err(CommittedExecutionError::Commit)?
                 .ok_or(CommittedExecutionError::Commit(CommitError::InvalidPointer))?;
-            runnel_core::commit::check_pointer_object(&pointer_object)
+            clyote_core::commit::check_pointer_object(&pointer_object)
                 .map_err(CommittedExecutionError::Commit)?;
             let pointer: CommitPointer = serde_json::from_slice(&pointer_object.bytes)
                 .map_err(|_| CommittedExecutionError::Commit(CommitError::InvalidPointer))?;
@@ -367,9 +367,9 @@ fn run_unnoted(
         }
         Err(error) => {
             if let Ok(Some(PriorRun::Terminal(manifest))) =
-                runnel_core::commit::prior_terminal_snapshot(control, &loaded.pipeline_id, run_id)
+                clyote_core::commit::prior_terminal_snapshot(control, &loaded.pipeline_id, run_id)
                 // An earlier attempt's expired outcome is not this attempt's result.
-                && !(runnel_core::commit::ended_by_expiry(&manifest)
+                && !(clyote_core::commit::ended_by_expiry(&manifest)
                     && manifest.attempt_id != attempt_id)
             {
                 return Ok((*manifest, false));
@@ -381,11 +381,11 @@ fn run_unnoted(
                 attempt_id,
                 Duration::from_secs(10),
             )? {
-                let pointer_path = runnel_core::commit::pointer_path(&loaded.pipeline_id);
+                let pointer_path = clyote_core::commit::pointer_path(&loaded.pipeline_id);
                 if let Some(pointer_object) =
                     control.read(&pointer_path, Duration::from_secs(10))?
                 {
-                    if !runnel_core::commit::pointer_bytes_ok(
+                    if !clyote_core::commit::pointer_bytes_ok(
                         pointer_object.generation,
                         pointer_object.bytes.len(),
                     ) {
@@ -479,10 +479,10 @@ fn run_unnoted(
                 ) => Some((TerminalStatus::Failed, "commit_failed")),
                 CommittedExecutionError::Commit(_) => None,
             } {
-                let pointer_path = runnel_core::commit::pointer_path(&loaded.pipeline_id);
+                let pointer_path = clyote_core::commit::pointer_path(&loaded.pipeline_id);
                 if let Some(pointer_object) =
                     control.read(&pointer_path, Duration::from_secs(10))?
-                    && runnel_core::commit::pointer_bytes_ok(
+                    && clyote_core::commit::pointer_bytes_ok(
                         pointer_object.generation,
                         pointer_object.bytes.len(),
                     )
@@ -539,7 +539,7 @@ fn run_unnoted(
 /// Whether a stream of this run appends into its table.
 fn appends(
     config: &crate::DestinationConfig,
-    stream: &runnel_core::execution::SelectedStreamDescriptor,
+    stream: &clyote_core::execution::SelectedStreamDescriptor,
 ) -> Result<bool, CommitError> {
     let mode = config
         .mode_for_source(stream.source_mode)
@@ -556,7 +556,7 @@ fn continuation_proofs(
     pipeline_id: &str,
     pointer: &CommitPointer,
     config: &crate::DestinationConfig,
-    streams: &[runnel_core::execution::SelectedStreamDescriptor],
+    streams: &[clyote_core::execution::SelectedStreamDescriptor],
 ) -> Result<BTreeMap<String, EvolutionProof>, CommitError> {
     let identity = config
         .output_identity()
@@ -588,13 +588,13 @@ fn pointer_continuation_proofs(
     control: &mut impl CommitControlPort,
     pipeline_id: &str,
     config: &crate::DestinationConfig,
-    streams: &[runnel_core::execution::SelectedStreamDescriptor],
+    streams: &[clyote_core::execution::SelectedStreamDescriptor],
 ) -> Result<BTreeMap<String, EvolutionProof>, CommitError> {
-    let pointer_path = runnel_core::commit::pointer_path(pipeline_id);
+    let pointer_path = clyote_core::commit::pointer_path(pipeline_id);
     let Some(object) = control.read(&pointer_path, Duration::from_secs(10))? else {
         return Ok(BTreeMap::new());
     };
-    if runnel_core::commit::check_pointer_object(&object).is_err() {
+    if clyote_core::commit::check_pointer_object(&object).is_err() {
         return Ok(BTreeMap::new());
     }
     let Ok(pointer) = serde_json::from_slice::<CommitPointer>(&object.bytes) else {
@@ -618,7 +618,7 @@ fn attach_proofs(receipt: &mut DuckDbPublishReceipt, proofs: &BTreeMap<String, E
 fn validate_append_targets(
     pointer: &CommitPointer,
     config: &crate::DestinationConfig,
-    streams: &[runnel_core::execution::SelectedStreamDescriptor],
+    streams: &[clyote_core::execution::SelectedStreamDescriptor],
     proofs: &BTreeMap<String, EvolutionProof>,
 ) -> Result<(), CommitError> {
     let identity = config
@@ -664,14 +664,14 @@ fn publish_receipt(
     clock: &dyn Clock,
     receipt: &DuckDbPublishReceipt,
 ) -> Result<(), CommittedExecutionError> {
-    let pointer_path = runnel_core::commit::pointer_path(pipeline_id);
+    let pointer_path = clyote_core::commit::pointer_path(pipeline_id);
     for _ in 0..8 {
         let now = clock.now();
         let current = control
             .read(&pointer_path, Duration::from_secs(10))
             .map_err(CommittedExecutionError::Commit)?
             .ok_or(CommittedExecutionError::Commit(CommitError::InvalidPointer))?;
-        runnel_core::commit::check_pointer_object(&current)
+        clyote_core::commit::check_pointer_object(&current)
             .map_err(CommittedExecutionError::Commit)?;
         let pointer: CommitPointer = serde_json::from_slice(&current.bytes)
             .map_err(|_| CommittedExecutionError::Commit(CommitError::InvalidPointer))?;

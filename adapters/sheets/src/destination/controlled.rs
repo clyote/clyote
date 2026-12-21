@@ -3,17 +3,17 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use runnel_core::commit::{ExternalTableRef, RunFailure};
-use runnel_core::destinations::{
+use clyote_core::commit::{ExternalTableRef, RunFailure};
+use clyote_core::destinations::{
     self, ControlLocation, ControlledDestination, DynSecrets, LoadedDestination, PublishFailure,
     PublishedStream, RunInvocation, RunResult, StoreAccess,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, DestinationRecordSink, DestinationSecretPin,
     ExecutionError, RecordSink,
 };
-use runnel_core::mapping::RecordContext;
-use runnel_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_core::mapping::RecordContext;
+use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::Value;
 
 use super::steps;
@@ -69,7 +69,7 @@ impl DestinationRecordSink for ControlledSink {
 
     fn finish_selected(
         self,
-        _: &BTreeMap<usize, runnel_core::commit::CursorCheckpoint>,
+        _: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> Result<Self::Input, ExecutionError> {
         Ok(self.rows_by_stream)
     }
@@ -96,7 +96,7 @@ pub(super) fn run_controlled(
     let access_token = match &cfg.access_token_secret {
         None => None,
         Some(reference) => {
-            let resolved = runnel_core::execution::resolve_destination_secret(
+            let resolved = clyote_core::execution::resolve_destination_secret(
                 &mut DynSecrets(&mut *invocation.secrets),
                 reference,
                 None,

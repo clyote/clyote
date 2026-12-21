@@ -1,5 +1,5 @@
 use apache_avro::{Schema, types::Value as AvroValue};
-use runnel_core::execution::{
+use clyote_core::execution::{
     CompletingRecordSink, DeduplicationProgress, DestinationBufferMetrics, DestinationConfig,
     DestinationFormat, ExecutionError, ObjectPort, RecordSink, SinkCompletion,
 };
@@ -75,7 +75,7 @@ pub use repartition::{RepartitionMapping, RepartitionWriter};
 use scalar_encoding::{exact_number_as_f64, parse_date, parse_time, parse_timestamp};
 pub use visible_date::{DateScanLimits, DateScanMetrics, scan_visible_dates};
 
-/// Decode one Runnel Avro output object into mapped output records.
+/// Decode one Clyote Avro output object into mapped output records.
 /// Both the encoded object size and emitted row count are checked before growth.
 pub(crate) struct NoopDeduplicationProgress;
 
@@ -92,7 +92,7 @@ impl DeduplicationProgress for NoopDeduplicationProgress {
 /// Convert the `primary_key` forms into ordered field paths. An empty string or an empty list
 /// declares no key.
 pub fn parse_primary_key(value: &Value) -> Result<Vec<Vec<String>>, ExecutionError> {
-    runnel_core::mapping::parse_primary_key(value).map_err(|_| ExecutionError::Configuration)
+    clyote_core::mapping::parse_primary_key(value).map_err(|_| ExecutionError::Configuration)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,8 +108,8 @@ pub struct StagedObject {
 
 impl StagedObject {
     /// The reference the commit protocol publishes for this object.
-    pub fn object_ref(self) -> runnel_core::commit::ObjectRef {
-        runnel_core::commit::ObjectRef {
+    pub fn object_ref(self) -> clyote_core::commit::ObjectRef {
+        clyote_core::commit::ObjectRef {
             path: self.path,
             generation: self.generation,
             sha256: self.sha256,
@@ -155,7 +155,7 @@ pub const fn buffer_limit_for_run_budget(run_memory_bytes: usize) -> usize {
 struct BufferBudget {
     limit: usize,
     peak: usize,
-    reservation: Option<runnel_core::execution::MemoryPermit>,
+    reservation: Option<clyote_core::execution::MemoryPermit>,
 }
 
 impl Default for BufferBudget {
@@ -579,7 +579,7 @@ impl<O: ObjectPort> ConfiguredRecordSink<O> {
 }
 
 impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
-    fn file_sinks(&self) -> Option<std::sync::Arc<dyn runnel_core::execution::FileSinkProvider>> {
+    fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         match self {
             Self::Avro(sink) => sink.file_sinks(),
             Self::Parquet(sink) => sink.file_sinks(),
@@ -592,8 +592,8 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
     }
     fn retain_destination_reservation(
         &mut self,
-        permit: runnel_core::execution::MemoryPermit,
-    ) -> Option<runnel_core::execution::MemoryPermit> {
+        permit: clyote_core::execution::MemoryPermit,
+    ) -> Option<clyote_core::execution::MemoryPermit> {
         match self {
             Self::Avro(sink) => sink.retain_destination_reservation(permit),
             Self::Parquet(sink) => sink.retain_destination_reservation(permit),
@@ -641,7 +641,7 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
 
     fn visit_committed_rows(
         &mut self,
-        object: &runnel_core::execution::CommittedObject<'_>,
+        object: &clyote_core::execution::CommittedObject<'_>,
         on_rows: &mut dyn FnMut(&[Value]) -> Result<(), ExecutionError>,
     ) -> Result<(), ExecutionError> {
         /// What the decode of one object may retain, with its schema.
@@ -677,7 +677,7 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
     fn take_checkpoint_objects(
         &mut self,
         stream_index: usize,
-    ) -> Result<Option<Vec<runnel_core::commit::ObjectRef>>, ExecutionError> {
+    ) -> Result<Option<Vec<clyote_core::commit::ObjectRef>>, ExecutionError> {
         self.take_objects(stream_index, |checkpoints, _| checkpoints)
     }
 
@@ -685,7 +685,7 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
         &mut self,
         stream_index: usize,
         rows: &[Value],
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         // The window's own objects were taken before this call, so the sink holds nothing of the
         // stream: what it stages now is the rewrite and nothing else.
         self.page(stream_index, rows)?;
@@ -700,9 +700,9 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
     fn merge_repair_window(
         &mut self,
         stream_index: usize,
-        input: runnel_core::execution::DeduplicationInput,
+        input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         match self {
             Self::Deduplicating(sink) => Ok(sink
                 .merge_window(stream_index, input, progress)?
@@ -724,7 +724,7 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
     fn take_confirmed_page_objects(
         &mut self,
         stream_index: usize,
-    ) -> Result<Option<Vec<runnel_core::commit::ObjectRef>>, ExecutionError> {
+    ) -> Result<Option<Vec<clyote_core::commit::ObjectRef>>, ExecutionError> {
         self.take_objects(stream_index, |_, pages| pages)
     }
 }
@@ -743,7 +743,7 @@ impl<O: ObjectPort> CompletingRecordSink for ConfiguredRecordSink<O> {
         })
     }
 
-    fn finish(self) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    fn finish(self) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         Ok(ConfiguredRecordSink::finish(self)?
             .objects
             .into_iter()
@@ -753,16 +753,16 @@ impl<O: ObjectPort> CompletingRecordSink for ConfiguredRecordSink<O> {
 
     fn finish_deduplicated(
         self,
-        input: runnel_core::execution::DeduplicationInput,
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+        input: clyote_core::execution::DeduplicationInput,
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         self.finish_deduplicated_supervised(input, &mut NoopDeduplicationProgress)
     }
 
     fn finish_deduplicated_supervised(
         self,
-        input: runnel_core::execution::DeduplicationInput,
+        input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
-    ) -> Result<Vec<runnel_core::commit::ObjectRef>, ExecutionError> {
+    ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         match self {
             Self::Deduplicating(sink) => sink.finish(input, progress).map(|output| output.objects),
             Self::Mixed(sink) => sink
@@ -819,7 +819,7 @@ impl<O: ObjectPort> CompletingRecordSink for ConfiguredRecordSink<O> {
 
     fn finish_deduplicated_supervised_with_metrics(
         self,
-        input: runnel_core::execution::DeduplicationInput,
+        input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
     ) -> Result<SinkCompletion, ExecutionError> {
         match self {

@@ -1,6 +1,6 @@
 //! The batch blobs of a GCS destination, offline: the input file of a job and its output file go
 //! through `GcsBlobs` and the real `GoogleStorageClient`, bound to a fake Cloud Storage on loopback
-//! (`common/gcs-client/tests/support/fake_gcs.rs`, the fake of the `runnel-gcs-client` tests). The
+//! (`common/gcs-client/tests/support/fake_gcs.rs`, the fake of the `clyote-gcs-client` tests). The
 //! provider is the fake Vertex on loopback, which reads the input from, and writes the output to,
 //! the same fake bucket by `gs://` URI. The control records stay in a local destination: the
 //! loopback client reaches the control API over gRPC, which the fake does not speak.
@@ -14,28 +14,28 @@ mod fixture;
 #[path = "support/responder.rs"]
 mod responder;
 
-use runnel_core::destinations::DestinationStore;
+use clyote_core::destinations::DestinationStore;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration as Seconds, Utc};
+use clyote_core::commit::hidden_area::hidden_root;
+use clyote_core::execution::{DeduplicationProgress, ExecutionError};
+use clyote_enrich::{CacheKey, Executor, ResultCache, RunOptions};
+use clyote_enrich_cli::batch::blobs::{Blobs, GcsBlobs};
+use clyote_enrich_cli::batch::records::JobPhase;
+use clyote_enrich_cli::batch::{BatchStage, BatchStore, Step, Waiting};
+use clyote_enrich_cli::store::{ProcessStores, ResultStore};
+use clyote_enrich_cli::validate::{ValidateArgs, check};
 use fake_gcs::{BUCKET, FakeGcs, State};
 use fixture::{CONTENT_TYPE, Ops, PATH, SHA256, SIZE, STATUS, Settings, World};
 use responder::{BatchScript, ObjectIo, OutputFault, Script};
-use runnel_core::commit::hidden_area::hidden_root;
-use runnel_core::execution::{DeduplicationProgress, ExecutionError};
-use runnel_enrich::{CacheKey, Executor, ResultCache, RunOptions};
-use runnel_enrich_cli::batch::blobs::{Blobs, GcsBlobs};
-use runnel_enrich_cli::batch::records::JobPhase;
-use runnel_enrich_cli::batch::{BatchStage, BatchStore, Step, Waiting};
-use runnel_enrich_cli::store::{ProcessStores, ResultStore};
-use runnel_enrich_cli::validate::{ValidateArgs, check};
 use serde_json::json;
 
 const PIPELINE: &str = "surveys-gcs";
 const TABLE: &str = "memo_enrichment";
 const CADENCE: &str = "    poll_interval_seconds: 10\n    submit_interval_seconds: 60\n";
-const INPUT_FOLDER: &str = "_runnel/control/enrich/surveys-gcs/batch/input/";
-const OUTPUT_FOLDER: &str = "_runnel/control/enrich/surveys-gcs/batch/output/";
+const INPUT_FOLDER: &str = "_clyote/control/enrich/surveys-gcs/batch/input/";
+const OUTPUT_FOLDER: &str = "_clyote/control/enrich/surveys-gcs/batch/output/";
 
 struct Quiet;
 
@@ -78,7 +78,7 @@ struct Rig {
     vertex: fake_vertex::FakeVertex,
     gcs: FakeGcs,
     batch: Arc<Mutex<BatchScript>>,
-    valid: runnel_enrich_cli::validate::Valid,
+    valid: clyote_enrich_cli::validate::Valid,
     results: Arc<ResultStore<DestinationStore>>,
     store: Arc<BatchStore>,
     stage: BatchStage,
@@ -126,7 +126,7 @@ fn rig(name: &str) -> Rig {
     let executor = Executor::new(
         &valid.block,
         TABLE,
-        runnel_enrich_cli::run::tables(&valid)[TABLE]
+        clyote_enrich_cli::run::tables(&valid)[TABLE]
             .operations
             .clone(),
         RunOptions::new(PIPELINE, "2026-11-21T10:00:00Z"),
@@ -135,7 +135,7 @@ fn rig(name: &str) -> Rig {
     let stage = BatchStage::new(
         valid.block.batch.expect("batch mode"),
         Arc::clone(&store),
-        runnel_enrich_cli::models::batch_port(&valid.block).expect("a port"),
+        clyote_enrich_cli::models::batch_port(&valid.block).expect("a port"),
         Arc::clone(&results) as Arc<dyn ResultCache>,
     );
     Rig {
@@ -152,7 +152,7 @@ fn rig(name: &str) -> Rig {
 }
 
 impl Rig {
-    fn items(&self, count: usize) -> Vec<runnel_enrich::ExecItem> {
+    fn items(&self, count: usize) -> Vec<clyote_enrich::ExecItem> {
         let rows: Vec<serde_json::Value> = (0..count)
             .map(|index| {
                 let id = format!("r{index:02}");
@@ -168,7 +168,7 @@ impl Rig {
                 })
             })
             .collect();
-        runnel_enrich_cli::plans::window(
+        clyote_enrich_cli::plans::window(
             &self.valid.block,
             &self.valid.block.outputs[0],
             &rows,
@@ -183,14 +183,14 @@ impl Rig {
 
     fn advance(
         &self,
-        items: &[runnel_enrich::ExecItem],
+        items: &[clyote_enrich::ExecItem],
         seconds: i64,
     ) -> Result<Step, ExecutionError> {
         self.stage
             .advance(TABLE, &self.executor, items, at(seconds), &mut Quiet)
     }
 
-    fn waiting(&self, items: &[runnel_enrich::ExecItem], seconds: i64) -> Waiting {
+    fn waiting(&self, items: &[clyote_enrich::ExecItem], seconds: i64) -> Waiting {
         match self.advance(items, seconds).expect("a step") {
             Step::Waiting(waiting) => waiting,
             Step::Ready(_) => panic!("the window is ready, it should wait"),
@@ -216,7 +216,7 @@ impl Rig {
             .count()
     }
 
-    fn failures(&self, items: &[runnel_enrich::ExecItem]) -> usize {
+    fn failures(&self, items: &[clyote_enrich::ExecItem]) -> usize {
         let calls = self
             .executor
             .pending_calls(items, self.results.as_ref())
@@ -319,7 +319,7 @@ fn a_failed_upload_submits_no_job_and_the_next_attempt_uploads_it() {
 fn an_upload_that_found_its_object_is_a_retry_only_when_the_size_is_the_same() {
     let gcs = FakeGcs::start();
     let blobs = GcsBlobs::new(BUCKET, gcs.client());
-    let name = "_runnel/control/enrich/c/batch/input/a.jsonl";
+    let name = "_clyote/control/enrich/c/batch/input/a.jsonl";
     blobs.put(name, b"one\ntwo\n").unwrap();
     // The same content again is the retry of a write whose answer was lost.
     blobs.put(name, b"one\ntwo\n").unwrap();
@@ -441,7 +441,7 @@ fn nothing_leaves_loopback() {
     // Both fakes are on a literal loopback address, and every request reached the one it names.
     for endpoint in [rig.gcs.endpoint(), rig.vertex.endpoint.as_str()] {
         assert_eq!(
-            runnel_gcp_auth::loopback_endpoint(endpoint).as_deref(),
+            clyote_gcp_auth::loopback_endpoint(endpoint).as_deref(),
             Some(endpoint),
             "{endpoint}"
         );
@@ -471,7 +471,7 @@ fn nothing_leaves_loopback() {
         "http://example.com",
     ] {
         assert!(
-            runnel_runtime::composition::gcs_client_from(Some(endpoint)).is_err(),
+            clyote_runtime::composition::gcs_client_from(Some(endpoint)).is_err(),
             "{endpoint}"
         );
     }

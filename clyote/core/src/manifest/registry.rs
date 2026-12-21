@@ -1,0 +1,553 @@
+//! The one registry of the fields each supported manifest component may carry.
+
+/// A component type the registry does not list.
+#[derive(Debug)]
+pub(crate) struct UnsupportedComponent;
+
+/// The fields a source's `spec` may carry. The graph reads `connection_specification`,
+/// `advanced_auth`, `config_normalization_rules` and `documentation_url`; the rest are metadata
+/// that older specs wrote and the graph drops: a changelog link, the camel-case URL, the OAuth record and the old protocol flags.
+pub(crate) const SPEC_FIELDS: &[&str] = &[
+    "connection_specification",
+    "documentation_url",
+    "documentationUrl",
+    "changelog_url",
+    "authSpecification",
+    "supportsIncremental",
+    "supports_normalization",
+    "supports_dbt",
+    "supported_destination_sync_modes",
+    "config_normalization_rules",
+    "advanced_auth",
+];
+
+/// A key of the source or its spec that describes the connector and runs nothing: none of them
+/// is read (`changelog_url` and `authSpecification` are not even in the schema).
+pub(crate) fn inert_metadata(key: &str) -> bool {
+    matches!(
+        key,
+        "version"
+            | "description"
+            | "documentation_url"
+            | "documentationUrl"
+            | "changelog_url"
+            | "authSpecification"
+            | "supportsIncremental"
+            | "supports_normalization"
+            | "supports_dbt"
+            | "supported_destination_sync_modes"
+    )
+}
+
+/// Numbers, booleans and brace-free text, in arrays and objects at most `depth` deep.
+fn plain_literal(value: &serde_json::Value, depth: usize) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => true,
+        Value::String(text) => text.len() <= 256 && !text.contains(['{', '}']),
+        Value::Array(items) => {
+            depth > 0 && items.len() <= 8 && items.iter().all(|v| plain_literal(v, depth - 1))
+        }
+        Value::Object(fields) => {
+            depth > 0
+                && fields.len() <= 8
+                && fields
+                    .iter()
+                    .all(|(k, v)| !k.contains(['{', '}']) && plain_literal(v, depth - 1))
+        }
+    }
+}
+
+/// The one registry of the fields each supported component type may carry.
+/// The manifest audit and the compiler's `fields` check both read it; `None`
+/// means an untyped object, which has no field list.
+/// A stream definition's `name`, `primary_key`, `path` or `field_path`, a literal `page_size`, pasted into a component
+/// that has no such field (authors copy a stream into a paginator or an authenticator). Nothing
+/// reads them there, and Clyote does not either: only a plain literal of the shape such a field
+/// has is accepted, so it cannot carry a template or a credential.
+pub(crate) fn inert_stray_field(key: &str, value: &serde_json::Value) -> bool {
+    let text = |v: &serde_json::Value| {
+        v.as_str()
+            .is_some_and(|t| t.len() <= 256 && !t.contains(['{', '}']))
+    };
+    match key {
+        "name" => text(value),
+        // A stream's `path` pasted into an authenticator or an extractor may
+        // read the config or the parent record, as it does in the stream it came from; nothing evaluates it here, and a key named like a credential
+        // is still refused.
+        "path" => {
+            text(value)
+                || value.as_str().is_some_and(|t| {
+                    t.len() <= 256
+                        && !t.chars().any(char::is_control)
+                        && crate::expression::Template::parse(t)
+                            .or_else(|_| crate::expression::Template::parse_record_value(t))
+                            .is_ok_and(|template| {
+                                // Nothing evaluates a stray `path`: it may read the slice it was
+                                // written beside (a provider's `{{ stream_partition.alert_id }}`),
+                                // never a secret.
+                                !template.reads_clock()
+                                    && !template
+                                        .config_keys()
+                                        .iter()
+                                        .any(|key| crate::validation::secret_key(key))
+                            })
+                })
+        }
+        // A cursor strategy's stop condition written on the paginator itself (linkrunner):
+        // `Paginator` has no such field, it is dropped (`additionalProperties: true`) and
+        // the paginator stops on its own strategy. Nothing evaluates it, so a text that never names the
+        // config is accepted.
+        "stop_condition" => value.as_str().is_some_and(|t| {
+            t.len() <= 512 && !t.chars().any(char::is_control) && !t.contains("config")
+        }),
+        "primary_key" => {
+            text(value)
+                || value
+                    .as_array()
+                    .is_some_and(|items| items.len() <= 8 && items.iter().all(text))
+        }
+        "field_path" => value
+            .as_array()
+            .is_some_and(|items| items.len() <= 8 && items.iter().all(text)),
+        // A header name pasted into a bearer authenticator (a provider's `header: apikey`) and the
+        // request parameters of a requester pasted into an API-key authenticator (lemlist): neither
+        // component has the field, `Authorization: Bearer ...` is sent and the rest is dropped.
+        "header" => text(value),
+        "request_parameters" => value.is_object() && plain_literal(value, 2),
+        // A misspelt `request_parameters` (amazon-ads): the extra field is kept and never
+        // read, so nothing is sent from it and its templates are never evaluated.
+        "request_params" => value.is_object(),
+        // A `request_options_provider` written on a requester (apify-dataset): the requester
+        // reads none of it, so nothing is sent from it. A plain literal cannot carry a template.
+        "request_options_provider" => value.is_object() && plain_literal(value, 3),
+        // Stream-level switches that read as defaults when false (ezofficeinventory).
+        "ignore_stream_slicer_parameters_on_paginated_requests" | "use_cache" => value.is_boolean(),
+        // A JSON Schema keyword written on a schema loader (one provider) and a stream path
+        // written on a paginator strategy (one provider): neither component has the field.
+        "additionalProperties" => value.is_boolean(),
+        "extractorPath" => text(value),
+        // A stream's `cursor_field` written beside its `cursor_sync` (sentry).
+        "cursor_field" => text(value),
+        // A record selector written under an older name (`selector`, apple-search-ads) beside the
+        // `reader` that holds the real one: none of it is read.
+        "selector" => value
+            .as_object()
+            .is_some_and(|fields| fields.len() == 1 && fields.contains_key("extractor")),
+        // A page size pasted into a request option (a provider's `paging_size`): a
+        // `RequestOption` is read by its three fields and drops the rest. A plain number cannot carry a
+        // template.
+        "page_size" => value.as_u64().is_some(),
+        // A first page token written in a cursor strategy (discord): `CursorPaging` has no
+        // such field, it is dropped (`additionalProperties: true`). A plain literal only.
+        "initial_token" => plain_literal(value, 0),
+        // A backoff pasted into a response filter (dust, reddit-ads): `ResponseRule` has no
+        // backoff, it is never read there. Accepted only as plain literals, so it cannot
+        // carry a template or a credential.
+        "backoff_strategy" | "backoffs" => plain_literal(value, 4),
+        // A paginator's strategy pasted into a record selector (airtable's tables resolver).
+        // A selector is built from its own fields and the rest is dropped.
+        "paging_mode" => value
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|kind| {
+                matches!(kind, "CursorPaging" | "PageNumberPaging" | "OffsetPaging")
+            }),
+        _ => false,
+    }
+}
+
+pub(crate) fn component_fields(
+    kind: Option<&str>,
+    path: &str,
+) -> Result<Option<&'static [&'static str]>, UnsupportedComponent> {
+    Ok(match kind {
+        Some("ManifestSource") => Some(&[
+            "version",
+            "check",
+            "streams",
+            // Expanded and emptied by the bounded loader before
+            // execution; retained in the manifest schema meanwhile.
+            "dynamic_streams",
+            "definitions",
+            "schemas",
+            "spec",
+            "metadata",
+            "description",
+            "api_budget",
+            "concurrency_level",
+            "max_concurrent_async_job_count",
+            "stream_groups",
+        ]),
+        Some("StreamGroup") => Some(&["streams", "action"]),
+        Some("BlockParallelRuns") => Some(&[]),
+        Some("ConcurrencyLevel") => Some(&["default_concurrency", "max_concurrency", "$params"]),
+        Some("ManifestStream") => Some(&[
+            "name",
+            "namespace",
+            "reader",
+            "schema_source",
+            "cursor_sync",
+            "primary_key",
+            "transformations",
+            "file_uploader",
+            "streaming",
+        ]),
+        // Validated by `files::FileUploader`; `file_extractor` is listed so that it gets its own
+        // diagnostic instead of a generic unknown-field one.
+        Some("FileUploader") => Some(&[
+            "request",
+            "download_target_extractor",
+            "list_extractor",
+            "inherit_auth",
+            "file_extractor",
+            "filename_extractor",
+            "$params",
+        ]),
+        Some("DynamicManifestStream") => Some(&[
+            "name",
+            "stream_pattern",
+            "components_from",
+            "use_parent_parameters",
+        ]),
+        Some("ConditionalStreams") => Some(&["condition", "streams"]),
+        Some("HttpComponents") => Some(&["reader", "component_map"]),
+        Some("ConfigComponents") => Some(&["config_streams", "component_map"]),
+        Some("ParamComponents") => Some(&["stream_params", "component_map"]),
+        Some("ConfigStreams") => Some(&["configs_pointer", "default_values"]),
+        Some("StreamParams") => Some(&["list_of_parameters_for_stream"]),
+        Some("ComponentMapping") => Some(&[
+            "field_path",
+            "value",
+            "value_type",
+            "create_or_update",
+            "condition",
+        ]),
+        Some("DynamicSchema") => Some(&[
+            "reader",
+            "schema_type_identifier",
+            "schema_transformations",
+            "schema_filter",
+        ]),
+        Some("SchemaTypeIdentifier") => Some(&[
+            "schema_pointer",
+            "key_pointer",
+            "type_pointer",
+            "types_mapping",
+        ]),
+        Some("PageReader") => Some(&[
+            "request",
+            "record_select",
+            "paging_rule",
+            "partition_by",
+            "decoder",
+            "paging_reset",
+            "window_split",
+            "page_size_reduction",
+            "conditional_get",
+            "partition_concurrency",
+        ]),
+        Some("Request") => Some(&[
+            "url",
+            "url_base",
+            "path",
+            "http_method",
+            "request_body",
+            "request_body_json",
+            "request_body_data",
+            "request_parameters",
+            "request_headers",
+            "request_auth",
+            "error_rules",
+            "use_cache",
+            "connect_timeout_in_seconds",
+            "read_timeout_in_seconds",
+            "use_tcp_keepalive",
+            "total_timeout_in_seconds",
+        ]),
+        Some("ApiKeyAuth") => Some(&["api_token", "header", "inject_into"]),
+        Some("BasicAuth") => Some(&["username", "password"]),
+        Some("BearerAuth") => Some(&["api_token"]),
+        Some("OAuth2Auth") => Some(crate::execution::OAUTH_FIELDS),
+        Some("JwtAuth") => Some(crate::execution::JWT_FIELDS),
+        Some("SessionTokenAuth") => Some(crate::execution::SESSION_FIELDS),
+        Some("SelectiveAuth") => Some(crate::execution::SELECTIVE_FIELDS),
+        Some("ApiKey") => Some(&["inject_into", "api_token"]),
+        Some("Bearer") => Some(&[]),
+        Some("NoAuth" | "NoPaging") => Some(&[]),
+        // The schema's `JsonDecode` has no field; a copied `encoding` (amazon-ads) is dropped.
+        Some("JsonDecode") => Some(&["encoding"]),
+        Some("RecordSelect") => Some(&[
+            "extractor",
+            "record_filter",
+            "transform_before_filtering",
+            "schema_normalization",
+        ]),
+        Some("RecordFilter") => Some(&["condition", "$params"]),
+        Some("PathExtractor") => Some(&["field_path", "record_expander"]),
+        // Clyote's `clyote.ext.*` extension nodes; `inspect_components` refuses any other class.
+        Some("CustomRecords") => Some(&["class_name", "field_path", "inject_key_as_field"]),
+        // The token pool, the SigV4 signer and the HMAC signer are the `CustomAuth`s a
+        // manifest carries; `inspect_components` refuses any other class, and each class's own
+        // check refuses the fields it does not take.
+        Some("CustomAuth") => Some(&[
+            "class_name",
+            "credentials",
+            "header",
+            "prefix",
+            "default_rest_seconds",
+            "access_key_id",
+            "secret_access_key",
+            "session_token",
+            "region",
+            "service",
+            "content_type",
+            "secret",
+            "algorithm",
+            "encoding",
+            "signature_header",
+            "timestamp_header",
+            "string_to_sign",
+        ]),
+        Some("RecordExpander") => Some(&[
+            "expand_records_from_field",
+            "remain_original_record",
+            "merge_parent",
+            "on_no_records",
+            "parent_fields",
+        ]),
+        Some("ParentFieldPath") => Some(&["parent_path", "record_path", "$params"]),
+        Some("InlineSchema") => Some(&["schema"]),
+        Some("Paginator") => Some(&["paging_mode", "paging_token", "paging_size"]),
+        Some("PageNumberPaging") => Some(&[
+            "page_size",
+            "start_from_page",
+            "inject_on_first_request",
+            "stop_condition",
+        ]),
+        Some("OffsetPaging") => Some(&["page_size", "inject_on_first_request", "stop_condition"]),
+        Some("CursorPaging") => Some(&["cursor_value", "stop_condition", "page_size", "$params"]),
+        // `RequestPath` has no fields and ignores any it is given: short-io writes the
+        // `inject_into` and `field_name` of a `RequestOption` on one. The next link is the whole
+        // request path, so nothing reads them here either.
+        Some("RequestPath") => Some(&["inject_into", "field_name"]),
+        Some("RequestOption") => Some(&["field_name", "field_path", "inject_into"]),
+        Some("JsonBody") => Some(&["value"]),
+        Some("StreamCheck") => Some(&[
+            "stream_names",
+            "dynamic_streams_check_configs",
+            "config_overrides",
+        ]),
+        Some("DynamicStreamCheck") => {
+            Some(&["stream_count", "use_check_availability", "config_overrides"])
+        }
+        Some("DynamicCheckSpec") => Some(&["dynamic_stream_name", "stream_count"]),
+        Some("ListPartitions") => Some(&["values", "cursor_field", "request_option"]),
+        Some("ParentPartitions") => Some(&["parent_links"]),
+        Some("ParentLink") => Some(&[
+            "stream",
+            "parent_key",
+            "partition_field",
+            "request_option",
+            "incremental_dependency",
+            "extra_fields",
+        ]),
+        Some("DatetimeCursor") => Some(&[
+            "cursor_field",
+            "incremental_cursor",
+            "path",
+            "name",
+            "datetime_format",
+            "cursor_datetime_formats",
+            "start_datetime",
+            "end_datetime",
+            "step",
+            "cursor_granularity",
+            "lookback_window",
+            "beyond",
+            "start_time_option",
+            "end_time_option",
+            "is_client_side_incremental",
+            "is_data_feed",
+            "global_substream_cursor",
+            "is_compare_strictly",
+            "partition_field_start",
+            "partition_field_end",
+        ]),
+        Some("DatetimeLimits") => Some(&[
+            "datetime",
+            "datetime_format",
+            "min_datetime",
+            "max_datetime",
+            "min_datetime_format",
+            "max_datetime_format",
+        ]),
+        Some("ErrorRules") => Some(&[
+            "response_rules",
+            "backoffs",
+            "max_retries",
+            "max_total_wait_seconds",
+        ]),
+        Some("ErrorRuleChain") => Some(&["error_rule_chain"]),
+        Some("ResponseRule") => Some(&[
+            "action",
+            "http_codes",
+            "error_message",
+            "failure_type",
+            "predicate",
+            "error_message_contains",
+        ]),
+        Some("ConstantBackoff") => Some(&["backoff_time_in_seconds", "jitter_range_in_seconds"]),
+        // The shared backoff and budget checkers name what these
+        // components may not use; the audit accepts every schema field.
+        Some("ExponentialBackoff") => Some(&["factor", "jitter_range_in_seconds"]),
+        Some("WaitFromHeader") => Some(&["header", "regex", "max_waiting_time_in_seconds"]),
+        Some("WaitFromResponse") => Some(&[
+            "wait_time_in_seconds",
+            "max_waiting_time_in_seconds",
+            "$params",
+        ]),
+        Some("WaitUntilFromHeader") => {
+            Some(&["header", "min_wait", "regex", "max_waiting_time_in_seconds"])
+        }
+        Some("RequestBudget") => Some(&[
+            "policies",
+            "ratelimit_reset_header",
+            "ratelimit_remaining_header",
+            "status_codes_for_ratelimit_hit",
+        ]),
+        Some("FixedWindowRate") => Some(&["period", "call_limit", "matchers"]),
+        Some("MovingWindowRate") => Some(&["rates", "matchers"]),
+        Some("UnlimitedRate") => Some(&["matchers"]),
+        Some("HttpRequestRegexMatcher") => Some(&[
+            "method",
+            "url_base",
+            "url_path_pattern",
+            "params",
+            "headers",
+            "weight",
+        ]),
+        Some("QueryProperties") => Some(&[
+            "property_list",
+            "always_include_properties",
+            "property_chunking",
+            "property_selector",
+        ]),
+        Some("PropertiesFromEndpoint") => Some(&["property_field_path", "reader"]),
+        Some("PropertyChunking") => Some(&[
+            "property_limit_type",
+            "property_limit",
+            "record_merge_strategy",
+        ]),
+        Some("GroupMerge") => Some(&["key"]),
+        // Decoders, extractors, and the async job family: the compiler
+        // accepts exactly these fields (`execution/decode.rs`,
+        // `compile_properties.rs`, `compile_async.rs`).
+        Some("JsonlDecode" | "IterableDecode") => Some(&[]),
+        Some("XmlDecode") => Some(&["namespaces"]),
+        Some("JsonItemsDecode") => Some(&["items_path"]),
+        // Clyote's own: a response body that is one protobuf message. `descriptor_file` is the
+        // path the manifest names; the loader replaces it with `descriptor`, the bytes in base64.
+        Some("ProtobufDecoder") => Some(&["descriptor_file", "descriptor", "message", "carry"]),
+        Some("CsvDecode") => Some(&["encoding", "delimiter", "set_values_to_none"]),
+        Some("GzipDecode" | "ZipfileDecode") => Some(&["decoder"]),
+        Some("CombinedRecords") => Some(&["extractors", "mode", "skip_empty_records"]),
+        Some("FileRecords") => Some(&["preserve_na_values"]),
+        Some("JobStatusMap") => Some(&["running", "completed", "failed", "timeout", "skipped"]),
+        Some("JobReader") => Some(&[
+            "record_select",
+            "status_mapping",
+            "status_extractor",
+            "download_target_extractor",
+            "download_extractor",
+            "creation_request",
+            "polling_request",
+            "polling_job_timeout",
+            "failed_retry_wait_time_in_seconds",
+            "download_target_request",
+            "download_request",
+            "download_paginator",
+            "abort_request",
+            "delete_request",
+            "partition_by",
+            "decoder",
+            "download_decoder",
+        ]),
+        Some("GroupedPartitions") => {
+            Some(&["group_size", "underlying_partition_router", "deduplicate"])
+        }
+        Some("CountCursor") => Some(&[
+            "cursor_field",
+            "allow_catalog_defined_cursor_field",
+            "start_value",
+            "start_value_option",
+            "start_offset",
+        ]),
+        Some("TokenCursor") => Some(&[
+            "token_path",
+            "token_option",
+            "completion_condition",
+            "initial_token",
+            "cursor_field",
+            "$params",
+        ]),
+        Some("PageSizeReduction") => Some(&[
+            "reduction_factor",
+            "minimum_page_size",
+            "max_attempts",
+            "backoff_seconds",
+            "retries_at_minimum_page_size",
+            "failure_message",
+            "reset_policy",
+        ]),
+        Some("PagingReset") => Some(&["action", "limits"]),
+        Some("PagingResetLimits") => Some(&["number_of_records"]),
+        Some("WindowSplit") => Some(&["failure_message", "min_split_window"]),
+        Some("TextBody" | "FormBody" | "GraphqlBody") => Some(&["value"]),
+        Some("StateSwitchStream") => Some(&[
+            "name",
+            "full_refresh_stream",
+            "incremental_stream",
+            "api_retention_period",
+        ]),
+        Some("TypesMap") => Some(&["current_type", "target_type", "condition"]),
+        Some("LowerKeys" | "SnakeKeys") => Some(&[]),
+        Some("ReplaceKeys") => Some(&["old", "new"]),
+        Some("FieldRemove") => Some(&["field_pointers"]),
+        Some("FieldAdd") => Some(&["fields", "condition"]),
+        Some("FieldFlatten") => Some(&["flatten_lists"]),
+        Some("PathFieldFlatten") => Some(&[
+            "field_path",
+            "delete_origin_value",
+            "replace_record",
+            "key_transformation",
+        ]),
+        Some("KeyTransform") => Some(&["prefix", "suffix"]),
+        Some("Spec") if path == "/spec" => Some(SPEC_FIELDS),
+        Some("JsonSchemaPropertySelector") => Some(&["transformations"]),
+        Some("ConfigNormalizationRules") => {
+            Some(&["config_migrations", "transformations", "validations"])
+        }
+        Some("ConfigMigration") => Some(&["description", "transformations"]),
+        Some("ConfigFieldAdd") => Some(&["fields", "condition"]),
+        Some("ConfigFieldRemove") => Some(&["field_pointers", "condition"]),
+        Some("ConfigRemapField") => Some(&["map", "field_path"]),
+        Some("FieldSpec") => Some(&["path", "value", "value_type"]),
+        Some("PathValidator") => Some(&["field_path", "validation_strategy"]),
+        Some("ValidateAdheresToSchema") => Some(&["base_schema"]),
+        // A JSON Schema property fragment kept among the definitions for a schema to `$ref`
+        // (reddit-ads' `date: {type: string, format: date}`): data, not a component. Its
+        // children are still audited, so a template in one is refused as anywhere else.
+        Some("string" | "integer" | "number" | "boolean" | "array" | "null")
+            if path.starts_with("/definitions/") =>
+        {
+            None
+        }
+        Some(_) => return Err(UnsupportedComponent),
+        None => None,
+    })
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/manifest/registry/tests.rs"]
+mod tests;

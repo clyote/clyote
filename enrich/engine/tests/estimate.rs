@@ -1,14 +1,14 @@
-//! The estimate behind `runnel-enrich plan`: calls, cache hits and the dollar upper bound over a window,
+//! The estimate behind `clyote-enrich plan`: calls, cache hits and the dollar upper bound over a window,
 //! with the executor's own cache keys, so that a run's results are hits here.
 
 mod common;
 
 use std::sync::atomic::AtomicBool;
 
+use clyote_enrich::{Executor, MemoryCache, RunContext, RunOptions, VirtualClock};
 use common::fake::{self, Fake, INPUT_TOKENS, items};
-use runnel_enrich::{Executor, MemoryCache, RunContext, RunOptions, VirtualClock};
 
-fn executor(block: &runnel_enrich::EnrichBlock) -> Executor {
+fn executor(block: &clyote_enrich::EnrichBlock) -> Executor {
     Executor::new(
         block,
         "memo_enrichment",
@@ -142,9 +142,9 @@ fn the_text_an_operation_reads_is_the_cached_result_of_the_one_before_it() {
 fn a_run_cap_leaves_the_rows_past_the_cap_for_later_runs_in_the_estimate() {
     let block = {
         let mut block = fake::only_operations(&["transcript"]);
-        block.limits = Some(runnel_enrich::LimitsConfig {
+        block.limits = Some(clyote_enrich::LimitsConfig {
             max_calls_per_run: Some(2),
-            ..runnel_enrich::LimitsConfig::default()
+            ..clyote_enrich::LimitsConfig::default()
         });
         block
     };
@@ -162,9 +162,9 @@ fn a_run_cap_leaves_the_rows_past_the_cap_for_later_runs_in_the_estimate() {
 fn a_run_cap_does_not_count_the_rows_that_are_cached_or_have_no_call() {
     let block = {
         let mut block = fake::only_operations(&["transcript"]);
-        block.limits = Some(runnel_enrich::LimitsConfig {
+        block.limits = Some(clyote_enrich::LimitsConfig {
             max_calls_per_run: Some(2),
-            ..runnel_enrich::LimitsConfig::default()
+            ..clyote_enrich::LimitsConfig::default()
         });
         block
     };

@@ -1057,6 +1057,884 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "clyote"
+version = "0.1.11"
+dependencies = [
+ "apache-avro",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "clap",
+ "clyote-azure-blob",
+ "clyote-bigquery",
+ "clyote-clickhouse",
+ "clyote-core",
+ "clyote-databricks",
+ "clyote-destinations",
+ "clyote-duckdb",
+ "clyote-formats",
+ "clyote-gcp-auth",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "clyote-iceberg",
+ "clyote-kafka",
+ "clyote-local",
+ "clyote-mssql",
+ "clyote-mysql",
+ "clyote-postgres",
+ "clyote-pubsub",
+ "clyote-redshift",
+ "clyote-runtime",
+ "clyote-s3",
+ "clyote-sheets",
+ "clyote-snowflake",
+ "clyote-view",
+ "crc32c",
+ "ctrlc",
+ "h2",
+ "hex",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jsonschema",
+ "md5",
+ "mysql_async",
+ "nix",
+ "opentelemetry",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "postgres",
+ "prost 0.14.6",
+ "prost-types",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiberius-ng",
+ "tiny_http",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-aws-secrets"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-http",
+ "clyote-s3-client",
+ "reqwest",
+ "serde_json",
+ "tiny_http",
+ "url",
+]
+
+[[package]]
+name = "clyote-azure-blob"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-azure-blob-client",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-http",
+ "clyote-object-store",
+ "jsonschema",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "clyote-azure-blob-client"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-http",
+ "clyote-object-store",
+ "hmac 0.13.0",
+ "reqwest",
+ "serde_json",
+ "sha2 0.11.3",
+ "url",
+]
+
+[[package]]
+name = "clyote-bigquery"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-gcp-auth",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "clyote-test-fixtures",
+ "hex",
+ "jsonschema",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2 0.11.3",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-ci"
+version = "0.1.11"
+dependencies = [
+ "clap",
+ "hex",
+ "nix",
+ "regex",
+ "rustix 1.1.6",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "clyote-clickhouse"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-http",
+ "clyote-local",
+ "hex",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "url",
+]
+
+[[package]]
+name = "clyote-cloud-run-benchmark"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clap",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "clyote-core"
+version = "0.1.11"
+dependencies = [
+ "aes",
+ "base64 0.23.1",
+ "cbc",
+ "chrono",
+ "chrono-tz",
+ "flate2",
+ "fluent-uri",
+ "hex",
+ "jsonschema",
+ "jsonwebtoken 12.0.0",
+ "md5",
+ "minijinja",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "proptest",
+ "prost-reflect",
+ "quick-xml",
+ "regex",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2 0.11.3",
+ "url",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "clyote-databricks"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-destinations"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-azure-blob",
+ "clyote-bigquery",
+ "clyote-clickhouse",
+ "clyote-core",
+ "clyote-databricks",
+ "clyote-duckdb",
+ "clyote-files",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "clyote-iceberg",
+ "clyote-kafka",
+ "clyote-local",
+ "clyote-mssql",
+ "clyote-mysql",
+ "clyote-postgres",
+ "clyote-pubsub",
+ "clyote-redshift",
+ "clyote-runtime",
+ "clyote-s3",
+ "clyote-sheets",
+ "clyote-snowflake",
+ "clyote-view",
+ "jsonschema",
+ "serde_json",
+]
+
+[[package]]
+name = "clyote-duckdb"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-formats",
+ "duckdb",
+ "hex",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2 0.11.3",
+ "url",
+]
+
+[[package]]
+name = "clyote-enrich-cli"
+version = "0.1.11"
+dependencies = [
+ "arrow 59.3.3",
+ "base64 0.23.1",
+ "chrono",
+ "clap",
+ "clyote-core",
+ "clyote-destinations",
+ "clyote-enrich-engine",
+ "clyote-files",
+ "clyote-formats",
+ "clyote-gcp-auth",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "clyote-iceberg",
+ "clyote-local",
+ "clyote-pubsub",
+ "clyote-runtime",
+ "crc32c",
+ "csv",
+ "google-cloud-auth",
+ "google-cloud-gax",
+ "google-cloud-storage",
+ "httpdate",
+ "jsonschema",
+ "opentelemetry",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "parquet",
+ "prost 0.14.6",
+ "reqwest",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tiny_http",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-enrich-engine"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "hex",
+ "jsonschema",
+ "minijinja",
+ "proptest",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "clyote-files"
+version = "0.1.11"
+dependencies = [
+ "apache-avro",
+ "arrow 59.3.3",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "clyote-core",
+ "csv",
+ "hex",
+ "orc-rust",
+ "parquet",
+ "quick-xml",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "clyote-formats"
+version = "0.1.11"
+dependencies = [
+ "apache-avro",
+ "arrow-array 59.3.3",
+ "arrow-schema 59.3.3",
+ "bytes",
+ "chrono",
+ "clyote-core",
+ "csv",
+ "hex",
+ "miniz_oxide",
+ "orc-rust",
+ "parquet",
+ "serde_json",
+ "sha2 0.11.3",
+ "snap",
+ "zstd 0.13.6",
+]
+
+[[package]]
+name = "clyote-gcp-auth"
+version = "0.1.11"
+dependencies = [
+ "google-cloud-auth",
+ "rustls",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "clyote-gcs"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-gcp-auth",
+ "clyote-gcs-client",
+ "clyote-object-store",
+ "crc32c",
+ "google-cloud-auth",
+ "google-cloud-gax",
+ "google-cloud-storage",
+ "hex",
+ "http",
+ "jsonschema",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "clyote-gcs-client"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "clyote-core",
+ "clyote-gcp-auth",
+ "clyote-object-store",
+ "crc32c",
+ "google-cloud-auth",
+ "google-cloud-gax",
+ "google-cloud-storage",
+ "hex",
+ "reqwest",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "clyote-http"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "clyote-core",
+ "hex",
+ "http",
+ "prost 0.14.6",
+ "prost-reflect",
+ "prost-types",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "rustls-platform-verifier",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "url",
+]
+
+[[package]]
+name = "clyote-iceberg"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-gcp-auth",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "clyote-object-store",
+ "clyote-s3-client",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "clyote-kafka"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-local",
+ "jsonschema",
+ "rskafka",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "clyote-local"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "hex",
+ "jsonschema",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "clyote-mcp"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "clap",
+ "clyote-core",
+ "clyote-runtime",
+ "jsonschema",
+ "opentelemetry-proto",
+ "prost 0.14.6",
+ "rustix 1.1.6",
+ "serde_json",
+ "tiny_http",
+]
+
+[[package]]
+name = "clyote-memory-benchmark"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "crc32c",
+ "flate2",
+ "google-cloud-auth",
+ "google-cloud-gax",
+ "google-cloud-storage",
+ "hex",
+ "jsonschema",
+ "md5",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "tokio",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "clyote-mssql"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "hex",
+ "jsonschema",
+ "rustls",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2 0.11.3",
+ "tiberius-ng",
+ "tokio",
+ "tokio-util",
+ "url",
+]
+
+[[package]]
+name = "clyote-mysql"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "futures-util",
+ "jsonschema",
+ "mysql_async",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "clyote-object-store"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "hex",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "clyote-ops"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clap",
+ "clyote-azure-blob",
+ "clyote-bigquery",
+ "clyote-core",
+ "clyote-databricks",
+ "clyote-destinations",
+ "clyote-duckdb",
+ "clyote-formats",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-http",
+ "clyote-iceberg",
+ "clyote-local",
+ "clyote-mssql",
+ "clyote-mysql",
+ "clyote-postgres",
+ "clyote-runtime",
+ "clyote-s3",
+ "clyote-secret-manager",
+ "crc32c",
+ "ctrlc",
+ "hex",
+ "md5",
+ "opentelemetry-proto",
+ "prost 0.14.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-postgres"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-gcp-auth",
+ "fallible-iterator 0.2.0",
+ "hex",
+ "jsonschema",
+ "postgres",
+ "rustls",
+ "rustls-pki-types",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2 0.11.3",
+ "tokio-postgres-rustls",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-pubsub"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-gcp-auth",
+ "clyote-http",
+ "clyote-local",
+ "jsonschema",
+ "opentelemetry",
+ "reqwest",
+ "serde_json",
+ "tiny_http",
+]
+
+[[package]]
+name = "clyote-redshift"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-http",
+ "clyote-s3-client",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-reference-reconcile"
+version = "0.1.11"
+dependencies = [
+ "apache-avro",
+ "clap",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "clyote-runtime"
+version = "0.1.11"
+dependencies = [
+ "arrow 59.3.3",
+ "base64 0.23.1",
+ "chrono",
+ "clap",
+ "clyote-aws-secrets",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-gcp-auth",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-iceberg",
+ "clyote-local",
+ "clyote-pubsub",
+ "clyote-secret-manager",
+ "ctrlc",
+ "futures-executor",
+ "hex",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-s3"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-formats",
+ "clyote-http",
+ "clyote-object-store",
+ "clyote-s3-client",
+ "jsonschema",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "clyote-s3-client"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-http",
+ "clyote-object-store",
+ "hex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "url",
+]
+
+[[package]]
+name = "clyote-secret-manager"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-gcp-auth",
+ "clyote-gcs-client",
+ "crc32c",
+ "google-cloud-gax",
+ "google-cloud-iam-v1",
+ "google-cloud-secretmanager-v1",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+]
+
+[[package]]
+name = "clyote-sheets"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "clyote-core",
+ "clyote-gcp-auth",
+ "clyote-http",
+ "clyote-local",
+ "jsonschema",
+ "serde_json",
+]
+
+[[package]]
+name = "clyote-snowflake"
+version = "0.1.11"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "clyote-core",
+ "clyote-http",
+ "jsonwebtoken 12.0.0",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-test-fixtures"
+version = "0.1.11"
+
+[[package]]
+name = "clyote-transform"
+version = "0.1.11"
+dependencies = [
+ "arrow 59.3.3",
+ "datafusion",
+ "datafusion-functions-json",
+ "object_store",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "clyote-transform-cli"
+version = "0.1.11"
+dependencies = [
+ "arrow 59.3.3",
+ "base64 0.23.1",
+ "chrono",
+ "clap",
+ "clyote-core",
+ "clyote-destinations",
+ "clyote-files",
+ "clyote-formats",
+ "clyote-gcs",
+ "clyote-gcs-client",
+ "clyote-iceberg",
+ "clyote-local",
+ "clyote-runtime",
+ "clyote-transform",
+ "clyote-view",
+ "hex",
+ "opentelemetry",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "parquet",
+ "prost 0.14.6",
+ "serde_json",
+ "sha2 0.11.3",
+ "tiny_http",
+ "uuid",
+]
+
+[[package]]
+name = "clyote-view"
+version = "0.1.11"
+dependencies = [
+ "clyote-core",
+ "clyote-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5004,884 +5882,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tracing",
-]
-
-[[package]]
-name = "runnel"
-version = "0.1.11"
-dependencies = [
- "apache-avro",
- "base64 0.23.1",
- "bytes",
- "chrono",
- "clap",
- "crc32c",
- "ctrlc",
- "h2",
- "hex",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "jsonschema",
- "md5",
- "mysql_async",
- "nix",
- "opentelemetry",
- "opentelemetry-proto",
- "opentelemetry_sdk",
- "postgres",
- "prost 0.14.6",
- "prost-types",
- "rcgen",
- "runnel-azure-blob",
- "runnel-bigquery",
- "runnel-clickhouse",
- "runnel-core",
- "runnel-databricks",
- "runnel-destinations",
- "runnel-duckdb",
- "runnel-formats",
- "runnel-gcp-auth",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "runnel-iceberg",
- "runnel-kafka",
- "runnel-local",
- "runnel-mssql",
- "runnel-mysql",
- "runnel-postgres",
- "runnel-pubsub",
- "runnel-redshift",
- "runnel-runtime",
- "runnel-s3",
- "runnel-sheets",
- "runnel-snowflake",
- "runnel-view",
- "rustls",
- "serde",
- "serde-saphyr",
- "serde_json",
- "sha2 0.11.3",
- "tiberius-ng",
- "tiny_http",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
-name = "runnel-aws-secrets"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "reqwest",
- "runnel-core",
- "runnel-http",
- "runnel-s3-client",
- "serde_json",
- "tiny_http",
- "url",
-]
-
-[[package]]
-name = "runnel-azure-blob"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "jsonschema",
- "runnel-azure-blob-client",
- "runnel-core",
- "runnel-formats",
- "runnel-http",
- "runnel-object-store",
- "serde_json",
- "url",
-]
-
-[[package]]
-name = "runnel-azure-blob-client"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "hmac 0.13.0",
- "reqwest",
- "runnel-core",
- "runnel-http",
- "runnel-object-store",
- "serde_json",
- "sha2 0.11.3",
- "url",
-]
-
-[[package]]
-name = "runnel-bigquery"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "hex",
- "jsonschema",
- "reqwest",
- "runnel-core",
- "runnel-gcp-auth",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "runnel-test-fixtures",
- "serde",
- "serde_json",
- "serde_json_canonicalizer",
- "sha2 0.11.3",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "runnel-ci"
-version = "0.1.11"
-dependencies = [
- "clap",
- "hex",
- "nix",
- "regex",
- "rustix 1.1.6",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "runnel-clickhouse"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "hex",
- "jsonschema",
- "runnel-core",
- "runnel-http",
- "runnel-local",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "url",
-]
-
-[[package]]
-name = "runnel-cloud-run-benchmark"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "clap",
- "hex",
- "serde",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "runnel-core"
-version = "0.1.11"
-dependencies = [
- "aes",
- "base64 0.23.1",
- "cbc",
- "chrono",
- "chrono-tz",
- "flate2",
- "fluent-uri",
- "hex",
- "jsonschema",
- "jsonwebtoken 12.0.0",
- "md5",
- "minijinja",
- "opentelemetry",
- "opentelemetry_sdk",
- "proptest",
- "prost-reflect",
- "quick-xml",
- "regex",
- "serde",
- "serde-saphyr",
- "serde_json",
- "serde_json_canonicalizer",
- "sha2 0.11.3",
- "url",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "runnel-databricks"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "reqwest",
- "runnel-core",
- "runnel-formats",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "runnel-destinations"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "jsonschema",
- "runnel-azure-blob",
- "runnel-bigquery",
- "runnel-clickhouse",
- "runnel-core",
- "runnel-databricks",
- "runnel-duckdb",
- "runnel-files",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "runnel-iceberg",
- "runnel-kafka",
- "runnel-local",
- "runnel-mssql",
- "runnel-mysql",
- "runnel-postgres",
- "runnel-pubsub",
- "runnel-redshift",
- "runnel-runtime",
- "runnel-s3",
- "runnel-sheets",
- "runnel-snowflake",
- "runnel-view",
- "serde_json",
-]
-
-[[package]]
-name = "runnel-duckdb"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "duckdb",
- "hex",
- "jsonschema",
- "runnel-core",
- "runnel-formats",
- "serde",
- "serde_json",
- "serde_json_canonicalizer",
- "sha2 0.11.3",
- "url",
-]
-
-[[package]]
-name = "runnel-enrich-cli"
-version = "0.1.11"
-dependencies = [
- "arrow 59.3.3",
- "base64 0.23.1",
- "chrono",
- "clap",
- "crc32c",
- "csv",
- "google-cloud-auth",
- "google-cloud-gax",
- "google-cloud-storage",
- "httpdate",
- "jsonschema",
- "opentelemetry",
- "opentelemetry-proto",
- "opentelemetry_sdk",
- "parquet",
- "prost 0.14.6",
- "reqwest",
- "runnel-core",
- "runnel-destinations",
- "runnel-enrich-engine",
- "runnel-files",
- "runnel-formats",
- "runnel-gcp-auth",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "runnel-iceberg",
- "runnel-local",
- "runnel-pubsub",
- "runnel-runtime",
- "serde",
- "serde-saphyr",
- "serde_json",
- "tiny_http",
- "tokio",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "runnel-enrich-engine"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "hex",
- "jsonschema",
- "minijinja",
- "proptest",
- "serde",
- "serde-saphyr",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "runnel-files"
-version = "0.1.11"
-dependencies = [
- "apache-avro",
- "arrow 59.3.3",
- "base64 0.23.1",
- "bytes",
- "chrono",
- "csv",
- "hex",
- "orc-rust",
- "parquet",
- "quick-xml",
- "runnel-core",
- "serde_json",
- "zip",
-]
-
-[[package]]
-name = "runnel-formats"
-version = "0.1.11"
-dependencies = [
- "apache-avro",
- "arrow-array 59.3.3",
- "arrow-schema 59.3.3",
- "bytes",
- "chrono",
- "csv",
- "hex",
- "miniz_oxide",
- "orc-rust",
- "parquet",
- "runnel-core",
- "serde_json",
- "sha2 0.11.3",
- "snap",
- "zstd 0.13.6",
-]
-
-[[package]]
-name = "runnel-gcp-auth"
-version = "0.1.11"
-dependencies = [
- "google-cloud-auth",
- "rustls",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "runnel-gcs"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "crc32c",
- "google-cloud-auth",
- "google-cloud-gax",
- "google-cloud-storage",
- "hex",
- "http",
- "jsonschema",
- "reqwest",
- "runnel-core",
- "runnel-formats",
- "runnel-gcp-auth",
- "runnel-gcs-client",
- "runnel-object-store",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "runnel-gcs-client"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "bytes",
- "chrono",
- "crc32c",
- "google-cloud-auth",
- "google-cloud-gax",
- "google-cloud-storage",
- "hex",
- "reqwest",
- "runnel-core",
- "runnel-gcp-auth",
- "runnel-object-store",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "runnel-http"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "bytes",
- "hex",
- "http",
- "prost 0.14.6",
- "prost-reflect",
- "prost-types",
- "rcgen",
- "reqwest",
- "runnel-core",
- "rustls",
- "rustls-native-certs",
- "rustls-pki-types",
- "rustls-platform-verifier",
- "serde_json",
- "sha2 0.11.3",
- "tokio",
- "tokio-stream",
- "tonic",
- "url",
-]
-
-[[package]]
-name = "runnel-iceberg"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "reqwest",
- "runnel-core",
- "runnel-formats",
- "runnel-gcp-auth",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "runnel-object-store",
- "runnel-s3-client",
- "serde_json",
-]
-
-[[package]]
-name = "runnel-kafka"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "jsonschema",
- "rskafka",
- "runnel-core",
- "runnel-local",
- "rustls",
- "rustls-platform-verifier",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "runnel-local"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "hex",
- "jsonschema",
- "runnel-core",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "runnel-mcp"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "clap",
- "jsonschema",
- "opentelemetry-proto",
- "prost 0.14.6",
- "runnel-core",
- "runnel-runtime",
- "rustix 1.1.6",
- "serde_json",
- "tiny_http",
-]
-
-[[package]]
-name = "runnel-memory-benchmark"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "crc32c",
- "flate2",
- "google-cloud-auth",
- "google-cloud-gax",
- "google-cloud-storage",
- "hex",
- "jsonschema",
- "md5",
- "rcgen",
- "reqwest",
- "runnel-core",
- "runnel-formats",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "rustls",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "tokio",
- "url",
- "zip",
-]
-
-[[package]]
-name = "runnel-mssql"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "hex",
- "jsonschema",
- "runnel-core",
- "rustls",
- "serde",
- "serde_json",
- "serde_json_canonicalizer",
- "sha2 0.11.3",
- "tiberius-ng",
- "tokio",
- "tokio-util",
- "url",
-]
-
-[[package]]
-name = "runnel-mysql"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "futures-util",
- "jsonschema",
- "mysql_async",
- "runnel-core",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "runnel-object-store"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "hex",
- "runnel-core",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "runnel-ops"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "clap",
- "crc32c",
- "ctrlc",
- "hex",
- "md5",
- "opentelemetry-proto",
- "prost 0.14.6",
- "runnel-azure-blob",
- "runnel-bigquery",
- "runnel-core",
- "runnel-databricks",
- "runnel-destinations",
- "runnel-duckdb",
- "runnel-formats",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-http",
- "runnel-iceberg",
- "runnel-local",
- "runnel-mssql",
- "runnel-mysql",
- "runnel-postgres",
- "runnel-runtime",
- "runnel-s3",
- "runnel-secret-manager",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "uuid",
-]
-
-[[package]]
-name = "runnel-postgres"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "fallible-iterator 0.2.0",
- "hex",
- "jsonschema",
- "postgres",
- "runnel-core",
- "runnel-formats",
- "runnel-gcp-auth",
- "rustls",
- "rustls-pki-types",
- "rustls-platform-verifier",
- "serde",
- "serde_json",
- "serde_json_canonicalizer",
- "sha2 0.11.3",
- "tokio-postgres-rustls",
- "uuid",
-]
-
-[[package]]
-name = "runnel-pubsub"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "jsonschema",
- "opentelemetry",
- "reqwest",
- "runnel-core",
- "runnel-gcp-auth",
- "runnel-http",
- "runnel-local",
- "serde_json",
- "tiny_http",
-]
-
-[[package]]
-name = "runnel-redshift"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "reqwest",
- "runnel-core",
- "runnel-http",
- "runnel-s3-client",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "runnel-reference-reconcile"
-version = "0.1.11"
-dependencies = [
- "apache-avro",
- "clap",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "runnel-runtime"
-version = "0.1.11"
-dependencies = [
- "arrow 59.3.3",
- "base64 0.23.1",
- "chrono",
- "clap",
- "ctrlc",
- "futures-executor",
- "hex",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "reqwest",
- "runnel-aws-secrets",
- "runnel-core",
- "runnel-formats",
- "runnel-gcp-auth",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-iceberg",
- "runnel-local",
- "runnel-pubsub",
- "runnel-secret-manager",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "runnel-s3"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "jsonschema",
- "runnel-core",
- "runnel-formats",
- "runnel-http",
- "runnel-object-store",
- "runnel-s3-client",
- "serde_json",
- "url",
-]
-
-[[package]]
-name = "runnel-s3-client"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "hex",
- "reqwest",
- "runnel-core",
- "runnel-http",
- "runnel-object-store",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "url",
-]
-
-[[package]]
-name = "runnel-secret-manager"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "crc32c",
- "google-cloud-gax",
- "google-cloud-iam-v1",
- "google-cloud-secretmanager-v1",
- "hex",
- "runnel-core",
- "runnel-gcp-auth",
- "runnel-gcs-client",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tokio",
-]
-
-[[package]]
-name = "runnel-sheets"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "jsonschema",
- "runnel-core",
- "runnel-gcp-auth",
- "runnel-http",
- "runnel-local",
- "serde_json",
-]
-
-[[package]]
-name = "runnel-snowflake"
-version = "0.1.11"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "jsonwebtoken 12.0.0",
- "reqwest",
- "runnel-core",
- "runnel-http",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "runnel-test-fixtures"
-version = "0.1.11"
-
-[[package]]
-name = "runnel-transform"
-version = "0.1.11"
-dependencies = [
- "arrow 59.3.3",
- "datafusion",
- "datafusion-functions-json",
- "object_store",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "runnel-transform-cli"
-version = "0.1.11"
-dependencies = [
- "arrow 59.3.3",
- "base64 0.23.1",
- "chrono",
- "clap",
- "hex",
- "opentelemetry",
- "opentelemetry-proto",
- "opentelemetry_sdk",
- "parquet",
- "prost 0.14.6",
- "runnel-core",
- "runnel-destinations",
- "runnel-files",
- "runnel-formats",
- "runnel-gcs",
- "runnel-gcs-client",
- "runnel-iceberg",
- "runnel-local",
- "runnel-runtime",
- "runnel-transform",
- "runnel-view",
- "serde_json",
- "sha2 0.11.3",
- "tiny_http",
- "uuid",
-]
-
-[[package]]
-name = "runnel-view"
-version = "0.1.11"
-dependencies = [
- "runnel-core",
- "runnel-formats",
- "serde_json",
 ]
 
 [[package]]

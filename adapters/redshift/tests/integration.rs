@@ -2,9 +2,9 @@
 //! check of a whole run, and the live check against a Serverless workgroup, are in `runs.rs`.
 
 use chrono::DateTime;
-use runnel_core::mapping::RecordContext;
-use runnel_core::output_contract::{CONTROL_COLUMNS, PAYLOAD_COLUMN};
-use runnel_redshift::{encode_redshift_row, project_columns};
+use clyote_core::mapping::RecordContext;
+use clyote_core::output_contract::{CONTROL_COLUMNS, PAYLOAD_COLUMN};
+use clyote_redshift::{encode_redshift_row, project_columns};
 use serde_json::{Value, json};
 
 fn schema() -> Value {

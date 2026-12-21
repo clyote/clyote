@@ -5,7 +5,7 @@
 use url::{Host, Url};
 
 /// The environment variable that names the loopback endpoint of the GCS clients. Test only.
-pub const LOOPBACK_ENDPOINT_ENV: &str = "RUNNEL_GCS_LOOPBACK_ENDPOINT";
+pub const LOOPBACK_ENDPOINT_ENV: &str = "CLYOTE_GCS_LOOPBACK_ENDPOINT";
 
 /// The normalized endpoint `text` names, or `None` when it names anything else.
 ///

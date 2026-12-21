@@ -1,5 +1,5 @@
 use super::*;
-use runnel_core::execution::{DeduplicationInput, StreamDestinationOverride, WriteMode};
+use clyote_core::execution::{DeduplicationInput, StreamDestinationOverride, WriteMode};
 use std::sync::Mutex;
 
 #[derive(Clone, Default)]
@@ -28,7 +28,7 @@ fn destination(format: DestinationFormat, write_mode: WriteMode) -> DestinationC
         stream_dirs: BTreeMap::new(),
         compact_every_runs: 1,
         incremental_merge: false,
-        compression: runnel_core::execution::Compression::Default,
+        compression: clyote_core::execution::Compression::Default,
         reject_empty_overwrite: false,
     }
 }
@@ -67,13 +67,13 @@ fn row(id: usize, bytes: usize) -> Value {
             char::from(b'!' + (state % 90) as u8)
         })
         .collect();
-    json!({"id":id,"name":name,"_runnel_record_json":"{}"})
+    json!({"id":id,"name":name,"_clyote_record_json":"{}"})
 }
 
 #[test]
 fn destination_reservation_is_held_through_final_upload_and_released_on_success_or_failure() {
     struct CheckingStore {
-        budget: Arc<runnel_core::execution::MemoryBudget>,
+        budget: Arc<clyote_core::execution::MemoryBudget>,
         fail: bool,
     }
     impl ObjectPort for CheckingStore {
@@ -89,7 +89,7 @@ fn destination_reservation_is_held_through_final_upload_and_released_on_success_
     // Parquet 59 retains more writer memory before the final upload.
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         for fail in [false, true] {
-            let budget = runnel_core::execution::MemoryBudget::new(2_097_152);
+            let budget = clyote_core::execution::MemoryBudget::new(2_097_152);
             let store = CheckingStore {
                 budget: Arc::clone(&budget),
                 fail,
@@ -111,7 +111,7 @@ fn destination_reservation_is_held_through_final_upload_and_released_on_success_
 
 #[test]
 fn mixed_modes_share_one_store_and_route_only_the_deduplicated_stream_by_date() {
-    use runnel_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
+    use clyote_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
 
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         let store = Store::default();
@@ -138,9 +138,9 @@ fn mixed_modes_share_one_store_and_route_only_the_deduplicated_stream_by_date() 
         .unwrap();
         let snapshot = vec![row(1, 20), row(1, 21)];
         let mut first = row(3, 20);
-        first["_runnel_partition_date"] = json!("2026-01-01");
+        first["_clyote_partition_date"] = json!("2026-01-01");
         let mut second = row(3, 21);
-        second["_runnel_partition_date"] = json!("2026-01-02");
+        second["_clyote_partition_date"] = json!("2026-01-02");
         sink.page(0, &snapshot).unwrap();
         sink.owned_page(1, vec![first, second.clone()]).unwrap();
         let completed = sink
@@ -216,7 +216,7 @@ fn an_unselected_dedup_override_allows_regular_completion() {
 
 #[test]
 fn selected_unpartitioned_regular_stream_supports_checkpoints_and_page_confirmation() {
-    use runnel_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
+    use clyote_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
 
     for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
         let mut destination = destination(format, WriteMode::Append);
@@ -285,7 +285,7 @@ fn selected_unpartitioned_regular_stream_supports_checkpoints_and_page_confirmat
 
 #[test]
 fn a_stream_can_disable_the_default_partition_rule_and_use_overwrite() {
-    use runnel_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
+    use clyote_core::date_partitioning::{DateFieldKind, DatePartitionPolicy};
 
     let mut destination = destination(DestinationFormat::Avro, WriteMode::AppendDeduped);
     let policy = DatePartitionPolicy::new(vec!["at".into()], DateFieldKind::DateTime).unwrap();
@@ -312,7 +312,7 @@ fn a_stream_can_disable_the_default_partition_rule_and_use_overwrite() {
     .unwrap();
     sink.page(0, &[row(1, 10), row(1, 11)]).unwrap();
     let mut increment = row(2, 10);
-    increment["_runnel_partition_date"] = json!("2026-02-01");
+    increment["_clyote_partition_date"] = json!("2026-02-01");
     sink.page(1, &[increment]).unwrap();
     let result = sink
         .finish_deduplicated_supervised_with_metrics(
@@ -365,7 +365,7 @@ fn mixed_sink_enforces_one_retained_budget_across_both_writers() {
     let used = sink.destination_buffer_metrics().buffered_bytes;
     assert!(used > 1024 && used < cap);
     let candidate = row(2, cap - used + 256);
-    let candidate_bytes = runnel_core::execution::retained_value_bytes(&candidate);
+    let candidate_bytes = clyote_core::execution::retained_value_bytes(&candidate);
     assert!(candidate_bytes > cap - used && candidate_bytes < cap);
     // Without a spill directory the in-memory buffer budget is the refusal: it has its own registered code.
     assert_eq!(
@@ -477,7 +477,7 @@ fn mixed_compaction_failure_does_not_return_a_partial_completion() {
     sink.page(0, &[row(1, 20)]).unwrap();
     sink.page(
         1,
-        &[json!({"name":"missing key","_runnel_record_json":"{}"})],
+        &[json!({"name":"missing key","_clyote_record_json":"{}"})],
     )
     .unwrap();
     let result = sink.finish_deduplicated_supervised_with_metrics(
@@ -723,7 +723,7 @@ fn committed_object(rows: &[Value]) -> Vec<u8> {
 }
 
 #[test]
-fn dedup_buffer_refuses_the_first_row_over_limit_without_rnl_dedup_spill_dir() {
+fn dedup_buffer_refuses_the_first_row_over_limit_without_cly_dedup_spill_dir() {
     let limit = 16 * 1024;
     let mut sink = writer(
         Store::default(),
@@ -964,13 +964,13 @@ fn iceberg_pages_written_to_a_fake_gcs_carry_the_table_field_ids() {
         [
             ("id".to_owned(), "1".to_owned()),
             ("name".to_owned(), "2".to_owned()),
-            ("_runnel_record_json".to_owned(), "1000000005".to_owned()),
+            ("_clyote_record_json".to_owned(), "1000000005".to_owned()),
         ]
     );
 }
 
 fn run_budget_of_instance(mib: u64) -> usize {
-    use runnel_core::execution::{InstanceLimits, MIB, ResourceProfile};
+    use clyote_core::execution::{InstanceLimits, MIB, ResourceProfile};
     ResourceProfile::for_instance(InstanceLimits {
         memory_bytes: mib * MIB,
         cpus: 1,
@@ -1007,7 +1007,7 @@ fn the_writer_buffer_limit_is_half_the_run_budget_up_to_the_64_mib_default() {
 /// admitted at every instance size, and under every budget validation accepts.
 #[test]
 fn the_default_writer_buffer_fits_the_run_budget_at_every_size() {
-    use runnel_core::execution::ResourceLimits;
+    use clyote_core::execution::ResourceLimits;
     let mut instance = 64;
     while instance <= 64 * 1024 {
         let memory_bytes = run_budget_of_instance(instance);
@@ -1046,7 +1046,7 @@ fn the_default_writer_buffer_fits_the_run_budget_at_every_size() {
 /// Instance MiB, run budget MiB, and the dedup reservation MiB with default settings.
 #[test]
 fn dedup_buffer_limit_table_fits_the_instance_and_run_budget() {
-    use runnel_core::execution::{InstanceLimits, MIB, ResourceProfile};
+    use clyote_core::execution::{InstanceLimits, MIB, ResourceProfile};
     for (instance_mib, budget_mib, buffer_mib) in [
         (256, 72, 32),
         (512, 128, 64),
@@ -1083,7 +1083,7 @@ fn dedup_buffer_limit_table_fits_the_instance_and_run_budget() {
 
 #[test]
 fn plain_and_dedup_reservations_are_admitted_across_instance_sizes() {
-    use runnel_core::execution::{
+    use clyote_core::execution::{
         InstanceLimits, MIB, MemoryBudget, ResourceLimits, ResourceProfile,
     };
     for mib in 64..=64 * 1024 {
@@ -1110,7 +1110,7 @@ fn plain_and_dedup_reservations_are_admitted_across_instance_sizes() {
 
 #[test]
 fn dedup_reservation_fits_the_largest_valid_reader_reserve() {
-    use runnel_core::execution::{
+    use clyote_core::execution::{
         InstanceLimits, MIB, MemoryBudget, ResourceLimits, ResourceProfile,
     };
     let profile = ResourceProfile::for_instance(InstanceLimits {
@@ -1189,7 +1189,7 @@ fn a_mixed_sink_reuses_the_committed_objects_of_its_deduplicated_stream() {
 /// wins. These rows carry `seq` as the cursor.
 mod repair_window_merge {
     use super::*;
-    use runnel_core::dedup::{CursorColumn, CursorType};
+    use clyote_core::dedup::{CursorColumn, CursorType};
 
     fn deduped_destination() -> DestinationConfig {
         let mut destination = destination(DestinationFormat::Avro, WriteMode::AppendDeduped);
@@ -1216,7 +1216,7 @@ mod repair_window_merge {
     }
 
     fn entry(id: i64, seq: i64, name: &str) -> Value {
-        json!({"id":id,"seq":seq,"name":name,"_runnel_record_json":"{}"})
+        json!({"id":id,"seq":seq,"name":name,"_clyote_record_json":"{}"})
     }
 
     fn input(committed: Vec<Vec<u8>>) -> DeduplicationInput {

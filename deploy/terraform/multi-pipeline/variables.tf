@@ -6,7 +6,7 @@ variable "project_id" {
 variable "name_prefix" {
   type        = string
   description = "Prefix for module-managed resource names. Use distinct prefixes for deployments in the same project."
-  default     = "runnel"
+  default     = "clyote"
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9]*(-[a-z0-9]+)*$", var.name_prefix)) && length(var.name_prefix) <= 31 && !startswith(var.name_prefix, "goog")
@@ -33,15 +33,15 @@ variable "pipelines" {
   }))
 
   description = <<-EOT
-    WARNING: a push subscription cannot send the serve token. `runnel serve`
-    keeps /pubsub behind RUNNEL_SERVE_AUTH_TOKEN, and on Cloud Run the token
-    is mandatory (K_SERVICE makes the default bind non-loopback), so a push to a Runnel Service answers 401 and Pub/Sub redelivers it. Until
-    Google identity-token verification is added to Runnel, these subscriptions
+    WARNING: a push subscription cannot send the serve token. `clyote serve`
+    keeps /pubsub behind CLYOTE_SERVE_AUTH_TOKEN, and on Cloud Run the token
+    is mandatory (K_SERVICE makes the default bind non-loopback), so a push to a Clyote Service answers 401 and Pub/Sub redelivers it. Until
+    Google identity-token verification is added to Clyote, these subscriptions
     are not usable against a Service that has a token. The OIDC settings below
-    only satisfy Cloud Run IAM, not Runnel.
+    only satisfy Cloud Run IAM, not Clyote.
     Pipeline IDs mapped to full HTTPS push URLs and secret names mapped to
     version numbers or "latest". Use /pubsub?pipeline=<id> for a shared
-    Runnel host. Each pipeline gets its own topic and push subscription.
+    Clyote host. Each pipeline gets its own topic and push subscription.
     The OIDC service account must be in the subscription project. Grant the
     Terraform identity actAs, allow Pub/Sub to mint tokens, and grant the
     service account permission to invoke the endpoint. For Cloud Run, set

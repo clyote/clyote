@@ -6,15 +6,15 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ObjectRef, StagedListing, TerminalStatus,
     VersionedObject,
 };
-use runnel_core::execution::{
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled, ObjectPort,
     SecretPort, SecretValue,
 };
-use runnel_gcs::flat_parts::PublishedObjectPort;
+use clyote_gcs::flat_parts::PublishedObjectPort;
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::collections::{BTreeMap, VecDeque};
@@ -285,18 +285,18 @@ impl Clock for At {
     fn sleep(&mut self, _: Duration) {}
 }
 
-fn loaded() -> runnel_core::ValidatedConfiguration {
+fn loaded() -> clyote_core::ValidatedConfiguration {
     loaded_with_checkpoints(false)
 }
 
-fn loaded_with_checkpoints(checkpoint: bool) -> runnel_core::ValidatedConfiguration {
-    runnel_gcs::register_gcs().unwrap();
+fn loaded_with_checkpoints(checkpoint: bool) -> clyote_core::ValidatedConfiguration {
+    clyote_gcs::register_gcs().unwrap();
     let mut schema = json!({
         "type": "object", "required": ["id"],
         "properties": {"id": {"type": "integer"}}
     });
     let mut source = json!({
-        "api_version": "runnel/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
+        "api_version": "clyote/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
         "base_url": "https://api.example.com/",
         "check": {"stream_names": ["items"]},
         "streams": [{
@@ -336,7 +336,7 @@ fn loaded_with_checkpoints(checkpoint: bool) -> runnel_core::ValidatedConfigurat
     // Tests of this file run in parallel: each load has a folder of its own.
     static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "runnel-flat-parts-run-{}-{checkpoint}-{}",
+        "clyote-flat-parts-run-{}-{checkpoint}-{}",
         std::process::id(),
         LOADS.fetch_add(1, Ordering::SeqCst)
     ));
@@ -361,37 +361,37 @@ fn loaded_with_checkpoints(checkpoint: bool) -> runnel_core::ValidatedConfigurat
 /// One run of the pipeline against `bucket`, answered by `replies`.
 fn run(
     bucket: &Bucket,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     minute: u32,
     replies: Vec<(u16, Value)>,
-) -> Result<runnel_core::commit::RunManifest, runnel_core::commit::RunFailure> {
+) -> Result<clyote_core::commit::RunManifest, clyote_core::commit::RunFailure> {
     let mut control = bucket.clone();
-    runnel_runtime::object::run_staging_parts(
+    clyote_runtime::object::run_staging_parts(
         loaded,
         run_id,
         &format!("{run_id}-attempt"),
         "worker",
         &Limits::default(),
-        runnel_formats::BatchLimits::run_default(),
+        clyote_formats::BatchLimits::run_default(),
         bucket.clone(),
         &mut control,
         &mut Replies(replies.into()),
         &mut NoSecrets,
         &mut At(format!("2026-11-20T10:{minute:02}:00Z").parse().unwrap()),
         &NeverCancelled,
-        runnel_core::commit::object_run_lease_policy(60).unwrap(),
+        clyote_core::commit::object_run_lease_policy(60).unwrap(),
     )
     .map(|(manifest, _)| manifest)
 }
 
 fn publish(
     bucket: &Bucket,
-    loaded: &runnel_core::ValidatedConfiguration,
-    manifest: &runnel_core::commit::RunManifest,
-) -> runnel_runtime::flat_parts::AfterCommit {
+    loaded: &clyote_core::ValidatedConfiguration,
+    manifest: &clyote_core::commit::RunManifest,
+) -> clyote_runtime::flat_parts::AfterCommit {
     let (mut control, mut data) = (bucket.clone(), bucket.clone());
-    runnel_runtime::flat_parts::publish_after_run_with(
+    clyote_runtime::flat_parts::publish_after_run_with(
         &mut control,
         &mut data,
         loaded,
@@ -418,7 +418,7 @@ fn only_committed_runs_reach_the_raw_prefix_and_a_missed_publication_is_finished
     assert!(bucket.under("base/raw/").is_empty());
     assert!(
         bucket
-            .under("base/_runnel/staging/flat-parts-run/run-1/")
+            .under("base/_clyote/staging/flat-parts-run/run-1/")
             .len()
             == 1,
         "the run staged its part in the hidden area"
@@ -463,7 +463,7 @@ fn only_committed_runs_reach_the_raw_prefix_and_a_missed_publication_is_finished
     // Each published object is byte for byte the committed object of its run.
     let staged = |run: &str| {
         bucket
-            .under(&format!("base/_runnel/staging/flat-parts-run/{run}/"))
+            .under(&format!("base/_clyote/staging/flat-parts-run/{run}/"))
             .remove(0)
             .1
     };
@@ -471,7 +471,7 @@ fn only_committed_runs_reach_the_raw_prefix_and_a_missed_publication_is_finished
     assert_eq!(published[1].1, staged("run-3"));
     assert!(
         bucket
-            .under("base/_runnel/staging/flat-parts-run/run-2/")
+            .under("base/_clyote/staging/flat-parts-run/run-2/")
             .is_empty()
     );
 
@@ -487,8 +487,8 @@ fn loaded_with(
     partitioned: bool,
     empty_part: bool,
     reject_empty_overwrite: bool,
-) -> runnel_core::ValidatedConfiguration {
-    runnel_gcs::register_gcs().unwrap();
+) -> clyote_core::ValidatedConfiguration {
+    clyote_gcs::register_gcs().unwrap();
     let schema = json!({
         "type": "object", "required": ["id"],
         "properties": {
@@ -497,7 +497,7 @@ fn loaded_with(
         }
     });
     let source = json!({
-        "api_version": "runnel/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
+        "api_version": "clyote/v1", "kind": "manifest", "id": "fixture-source", "version": "0.1.0",
         "base_url": "https://api.example.com/",
         "check": {"stream_names": ["items"]},
         "streams": [{
@@ -523,7 +523,7 @@ fn loaded_with(
     }
     static CONFIGURATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "runnel-flat-parts-empty-{}-{}-{}-{}",
+        "clyote-flat-parts-empty-{}-{}-{}-{}",
         pipeline_id,
         partitioned,
         std::process::id(),
@@ -547,11 +547,11 @@ fn loaded_with(
     loaded
 }
 
-fn pointer_of(bucket: &Bucket, pipeline_id: &str) -> runnel_core::commit::CommitPointer {
+fn pointer_of(bucket: &Bucket, pipeline_id: &str) -> clyote_core::commit::CommitPointer {
     let stored = bucket
         .get(&format!("pipelines/{pipeline_id}/commit-pointer.json"))
         .expect("pointer exists");
-    runnel_core::commit::parse_pointer_object(&stored).unwrap()
+    clyote_core::commit::parse_pointer_object(&stored).unwrap()
 }
 
 #[test]
@@ -588,12 +588,12 @@ fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows
     let pointer = pointer_of(&bucket, "empty-overwrite");
     let view = &pointer.streams["[null,\"items\"]"];
     assert!(view.objects.is_empty());
-    // The published part is readable by runnel-formats with the stream's output schema and 0 rows.
+    // The published part is readable by clyote-formats with the stream's output schema and 0 rows.
     let mapper = loaded.plan.mapper_of(0).unwrap();
-    assert_eq!(runnel_formats::parquet_rows(&published[0].1).unwrap(), 0);
+    assert_eq!(clyote_formats::parquet_rows(&published[0].1).unwrap(), 0);
     assert!(
-        runnel_formats::decode_committed_records(
-            runnel_core::execution::DestinationFormat::Parquet,
+        clyote_formats::decode_committed_records(
+            clyote_core::execution::DestinationFormat::Parquet,
             &published[0].1,
             mapper.identity_document(),
             &mapper.identity(),
@@ -641,7 +641,7 @@ fn empty_overwrite_publishes_zero_row_parquet_with_schema_and_replaces_when_rows
             .collect::<Vec<_>>(),
         ["base/raw/empty-overwrite/items/part-00000001.parquet"]
     );
-    assert_eq!(runnel_formats::parquet_rows(&after_rows[0].1).unwrap(), 1);
+    assert_eq!(clyote_formats::parquet_rows(&after_rows[0].1).unwrap(), 1);
 }
 
 #[test]
@@ -683,8 +683,8 @@ fn partitioned_empty_overwrite_publishes_under_epoch_hive_day_and_crash_is_caugh
     );
     let mapper = loaded.plan.mapper_of(0).unwrap();
     assert!(
-        runnel_formats::decode_committed_records(
-            runnel_core::execution::DestinationFormat::Parquet,
+        clyote_formats::decode_committed_records(
+            clyote_core::execution::DestinationFormat::Parquet,
             &published[0].1,
             mapper.identity_document(),
             &mapper.identity(),
@@ -804,26 +804,26 @@ fn reject_empty_overwrite_still_refuses_before_commit_when_empty_part_is_enabled
 
 fn run_checkpointed(
     bucket: &Bucket,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     time: &str,
     http: &mut impl HttpPort,
-    publisher: Option<runnel_runtime::progress::CheckpointPublication>,
-) -> runnel_core::commit::RunManifest {
-    runnel_runtime::object::run_staging_parts_prepared_with_checkpoint_publication(
+    publisher: Option<clyote_runtime::progress::CheckpointPublication>,
+) -> clyote_core::commit::RunManifest {
+    clyote_runtime::object::run_staging_parts_prepared_with_checkpoint_publication(
         loaded,
         run_id,
         "attempt",
         "worker",
         &Limits::default(),
-        runnel_formats::BatchLimits::run_default(),
+        clyote_formats::BatchLimits::run_default(),
         bucket.clone(),
         &mut bucket.clone(),
         http,
         &mut NoSecrets,
         &mut At(time.parse().unwrap()),
         &NeverCancelled,
-        runnel_core::commit::object_run_lease_policy(60).unwrap(),
+        clyote_core::commit::object_run_lease_policy(60).unwrap(),
         &[],
         None,
         publisher,
@@ -854,7 +854,7 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
             assert_eq!(self.bucket.under("base/raw/").len(), self.read);
             for (number, (name, bytes)) in published.iter().enumerate() {
                 assert_eq!(*name, format!("{RAW_DAY}part-{number:08}.parquet"));
-                let rows = runnel_formats::decode_parquet_records(bytes, 1 << 20, 10).unwrap();
+                let rows = clyote_formats::decode_parquet_records(bytes, 1 << 20, 10).unwrap();
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0]["id"], number + 1);
             }
@@ -880,7 +880,7 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
     };
     let data = bucket.clone();
     let publisher =
-        runnel_runtime::flat_parts::checkpoint_publication(&loaded, "interrupted", move || {
+        clyote_runtime::flat_parts::checkpoint_publication(&loaded, "interrupted", move || {
             Ok(data.clone())
         });
     let manifest = run_checkpointed(
@@ -909,7 +909,7 @@ fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failu
     bucket.refuse_copies.store(true, Ordering::Relaxed);
     let data = bucket.clone();
     let unavailable =
-        runnel_runtime::flat_parts::checkpoint_publication(&loaded, "resumed", move || {
+        clyote_runtime::flat_parts::checkpoint_publication(&loaded, "resumed", move || {
             Ok(data.clone())
         });
     let mut replies = Replies(VecDeque::from([
@@ -980,7 +980,7 @@ fn raw_ids(bucket: &Bucket) -> Vec<i64> {
         .under(RAW)
         .into_iter()
         .flat_map(|(_, bytes)| {
-            runnel_formats::decode_parquet_records(&bytes, 1 << 26, 100_000).unwrap()
+            clyote_formats::decode_parquet_records(&bytes, 1 << 26, 100_000).unwrap()
         })
         .map(|row| row["id"].as_i64().unwrap())
         .collect()
@@ -1090,7 +1090,7 @@ fn a_copy_that_lands_after_the_view_it_belongs_to_was_replaced_does_not_keep_the
 
 // ---- the publication ends by its budget ------------------------------------------------------------
 
-use runnel_runtime::budget::AfterRunBudget;
+use clyote_runtime::budget::AfterRunBudget;
 use std::time::Instant;
 
 /// How a store answers: every call counted, then either at once, after `delay`, or (an unreachable
@@ -1231,11 +1231,11 @@ impl PublishedObjectPort for Paced {
 fn publish_within(
     control: &mut impl CommitControlPort,
     data: &mut impl PublishedObjectPort,
-    loaded: &runnel_core::ValidatedConfiguration,
-    manifest: &runnel_core::commit::RunManifest,
+    loaded: &clyote_core::ValidatedConfiguration,
+    manifest: &clyote_core::commit::RunManifest,
     budget: AfterRunBudget,
-) -> runnel_runtime::flat_parts::AfterCommit {
-    runnel_runtime::flat_parts::publish_after_run_with_budget(
+) -> clyote_runtime::flat_parts::AfterCommit {
+    clyote_runtime::flat_parts::publish_after_run_with_budget(
         control,
         data,
         loaded,
@@ -1250,8 +1250,8 @@ fn committed_unpublished(
     id: u64,
 ) -> (
     Bucket,
-    runnel_core::ValidatedConfiguration,
-    runnel_core::commit::RunManifest,
+    clyote_core::ValidatedConfiguration,
+    clyote_core::commit::RunManifest,
 ) {
     let loaded = loaded();
     let bucket = Bucket::default();
@@ -1377,9 +1377,9 @@ fn the_real_client_on_a_closed_port_ends_the_publication_at_its_budget_as_pendin
         listener.local_addr().unwrap().port()
     };
     let client =
-        runnel_runtime::composition::gcs_client_from(Some(&format!("http://127.0.0.1:{closed}")))
+        clyote_runtime::composition::gcs_client_from(Some(&format!("http://127.0.0.1:{closed}")))
             .expect("a loopback client");
-    let mut data = runnel_gcs::GcsObjectStore::new("closed-port-bucket".to_owned(), client);
+    let mut data = clyote_gcs::GcsObjectStore::new("closed-port-bucket".to_owned(), client);
     let mut control = bucket.clone();
     let budget = Duration::from_secs(2);
 
@@ -1407,15 +1407,15 @@ fn the_real_client_on_a_closed_port_ends_the_publication_at_its_budget_as_pendin
 /// one timeout the caller gave, so the call fails by it and does not wait twice.
 #[test]
 fn the_real_client_on_a_closed_port_ends_an_upload_and_its_check_by_the_one_timeout() {
-    use runnel_core::execution::ObjectPort;
+    use clyote_core::execution::ObjectPort;
     let closed = {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
     let client =
-        runnel_runtime::composition::gcs_client_from(Some(&format!("http://127.0.0.1:{closed}")))
+        clyote_runtime::composition::gcs_client_from(Some(&format!("http://127.0.0.1:{closed}")))
             .expect("a loopback client");
-    let mut store = runnel_gcs::GcsObjectStore::new("closed-port-bucket".to_owned(), client);
+    let mut store = clyote_gcs::GcsObjectStore::new("closed-port-bucket".to_owned(), client);
     let timeout = Duration::from_secs(2);
 
     let started = Instant::now();
@@ -1434,7 +1434,7 @@ fn the_real_client_on_a_closed_port_ends_an_upload_and_its_check_by_the_one_time
 #[cfg(feature = "events")]
 mod events {
     use super::*;
-    use runnel_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
+    use clyote_core::events::{EventMessage, EventPublisher, PublishFailure, PublishLimits};
 
     /// Keeps the key of every event it is given, and the `ce-id` it carried.
     #[derive(Default)]
@@ -1465,12 +1465,12 @@ mod events {
     }
 
     fn with_events(
-        mut loaded: runnel_core::ValidatedConfiguration,
-    ) -> runnel_core::ValidatedConfiguration {
+        mut loaded: clyote_core::ValidatedConfiguration,
+    ) -> clyote_core::ValidatedConfiguration {
         let mut destination: Value = serde_json::from_slice(&loaded.destination_bytes).unwrap();
         destination["events"] = json!({
             "topic": "projects/example-project/topics/items",
-            "source": "urn:runnel:example-org:pipelines:example-pipeline",
+            "source": "urn:clyote:example-org:pipelines:example-pipeline",
             "key": "{{ record['id'] }}"
         });
         loaded.destination_bytes = serde_json::to_vec(&destination).unwrap();
@@ -1480,14 +1480,14 @@ mod events {
     /// One run and its publication, flat parts and events, over `bucket`.
     fn run_and_publish(
         bucket: &Bucket,
-        loaded: &runnel_core::ValidatedConfiguration,
+        loaded: &clyote_core::ValidatedConfiguration,
         run_id: &str,
         minute: u32,
         rows: Value,
         publisher: &mut Published,
-    ) -> runnel_core::commit::RunManifest {
+    ) -> clyote_core::commit::RunManifest {
         let mut control = bucket.clone();
-        let before = runnel_runtime::object::events_prepare_run(
+        let before = clyote_runtime::object::events_prepare_run(
             &mut control,
             PIPELINE,
             &loaded.destination_bytes,
@@ -1503,7 +1503,7 @@ mod events {
         .unwrap();
         assert_eq!(manifest.status, TerminalStatus::Succeeded);
         let mut data = bucket.clone();
-        runnel_runtime::object::publish_after_run_with_flat_parts_and_publisher(
+        clyote_runtime::object::publish_after_run_with_flat_parts_and_publisher(
             &mut control,
             &mut data,
             loaded,
@@ -1526,7 +1526,7 @@ mod events {
         loaded.destination_bytes = serde_json::to_vec(&destination).unwrap();
         let bucket = Bucket::default();
         let mut control = bucket.clone();
-        let before = runnel_runtime::object::events_prepare_run(
+        let before = clyote_runtime::object::events_prepare_run(
             &mut control,
             PIPELINE,
             &loaded.destination_bytes,
@@ -1540,13 +1540,13 @@ mod events {
             vec![(200, json!({"items": [{"id": 1}]}))],
         )
         .unwrap();
-        runnel_runtime::object::publish_after_run_within(
+        clyote_runtime::object::publish_after_run_within(
             &mut control,
             &loaded,
             &mut manifest,
             "run-1",
             before,
-            runnel_runtime::budget::AfterRunBudget::within(Duration::ZERO),
+            clyote_runtime::budget::AfterRunBudget::within(Duration::ZERO),
         );
         assert!(
             manifest.publication_warnings.iter().any(|warning| warning

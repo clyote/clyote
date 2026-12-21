@@ -1,5 +1,5 @@
 //! Bounded synchronous bridge to the TDS client and versioned control objects.
-use runnel_core::commit::{CasResult, CommitControlPort, CommitError, VersionedObject};
+use clyote_core::commit::{CasResult, CommitControlPort, CommitError, VersionedObject};
 use std::time::{Duration, Instant};
 use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Row, ToSql};
 use tokio::net::TcpStream;
@@ -7,8 +7,8 @@ use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
 use crate::{DestinationConfig, quote};
 
-pub(crate) const CONTROL_TABLE: &str = "runnel_control_objects";
-pub(crate) const OWNERS_TABLE: &str = "runnel_table_owners";
+pub(crate) const CONTROL_TABLE: &str = "clyote_control_objects";
+pub(crate) const OWNERS_TABLE: &str = "clyote_table_owners";
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) type Tds = Client<Compat<TcpStream>>;
 
@@ -230,7 +230,7 @@ impl Control {
             &format!(
                 "SET XACT_ABORT ON; BEGIN TRANSACTION;
              DECLARE @lock int;
-             EXEC @lock = sys.sp_getapplock @Resource = N'runnel-control-tables-v1',
+             EXEC @lock = sys.sp_getapplock @Resource = N'clyote-control-tables-v1',
                  @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 8000;
              IF @lock < 0 THROW 51000, 'Control initialization lock unavailable.', 1;
              IF SCHEMA_ID(@P1) IS NULL EXEC(@P2);

@@ -22,8 +22,8 @@ dev/scripts/cloud-release-smoke.sh --dry-run
 
 See [CI and release smoke](../../docs/operations/ci-and-release-smoke.md) for the
 write opt-in, isolated resources and evidence checks. The release smoke already
-reads `RUNNEL_SMOKE_*`. Use `RUNNEL_PROOF_PROJECT`, `RUNNEL_PROOF_BUCKET`,
-`RUNNEL_PROOF_REGION` and `RUNNEL_PROOF_PREFIX` as the contract for relocated
+reads `CLYOTE_SMOKE_*`. Use `CLYOTE_PROOF_PROJECT`, `CLYOTE_PROOF_BUCKET`,
+`CLYOTE_PROOF_REGION` and `CLYOTE_PROOF_PREFIX` as the contract for relocated
 drivers. When migrating the proof drivers under `dev/scripts/cloud-proofs/`, `dev/scripts/cloud-events-proof.sh`
 and live fixtures such as `common/runtime/tests/events_live.rs`, replace
 their fixed target names with required inputs and pass those inputs to any

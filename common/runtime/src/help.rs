@@ -1,6 +1,6 @@
 //! Shared CLI help tree walker, drift checker, text help renderer, and completions extractor.
 //!
-//! Every binary (`runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich`, `runnel-mcp`) walks its real Clap
+//! Every binary (`clyote`, `clyote-ops`, `clyote-transform`, `clyote-enrich`, `clyote-mcp`) walks its real Clap
 //! `Command` through this module so `help`, `help --json`, `completions`, and MCP tool generation
 //! read one source of truth.
 use std::any::TypeId;
@@ -55,7 +55,7 @@ pub struct CommandAnnotation {
     pub unavailable_feature: Option<&'static str>,
 }
 
-/// Companion executable status carried by `runnel help --json`.
+/// Companion executable status carried by `clyote help --json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompanionInfo {
     pub binary: String,

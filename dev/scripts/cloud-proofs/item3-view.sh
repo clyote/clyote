@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Item 3 of the cloud proof: a runnel-view derived pipeline reads the origin's committed
-# view from GCS, in append_deduped mode (the M3 rule: rows keyed on _runnel_raw_id). Steps: first
+# Item 3 of the cloud proof: a clyote-view derived pipeline reads the origin's committed
+# view from GCS, in append_deduped mode (the M3 rule: rows keyed on _clyote_raw_id). Steps: first
 # read, incremental read after a second origin extract, replay after a state reset, and a read while
 # the origin commits. After each step the derived output is compared with the origin's Parquet: the
-# row counts, and the sets of _runnel_raw_id in both directions.
+# row counts, and the sets of _clyote_raw_id in both directions.
 #
 # The derived pipeline must start with no control state: cleanup.sh with CLOUD_PROOF_ONLY, or a fresh
 # name, before the first step.
 #
-#   CLOUD_PROOF_WORK=$HOME/runnel-proof-work/run2 CLOUD_PROOF_BIN=$HOME/runnel-proof-bin/integration/runnel ./item3-view.sh
+#   CLOUD_PROOF_WORK=$HOME/clyote-proof-work/run2 CLOUD_PROOF_BIN=$HOME/clyote-proof-bin/integration/clyote ./item3-view.sh
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -16,8 +16,8 @@ cloud_proof_require_work
 cloud_proof_require_binary
 cloud_proof_require_cloud
 
-ORIGIN=runnel-e2e-pokemon
-DERIVED=runnel-e2e-derived
+ORIGIN=clyote-e2e-pokemon
+DERIVED=clyote-e2e-derived
 ORIGIN_CONFIG="$(cloud_proof_pipeline_file origin)"
 DERIVED_PIPELINE="$(cloud_proof_pipeline_file derived)"
 OUT="$CLOUD_PROOF_WORK/item3"
@@ -110,7 +110,7 @@ replay_answer="$(cloud_proof_last_json "$OUT/derived-3.stdout")"
 echo "proof: step 3 replay run reported records=$(echo "$replay_answer" | jq -r '[.outputs[]?.records] | add // 0') outputs=$(echo "$replay_answer" | jq -r '.outputs | length')" >&2
 compare step3
 rows_step3="$(cloud_proof_view_stats "$OUT/step3/derived/files.txt" | jq '.rows')"
-cloud_proof_check "no duplicate _runnel_raw_id after replay (M3 dedup)" "$([[ "$rows_step3" -eq "$rows_step2" ]] && echo 0 || echo 1)" "rows before=$rows_step2 after=$rows_step3"
+cloud_proof_check "no duplicate _clyote_raw_id after replay (M3 dedup)" "$([[ "$rows_step3" -eq "$rows_step2" ]] && echo 0 || echo 1)" "rows before=$rows_step2 after=$rows_step3"
 
 echo "proof: step 4 read while the origin commits" >&2
 set +e

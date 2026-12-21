@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "binary": "runnel-enrich",
+  "binary": "clyote-enrich",
   "version": "0.1.11",
   "global_arguments": [
     {
@@ -9,7 +9,7 @@
       "value_type": "string",
       "required": false,
       "repeatable": false,
-      "help": "Level of the structured events on stderr: `error`, `warn`, `info` (the default) or `debug`. Overrides `RUNNEL_ENRICH_LOG_LEVEL`"
+      "help": "Level of the structured events on stderr: `error`, `warn`, `info` (the default) or `debug`. Overrides `CLYOTE_ENRICH_LOG_LEVEL`"
     },
     {
       "long": "--json",
@@ -24,7 +24,7 @@
       "value_type": "boolean",
       "required": false,
       "repeatable": false,
-      "help": "Suppress non-error progress and info logs on stderr (mirrors `RUNNEL_ENRICH_QUIET=1`)"
+      "help": "Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_ENRICH_QUIET=1`)"
     }
   ],
   "commands": [
@@ -32,7 +32,7 @@
       "path": [
         "run"
       ],
-      "about": "Enrich what Runnel committed: call the model for each input row and write each output table to the pipeline's GCS or local destination. Exit codes: 0 succeeded, 2 could not start, 3 failed (budget, breaker, credentials), 4 cancelled",
+      "about": "Enrich what Clyote committed: call the model for each input row and write each output table to the pipeline's GCS or local destination. Exit codes: 0 succeeded, 2 could not start, 3 failed (budget, breaker, credentials), 4 cancelled",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -142,7 +142,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Estimate a backfill of these analysis fields (comma-separated), as `runnel-enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
+          "help": "Estimate a backfill of these analysis fields (comma-separated), as `clyote-enrich run --backfill` would run it: the input from its start, and only the rows that lack one of them"
         },
         {
           "long": "--count-tokens",
@@ -253,7 +253,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The stage to describe: its key under `enrich`. Without it, every Runnel Enrich stage of the Pipeline is described"
+          "help": "The stage to describe: its key under `enrich`. Without it, every Clyote Enrich stage of the Pipeline is described"
         },
         {
           "long": "--table",
@@ -423,7 +423,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `runnel-enrich run` prints it on standard error when it starts"
+          "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote-enrich run` prints it on standard error when it starts"
         },
         {
           "long": "--json",

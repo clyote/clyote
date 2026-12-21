@@ -440,7 +440,7 @@ pub(crate) fn parse_scalar_cell(raw: &str) -> Value {
     Value::String(raw.to_owned())
 }
 
-/// Converts an Arrow [`RecordBatch`] into JSON object rows for standard Runnel sinks that do not
+/// Converts an Arrow [`RecordBatch`] into JSON object rows for standard Clyote sinks that do not
 /// consume Arrow batches directly via `typed_page`.
 pub fn batch_to_json_records(batch: &RecordBatch) -> Result<Vec<Value>, DecodeError> {
     let schema = batch.schema();

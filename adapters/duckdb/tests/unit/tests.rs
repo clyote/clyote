@@ -1,9 +1,9 @@
 use super::*;
 use chrono::Utc;
-use runnel_core::commit::{
+use clyote_core::commit::{
     ActiveRun, CommitControlPort, CursorCheckpoint, ManifestInputs, SourceSyncMode, WriteMode,
 };
-use runnel_core::destinations::{DestinationContract, StreamSelection};
+use clyote_core::destinations::{DestinationContract, StreamSelection};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -23,14 +23,14 @@ fn active_run_for_streams(run_id: &str, attempt_id: &str, streams: &[&str]) -> A
         lease_deadline: now + chrono::Duration::minutes(5),
         created_at: Some(now),
         manifest_inputs: ManifestInputs {
-            schema_version: runnel_core::commit::MANIFEST_INPUTS_SCHEMA_VERSION,
+            schema_version: clyote_core::commit::MANIFEST_INPUTS_SCHEMA_VERSION,
             source_sha256: "a".repeat(64),
             source_semantic_sha256: "b".repeat(64),
             pipeline_sha256: "c".repeat(64),
             pipeline_semantic_sha256: "d".repeat(64),
             destination_sha256: "e".repeat(64),
             destination_semantic_sha256: "f".repeat(64),
-            source_type: Some(runnel_core::sources::SourceType::API.as_str().into()),
+            source_type: Some(clyote_core::sources::SourceType::API.as_str().into()),
             destination_type: DESTINATION_TYPE.into(),
             destination_bucket: String::new(),
             selected_streams: streams.len(),
@@ -72,7 +72,7 @@ fn control_store_uses_persistent_schema_when_temp_table_shadows_name() {
         .connection()
         .lock()
         .unwrap()
-        .execute_batch("CREATE TEMP TABLE runnel_control_objects (shadow VARCHAR);")
+        .execute_batch("CREATE TEMP TABLE clyote_control_objects (shadow VARCHAR);")
         .unwrap();
 
     let generation = store
@@ -94,7 +94,7 @@ fn publish_streams(
     path: &std::path::Path,
     keys: &[&str],
 ) -> Result<DuckDbPublishReceipt, String> {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     register().unwrap();
     let mut sink = control
@@ -124,9 +124,9 @@ fn publish_streams(
         "keyed-pipeline",
         &active_run_for_streams("run-keyed", "attempt-keyed", keys),
         &BTreeMap::new(),
-        &runnel_core::execution::Limits::default(),
-        &runnel_core::execution::NeverCancelled,
-        &runnel_core::execution::SystemClock::default(),
+        &clyote_core::execution::Limits::default(),
+        &clyote_core::execution::NeverCancelled,
+        &clyote_core::execution::SystemClock::default(),
         std::time::Duration::ZERO,
         std::time::Duration::from_secs(30),
     )
@@ -135,17 +135,17 @@ fn publish_streams(
 #[test]
 fn real_stream_keys_publish_under_the_stream_name_and_stay_readable() {
     let path = std::env::temp_dir().join(format!(
-        "runnel-duckdb-keyed-{}-{}.duckdb",
+        "clyote-duckdb-keyed-{}-{}.duckdb",
         std::process::id(),
         Utc::now().timestamp_nanos_opt().unwrap()
     ));
     let control = DuckDbControlStore::open(&path).unwrap();
     let published = publish_streams(&control, &path, &[r#"[null,"pokemon"]"#]).unwrap();
-    assert_eq!(published.outputs[0].table, "runnel_pokemon");
-    assert_eq!(published.record.outputs[0].target.table, "runnel_pokemon");
+    assert_eq!(published.outputs[0].table, "clyote_pokemon");
+    assert_eq!(published.record.outputs[0].target.table, "clyote_pokemon");
     drop(control);
 
-    // The read-only handle `runnel status --database` uses must still find
+    // The read-only handle `clyote status --database` uses must still find
     // the terminal record through the catalog-qualified control table.
     let read_only = DuckDbControlStore::open_read_only(&path).unwrap();
     let terminal = format!("{DUCKDB_COMMIT_PREFIX}/keyed-pipeline/run-keyed/attempt-keyed.json");
@@ -159,7 +159,7 @@ fn real_stream_keys_publish_under_the_stream_name_and_stay_readable() {
     drop(read_only);
     let connection = open(&path).unwrap();
     let rows: i64 = connection
-        .query_row("SELECT COUNT(*) FROM runnel_pokemon", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM clyote_pokemon", [], |row| row.get(0))
         .unwrap();
     assert_eq!(rows, 1);
     drop(connection);
@@ -187,7 +187,7 @@ fn table_names_that_collide_are_rejected_before_any_write() {
 
 #[test]
 fn dedup_modes_reject_records_without_a_primary_key_before_staging_them() {
-    use runnel_core::execution::{DestinationRecordSink, ExecutionError, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, ExecutionError, RecordSink};
 
     let control = DuckDbControlStore::in_memory().unwrap();
     let stream = || {
@@ -219,7 +219,7 @@ fn dedup_modes_reject_records_without_a_primary_key_before_staging_them() {
     let ExecutionError::Mapping(error) = error else {
         panic!("expected a mapping diagnostic");
     };
-    assert_eq!(error.code(), runnel_core::dedup::PRIMARY_KEY_MISSING_CODE);
+    assert_eq!(error.code(), clyote_core::dedup::PRIMARY_KEY_MISSING_CODE);
     assert_eq!((error.stream_index(), error.record_index()), (0, 2));
     assert_eq!(error.path(), "/id");
     for rendered in [
@@ -254,16 +254,16 @@ fn tables_are_named_after_the_stream_not_its_key() {
     let config = DestinationConfig::parse(&serde_json::json!({
         "type":"duckdb",
         "path":"memory.duckdb",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "schema":{"type":"object"}
     }))
     .unwrap();
-    assert_eq!(config.table_name(r#"[null,"pokemon"]"#), "runnel_pokemon");
+    assert_eq!(config.table_name(r#"[null,"pokemon"]"#), "clyote_pokemon");
     assert_eq!(
         config.table_name(r#"["v2","pokemon"]"#),
-        "runnel_v2_pokemon"
+        "clyote_v2_pokemon"
     );
-    assert_eq!(config.table_name("pokemon"), "runnel_pokemon");
+    assert_eq!(config.table_name("pokemon"), "clyote_pokemon");
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn duckdb_rolls_back_an_uncommitted_transaction() {
 #[test]
 fn read_only_status_open_does_not_create_a_missing_database() {
     let path = std::env::temp_dir().join(format!(
-        "runnel-duckdb-read-only-{}.duckdb",
+        "clyote-duckdb-read-only-{}.duckdb",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -300,11 +300,11 @@ fn read_only_status_open_does_not_create_a_missing_database() {
 
 #[test]
 fn record_sink_stages_pages_in_duckdb_without_retaining_records() {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     let connection = open_in_memory().unwrap();
     connection
-        .execute_batch("CREATE TABLE main.runnel_stage (sentinel VARCHAR); INSERT INTO main.runnel_stage VALUES ('keep');")
+        .execute_batch("CREATE TABLE main.clyote_stage (sentinel VARCHAR); INSERT INTO main.clyote_stage VALUES ('keep');")
         .unwrap();
     let mut sink = DuckDbRecordSink::new(
         connection,
@@ -322,7 +322,7 @@ fn record_sink_stages_pages_in_duckdb_without_retaining_records() {
     let staged = sink.finish_selected(&BTreeMap::new()).unwrap();
     let sentinel: String = staged
         .with_staged_connection(|connection| {
-            connection.query_row("SELECT sentinel FROM memory.main.runnel_stage", [], |row| {
+            connection.query_row("SELECT sentinel FROM memory.main.clyote_stage", [], |row| {
                 row.get(0)
             })
         })
@@ -336,7 +336,7 @@ fn record_sink_stages_pages_in_duckdb_without_retaining_records() {
     );
     let record: String = staged
         .with_staged_connection(|connection| {
-            connection.query_row("SELECT data FROM runnel_stage", [], |row| row.get(0))
+            connection.query_row("SELECT data FROM clyote_stage", [], |row| row.get(0))
         })
         .unwrap()
         .unwrap();
@@ -345,13 +345,13 @@ fn record_sink_stages_pages_in_duckdb_without_retaining_records() {
 
 #[test]
 fn staged_run_publishes_full_refresh_rows_to_a_queryable_table() {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     register().unwrap();
 
     let path = std::env::temp_dir().join(format!(
-        "runnel-duckdb-publish-{}-{}.duckdb",
+        "clyote-duckdb-publish-{}-{}.duckdb",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -379,15 +379,15 @@ fn staged_run_publishes_full_refresh_rows_to_a_queryable_table() {
         "schema":{"type":"object"}
     }))
     .unwrap();
-    let clock = runnel_core::execution::SystemClock::default();
+    let clock = clyote_core::execution::SystemClock::default();
     let published = staged
         .publish(
             &config,
             "pokeapi-example",
             &active,
             &BTreeMap::new(),
-            &runnel_core::execution::Limits::default(),
-            &runnel_core::execution::NeverCancelled,
+            &clyote_core::execution::Limits::default(),
+            &clyote_core::execution::NeverCancelled,
             &clock,
             std::time::Duration::ZERO,
             std::time::Duration::from_secs(30),
@@ -420,8 +420,8 @@ fn staged_run_publishes_full_refresh_rows_to_a_queryable_table() {
             "pokeapi-example",
             &active,
             &BTreeMap::new(),
-            &runnel_core::execution::Limits::default(),
-            &runnel_core::execution::NeverCancelled,
+            &clyote_core::execution::Limits::default(),
+            &clyote_core::execution::NeverCancelled,
             &clock,
             std::time::Duration::ZERO,
             std::time::Duration::from_secs(30),
@@ -433,12 +433,12 @@ fn staged_run_publishes_full_refresh_rows_to_a_queryable_table() {
     drop(control);
     let connection = open(&config.path).unwrap();
     let rows: i64 = connection
-        .query_row("SELECT COUNT(*) FROM runnel_pokemon", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM clyote_pokemon", [], |row| row.get(0))
         .unwrap();
     assert_eq!(rows, 1);
     let name: String = connection
         .query_row(
-            "SELECT json_extract_string(_runnel_record_json, '$.name') FROM runnel_pokemon",
+            "SELECT json_extract_string(_clyote_record_json, '$.name') FROM clyote_pokemon",
             [],
             |row| row.get(0),
         )
@@ -450,7 +450,7 @@ fn staged_run_publishes_full_refresh_rows_to_a_queryable_table() {
 
 #[test]
 fn incremental_dedup_uses_cursor_then_current_run_then_position() {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     register().unwrap();
 
@@ -483,15 +483,15 @@ fn incremental_dedup_uses_cursor_then_current_run_then_position() {
         sink.page(0, records).unwrap();
         let staged = sink.finish_selected(&BTreeMap::new()).unwrap();
         let active = active_run(run_id, &format!("attempt-{run_id}"));
-        let clock = runnel_core::execution::SystemClock::default();
+        let clock = clyote_core::execution::SystemClock::default();
         staged
             .publish(
                 &config,
                 "pokemon-pipeline",
                 &active,
                 &BTreeMap::new(),
-                &runnel_core::execution::Limits::default(),
-                &runnel_core::execution::NeverCancelled,
+                &clyote_core::execution::Limits::default(),
+                &clyote_core::execution::NeverCancelled,
                 &clock,
                 std::time::Duration::ZERO,
                 std::time::Duration::from_secs(30),
@@ -519,12 +519,12 @@ fn incremental_dedup_uses_cursor_then_current_run_then_position() {
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     let rows: i64 = connection
-        .query_row("SELECT COUNT(*) FROM runnel_pokemon", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM clyote_pokemon", [], |row| row.get(0))
         .unwrap();
     assert_eq!(rows, 2);
     let winners: Vec<(i64, String)> = {
         let mut statement = connection.prepare(
-            "SELECT CAST(json_extract_string(_runnel_record_json, '$.id') AS BIGINT), json_extract_string(_runnel_record_json, '$.name') FROM runnel_pokemon ORDER BY CAST(json_extract_string(_runnel_record_json, '$.id') AS BIGINT)",
+            "SELECT CAST(json_extract_string(_clyote_record_json, '$.id') AS BIGINT), json_extract_string(_clyote_record_json, '$.name') FROM clyote_pokemon ORDER BY CAST(json_extract_string(_clyote_record_json, '$.id') AS BIGINT)",
         ).unwrap();
         statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
@@ -559,7 +559,7 @@ fn try_publish_deduped(
     run_id: &str,
     records: &[Value],
 ) -> Result<(), String> {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     register().unwrap();
     let config = DestinationConfig::parse(&serde_json::json!({
@@ -589,9 +589,9 @@ fn try_publish_deduped(
             "items-pipeline",
             &active_run_for_streams(run_id, &format!("attempt-{run_id}"), &["items"]),
             &BTreeMap::new(),
-            &runnel_core::execution::Limits::default(),
-            &runnel_core::execution::NeverCancelled,
-            &runnel_core::execution::SystemClock::default(),
+            &clyote_core::execution::Limits::default(),
+            &clyote_core::execution::NeverCancelled,
+            &clyote_core::execution::SystemClock::default(),
             std::time::Duration::ZERO,
             std::time::Duration::from_secs(30),
         )
@@ -621,12 +621,12 @@ fn a_cloud_database_path_is_rejected_offline() {
 
 struct AlwaysCancelled;
 
-impl runnel_core::execution::CancellationPort for AlwaysCancelled {
+impl clyote_core::execution::CancellationPort for AlwaysCancelled {
     fn is_cancelled(&self) -> bool {
         true
     }
 
-    fn fork_for_worker(&self) -> Option<Box<dyn runnel_core::execution::CancellationPort + Send>> {
+    fn fork_for_worker(&self) -> Option<Box<dyn clyote_core::execution::CancellationPort + Send>> {
         Some(Box::new(AlwaysCancelled))
     }
 }
@@ -635,10 +635,10 @@ impl runnel_core::execution::CancellationPort for AlwaysCancelled {
 /// cancellation, returning the publish error.
 fn publish_two_rows_expecting_error(
     control: &mut DuckDbControlStore,
-    limits: &runnel_core::execution::Limits,
-    cancellation: &dyn runnel_core::execution::CancellationPort,
+    limits: &clyote_core::execution::Limits,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
 ) -> String {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     register().unwrap();
     let config = DestinationConfig::parse(&serde_json::json!({
@@ -667,7 +667,7 @@ fn publish_two_rows_expecting_error(
         &BTreeMap::new(),
         limits,
         cancellation,
-        &runnel_core::execution::SystemClock::default(),
+        &clyote_core::execution::SystemClock::default(),
         std::time::Duration::ZERO,
         std::time::Duration::from_secs(30),
     );
@@ -692,17 +692,17 @@ fn table_exists(control: &DuckDbControlStore, table: &str) -> bool {
 #[test]
 fn a_deduplicated_publish_over_the_record_limit_fails_and_leaves_no_table() {
     let mut control = DuckDbControlStore::in_memory().unwrap();
-    let limits = runnel_core::execution::Limits {
+    let limits = clyote_core::execution::Limits {
         records: 1,
-        ..runnel_core::execution::Limits::default()
+        ..clyote_core::execution::Limits::default()
     };
     let error = publish_two_rows_expecting_error(
         &mut control,
         &limits,
-        &runnel_core::execution::NeverCancelled,
+        &clyote_core::execution::NeverCancelled,
     );
     assert_eq!(error, "deduplication_limit_exceeded");
-    assert!(!table_exists(&control, "runnel_items"));
+    assert!(!table_exists(&control, "clyote_items"));
 }
 
 #[test]
@@ -710,18 +710,18 @@ fn a_cancelled_publish_rolls_back_tables_and_state() {
     let mut control = DuckDbControlStore::in_memory().unwrap();
     let error = publish_two_rows_expecting_error(
         &mut control,
-        &runnel_core::execution::Limits::default(),
+        &clyote_core::execution::Limits::default(),
         &AlwaysCancelled,
     );
     assert_eq!(error, "cancelled");
-    assert!(!table_exists(&control, "runnel_items"));
+    assert!(!table_exists(&control, "clyote_items"));
 }
 
 fn item_rows(control: &DuckDbControlStore) -> Vec<(i64, String, i64)> {
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     let mut statement = connection
-        .prepare("SELECT CAST(json_extract_string(_runnel_record_json, '$.id') AS BIGINT), json_extract_string(_runnel_record_json, '$.name'), rowid FROM runnel_items ORDER BY 1")
+        .prepare("SELECT CAST(json_extract_string(_clyote_record_json, '$.id') AS BIGINT), json_extract_string(_clyote_record_json, '$.name'), rowid FROM clyote_items ORDER BY 1")
         .unwrap();
     statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
@@ -801,12 +801,12 @@ fn simulate_plain_mode_rows(control: &DuckDbControlStore, rows: &[(i64, &str)]) 
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     connection
-        .execute_batch("DROP INDEX runnel_items__runnel_key;")
+        .execute_batch("DROP INDEX clyote_items__clyote_key;")
         .unwrap();
     for (id, name) in rows {
         connection
             .execute(
-                "INSERT INTO runnel_items (id, name, _runnel_record_json) VALUES (?, ?, CAST(? AS JSON))",
+                "INSERT INTO clyote_items (id, name, _clyote_record_json) VALUES (?, ?, CAST(? AS JSON))",
                 duckdb::params![id, name, format!(r#"{{"id":{id},"name":"{name}"}}"#)],
             )
             .unwrap();
@@ -895,7 +895,7 @@ fn staging_rows(control: &DuckDbControlStore, run_id: &str) -> i64 {
     let connection = connection.lock().unwrap();
     connection
         .query_row(
-            "SELECT COUNT(*) FROM runnel_staging_rows WHERE run_id = ?",
+            "SELECT COUNT(*) FROM clyote_staging_rows WHERE run_id = ?",
             duckdb::params![run_id],
             |row| row.get(0),
         )
@@ -917,7 +917,7 @@ fn staging_sink(control: &DuckDbControlStore) -> DuckDbRecordSink {
 
 #[test]
 fn durable_staging_is_reused_only_when_its_digest_verifies() {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     let control = DuckDbControlStore::in_memory().unwrap();
     let boundaries = BTreeMap::from([("items".to_owned(), "a".repeat(64))]);
@@ -957,7 +957,7 @@ fn durable_staging_is_reused_only_when_its_digest_verifies() {
         .connection()
         .lock()
         .unwrap()
-        .execute("UPDATE runnel_staging_rows SET data = '{\"id\":9}'", [])
+        .execute("UPDATE clyote_staging_rows SET data = '{\"id\":9}'", [])
         .unwrap();
     let mut tampered = staging_sink(&control);
     assert!(
@@ -978,7 +978,7 @@ fn durable_staging_is_reused_only_when_its_digest_verifies() {
 
 #[test]
 fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     let control = DuckDbControlStore::in_memory().unwrap();
     let persist = |run_id: &str| {
@@ -988,7 +988,7 @@ fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
         // Replacing cumulative snapshots must not double count checkpoint totals.
         sink.source_schema_observations(&BTreeMap::from([(
             0,
-            runnel_core::execution::SourceSchemaObservation {
+            clyote_core::execution::SourceSchemaObservation {
                 examined: 1,
                 matching: 1,
                 mismatching: 0,
@@ -996,7 +996,7 @@ fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
         )]));
         sink.source_schema_observations(&BTreeMap::from([(
             0,
-            runnel_core::execution::SourceSchemaObservation {
+            clyote_core::execution::SourceSchemaObservation {
                 examined: 3,
                 matching: 2,
                 mismatching: 1,
@@ -1043,16 +1043,16 @@ fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
             "keyed-pipeline",
             &active_run_for_streams("run-keep", "attempt-2", &["items"]),
             &BTreeMap::new(),
-            &runnel_core::execution::Limits::default(),
-            &runnel_core::execution::NeverCancelled,
-            &runnel_core::execution::SystemClock::default(),
+            &clyote_core::execution::Limits::default(),
+            &clyote_core::execution::NeverCancelled,
+            &clyote_core::execution::SystemClock::default(),
             std::time::Duration::ZERO,
             std::time::Duration::from_secs(30),
         )
         .unwrap();
     assert_eq!(receipt.record.partition_states_evicted, 17);
     assert!(receipt.record.windows_remaining);
-    use runnel_core::commit::TerminalRecordReader;
+    use clyote_core::commit::TerminalRecordReader;
     let recovered = DuckDbTerminalRecords
         .run_manifest(
             &receipt.terminal_record,
@@ -1064,7 +1064,7 @@ fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
     assert_eq!(recovered.partition_states_evicted, 17);
     assert_eq!(
         recovered.source_schema_observations["items"],
-        runnel_core::execution::SourceSchemaObservation {
+        clyote_core::execution::SourceSchemaObservation {
             examined: 3,
             matching: 2,
             mismatching: 1
@@ -1076,7 +1076,7 @@ fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
         .connection()
         .lock()
         .unwrap()
-        .query_row("SELECT COUNT(*) FROM runnel_items", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM clyote_items", [], |row| row.get(0))
         .unwrap();
     assert_eq!(published, 1);
 }
@@ -1105,7 +1105,7 @@ fn destination_config_maps_all_supported_sync_mode_pairs() {
     for (source_mode, write_mode, expected) in pairs {
         let config = DestinationConfig::parse(&serde_json::json!({
             "type":"duckdb",
-            "path":"/tmp/runnel.duckdb",
+            "path":"/tmp/clyote.duckdb",
             "write_mode":write_mode,
             "schema":{"type":"object"}
         }))
@@ -1114,11 +1114,11 @@ fn destination_config_maps_all_supported_sync_mode_pairs() {
     }
     let config = DestinationConfig::parse(&serde_json::json!({
         "type":"duckdb",
-        "path":"/tmp/runnel.duckdb",
+        "path":"/tmp/clyote.duckdb",
         "schema":{"type":"object"}
     }))
     .unwrap();
-    assert_eq!(config.table_prefix, "runnel");
+    assert_eq!(config.table_prefix, "clyote");
     assert!(config.mode_for_source(SourceSyncMode::Incremental).is_err());
     for (write_mode, mode) in [
         ("append_deduped", SourceSyncMode::FullRefresh),
@@ -1126,7 +1126,7 @@ fn destination_config_maps_all_supported_sync_mode_pairs() {
     ] {
         let config = DestinationConfig::parse(&serde_json::json!({
             "type":"duckdb",
-            "path":"/tmp/runnel.duckdb",
+            "path":"/tmp/clyote.duckdb",
             "write_mode":write_mode,
             "schema":{"type":"object"}
         }))
@@ -1138,7 +1138,7 @@ fn destination_config_maps_all_supported_sync_mode_pairs() {
 #[test]
 fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
     register().unwrap();
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     let cases = [
         (SourceSyncMode::FullRefresh, "append", WriteMode::Append, 2),
@@ -1200,7 +1200,7 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
         let config = DestinationConfig::parse(&serde_json::json!({
             "type":"duckdb",
             "path":"in-memory.duckdb",
-            "table_prefix":"runnel",
+            "table_prefix":"clyote",
             "write_mode":destination_mode,
             "schema":schema.clone()
         }))
@@ -1212,9 +1212,9 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
                 CursorCheckpoint {
                     boundary_records: Default::default(),
                     http_validators: None,
-                    schema_version: runnel_core::commit::CURSOR_STATE_SCHEMA_VERSION,
-                    kind: runnel_core::commit::CursorStateKind::Datetime,
-                    identity: runnel_core::commit::CursorIdentity {
+                    schema_version: clyote_core::commit::CURSOR_STATE_SCHEMA_VERSION,
+                    kind: clyote_core::commit::CursorStateKind::Datetime,
+                    identity: clyote_core::commit::CursorIdentity {
                         manifest_version: "v1".to_owned(),
                         manifest_sha256: "a".repeat(64),
                         cursor_definition_sha256: "b".repeat(64),
@@ -1229,15 +1229,15 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
             BTreeMap::new()
         };
         let active = active_run(&run_id, attempt_id);
-        let clock = runnel_core::execution::SystemClock::default();
+        let clock = clyote_core::execution::SystemClock::default();
         let receipt = staged
             .publish(
                 &config,
                 &pipeline_id,
                 &active,
                 &checkpoints,
-                &runnel_core::execution::Limits::default(),
-                &runnel_core::execution::NeverCancelled,
+                &clyote_core::execution::Limits::default(),
+                &clyote_core::execution::NeverCancelled,
                 &clock,
                 std::time::Duration::ZERO,
                 std::time::Duration::from_secs(30),
@@ -1247,7 +1247,7 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
         let connection = control.connection();
         let connection = connection.lock().unwrap();
         let rows: i64 = connection
-            .query_row("SELECT COUNT(*) FROM main.runnel_pokemon", [], |row| {
+            .query_row("SELECT COUNT(*) FROM main.clyote_pokemon", [], |row| {
                 row.get(0)
             })
             .unwrap();
@@ -1255,7 +1255,7 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
         if deduped {
             let winner: String = connection
                 .query_row(
-                    "SELECT json_extract_string(_runnel_record_json, '$.name') FROM main.runnel_pokemon",
+                    "SELECT json_extract_string(_clyote_record_json, '$.name') FROM main.clyote_pokemon",
                     [],
                     |row| row.get(0),
                 )
@@ -1264,7 +1264,7 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
         }
         let terminal_rows: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM main.runnel_control_objects WHERE path = ?",
+                "SELECT COUNT(*) FROM main.clyote_control_objects WHERE path = ?",
                 duckdb::params![receipt.terminal_record.path.as_str()],
                 |row| row.get(0),
             )
@@ -1273,7 +1273,7 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
         if source_mode == SourceSyncMode::Incremental {
             let cursor_rows: i64 = connection
                 .query_row(
-                    "SELECT COUNT(*) FROM main.runnel__runnel_state WHERE pipeline_id = ? AND stream_name = ?",
+                    "SELECT COUNT(*) FROM main.clyote__clyote_state WHERE pipeline_id = ? AND stream_name = ?",
                     duckdb::params![pipeline_id, "pokemon"],
                     |row| row.get(0),
                 )
@@ -1288,7 +1288,7 @@ fn all_supported_mode_pairs_publish_rows_cursors_and_terminal_receipts() {
 
 #[test]
 fn required_cursor_validation_preserves_explicit_nullable_and_optional_contracts() {
-    use runnel_core::execution::{ExecutionError, RecordSink};
+    use clyote_core::execution::{ExecutionError, RecordSink};
     use serde_json::json;
     for (required, nullable) in [(true, true), (true, false), (false, false)] {
         let control = DuckDbControlStore::in_memory().unwrap();
@@ -1327,7 +1327,7 @@ fn required_cursor_validation_preserves_explicit_nullable_and_optional_contracts
                 "required={required}, nullable={nullable}"
             );
             if let Err(ExecutionError::Mapping(error)) = result {
-                assert_eq!(error.code(), "RNL-DEDUP-CURSOR-INVALID");
+                assert_eq!(error.code(), "CLY-DEDUP-CURSOR-INVALID");
                 assert_eq!(error.path(), "/updated_at");
             }
         }
@@ -1336,7 +1336,7 @@ fn required_cursor_validation_preserves_explicit_nullable_and_optional_contracts
 
 #[test]
 fn invalid_cursor_rolls_back_output_checkpoint_and_terminal_receipt() {
-    use runnel_core::execution::{DestinationRecordSink, RecordSink};
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
     let control = DuckDbControlStore::in_memory().unwrap();
     let mut sink = control
@@ -1361,7 +1361,7 @@ fn invalid_cursor_rolls_back_output_checkpoint_and_terminal_receipt() {
     let config = DestinationConfig::parse(&serde_json::json!({
         "type":"duckdb",
         "path":"in-memory.duckdb",
-        "table_prefix":"runnel",
+        "table_prefix":"clyote",
         "write_mode":"append_deduped",
         "schema":{
             "type":"object",
@@ -1378,9 +1378,9 @@ fn invalid_cursor_rolls_back_output_checkpoint_and_terminal_receipt() {
         CursorCheckpoint {
             boundary_records: Default::default(),
             http_validators: None,
-            schema_version: runnel_core::commit::CURSOR_STATE_SCHEMA_VERSION,
-            kind: runnel_core::commit::CursorStateKind::Datetime,
-            identity: runnel_core::commit::CursorIdentity {
+            schema_version: clyote_core::commit::CURSOR_STATE_SCHEMA_VERSION,
+            kind: clyote_core::commit::CursorStateKind::Datetime,
+            identity: clyote_core::commit::CursorIdentity {
                 manifest_version: "v1".to_owned(),
                 manifest_sha256: "a".repeat(64),
                 cursor_definition_sha256: "b".repeat(64),
@@ -1392,7 +1392,7 @@ fn invalid_cursor_rolls_back_output_checkpoint_and_terminal_receipt() {
         },
     )]);
     let active = active_run("run-invalid-cursor", "attempt-1");
-    let clock = runnel_core::execution::SystemClock::default();
+    let clock = clyote_core::execution::SystemClock::default();
 
     let error = staged
         .publish(
@@ -1400,8 +1400,8 @@ fn invalid_cursor_rolls_back_output_checkpoint_and_terminal_receipt() {
             "invalid-cursor-pipeline",
             &active,
             &checkpoints,
-            &runnel_core::execution::Limits::default(),
-            &runnel_core::execution::NeverCancelled,
+            &clyote_core::execution::Limits::default(),
+            &clyote_core::execution::NeverCancelled,
             &clock,
             std::time::Duration::ZERO,
             std::time::Duration::from_secs(30),
@@ -1411,7 +1411,7 @@ fn invalid_cursor_rolls_back_output_checkpoint_and_terminal_receipt() {
 
     let connection = control.connection();
     let connection = connection.lock().unwrap();
-    for table in ["runnel_pokemon", "runnel__runnel_state"] {
+    for table in ["clyote_pokemon", "clyote__clyote_state"] {
         let table_count: i64 = connection
             .query_row(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'main' AND table_name = ?",
@@ -1423,7 +1423,7 @@ fn invalid_cursor_rolls_back_output_checkpoint_and_terminal_receipt() {
     }
     let terminal_count: i64 = connection
         .query_row(
-            "SELECT COUNT(*) FROM main.runnel_control_objects WHERE path = ?",
+            "SELECT COUNT(*) FROM main.clyote_control_objects WHERE path = ?",
             duckdb::params![
                 "duckdb-commits/invalid-cursor-pipeline/run-invalid-cursor/attempt-1.json"
             ],
@@ -1452,7 +1452,7 @@ fn destination_contract_rejects_incremental_overwrite_offline() {
     let diagnostics = DuckDbDestinationContract.validate(&destination, &streams);
 
     assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0].code, "RNL-SYNC-DESTINATION-INCOMPATIBLE");
+    assert_eq!(diagnostics[0].code, "CLY-SYNC-DESTINATION-INCOMPATIBLE");
 }
 
 #[test]
@@ -1483,11 +1483,11 @@ fn destination_config_rejects_urls_and_invalid_schemas_before_opening_a_database
 }
 #[test]
 fn checkpoint_schema_snapshots_survive_failure_and_expiry_without_double_counting() {
-    use runnel_core::commit::{
+    use clyote_core::commit::{
         TerminalStatus, claim_run_with_manifest_inputs, finish_failed_run, read_run_manifest,
         recover_expired_run,
     };
-    use runnel_core::execution::{RecordSink, SourceSchemaObservation};
+    use clyote_core::execution::{RecordSink, SourceSchemaObservation};
     register().unwrap();
     for expire in [false, true] {
         let mut control = DuckDbControlStore::in_memory().unwrap();
@@ -1531,9 +1531,9 @@ fn checkpoint_schema_snapshots_survive_failure_and_expiry_without_double_countin
             let checkpoint = CursorCheckpoint {
                 boundary_records: Default::default(),
                 http_validators: None,
-                schema_version: runnel_core::commit::CURSOR_STATE_SCHEMA_VERSION,
-                kind: runnel_core::commit::CursorStateKind::Datetime,
-                identity: runnel_core::commit::CursorIdentity {
+                schema_version: clyote_core::commit::CURSOR_STATE_SCHEMA_VERSION,
+                kind: clyote_core::commit::CursorStateKind::Datetime,
+                identity: clyote_core::commit::CursorIdentity {
                     manifest_version: "v1".into(),
                     manifest_sha256: "a".repeat(64),
                     cursor_definition_sha256: "b".repeat(64),
@@ -1560,11 +1560,11 @@ fn checkpoint_schema_snapshots_survive_failure_and_expiry_without_double_countin
                 );
                 assert_eq!(calls.get(), 3);
                 let stored = control
-                    .read(&runnel_core::commit::pointer_path("conn"), timeout)
+                    .read(&clyote_core::commit::pointer_path("conn"), timeout)
                     .unwrap()
                     .unwrap();
                 assert_eq!(stored.generation, generation);
-                let pointer: runnel_core::commit::CommitPointer =
+                let pointer: clyote_core::commit::CommitPointer =
                     serde_json::from_slice(&stored.bytes).unwrap();
                 assert!(pointer.cursor_states.is_empty());
             }
@@ -1578,7 +1578,7 @@ fn checkpoint_schema_snapshots_survive_failure_and_expiry_without_double_countin
             .connection()
             .lock()
             .unwrap()
-            .query_row("SELECT COUNT(*) FROM runnel_items", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM clyote_items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(rows, 2);
         let manifest = if expire {
@@ -1617,9 +1617,9 @@ fn checkpoint_schema_snapshots_survive_failure_and_expiry_without_double_countin
     }
 }
 
-fn widening(field: &str, old: &str, new: &str) -> runnel_core::schema_drift::Change {
-    runnel_core::schema_drift::Change {
-        class: runnel_core::schema_drift::DriftClass::Widening,
+fn widening(field: &str, old: &str, new: &str) -> clyote_core::schema_drift::Change {
+    clyote_core::schema_drift::Change {
+        class: clyote_core::schema_drift::DriftClass::Widening,
         field: field.to_owned(),
         old_type: Some(old.to_owned()),
         new_type: Some(new.to_owned()),
@@ -1631,7 +1631,7 @@ fn widening(field: &str, old: &str, new: &str) -> runnel_core::schema_drift::Cha
 fn ensure_items(
     connection: &Connection,
     schema: Value,
-    changes: &[runnel_core::schema_drift::Change],
+    changes: &[clyote_core::schema_drift::Change],
 ) -> (String, Result<(), String>) {
     let config = DestinationConfig::parse(&serde_json::json!({
         "type":"duckdb",
@@ -1717,7 +1717,7 @@ fn a_widening_that_would_change_how_values_read_is_a_type_conflict_and_changes_n
     let connection = control.connection();
     let connection = connection.lock().unwrap();
     let decimal = serde_json::json!({
-        "type":"number","format":"decimal","x-runnel-precision":10,"x-runnel-scale":2
+        "type":"number","format":"decimal","x-clyote-precision":10,"x-clyote-scale":2
     });
     let (output, created) = ensure_items(&connection, items_schema(decimal), &[]);
     created.unwrap();
@@ -1769,7 +1769,7 @@ fn duckdb_widening_pairs_keep_every_value_and_its_text() {
 mod contract_migration_tests {
     use super::*;
     use crate::contract_migration::rename_contract_columns;
-    use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
 
     const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
 
@@ -1844,7 +1844,7 @@ mod contract_migration_tests {
         // unique index over the key columns: the migration drops it, renames and makes it again.
         let config = config();
         let table = config.table_name("items");
-        let index = format!("{table}__runnel_key");
+        let index = format!("{table}__clyote_key");
         let connection = open_in_memory().unwrap();
         table_with(&connection, &table, RETIRED_PAYLOAD_COLUMN);
         connection

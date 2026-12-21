@@ -1,6 +1,6 @@
 //! The GCS adapter: the Cloud Storage control store and output object store, the destination
 //! contract and its bucket rules, binary transfer and attachment backup. Construction is lazy and
-//! errors never retain SDK chains. The storage client itself lives in `runnel-gcs-client`.
+//! errors never retain SDK chains. The storage client itself lives in `clyote-gcs-client`.
 //!
 //! The BigQuery destination, Secret Manager and Pub/Sub live in their own crates, so a build that
 //! stores to GCS alone contains none of them.

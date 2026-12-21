@@ -2,11 +2,11 @@
 //! bucket per test that is emptied and removed afterwards, and plain REST calls for the checks
 //! that must not go through the client under test. See `emulator_gcs.rs` for how to run them.
 #![allow(dead_code)]
-use runnel_gcs_client::GoogleStorageClient;
+use clyote_gcs_client::GoogleStorageClient;
 use std::{sync::atomic::AtomicU64, time::Duration};
 
-const ENABLE_ENV: &str = "RUNNEL_TEST_FLOCI_GCP";
-const ENDPOINT_ENV: &str = "RUNNEL_FLOCI_GCP_ENDPOINT";
+const ENABLE_ENV: &str = "CLYOTE_TEST_FLOCI_GCP";
+const ENDPOINT_ENV: &str = "CLYOTE_FLOCI_GCP_ENDPOINT";
 const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:4588";
 
 /// The emulator a test runs against: its endpoint and a plain HTTP client for the setup, the
@@ -25,7 +25,7 @@ impl Emulator {
         }
         let configured =
             std::env::var(ENDPOINT_ENV).unwrap_or_else(|_| DEFAULT_ENDPOINT.to_owned());
-        let Some(endpoint) = runnel_gcp_auth::loopback_endpoint(&configured) else {
+        let Some(endpoint) = clyote_gcp_auth::loopback_endpoint(&configured) else {
             eprintln!("{test}: skipped, {configured:?} is not an accepted loopback endpoint");
             return None;
         };
@@ -108,9 +108,9 @@ impl<'a> Bucket<'a> {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_millis());
-        let name = format!("runnel-emu-{label}-{stamp}-{}-{serial}", std::process::id());
+        let name = format!("clyote-emu-{label}-{stamp}-{}-{serial}", std::process::id());
         let mut url = emulator.url(&["storage", "v1", "b"]);
-        url.query_pairs_mut().append_pair("project", "runnel-test");
+        url.query_pairs_mut().append_pair("project", "clyote-test");
         let response = emulator
             .http
             .post(url)

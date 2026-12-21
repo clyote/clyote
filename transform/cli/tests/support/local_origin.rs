@@ -1,5 +1,5 @@
 //! An origin for a stage test: a pipeline committed to a local directory with the real object
-//! writer, which a `runnel-view` source then reads. Everything is a file under the test's directory.
+//! writer, which a `clyote-view` source then reads. Everything is a file under the test's directory.
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
@@ -7,13 +7,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use runnel_core::commit::{self, LeasePolicy, TerminalStatus};
-use runnel_core::execution::{
+use clyote_core::commit::{self, LeasePolicy, TerminalStatus};
+use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, NeverCancelled,
 };
-use runnel_formats::{BatchLimits, ConfiguredRecordSink};
-use runnel_local::LocalObjectStore;
-use runnel_runtime::derived::run::NoSecrets;
+use clyote_formats::{BatchLimits, ConfiguredRecordSink};
+use clyote_local::LocalObjectStore;
+use clyote_runtime::derived::run::NoSecrets;
 use serde_json::{Value, json};
 
 pub const ORIGIN_PIPELINE: &str = "origin-readings";
@@ -41,7 +41,7 @@ fn bundle_of(directory: &Path) -> std::path::PathBuf {
 /// Commits `rows` (objects with `reading_id` and `value`) as the next view object of the origin in
 /// `root`, with its documents written under `documents`.
 pub fn publish(documents: &Path, root: &Path, run: &str, rows: Vec<Value>) {
-    runnel_local::register_local().expect("the local destination registers");
+    clyote_local::register_local().expect("the local destination registers");
     let schema = json!({"type": "object", "properties": {
         "reading_id": {"type": "string"},
         "value": {"type": "integer"},
@@ -51,7 +51,7 @@ pub fn publish(documents: &Path, root: &Path, run: &str, rows: Vec<Value>) {
         documents,
         "origin-source",
         &json!({
-            "api_version": "runnel/v1",
+            "api_version": "clyote/v1",
             "kind": "manifest",
             "id": "origin-source",
             "version": "0.1.0",
@@ -72,7 +72,7 @@ pub fn publish(documents: &Path, root: &Path, run: &str, rows: Vec<Value>) {
     std::fs::write(
         documents.join("pipeline.json"),
         json!({
-            "api_version": "runnel/v1", "kind": "pipeline", "id": ORIGIN_PIPELINE,
+            "api_version": "clyote/v1", "kind": "pipeline", "id": ORIGIN_PIPELINE,
             "source": {"manifest": "origin-source"},
             "destination": {
                 "manifest": "local",
@@ -84,9 +84,9 @@ pub fn publish(documents: &Path, root: &Path, run: &str, rows: Vec<Value>) {
         .to_string(),
     )
     .expect("write the origin pipeline");
-    let origin = runnel_core::load_pipeline(
+    let origin = clyote_core::load_pipeline(
         &documents.join("pipeline.json"),
-        runnel_core::LoadScope::All,
+        clyote_core::LoadScope::All,
         None,
     )
     .unwrap_or_else(|error| panic!("the origin does not load: {error:?}"));
@@ -156,7 +156,7 @@ pub fn write_stage(dir: &Path, root: &Path, id: &str, destination: &str) -> std:
         dir,
         "origin-view",
         &format!(
-            "api_version: runnel/v1\nkind: runnel-view\norigin:\n  pipeline_id: {ORIGIN_PIPELINE}\n  path: {}\n  format: parquet\nstreams:\n  - name: {STREAM}\n",
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: {ORIGIN_PIPELINE}\n  path: {}\n  format: parquet\nstreams:\n  - name: {STREAM}\n",
             root.display()
         ),
     );
@@ -169,7 +169,7 @@ pub fn write_stage(dir: &Path, root: &Path, id: &str, destination: &str) -> std:
     std::fs::write(
         &pipeline,
         format!(
-            "api_version: runnel/v1
+            "api_version: clyote/v1
 kind: pipeline
 id: {id}
 source:

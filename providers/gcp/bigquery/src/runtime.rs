@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use runnel_core::commit::{RunManifest, TerminalStatus};
-use runnel_core::destinations::signals;
-use runnel_core::destinations::{
+use clyote_core::commit::{RunManifest, TerminalStatus};
+use clyote_core::destinations::signals;
+use clyote_core::destinations::{
     DestinationRuntime, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RunInvocation,
     RunOutputs, RunResult, SecretSource,
 };
@@ -42,10 +42,10 @@ impl DestinationRuntime for BigQueryRuntime {
             crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
             "stores_open",
             || {
-                let client = runnel_gcs_client::GoogleStorageClient::from_environment()
-                    .map_err(runnel_core::commit::RunFailure::Execution)?;
+                let client = clyote_gcs_client::GoogleStorageClient::from_environment()
+                    .map_err(clyote_core::commit::RunFailure::Execution)?;
                 let mut control =
-                    runnel_gcs::GcsObjectStore::new(control_bucket.to_owned(), client);
+                    clyote_gcs::GcsObjectStore::new(control_bucket.to_owned(), client);
                 let mut bigquery = crate::BigQueryRestClient::default();
                 crate::run_bigquery_with_ports(
                     loaded,
@@ -73,17 +73,17 @@ impl DestinationRuntime for BigQueryRuntime {
         timeout: Duration,
     ) -> Result<(), &'static str> {
         crate::bigquery_control::check_destination_document(destination, timeout)
-            .map_err(|_| "RNL-DESTINATION-CHECK-FAILED")
+            .map_err(|_| "CLY-DESTINATION-CHECK-FAILED")
     }
 
-    fn contract_migration(&self) -> runnel_core::destinations::ContractMigration {
-        runnel_core::destinations::ContractMigration::Tables
+    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
+        clyote_core::destinations::ContractMigration::Tables
     }
 
     fn rename_contract_columns(
         &self,
-        request: runnel_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<runnel_core::destinations::TableRename>, &'static str> {
+        request: clyote_core::destinations::ContractRenameRequest<'_>,
+    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
         let mut client: crate::BigQueryRestClient = crate::BigQueryRestClient::default();
         crate::contract_migration::rename_columns(
             &mut client,

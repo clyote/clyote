@@ -1,7 +1,7 @@
 //! Run-level proofs for the SQL Server destination against a disposable loopback server.
 //!
-//! Every test is ignored by default and needs `RUNNEL_TEST_MSSQL_DISPOSABLE=1`,
-//! `RUNNEL_TEST_MSSQL_PORT` and `RUNNEL_TEST_MSSQL_PASSWORD` (the account is `sa` of a throwaway
+//! Every test is ignored by default and needs `CLYOTE_TEST_MSSQL_DISPOSABLE=1`,
+//! `CLYOTE_TEST_MSSQL_PORT` and `CLYOTE_TEST_MSSQL_PASSWORD` (the account is `sa` of a throwaway
 //! server). A fake HTTP transport stands in for the source, so nothing reaches beyond the loopback
 //! server. Each test owns one database and drops it at its end.
 //!
@@ -13,8 +13,8 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use runnel_core::commit::{RunFailure, RunManifest, TerminalStatus, run_outcome_state};
-use runnel_core::execution::{
+use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus, run_outcome_state};
+use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort,
     SecretValue, SystemClock,
 };
@@ -29,27 +29,27 @@ use std::time::Duration;
 use tiberius::{AuthMethod, Client, Config, EncryptionLevel};
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
-const PASSWORD_REFERENCE: &str = "env:RUNNEL_TEST_MSSQL_PASSWORD";
+const PASSWORD_REFERENCE: &str = "env:CLYOTE_TEST_MSSQL_PASSWORD";
 
 type RunResult = Result<(RunManifest, bool), RunFailure>;
 
 fn password() -> String {
-    std::env::var("RUNNEL_TEST_MSSQL_PASSWORD").expect("RUNNEL_TEST_MSSQL_PASSWORD")
+    std::env::var("CLYOTE_TEST_MSSQL_PASSWORD").expect("CLYOTE_TEST_MSSQL_PASSWORD")
 }
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 fn server_port() -> u16 {
     assert_eq!(
-        std::env::var("RUNNEL_TEST_MSSQL_DISPOSABLE").as_deref(),
+        std::env::var("CLYOTE_TEST_MSSQL_DISPOSABLE").as_deref(),
         Ok("1"),
-        "set RUNNEL_TEST_MSSQL_DISPOSABLE=1 for an owned disposable fixture"
+        "set CLYOTE_TEST_MSSQL_DISPOSABLE=1 for an owned disposable fixture"
     );
-    std::env::var("RUNNEL_TEST_MSSQL_PORT")
+    std::env::var("CLYOTE_TEST_MSSQL_PORT")
         .ok()
         .and_then(|port| port.parse::<u16>().ok())
         .filter(|port| *port != 0)
-        .expect("RUNNEL_TEST_MSSQL_PORT must be an explicit nonzero port")
+        .expect("CLYOTE_TEST_MSSQL_PORT must be an explicit nonzero port")
 }
 
 /// A blocking administrator on a connection of its own.
@@ -204,7 +204,7 @@ fn source_yaml(
         ""
     };
     format!(
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -256,10 +256,10 @@ impl World {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("runnel-mssqldest-{label}-{nonce}-{serial}"));
+        let dir = std::env::temp_dir().join(format!("clyote-mssqldest-{label}-{nonce}-{serial}"));
         std::fs::create_dir_all(&dir).unwrap();
-        runnel_mssql::register().unwrap();
-        runnel_core::secrets::register_syntax(Arc::new(runnel_core::secrets::EnvSyntax));
+        clyote_mssql::register().unwrap();
+        clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
         let database: String = format!("t_{label}_{nonce}_{serial}")
             .chars()
             .take(100)
@@ -290,7 +290,7 @@ impl World {
         required: &[&str],
         incremental: bool,
         pipeline_id: &str,
-    ) -> Result<runnel_core::ValidatedConfiguration, String> {
+    ) -> Result<clyote_core::ValidatedConfiguration, String> {
         std::fs::create_dir_all(dir).unwrap();
         let source = dir.join("source.yaml");
         let pipeline = dir.join("pipeline.yaml");
@@ -318,7 +318,7 @@ impl World {
         std::fs::write(
             &destination,
             format!(
-                "type: mssql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nusername: sa\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntable_prefix: runnel\nwrite_mode: {mode}\n{}schema: {schema}\n",
+                "type: mssql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nusername: sa\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntable_prefix: clyote\nwrite_mode: {mode}\n{}schema: {schema}\n",
                 self.port, self.database, self.extra
             ),
         )
@@ -335,7 +335,7 @@ impl World {
         required: &[&str],
         incremental: bool,
         pipeline_id: &str,
-    ) -> runnel_core::ValidatedConfiguration {
+    ) -> clyote_core::ValidatedConfiguration {
         self.try_load_in(dir, mode, properties, required, incremental, pipeline_id)
             .unwrap_or_else(|failure| panic!("configuration invalid: {failure}"))
     }
@@ -346,7 +346,7 @@ impl World {
         properties: &Value,
         required: &[&str],
         incremental: bool,
-    ) -> runnel_core::ValidatedConfiguration {
+    ) -> clyote_core::ValidatedConfiguration {
         self.load_in(
             &self.dir.clone(),
             mode,
@@ -374,7 +374,7 @@ impl World {
     fn receipts(&self) -> usize {
         self.rows(&format!(
             "SELECT CAST(COUNT(*) AS varchar(10)) FROM {} WHERE CAST([bytes] AS varchar(max)) LIKE '%\"attempt_id\"%' AND CAST([bytes] AS varchar(max)) LIKE '%\"total_records\"%'",
-            self.table("runnel_control_objects")
+            self.table("clyote_control_objects")
         ))[0][0]
             .as_deref()
             .unwrap()
@@ -385,7 +385,7 @@ impl World {
     fn generation(&self) -> u64 {
         self.rows(&format!(
             "SELECT CAST([generation] AS varchar(20)) FROM {} WHERE [path] = HASHBYTES('SHA2_256', 'pipelines/items-pipeline/commit-pointer.json')",
-            self.table("runnel_control_objects")
+            self.table("clyote_control_objects")
         ))
         .first()
         .and_then(|row| row[0].as_deref().and_then(|text| text.parse().ok()))
@@ -434,7 +434,7 @@ fn records(values: Vec<Value>) -> Records {
 }
 
 fn run_with(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt: &str,
     source: &Records,
@@ -447,7 +447,7 @@ fn run_with(
         requests: requests.clone(),
         delay,
     };
-    runnel_mssql::run(
+    clyote_mssql::run(
         loaded,
         run_id,
         attempt,
@@ -461,7 +461,7 @@ fn run_with(
     )
 }
 
-fn run(loaded: &runnel_core::ValidatedConfiguration, run_id: &str, source: &Records) -> RunResult {
+fn run(loaded: &clyote_core::ValidatedConfiguration, run_id: &str, source: &Records) -> RunResult {
     run_with(
         loaded,
         run_id,
@@ -486,7 +486,7 @@ fn refusal(result: RunResult) -> Refusal {
     let (state, code) = run_outcome_state(&result);
     assert_eq!(state, "failed", "the run was expected to fail");
     let code = code.expect("a failed run carries a code").to_owned();
-    let noted = runnel_core::sources::failure::take_failure()
+    let noted = clyote_core::sources::failure::take_failure()
         .map(|failure| (failure.step.to_owned(), failure.code));
     Refusal { code, noted }
 }
@@ -502,7 +502,7 @@ fn id_name(world: &World, order: &str) -> Vec<(String, String)> {
     world
         .rows(&format!(
             "SELECT CAST([id] AS varchar(40)), CAST([name] AS nvarchar(max)) FROM {} ORDER BY {order}",
-            world.table("runnel_items")
+            world.table("clyote_items")
         ))
         .into_iter()
         .map(|row| (row[0].clone().unwrap(), row[1].clone().unwrap()))
@@ -519,7 +519,7 @@ fn pairs(values: &[(i64, &str)]) -> Vec<(String, String)> {
 // ---- one writer ------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn thirty_concurrent_runs_produce_a_single_commit() {
     let world = Arc::new(World::new("thirty"));
     let source = records(vec![record(1, "one"), record(2, "two"), record(3, "three")]);
@@ -585,7 +585,7 @@ fn thirty_concurrent_runs_produce_a_single_commit() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds() {
     for round in 0..30 {
         let world = Arc::new(World::new(&format!("race{round}")));
@@ -636,9 +636,9 @@ fn two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn two_pipelines_of_one_database_do_not_block_each_other() {
-    // The inherited design held a database-wide named lock for a whole run, so a second Runnel
+    // The inherited design held a database-wide named lock for a whole run, so a second Clyote
     // pipeline to the same database was refused as "pipeline active" while the first ran.
     let world = Arc::new(World::new("twoconn"));
     let source = records(vec![record(1, "one")]);
@@ -842,7 +842,7 @@ fn relay_connection(
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_connection_killed_before_commit_leaves_no_rows_and_no_cursor() {
     let mut world = World::new("cutbefore");
     let relay = Relay::start(Cut::BeforeCommit);
@@ -858,11 +858,11 @@ fn a_connection_killed_before_commit_leaves_no_rows_and_no_cursor() {
     assert_ne!(refused.code, "commit_outcome_unknown");
     assert_eq!(
         refused.diagnostic(),
-        ("database_failed", "RNL-MSSQL-DESTINATION-DATABASE-FAILED")
+        ("database_failed", "CLY-MSSQL-DESTINATION-DATABASE-FAILED")
     );
     // SQL Server runs the table's creation inside the publication transaction, so the cut leaves
     // neither the table nor its rows.
-    assert!(!world.table_exists("runnel_items"));
+    assert!(!world.table_exists("clyote_items"));
     assert_eq!(world.receipts(), 0, "no receipt of a commit");
 
     // The relay is spent: the next run goes through, and the rows arrive once.
@@ -873,7 +873,7 @@ fn a_connection_killed_before_commit_leaves_no_rows_and_no_cursor() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
     let mut world = World::new("cutafter");
     let relay = Relay::start(Cut::AfterCommitSent);
@@ -921,7 +921,7 @@ fn a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows() {
     let mut world = World::new("unknown");
     let relay = Relay::start_unreachable_after_cut(Cut::AfterCommitSent);
@@ -986,7 +986,7 @@ fn an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor() {
     // The overwrite deletes and inserts inside the publication transaction. A kill before COMMIT
     // rolls both back: the earlier rows stay, and the pointer is the earlier run's.
@@ -1005,7 +1005,7 @@ fn an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor() {
     assert!(relay.fired.load(Ordering::SeqCst));
     assert_eq!(
         refused.diagnostic().1,
-        "RNL-MSSQL-DESTINATION-DATABASE-FAILED"
+        "CLY-MSSQL-DESTINATION-DATABASE-FAILED"
     );
     assert_eq!(
         id_name(&world, "id"),
@@ -1020,7 +1020,7 @@ fn an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn an_overwrite_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
     let mut world = World::new("owcutafter");
     let first_source = records(vec![record(1, "old-one"), record(2, "old-two")]);
@@ -1051,7 +1051,7 @@ fn an_overwrite_killed_after_commit_was_sent_is_recovered_by_the_run_key() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture() {
     // A reader under snapshot isolation that takes the rows and the pointer together, over and over
     // while an overwrite runs, only ever sees (old rows, old pointer) or (new rows, new pointer).
@@ -1079,11 +1079,11 @@ fn a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture(
                 conn.run("SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION");
                 let rows = conn.rows(&format!(
                     "SELECT CAST(COUNT(*) AS varchar(20)), ISNULL(CAST(MIN([name]) AS nvarchar(100)), N'none') FROM {}",
-                    world.table("runnel_items")
+                    world.table("clyote_items")
                 ));
                 let generation = conn.rows(&format!(
                     "SELECT CAST([generation] AS varchar(20)) FROM {} WHERE [path] = HASHBYTES('SHA2_256', 'pipelines/items-pipeline/commit-pointer.json')",
-                    world.table("runnel_control_objects")
+                    world.table("clyote_control_objects")
                 ));
                 conn.run("COMMIT TRANSACTION");
                 observed.lock().unwrap().insert((
@@ -1124,7 +1124,7 @@ fn a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture(
 // ---- write modes, with exact contents --------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn overwrite_replaces_the_table_with_exactly_the_last_run() {
     let world = World::new("overwrite");
     let loaded = world.load("overwrite", &plain_properties(), &["id", "name"], false);
@@ -1149,15 +1149,15 @@ fn overwrite_replaces_the_table_with_exactly_the_last_run() {
     assert_eq!(
         tables,
         vec![
-            vec![Some("runnel_control_objects".to_owned())],
-            vec![Some("runnel_items".to_owned())],
-            vec![Some("runnel_table_owners".to_owned())]
+            vec![Some("clyote_control_objects".to_owned())],
+            vec![Some("clyote_items".to_owned())],
+            vec![Some("clyote_table_owners".to_owned())]
         ]
     );
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn append_keeps_every_row_of_every_run_in_order() {
     let world = World::new("append");
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
@@ -1175,7 +1175,7 @@ fn append_keeps_every_row_of_every_run_in_order() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn overwrite_deduped_keeps_the_latest_row_of_each_key_in_the_run() {
     let world = World::new("owdedup");
     let loaded = world.load(
@@ -1197,7 +1197,7 @@ fn overwrite_deduped_keeps_the_latest_row_of_each_key_in_the_run() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn append_deduped_updates_by_key_and_lets_a_newer_cursor_win() {
     let world = World::new("apdedup");
     let loaded = world.load(
@@ -1240,7 +1240,7 @@ fn append_deduped_updates_by_key_and_lets_a_newer_cursor_win() {
 /// The fixture every deduplicating destination keeps: rows already in the table from an earlier
 /// run, the rows of this run, and the `name` of each row that must remain per write mode.
 const WINNER_PARITY_FIXTURE: &str =
-    include_str!("../../../runnel/core/tests/fixtures/dedup/winner-parity.json");
+    include_str!("../../../clyote/core/tests/fixtures/dedup/winner-parity.json");
 
 /// The `incremental` block of the source stream that declares the cursor of a fixture case. The
 /// cursor reaches the destination as the stream's cursor field, and the destination ranks rows by
@@ -1276,7 +1276,7 @@ fn parity_source_yaml(properties: &Value, incremental: Option<&Value>) -> String
     let incremental =
         incremental.map_or_else(String::new, |block| format!("    incremental: {block}\n"));
     format!(
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: manifest
 id: fixture-source
 version: 0.1.0
@@ -1308,7 +1308,7 @@ fn parity_load(
     mode: &str,
     properties: &Value,
     incremental: Option<&Value>,
-) -> Result<runnel_core::ValidatedConfiguration, String> {
+) -> Result<clyote_core::ValidatedConfiguration, String> {
     let sync_mode = if mode == "append_deduped" {
         "incremental"
     } else {
@@ -1329,7 +1329,7 @@ fn parity_load(
     std::fs::write(
         &destination,
         format!(
-            "type: mssql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nusername: sa\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntable_prefix: runnel\nwrite_mode: {mode}\nschema: {schema}\n",
+            "type: mssql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nusername: sa\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntable_prefix: clyote\nwrite_mode: {mode}\nschema: {schema}\n",
             world.port, world.database
         ),
     )
@@ -1377,7 +1377,7 @@ fn parity_winners(case: &Value, mode: &str, with_cursor: bool) -> Result<Vec<Str
     let mut names: Vec<String> = world
         .rows(&format!(
             "SELECT CAST([name] AS nvarchar(max)) FROM {}",
-            world.table("runnel_items")
+            world.table("clyote_items")
         ))
         .into_iter()
         .map(|row| row[0].clone().expect("a row has a name"))
@@ -1387,7 +1387,7 @@ fn parity_winners(case: &Value, mode: &str, with_cursor: bool) -> Result<Vec<Str
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn the_winner_of_each_key_follows_the_shared_parity_fixture() {
     let fixture: Value =
         serde_json::from_str(WINNER_PARITY_FIXTURE).expect("the parity fixture is JSON");
@@ -1435,7 +1435,7 @@ fn the_winner_of_each_key_follows_the_shared_parity_fixture() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn deduplicating_modes_refuse_a_record_with_a_null_or_missing_key() {
     for mode in ["overwrite_deduped", "append_deduped"] {
         let world = World::new("nullkey");
@@ -1468,15 +1468,15 @@ fn deduplicating_modes_refuse_a_record_with_a_null_or_missing_key() {
             ));
             let (step, code) = refused.diagnostic();
             assert_eq!(step, "primary_key_missing", "{mode}");
-            assert!(code.starts_with("RNL-"), "{mode}: {code}");
-            assert_ne!(code, "RNL-EXECUTION-SINK", "{mode}");
+            assert!(code.starts_with("CLY-"), "{mode}: {code}");
+            assert_ne!(code, "CLY-EXECUTION-SINK", "{mode}");
         }
         assert_eq!(id_name(&world, "id"), pairs(&[(1, "kept")]), "{mode}");
     }
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn no_mode_leaves_a_column_of_its_own_in_the_final_table() {
     for mode in ["append", "overwrite", "overwrite_deduped", "append_deduped"] {
         let world = World::new("nocolumn");
@@ -1497,7 +1497,7 @@ fn no_mode_leaves_a_column_of_its_own_in_the_final_table() {
             .rows(&format!(
                 "SELECT [name] FROM [{}].sys.columns WHERE [object_id] = OBJECT_ID('{}')",
                 world.database,
-                world.table("runnel_items").replace('\'', "''")
+                world.table("clyote_items").replace('\'', "''")
             ))
             .into_iter()
             .map(|row| row[0].clone().unwrap())
@@ -1507,9 +1507,9 @@ fn no_mode_leaves_a_column_of_its_own_in_the_final_table() {
         if incremental {
             expected.insert("updated_at".to_owned());
         }
-        expected.insert(runnel_core::output_contract::PAYLOAD_COLUMN.to_owned());
+        expected.insert(clyote_core::output_contract::PAYLOAD_COLUMN.to_owned());
         expected.extend(
-            runnel_core::output_contract::CONTROL_COLUMNS
+            clyote_core::output_contract::CONTROL_COLUMNS
                 .iter()
                 .map(|column| column.name.to_owned()),
         );
@@ -1518,7 +1518,7 @@ fn no_mode_leaves_a_column_of_its_own_in_the_final_table() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_text_key_matches_exactly_by_case_and_trailing_space() {
     let mut world = World::new("textkey");
     world.key = "code".into();
@@ -1540,7 +1540,7 @@ fn a_text_key_matches_exactly_by_case_and_trailing_space() {
         world
             .rows(&format!(
                 "SELECT CAST([code] AS nvarchar(max)), CAST([name] AS nvarchar(max)) FROM {} ORDER BY [name]",
-                world.table("runnel_items")
+                world.table("clyote_items")
             ))
             .into_iter()
             .map(|row| (row[0].clone().unwrap(), row[1].clone().unwrap()))
@@ -1606,12 +1606,12 @@ impl HttpPort for DailyHttp {
 
 /// A run that holds at most `partitions` windows.
 fn run_daily(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     http: &mut DailyHttp,
     partitions: usize,
 ) -> RunResult {
-    runnel_mssql::run(
+    clyote_mssql::run(
         loaded,
         run_id,
         &format!("attempt-{run_id}"),
@@ -1629,7 +1629,7 @@ fn run_daily(
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_backfill_with_more_windows_than_the_partition_limit_finishes_over_chained_runs() {
     // Four daily windows, two per run: each run reads what it can hold and commits it with its
     // cursor, ends with `windows_remaining`, and the next run starts at that cursor.
@@ -1672,7 +1672,7 @@ fn a_backfill_with_more_windows_than_the_partition_limit_finishes_over_chained_r
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
     let mut world = World::new("windowfail");
     world.pipeline_extra = "commit_granularity: window\n".to_owned();
@@ -1722,14 +1722,14 @@ fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
 // ---- types -----------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn every_type_round_trips_with_nulls_and_undeclared_fields() {
     let world = World::new("types");
     let properties = json!({
         "id": {"type": "integer"},
         "name": {"type": "string"},
         "price": {"type": ["number", "null"]},
-        "exact": {"type": ["number", "null"], "format": "decimal", "x-runnel-precision": 20, "x-runnel-scale": 4},
+        "exact": {"type": ["number", "null"], "format": "decimal", "x-clyote-precision": 20, "x-clyote-scale": 4},
         "active": {"type": ["boolean", "null"]},
         "born": {"type": ["string", "null"], "format": "date"},
         "seen_at": {"type": ["string", "null"], "format": "date-time"},
@@ -1763,10 +1763,10 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
          CONVERT(varchar(60), [exact]), CAST([active] AS varchar(5)), CONVERT(varchar(10), [born], 23), \
          CONVERT(varchar(40), SWITCHOFFSET([seen_at], '+00:00'), 126), CONVERT(varchar(40), [local_at], 126), \
          CAST([tags] AS nvarchar(max)), CAST([meta] AS nvarchar(max)), CONVERT(varchar(100), [raw], 2), \
-         CAST([note] AS nvarchar(max)), CAST(JSON_VALUE([_runnel_record_json], '$.other_undeclared') AS nvarchar(100)), \
-         CAST(JSON_QUERY([_runnel_record_json], '$.undeclared') AS nvarchar(max)) \
+         CAST([note] AS nvarchar(max)), CAST(JSON_VALUE([_clyote_record_json], '$.other_undeclared') AS nvarchar(100)), \
+         CAST(JSON_QUERY([_clyote_record_json], '$.undeclared') AS nvarchar(max)) \
          FROM {} ORDER BY [id]",
-        world.table("runnel_items")
+        world.table("clyote_items")
     ));
     let sparse_row: Vec<Option<String>> = rows[0].clone();
     let mut expected_sparse: Vec<Option<String>> = vec![None; 14];
@@ -1800,12 +1800,12 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_decimal_that_does_not_fit_is_refused_and_nothing_is_written() {
     let world = World::new("decimal");
     let properties = json!({
         "id": {"type": "integer"},
-        "exact": {"type": "number", "format": "decimal", "x-runnel-precision": 6, "x-runnel-scale": 2}
+        "exact": {"type": "number", "format": "decimal", "x-clyote-precision": 6, "x-clyote-scale": 2}
     });
     let loaded = world.load("overwrite", &properties, &["id", "exact"], false);
     run(
@@ -1823,14 +1823,14 @@ fn a_decimal_that_does_not_fit_is_refused_and_nothing_is_written() {
     assert_eq!(
         world.rows(&format!(
             "SELECT CAST([id] AS varchar(10)), CONVERT(varchar(20), [exact]) FROM {}",
-            world.table("runnel_items")
+            world.table("clyote_items")
         )),
         vec![vec![Some("1".to_owned()), Some("1234.56".to_owned())]]
     );
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn hostile_column_and_stream_names_are_data_not_syntax() {
     let mut world = World::new("hostile");
     world.stream = "weird ] name; DROP TABLE x; --".into();
@@ -1845,7 +1845,7 @@ fn hostile_column_and_stream_names_are_data_not_syntax() {
     let row =
         json!({"id": 1, "q]; --": "a", "space name": "b", "[bracket]": "c", "k\u{fc}\u{f1}i": "d"});
     run(&loaded, "run-1", &records(vec![row])).unwrap();
-    let table = format!("runnel_{}", world.stream);
+    let table = format!("clyote_{}", world.stream);
     assert!(world.table_exists(&table));
     let rows = world.rows(&format!(
         "SELECT CAST([id] AS varchar(10)), CAST([q]]; --] AS nvarchar(10)), CAST([space name] AS nvarchar(10)), CAST([[bracket]]] AS nvarchar(10)), CAST([k\u{fc}\u{f1}i] AS nvarchar(10)) FROM {}",
@@ -1864,10 +1864,10 @@ fn hostile_column_and_stream_names_are_data_not_syntax() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_column_named_like_a_control_column_is_refused_before_any_run() {
     let world = World::new("reserved");
-    let properties = json!({"id": {"type": "integer"}, "_runnel_record_json": {"type": "string"}});
+    let properties = json!({"id": {"type": "integer"}, "_clyote_record_json": {"type": "string"}});
     let result = world.try_load_in(
         &world.dir.clone(),
         "overwrite",
@@ -1880,7 +1880,7 @@ fn a_column_named_like_a_control_column_is_refused_before_any_run() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn an_overlong_table_name_is_refused_without_touching_the_database() {
     let mut world = World::new("overlong");
     world.stream = "s".repeat(200);
@@ -1890,16 +1890,16 @@ fn an_overlong_table_name_is_refused_without_touching_the_database() {
         refused.diagnostic(),
         (
             "table_name_invalid",
-            "RNL-MSSQL-DESTINATION-TABLE-NAME-INVALID"
+            "CLY-MSSQL-DESTINATION-TABLE-NAME-INVALID"
         )
     );
-    assert!(!world.table_exists(&format!("runnel_{}", world.stream)));
+    assert!(!world.table_exists(&format!("clyote_{}", world.stream)));
 }
 
 // ---- schema, ownership and refusals ----------------------------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn an_added_column_is_added_to_the_table_and_old_rows_hold_null() {
     let world = World::new("evolve");
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
@@ -1915,7 +1915,7 @@ fn an_added_column_is_added_to_the_table_and_old_rows_hold_null() {
     assert_eq!(
         world.rows(&format!(
             "SELECT CAST([id] AS varchar(10)), CAST([extra] AS nvarchar(10)) FROM {} ORDER BY [id]",
-            world.table("runnel_items")
+            world.table("clyote_items")
         )),
         vec![
             vec![Some("1".to_owned()), None],
@@ -1925,7 +1925,7 @@ fn an_added_column_is_added_to_the_table_and_old_rows_hold_null() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_column_whose_type_changes_is_refused_and_the_table_stays_as_it_was() {
     let world = World::new("retype");
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
@@ -1942,26 +1942,26 @@ fn a_column_whose_type_changes_is_refused_and_the_table_stays_as_it_was() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_table_of_another_owner_is_refused_and_left_alone() {
     let world = World::new("foreign");
     let mut admin = admin();
     admin.run(&format!(
         "CREATE TABLE {} ([id] bigint NULL, [name] nvarchar(max) NULL); INSERT INTO {} VALUES (99, N'theirs')",
-        world.table("runnel_items"),
-        world.table("runnel_items")
+        world.table("clyote_items"),
+        world.table("clyote_items")
     ));
     let loaded = world.load("overwrite", &plain_properties(), &["id", "name"], false);
     let refused = refusal(run(&loaded, "run-1", &records(vec![record(1, "one")])));
     assert_eq!(
         refused.diagnostic(),
-        ("table_not_owned", "RNL-MSSQL-DESTINATION-TABLE-NOT-OWNED")
+        ("table_not_owned", "CLY-MSSQL-DESTINATION-TABLE-NOT-OWNED")
     );
     assert_eq!(id_name(&world, "id"), pairs(&[(99, "theirs")]));
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn reject_empty_overwrite_keeps_the_previous_rows() {
     let mut world = World::new("emptyow");
     let loaded = world.load("overwrite", &plain_properties(), &["id", "name"], false);
@@ -1977,7 +1977,7 @@ fn reject_empty_overwrite_keeps_the_previous_rows() {
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_run_reports_its_table_and_record_count_in_the_manifest() {
     let world = World::new("manifest");
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
@@ -1989,7 +1989,7 @@ fn a_run_reports_its_table_and_record_count_in_the_manifest() {
     .unwrap();
     let output = &manifest.external_outputs[0];
     assert_eq!(output.target.dataset, "dbo");
-    assert_eq!(output.target.table, "runnel_items");
+    assert_eq!(output.target.table, "clyote_items");
     assert_eq!(output.records, 2);
 }
 
@@ -2010,7 +2010,7 @@ fn now_micros() -> i64 {
 fn contract_rows(
     world: &World,
     table: &str,
-) -> Vec<runnel_core::output_contract::conformance::NormalizedRow> {
+) -> Vec<clyote_core::output_contract::conformance::NormalizedRow> {
     let visible = world
         .rows(&format!(
             "SELECT [name] FROM [{}].sys.columns WHERE [object_id] = OBJECT_ID('{}')",
@@ -2021,11 +2021,11 @@ fn contract_rows(
         .map(|row| row[0].clone().unwrap())
         .collect::<Vec<_>>();
     let rows = world.rows(&format!(
-        "SELECT CAST([id] AS varchar(40)), CAST([name] AS nvarchar(max)), CAST([_runnel_record_json] AS nvarchar(max)), \
-         CAST([_runnel_raw_id] AS varchar(64)), \
-         CAST(DATEDIFF_BIG(MICROSECOND, '1970-01-01T00:00:00+00:00', [_runnel_extracted_at]) AS varchar(40)), \
-         CAST([_runnel_generation_id] AS varchar(40)), CAST([_runnel_metadata_json] AS nvarchar(max)), \
-         CAST(DATEDIFF_BIG(MICROSECOND, '1970-01-01T00:00:00+00:00', [_runnel_loaded_at]) AS varchar(40)) FROM {}",
+        "SELECT CAST([id] AS varchar(40)), CAST([name] AS nvarchar(max)), CAST([_clyote_record_json] AS nvarchar(max)), \
+         CAST([_clyote_raw_id] AS varchar(64)), \
+         CAST(DATEDIFF_BIG(MICROSECOND, '1970-01-01T00:00:00+00:00', [_clyote_extracted_at]) AS varchar(40)), \
+         CAST([_clyote_generation_id] AS varchar(40)), CAST([_clyote_metadata_json] AS nvarchar(max)), \
+         CAST(DATEDIFF_BIG(MICROSECOND, '1970-01-01T00:00:00+00:00', [_clyote_loaded_at]) AS varchar(40)) FROM {}",
         world.table(table)
     ));
     let text = |cell: &Option<String>| cell.clone().map_or(Value::Null, Value::String);
@@ -2038,25 +2038,25 @@ fn contract_rows(
             let mut columns = BTreeMap::new();
             columns.insert("id".to_owned(), parsed(&row[0]));
             columns.insert("name".to_owned(), text(&row[1]));
-            columns.insert("_runnel_record_json".to_owned(), parsed(&row[2]));
-            columns.insert("_runnel_raw_id".to_owned(), text(&row[3]));
-            columns.insert("_runnel_extracted_at".to_owned(), parsed(&row[4]));
-            columns.insert("_runnel_generation_id".to_owned(), parsed(&row[5]));
-            columns.insert("_runnel_metadata_json".to_owned(), parsed(&row[6]));
-            columns.insert("_runnel_loaded_at".to_owned(), parsed(&row[7]));
+            columns.insert("_clyote_record_json".to_owned(), parsed(&row[2]));
+            columns.insert("_clyote_raw_id".to_owned(), text(&row[3]));
+            columns.insert("_clyote_extracted_at".to_owned(), parsed(&row[4]));
+            columns.insert("_clyote_generation_id".to_owned(), parsed(&row[5]));
+            columns.insert("_clyote_metadata_json".to_owned(), parsed(&row[6]));
+            columns.insert("_clyote_loaded_at".to_owned(), parsed(&row[7]));
             // A column the contract does not name shows up and fails the check.
             for name in &visible {
                 columns.entry(name.clone()).or_insert(Value::Null);
             }
-            runnel_core::output_contract::conformance::normalized(columns)
+            clyote_core::output_contract::conformance::normalized(columns)
         })
         .collect()
 }
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn conforms_to_output_contract() {
-    use runnel_core::output_contract::conformance;
+    use clyote_core::output_contract::conformance;
     let world = World::new("contract");
     let loaded = world.load("append", &plain_properties(), &["id"], false);
     let input = conformance::records();
@@ -2074,23 +2074,23 @@ fn conforms_to_output_contract() {
         not_before_micros: before,
         not_after_micros: after,
     };
-    let rows = contract_rows(&world, "runnel_items");
+    let rows = contract_rows(&world, "clyote_items");
     conformance::verify(&facts, &rows).unwrap_or_else(|violation| panic!("{violation}"));
 }
 
 // ---- the migration to the current output contract version -------------------------------------
 
 #[test]
-#[ignore = "needs a disposable loopback SQL Server: RUNNEL_TEST_MSSQL_DISPOSABLE=1, RUNNEL_TEST_MSSQL_PORT and RUNNEL_TEST_MSSQL_PASSWORD"]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn the_migration_renames_the_payload_column_and_is_idempotent() {
-    use runnel_core::destinations::{ContractRenameRequest, DestinationRuntime};
-    use runnel_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+    use clyote_core::destinations::{ContractRenameRequest, DestinationRuntime};
+    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
     let renames: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
     let world = World::new("migrate");
     let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
     run(&loaded, "run-1", &records(vec![record(1, "one")])).unwrap();
     // The table a run of the earlier contract version left. Its payload column has the old name
-    // and, as every JSON column of a table Runnel made, an unnamed column-level check
+    // and, as every JSON column of a table Clyote made, an unnamed column-level check
     // `CHECK (ISJSON(N'[' + [col] + N']') = 1)`; SQL Server refuses to rename a column under that
     // check (error 15336), so the old column is made the way version 2 made it, with
     // `ALTER TABLE ... ADD` and the check inline (the definition `Column::definition` writes), the
@@ -2108,7 +2108,7 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
             "SELECT cc.name, cc.definition, CAST(cc.is_disabled AS varchar(1)), CAST(cc.is_not_trusted AS varchar(1)) \
              FROM [{db}].sys.check_constraints cc JOIN [{db}].sys.columns c \
                ON c.object_id = cc.parent_object_id AND c.column_id = cc.parent_column_id \
-             WHERE cc.parent_object_id = OBJECT_ID(N'[{db}].[dbo].[runnel_items]') AND c.name = N'{column}'",
+             WHERE cc.parent_object_id = OBJECT_ID(N'[{db}].[dbo].[clyote_items]') AND c.name = N'{column}'",
             db = world.database
         ))
     };
@@ -2119,26 +2119,26 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
         "a fresh table has one check on the payload column"
     );
     in_database(&format!(
-        "ALTER TABLE [dbo].[runnel_items] ADD [{RETIRED_PAYLOAD_COLUMN}] nvarchar(max) NULL CHECK (ISJSON(N'[' + [{RETIRED_PAYLOAD_COLUMN}] + N']') = 1)"
+        "ALTER TABLE [dbo].[clyote_items] ADD [{RETIRED_PAYLOAD_COLUMN}] nvarchar(max) NULL CHECK (ISJSON(N'[' + [{RETIRED_PAYLOAD_COLUMN}] + N']') = 1)"
     ));
     in_database(&format!(
-        "UPDATE [dbo].[runnel_items] SET [{RETIRED_PAYLOAD_COLUMN}] = [{PAYLOAD_COLUMN}]"
+        "UPDATE [dbo].[clyote_items] SET [{RETIRED_PAYLOAD_COLUMN}] = [{PAYLOAD_COLUMN}]"
     ));
     in_database(&format!(
-        "ALTER TABLE [dbo].[runnel_items] DROP CONSTRAINT [{}]",
+        "ALTER TABLE [dbo].[clyote_items] DROP CONSTRAINT [{}]",
         new_checks[0][0].clone().unwrap().replace(']', "]]")
     ));
     in_database(&format!(
-        "ALTER TABLE [dbo].[runnel_items] DROP COLUMN [{PAYLOAD_COLUMN}]"
+        "ALTER TABLE [dbo].[clyote_items] DROP COLUMN [{PAYLOAD_COLUMN}]"
     ));
     in_database(&format!(
-        "UPDATE [dbo].[runnel_table_owners] SET [layout] = REPLACE([layout], N'\"{PAYLOAD_COLUMN}\"', N'\"{RETIRED_PAYLOAD_COLUMN}\"')"
+        "UPDATE [dbo].[clyote_table_owners] SET [layout] = REPLACE([layout], N'\"{PAYLOAD_COLUMN}\"', N'\"{RETIRED_PAYLOAD_COLUMN}\"')"
     ));
     let registered = || {
         world.rows(&format!(
             "SELECT CAST(CHARINDEX(N'\"{RETIRED_PAYLOAD_COLUMN}\"', [layout]) AS varchar(10)), \
                     CAST(CHARINDEX(N'\"{PAYLOAD_COLUMN}\"', [layout]) AS varchar(10)) \
-             FROM [{}].[dbo].[runnel_table_owners]",
+             FROM [{}].[dbo].[clyote_table_owners]",
             world.database
         ))
     };
@@ -2152,23 +2152,23 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
     let tables = vec![
         (
             "items".to_owned(),
-            runnel_core::commit::ExternalTableRef {
+            clyote_core::commit::ExternalTableRef {
                 project: String::new(),
                 dataset: String::new(),
-                table: "runnel_items".to_owned(),
+                table: "clyote_items".to_owned(),
             },
         ),
         (
             "absent".to_owned(),
-            runnel_core::commit::ExternalTableRef {
+            clyote_core::commit::ExternalTableRef {
                 project: String::new(),
                 dataset: String::new(),
-                table: "runnel_absent".to_owned(),
+                table: "clyote_absent".to_owned(),
             },
         ),
     ];
     let try_migrate = |dry_run: bool| {
-        runnel_mssql::MssqlRuntime.rename_contract_columns(ContractRenameRequest {
+        clyote_mssql::MssqlRuntime.rename_contract_columns(ContractRenameRequest {
             loaded: &loaded,
             secrets: &mut Password,
             control_database: None,
@@ -2181,7 +2181,7 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
     let columns = || {
         world
             .rows(&format!(
-                "SELECT c.name FROM [{}].sys.columns c JOIN [{}].sys.tables t ON t.object_id = c.object_id WHERE t.name = N'runnel_items'",
+                "SELECT c.name FROM [{}].sys.columns c JOIN [{}].sys.tables t ON t.object_id = c.object_id WHERE t.name = N'clyote_items'",
                 world.database, world.database
             ))
             .into_iter()
@@ -2189,10 +2189,10 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
             .collect::<Vec<_>>()
     };
 
-    // A dependency Runnel does not know how to make again stops the migration before anything
+    // A dependency Clyote does not know how to make again stops the migration before anything
     // changes, a dry run included, and nothing is dropped.
     in_database(&format!(
-        "ALTER TABLE [dbo].[runnel_items] ADD CONSTRAINT [ck_other] CHECK (LEN([{RETIRED_PAYLOAD_COLUMN}]) >= 0)"
+        "ALTER TABLE [dbo].[clyote_items] ADD CONSTRAINT [ck_other] CHECK (LEN([{RETIRED_PAYLOAD_COLUMN}]) >= 0)"
     ));
     for dry_run in [true, false] {
         assert_eq!(
@@ -2203,12 +2203,12 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
     assert!(columns().iter().any(|name| name == RETIRED_PAYLOAD_COLUMN));
     let naming_old = world.rows(&format!(
         "SELECT CAST(COUNT(*) AS varchar(10)) FROM [{db}].sys.check_constraints \
-         WHERE parent_object_id = OBJECT_ID(N'[{db}].[dbo].[runnel_items]') \
+         WHERE parent_object_id = OBJECT_ID(N'[{db}].[dbo].[clyote_items]') \
            AND CHARINDEX(N'[{RETIRED_PAYLOAD_COLUMN}]', definition) > 0",
         db = world.database
     ));
     assert_eq!(naming_old[0][0].as_deref(), Some("2"));
-    in_database("ALTER TABLE [dbo].[runnel_items] DROP CONSTRAINT [ck_other]");
+    in_database("ALTER TABLE [dbo].[clyote_items] DROP CONSTRAINT [ck_other]");
 
     let planned = migrate(true);
     assert_eq!(planned[0].renamed.len(), 1);
@@ -2222,7 +2222,7 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
     assert!(!names.iter().any(|name| name == RETIRED_PAYLOAD_COLUMN));
     let kept = world.rows(&format!(
         "SELECT CAST(COUNT(*) AS varchar(10)) FROM {}",
-        world.table("runnel_items")
+        world.table("clyote_items")
     ));
     assert_eq!(kept[0][0].as_deref(), Some("1"));
 
@@ -2252,7 +2252,7 @@ fn the_migration_renames_the_payload_column_and_is_idempotent() {
     run(&loaded, "run-2", &records(vec![record(2, "two")])).unwrap();
     let rows = world.rows(&format!(
         "SELECT CAST(COUNT(*) AS varchar(10)) FROM {}",
-        world.table("runnel_items")
+        world.table("clyote_items")
     ));
     assert_eq!(rows[0][0].as_deref(), Some("2"));
 }

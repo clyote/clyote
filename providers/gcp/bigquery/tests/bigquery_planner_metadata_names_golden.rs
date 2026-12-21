@@ -1,32 +1,32 @@
 //! Golden values of the BigQuery metadata contract. Each literal pins one observable output:
 //! the partition column, both output identities, the schema digest, one mapped row, and the
 //! columns the schema adds.
-use runnel_bigquery::bigquery_planner::{
+use clyote_bigquery::bigquery_planner::{
     DestinationConfig, OutputMetadata, ROW_ORDINAL_COLUMN, output_schema,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-const GOLDEN_PARTITION: &str = "_runnel_extracted_at";
+const GOLDEN_PARTITION: &str = "_clyote_extracted_at";
 const GOLDEN_SCHEMA_IDENTITY: &str =
-    "f6744e391dcb67a65dd4922d694f518ec72615ab97ea3fd839f5f1c044d8f7d0";
+    "111831fab77d09d882249b614655c9cbc521d3b10e000a82f8cf33fbe5436469";
 const GOLDEN_FORMAT_IDENTITY: &str =
-    "0a4b359eb81861b2335b997db6b6df6555c8289ff49de7245c5c7449dd07585e";
-const GOLDEN_ROW: &str = r#"{"_runnel_extracted_at":"2026-11-12 00:00:00","_runnel_generation_id":"3","_runnel_loaded_at":"2026-11-12 00:00:00","_runnel_metadata_json":{"field_changes":[],"origin_type":"run","run_id":"run"},"_runnel_raw_id":"18859122-fb8f-5450-b3a2-6569347e4b8a","_runnel_record_json":"{\"id\":1,\"name\":\"a\"}","id":"1"}"#;
+    "6f3c998c4ef2ad70e9527f1e4fb30d3d138f265b8172cf179e104a67a815221c";
+const GOLDEN_ROW: &str = r#"{"_clyote_extracted_at":"2026-11-12 00:00:00","_clyote_generation_id":"3","_clyote_loaded_at":"2026-11-12 00:00:00","_clyote_metadata_json":{"field_changes":[],"origin_type":"run","run_id":"run"},"_clyote_raw_id":"c95d5404-3fd5-5436-b0a7-bb3c5d2b053e","_clyote_record_json":"{\"id\":1,\"name\":\"a\"}","id":"1"}"#;
 // Sorted by name, as `added_columns` returns them; the row above is in the canonical key order.
 const GOLDEN_ADDED: &[&str] = &[
-    "_runnel_extracted_at",
-    "_runnel_generation_id",
-    "_runnel_loaded_at",
-    "_runnel_metadata_json",
-    "_runnel_raw_id",
-    "_runnel_record_json",
+    "_clyote_extracted_at",
+    "_clyote_generation_id",
+    "_clyote_loaded_at",
+    "_clyote_metadata_json",
+    "_clyote_raw_id",
+    "_clyote_record_json",
 ];
 
 fn destination(write_mode: &str) -> DestinationConfig {
     DestinationConfig::parse(&json!({
         "type":"bigquery",
-        "project_id":"runnel-test-1",
+        "project_id":"clyote-test-1",
         "dataset_id":"analytics",
         "location":"US",
         "table_prefix":"api",
@@ -42,7 +42,7 @@ fn metadata() -> OutputMetadata {
     let at = chrono::DateTime::parse_from_rfc3339("2026-11-12T00:00:00Z")
         .unwrap()
         .to_utc();
-    let context = runnel_core::mapping::RecordContext {
+    let context = clyote_core::mapping::RecordContext {
         pipeline_id: "connection".into(),
         stream_key: "items".into(),
         record_offset: 0,
@@ -69,31 +69,69 @@ fn added_columns() -> Vec<String> {
     names
 }
 
+/// Records a pin that moved and goes on, so one run shows every value that differs.
+fn pin<A: std::fmt::Debug + PartialEq<B>, B: std::fmt::Debug>(
+    moved: &mut Vec<String>,
+    what: &str,
+    actual: &A,
+    pinned: &B,
+) {
+    if *actual != *pinned {
+        moved.push(format!("{what}: actual {actual:?}, pinned {pinned:?}"));
+    }
+}
+
 #[test]
 fn metadata_names_match_the_golden_contract() {
+    let mut moved = Vec::new();
     let config = destination("append");
-    assert_eq!(config.partition_column(), GOLDEN_PARTITION);
+    pin(
+        &mut moved,
+        "metadata_names_match_the_golden_contract #1",
+        &config.partition_column(),
+        &GOLDEN_PARTITION,
+    );
     let (schema_identity, format_identity) = config.output_identity().unwrap();
-    assert_eq!(schema_identity, GOLDEN_SCHEMA_IDENTITY);
-    assert_eq!(format_identity, GOLDEN_FORMAT_IDENTITY);
+    pin(
+        &mut moved,
+        "metadata_names_match_the_golden_contract #2",
+        &schema_identity,
+        &GOLDEN_SCHEMA_IDENTITY,
+    );
+    pin(
+        &mut moved,
+        "metadata_names_match_the_golden_contract #3",
+        &format_identity,
+        &GOLDEN_FORMAT_IDENTITY,
+    );
     let schema_bytes = serde_json_canonicalizer::to_vec(&config.output_schema().unwrap()).unwrap();
-    assert_eq!(
-        hex::encode(Sha256::digest(schema_bytes)),
-        GOLDEN_SCHEMA_IDENTITY
+    pin(
+        &mut moved,
+        "metadata_names_match_the_golden_contract #4",
+        &hex::encode(Sha256::digest(schema_bytes)),
+        &GOLDEN_SCHEMA_IDENTITY,
     );
     let row = config
         .map_configured_record(&json!({"id":1,"name":"a"}), &metadata(), &["id"])
         .unwrap();
-    assert_eq!(
-        serde_json_canonicalizer::to_string(&row).unwrap(),
-        GOLDEN_ROW
+    pin(
+        &mut moved,
+        "metadata_names_match_the_golden_contract #5",
+        &serde_json_canonicalizer::to_string(&row).unwrap(),
+        &GOLDEN_ROW,
     );
-    assert_eq!(added_columns(), GOLDEN_ADDED);
+    pin(
+        &mut moved,
+        "metadata_names_match_the_golden_contract #6",
+        &added_columns(),
+        &GOLDEN_ADDED,
+    );
+    assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
 #[test]
 fn row_ordinal_column_is_used_by_every_dedup_plan() {
-    assert_eq!(ROW_ORDINAL_COLUMN, "_runnel_stage_ordinal");
+    assert_eq!(ROW_ORDINAL_COLUMN, "_clyote_stage_ordinal");
     let primary_key = ["id".to_owned()];
     for write_mode in ["append", "overwrite", "append_deduped", "overwrite_deduped"] {
         let config = destination(write_mode);

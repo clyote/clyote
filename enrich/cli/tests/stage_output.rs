@@ -1,11 +1,11 @@
-//! The `output` of a Runnel Enrich stage: it may carry the schema drift policy of the stage's tables,
+//! The `output` of a Clyote Enrich stage: it may carry the schema drift policy of the stage's tables,
 //! and a policy value that is not one is refused at the stage.
 
 use std::path::{Path, PathBuf};
 
-use runnel_core::load_stage;
-use runnel_core::schema_drift::{AdditivePolicy, DriftPolicy};
-use runnel_core::transform::Tool;
+use clyote_core::load_stage;
+use clyote_core::schema_drift::{AdditivePolicy, DriftPolicy};
+use clyote_core::transform::Tool;
 use serde_json::{Value, json};
 
 struct Scratch(PathBuf);
@@ -53,7 +53,7 @@ fn a_stage_output_carries_the_drift_policy_of_its_tables() {
         .next()
         .unwrap()
         .clone();
-    runnel_enrich_cli::documents::register();
+    clyote_enrich_cli::documents::register();
     let load = |path: &Path| load_stage(path, Tool::Enrich, None);
     assert_eq!(
         load(&path)
@@ -76,7 +76,7 @@ fn a_stage_output_carries_the_drift_policy_of_its_tables() {
     std::fs::write(&path, document.to_string()).unwrap();
     let refused = load(&path).err().expect("a policy value that is not one");
     assert!(
-        format!("{refused}").contains("RNL-SCHEMA-DRIFT-POLICY"),
+        format!("{refused}").contains("CLY-SCHEMA-DRIFT-POLICY"),
         "{refused}"
     );
 }

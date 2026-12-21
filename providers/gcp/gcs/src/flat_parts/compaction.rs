@@ -5,7 +5,7 @@
 //! A file of another extension, and a file of an open day, is left alone.
 //!
 //! Only the raw area changes. The commit pointer, the views, the staged objects and the publication
-//! record stay as they are, so a reader through the pointer (`runnel-view`, Runnel Transform) sees the same
+//! record stay as they are, so a reader through the pointer (`clyote-view`, Clyote Transform) sees the same
 //! rows before and after, and the staging collector has nothing new to consider.
 //!
 //! Safety. The merged file is written create-only and read back: its bytes must hash as the merge
@@ -21,8 +21,8 @@ use super::{
     DAY_KEY, FlatPartsState, FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort,
     raw_stream_prefix, read_state, valid_day,
 };
-use runnel_core::commit::{CasResult, CommitControlPort, CommitError, StagedListing};
-use runnel_core::digest::sha256_hex;
+use clyote_core::commit::{CasResult, CommitControlPort, CommitError, StagedListing};
+use clyote_core::digest::sha256_hex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -36,7 +36,7 @@ const OUTPUT_PREFIX: &str = "compacted-";
 /// Attempts at one record update when another writer moves the record first.
 const RECORD_ATTEMPTS: usize = 5;
 
-/// Merges one day's Parquet files. The operator command implements it over `runnel-formats`; the
+/// Merges one day's Parquet files. The operator command implements it over `clyote-formats`; the
 /// tests implement it over a stand-in.
 pub trait DayMerge {
     /// One file holding the rows of `inputs`, in the order given, and the rows it holds.

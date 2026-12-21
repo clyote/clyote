@@ -125,7 +125,7 @@ fn credentials_and_provider_errors_never_appear_in_debug() {
         fn access_token(
             &mut self,
             _: Duration,
-        ) -> Result<runnel_gcp_auth::BigQueryAccessToken, GoogleAuthError> {
+        ) -> Result<clyote_gcp_auth::BigQueryAccessToken, GoogleAuthError> {
             assert_eq!(self.0, "example-private-token");
             Err(self.1)
         }

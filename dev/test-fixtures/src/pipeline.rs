@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use runnel_core::documents::{PIPELINE_OWNED_DESTINATION_FIELDS, read_document_value};
-use runnel_core::{LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure};
+use clyote_core::documents::{PIPELINE_OWNED_DESTINATION_FIELDS, read_document_value};
+use clyote_core::{LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure};
 use serde_json::json;
 
 static NEXT_BUNDLE: AtomicU64 = AtomicU64::new(0);
@@ -48,7 +48,7 @@ impl PipelineFixture {
         let destination = read_document_value(destination, "destination")?;
 
         let directory = std::env::temp_dir().join(format!(
-            "runnel-fixture-{}-{}-{}",
+            "clyote-fixture-{}-{}-{}",
             std::process::id(),
             module_path!().replace("::", "-"),
             NEXT_BUNDLE.fetch_add(1, Ordering::Relaxed),
@@ -83,7 +83,7 @@ impl PipelineFixture {
                     source[field] = value;
                 }
             }
-            fields.insert("api_version".into(), json!("runnel/v1"));
+            fields.insert("api_version".into(), json!("clyote/v1"));
             fields.insert("kind".into(), json!("pipeline"));
             for (field, value) in destination.as_object().into_iter().flatten() {
                 match field.as_str() {
@@ -140,7 +140,7 @@ pub(crate) fn load(
     destination: &Path,
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     let fixture = PipelineFixture::new(manifest, settings, destination)?;
-    runnel_core::load_pipeline(&fixture.pipeline, LoadScope::All, None)
+    clyote_core::load_pipeline(&fixture.pipeline, LoadScope::All, None)
 }
 
 /// As [`load`], with the directories beside the manifest (see [`PipelineFixture::with_siblings`]).
@@ -150,7 +150,7 @@ pub(crate) fn load_with_siblings(
     destination: &Path,
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     let fixture = PipelineFixture::with_siblings(manifest, settings, destination)?;
-    runnel_core::load_pipeline(&fixture.pipeline, LoadScope::All, None)
+    clyote_core::load_pipeline(&fixture.pipeline, LoadScope::All, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -158,13 +158,13 @@ pub(crate) fn load_with_ports(
     manifest: &Path,
     settings: &Path,
     destination: &Path,
-    http: &mut dyn runnel_core::execution::HttpPort,
-    secrets: &mut dyn runnel_core::execution::SecretPort,
-    clock: &mut dyn runnel_core::execution::Clock,
-    limits: &runnel_core::execution::Limits,
+    http: &mut dyn clyote_core::execution::HttpPort,
+    secrets: &mut dyn clyote_core::execution::SecretPort,
+    clock: &mut dyn clyote_core::execution::Clock,
+    limits: &clyote_core::execution::Limits,
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     let fixture = PipelineFixture::new(manifest, settings, destination)?;
-    runnel_core::load_pipeline(
+    clyote_core::load_pipeline(
         &fixture.pipeline,
         LoadScope::All,
         Some(LoadPorts {

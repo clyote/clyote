@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use runnel_enrich::{
+use clyote_enrich::{
     Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse, TokenCount, call_key,
 };
 

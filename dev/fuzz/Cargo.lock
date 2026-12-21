@@ -245,6 +245,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "clyote-core"
+version = "0.1.1"
+dependencies = [
+ "aes",
+ "base64",
+ "cbc",
+ "chrono",
+ "chrono-tz",
+ "flate2",
+ "fluent-uri",
+ "hex",
+ "jsonschema",
+ "jsonwebtoken",
+ "md5",
+ "minijinja",
+ "quick-xml",
+ "regex",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2",
+ "url",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "clyote-fuzz"
+version = "0.0.0"
+dependencies = [
+ "clyote-core",
+ "libfuzzer-sys",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1170,42 +1206,6 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
-
-[[package]]
-name = "runnel-core"
-version = "0.1.1"
-dependencies = [
- "aes",
- "base64",
- "cbc",
- "chrono",
- "chrono-tz",
- "flate2",
- "fluent-uri",
- "hex",
- "jsonschema",
- "jsonwebtoken",
- "md5",
- "minijinja",
- "quick-xml",
- "regex",
- "serde",
- "serde-saphyr",
- "serde_json",
- "serde_json_canonicalizer",
- "sha2",
- "url",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "runnel-fuzz"
-version = "0.0.0"
-dependencies = [
- "libfuzzer-sys",
- "runnel-core",
-]
 
 [[package]]
 name = "rustversion"

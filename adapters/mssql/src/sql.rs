@@ -1,11 +1,11 @@
 //! SQL generation over checked and quoted identifiers. Stage column names are fixed
 //! because the driver's bulk protocol renders server-returned column metadata as SQL.
-use runnel_core::commit::{CommitError, WriteMode};
-use runnel_core::output_contract::{CONTROL_COLUMNS, ContractColumn, LogicalType, PAYLOAD};
+use clyote_core::commit::{CommitError, WriteMode};
+use clyote_core::output_contract::{CONTROL_COLUMNS, ContractColumn, LogicalType, PAYLOAD};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(crate) const ORDINAL: &str = "_runnel_ordinal";
+pub(crate) const ORDINAL: &str = "_clyote_ordinal";
 
 pub(crate) fn quote(name: &str) -> Result<String, CommitError> {
     if name.is_empty() || name.contains('\0') || name.encode_utf16().count() > 128 {
@@ -58,8 +58,8 @@ impl SqlType {
                         .and_then(|n| u8::try_from(n).ok())
                         .ok_or(CommitError::InvalidPreparedOutput),
                 };
-                let precision = read("x-runnel-precision", 38)?;
-                let scale = read("x-runnel-scale", 9)?;
+                let precision = read("x-clyote-precision", 38)?;
+                let scale = read("x-clyote-scale", 9)?;
                 if precision == 0 || precision > 38 || scale > precision {
                     return Err(CommitError::InvalidPreparedOutput);
                 }
@@ -220,7 +220,7 @@ pub(crate) fn columns(schema: &Value) -> Result<Vec<Column>, CommitError> {
         .flatten()
         .map(|(name, schema)| {
             quote(name)?;
-            if runnel_core::output_contract::is_reserved_column(&name.to_ascii_lowercase()) {
+            if clyote_core::output_contract::is_reserved_column(&name.to_ascii_lowercase()) {
                 return Err(CommitError::InvalidPreparedOutput);
             }
             Ok(Column {
@@ -484,11 +484,11 @@ pub(crate) fn move_rows(
     let (partition, matched) = (partition.join(", "), matched.join(" AND "));
     Ok(format!(
         "{clear}{cte}, ranked AS (
-            SELECT *, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {order}{ORDINAL} DESC) AS _runnel_rank
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {order}{ORDINAL} DESC) AS _clyote_rank
             FROM staged
         )
         MERGE {table} WITH (HOLDLOCK, TABLOCKX) AS t
-        USING (SELECT * FROM ranked WHERE _runnel_rank = 1) AS s
+        USING (SELECT * FROM ranked WHERE _clyote_rank = 1) AS s
         ON {matched}
         WHEN MATCHED{predicate} THEN UPDATE SET {assignments}
         WHEN NOT MATCHED BY TARGET THEN INSERT ({names}) VALUES ({values}) OPTION (MAXDOP 1);"
@@ -589,7 +589,7 @@ fn repair_ranked(
         }
     }
     let ranked = format!(
-        "{cte}, ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {ORDINAL} DESC) AS _runnel_rank FROM staged)",
+        "{cte}, ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {ORDINAL} DESC) AS _clyote_rank FROM staged)",
         partition.join(", ")
     );
     Ok((quoted, ranked, matched.join(" AND ")))
@@ -606,7 +606,7 @@ pub(crate) fn repair_delete_changed(
     let (_, ranked, matched) = repair_ranked(stage, columns, keys)?;
     let payload = quote(PAYLOAD.name)?;
     Ok(format!(
-        "{ranked} DELETE t FROM {table} AS t JOIN (SELECT * FROM ranked WHERE _runnel_rank = 1) AS s ON {matched} WHERE t.{payload} COLLATE Latin1_General_100_BIN2 <> s.{payload} COLLATE Latin1_General_100_BIN2 OPTION (MAXDOP 1);"
+        "{ranked} DELETE t FROM {table} AS t JOIN (SELECT * FROM ranked WHERE _clyote_rank = 1) AS s ON {matched} WHERE t.{payload} COLLATE Latin1_General_100_BIN2 <> s.{payload} COLLATE Latin1_General_100_BIN2 OPTION (MAXDOP 1);"
     ))
 }
 
@@ -626,7 +626,7 @@ pub(crate) fn repair_insert_absent(
         .collect::<Vec<_>>()
         .join(", ");
     Ok(format!(
-        "{ranked} INSERT INTO {table} WITH (TABLOCKX) ({names}) SELECT {values} FROM ranked AS s WHERE s._runnel_rank = 1 AND NOT EXISTS (SELECT 1 FROM {table} AS t WHERE {matched}) OPTION (MAXDOP 1); SELECT @@ROWCOUNT;"
+        "{ranked} INSERT INTO {table} WITH (TABLOCKX) ({names}) SELECT {values} FROM ranked AS s WHERE s._clyote_rank = 1 AND NOT EXISTS (SELECT 1 FROM {table} AS t WHERE {matched}) OPTION (MAXDOP 1); SELECT @@ROWCOUNT;"
     ))
 }
 
@@ -732,7 +732,7 @@ mod tests {
         let keys = ["id".to_owned()];
         let insert = repair_insert_absent("[dbo].[t]", "[#stage]", &columns, &keys).unwrap();
         assert!(
-            insert.contains("ROW_NUMBER() OVER (PARTITION BY [id] ORDER BY _runnel_ordinal DESC)"),
+            insert.contains("ROW_NUMBER() OVER (PARTITION BY [id] ORDER BY _clyote_ordinal DESC)"),
             "{insert}"
         );
         assert!(
@@ -745,7 +745,7 @@ mod tests {
             changed.contains("DELETE t FROM [dbo].[t] AS t JOIN"),
             "{changed}"
         );
-        assert!(changed.contains("t.[_runnel_record_json] COLLATE Latin1_General_100_BIN2 <> s.[_runnel_record_json] COLLATE Latin1_General_100_BIN2"), "{changed}");
+        assert!(changed.contains("t.[_clyote_record_json] COLLATE Latin1_General_100_BIN2 <> s.[_clyote_record_json] COLLATE Latin1_General_100_BIN2"), "{changed}");
         assert!(repair_ranked_without_keys(&columns));
         let all = repair_insert_all("[dbo].[t]", "[#stage]", &columns).unwrap();
         assert!(all.ends_with("SELECT @@ROWCOUNT;"), "{all}");
@@ -781,21 +781,21 @@ mod tests {
         // What `sys.check_constraints` holds for the check a column definition writes.
         assert!(
             is_json_check(
-                "(isjson(N'['+[_runnel_data_json]+N']')=(1))",
-                "_runnel_data_json"
+                "(isjson(N'['+[_clyote_data_json]+N']')=(1))",
+                "_clyote_data_json"
             )
             .unwrap()
         );
         // The text the adapter writes is the same check.
-        let written = json_check("[_runnel_data_json]");
-        assert!(is_json_check(&written, "_runnel_data_json").unwrap());
+        let written = json_check("[_clyote_data_json]");
+        assert!(is_json_check(&written, "_clyote_data_json").unwrap());
         // Another column, another condition and a hostile name are not it.
-        assert!(!is_json_check(&written, "_runnel_record_json").unwrap());
-        assert!(!is_json_check("(len([_runnel_data_json])>(0))", "_runnel_data_json").unwrap());
+        assert!(!is_json_check(&written, "_clyote_record_json").unwrap());
+        assert!(!is_json_check("(len([_clyote_data_json])>(0))", "_clyote_data_json").unwrap());
         assert!(
             !is_json_check(
-                "(isjson(N'['+[_runnel_data_json]+N']')=(1) AND [id]>(0))",
-                "_runnel_data_json"
+                "(isjson(N'['+[_clyote_data_json]+N']')=(1) AND [id]>(0))",
+                "_clyote_data_json"
             )
             .unwrap()
         );
@@ -804,32 +804,32 @@ mod tests {
     #[test]
     fn a_column_definition_and_a_recreated_check_say_the_same() {
         let column = Column {
-            name: "_runnel_record_json".to_owned(),
+            name: "_clyote_record_json".to_owned(),
             kind: SqlType::Json,
         };
         assert_eq!(
             column.definition().unwrap(),
-            "[_runnel_record_json] nvarchar(max) NULL CHECK (ISJSON(N'[' + [_runnel_record_json] + N']') = 1)"
+            "[_clyote_record_json] nvarchar(max) NULL CHECK (ISJSON(N'[' + [_clyote_record_json] + N']') = 1)"
         );
     }
 
     #[test]
     fn the_rename_drops_the_check_renames_and_adds_it_back_enforced() {
         let sql = rename_column(
-            "[dbo].[runnel_items]",
-            "_runnel_data_json",
-            "_runnel_record_json",
-            &[check("CK__runnel_it__1A2B", false, false)],
+            "[dbo].[clyote_items]",
+            "_clyote_data_json",
+            "_clyote_record_json",
+            &[check("CK__clyote_it__1A2B", false, false)],
         )
         .unwrap();
         let drop = sql
-            .find("ALTER TABLE [dbo].[runnel_items] DROP CONSTRAINT [CK__runnel_it__1A2B];")
+            .find("ALTER TABLE [dbo].[clyote_items] DROP CONSTRAINT [CK__clyote_it__1A2B];")
             .unwrap();
         let rename = sql
-            .find("EXEC sp_rename N'[dbo].[runnel_items].[_runnel_data_json]', N'_runnel_record_json', N'COLUMN';")
+            .find("EXEC sp_rename N'[dbo].[clyote_items].[_clyote_data_json]', N'_clyote_record_json', N'COLUMN';")
             .unwrap();
         let add = sql
-            .find("EXEC(N'ALTER TABLE [dbo].[runnel_items] WITH CHECK ADD CONSTRAINT [CK__runnel_it__1A2B] CHECK (ISJSON(N''['' + [_runnel_record_json] + N'']'') = 1);');")
+            .find("EXEC(N'ALTER TABLE [dbo].[clyote_items] WITH CHECK ADD CONSTRAINT [CK__clyote_it__1A2B] CHECK (ISJSON(N''['' + [_clyote_record_json] + N'']'') = 1);');")
             .unwrap();
         assert!(drop < rename && rename < add, "{sql}");
         assert!(!sql.contains("NOCHECK"), "{sql}");

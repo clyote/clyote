@@ -1,7 +1,7 @@
 use super::*;
 use arrow_array::{Array, Int64Array, StringArray};
 use arrow_schema::DataType;
-use runnel_core::output_contract::{CONTRACT_VERSION, PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
+use clyote_core::output_contract::{CONTRACT_VERSION, PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
 
 const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
 
@@ -52,7 +52,7 @@ fn assert_batch(batch: &RecordBatch) {
 }
 
 fn parquet_file(payload: &str, version: Option<&str>) -> Vec<u8> {
-    let mut metadata = vec![KeyValue::new("runnel.run_id".into(), "run-1".to_owned())];
+    let mut metadata = vec![KeyValue::new("clyote.run_id".into(), "run-1".to_owned())];
     if let Some(version) = version {
         metadata.push(KeyValue::new(
             VERSION_METADATA_KEY.into(),
@@ -96,7 +96,7 @@ fn parquet_renames_the_column_and_keeps_rows_codec_and_metadata() {
             .find(|value| value.key == key)
             .and_then(|value| value.value.clone())
     };
-    assert_eq!(find("runnel.run_id").as_deref(), Some("run-1"));
+    assert_eq!(find("clyote.run_id").as_deref(), Some("run-1"));
     assert_eq!(
         find(VERSION_METADATA_KEY).as_deref(),
         Some(CONTRACT_VERSION.to_string().as_str())
@@ -167,7 +167,7 @@ fn avro_file(payload: &str) -> Vec<u8> {
     .unwrap();
     let mut writer = Writer::with_codec(&schema, Vec::new(), apache_avro::Codec::Snappy).unwrap();
     writer
-        .add_user_metadata("runnel.run_id".into(), "run-1")
+        .add_user_metadata("clyote.run_id".into(), "run-1")
         .unwrap();
     writer
         .add_user_metadata(VERSION_METADATA_KEY.into(), "2")
@@ -212,7 +212,7 @@ fn avro_renames_the_field_and_keeps_rows_and_metadata() {
         .map(|field| field.name.clone())
         .collect::<Vec<_>>();
     assert_eq!(names, ["id", PAYLOAD_COLUMN]);
-    assert_eq!(reader.user_metadata()["runnel.run_id"], b"run-1");
+    assert_eq!(reader.user_metadata()["clyote.run_id"], b"run-1");
     assert_eq!(
         reader.user_metadata()[VERSION_METADATA_KEY],
         CONTRACT_VERSION.to_string().into_bytes()
@@ -381,7 +381,7 @@ fn avro_of_every_codec_is_rewritten_to_the_same_bytes_and_reads_back() {
         assert_eq!(rewrite().0, file, "{compression:?}");
         assert_eq!(rows, 2);
         let reader = apache_avro::Reader::new(file.as_slice()).unwrap();
-        assert_eq!(reader.user_metadata()["runnel.run_id"], b"run-1");
+        assert_eq!(reader.user_metadata()["clyote.run_id"], b"run-1");
         assert_eq!(reader.map(Result::unwrap).count(), 2);
     }
 }

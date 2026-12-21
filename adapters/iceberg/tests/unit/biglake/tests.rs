@@ -1,5 +1,5 @@
 use super::*;
-use runnel_gcp_auth::{GoogleAccessToken, GoogleAuthError};
+use clyote_gcp_auth::{GoogleAccessToken, GoogleAuthError};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -59,7 +59,7 @@ fn reply(status: u16, body: Value) -> CatalogHttpResponse {
 }
 
 const BASE: &str = "https://biglake.googleapis.com/iceberg/v1/restcatalog";
-const WAREHOUSE: &str = "bl://projects/example-project/catalogs/runnel-iceberg-test";
+const WAREHOUSE: &str = "bl://projects/example-project/catalogs/clyote-iceberg-test";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 fn catalog(responses: Vec<CatalogHttpResponse>) -> (BigLakeCatalog<Fake, Token>, Log) {
@@ -95,7 +95,7 @@ fn config_prefix_is_fetched_once_and_used_in_every_path() {
     assert_eq!(
         requests[0].1,
         format!(
-            "{BASE}/v1/config?warehouse=bl%3A%2F%2Fprojects%2Fexample-project%2Fcatalogs%2Frunnel-iceberg-test"
+            "{BASE}/v1/config?warehouse=bl%3A%2F%2Fprojects%2Fexample-project%2Fcatalogs%2Fclyote-iceberg-test"
         )
     );
     assert_eq!(

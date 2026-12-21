@@ -11,8 +11,8 @@
 //! anything changes.
 use super::config::DestinationConfig;
 use super::quote_identifier;
+use clyote_core::destinations::TableRename;
 use duckdb::Connection;
-use runnel_core::destinations::TableRename;
 
 /// The columns of `table` in the `main` schema, or `None` when the table does not exist.
 fn table_columns(

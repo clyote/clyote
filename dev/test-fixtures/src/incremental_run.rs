@@ -14,15 +14,15 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runnel_core::commit::{
+use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, RunFailure, RunManifest,
     TerminalStatus, VersionedObject,
 };
-use runnel_core::destinations::{
+use clyote_core::destinations::{
     DestinationRuntime, DestinationStore, RunInvocation, RunOutputs, RunResult, StoreAccess,
     StoreRefusal, StoreRequest,
 };
-use runnel_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse, ObjectPort};
+use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse, ObjectPort};
 use serde_json::{Value, json};
 
 use super::buffered_run::{Answer, NotCancelled, SOURCE_HOST, SteppingClock, Token, limits};
@@ -57,7 +57,7 @@ fn source_yaml(incremental: bool) -> String {
         ""
     };
     format!(
-        r#"api_version: runnel/v1
+        r#"api_version: clyote/v1
 kind: manifest
 id: items-api
 version: 0.1.0
@@ -94,7 +94,7 @@ pub(crate) struct Documents {
 impl Documents {
     pub(crate) fn new(label: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "runnel-incremental-{label}-{}-{}-{}",
+            "clyote-incremental-{label}-{}-{}-{}",
             std::process::id(),
             module_path!().replace("::", "-"),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -116,7 +116,7 @@ impl Documents {
         &self,
         destination: &str,
         incremental: bool,
-    ) -> Result<runnel_core::ValidatedConfiguration, runnel_core::ValidationFailure> {
+    ) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
         let source = self.dir.join("source.yaml");
         let pipeline = self.dir.join("pipeline.yaml");
         let destination_path = self.dir.join("destination.yaml");
@@ -141,7 +141,7 @@ impl Documents {
         &self,
         destination: &str,
         incremental: bool,
-    ) -> runnel_core::ValidatedConfiguration {
+    ) -> clyote_core::ValidatedConfiguration {
         self.try_load(destination, incremental)
             .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
     }
@@ -221,7 +221,7 @@ impl HttpPort for SourceHttp {
 /// `start_second`.
 pub(crate) fn run_attempt(
     runtime: &dyn DestinationRuntime,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
     start_second: i64,
@@ -254,7 +254,7 @@ impl LaggingClock {
     }
 }
 
-impl runnel_core::execution::Clock for LaggingClock {
+impl clyote_core::execution::Clock for LaggingClock {
     fn now(&self) -> chrono::DateTime<chrono::Utc> {
         self.inner.now() + chrono::Duration::seconds(self.lag.load(Ordering::SeqCst) as i64)
     }
@@ -269,12 +269,12 @@ impl runnel_core::execution::Clock for LaggingClock {
 /// A cancellation that a test raises, for example from inside a stand-in service's answer.
 pub(crate) struct Raised(pub(crate) Arc<std::sync::atomic::AtomicBool>);
 
-impl runnel_core::execution::CancellationPort for Raised {
+impl clyote_core::execution::CancellationPort for Raised {
     fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
 
-    fn fork_for_worker(&self) -> Option<Box<dyn runnel_core::execution::CancellationPort + Send>> {
+    fn fork_for_worker(&self) -> Option<Box<dyn clyote_core::execution::CancellationPort + Send>> {
         None
     }
 }
@@ -283,11 +283,11 @@ impl runnel_core::execution::CancellationPort for Raised {
 /// cancellation the test gives.
 pub(crate) fn run_attempt_with(
     runtime: &dyn DestinationRuntime,
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     attempt_id: &str,
-    clock: &mut dyn runnel_core::execution::Clock,
-    cancellation: &dyn runnel_core::execution::CancellationPort,
+    clock: &mut dyn clyote_core::execution::Clock,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
     http: &mut dyn HttpPort,
 ) -> Result<(RunManifest, bool), RunFailure> {
     runtime.run(
@@ -319,7 +319,7 @@ pub(crate) fn succeeded(result: Result<(RunManifest, bool), RunFailure>) -> RunM
         // The step the run noted (component, step, closed code; never a value) says which
         // execution error ended it, which the generic `execution_failed` does not.
         Err(failure) => {
-            let noted = runnel_core::sources::failure::take_failure();
+            let noted = clyote_core::sources::failure::take_failure();
             panic!("the run failed: {failure:?}; noted step: {noted:?}")
         }
     }
@@ -327,7 +327,7 @@ pub(crate) fn succeeded(result: Result<(RunManifest, bool), RunFailure>) -> RunM
 
 /// The stable code of a run that failed, whether it returned a failed outcome or a failure.
 pub(crate) fn failure_code(result: &Result<(RunManifest, bool), RunFailure>) -> String {
-    let (state, code) = runnel_core::commit::run_outcome_state(result);
+    let (state, code) = clyote_core::commit::run_outcome_state(result);
     assert_eq!(state, "failed", "the run was expected to fail");
     code.expect("a failed run carries a code").to_owned()
 }
@@ -344,7 +344,7 @@ pub(crate) fn fail_next_pointer_write(directory: &std::path::Path) {
 
 /// A local store whose next conditional write fails when the test armed it.
 struct Faulty {
-    inner: runnel_local::LocalObjectStore,
+    inner: clyote_local::LocalObjectStore,
     root: PathBuf,
 }
 
@@ -460,7 +460,7 @@ impl DestinationRuntime for LocalControl {
     fn run(
         &self,
         _: RunInvocation<'_>,
-        _: Option<&runnel_core::destinations::Prepared>,
+        _: Option<&clyote_core::destinations::Prepared>,
     ) -> RunResult {
         Err(RunFailure::Execution("destination_invalid"))
     }
@@ -482,10 +482,10 @@ impl DestinationRuntime for LocalControl {
     ) -> Result<Option<DestinationStore>, StoreRefusal> {
         let root = PathBuf::from(request.bucket);
         let store = match request.access {
-            StoreAccess::Create => runnel_local::LocalObjectStore::new(root.clone()),
+            StoreAccess::Create => clyote_local::LocalObjectStore::new(root.clone()),
             StoreAccess::ExistingOnly if !root.is_dir() => return Ok(None),
             StoreAccess::ExistingOnly => {
-                runnel_local::LocalObjectStore::open_existing(root.clone())
+                clyote_local::LocalObjectStore::open_existing(root.clone())
             }
         }
         .map_err(|_| StoreRefusal::Failed("storage_failed"))?;
@@ -501,6 +501,6 @@ impl DestinationRuntime for LocalControl {
 
 /// Register the `local` runtime of this fixture (a second call changes nothing).
 pub(crate) fn register_local_control() {
-    runnel_core::secrets::register_syntax(std::sync::Arc::new(runnel_core::secrets::EnvSyntax));
-    runnel_core::destinations::register_runtime("local", std::sync::Arc::new(LocalControl));
+    clyote_core::secrets::register_syntax(std::sync::Arc::new(clyote_core::secrets::EnvSyntax));
+    clyote_core::destinations::register_runtime("local", std::sync::Arc::new(LocalControl));
 }

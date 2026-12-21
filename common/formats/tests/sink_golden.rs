@@ -1,8 +1,8 @@
 //! Golden pins for the Avro, Parquet, CSV, ORC and JSON Lines part sinks, through the public API only: the staged
 //! objects of one fixed scenario, their stored bytes, their decoded records, the Avro header and
 //! the buffer metrics. The literals were recorded before the sinks shared one generic core.
-use runnel_core::execution::{ExecutionError, ObjectPort, RecordSink};
-use runnel_formats::{
+use clyote_core::execution::{ExecutionError, ObjectPort, RecordSink};
+use clyote_formats::{
     AvroRecordSink, BatchLimits, CompleteOutput, CsvRecordSink, JsonlRecordSink, OrcRecordSink,
     ParquetRecordSink, decode_avro_records, decode_csv_records, decode_jsonl_records,
     decode_orc_records, decode_parquet_records,
@@ -16,7 +16,7 @@ use std::{
 };
 
 /// The writer schema an Avro part's header carries, as the file stores it.
-const AVRO_WRITER_SCHEMA: &str = r#"{"type":"record","name":"runnel_record","fields":[{"name":"active","type":"boolean"},{"name":"id","type":"long"},{"name":"name","type":"string"},{"name":"stamp","type":["null",{"type":"long","logicalType":"timestamp-micros"}],"default":null},{"name":"_runnel_record_json","type":"string"}]}"#;
+const AVRO_WRITER_SCHEMA: &str = r#"{"type":"record","name":"clyote_record","fields":[{"name":"active","type":"boolean"},{"name":"id","type":"long"},{"name":"name","type":"string"},{"name":"stamp","type":["null",{"type":"long","logicalType":"timestamp-micros"}],"default":null},{"name":"_clyote_record_json","type":"string"}]}"#;
 
 /// Each stored object's path and bytes, in the order the sink stored them.
 type StoredObjects = Vec<(String, Vec<u8>)>;
@@ -69,22 +69,22 @@ fn write_pages(sink: &mut impl RecordSink) {
     sink.page(
         0,
         &[
-            json!({"id": 1, "name": "Ada", "active": true, "stamp": "2024-01-02T03:04:05Z", "_runnel_record_json": "{\"extra\":1}"}),
-            json!({"id": 2, "name": "Grace", "active": false, "stamp": null, "_runnel_record_json": "{}"}),
-            json!({"id": 3, "name": "Linus", "active": true, "stamp": "2024-02-03T04:05:06Z", "_runnel_record_json": "{\"n\":3}"}),
+            json!({"id": 1, "name": "Ada", "active": true, "stamp": "2024-01-02T03:04:05Z", "_clyote_record_json": "{\"extra\":1}"}),
+            json!({"id": 2, "name": "Grace", "active": false, "stamp": null, "_clyote_record_json": "{}"}),
+            json!({"id": 3, "name": "Linus", "active": true, "stamp": "2024-02-03T04:05:06Z", "_clyote_record_json": "{\"n\":3}"}),
         ],
     )
     .unwrap();
     sink.page(
         2,
         &[
-            json!({"id": 10, "name": "Edsger", "active": false, "stamp": "2024-03-04T05:06:07Z", "_runnel_record_json": "{\"x\":true}"}),
+            json!({"id": 10, "name": "Edsger", "active": false, "stamp": "2024-03-04T05:06:07Z", "_clyote_record_json": "{\"x\":true}"}),
         ],
     )
     .unwrap();
     sink.page(
         0,
-        &[json!({"id": 4, "name": "Ken", "active": true, "stamp": null, "_runnel_record_json": "{}"})],
+        &[json!({"id": 4, "name": "Ken", "active": true, "stamp": null, "_clyote_record_json": "{}"})],
     )
     .unwrap();
 }
@@ -195,7 +195,7 @@ fn expected_layout(extension: &str) -> Vec<(String, usize, usize, usize, u64)> {
     vec![
         (
             format!(
-                "base/_runnel/staging/pipeline/run/attempt/stream-00000/part-00000.{extension}"
+                "base/_clyote/staging/pipeline/run/attempt/stream-00000/part-00000.{extension}"
             ),
             0,
             0,
@@ -204,7 +204,7 @@ fn expected_layout(extension: &str) -> Vec<(String, usize, usize, usize, u64)> {
         ),
         (
             format!(
-                "base/_runnel/staging/pipeline/run/attempt/stream-00000/part-00001.{extension}"
+                "base/_clyote/staging/pipeline/run/attempt/stream-00000/part-00001.{extension}"
             ),
             0,
             1,
@@ -213,7 +213,7 @@ fn expected_layout(extension: &str) -> Vec<(String, usize, usize, usize, u64)> {
         ),
         (
             format!(
-                "base/_runnel/staging/pipeline/run/attempt/stream-00002/part-00000.{extension}"
+                "base/_clyote/staging/pipeline/run/attempt/stream-00002/part-00000.{extension}"
             ),
             2,
             0,
@@ -227,15 +227,15 @@ fn expected_layout(extension: &str) -> Vec<(String, usize, usize, usize, u64)> {
 fn expected_records() -> Vec<Vec<Value>> {
     vec![
         vec![
-            json!({"active": true, "id": 1, "name": "Ada", "_runnel_record_json": "{\"extra\":1}", "stamp": "2024-01-02T03:04:05Z"}),
-            json!({"active": false, "id": 2, "name": "Grace", "_runnel_record_json": "{}", "stamp": null}),
+            json!({"active": true, "id": 1, "name": "Ada", "_clyote_record_json": "{\"extra\":1}", "stamp": "2024-01-02T03:04:05Z"}),
+            json!({"active": false, "id": 2, "name": "Grace", "_clyote_record_json": "{}", "stamp": null}),
         ],
         vec![
-            json!({"active": true, "id": 3, "name": "Linus", "_runnel_record_json": "{\"n\":3}", "stamp": "2024-02-03T04:05:06Z"}),
-            json!({"active": true, "id": 4, "name": "Ken", "_runnel_record_json": "{}", "stamp": null}),
+            json!({"active": true, "id": 3, "name": "Linus", "_clyote_record_json": "{\"n\":3}", "stamp": "2024-02-03T04:05:06Z"}),
+            json!({"active": true, "id": 4, "name": "Ken", "_clyote_record_json": "{}", "stamp": null}),
         ],
         vec![
-            json!({"active": false, "id": 10, "name": "Edsger", "_runnel_record_json": "{\"x\":true}", "stamp": "2024-03-04T05:06:07Z"}),
+            json!({"active": false, "id": 10, "name": "Edsger", "_clyote_record_json": "{\"x\":true}", "stamp": "2024-03-04T05:06:07Z"}),
         ],
     ]
 }
@@ -276,11 +276,11 @@ fn avro_sink_output_is_pinned() {
         let header = avro_header(stored);
         assert_eq!(header["avro.codec"], "snappy");
         assert_eq!(header["avro.schema"], AVRO_WRITER_SCHEMA);
-        assert_eq!(header["runnel.pipeline_id"], "pipeline");
-        assert_eq!(header["runnel.run_id"], "run");
-        assert_eq!(header["runnel.attempt_id"], "attempt");
+        assert_eq!(header["clyote.pipeline_id"], "pipeline");
+        assert_eq!(header["clyote.run_id"], "run");
+        assert_eq!(header["clyote.attempt_id"], "attempt");
         assert_eq!(
-            header["runnel.stream_index"],
+            header["clyote.stream_index"],
             object.stream_index.to_string()
         );
     }
@@ -331,7 +331,7 @@ fn parquet_sink_output_is_pinned_and_deterministic() {
                 DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
                 true,
             ),
-            Field::new("_runnel_record_json", DataType::Utf8, false),
+            Field::new("_clyote_record_json", DataType::Utf8, false),
         ]);
         assert_eq!(reader.schema().fields(), expected_schema.fields());
         let group = reader.metadata().row_group(0);
@@ -340,7 +340,7 @@ fn parquet_sink_output_is_pinned_and_deterministic() {
                 column.compression(),
                 parquet::basic::Compression::ZSTD(_)
             ));
-            if column.column_descr().name() == "_runnel_record_json" {
+            if column.column_descr().name() == "_clyote_record_json" {
                 assert!(column.dictionary_page_offset().is_none());
             }
         }
@@ -356,9 +356,9 @@ fn parquet_sink_output_is_pinned_and_deterministic() {
             .map(|object| object.sha256.as_str())
             .collect::<Vec<_>>(),
         [
-            "f1aae1af2340e29529935bb0b84fabc5418191dd085fe8779c53ff3dc5f76f85",
-            "36e0d613b024927161d7fcf1d5f1c64827137a06d1a5dc0ca09ac631e3990896",
-            "d2d4df46ccf1f6ab723727300f21c2cc8703477aec39b04fdef71a5024490b5f",
+            "ed2f36af643387e1b2eacc199dc623d5a20e7236b666dbea00191190b470ad48",
+            "84ca5e7e0993fae65374b65bacfa2e4480f4da7869dee3ba733d6c20dd638d5f",
+            "628c9f49ad9f1334f7f391bdb4591fcdf7470795ac443cb948dad5225cf93386",
         ]
     );
     // The peak is an estimate of the memory the writers retain: the output buffers and the
@@ -445,17 +445,17 @@ fn jsonl_run() -> Run {
 /// The stored size and SHA-256 of each CSV object of the scenario, in staging order.
 const CSV_BYTES: [usize; 3] = [110, 105, 95];
 const CSV_SHA256: [&str; 3] = [
-    "e28b072db496014628544e56dc37fd2c439722d06405257ad26d492cdf264489",
-    "c96e49a0e64e656585e03a7f98546e6e80710146730f4c3ed02166f89c93e84a",
-    "0b0948ba1d01bdead193e00ae05d35a104ee57dcf1b7914010722af02edf78f5",
+    "79346a863cef292aa753a1b99e78fb560a580052518cfc47cbd317dd92ed7739",
+    "21ab500d5da1054442d36f717b11367a8281f910bfaecc19367c086da41c34d4",
+    "1dcb756bcf87ed7974b3ffe8e9cc8439b7a6aac274d37de3961e77391bae337a",
 ];
 
 /// The stored size and SHA-256 of each ORC object of the scenario, in staging order.
 const ORC_BYTES: [usize; 3] = [287, 283, 269];
 const ORC_SHA256: [&str; 3] = [
-    "94c883e27f3747d14334bd3d1d0cfcddbda3ae5c4a3193c1cf52a6a750f2af5c",
-    "df5c0d704891d83f66a14a76af7d29142f8bcd59ff521211f63947289d9f35a8",
-    "86bcd174fec9987b49c1f74c875c67c86aa131c21cc4f86df16244ba7ccea794",
+    "d85859d17adaf9f351fe70fa82f947f563d071ea691c75c94e6949896afc0366",
+    "769fb74e97e3acf43f3ca664fc6218cdf78f65cfa55fa04de1d6c0a819754fc5",
+    "820b2675ffac6d4e0dbf3a0d8ac5c5cbf054bd7748be1a1e97f32b7ce00fb507",
 ];
 
 #[test]
@@ -492,7 +492,7 @@ fn csv_sink_output_is_pinned_and_reads_back_as_the_parquet_decode_gives_it() {
         // The header names the declared columns in byte order, then the payload column.
         let text = std::str::from_utf8(stored).unwrap();
         assert!(
-            text.starts_with("active,id,name,stamp,_runnel_record_json\r\n"),
+            text.starts_with("active,id,name,stamp,_clyote_record_json\r\n"),
             "{text:?}"
         );
         assert_eq!(
@@ -553,17 +553,17 @@ fn orc_sink_output_is_pinned_and_reads_back_as_the_parquet_decode_gives_it() {
 /// The stored size and SHA-256 of each JSON Lines object of the scenario, in staging order.
 const JSONL_BYTES: [usize; 3] = [184, 179, 109];
 const JSONL_SHA256: [&str; 3] = [
-    "2fd04a776afd4c92683fa53cf0373df54ecad464a04c6ae9d6e21573d7ef7e3a",
-    "656187de30a3f73f10c81e959c1be25ba23f461c90605e5608f948087641c06e",
-    "e1cb620013cbb39017bbc00ec6cabd16506c99fe0d1f47bb998c25e3789d71d5",
+    "f17ed448480960091349e4bf7aaa2c9c50c4683550a14bc0edb43e131b16430a",
+    "3f065406682d6a1835ebb6d8b8cbb21adaafb7785c9104dfa2270abc5b72a9a4",
+    "bfbc0921e41db901bfdd005f385934b80471b86673a29459e195a6030dbcdc3f",
 ];
 
 /// The text of each JSON Lines object: one object per line, the declared columns in byte order, then
 /// the payload column as a string, every line ended by a line feed alone.
 const JSONL_TEXT: [&str; 3] = [
-    "{\"active\":true,\"id\":1,\"name\":\"Ada\",\"stamp\":\"2024-01-02T03:04:05Z\",\"_runnel_record_json\":\"{\\\"extra\\\":1}\"}\n{\"active\":false,\"id\":2,\"name\":\"Grace\",\"stamp\":null,\"_runnel_record_json\":\"{}\"}\n",
-    "{\"active\":true,\"id\":3,\"name\":\"Linus\",\"stamp\":\"2024-02-03T04:05:06Z\",\"_runnel_record_json\":\"{\\\"n\\\":3}\"}\n{\"active\":true,\"id\":4,\"name\":\"Ken\",\"stamp\":null,\"_runnel_record_json\":\"{}\"}\n",
-    "{\"active\":false,\"id\":10,\"name\":\"Edsger\",\"stamp\":\"2024-03-04T05:06:07Z\",\"_runnel_record_json\":\"{\\\"x\\\":true}\"}\n",
+    "{\"active\":true,\"id\":1,\"name\":\"Ada\",\"stamp\":\"2024-01-02T03:04:05Z\",\"_clyote_record_json\":\"{\\\"extra\\\":1}\"}\n{\"active\":false,\"id\":2,\"name\":\"Grace\",\"stamp\":null,\"_clyote_record_json\":\"{}\"}\n",
+    "{\"active\":true,\"id\":3,\"name\":\"Linus\",\"stamp\":\"2024-02-03T04:05:06Z\",\"_clyote_record_json\":\"{\\\"n\\\":3}\"}\n{\"active\":true,\"id\":4,\"name\":\"Ken\",\"stamp\":null,\"_clyote_record_json\":\"{}\"}\n",
+    "{\"active\":false,\"id\":10,\"name\":\"Edsger\",\"stamp\":\"2024-03-04T05:06:07Z\",\"_clyote_record_json\":\"{\\\"x\\\":true}\"}\n",
 ];
 
 #[test]

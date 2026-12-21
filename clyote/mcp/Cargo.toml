@@ -1,0 +1,49 @@
+[package]
+name = "clyote-mcp"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+autotests = false
+description = "Model Context Protocol server over stdio: the read and validation commands of clyote as tools for an AI agent."
+
+[[bin]]
+name = "clyote-mcp"
+path = "src/main.rs"
+
+# The server runs the `clyote` executable for its commands. `clyote-core` gives it the document parser (to follow the
+# links of a pipeline) and the diagnostic registry (the `explain` tool); `clyote-runtime` the
+# shared exit codes, argument parsing and panic line. It is in `deploy/release-binaries.txt`,
+# so the release archives and the image ship it beside `clyote`: see docs/operations/mcp.md.
+[features]
+default = ["otel-otlp"]
+otel = ["clyote-runtime/otel"]
+otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
+
+[dependencies]
+clyote-core = { path = "../core" }
+clyote-runtime = { path = "../../common/runtime", default-features = false }
+clap.workspace = true
+serde_json.workspace = true
+# The encoded forms of a secret value that a result is searched for.
+base64.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.5", features = ["process"] }
+
+[dev-dependencies]
+prost = "0.14.6"
+opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
+# The loopback source of the audit regression battery (clyote/cli/tests/audit_regression/source.rs).
+tiny_http.workspace = true
+# The output schemas of the tools are checked against real and recorded results.
+jsonschema.workspace = true
+
+[lints]
+workspace = true
+
+# One integration test executable for the crate: see `tests/integration.rs`.
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

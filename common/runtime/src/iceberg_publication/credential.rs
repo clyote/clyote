@@ -1,10 +1,10 @@
 //! The credential of a REST catalog: the secret a document names, read as the document wrote it and
 //! parsed strictly, and the authentication it makes. Every failure names no value: each reads the same
 //! whatever the secret held.
-use runnel_core::execution::SecretPort;
-use runnel_iceberg::CatalogError;
-use runnel_iceberg::contract::RestAuth;
-use runnel_iceberg::rest::{
+use clyote_core::execution::SecretPort;
+use clyote_iceberg::CatalogError;
+use clyote_iceberg::contract::RestAuth;
+use clyote_iceberg::rest::{
     BearerToken, CatalogAuth, CatalogExchange, NoAuth, OAuth2ClientCredentials, StaticBearer,
 };
 use serde_json::Value;
@@ -30,7 +30,7 @@ pub(super) fn sigv4_credentials(
     if text.len() > MAX_CREDENTIAL_BYTES {
         return Err(invalid());
     }
-    let parsed = runnel_core::parse_strict_json(text.as_bytes()).map_err(|_| invalid())?;
+    let parsed = clyote_core::parse_strict_json(text.as_bytes()).map_err(|_| invalid())?;
     let object = parsed.as_object().ok_or_else(invalid)?;
     if object.keys().any(|key| {
         !matches!(
@@ -122,7 +122,7 @@ fn secret_fields(secret: &str, names: &[&str]) -> Result<BTreeMap<String, String
     if secret.len() > MAX_CREDENTIAL_BYTES {
         return Err(invalid());
     }
-    let parsed = runnel_core::parse_strict_json(secret.as_bytes()).map_err(|_| invalid())?;
+    let parsed = clyote_core::parse_strict_json(secret.as_bytes()).map_err(|_| invalid())?;
     let object = parsed
         .as_object()
         .filter(|object| object.len() == names.len())

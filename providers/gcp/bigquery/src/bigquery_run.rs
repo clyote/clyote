@@ -10,9 +10,9 @@ use crate::bigquery_stage::{
     ClientStager, RowStager, SharedStore, StageBatch, StageIds, StageProgress, StageWindow,
     StagerPorts,
 };
-use runnel_core::commit::{PriorRun, RunFailure, safe_commit_error, safe_execution_error};
-use runnel_core::destinations::signals;
-use runnel_core::execution::{
+use clyote_core::commit::{PriorRun, RunFailure, safe_commit_error, safe_execution_error};
+use clyote_core::destinations::signals;
+use clyote_core::execution::{
     CancellationPort, Clock, ExecutionError, HttpPort, Limits, SecretPort,
 };
 
@@ -24,7 +24,7 @@ const STAGING_CLEANUP_BUDGET: Duration = Duration::from_secs(30);
 /// until then instead of staging them (see the collector).
 fn holds_rows_until_the_source_ends(
     config: &crate::bigquery_planner::DestinationConfig,
-    source_modes: &[runnel_core::commit::SourceSyncMode],
+    source_modes: &[clyote_core::commit::SourceSyncMode],
 ) -> bool {
     config.reject_empty_overwrite
         && source_modes.iter().any(|mode| {
@@ -52,7 +52,7 @@ impl RowStager for DiscardStager {
 }
 
 /// The control bucket that keeps a run's state, chosen by the destination:
-/// a BigQuery destination keeps it in the configured `RUNNEL_CONTROL_BUCKET`
+/// a BigQuery destination keeps it in the configured `CLYOTE_CONTROL_BUCKET`
 /// (`configured`), which must be a valid bucket name; every other destination
 /// keeps it in its own bucket, so this returns `Ok(None)`.
 ///
@@ -66,7 +66,7 @@ pub fn bigquery_control_bucket(
         return Ok(None);
     }
     match configured {
-        Some(bucket) if runnel_gcs::valid_gcs_bucket_name(&bucket) => Ok(Some(bucket)),
+        Some(bucket) if clyote_gcs::valid_gcs_bucket_name(&bucket) => Ok(Some(bucket)),
         _ => Err(ControlBucketInvalid),
     }
 }
@@ -83,11 +83,11 @@ pub struct ControlBucketInvalid;
 /// them afterwards. A shorter lease could expire mid-publication and let
 /// another worker recover the run while this one's jobs still land.
 /// [`run_bigquery_with_ports`] rejects a policy that breaks this. A GCS run
-/// does not need it (see `runnel_core::commit::gcs_run_lease_policy`).
+/// does not need it (see `clyote_core::commit::gcs_run_lease_policy`).
 pub fn bigquery_run_lease_policy(
     run_deadline_seconds: u64,
-) -> Result<runnel_core::commit::LeasePolicy, runnel_core::commit::CommitError> {
-    runnel_core::commit::LeasePolicy::new(
+) -> Result<clyote_core::commit::LeasePolicy, clyote_core::commit::CommitError> {
+    clyote_core::commit::LeasePolicy::new(
         Duration::from_secs(run_deadline_seconds.saturating_add(60)),
         Duration::from_secs(10),
         Duration::from_secs(2),
@@ -101,7 +101,7 @@ pub fn bigquery_run_lease_policy(
 /// BigQuery destination with the core first (idempotent).
 #[allow(clippy::too_many_arguments)]
 pub fn run_bigquery_with_ports<S, H, A>(
-    loaded: &runnel_core::ValidatedConfiguration,
+    loaded: &clyote_core::ValidatedConfiguration,
     control_scope: &str,
     run_id: &str,
     attempt_id: &str,
@@ -112,21 +112,21 @@ pub fn run_bigquery_with_ports<S, H, A>(
     secrets: &mut impl SecretPort,
     clock: &mut impl Clock,
     cancellation: &impl CancellationPort,
-    lease_policy: runnel_core::commit::LeasePolicy,
+    lease_policy: clyote_core::commit::LeasePolicy,
     bigquery: &mut crate::BigQueryRestClient<H, A>,
-) -> Result<(runnel_core::commit::RunManifest, bool), RunFailure>
+) -> Result<(clyote_core::commit::RunManifest, bool), RunFailure>
 where
-    S: runnel_core::commit::CommitControlPort,
+    S: clyote_core::commit::CommitControlPort,
     H: crate::BigQueryHttpPort,
-    A: runnel_gcp_auth::GoogleTokenPort,
+    A: clyote_gcp_auth::GoogleTokenPort,
 {
-    if loaded.source_type != runnel_core::sources::SourceType::API.as_str() {
+    if loaded.source_type != clyote_core::sources::SourceType::API.as_str() {
         return Err(RunFailure::Execution("source_adapter_unavailable"));
     }
     if loaded.destination_type != "bigquery" {
         return Err(RunFailure::Execution("destination_adapter_unavailable"));
     }
-    if !runnel_gcs::valid_gcs_bucket_name(control_scope) {
+    if !clyote_gcs::valid_gcs_bucket_name(control_scope) {
         return Err(RunFailure::Execution("destination_invalid"));
     }
     signals::set_step("register");
@@ -162,10 +162,10 @@ where
     let document = config
         .output_schema()
         .map_err(|_| RunFailure::Execution("destination_invalid"))?;
-    runnel_core::commit::record_external_output_schema(
+    clyote_core::commit::record_external_output_schema(
         control,
         &loaded.pipeline_id,
-        &runnel_core::mapping::OutputIdentity { schema, format },
+        &clyote_core::mapping::OutputIdentity { schema, format },
         &document,
         Duration::from_secs(10),
     )?;
@@ -230,7 +230,7 @@ where
     };
     let collector =
         crate::BigQueryRecordCollector::new(config.clone(), selected, stage_limits, stager)?
-            .with_checkpoints(loaded.commit_granularity == runnel_core::CommitGranularity::Window)
+            .with_checkpoints(loaded.commit_granularity == clyote_core::CommitGranularity::Window)
             // An attempt that stages nothing again has no use for rows held back for staging.
             .with_held_rows(
                 !intent_recorded && holds_rows_until_the_source_ends(&config, &selected_modes),
@@ -267,11 +267,11 @@ where
                 control
                     .finish_failed(
                         context.source_completed_at,
-                        runnel_core::commit::TerminalStatus::Cancelled,
+                        clyote_core::commit::TerminalStatus::Cancelled,
                         "cancelled",
                     )
-                    .map_err(runnel_core::execution::CommittedExecutionError::Commit)?;
-                return Err(runnel_core::execution::CommittedExecutionError::Execution(
+                    .map_err(clyote_core::execution::CommittedExecutionError::Commit)?;
+                return Err(clyote_core::execution::CommittedExecutionError::Execution(
                     ExecutionError::Cancelled,
                 ));
             }
@@ -304,7 +304,7 @@ where
             );
             publication.map_err(|error| {
                 publisher_diagnostic = error.diagnostic_code();
-                runnel_core::execution::CommittedExecutionError::Execution(execution_error(error))
+                clyote_core::execution::CommittedExecutionError::Execution(execution_error(error))
             })
         },
     );
@@ -334,26 +334,26 @@ where
     match execution {
         Ok(_) => {
             signals::set_step("manifest");
-            let manifest = runnel_core::commit::materialize_run_manifest(
+            let manifest = clyote_core::commit::materialize_run_manifest(
                 &mut control,
                 &loaded.pipeline_id,
                 run_id,
                 Duration::from_secs(10),
             )?;
-            if manifest.status != runnel_core::commit::TerminalStatus::Succeeded {
+            if manifest.status != clyote_core::commit::TerminalStatus::Succeeded {
                 return Err(RunFailure::OutcomeMismatch);
             }
             let mut manifest = manifest;
             manifest.memory_estimate = memory_estimate;
             Ok((manifest, false))
         }
-        Err(runnel_core::execution::CommittedExecutionError::Commit(
-            error @ runnel_core::commit::CommitError::HistoryRead(_),
+        Err(clyote_core::execution::CommittedExecutionError::Commit(
+            error @ clyote_core::commit::CommitError::HistoryRead(_),
         )) => Err(error.into()),
         Err(error) => {
             // A stable ownership/adoption diagnostic is reported only once
             // the run is terminal; until then the generic outcome stands.
-            if let Ok(manifest) = runnel_core::commit::materialize_run_manifest(
+            if let Ok(manifest) = clyote_core::commit::materialize_run_manifest(
                 &mut control,
                 &loaded.pipeline_id,
                 run_id,
@@ -396,7 +396,7 @@ where
                 if let Some(fence) = publisher_fence {
                     let cancelled = matches!(
                         &error,
-                        runnel_core::execution::CommittedExecutionError::Execution(
+                        clyote_core::execution::CommittedExecutionError::Execution(
                             ExecutionError::Cancelled
                         )
                     );
@@ -404,7 +404,7 @@ where
                     // run is a step of its own only while it runs.
                     let failed_at = signals::current_step();
                     signals::set_step("finish_failed");
-                    let finished = runnel_core::commit::finish_failed_run(
+                    let finished = clyote_core::commit::finish_failed_run(
                         &mut control,
                         &loaded.pipeline_id,
                         run_id,
@@ -413,9 +413,9 @@ where
                         fence,
                         clock.now(),
                         if cancelled {
-                            runnel_core::commit::TerminalStatus::Cancelled
+                            clyote_core::commit::TerminalStatus::Cancelled
                         } else {
-                            runnel_core::commit::TerminalStatus::Failed
+                            clyote_core::commit::TerminalStatus::Failed
                         },
                         Some(if cancelled {
                             "cancelled"
@@ -442,7 +442,7 @@ where
                         signals::set_step(failed_at);
                     }
                 }
-                if let Ok(manifest) = runnel_core::commit::materialize_run_manifest(
+                if let Ok(manifest) = clyote_core::commit::materialize_run_manifest(
                     &mut control,
                     &loaded.pipeline_id,
                     run_id,
@@ -465,16 +465,16 @@ fn recover_bigquery_pipeline<S, H, A>(
     control: &mut S,
     clock: &mut impl Clock,
     bigquery: &mut crate::BigQueryRestClient<H, A>,
-    lease_policy: runnel_core::commit::LeasePolicy,
+    lease_policy: clyote_core::commit::LeasePolicy,
     cancellation: &impl CancellationPort,
-) -> Result<Option<runnel_core::commit::RunManifest>, RunFailure>
+) -> Result<Option<clyote_core::commit::RunManifest>, RunFailure>
 where
-    S: runnel_core::commit::CommitControlPort,
+    S: clyote_core::commit::CommitControlPort,
     H: crate::BigQueryHttpPort,
-    A: runnel_gcp_auth::GoogleTokenPort,
+    A: clyote_gcp_auth::GoogleTokenPort,
 {
     let mut history =
-        runnel_core::commit::HistoryReadContext::new(Duration::from_secs(10), Some(cancellation));
+        clyote_core::commit::HistoryReadContext::new(Duration::from_secs(10), Some(cancellation));
     recover_bigquery_pipeline_with_history(
         pipeline_id,
         run_id,
@@ -497,17 +497,17 @@ fn recover_bigquery_pipeline_with_history<S, H, A>(
     control: &mut S,
     clock: &mut impl Clock,
     bigquery: &mut crate::BigQueryRestClient<H, A>,
-    lease_policy: runnel_core::commit::LeasePolicy,
-    history: &mut runnel_core::commit::HistoryReadContext<'_>,
-) -> Result<Option<runnel_core::commit::RunManifest>, RunFailure>
+    lease_policy: clyote_core::commit::LeasePolicy,
+    history: &mut clyote_core::commit::HistoryReadContext<'_>,
+) -> Result<Option<clyote_core::commit::RunManifest>, RunFailure>
 where
-    S: runnel_core::commit::CommitControlPort,
+    S: clyote_core::commit::CommitControlPort,
     H: crate::BigQueryHttpPort,
-    A: runnel_gcp_auth::GoogleTokenPort,
+    A: clyote_gcp_auth::GoogleTokenPort,
 {
     history.check()?;
     if let Some(PriorRun::Terminal(manifest)) =
-        runnel_core::commit::prior_terminal_snapshot_with_history(
+        clyote_core::commit::prior_terminal_snapshot_with_history(
             control,
             pipeline_id,
             run_id,
@@ -633,13 +633,13 @@ where
             }
         }
     }
-    runnel_core::commit::recover_before_run_with_history(
+    clyote_core::commit::recover_before_run_with_history(
         control,
         pipeline_id,
         lease_policy.expired_before(clock.now()),
         history,
     )?;
-    match runnel_core::commit::prior_terminal_snapshot_with_history(
+    match clyote_core::commit::prior_terminal_snapshot_with_history(
         control,
         pipeline_id,
         run_id,

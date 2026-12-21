@@ -1,4 +1,4 @@
-//! End-to-end Runnel Enrich stage tests against the three real object-store emulators (`floci-gcp`,
+//! End-to-end Clyote Enrich stage tests against the three real object-store emulators (`floci-gcp`,
 //! `floci` S3, and `floci-az`): each stage enriches memos from a local origin and writes its
 //! output table as Parquet objects under the stage's own pipeline in the emulator bucket or
 //! container.
@@ -76,7 +76,7 @@ fn run_stage(name: &str, destination: &str, environment: &[(&str, &str)]) {
         &pipeline,
     );
     command
-        .env_remove("RUNNEL_GCS_LOOPBACK_ENDPOINT")
+        .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT")
         .envs(environment.iter().copied());
     let output = output_within(&mut command);
     let (code, result, stderr) = fixture::parsed(output);
@@ -135,10 +135,10 @@ fn xml_tag_values(xml: &str, tag: &str) -> Vec<String> {
 #[test]
 #[ignore = "needs the floci-gcp emulator"]
 fn gcs_emulator_stage_enriches_into_a_gcs_bucket() {
-    if std::env::var_os("RUNNEL_TEST_FLOCI_GCP").is_none() {
+    if std::env::var_os("CLYOTE_TEST_FLOCI_GCP").is_none() {
         return;
     }
-    let endpoint = std::env::var("RUNNEL_FLOCI_GCP_ENDPOINT")
+    let endpoint = std::env::var("CLYOTE_FLOCI_GCP_ENDPOINT")
         .unwrap_or_else(|_| "http://127.0.0.1:4588".to_owned());
     let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
     let bucket = format!(
@@ -161,7 +161,7 @@ fn gcs_emulator_stage_enriches_into_a_gcs_bucket() {
         &format!(
             "destination:\n  manifest: gcs\n  config:\n    bucket: {bucket}\n    format: parquet\n"
         ),
-        &[("RUNNEL_GCS_LOOPBACK_ENDPOINT", &endpoint)],
+        &[("CLYOTE_GCS_LOOPBACK_ENDPOINT", &endpoint)],
     );
 
     let listed = http_request(
@@ -183,9 +183,9 @@ fn gcs_emulator_stage_enriches_into_a_gcs_bucket() {
 
 #[cfg(feature = "s3")]
 #[test]
-#[ignore = "needs the floci AWS emulator (RUNNEL_TEST_FLOCI_AWS=1)"]
+#[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
 fn s3_emulator_stage_enriches_into_an_s3_bucket() {
-    if std::env::var("RUNNEL_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
+    if std::env::var("CLYOTE_TEST_FLOCI_AWS").ok().as_deref() != Some("1") {
         return;
     }
     let endpoint =
@@ -228,12 +228,12 @@ fn s3_emulator_stage_enriches_into_an_s3_bucket() {
 
 #[cfg(feature = "azure")]
 #[test]
-#[ignore = "needs the floci-az emulator (RUNNEL_TEST_FLOCI_AZ)"]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
 fn azure_emulator_stage_enriches_into_an_azure_blob_container() {
-    let Ok(endpoint) = std::env::var("RUNNEL_TEST_FLOCI_AZ") else {
+    let Ok(endpoint) = std::env::var("CLYOTE_TEST_FLOCI_AZ") else {
         return;
     };
-    const KEY_ENV: &str = "RUNNEL_TEST_FLOCI_AZ_KEY";
+    const KEY_ENV: &str = "CLYOTE_TEST_FLOCI_AZ_KEY";
     let key = std::env::var(KEY_ENV)
         .unwrap_or_else(|_| "cnVubmVsLWVtdWxhdG9yLXRlc3Qta2V5LTAwMDA=".to_owned());
     let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');

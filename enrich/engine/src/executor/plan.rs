@@ -1,4 +1,4 @@
-//! The estimate behind `runnel-enrich plan`: what a run over `items` would call and cost, without making a
+//! The estimate behind `clyote-enrich plan`: what a run over `items` would call and cost, without making a
 //! call that is paid. The walk is the executor's own: each item's operations in dependency order,
 //! each one's cache key from the same rendered prompt, so a hit here is a hit in the run.
 //!
