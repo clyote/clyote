@@ -34,7 +34,7 @@
         "path": [
           "run"
         ],
-        "about": "Apply a pipeline's transform stage to what Clyote committed, and write each output table to the GCS destination",
+        "about": "Apply a pipeline's transform stage to what Clyote committed, and write each output table to the pipeline's destination",
         "takes_documents": [
           "pipeline:reads"
         ],

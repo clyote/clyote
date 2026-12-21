@@ -45,7 +45,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Apply a pipeline's transform stage to what Clyote committed, and write each output table
-    /// to the GCS destination.
+    /// to the pipeline's destination.
     Run(Box<RunArgs>),
     /// Run a transform when an upstream commit notification matches its rules.
     Serve(ServeArgs),

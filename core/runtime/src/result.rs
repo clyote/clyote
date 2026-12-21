@@ -628,7 +628,10 @@ pub fn print_run_result_with(
         if let Some(bytes) = manifest.destination_buffer_peak_bytes {
             console.out(&format!("Peak destination buffer estimate: {bytes} bytes"));
         }
-        if let Some(memory) = &manifest.memory_estimate {
+        // A run that estimated nothing, such as a transform stage, has no line about it.
+        if let Some(memory) = &manifest.memory_estimate
+            && memory.limit_bytes > 0
+        {
             console.out(&format!(
                 "Peak memory estimate: {} bytes of {} (an estimate; process peak RSS is measured separately)",
                 memory.peak_bytes, memory.limit_bytes

@@ -380,7 +380,7 @@ neither reads the pipeline's data.
   found nothing new commits nothing, so it never moves this time; a time that stays old while runs succeed is a
   stream that moves nothing. `last_progress_at` is null when that run's record is no longer readable, and both are
   null for a stream no run has committed. The text output prints one `Last progress:` line for each stream. A run that found nothing new
-  stores no record and is not listed. With `--run-id` the command is unchanged: one run.
+  stores no record and is not listed. A Pipeline with stages also lists the last run of each, in the order they run: `stages` in `--json` (`stage`, `tool` and `last_run`, null for a stage that has stored no run) and one line each in the text. With `--run-id` the command is unchanged: one run.
 - `clyote state show --pipeline <file> [--redact-cursors] [--json]` prints the committed state of
   each stream: the last committed run (`run_id`, `attempt_id`, write and source mode), the output
   schema and format digests (the schema version of what the stream wrote), and the cursor (kind,
