@@ -27,11 +27,10 @@ substitutions:
   _VERSION: dev
   _BINARIES: ""
   _FEATURES: ""
-  _OPS_FEATURES: ""
 steps:
 - id: image
   name: gcr.io/cloud-builders/docker
-  args: ["build", "-f", "deploy/Dockerfile", "--target", "runtime", "--build-arg", "CLYOTE_FEATURES=${_FEATURES}", "--build-arg", "CLYOTE_OPS_FEATURES=${_OPS_FEATURES}", "--label", "org.opencontainers.image.version=${_VERSION}", "-t", "${_IMAGE}", "."]
+  args: ["build", "-f", "deploy/Dockerfile", "--target", "runtime", "--build-arg", "CLYOTE_FEATURES=${_FEATURES}", "--label", "org.opencontainers.image.version=${_VERSION}", "-t", "${_IMAGE}", "."]
 - id: extract-binaries
   name: gcr.io/cloud-builders/docker
   entrypoint: bash

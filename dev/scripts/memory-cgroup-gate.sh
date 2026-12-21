@@ -12,9 +12,8 @@
 # that must start a container from the same image the gate measures.
 #
 # `build` compiles the workloads in dev/benchmarks/memory/tests (the `gate_*` tests) and the
-# production `clyote` binary (the deploy/Dockerfile's release build with GATE_CLYOTE_FEATURES, by default
-# `http,gcs,localfs,secrets,otel-otlp`, the default build, passed explicitly so the gate does not depend on the clyote
-# default features)
+# production `clyote` binary, with the script the deploy/Dockerfile builds it with
+# (deploy/build-binaries.sh: the default build unless GATE_CLYOTE_FEATURES names a feature list)
 # in the toolchain image the production deploy/Dockerfile uses, and keeps both. It is the only step that compiles;
 # nothing it spends is part of a measurement.
 #
@@ -113,10 +112,10 @@ build() {
     -e CARGO_TARGET_DIR="/workspace/$target/cargo" -e CARGO_INCREMENTAL=0 \
     -e RUSTUP_TOOLCHAIN="$toolchain" \
     -e CARGO_BUILD_JOBS="${GATE_BUILD_JOBS:-4}" "$toolchain_image" \
-    cargo build --locked --release --package clyote --no-default-features \
-    --features "${GATE_CLYOTE_FEATURES:-http,gcs,localfs,secrets,otel-otlp}" >"$target/build-clyote.log" 2>&1 ||
+    env CLYOTE_FEATURES="${GATE_CLYOTE_FEATURES:-}" deploy/build-binaries.sh "/workspace/$target/shipped" \
+    >"$target/build-clyote.log" 2>&1 ||
     { tail -20 "$target/build-clyote.log" >&2; die "the production binary did not build"; }
-  cp "$target/cargo/release/clyote" "$clyote"
+  cp "$target/shipped/clyote" "$clyote"
   echo "built $clyote"
 }
 

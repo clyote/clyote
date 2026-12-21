@@ -260,7 +260,7 @@ fn the_run_scripts_carry_the_release_steps() {
         "cargo metadata --locked",
         "memory-report",
         "docker cp \"$container:/usr/share/doc/clyote/.\" package/",
-        "tar -czf \"$archive\" -C package \"$binary\" LICENSE NOTICE THIRD_PARTY_NOTICES",
+        "tar -czf \"$archive\" -C package \"$binary\" \"${links[@]}\" LICENSE NOTICE THIRD_PARTY_NOTICES",
         "published/LICENSE published/NOTICE published/THIRD_PARTY_NOTICES",
         "published/*.tar.gz published/*.tar.gz.sha256",
     ] {
