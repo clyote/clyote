@@ -19,6 +19,7 @@
 mod app;
 pub mod batch;
 pub mod cache_prune;
+pub mod chat;
 pub mod cost;
 pub mod describe;
 pub mod documents;

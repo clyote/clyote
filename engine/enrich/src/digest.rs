@@ -170,7 +170,7 @@ pub fn operation_digest(
         "kind": kind,
         "input": input,
         "model": {
-            "provider": "vertex",
+            "provider": model.provider.name(),
             "name": operation.model_name(model),
             "thinking_budget": model.thinking_budget,
         },

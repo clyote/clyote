@@ -388,6 +388,73 @@ fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
     assert!(bundle.model.seen().is_empty(), "{stderr}");
 }
 
+/// A value the answer schema of a chat-completions request accepts.
+fn filled(schema: &Value) -> Value {
+    if let Some(first) = schema["anyOf"].get(0).or_else(|| schema["enum"].get(0)) {
+        return if first.is_object() {
+            filled(first)
+        } else {
+            first.clone()
+        };
+    }
+    match schema["type"].as_str() {
+        Some("object") => schema["properties"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(name, property)| (name.clone(), filled(property)))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        Some("array") => json!([]),
+        Some("number" | "integer") => json!(1),
+        Some("boolean") => json!(false),
+        _ => json!("text"),
+    }
+}
+
+#[test]
+fn an_enrich_stage_runs_against_a_chat_completions_endpoint() {
+    let bundle = Bundle::new("chat", "SELECT id, name FROM items", "string", "");
+    let chat = FakeVertex::start_with(Box::new(|seen, _| {
+        let answer = filled(&seen.body["response_format"]["json_schema"]["schema"]);
+        Reply::json(json!({
+            "model": "local-model-001",
+            "choices": [{"finish_reason": "stop", "message": {"content": answer.to_string()}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+        }))
+    }));
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&path).expect("the pipeline");
+    let start = text.find("    model:\n").expect("the model block");
+    let end = text.find("    budget:\n").expect("the budget block");
+    let model = format!(
+        "    model:
+      provider: chat_completions
+      endpoint: {}/v1
+      name: local-model
+      pricing: {{input_text: 0.30, input_audio: 0, output: 2.50}}
+",
+        chat.endpoint
+    );
+    std::fs::write(&path, format!("{}{model}{}", &text[..start], &text[end..])).expect("write");
+
+    let (code, result, stderr) = bundle.run("key-1", &["--with-enrich"]);
+
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        statuses(&result)[1],
+        ("species-notes", "succeeded"),
+        "{result} {stderr}"
+    );
+    assert_eq!(chat.seen().len(), 2);
+    assert!(
+        chat.seen()
+            .iter()
+            .all(|seen| seen.path == "/v1/chat/completions")
+    );
+    assert!(bundle.model.seen().is_empty());
+}
+
 #[test]
 fn the_old_words_of_a_stage_answer_with_the_new_command() {
     let bundle = Bundle::new("old", "SELECT id, name FROM items", "string", "");

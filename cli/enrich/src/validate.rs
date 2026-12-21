@@ -331,6 +331,7 @@ fn read_block(
     };
     let mut block =
         clyote_enrich::parse_enrich(block_value, &pipeline, input.as_ref()).map_err(Failure)?;
+    check_key_reference(&block)?;
     if block.model.pricing.is_none() {
         warnings.push(Diagnostic::new(
             "ENR-PRICING-MISSING",
@@ -372,6 +373,27 @@ fn read_block(
         },
         input,
     ))
+}
+
+/// `model.api_key_secret` names a secret this build can read. The value is never shown: a person
+/// may have written the key itself there.
+fn check_key_reference(block: &EnrichBlock) -> Result<(), Failure> {
+    let Some(reference) = &block.model.api_key_secret else {
+        return Ok(());
+    };
+    clyote_runtime::composition::register_secret_syntaxes();
+    if clyote_core::secrets::reference_is_valid(reference) {
+        return Ok(());
+    }
+    Err(Failure(vec![
+        Diagnostic::new(
+            "ENR-FIELD-INVALID",
+            "pipeline",
+            "/enrich/model/api_key_secret",
+            "The value has the wrong type or is out of range.",
+        )
+        .with_detail("expected a secret reference such as env:NAME, never the key itself"),
+    ]))
 }
 
 /// A stage with no `budget.max_tokens` is refused: every stage that can spend has a total, so no

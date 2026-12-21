@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and Clyote Enrich registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-906 codes in 107 families.
+907 codes in 108 families.
 
 ## adapter
 
@@ -1019,6 +1019,12 @@ This page is generated from the Clyote and Clyote Enrich registry TSV files. Do 
 | `CLY-PROTOBUF-DESCRIPTOR-OUTSIDE-BUNDLE` | The descriptor file of a protobuf decoder is outside the directory of the manifest. | Put the compiled descriptor set inside the manifest's folder and name it with a relative path in decoder.descriptor. |
 | `CLY-PROTOBUF-DESCRIPTOR-READ` | The descriptor file of a protobuf decoder could not be read, or is empty. | Check that decoder.descriptor names an existing, non-empty file next to the manifest. |
 | `CLY-PROTOBUF-DESCRIPTOR-TOO-LARGE` | The descriptor file of a protobuf decoder is larger than 4 MiB. | Build the descriptor set from the proto files the message needs, not from the whole API. |
+
+## provider
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `ENR-PROVIDER-UNSUPPORTED` | The stage asks for something its model provider cannot do, such as audio, batch jobs or a thinking budget. | Remove what the message names, or set enrich.<stage>.model.provider to one of the providers it lists as able. |
 
 ## pubsub
 

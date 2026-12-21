@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use chrono::Utc;
-use clyote_enrich::{Operation, OperationKind, Source};
+use clyote_enrich::{EnrichBlock, Operation, OperationKind, Provider, Source};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
 use serde_json::{Value, json};
@@ -256,21 +256,52 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
             "max_bytes": block.audio.max_bytes,
             "max_seconds": block.audio.max_seconds,
         },
-        "model": {
-            "provider": "vertex",
-            "project": block.model.project,
-            "location": block.model.location,
-            "name": block.model.name,
-            "thinking_budget": block.model.thinking_budget,
-            "pricing": block.model.pricing.map(|p| json!({
-                "input_text": p.input_text,
-                "input_audio": p.input_audio,
-                "output": p.output,
-            })),
-        },
+        "model": model_value(block),
         "limits": limits.view(stage).to_json(),
         "outputs": outputs,
     })
+}
+
+/// The model settings: what names the model for its provider. A secret reference is not shown.
+fn model_value(block: &EnrichBlock) -> Value {
+    let mut model = json!({
+        "provider": block.model.provider.name(),
+        "name": block.model.name,
+        "pricing": block.model.pricing.map(|p| json!({
+            "input_text": p.input_text,
+            "input_audio": p.input_audio,
+            "output": p.output,
+        })),
+    });
+    match block.model.provider {
+        Provider::Vertex => {
+            model["project"] = json!(block.model.project);
+            model["location"] = json!(block.model.location);
+            model["thinking_budget"] = json!(block.model.thinking_budget);
+        }
+        Provider::ChatCompletions => model["endpoint"] = json!(block.model.endpoint),
+    }
+    model
+}
+
+/// The model in one line of the text description.
+fn model_line(block: &EnrichBlock) -> String {
+    let model = &block.model;
+    match model.provider {
+        Provider::Vertex => format!(
+            "{} {} ({}, {})",
+            model.provider.name(),
+            model.name,
+            model.project,
+            model.location
+        ),
+        Provider::ChatCompletions => format!(
+            "{} {} ({})",
+            model.provider.name(),
+            model.name,
+            model.endpoint.as_deref().unwrap_or_default()
+        ),
+    }
 }
 
 /// The whole `--json` description.
@@ -294,10 +325,7 @@ fn describe_text(
         console.out(&format!("Stage {}", stage.id));
         console.out(&format!("  Input stream: {}", block.stream));
         console.out(&format!("  Mode: {}", block.mode.name()));
-        console.out(&format!(
-            "  Model: vertex {} ({}, {})",
-            block.model.name, block.model.project, block.model.location
-        ));
+        console.out(&format!("  Model: {}", model_line(block)));
         console.out("  Limits:");
         for line in limit.view(stage).lines() {
             console.out(&format!("    {line}"));

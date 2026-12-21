@@ -45,6 +45,25 @@ fn the_example_validates() {
 }
 
 #[test]
+fn a_provider_says_what_it_cannot_do_and_which_can() {
+    let pipeline = edited(|c| {
+        c["enrich"]["model"] = json!({
+            "provider": "chat_completions",
+            "endpoint": "http://127.0.0.1:8080/v1",
+            "name": "local-model:8b",
+            "api_key_secret": "env:MODEL_KEY",
+        });
+    });
+    let errors = parse(&pipeline).expect_err("audio cannot be sent");
+    assert_eq!(
+        found(&errors),
+        [("ENR-PROVIDER-UNSUPPORTED", "/enrich/audio".to_owned())]
+    );
+    let detail = errors[0].detail.as_deref().unwrap_or_default();
+    assert!(detail.ends_with("providers that can: vertex"), "{detail}");
+}
+
+#[test]
 fn defaults_fill_what_the_example_leaves_out() {
     let pipeline = edited(|c| {
         c["enrich"].as_object_mut().unwrap().remove("audio");

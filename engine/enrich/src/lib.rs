@@ -53,10 +53,10 @@ pub use analysis::{
     field_key, prune_plan, requested_units, resolve_instructions, values_of,
 };
 pub use block::{
-    Analysis, AudioConfig, AudioPick, BatchConfig, BudgetConfig, Builtin, Classification, Drift,
-    EnrichBlock, Group, Instructions, LimitsConfig, Mode, ModelConfig, Operation, OperationKind,
-    OutputSpec, Period, Pricing, Propose, Provider, RateConfig, Recency, SkipConfig, Source,
-    TaxonomyRef, Unit, VersionChange,
+    Analysis, AudioConfig, AudioPick, BatchConfig, BudgetConfig, Builtin, Capability,
+    Classification, Drift, EnrichBlock, Group, Instructions, LimitsConfig, Mode, ModelConfig,
+    Operation, OperationKind, OutputSpec, Period, Pricing, Propose, Provider, RateConfig, Recency,
+    SkipConfig, Source, TaxonomyRef, Unit, VersionChange,
 };
 pub use budget::{GlobalError, GlobalTokens, Level, LimitReached, Meter, MeterStop, SpendRecorder};
 pub use cache::{
@@ -75,6 +75,7 @@ pub use digest::{
     operation_digest, output_digest,
 };
 pub use endpoint::is_acceptable as is_acceptable_model_endpoint;
+pub use endpoint::is_chat_base;
 pub use enrich::parse as parse_enrich;
 pub use executor::{
     AudioInput, Checkpoint, DEFAULT_BREAKER_THRESHOLD, DEFAULT_MAX_OUTPUT_TOKENS, EnrichedRow,

@@ -251,109 +251,175 @@
         "model": {
           "description": "The model that runs the operations.",
           "type": "object",
-          "additionalProperties": false,
-          "if": {
-            "required": [
-              "endpoint"
-            ],
-            "properties": {
-              "endpoint": {
-                "pattern": "^https://"
-              }
-            }
-          },
-          "then": {
-            "anyOf": [
-              {
+          "oneOf": [
+            {
+              "title": "vertex",
+              "type": "object",
+              "additionalProperties": false,
+              "if": {
                 "required": [
-                  "allow_custom_endpoint"
+                  "endpoint"
                 ],
                 "properties": {
-                  "allow_custom_endpoint": {
-                    "const": true
+                  "endpoint": {
+                    "pattern": "^https://"
                   }
                 }
               },
-              {
-                "properties": {
-                  "endpoint": {
-                    "pattern": "^https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,50}[A-Za-z0-9])?-)?[Aa][Ii][Pp][Ll][Aa][Tt][Ff][Oo][Rr][Mm]\\.[Gg][Oo][Oo][Gg][Ll][Ee][Aa][Pp][Ii][Ss]\\.[Cc][Oo][Mm](?::443)?/?$"
+              "then": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "allow_custom_endpoint"
+                    ],
+                    "properties": {
+                      "allow_custom_endpoint": {
+                        "const": true
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "endpoint": {
+                        "pattern": "^https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,50}[A-Za-z0-9])?-)?[Aa][Ii][Pp][Ll][Aa][Tt][Ff][Oo][Rr][Mm]\\.[Gg][Oo][Oo][Gg][Ll][Ee][Aa][Pp][Ii][Ss]\\.[Cc][Oo][Mm](?::443)?/?$"
+                      }
+                    }
+                  }
+                ]
+              },
+              "required": [
+                "provider",
+                "project",
+                "location",
+                "name"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "vertex"
+                },
+                "project": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9.:-]+$"
+                },
+                "location": {
+                  "description": "A Vertex AI location such as us-central1, or global.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                "thinking_budget": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 32768
+                },
+                "endpoint": {
+                  "description": "Overrides the Vertex origin. HTTPS defaults to aiplatform.googleapis.com or a regional Vertex host on port 443. HTTP requires a loopback host and an explicit port and uses a placeholder token.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^https?://[^/?#@\\s\\\\]+/?$"
+                },
+                "allow_custom_endpoint": {
+                  "description": "Allow sending the Google bearer token to a custom HTTPS origin. Enable only for a trusted proxy.",
+                  "type": "boolean",
+                  "default": false
+                },
+                "pricing": {
+                  "description": "USD per million tokens for all models in the block. For reports only: no limit is in USD. Without prices, `clyote enrich` warns and reports zero USD.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "input_text",
+                    "input_audio",
+                    "output"
+                  ],
+                  "properties": {
+                    "input_text": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "input_audio": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    }
                   }
                 }
               }
-            ]
-          },
-          "required": [
-            "provider",
-            "project",
-            "location",
-            "name"
-          ],
-          "properties": {
-            "provider": {
-              "const": "vertex"
             },
-            "project": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9.:-]+$"
-            },
-            "location": {
-              "description": "A Vertex AI location such as us-central1, or global.",
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64,
-              "pattern": "^[a-z0-9-]+$"
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9._-]+$"
-            },
-            "thinking_budget": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 32768
-            },
-            "endpoint": {
-              "description": "Overrides the Vertex origin. HTTPS defaults to aiplatform.googleapis.com or a regional Vertex host on port 443. HTTP requires a loopback host and an explicit port and uses a placeholder token.",
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256,
-              "pattern": "^https?://[^/?#@\\s\\\\]+/?$"
-            },
-            "allow_custom_endpoint": {
-              "description": "Allow sending the Google bearer token to a custom HTTPS origin. Enable only for a trusted proxy.",
-              "type": "boolean",
-              "default": false
-            },
-            "pricing": {
-              "description": "USD per million tokens for all models in the block. For reports only: no limit is in USD. Without prices, `clyote enrich` warns and reports zero USD.",
+            {
+              "title": "chat_completions (experimental)",
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "input_text",
-                "input_audio",
-                "output"
+                "provider",
+                "endpoint",
+                "name"
               ],
               "properties": {
-                "input_text": {
-                  "type": "number",
-                  "minimum": 0
+                "provider": {
+                  "const": "chat_completions"
                 },
-                "input_audio": {
-                  "type": "number",
-                  "minimum": 0
+                "endpoint": {
+                  "description": "The base URL of the endpoint; `/chat/completions` is added to it. HTTPS, or HTTP on a loopback host with an explicit port.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^https?://[^?#@\\s\\\\]+$"
                 },
-                "output": {
-                  "type": "number",
-                  "minimum": 0
+                "name": {
+                  "description": "The model name the endpoint takes.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[!-~]+$"
+                },
+                "api_key_secret": {
+                  "description": "A secret reference, such as env:NAME, whose value is sent as a bearer token. Omit it for an endpoint that takes none.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "[:/]"
+                },
+                "pricing": {
+                  "description": "USD per million tokens for all models in the block. For reports only: no limit is in USD. Without prices, `clyote enrich` warns and reports zero USD.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "input_text",
+                    "input_audio",
+                    "output"
+                  ],
+                  "properties": {
+                    "input_text": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "input_audio": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
                 }
               }
             }
-          }
+          ]
         },
         "rate": {
           "description": "Online request limits and retries. Rate buckets are local to each output-table execution in the `clyote enrich` process. Separate runs of the process have their own buckets.",

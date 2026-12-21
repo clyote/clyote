@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 
 use crate::block::{
-    AudioConfig, AudioPick, BatchConfig, BudgetConfig, EnrichBlock, LimitsConfig, Mode,
+    AudioConfig, AudioPick, BatchConfig, BudgetConfig, Capability, EnrichBlock, LimitsConfig, Mode,
     ModelConfig, OutputSpec, Period, Pricing, Provider, RateConfig, Recency, SkipConfig, Source,
 };
 use crate::diagnostics::Diagnostic;
@@ -158,6 +158,22 @@ pub fn parse(
     let outputs = read_outputs(&mut reader, map.get("outputs"), &inputs);
     if let Some(allow) = &allow_input {
         check_reads_allowed(&mut reader, &outputs, allow);
+    }
+    if let Some(model) = &model {
+        let hears = outputs.iter().any(|output| {
+            output
+                .operations
+                .iter()
+                .any(|operation| operation.from == Source::Audio)
+        });
+        for (asked, capability, at) in [
+            (hears, Capability::Audio, "/enrich/audio"),
+            (mode == Mode::Batch, Capability::Batch, "/enrich/mode"),
+        ] {
+            if asked && !model.provider.supports(capability) {
+                unsupported(&mut reader, at, model.provider, capability);
+            }
+        }
     }
     if !reader.errors.is_empty() {
         return Err(reader.errors);
@@ -601,6 +617,22 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
         return None;
     };
     let map = reader.object(value, at)?;
+    let provider = match map.get("provider").map(Value::as_str) {
+        None => {
+            reader.required("/enrich/model/provider");
+            None
+        }
+        Some(name) => {
+            let provider = name.and_then(Provider::from_name);
+            if provider.is_none() {
+                reader.invalid("/enrich/model/provider", "`vertex` or `chat_completions`");
+            }
+            provider
+        }
+    };
+    if provider == Some(Provider::ChatCompletions) {
+        return read_chat_model(reader, map);
+    }
     reader.only(
         map,
         &[
@@ -615,17 +647,6 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
         ],
         at,
     );
-    let provider = match map.get("provider").map(Value::as_str) {
-        None => {
-            reader.required("/enrich/model/provider");
-            None
-        }
-        Some(Some("vertex")) => Some(Provider::Vertex),
-        Some(_) => {
-            reader.invalid("/enrich/model/provider", "`vertex`");
-            None
-        }
-    };
     let project = reader.required_string(
         map,
         "project",
@@ -675,12 +696,96 @@ fn read_model(reader: &mut Reader, value: Option<&Value>) -> Option<ModelConfig>
         provider: provider?,
         project: project?,
         location: location?,
+        api_key_secret: None,
         name: name?,
         thinking_budget,
         pricing,
         endpoint,
         allow_custom_endpoint,
     })
+}
+
+/// The `model` of a `chat_completions` stage: the endpoint, the name it knows the model by and the
+/// secret reference of its key.
+fn read_chat_model(reader: &mut Reader, map: &Map<String, Value>) -> Option<ModelConfig> {
+    let at = "/enrich/model";
+    reader.only(
+        map,
+        &[
+            "provider",
+            "endpoint",
+            "name",
+            "api_key_secret",
+            "pricing",
+            // Refused below as a capability the provider does not have.
+            "thinking_budget",
+        ],
+        at,
+    );
+    if map.contains_key("thinking_budget") {
+        unsupported(
+            reader,
+            "/enrich/model/thinking_budget",
+            Provider::ChatCompletions,
+            Capability::ThinkingBudget,
+        );
+    }
+    let endpoint = reader.required_string(
+        map,
+        "endpoint",
+        at,
+        MAX_ENDPOINT_BYTES,
+        crate::endpoint::is_chat_base,
+        "the base URL of the endpoint: HTTPS, or HTTP on a loopback host with a port",
+    );
+    let name = reader.required_string(
+        map,
+        "name",
+        at,
+        128,
+        |name| name.chars().all(|c| c.is_ascii_graphic()),
+        "the model name the endpoint takes, without spaces",
+    );
+    let api_key_secret = reader.string(
+        map,
+        "api_key_secret",
+        at,
+        512,
+        |reference| reference.contains([':', '/']),
+        "a secret reference such as env:NAME, never the key itself",
+    );
+    let pricing = map.get("pricing").and_then(|v| read_pricing(reader, v));
+    Some(ModelConfig {
+        provider: Provider::ChatCompletions,
+        project: String::new(),
+        location: String::new(),
+        api_key_secret,
+        name: name?,
+        thinking_budget: None,
+        pricing,
+        endpoint: Some(endpoint?),
+        allow_custom_endpoint: false,
+    })
+}
+
+/// Says that `provider` cannot do what the stage asks, and which providers can.
+fn unsupported(reader: &mut Reader, at: &str, provider: Provider, capability: Capability) {
+    let able: Vec<&str> = Provider::ALL
+        .into_iter()
+        .filter(|other| other.supports(capability))
+        .map(Provider::name)
+        .collect();
+    reader.push_detail(
+        "ENR-PROVIDER-UNSUPPORTED",
+        at,
+        "The model provider cannot do what the stage asks of it.",
+        format!(
+            "model provider {} cannot {}; providers that can: {}",
+            provider.name(),
+            capability.text(),
+            able.join(", ")
+        ),
+    );
 }
 
 pub(crate) fn is_model_name(name: &str) -> bool {

@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::block::{
     Analysis, Builtin, EnrichBlock, Group, Instructions, ModelConfig, Operation, OperationKind,
-    Unit,
+    Provider, Unit,
 };
 use crate::cache::{CacheKey, CachedResult};
 use crate::digest::{GENERATION_SEED, GENERATION_TEMPERATURE, canonical_json};
@@ -206,6 +206,11 @@ fn plan(
             })
         })
         .collect();
+    let mut identity = json!({"name": model_name, "thinking_budget": model.thinking_budget});
+    // Named only when it is not the first provider, so a digest of before the second is unchanged.
+    if model.provider != Provider::Vertex {
+        identity["provider"] = json!(model.provider.name());
+    }
     for (index, unit) in analysis.units.iter().enumerate() {
         let planned_unit = &planned[index];
         let digest = hashed(&json!({
@@ -216,7 +221,7 @@ fn plan(
             "instructions": planned_unit.text,
             "builtin": unit.builtin.map(Builtin::name),
             "group": group_digests[index],
-            "model": {"name": model_name, "thinking_budget": model.thinking_budget},
+            "model": identity,
             "generation": {"temperature": GENERATION_TEMPERATURE, "seed": GENERATION_SEED},
         }));
         planned[index].digest = digest;
