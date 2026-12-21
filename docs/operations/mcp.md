@@ -81,42 +81,37 @@ The table lists the leaf commands from the published help trees: every visible l
 
 | Command path | MCP tool or reason |
 |---|---|
-| `clyote destination list` | `destination_list` |
-| `clyote destination describe` | `destination_describe` |
-| `clyote destination check` | `destination_check` |
-| `clyote source list` | `source_list` |
-| `clyote source describe` | `source_describe` |
-| `clyote source pull` | `source_pull` |
-| `clyote pipeline list` | `pipeline_list` |
-| `clyote pipeline create` | `pipeline_create` |
-| `clyote pipeline add` | `pipeline_add` |
-| `clyote inspect` | `inspect` |
-| `clyote manifest create` | `manifest_create` |
-| `clyote manifest import` | `manifest_import` |
-| `clyote manifest infer-schema` | `manifest_infer_schema` |
-| `clyote manifest detect-pagination` | `manifest_detect_pagination` |
-| `clyote discover` | `discover` |
-| `clyote sample` | `sample` |
-| `clyote check` | `check` |
-| `clyote read` | `read` |
+| `clyote create pipeline` | `pipeline_create` |
+| `clyote create manifest` | `manifest_create`, `manifest_import`, `source_pull` |
+| `clyote create stage` | `pipeline_add` |
+| `clyote list pipelines` | `pipeline_list` |
+| `clyote list manifests` | `source_list` |
+| `clyote list destinations` | `destination_list` |
+| `clyote list streams` | `discover` |
+| `clyote list runs` | `status` |
+| `clyote list repairs` | `repair_list` |
+| `clyote show pipeline` | `inspect` |
+| `clyote show manifest` | `source_describe` |
+| `clyote show destination` | `destination_describe` |
+| `clyote show state` | `state_show` |
+| `clyote show run` | `status` |
+| `clyote detect pagination` | `manifest_detect_pagination` |
+| `clyote infer schema` | `manifest_infer_schema` |
+| `clyote validate` | `validate` |
+| `clyote check` | `check`, `destination_check` |
+| `clyote sample` | `sample`, `read` |
 | `clyote run` | `run` |
-| `clyote explain` | `explain` |
-| `clyote completions` | None. Shell setup is performed outside MCP. |
-| `clyote status` | `status` |
-| `clyote state show` | `state_show` |
-| `clyote state reset` | `state_reset` |
-| `clyote repair plan` | `repair_plan` |
-| `clyote repair run` | `repair_run` |
-| `clyote repair list` | `repair_list` |
-| `clyote repair abandon` | `repair_abandon` |
-| `clyote iceberg maintain` | `iceberg_maintain` |
 | `clyote serve` | None. This is a long-lived HTTP service with its own clients. |
 | `clyote serve token-digest` | None. This is an offline helper that reads a token from standard input, and the token must not pass through the agent. |
-| `clyote transform` | None. It starts the `clyote transform` executable, and the transform_ tools below run its commands. |
+| `clyote status` | `status` |
+| `clyote export` | `ops_export` |
+| `clyote repair` | `repair_plan`, `repair_run`, `repair_abandon` |
+| `clyote reset state` | `state_reset` |
+| `clyote explain` | `explain` |
+| `clyote completions` | None. Shell setup is performed outside MCP. |
 | `clyote enrich` | None. It starts the `clyote enrich` executable, and the enrich_ tools below run its commands. |
 | `clyote ops` | None. It starts the `clyote ops` executable, and the ops_ tools below run its commands. |
 | `clyote mcp` | None. It starts this server, which no tool can start. |
-| `clyote validate` | `validate` |
 | `clyote help` | `help` |
 | `clyote transform run` | `transform_run` |
 | `clyote transform serve` | None. This is a long-lived service triggered by upstream commits. |
@@ -145,6 +140,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops gc` | `ops_gc` |
 | `clyote ops history audit` | `ops_history_audit` |
 | `clyote ops history index` | `ops_history_index` |
+| `clyote ops iceberg` | `iceberg_maintain` |
 | `clyote ops migrate` | `ops_migrate` |
 | `clyote ops repartition plan` | `ops_repartition_plan` |
 | `clyote ops repartition apply` | `ops_repartition_apply` |
@@ -153,7 +149,7 @@ The table lists the leaf commands from the published help trees: every visible l
 
 `repair_plan` and `repair_run` take `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the plan's `run_arguments` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same two tools and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests.
 
-The tools accept named arguments in closed JSON schemas. Each tool's schema describes the arguments exposed through MCP. The tool uses the command's defaults for flags the schema leaves out. Manifest helpers return the manifest as text, and ops_export returns JSON Lines in its output. `manifest_create` and `manifest_import` write no file: the agent saves the returned `manifest` text in the working directory. `manifest_create` takes the flags of `clyote manifest create` as arguments (`stream`, `records_path` and `primary_key` are lists of `NAME=VALUE` entries of up to 256, as the command takes; `documentation` is a list of up to 16), is offline, accepts no credential value, and records `documentation` without opening it. `manifest_import` with `from: openapi` derives a draft from an OpenAPI 3 document saved in the working directory, in every build.
+The tools accept named arguments in closed JSON schemas. Each tool's schema describes the arguments exposed through MCP. The tool uses the command's defaults for flags the schema leaves out. Manifest helpers return the manifest as text, and ops_export returns JSON Lines in its output. `manifest_create` and `manifest_import` write no file: the agent saves the returned `manifest` text in the working directory. `manifest_create` takes the flags of `clyote create manifest` as arguments (`stream`, `records_path` and `primary_key` are lists of `NAME=VALUE` entries of up to 256, as the command takes; `documentation` is a list of up to 16), is offline, accepts no credential value, and records `documentation` without opening it. `manifest_import` with `from: openapi` derives a draft from an OpenAPI 3 document saved in the working directory, in every build.
 
 `source_pull` takes `id` (a manifest id, optionally followed by `@` and a version as `x.y.z`), `dir` and `replace`. It writes only the files of `manifests/<id>/` of the bundle inside the working directory (the manifest and, for `gtfs-realtime`, its descriptor), and a link in that path is refused. It sends requests to the `main` branch of the public repository of Clyote; every file is checked against the SHA-256 of the index. The closed environment passes no `CLYOTE_SOURCES_URL`, so the tool always reads the public repository, unless that variable is named with `--pass-env`.
 
@@ -407,7 +403,7 @@ A client that also has file tools reads and writes the working directory itself,
 
 ## Limits of this version
 
-- `status` and `state_show` read the commit pointer of a `gcs` or `bigquery` destination, or a local DuckDB database. `clyote status` and `clyote state show` themselves read a `local` store; the limit is the MCP server's: these tools take only `gcs`, `bigquery` and `duckdb` destinations. `status` without a `run_id` lists the newest runs (`limit`, default 10, at most 100); `state_show` always hides cursor values. The result of `run` carries the status of that run.
+- `status` and `state_show` read the commit pointer of a `gcs` or `bigquery` destination, or a local DuckDB database. `clyote status` and `clyote show state` themselves read a `local` store; the limit is the MCP server's: these tools take only `gcs`, `bigquery` and `duckdb` destinations. `status` without a `run_id` lists the newest runs (`limit`, default 10, at most 100); `state_show` always hides cursor values. The result of `run` carries the status of that run.
 - `read` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` then gives a sample count, and it returns counts, not records.
 - The server validates a document only through a pipeline: `clyote` has no command that validates one manifest alone.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.

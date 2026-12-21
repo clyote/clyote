@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
 use super::{manifest, pipeline, source};
 
@@ -32,11 +32,11 @@ pub(crate) struct ManifestArgs {
     #[arg(
         long = "from-openapi",
         value_name = "FILE",
-        conflicts_with_all = ["url", "stream", "from_registry"]
+        conflicts_with_all = ["base_url", "stream", "from_registry"]
     )]
     from_openapi: Option<PathBuf>,
     /// Download the published manifest NAME, or NAME@VERSION, into the bundle.
-    #[arg(long = "from-registry", conflicts_with_all = ["url", "stream", "out"])]
+    #[arg(long = "from-registry", conflicts_with_all = ["base_url", "stream", "out"])]
     pub(crate) from_registry: bool,
     /// With --from-registry: the bundle, the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".", requires = "from_registry")]
@@ -58,8 +58,16 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         from_registry,
         dir,
     } = args;
+    if flags.id.is_none() && from_openapi.is_none() {
+        eprintln!(
+            "error: `{} create manifest` needs a NAME.",
+            clyote_core::product::command::CLI
+        );
+        return ExitCode::from(EXIT_USAGE);
+    }
     if from_registry {
-        return source::pull_command(&flags.id, &dir, flags.force, json);
+        let id = flags.id.as_deref().unwrap_or_default();
+        return source::pull_command(id, &dir, flags.force, json);
     }
     let written = match from_openapi {
         Some(input) => manifest::import::run(manifest::import::ImportArgs::openapi(

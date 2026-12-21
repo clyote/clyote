@@ -14,7 +14,7 @@ pub(crate) struct StatusArgs {
     #[arg(skip)]
     run_id: Option<String>,
     /// The most runs to list: one for `status`, `--limit` of `list runs`.
-    #[arg(skip = 1u64)]
+    #[arg(skip = 1_u64)]
     limit: u64,
     #[arg(long)]
     pub(crate) json: bool,

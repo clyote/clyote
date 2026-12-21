@@ -8,10 +8,9 @@ pub(super) fn manifest_import(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["manifest", "import", "--report-json"]);
-    arguments.flag("from", "--from", &mut argv);
-    arguments.flag("id", "--id", &mut argv);
-    argv.push(admitted.path("input").into());
+    let mut argv = words(&["create", "manifest", "--report-json"]);
+    argv.push(path_flag("--from-openapi", admitted.path("input")));
+    push_name(arguments, &mut argv);
     Ok(manifest_with_report(clyote(server, id, admitted, argv)?))
 }
 
@@ -21,10 +20,9 @@ pub(super) fn manifest_create(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["manifest", "create", "--report-json"]);
+    let mut argv = words(&["create", "manifest", "--report-json"]);
+    arguments.flag("base_url", "--url", &mut argv);
     for name in [
-        "id",
-        "base_url",
         "stream",
         "records_path",
         "primary_key",
@@ -35,7 +33,17 @@ pub(super) fn manifest_create(
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
+    push_name(arguments, &mut argv);
     Ok(manifest_with_report(clyote(server, id, admitted, argv)?))
+}
+
+/// The manifest's id is the command's NAME: after `--`, a text that starts with a dash is never a
+/// flag.
+fn push_name(arguments: &Arguments<'_>, argv: &mut Vec<OsString>) {
+    if let Some(name) = arguments.text("id") {
+        argv.push("--".into());
+        argv.push(name.into());
+    }
 }
 
 /// The reply of a command that prints a manifest and, with `--report-json`, one JSON object on

@@ -59,9 +59,13 @@ pub(crate) enum ShowCommand {
     },
 }
 
-/// Whether `target` names a file rather than an id.
+/// Whether `target` is written as a file rather than an id: it has a path separator or a document
+/// extension.
 fn is_file(target: &str) -> bool {
-    target.contains('/') || Path::new(target).is_file()
+    target.contains('/')
+        || [".yaml", ".yml", ".json"]
+            .iter()
+            .any(|extension| target.ends_with(extension))
 }
 
 pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
