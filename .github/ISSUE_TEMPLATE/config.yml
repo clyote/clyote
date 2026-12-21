@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/clyote/clyote-cli/security/advisories/new
+    about: Do not open an issue for a vulnerability. Report it privately here; see SECURITY.md.
+  - name: Documentation
+    url: https://github.com/clyote/clyote-cli/blob/main/docs/README.md
+    about: Guides and reference for every command, document and diagnostic code.

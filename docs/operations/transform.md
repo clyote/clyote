@@ -306,29 +306,35 @@ each output, and how many bytes those files may hold; unset, the system's tempor
 and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `clyote`'s names (`clyote_run_lifecycle`,
 `clyote_run_progress`, `clyote_events_publication`, `clyote_panic`), so one log monitor covers both tools.
 
-## `clyote transform`: a pointer to `clyote-transform`
+## `clyote transform` starts `clyote-transform`
 
-Clyote Transform is its own executable, `clyote-transform`, shipped beside `clyote` in the same release. `clyote transform` does not
-start it. It refuses with `CLY-COMMAND-MOVED` and exit code `2`, and the message names the command to run instead, with the
-arguments given:
+Clyote Transform is its own executable, `clyote-transform`, shipped beside `clyote` in the same release. `clyote transform <args>` is the
+primary spelling: `clyote` finds `clyote-transform` and becomes it, with the arguments that follow the word. On Linux and macOS the
+process is replaced, so standard input and output, the environment, the exit code and any signal are those of `clyote-transform`; on Windows
+`clyote` starts it, waits and returns its exit code (not exercised by the test suite). The spelling `clyote-transform <args>` stays valid and
+does the same.
 
 ```sh
-clyote transform --pipeline pipelines/pokeapi-derived/pipeline.yaml --json   # refused: run 'clyote-transform run --pipeline ...'
-clyote transform validate --pipeline pipelines/pokeapi-derived/pipeline.yaml --json   # refused: run 'clyote-transform validate --pipeline ...'
+clyote transform run --pipeline pipelines/pokeapi-derived/pipeline.yaml --json    # runs: clyote-transform run --pipeline ...
+clyote transform validate --pipeline pipelines/pokeapi-derived/pipeline.yaml --json
+clyote transform --help                                                          # the help of clyote-transform
 ```
 
-Run `clyote-transform` itself: see [`clyote-transform run`](#clyote-transform-run) and
+Write every option after the word. `clyote --json transform run ...` is refused with exit code `64`: an option before the word is read by
+`clyote`, and the executable would never see it. See [`clyote-transform run`](#clyote-transform-run) and
 [`clyote-transform validate`](#clyote-transform-validate). The `clyote` binary contains none of Clyote Transform, so it has no
 dependency on `clyote-transform`, `clyote-transform-cli` or DataFusion.
 
-Where `clyote` looks for the executable, to name it in that message and to start it for a serve project, in this order:
+Where `clyote` looks for the executable, for `clyote transform` and for a serve project, in this order:
 
 1. The `CLYOTE_TRANSFORM_BIN` environment variable, when it is set and not empty. It must be an absolute path to an
    executable file. A value that is relative or is not an executable file is an error: it is never skipped for another
    location.
 2. A file named `clyote-transform` in the directory of the running `clyote` executable.
 
-`PATH` is not searched. When none is found, the message names the places it searched and how to install Clyote Transform:
+`PATH` is not searched. Before it starts the executable, `clyote` runs `clyote-transform --version --json` and requires the same product and
+version as its own: another release exits `2` with `CLY-COMPANION-INCOMPATIBLE`, and the executable does not run. When none is found,
+`clyote transform` exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it searched and how to install Clyote Transform:
 "Install `clyote-transform` from the same release beside `clyote`, or set CLYOTE_TRANSFORM_BIN to its absolute path"
 (`common/runtime/src/companion.rs`). The release image holds it beside `clyote`.
 

@@ -64,10 +64,11 @@ cancellation. A run that completes cancellation reports exit code `4`.
 run to record its cancellation.
 
 The companions are their own executables: run `clyote-transform` and
-`clyote-enrich` directly. `clyote transform` and `clyote enrich` only point to
-them (they refuse with `CLY-COMMAND-MOVED` and exit code 2). `clyote serve` and
-the MCP server find the companions in the directory of the running executable;
-set the override variables if the executables live elsewhere.
+`clyote-enrich` directly, or through `clyote transform` and `clyote enrich`,
+which start the executable beside `clyote` and wait for it (on Windows the
+process is not replaced, and this path is not exercised by the test suite).
+`clyote serve` and the MCP server find the companions in the directory of the
+running executable; set the override variables if the executables live elsewhere.
 
 ```powershell
 $env:CLYOTE_TRANSFORM_BIN = $clyoteTransform

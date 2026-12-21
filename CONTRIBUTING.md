@@ -1,11 +1,45 @@
 # Contributing to Clyote
 
-Product code and tests are Rust. An API is a manifest (`kind: manifest`), written as YAML.
-Read the [README](README.md), the [glossary](docs/reference/glossary.md) and the [build features guide](docs/operations/build-features.md) first.
+Thank you for helping. Clyote is a personal open-source project with a single maintainer (see [GOVERNANCE.md](GOVERNANCE.md)), and pull requests from outside are welcome. Product code and tests are Rust. An API is a manifest (`kind: manifest`), written as YAML, so adding an API needs no Rust.
+Read the [README](README.md), the [glossary](docs/reference/glossary.md) and the [build features guide](docs/operations/build-features.md) first. Take part under the [Code of Conduct](CODE_OF_CONDUCT.md). Report a security problem privately, never in an issue or a pull request: see [SECURITY.md](SECURITY.md).
 
-## Contribution terms
+## How a change gets merged
 
-Issues and discussion are welcome; pull requests from outside are not accepted until the contribution terms are published.
+1. **Open an issue first for anything large** (a new source or destination type, a change to a document format or an output column). A bug fix or a documentation fix needs no issue.
+2. **Fork the repository and branch from `main`.** Build and test on your own machine: the checks below run locally, and nothing stops you from compiling.
+3. **Commit with a sign-off** (see [Sign your commits](#sign-your-commits)).
+4. **Open a pull request against `main`** and fill in the template. The hosted CI is the gate: the [Gate workflow](.github/workflows/gate.yml) runs the same script as your local run, plus the database and emulator jobs that need containers. The first run of a new contributor may wait for a maintainer to approve it.
+5. **Review.** Expect questions about compatibility (see the checklist in the template). Push fixes as new commits; do not force-push over a review in progress.
+6. **Squash merge.** `main` accepts pull requests only, and only by squash merge, so each pull request becomes one commit on `main`. The title of the pull request becomes the title of that commit: write it as a short imperative sentence in the style of `git log` (for example `Refuse a pipeline whose stream names repeat`), and put the why in the description. The maintainer keeps the `Signed-off-by` lines of the pull request in the merged commit.
+
+A release tag is cut only from a commit of `main` on which the required checks succeeded; contributors never tag. See [Release](docs/operations/release.md).
+
+## Sign your commits
+
+Clyote takes contributions under the [Developer Certificate of Origin](https://developercertificate.org/), version 1.1 (the DCO). There is no contributor licence agreement (CLA) and no copyright assignment: you keep the copyright of your work.
+
+By signing off you certify, in short, that:
+
+- you wrote the contribution, or you have the right to submit it under the project's open-source licence (Apache-2.0); or
+- it builds on earlier work that is under a suitable open-source licence and you have the right to submit your changes to it under that licence; or
+- someone else gave it to you with those same certifications and you have not changed it; and
+- you understand that the contribution and the sign-off, with the name and email address in it, are public and kept for as long as the project's history is.
+
+That is a summary, not the text: the certificate itself is at [developercertificate.org](https://developercertificate.org/), and it is what you agree to.
+
+Every commit of a pull request carries a line like this, with your real name and an email address you can be reached at:
+
+```text
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+Git adds it for you:
+
+```sh
+git commit -s -m "Refuse a pipeline whose stream names repeat"
+```
+
+`-s` takes the name and address from `git config user.name` and `git config user.email`. GitHub's no-reply address from your email settings works. To sign commits you already made, run `git commit --amend -s --no-edit` for the last one, or `git rebase --signoff main` for all the commits of your branch, then push again. The maintainer checks for the line before a merge and may ask you to add it.
 
 ## Toolchain
 
@@ -45,6 +79,8 @@ It runs these steps in order. Name one or more to run only those, for example `d
 | `deny` | `cargo deny check licenses bans sources advisories` | `cargo-deny` 0.20.2 |
 
 To check one feature profile only, pass its name first: `dev/scripts/gate.sh --profile small` runs `fmt`, `clippy` and `test` of the `clyote` package with the features of that profile. The profiles (`small`, `default`, `sql`, `everything`) and their commands are in [build features](docs/operations/build-features.md#tested-profiles). Only `fmt`, `clippy` and `test` take a profile, and CI does not use the flag.
+
+While you work, run only what you touch: `cargo test --locked -p clyote-core` runs one package, and `cargo test --locked -p clyote --test architecture` runs one test file (most files are merged into the `integration` target: `cargo test --locked -p clyote --test integration toolchain_agreement::` runs one of them). The whole `gate.sh test` step takes a long time on a small machine, and the hosted Gate runs it for your pull request in any case.
 
 The `clippy` and `test` steps use the features `clyote/duckdb,clyote/bigquery,clyote/postgres,clyote/iceberg`. The script holds that list in one place.
 
@@ -166,9 +202,20 @@ Put the file of a new unit test under the crate's `tests/unit/`, at the path of 
 
 ## Pull requests
 
+Before you open one:
+
+- Run the [checks](#checks-before-a-pull-request) that your change touches.
 - Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for each user-visible change.
+- Keep a change to one purpose. A mechanical change (a rename, a reformat) goes in its own pull request.
 - Never commit credentials, tokens or customer data, including in test fixtures.
-- Report security problems privately. See [SECURITY.md](SECURITY.md).
+- Describe behaviour in your own words. The repository does not name other products that an idea came from or that Clyote is compared with, and an API's specifics belong in its manifest, never in neutral code or tests.
+
+The pull request template carries the compatibility checklist. These contracts are why it exists:
+
+- **The manifest contract.** A manifest that loaded keeps loading, in every published version of every official source. A change to a schema or to the loader that refuses a document that was accepted is a breaking change.
+- **The output contract.** The columns, control names, stored state and commit layout that a release writes stay readable by the next one. A change ships a supported migration, or stays compatible: nothing already extracted may be lost.
+- **The diagnostics registry.** Every failure path has a diagnostic code with a hint of at most 160 characters. A new code is a row in a TSV of `clyote/core/registry/` (or `enrich/engine/registry/`) and in [docs/reference/diagnostics.md](docs/reference/diagnostics.md), which a test generates and counts.
+- **The documentation.** A change to a command, a flag, a document field, a code or a name updates the page that states it, in the same pull request.
 
 ## Placeholders
 
@@ -190,12 +237,10 @@ Email addresses are allowed only on reserved example domains (`example.com`, `ex
 `clyote/cli/tests/repository_hygiene.rs` enforces these rules, and its allowlist gives a
 reason per entry.
 
-## License and sign-off
+## License and contribution terms
 
-Clyote is open source under the Apache License, Version 2.0 ([LICENSE](LICENSE)). See also [NOTICE](NOTICE).
+Clyote is open source under the Apache License, Version 2.0 ([LICENSE](LICENSE)). The copyright is held by the author named in [NOTICE](NOTICE); contributors keep the copyright of their own contributions.
 
 Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in Clyote, as defined in the Apache-2.0 license, is licensed under the Apache License, Version 2.0, without any additional terms or conditions. Inbound licence equals outbound licence.
 
-Certify each contribution with the [Developer Certificate of Origin](https://developercertificate.org/). Add a `Signed-off-by` line with `git commit -s`; the line states that you have the right to submit the change under the project's licences.
-
-Third-party material keeps its own license; see [third-party notices](docs/compatibility/THIRD_PARTY_NOTICES.md).
+The sign-off described in [Sign your commits](#sign-your-commits) is how you certify the right to submit a change. Third-party material keeps its own license; see [third-party notices](docs/compatibility/THIRD_PARTY_NOTICES.md).

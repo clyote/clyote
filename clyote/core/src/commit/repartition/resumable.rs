@@ -23,6 +23,14 @@ impl<S: CommitControlPort> CommitControlPort for SupervisedReads<'_, '_, S> {
     fn object_namespace(&self) -> Option<&str> {
         self.inner.object_namespace()
     }
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let bounded = self.bound(timeout)?;
+        self.inner.holds_former_name_store(pipeline_id, bounded)
+    }
     fn read(
         &mut self,
         path: &str,

@@ -1,6 +1,6 @@
-# Connect an AI client to `clyote-mcp`: recipes
+# Connect an AI client to `clyote mcp`: recipes
 
-This page gives one recipe each for four clients: Claude Code, Codex CLI, Antigravity and OpenCode. Each starts `clyote-mcp` as a stdio server, in the read-only mode it has by default, and shows the extra flags for a session that may write. The server, its tools and its guard are described in [MCP server](mcp.md); read [The guard](mcp.md#the-guard) before you start a server with `--allow-effects`.
+This page gives one recipe each for four clients: Claude Code, Codex CLI, Antigravity and OpenCode. Each starts the server as a stdio server with `clyote mcp` (`clyote` becomes `clyote-mcp`, which does all the work), in the read-only mode it has by default, and shows the extra flags for a session that may write. The server, its tools and its guard are described in [MCP server](mcp.md); read [The guard](mcp.md#the-guard) before you start a server with `--allow-effects`.
 
 > **None of these recipes has been run with its client.** Each was written from the `clyote-mcp` documents and from the configuration format the client documents, and it is marked *not yet run with the client*. Under each recipe two lines, *Client version* and *Date tested*, stay empty until a person has run the recipe and filled them in. The shape of a client's configuration file can change between versions of the client: if a snippet is refused, trust the client's own documentation and keep the arguments after the command.
 
@@ -10,7 +10,8 @@ All four recipes start the same program with the same arguments. Only the file o
 
 | Part | Value in the recipes | Meaning |
 |---|---|---|
-| Command | `/opt/clyote/clyote-mcp` | The absolute path of the `clyote-mcp` executable. Install `clyote` and any companion from the same release beside it; the server finds them there and never searches `PATH` ([Build and install](mcp.md#build-and-install)). |
+| Command | `clyote` | The `clyote` executable. A bare name is found by the client through its own `PATH`; for a client that does not search `PATH` the way you expect, write the absolute path, `/opt/clyote/clyote`. Install `clyote-mcp` and any companion from the same release beside `clyote`: `clyote` finds `clyote-mcp` there (or in `CLYOTE_MCP_BIN`) and never searches `PATH`, and the server finds `clyote` and the companions beside itself ([Build and install](mcp.md#build-and-install)). |
+| First argument | `mcp` | The word that selects the server. `clyote` replaces itself with `clyote-mcp`, which gets every argument after the word, the same standard streams and the same environment. Start `clyote-mcp` directly (`/opt/clyote/clyote-mcp --workdir ...`, with no `mcp`) and it is the same server. |
 | `--workdir` | `/srv/clyote/work` | Required. Every path a tool receives, and every document a pipeline links, must be inside it. Use a directory made for the session, not your home directory. |
 
 A server started with only these two arguments is read-only: it lists only the read class of tools, and a call by name to any other tool is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch ([Read-only mode](mcp.md#the-guard)).
@@ -37,7 +38,7 @@ Set both allow-lists whenever you set `--allow-effects`: without them any Pipeli
 
 After you register the server, check these in order, and write what you saw under *Client version* and *Date tested*:
 
-1. The client starts one `clyote-mcp` process (`ps` shows it) and shows its tools.
+1. The client starts one process and shows its tools. `ps` shows `clyote-mcp`, not `clyote`: the process was replaced.
 2. A read-only server shows no `run`, `pipeline_create`, `state_reset` or `destination_check` tool. Ask the client to list its tools, or read `tools/list`.
 3. An offline tool works: ask for `help`, or for `explain` of a diagnostic code. Neither needs a network.
 4. The resources (`clyote://schemas/...`, `clyote://docs/...`) and the prompt `create_connector` are listed. A client may show tools and not prompts or resources: check each on its own.
@@ -58,7 +59,7 @@ Read-only, registered from a shell. The options come before the name, and `--` e
 
 ```sh
 claude mcp add --transport stdio clyote -- \
-  /opt/clyote/clyote-mcp --workdir /srv/clyote/work
+  clyote mcp --workdir /srv/clyote/work
 ```
 
 The same server written by hand in a `.mcp.json` file, the file a project scope uses:
@@ -68,20 +69,20 @@ The same server written by hand in a `.mcp.json` file, the file a project scope 
   "mcpServers": {
     "clyote": {
       "type": "stdio",
-      "command": "/opt/clyote/clyote-mcp",
-      "args": ["--workdir", "/srv/clyote/work"]
+      "command": "clyote",
+      "args": ["mcp", "--workdir", "/srv/clyote/work"]
     }
   }
 }
 ```
 
-A path that is only valid on your machine does not belong in a file you commit. Without `--scope`, the command registers the server for you alone, in the project you ran it from.
+The bare name `clyote` is found through your `PATH`, so the file holds no path of your machine; use `/opt/clyote/clyote` instead where the client does not search `PATH`. Without `--scope`, the command registers the server for you alone, in the project you ran it from.
 
 With effects, remove the read-only entry first (`claude mcp remove clyote`), or give this one another name, so the two never run at once:
 
 ```sh
 claude mcp add --transport stdio clyote -- \
-  /opt/clyote/clyote-mcp --workdir /srv/clyote/work \
+  clyote mcp --workdir /srv/clyote/work \
   --allow-effects --audit-log /var/log/clyote-mcp/audit.jsonl \
   --allow-pipeline pipelines/orders.yaml \
   --allow-destination-location example-bucket/orders
@@ -99,15 +100,15 @@ Check with `claude mcp list`, and `/mcp` inside a session. A server prompt appea
 Read-only, registered from a shell:
 
 ```sh
-codex mcp add clyote -- /opt/clyote/clyote-mcp --workdir /srv/clyote/work
+codex mcp add clyote -- clyote mcp --workdir /srv/clyote/work
 ```
 
 The same server written by hand in `~/.codex/config.toml`. `tool_timeout_sec` is the client's per-call limit in seconds; the server's own deadline is 15 minutes (900 seconds). The value is a suggestion, not a measured need:
 
 ```toml
 [mcp_servers.clyote]
-command = "/opt/clyote/clyote-mcp"
-args = ["--workdir", "/srv/clyote/work"]
+command = "clyote"
+args = ["mcp", "--workdir", "/srv/clyote/work"]
 tool_timeout_sec = 900
 ```
 
@@ -115,8 +116,9 @@ With effects, the same table with more arguments:
 
 ```toml
 [mcp_servers.clyote]
-command = "/opt/clyote/clyote-mcp"
+command = "clyote"
 args = [
+  "mcp",
   "--workdir", "/srv/clyote/work",
   "--allow-effects",
   "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
@@ -141,8 +143,8 @@ The IDE reads its servers from a file named `mcp_config.json`, which the IDE ope
 {
   "mcpServers": {
     "clyote": {
-      "command": "/opt/clyote/clyote-mcp",
-      "args": ["--workdir", "/srv/clyote/work"]
+      "command": "clyote",
+      "args": ["mcp", "--workdir", "/srv/clyote/work"]
     }
   }
 }
@@ -154,8 +156,9 @@ With effects:
 {
   "mcpServers": {
     "clyote": {
-      "command": "/opt/clyote/clyote-mcp",
+      "command": "clyote",
       "args": [
+        "mcp",
         "--workdir", "/srv/clyote/work",
         "--allow-effects",
         "--audit-log", "/var/log/clyote-mcp/audit.jsonl",
@@ -184,7 +187,7 @@ The layout of the `mcp` key differs between major versions of OpenCode, and this
     "servers": {
       "clyote": {
         "type": "local",
-        "command": ["/opt/clyote/clyote-mcp", "--workdir", "/srv/clyote/work"]
+        "command": ["clyote", "mcp", "--workdir", "/srv/clyote/work"]
       }
     }
   }
@@ -200,7 +203,8 @@ With effects:
       "clyote": {
         "type": "local",
         "command": [
-          "/opt/clyote/clyote-mcp",
+          "clyote",
+          "mcp",
           "--workdir", "/srv/clyote/work",
           "--allow-effects",
           "--audit-log", "/var/log/clyote-mcp/audit.jsonl",

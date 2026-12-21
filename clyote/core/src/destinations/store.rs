@@ -72,6 +72,14 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         self.0.object_namespace()
     }
 
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        self.0.holds_former_name_store(pipeline_id, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,
@@ -213,6 +221,14 @@ impl DestinationStore {
 impl CommitControlPort for DestinationStore {
     fn object_namespace(&self) -> Option<&str> {
         self.ports.object_namespace()
+    }
+
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        self.ports.holds_former_name_store(pipeline_id, timeout)
     }
 
     fn read(

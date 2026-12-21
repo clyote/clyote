@@ -35,6 +35,13 @@ pub const MIGRATION_REQUIRED: &str = "CLY-CONTRACT-MIGRATION-REQUIRED";
 /// 0.1.9 refuse such data as `control_state_invalid`, which carries no such hint.
 pub const VERSION_NEWER: &str = "CLY-CONTRACT-VERSION-NEWER";
 
+/// The code a run, a repair, a view read or a companion reports when the destination holds the
+/// control state of a store that a release under the product's former name wrote (0.1.x) and holds
+/// none of its own. Nothing is written and nothing is migrated: the hint says to read the store
+/// with a 0.1.x binary or to write to a new location. The names it recognises are spelled in
+/// [`crate::legacy_store`].
+pub const FORMER_NAME_STORE: &str = "CLY-CONTRACT-FORMER-NAME-STORE";
+
 /// The code of a migration of a destination type that holds rows or files Clyote cannot move to
 /// the current contract version.
 pub const MIGRATION_UNSUPPORTED: &str = "CLY-CONTRACT-MIGRATION-UNSUPPORTED";
@@ -97,8 +104,9 @@ pub fn output_contract_version_path(pipeline_id: &str, version: u32) -> String {
 /// a pointer that holds a view of a build that recorded none, else [`DataVersion::New`].
 ///
 /// # Errors
-/// `InvalidPipelineId`, `InvalidPointer` for a pointer this build cannot read, and the store's
-/// error for a read that failed.
+/// `InvalidPipelineId`, `InvalidPointer` for a pointer this build cannot read, `FormerNameStore`
+/// for a destination that holds no control state of this build and does hold that of a release
+/// under the former name, and the store's error for a read that failed.
 pub fn read_data_version(
     store: &mut (impl CommitControlPort + ?Sized),
     pipeline_id: &str,
@@ -119,7 +127,7 @@ pub fn read_data_version(
         }
     }
     let Some(pointer) = super::read_pointer_snapshot(store, pipeline_id, timeout)? else {
-        return Ok(DataVersion::New);
+        return refuse_former_name_store(store, pipeline_id, timeout);
     };
     let holds_data = !pointer.streams.is_empty()
         || !pointer.external_streams.is_empty()
@@ -129,11 +137,26 @@ pub fn read_data_version(
         || !pointer.terminal_outcomes.is_empty();
     // Builds before contract version 3 recorded no version in an object store, and the version
     // they wrote is 2 (the baseline of 0.1.7).
-    Ok(if holds_data {
-        DataVersion::Version(2)
+    if holds_data {
+        Ok(DataVersion::Version(2))
     } else {
-        DataVersion::New
-    })
+        refuse_former_name_store(store, pipeline_id, timeout)
+    }
+}
+
+/// The answer for a destination that holds no control state of its own: [`DataVersion::New`], unless
+/// the store holds the control state of a release under the former name, which is refused. Only a
+/// destination with no marker of this build reaches it, so a destination this build wrote makes no
+/// call for it.
+fn refuse_former_name_store(
+    store: &mut (impl CommitControlPort + ?Sized),
+    pipeline_id: &str,
+    timeout: Duration,
+) -> Result<DataVersion, CommitError> {
+    if store.holds_former_name_store(pipeline_id, timeout)? {
+        return Err(CommitError::FormerNameStore);
+    }
+    Ok(DataVersion::New)
 }
 
 /// Refuse to write into data of another version than [`CONTRACT_VERSION`], and record the current

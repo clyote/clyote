@@ -3,7 +3,7 @@
   "output": {
     "schema_version": 1,
     "binary": "clyote",
-    "version": "0.1.11",
+    "version": "0.2.0",
     "global_arguments": [
       {
         "long": "--log-level",
@@ -102,7 +102,7 @@
         "binary": "clyote-transform",
         "available": true,
         "path": "/usr/local/bin/clyote-transform",
-        "version": "0.1.11"
+        "version": "0.2.0"
       },
       {
         "binary": "clyote-enrich",

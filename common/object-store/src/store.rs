@@ -5,6 +5,7 @@ use clyote_core::{
     commit::hidden_area::{control_object_name, hidden_root, logical_control_path},
     commit::{CasResult, CommitControlPort, CommitError, VersionedObject},
     execution::{ExecutionError, ObjectPort},
+    legacy_store::former_pointer_object,
 };
 use std::time::Duration;
 
@@ -332,6 +333,24 @@ pub fn require_pipeline(
 /// Map logical control paths through the configured layout. Staged and published objects keep
 /// their physical names.
 impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
+    /// The commit pointer of the pipeline under the hidden area of a release under the former name
+    /// (`[<prefix>/]<former area>/control/pipelines/<id>/commit-pointer.json`): the one record
+    /// every pipeline that ran there has, and one read of one object. The commit protocol asks
+    /// only when no marker of this build exists, so a destination this build wrote makes no call.
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let Some(object) = former_pointer_object(&self.control_root, pipeline_id) else {
+            return Ok(false);
+        };
+        Ok(self
+            .client
+            .read_control(&self.bucket, &object, timeout)?
+            .is_some())
+    }
+
     fn read(
         &mut self,
         path: &str,

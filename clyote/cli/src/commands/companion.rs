@@ -1,60 +1,48 @@
-//! Companion executable integration and moved-command stubs (`clyote transform`, `clyote enrich`).
+//! Companion executable integration (`clyote transform`, `clyote enrich`, `clyote ops`, `clyote mcp`).
 //!
-//! Lookup and identity verification live in `clyote_runtime::companion` (P4: `CLYOTE_<TOOL>_BIN`
-//! or beside the calling executable, never `PATH`). `clyote transform` and `clyote enrich` are hidden
-//! stubs that refuse with `CLY-COMMAND-MOVED` and exit code 2.
+//! Lookup, identity verification and the hand-over live in `clyote_runtime::companion` (P4:
+//! `CLYOTE_<TOOL>_BIN` or beside the calling executable, never `PATH`). `main` hands the process over
+//! before it parses anything, when the first argument is one of the four words, so what reaches this
+//! module is the refusal of an option written before the word.
 use std::process::ExitCode;
 
-use clyote_runtime::companion::{LocationSource, Tool};
-use clyote_runtime::exit::EXIT_NOT_STARTED;
+use clyote_runtime::companion::forward::FORWARDED;
+use clyote_runtime::exit::EXIT_USAGE;
 
 pub(crate) use clyote_runtime::companion::{
     ENRICH, INCOMPATIBLE, TRANSFORM, ToolValidation, installed, validate_program, validate_quietly,
     verify,
 };
 
-/// Suggest the direct companion invocation for arguments handed to the retired `clyote <tool>` stub.
-fn suggested_command(tool: &Tool, args: &[String]) -> String {
-    if args.is_empty() {
-        return format!("{} run --pipeline ...", tool.name);
-    }
-    let first = args[0].as_str();
-    if tool.subcommands.contains(&first) {
-        format!("{} {}", tool.name, args.join(" "))
+/// The refusal of `clyote --json transform ...`: an option written before the word is parsed by
+/// `clyote` and not passed on, so the sibling would never see it.
+fn options_before_message(word: &str) -> String {
+    let binary = FORWARDED
+        .iter()
+        .find(|(name, _)| *name == word)
+        .map_or("the executable", |(_, tool)| tool.name);
+    format!(
+        "options written before `{word}` are not passed to {binary}; write them after the word, as in `clyote {word} --json`"
+    )
+}
+
+/// Refuse `clyote <option> transform ...` (and `enrich`, `ops`, `mcp`) with exit code 64, as for any
+/// other usage error. With `json` the refusal is the JSON object of the other usage errors.
+pub(crate) fn options_before(word: &str, json: bool) -> ExitCode {
+    let message = options_before_message(word);
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "error": "usage",
+                "message": message,
+                "help": [word],
+            })
+        );
     } else {
-        format!("{} run {}", tool.name, args.join(" "))
+        eprintln!("error: {message}");
     }
-}
-
-/// Format the `CLY-COMMAND-MOVED` refusal message for a retired `clyote <tool>` stub.
-fn moved_message(
-    tool: &Tool,
-    args: &[String],
-    location: Result<clyote_runtime::companion::Located, String>,
-) -> String {
-    let suggested = suggested_command(tool, args);
-    match location {
-        Ok(located) => {
-            let where_found = match located.source {
-                LocationSource::Beside => "found beside clyote".to_owned(),
-                LocationSource::Env => format!("found via {}", tool.bin_env),
-            };
-            format!(
-                "CLY-COMMAND-MOVED: {} is its own executable. Run '{suggested}' ({where_found}).",
-                tool.name
-            )
-        }
-        Err(_) => format!(
-            "CLY-COMMAND-MOVED: {} is its own executable. Run '{suggested}'.\n{}",
-            tool.name, tool.install
-        ),
-    }
-}
-
-/// Refuse `clyote transform ...` or `clyote enrich ...` with exit code 2 and `CLY-COMMAND-MOVED`.
-pub(crate) fn moved(tool: &Tool, args: &[String]) -> ExitCode {
-    eprintln!("{}", moved_message(tool, args, installed(tool)));
-    ExitCode::from(EXIT_NOT_STARTED)
+    ExitCode::from(EXIT_USAGE)
 }
 
 #[cfg(test)]

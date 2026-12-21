@@ -1446,6 +1446,22 @@ mod tests {
             "This is an offline helper that reads a token from standard input, and the token must not pass through the agent.",
         ),
         (
+            "clyote transform",
+            "It starts the clyote-transform executable, and the transform_ tools below run its commands.",
+        ),
+        (
+            "clyote enrich",
+            "It starts the clyote-enrich executable, and the enrich_ tools below run its commands.",
+        ),
+        (
+            "clyote ops",
+            "It starts the clyote-ops executable, and the ops_ tools below run its commands.",
+        ),
+        (
+            "clyote mcp",
+            "It starts this server, which no tool can start.",
+        ),
+        (
             "clyote-transform serve",
             "This is a long-lived service triggered by upstream commits.",
         ),

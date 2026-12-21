@@ -16,6 +16,8 @@
 
 #[path = "commands_by_noun.rs"]
 mod commands_by_noun;
+#[path = "companion_forwarding.rs"]
+mod companion_forwarding;
 #[path = "deployment_contract.rs"]
 mod deployment_contract;
 #[path = "destination_refusals.rs"]
@@ -30,8 +32,6 @@ mod documentation_blocks;
 mod duckdb_example_validate;
 #[path = "emulator_scripts_count.rs"]
 mod emulator_scripts_count;
-#[path = "enrich_command.rs"]
-mod enrich_command;
 #[path = "evidence_page.rs"]
 mod evidence_page;
 #[path = "examples_validate.rs"]
@@ -124,8 +124,6 @@ mod test_layout;
 mod toolchain_agreement;
 #[path = "transform_block.rs"]
 mod transform_block;
-#[path = "transform_command.rs"]
-mod transform_command;
 #[path = "usage_exit.rs"]
 mod usage_exit;
 // `vocabulary.rs` declares a module `vocabulary` itself; a module of the same name

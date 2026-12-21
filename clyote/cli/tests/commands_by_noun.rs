@@ -106,7 +106,7 @@ fn bundle() -> Scratch {
 
 /// The `versions` of `pokeapi` that the index of this release lists.
 fn pokeapi_versions() -> Value {
-    json!([{"version": "0.1.0", "min_clyote": "0.1.7", "date": "2026-12-18", "supported": true}])
+    json!([{"version": "0.1.0", "min_clyote": "0.2.0", "date": "2026-12-18", "supported": true}])
 }
 
 fn json_of(output: &Output) -> Value {

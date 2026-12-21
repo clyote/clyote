@@ -1804,6 +1804,71 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
     );
 }
 
+/// `clyote mcp --workdir DIR` is the same server as `clyote-mcp --workdir DIR`: `clyote` replaces
+/// itself with the `clyote-mcp` beside it, so the client's pipes reach the server and the exit code
+/// at the end of the input is the server's. The server finds the `clyote` beside it and runs its tools
+/// as children of it, as before.
+#[test]
+fn clyote_mcp_starts_the_server_beside_it_on_the_same_pipes() {
+    let dir = scenario_dir("through-clyote");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let clyote = bin.join("clyote");
+    // `cp` writes the copies: a test thread of this process that forks while it holds one open for
+    // writing would make executing it fail with "text file busy".
+    for (source, copy) in [
+        (clyote_binary(), clyote.clone()),
+        (mcp_test_binary().to_path_buf(), bin.join("clyote-mcp")),
+    ] {
+        let copied = Command::new("cp").arg(source).arg(&copy).status().unwrap();
+        assert!(copied.success(), "{}", copy.display());
+    }
+    let mut child = Command::new(&clyote)
+        .arg("mcp")
+        .arg("--workdir")
+        .arg(dir.join("work"))
+        .env_clear()
+        .envs(library_path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start clyote mcp");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "stdio-test", "version": "0"}
+        }
+    });
+    writeln!(stdin, "{request}").unwrap();
+    stdin.flush().unwrap();
+    let mut line = String::new();
+    stdout.read_line(&mut line).expect("the server answers");
+    let answer: Value = serde_json::from_str(&line).expect("one JSON-RPC line");
+    assert_eq!(
+        answer["result"]["serverInfo"]["name"], "clyote-mcp",
+        "{answer}"
+    );
+    assert_eq!(
+        answer["result"]["protocolVersion"], "2025-06-18",
+        "{answer}"
+    );
+    drop(stdin);
+    let output = child.wait_with_output().expect("the server ends");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// A companion path given with its option must be absolute and a file, or the start-up is refused.
 #[test]
 fn a_companion_path_that_is_relative_or_missing_refuses_the_start_up() {

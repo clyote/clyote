@@ -1,45 +1,35 @@
-use std::path::PathBuf;
-
-use clyote_runtime::companion::{Located, LocationSource};
-
 use super::*;
 
 #[test]
-fn moved_message_suggests_direct_invocation_and_notes_location_or_install() {
-    let args = vec![
-        "run".to_owned(),
-        "--pipeline".to_owned(),
-        "c.yaml".to_owned(),
-    ];
-    let beside = moved_message(
-        &TRANSFORM,
-        &args,
-        Ok(Located {
-            path: PathBuf::from("/usr/bin/clyote-transform"),
-            source: LocationSource::Beside,
-        }),
-    );
-    assert_eq!(
-        beside,
-        "CLY-COMMAND-MOVED: clyote-transform is its own executable. Run 'clyote-transform run --pipeline c.yaml' (found beside clyote)."
-    );
+fn an_option_before_the_word_is_refused_naming_the_executable_and_the_fix() {
+    for (word, binary) in [
+        ("transform", "clyote-transform"),
+        ("enrich", "clyote-enrich"),
+        ("ops", "clyote-ops"),
+        ("mcp", "clyote-mcp"),
+    ] {
+        let message = options_before_message(word);
+        assert_eq!(
+            message,
+            format!(
+                "options written before `{word}` are not passed to {binary}; write them after the word, as in `clyote {word} --json`"
+            )
+        );
+    }
+}
 
-    let implicit = vec!["--pipeline".to_owned(), "c.yaml".to_owned()];
-    let via_env = moved_message(
-        &ENRICH,
-        &implicit,
-        Ok(Located {
-            path: PathBuf::from("/opt/clyote-enrich"),
-            source: LocationSource::Env,
-        }),
-    );
-    assert_eq!(
-        via_env,
-        "CLY-COMMAND-MOVED: clyote-enrich is its own executable. Run 'clyote-enrich run --pipeline c.yaml' (found via CLYOTE_ENRICH_BIN)."
-    );
+#[test]
+fn every_forwarded_word_names_the_executable_of_its_own_name() {
+    for (word, tool) in FORWARDED {
+        assert_eq!(tool.name, format!("clyote-{word}"));
+    }
+}
 
-    let missing = moved_message(&TRANSFORM, &[], Err("not found".to_owned()));
-    assert!(missing.contains("CLY-COMMAND-MOVED: clyote-transform is its own executable."));
-    assert!(missing.contains("clyote-transform run --pipeline ..."));
-    assert!(missing.contains("CLYOTE_TRANSFORM_BIN"));
+#[test]
+fn the_refusal_of_an_option_before_the_word_is_a_usage_error() {
+    assert_eq!(
+        options_before("transform", false),
+        ExitCode::from(EXIT_USAGE)
+    );
+    assert_eq!(options_before("mcp", true), ExitCode::from(EXIT_USAGE));
 }

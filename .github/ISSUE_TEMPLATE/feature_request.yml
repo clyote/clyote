@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest a new capability, source type, destination type or manifest feature
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Clyote has one maintainer, and a request is weighed against the contracts it must keep (manifest, output, diagnostics). A clear problem statement helps more than a finished design. If you want to build it yourself, say so, and read `CONTRIBUTING.md` first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: The use case or limitation you ran into.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: The behaviour, command-line interface or document change you would expect.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds or alternatives you considered.
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you send a pull request?
+      options:
+        - "Yes"
+        - "Yes, with guidance"
+        - "No"
+    validations:
+      required: true

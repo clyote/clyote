@@ -223,6 +223,7 @@ pub fn safe_commit_error(error: &crate::commit::CommitError) -> &'static str {
         CommitError::RepairOverlap => "CLY-REPAIR-OVERLAP",
         CommitError::RepairNotFound => "CLY-REPAIR-NOT-FOUND",
         CommitError::RepairRunning => "CLY-REPAIR-RUNNING",
+        CommitError::FormerNameStore => super::FORMER_NAME_STORE,
         _ => "commit_failed",
     }
 }

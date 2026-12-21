@@ -61,11 +61,20 @@ fn only_the_commands_with_their_own_telemetry_or_none_are_left_out() {
     );
     assert_eq!(
         leaves(|telemetry| *telemetry == CommandTelemetry::Skipped),
-        ["completions", "explain", "help"]
+        [
+            "completions",
+            "enrich",
+            "explain",
+            "help",
+            "mcp",
+            "ops",
+            "transform"
+        ]
     );
-    // Every other visible leaf is observed: all but the three own and the three skipped.
+    // Every other visible leaf is observed: all but the three own and the seven skipped (the
+    // four that hand the process to another executable, which does its own telemetry).
     let observed = leaves(|telemetry| matches!(telemetry, CommandTelemetry::Observed { .. }));
-    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 6);
+    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 10);
 }
 
 #[test]

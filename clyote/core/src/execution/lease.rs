@@ -45,6 +45,14 @@ impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
         self.store.object_namespace()
     }
 
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> std::result::Result<bool, crate::commit::CommitError> {
+        self.store.holds_former_name_store(pipeline_id, timeout)
+    }
+
     fn read(
         &mut self,
         path: &str,

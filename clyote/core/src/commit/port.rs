@@ -71,6 +71,9 @@ pub enum CommitError {
     RepairNotFound,
     /// The repair's run holds the pipeline's lease.
     RepairRunning,
+    /// The destination holds the control state of a release under the product's former name and
+    /// none of this build's: nothing is read, written or migrated.
+    FormerNameStore,
 }
 
 impl CommitError {
@@ -124,6 +127,7 @@ impl CommitError {
             Self::RepairOverlap => "CLY-REPAIR-OVERLAP",
             Self::RepairNotFound => "CLY-REPAIR-NOT-FOUND",
             Self::RepairRunning => "CLY-REPAIR-RUNNING",
+            Self::FormerNameStore => super::FORMER_NAME_STORE,
         }
     }
 }
@@ -221,6 +225,19 @@ pub trait CommitControlPort: Send {
         bytes: Vec<u8>,
         timeout: std::time::Duration,
     ) -> Result<CasResult, CommitError>;
+
+    /// Whether the destination holds the control state of `pipeline_id` as a release under the
+    /// product's former name stored it (see [`crate::legacy_store`]). The commit protocol asks only
+    /// when the store holds no control state of this build for the pipeline, and refuses the
+    /// destination when the answer is yes. A store that has no such marker keeps the default
+    /// (`false`); a wrapper forwards the underlying answer.
+    fn holds_former_name_store(
+        &mut self,
+        _pipeline_id: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<bool, CommitError> {
+        Ok(false)
+    }
 
     /// Renew or supervise the active run lease before a destination effect,
     /// and bound its timeout so the effect cannot cross the renewal boundary.
@@ -352,6 +369,14 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         timeout: std::time::Duration,
     ) -> Result<CasResult, CommitError> {
         (**self).compare_and_swap(path, expected_generation, bytes, timeout)
+    }
+
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<bool, CommitError> {
+        (**self).holds_former_name_store(pipeline_id, timeout)
     }
 
     fn supervise_lease(
@@ -499,6 +524,15 @@ impl<S: CommitControlPort + ?Sized> CommitControlPort for UntilDeadline<'_, S> {
 
     fn lease_remaining(&self, now: DateTime<Utc>) -> Option<std::time::Duration> {
         self.store.lease_remaining(now)
+    }
+
+    fn holds_former_name_store(
+        &mut self,
+        pipeline_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<bool, CommitError> {
+        let timeout = self.timeout(timeout)?;
+        self.store.holds_former_name_store(pipeline_id, timeout)
     }
 
     fn supervise_lease(
