@@ -103,6 +103,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         format_sample_report(&outcome, false, Some(1))
             .starts_with("{\"record\":{\"id\":7},\"stream\":\"items\"}\nRead 1 record"),
     );
+    outcome.shown.clear();
     outcome.report.records = 200;
     outcome.report.pages = 2;
     let observation = outcome

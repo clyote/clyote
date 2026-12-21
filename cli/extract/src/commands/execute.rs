@@ -271,6 +271,7 @@ pub(super) fn mode(check: bool, pages: usize) -> Mode {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn exercise_loaded_with_pins(
     loaded: &clyote_core::ValidatedConfiguration,
     http: &mut impl HttpPort,

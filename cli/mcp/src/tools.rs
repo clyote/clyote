@@ -1450,15 +1450,15 @@ mod tests {
         ),
         (
             "clyote transform",
-            "It starts the clyote transform executable, and the transform_ tools below run its commands.",
+            "It starts the `clyote transform` executable, and the transform_ tools below run its commands.",
         ),
         (
             "clyote enrich",
-            "It starts the clyote enrich executable, and the enrich_ tools below run its commands.",
+            "It starts the `clyote enrich` executable, and the enrich_ tools below run its commands.",
         ),
         (
             "clyote ops",
-            "It starts the clyote ops executable, and the ops_ tools below run its commands.",
+            "It starts the `clyote ops` executable, and the ops_ tools below run its commands.",
         ),
         (
             "clyote mcp",
