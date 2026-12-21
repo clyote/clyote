@@ -12,7 +12,6 @@ mod tests;
 use clyote_runtime::cli::{
     REASON_CONTROL_STORE, REASON_DUCKDB_PATH, REASON_PIPELINE_ID, RemovedFlag,
 };
-use clyote_runtime::exit::EXIT_NOT_STARTED;
 use clyote_runtime::help::is_experimental;
 use clyote_runtime::pipeline_arg::PipelineName;
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
@@ -635,7 +634,7 @@ fn registration_failure_exit(message: &str) -> ExitCode {
 fn adapter_registration_failure_exits_as_not_started() {
     assert_eq!(
         crate::registration_failure_exit("test adapter registration rejected"),
-        std::process::ExitCode::from(EXIT_NOT_STARTED)
+        std::process::ExitCode::from(clyote_runtime::exit::EXIT_NOT_STARTED)
     );
 }
 

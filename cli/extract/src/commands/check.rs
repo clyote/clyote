@@ -16,6 +16,15 @@ pub(crate) struct CheckArgs {
     /// Seconds the check of the destination may take.
     #[arg(long, default_value_t = 30)]
     timeout_seconds: u64,
+    /// Check one side only.
+    #[arg(long, value_enum, value_name = "SIDE")]
+    only: Option<Side>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Side {
+    Source,
+    Destination,
 }
 
 /// Whether the pipeline at `path` names a destination: one used only to read names none.
@@ -26,10 +35,12 @@ fn names_destination(path: Option<&Path>) -> bool {
 
 pub(crate) fn run(args: CheckArgs) -> ExitCode {
     let execution = &args.execution;
-    let source = execute::check(execution);
-    // A replay reads a recording and reaches nothing.
-    let destination = (execution.replay.is_none()
-        && names_destination(execution.pipeline.as_deref()))
+    let source = (args.only != Some(Side::Destination)).then(|| execute::check(execution));
+    // A replay reads a recording and reaches nothing. A pipeline used only to read names no
+    // destination, unless one is asked for.
+    let destination = (args.only != Some(Side::Source)
+        && execution.replay.is_none()
+        && (args.only.is_some() || names_destination(execution.pipeline.as_deref())))
     .then(|| {
         super::destination::check_destination(
             execution.pipeline.as_deref(),
@@ -40,7 +51,7 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
     if execution.json {
         let mut report = source
             .as_ref()
-            .ok()
+            .and_then(|source| source.as_ref().ok())
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
             .unwrap_or_else(|| json!({}));
         if reached {
@@ -50,7 +61,7 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             println!("{report}");
         }
     } else {
-        if let Ok(text) = &source {
+        if let Some(Ok(text)) = &source {
             println!("{text}");
         }
         if reached {
@@ -62,7 +73,7 @@ pub(crate) fn run(args: CheckArgs) -> ExitCode {
             eprint!("{}", clyote_core::diagnostic_stderr_text_of_lines(&refusal));
             ExitCode::from(EXIT_NOT_STARTED)
         }
-        (Err(code), _) => code,
-        (Ok(_), _) => ExitCode::from(EXIT_SUCCESS),
+        (Some(Err(code)), _) => code,
+        _ => ExitCode::from(EXIT_SUCCESS),
     }
 }

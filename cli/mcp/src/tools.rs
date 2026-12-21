@@ -998,6 +998,11 @@ fn check(
 ) -> Result<Reply, Stop> {
     let mut extra = Vec::new();
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut extra);
+    // The destination check asks the store for write access with the server's credentials, so a
+    // read-only server reaches the source alone.
+    if !server.allow_effects {
+        extra.push("--only=source".into());
+    }
     source_command(server, id, admitted, &["check"], extra)
 }
 

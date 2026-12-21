@@ -15,14 +15,14 @@ fn u12_t19_clap_tree_and_json_tree_have_no_drift() {
 
     // Every visible top-level subcommand is present in completions, and hidden stubs are absent.
     let completions = top_level_subcommands(&cmd);
-    assert!(completions.contains(&"destination".to_owned()));
-    assert!(completions.contains(&"inspect".to_owned()));
+    assert!(completions.contains(&"list".to_owned()));
+    assert!(completions.contains(&"show".to_owned()));
     assert!(completions.contains(&"help".to_owned()));
-    for hidden in ["history", "gc", "repartition", "attachments"] {
+    for hidden in ["history", "gc", "destination", "inspect", "transform"] {
         assert!(!completions.iter().any(|name| name == hidden));
     }
-    // The four commands that start the executable of the same release beside `clyote` are listed.
-    for forwarded in ["transform", "enrich", "ops", "mcp"] {
+    // The commands that hand the process to another surface are listed.
+    for forwarded in ["enrich", "ops", "mcp"] {
         assert!(
             completions.iter().any(|name| name == forwarded),
             "{forwarded}"
@@ -67,4 +67,27 @@ fn every_visible_command_has_one_group_and_a_line_of_at_most_80_columns() {
             .unwrap_or_else(|| panic!("{name} is not listed:\n{printed}"));
         assert!(line.chars().count() <= 80, "{line}");
     }
+}
+
+/// The golden that `help --json` is compared with in the integration tests, against the parser,
+/// here so that a drift shows before them. On a failure the whole tree is printed, to replace the
+/// file with.
+#[cfg(not(feature = "iceberg-rest"))]
+#[test]
+fn the_golden_tree_is_the_tree_of_the_parser() {
+    let tree = clyote_runtime::help::build_tree(&Cli::command(), COMMAND_ANNOTATIONS)
+        .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let mut built = serde_json::to_value(&tree).expect("a tree serializes");
+    let mut golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../fixtures/help/clyote-help.golden.json"
+    ))
+    .expect("golden help JSON parses");
+    for value in [&mut built, &mut golden] {
+        value.as_object_mut().expect("an object").remove("version");
+    }
+    assert!(
+        built == golden,
+        "BEGIN_GOLDEN\n{}\nEND_GOLDEN",
+        serde_json::to_string_pretty(&tree).expect("a tree serializes")
+    );
 }

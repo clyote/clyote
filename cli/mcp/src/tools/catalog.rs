@@ -584,7 +584,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "check",
         title: "Reach source and destination",
-        description: "`clyote check`: reach the source and the destination of a pipeline. Writes nothing.",
+        description: "`clyote check`: reach the source and, with --allow-effects, the destination of a pipeline. Writes nothing.",
         class: Class::Read,
         network: true,
         companion: None,
