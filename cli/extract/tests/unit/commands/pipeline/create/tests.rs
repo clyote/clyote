@@ -254,3 +254,38 @@ fn interactive_without_a_terminal_is_refused() {
         .expect("interactive needs a terminal");
     assert_eq!(problems[0].code, "CLY-PIPELINE-INTERACTIVE-REFUSED");
 }
+
+#[test]
+fn the_pipeline_file_is_block_yaml_that_reads_back_as_the_values_given() {
+    let fields = json!({
+        "id": "support",
+        "source": {"manifest": "tickets", "config": {
+            "date": "2026-01-01", "number_text": "0123", "word": "true", "empty": "",
+            "note": "a: b # c", "template": "{{ now }}", "url": "https://example.test/v1/",
+            "tags": ["a", "b"], "nested": [{"x": 1}, []], "none": {}, "limit": 250, "on": false
+        }},
+        "streams": [{"sync_mode": "full_refresh", "name": "tickets"}],
+    });
+    let text = render_pipeline(&fields);
+    assert!(
+        text.starts_with("# yaml-language-server: $schema="),
+        "{text}"
+    );
+    assert!(
+        text.contains("\nid: support\nsource:\n  manifest: tickets\n  config:\n"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("\nstreams:\n  - name: tickets\n    sync_mode: full_refresh\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    url: https://example.test/v1/\n"),
+        "{text}"
+    );
+    let mut read: Value = serde_saphyr::from_str(&text).unwrap();
+    let document = read.as_object_mut().unwrap();
+    document.remove("api_version");
+    document.remove("kind");
+    assert_eq!(read, fields, "{text}");
+}

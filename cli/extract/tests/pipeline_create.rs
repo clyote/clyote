@@ -236,7 +236,7 @@ fn a_default_is_written_only_when_the_command_line_gave_it() {
     success(&tickets(&other, &flags));
     let text =
         std::fs::read_to_string(other.repo().join("pipelines/support/pipeline.yaml")).unwrap();
-    assert!(text.contains(r#""page_size":250"#), "{text}");
+    assert!(text.contains("\n    page_size: 250\n"), "{text}");
 }
 
 #[test]

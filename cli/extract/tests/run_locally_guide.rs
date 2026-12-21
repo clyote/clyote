@@ -222,8 +222,8 @@ fn the_path_codes_of_the_table_are_the_codes_validate_gives() {
     let original = scratch.document(PIPELINE);
     let mut given = BTreeSet::new();
     for changed in [
-        original.replace(",\"path\":\"data/raw\"", ""),
-        original.replace("\"path\":\"data/raw\"", "\"path\":\"../raw\""),
+        original.replace("\n    path: data/raw", ""),
+        original.replace("path: data/raw", "path: ../raw"),
     ] {
         assert_ne!(changed, original);
         let path = scratch.bundle().join(PIPELINE);
