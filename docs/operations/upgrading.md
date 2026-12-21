@@ -26,6 +26,8 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 Any other name that carried the old word changed the same way, one for one.
 
+One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` start the executable of the same release beside `clyote` ([commands that start another executable](../reference/cli.md#commands-that-start-another-executable)). `runnel` 0.1.x refused `transform` and `enrich`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` work too.
+
 ### Convert your own files
 
 Documents, scripts and deployments you wrote are yours to change; Clyote does not convert them. Advice, not a tested procedure:
@@ -37,7 +39,13 @@ Documents, scripts and deployments you wrote are yours to change; Clyote does no
 
 ### A destination written by Runnel
 
-Clyote does not read, write or migrate a destination that Runnel wrote: not its hidden `_runnel/` area, not its `_runnel_*` columns, not its state. A command that opens such a destination **refuses with a diagnostic** and changes nothing there. The diagnostic is new in 0.2.0; `clyote explain <code>` with the code it prints says what to do, and this page does not repeat its text.
+Clyote does not read, write or migrate a destination that Runnel wrote: not its hidden `_runnel/` area, not its `_runnel_*` columns, not its state. When a destination holds the control state that Runnel kept for a pipeline, and none that Clyote wrote, a run, a repair, a `clyote-transform` or `clyote-enrich` run, a view read and `clyote-ops migrate` refuse it with `CLY-CONTRACT-FORMER-NAME-STORE` and write nothing there. Its hint, which `clyote explain CLY-CONTRACT-FORMER-NAME-STORE` prints offline, reads:
+
+> Written by a 0.1.x release under the former name. Clyote does not read or migrate it: use a 0.1.x binary to read it, or write to a new location.
+
+The first half says why the destination is refused: its data is as Runnel left it, and no Clyote command converts it, `clyote-ops migrate` included. The second half is the choice you have, spelled out below. What the check looks for in each destination type is in the [output contract](../reference/output-contract.md#existing-data).
+
+**A local directory destination is not checked.** It keeps its records under the same names in both releases, so nothing tells the two apart and Clyote does not refuse it. Point the Clyote Pipeline at a new directory; do not let it write into one that Runnel wrote.
 
 Pick one of these:
 

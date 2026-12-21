@@ -146,11 +146,9 @@ The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate
 - [`clyote-transform`](docs/operations/transform.md) transforms committed rows with SQL.
 - [`clyote-enrich`](docs/operations/enrich.md) enriches rows with billed Vertex AI calls (experimental).
 - [`clyote-ops`](docs/reference/cli.md) exports data and maintains the store.
-- [`clyote-mcp`](docs/operations/mcp.md) serves Clyote to an AI agent over MCP, in read-only mode unless you start it with `--allow-effects`. `clyote mcp` starts it.
+- [`clyote-mcp`](docs/operations/mcp.md) serves Clyote to an AI agent over MCP, in read-only mode unless you start it with `--allow-effects`.
 
-Each companion is its own executable, released at the same version as `clyote`. `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` start the one beside `clyote`.
-
-Start any of them from `clyote`: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the executable of that name beside `clyote` with the arguments that follow ([how](docs/reference/cli.md#commands-that-start-another-executable)). The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` stay valid.
+Each companion is its own executable, released at the same version as `clyote`. `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the executable of that name beside `clyote` with the arguments that follow ([how](docs/reference/cli.md#commands-that-start-another-executable)). The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` stay valid.
 
 ## Documentation and feedback
 
