@@ -41,6 +41,7 @@ pub mod status;
 pub mod store;
 pub mod taxonomy;
 mod telemetry;
+mod types;
 pub mod validate;
 pub mod vertex;
 

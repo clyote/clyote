@@ -83,7 +83,7 @@ pub enum Ops {
 /// How the taxonomy-version column of the waiting classification is declared in the stream schema.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum VersionColumn {
-    /// `{type: string}`, as the earlier fixtures declare it.
+    /// `{type: string}`, which a row that waits for a taxonomy cannot hold.
     Plain,
     /// `{type: string, nullable: true}`, what the stub writer of `taxonomy approve` writes.
     Nullable,
@@ -136,7 +136,7 @@ impl Settings {
             drift: None,
             max_concurrency: 2,
             max_attempts: 1,
-            version_column: VersionColumn::Plain,
+            version_column: VersionColumn::Union,
             stream_schema: None,
             on_version_change: "new_items_only",
             mode: "",
@@ -529,7 +529,7 @@ const FULL_PROPERTIES: &str = "        _clyote_file_path: {type: string}
         sentiment: {type: string}
         sentiment_score: {type: number}
         visit_reason: {type: string}
-        visit_reason_taxonomy_version: {type: string}
+        visit_reason_taxonomy_version: {type: [string, \"null\"]}
 ";
 
 const SMART_WAITING_PROPERTIES: &str = "        transcript: {type: string}

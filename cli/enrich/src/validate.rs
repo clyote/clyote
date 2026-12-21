@@ -115,6 +115,8 @@ pub struct Valid {
     pub warnings: Vec<Diagnostic>,
     /// The prompt, instruction and taxonomy files the block names, read.
     pub files: Files,
+    /// The columns of the input, when they are known before a run.
+    pub(crate) inputs: Option<crate::types::InputColumns>,
 }
 
 /// The files `validate` read for a block, by table and operation name: the text of each `prompt:`
@@ -154,12 +156,92 @@ pub(crate) fn in_stage(d: Diagnostic) -> Diagnostic {
 fn check_stage(args: &ValidateArgs) -> Result<Valid, Failure> {
     let (valid, input) = check_block(args.pipeline.as_deref(), args.stage.as_deref())?;
     let pipeline = pipeline_value(&valid.loaded);
-    let found = clyote_enrich::check_stream_schemas(&valid.block, &pipeline, input.as_ref());
+    let mut found = clyote_enrich::check_stream_schemas(&valid.block, &pipeline, input.as_ref());
+    explain_missing(&valid, &pipeline, &mut found);
+    found.extend(crate::types::mismatches(
+        &valid.block,
+        &pipeline,
+        valid.inputs.as_ref(),
+    ));
     if !found.is_empty() {
         return Err(Failure(found));
     }
     require_token_limit(&valid.block)?;
     Ok(valid)
+}
+
+/// Says why a table that declares no schema got none: the type of a key column is not known before
+/// a run.
+fn explain_missing(valid: &Valid, pipeline: &Value, found: &mut [Diagnostic]) {
+    let unknown: Vec<String> = valid
+        .block
+        .outputs
+        .iter()
+        .filter(|output| {
+            let table = output.table.replace('~', "~0").replace('/', "~1");
+            pipeline
+                .pointer(&format!("/output/stream_schemas/{table}"))
+                .is_none()
+        })
+        .filter_map(|output| {
+            let (_, keys) =
+                crate::types::described_schema(&valid.block, output, valid.inputs.as_ref())?;
+            Some(format!(
+                "table `{}`: the type of key column `{}` is not known before a run, so write its `schema`",
+                output.table,
+                keys.first()?
+            ))
+        })
+        .collect();
+    let missing = found
+        .iter_mut()
+        .filter(|diagnostic| diagnostic.code == "ENR-STREAM-SCHEMA-MISSING");
+    for (diagnostic, detail) in missing.zip(unknown) {
+        *diagnostic = diagnostic.clone().with_detail(detail);
+    }
+}
+
+/// Gives each output table that declares no schema the one `describe` prints, with the key columns
+/// typed from the input. A table with a key column of unknown type keeps none, and the check of
+/// the schemas says so.
+fn derive_schemas(
+    loaded: &mut ValidatedConfiguration,
+    block: &EnrichBlock,
+    inputs: Option<&crate::types::InputColumns>,
+) {
+    let declared = pipeline_value(loaded);
+    let Ok(Value::Object(mut destination)) =
+        clyote_core::destinations::destination_document(&loaded.destination_bytes)
+    else {
+        return;
+    };
+    let mut derived = Map::new();
+    for output in &block.outputs {
+        let table = output.table.replace('~', "~0").replace('/', "~1");
+        if declared
+            .pointer(&format!("/output/stream_schemas/{table}"))
+            .is_some()
+        {
+            continue;
+        }
+        if let Some((schema, unknown)) = crate::types::described_schema(block, output, inputs)
+            && unknown.is_empty()
+        {
+            derived.insert(output.table.clone(), schema);
+        }
+    }
+    if derived.is_empty() {
+        return;
+    }
+    let tables = destination
+        .entry("stream_schemas")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if let Value::Object(tables) = tables {
+        tables.extend(derived);
+    }
+    if let Ok(bytes) = serde_json::to_vec(&destination) {
+        loaded.destination_bytes = bytes;
+    }
 }
 
 /// Every check of `check` except the output table schemas: the documents, the block of the stage
@@ -212,7 +294,8 @@ fn read_block(
     {
         return Err(Failure(vec![stage_required()]));
     }
-    let loaded = load_documents_offline(pipeline, stage).map_err(Failure::of)?;
+    let path = pipeline;
+    let mut loaded = load_documents_offline(path, stage).map_err(Failure::of)?;
     let pipeline = pipeline_value(&loaded);
     let Some(block_value) = pipeline.get("enrich") else {
         return Err(Failure(vec![stage_required()]));
@@ -228,9 +311,9 @@ fn read_block(
         )]));
     }
     let mut warnings = Vec::new();
-    let stream_columns = input_columns(&loaded, block_value);
-    let input = match &stream_columns {
-        Some(columns) => Some(columns.clone()),
+    let inputs = crate::types::input_columns(&loaded, path, block_value);
+    let input: Option<BTreeSet<String>> = match &inputs {
+        Some(columns) => Some(columns.keys().cloned().collect()),
         None => {
             warnings.push(
                 Diagnostic::new(
@@ -240,7 +323,7 @@ fn read_block(
                     "The input columns are not declared offline, so operation names and `from: input.` columns were not checked against them: a run finds the rest.",
                 )
                 .with_detail(
-                    "a clyote-view input has the origin pipeline's committed columns, which only a run can read",
+                    "a view input has the columns the origin committed, which only a run can read",
                 ),
             );
             None
@@ -277,6 +360,7 @@ fn read_block(
     }
     let files = read_files(&block, &dir, &mut warnings)?;
     let outputs = reports(&block, &files);
+    derive_schemas(&mut loaded, &block, inputs.as_ref());
     Ok((
         Valid {
             loaded,
@@ -284,6 +368,7 @@ fn read_block(
             outputs,
             warnings,
             files,
+            inputs,
         },
         input,
     ))
@@ -332,26 +417,24 @@ pub(crate) fn pipeline_value(loaded: &ValidatedConfiguration) -> Value {
             .or_insert_with(|| Value::Object(Map::new()));
         if let Some(Value::Object(existing)) = object.get_mut("output") {
             for (key, value) in output {
-                existing.entry(key).or_insert(value);
+                match (existing.get_mut(&key), value) {
+                    // A table the Pipeline gives no schema has the one derived for it.
+                    (Some(Value::Object(tables)), Value::Object(more))
+                        if key == "stream_schemas" =>
+                    {
+                        for (table, schema) in more {
+                            tables.entry(table).or_insert(schema);
+                        }
+                    }
+                    (Some(_), _) => {}
+                    (None, value) => {
+                        existing.insert(key, value);
+                    }
+                }
             }
         }
     }
     pipeline
-}
-
-/// The columns the enrich stream is known to have: a `files` source that declares them. `None` for
-/// every other input.
-fn input_columns(loaded: &ValidatedConfiguration, block: &Value) -> Option<BTreeSet<String>> {
-    if loaded.source_type != clyote_files::SOURCE_TYPE {
-        return None;
-    }
-    let stream = block.get("stream")?.as_str()?;
-    let declared = loaded
-        .plan
-        .source_adapter_plan()
-        .map(clyote_files::declared_schemas)?;
-    let schema = declared.get(stream)?;
-    Some(schema.fields().iter().map(|f| f.name().clone()).collect())
 }
 
 /// Reads the prompt files and the taxonomy files the block names, relative to `dir`.

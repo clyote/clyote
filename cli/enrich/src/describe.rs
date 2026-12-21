@@ -96,6 +96,12 @@ fn output_pipeline_id(stage_id: &str, table: &str) -> String {
     format!("{stage_id}{OUTPUT_ID_JOINER}{table}")
 }
 
+/// The schema of an output table, its key columns typed from the input when that is known.
+fn schema_of(valid: &Valid, output: &clyote_enrich::OutputSpec) -> Option<Value> {
+    crate::types::described_schema(&valid.block, output, valid.inputs.as_ref())
+        .map(|(schema, _)| schema)
+}
+
 /// What an operation reads, as the document spells it.
 fn reads(operation: &Operation) -> String {
     match &operation.from {
@@ -232,7 +238,7 @@ fn stage_value(stage: &Stage<'_>, table: Option<&str>, limits: &Limits) -> Value
                 "primary_key": output.primary_key,
                 "order_by": output.order_by,
                 "operations": operations,
-                "schema": clyote_enrich::output_schema(block, &output.table),
+                "schema": schema_of(stage.valid, output),
             })
         })
         .collect();
@@ -325,7 +331,7 @@ fn describe_text(
                     OperationCost::of(block, operation, &stage.id).line()
                 ));
             }
-            if let Some(schema) = clyote_enrich::output_schema(block, &output.table) {
+            if let Some(schema) = schema_of(stage.valid, output) {
                 console.out("    Schema:");
                 let text = serde_json::to_string_pretty(&schema).expect("schema serializes");
                 for line in text.lines() {

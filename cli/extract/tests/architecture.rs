@@ -4048,7 +4048,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        275,
+        274,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -6358,10 +6358,16 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "pending: route file reads through runtime",
     ),
     (
-        "cli/enrich/src/validate.rs",
+        "cli/enrich/src/types.rs",
         "clyote_files",
         2,
         "pending: route file reads through runtime",
+    ),
+    (
+        "cli/enrich/src/types.rs",
+        "clyote_formats",
+        1,
+        "pending: route format writes through runtime",
     ),
     (
         "cli/enrich/src/vertex.rs",

@@ -858,36 +858,53 @@ fn output_rows(
         .collect()
 }
 
+/// The column of `target` that `rows` do not fit, the first of them. Looked for only after the
+/// rows were refused as a whole.
+fn unfit_column(target: &SchemaRef, text: &[u8]) -> Option<String> {
+    target.fields().iter().find_map(|field| {
+        let alone = std::sync::Arc::new(arrow::datatypes::Schema::new(vec![field.clone()]));
+        let fits = ReaderBuilder::new(alone)
+            .with_batch_size(BATCH_ROWS)
+            .build(std::io::Cursor::new(text))
+            .is_ok_and(|mut reader| reader.all(|batch| batch.is_ok()));
+        (!fits).then(|| field.name().clone())
+    })
+}
+
 /// The rows as Arrow batches typed by the table's declared schema. A row that does not fit it (a
-/// required column that holds nothing) refuses the stage.
+/// required column that holds nothing) refuses the stage, naming the column.
 fn to_batches(
     stage: &str,
     target: &SchemaRef,
     table: &str,
     rows: &[Value],
 ) -> Result<Vec<RecordBatch>, ExecutionError> {
-    let invalid = |reason: String| {
-        refuse(
-            stage,
-            "ENR-OUTPUT-INVALID",
-            &format!("/output/stream_schemas/{table}"),
-            &format!("The enriched rows do not fit the declared table schema: {reason}"),
-        )
+    let invalid = |column: Option<String>| {
+        let mut path = format!("/output/stream_schemas/{table}");
+        if let Some(column) = &column {
+            path.push_str("/properties/");
+            path.push_str(&column.replace('~', "~0").replace('/', "~1"));
+        }
+        let mut concern = Concern::default().pointer(&crate::validate::at_stage(stage, &path));
+        if let Some(column) = &column {
+            concern = concern.column(column);
+        }
+        stop_about(Stop::REFUSED, "ENR-OUTPUT-INVALID", &concern)
     };
     // The rows go through their JSON text, not through serde: a number of the workspace's JSON values
     // is not a primitive to a serializer.
     let mut text = Vec::new();
     for row in rows {
-        serde_json::to_writer(&mut text, row).map_err(|error| invalid(error.to_string()))?;
+        serde_json::to_writer(&mut text, row).map_err(|_| invalid(None))?;
         text.push(b'\n');
     }
     let reader = ReaderBuilder::new(target.clone())
         .with_batch_size(BATCH_ROWS)
-        .build(std::io::Cursor::new(text))
-        .map_err(|error| invalid(error.to_string()))?;
+        .build(std::io::Cursor::new(&text))
+        .map_err(|_| invalid(None))?;
     let mut batches = Vec::new();
     for batch in reader {
-        batches.push(batch.map_err(|error| invalid(error.to_string()))?);
+        batches.push(batch.map_err(|_| invalid(unfit_column(target, &text)))?);
     }
     Ok(batches)
 }

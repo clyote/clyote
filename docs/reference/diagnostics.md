@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and Clyote Enrich registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-904 codes in 107 families.
+906 codes in 107 families.
 
 ## adapter
 
@@ -1324,6 +1324,8 @@ This page is generated from the Clyote and Clyote Enrich registry TSV files. Do 
 | `CLY-STREAM-UNDECLARED` | Selected stream is not declared in the manifest of the source. | Select a stream the manifest declares; clyote source describe <id> lists them. |
 | `ENR-STREAM-SCHEMA-MISSING` | An output table has no schema under enrich.<stage>.outputs.<table>.schema. | Declare the table's schema; `clyote-enrich describe` prints one to copy. |
 | `ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN` | A property of a table's schema is neither an input column nor a column an operation or the row produces. | Remove it, or fix the name; `clyote-enrich describe` lists the columns. |
+| `ENR-STREAM-SCHEMA-REQUIRED-NULLABLE` | A table's schema requires a column that the stage can leave empty, so a run would fail on a row after paying for it. | Declare the column as [type, "null"], or leave schema out to use the one the describe command prints. |
+| `ENR-STREAM-SCHEMA-TYPE-MISMATCH` | A table's schema declares a type that cannot hold what is written to the column. | Declare the type the diagnostic names, or leave schema out to use the one the describe command prints. |
 | `ENR-STREAM-SCHEMA-UNKNOWN-TABLE` | A table schema is declared for a table that is not an output of the enrich stage. | Remove the schema or add the output under enrich.<stage>.outputs. |
 | `ENR-STREAM-UNKNOWN` | The enrich stream is not one of the pipeline's streams. | Name a stream of the pipeline. |
 
