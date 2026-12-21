@@ -271,7 +271,7 @@ fn the_ops_stage_ships_the_clyote_ops_binary() {
         "the Dockerfile must declare the CLYOTE_FEATURES build argument"
     );
     assert!(dockerfile.contains("deploy/build-binaries.sh /out/bin"));
-    assert!(dockerfile.contains("COPY --from=builder /out/bin/ /usr/local/bin/"));
+    assert!(dockerfile.contains("COPY --from=compiled /out/bin/ /usr/local/bin/"));
     let stage = dockerfile_stage(&dockerfile, "ops");
     assert!(
         stage.contains("ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/clyote-ops\"]"),

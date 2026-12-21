@@ -77,9 +77,9 @@ jobs:
             # Not as root, so that the case without write permission runs.
             su tester -c "sh /src/dev/scripts/test-install.sh"
             su tester -c "CLYOTE_VERSION=$RELEASED_VERSION sh /src/install.sh"
-            su tester -c "/home/tester/.local/bin/clyote --version"
+            su tester -c "\$HOME/.local/bin/clyote --version"
             su tester -c "sh /src/install.sh --uninstall"
-            test ! -e /home/tester/.local/bin/clyote
+            su tester -c "test ! -e \$HOME/.local/bin/clyote"
           '
 
   macos:

@@ -117,7 +117,7 @@ run() {
   name=$1
   shift
   status=0
-  env -u CLYOTE_VERSION -u CLYOTE_INSTALL_DIR CLYOTE_DOWNLOAD_BASE="$base" HOME="$work/home" "$@" \
+  env -u CLYOTE_VERSION -u CLYOTE_INSTALL_DIR CLYOTE_DOWNLOAD_BASE="$base" HOME="$work/user" "$@" \
     >"$work/$name.log" 2>&1 </dev/null || status=$?
   out=$(cat "$work/$name.log")
 }
@@ -155,10 +155,10 @@ check 'it prints the PATH line, quoted' 'says "export PATH=\"$dir:\$PATH\""'
 check 'it names the next three commands' 'says "clyote create pipeline <name>" && says "clyote sample <name>" && says "clyote run <name>"'
 
 # --- the default directory, and no PATH line when it is already there ----------------------------
-run default PATH="$work/home/.local/bin:$PATH" "$shell" "$work/install.sh"
-check 'the default directory is ~/.local/bin' '[ "$status" -eq 0 ] && [ -x "$work/home/.local/bin/clyote" ]'
+run default PATH="$work/user/.local/bin:$PATH" "$shell" "$work/install.sh"
+check 'the default directory is ~/.local/bin' '[ "$status" -eq 0 ] && [ -x "$work/user/.local/bin/clyote" ]'
 check 'no PATH line when the directory is in PATH' '! says "export PATH="'
-check 'no shell file is written' '[ "$(listing "$work/home")" = ".local " ]'
+check 'no shell file is written' '[ "$(listing "$work/user")" = ".local " ]'
 
 # --- reinstall, and a pinned version ------------------------------------------------------------
 run again CLYOTE_INSTALL_DIR="$dir" "$shell" "$work/install.sh"
