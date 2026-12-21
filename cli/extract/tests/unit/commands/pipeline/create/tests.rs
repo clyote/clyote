@@ -362,11 +362,11 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
     assert!(written(&bundle).contains("manifest: local"));
     let text = summary(&done);
     assert!(
-        text.contains("manifests/tickets/manifest.yaml   the source"),
+        text.contains("manifests/tickets/manifest.yaml  the source"),
         "{text}"
     );
     assert!(
-        text.contains("pipelines/support/pipeline.yaml   connects tickets to local"),
+        text.contains("pipelines/support/pipeline.yaml  connects tickets to local"),
         "{text}"
     );
     assert!(text.contains(" sample support\n"), "{text}");
