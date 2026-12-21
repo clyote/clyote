@@ -1,7 +1,8 @@
 //! The Clyote Transform pipelines of a serve project. A listed entry with a `stage` of a Pipeline document's `transform` key
-//! runs as a `clyote-transform run --stage` child of the serve process: the `clyote` binary holds none of
-//! Clyote Transform. The child is the executable the companion lookup finds (`CLYOTE_TRANSFORM_BIN`, or
-//! beside `clyote`; `PATH` is not searched), started with the document, the run's idempotency key and
+//! runs as a `clyote-transform run --stage` child of the serve process: the extract-and-load runtime
+//! holds none of Clyote Transform. The child is what the companion lookup finds (`CLYOTE_TRANSFORM_BIN`,
+//! else this executable when it holds the transform surface, else `clyote-transform` beside it; `PATH`
+//! is not searched), started with the document, the run's idempotency key and
 //! `--json`, so Clyote Transform takes the run's lease itself and its exit code is the run's: `0` succeeded, idle or reused, `3`
 //! failed, `4` cancelled, `2` refused.
 //!
@@ -24,6 +25,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use clyote_runtime::companion::Located;
 use serde_json::{Value, json};
 
 use super::project::{self, ServeProject};
@@ -38,7 +40,7 @@ const INSTANCE_MEMORY_ENV: &str = clyote_core::product::env::INSTANCE_MEMORY_BYT
 const PIPELINE_PIN_ENV: &str = clyote_core::product::env::PIPELINE_CONFIG_SHA256;
 /// The code of a serve project whose Clyote Transform pipeline needs a `clyote-transform` executable none was found.
 const CLYOTE_TRANSFORM_MISSING: &str = "CLY-SERVE-TRANSFORM-MISSING";
-const CLYOTE_TRANSFORM_MISSING_MESSAGE: &str = "A serve project that lists an entry with a transform stage needs the clyote-transform executable: CLYOTE_TRANSFORM_BIN or a clyote-transform beside clyote.";
+const CLYOTE_TRANSFORM_MISSING_MESSAGE: &str = "A serve project that lists an entry with a transform stage needs Clyote Transform: a clyote built with `transform`, or CLYOTE_TRANSFORM_BIN naming clyote-transform.";
 
 /// The diagnostic object of a serve project entry, as `clyote validate --json` prints it.
 fn diagnostic(code: &str, index: usize, message: &str) -> Value {
@@ -65,7 +67,7 @@ pub(crate) fn check_transforms(project: &ServeProject) -> TransformChecks {
     checked_program(project).1
 }
 
-fn checked_program(project: &ServeProject) -> (Option<PathBuf>, TransformChecks) {
+fn checked_program(project: &ServeProject) -> (Option<Located>, TransformChecks) {
     let mut checks = TransformChecks::default();
     let Some(first) = project
         .entries
@@ -75,7 +77,7 @@ fn checked_program(project: &ServeProject) -> (Option<PathBuf>, TransformChecks)
         return (None, checks);
     };
     let program = match companion::installed(&TRANSFORM) {
-        Ok(located) => located.path,
+        Ok(located) => located,
         Err(why) => {
             let mut warning = diagnostic(
                 CLYOTE_TRANSFORM_MISSING,
@@ -154,7 +156,7 @@ fn refusal(index: usize, output: &str) -> Vec<Value> {
 
 /// The start-up check of `clyote serve`: the `clyote-transform` executable, when a Clyote Transform pipeline is
 /// listed, and `clyote-transform validate` of each. The refusal is the diagnostics to print.
-pub(super) fn startup_check(project: &ServeProject) -> Result<Option<PathBuf>, Vec<Value>> {
+pub(super) fn startup_check(project: &ServeProject) -> Result<Option<Located>, Vec<Value>> {
     let (program, checks) = checked_program(project);
     if let Some(warning) = checks.skipped {
         return Err(vec![warning]);
@@ -179,7 +181,7 @@ pub(super) fn memory_environment(memory_bytes: Option<usize>, runs: u32) -> Vec<
 
 /// Runs a Clyote Transform pipeline once as a `clyote-transform run` child.
 pub(super) struct TransformRunner {
-    pub(super) program: PathBuf,
+    pub(super) program: Located,
     /// The runs the process holds at once, among which the memory is split.
     pub(super) runs: u32,
     /// The resource options of every run, the project's `memory_bytes` in them.
@@ -209,7 +211,7 @@ impl TransformRunner {
         pin: Option<&str>,
         idempotency_key: &str,
     ) -> Command {
-        let mut command = Command::new(&self.program);
+        let mut command = self.program.command();
         command.arg("run").arg("--pipeline").arg(pipeline);
         if let Some(stage) = stage {
             command.arg("--stage").arg(stage);
@@ -277,7 +279,7 @@ fn exited_event(pipeline_id: &str, code: Option<i32>, elapsed: Duration) -> Valu
     })
 }
 
-/// The readiness of a Clyote Transform stage: its document still holds it, and the `clyote-transform` executable is found. Its secrets and its control store are Clyote Transform's to
+/// The readiness of a Clyote Transform stage: its document still holds it, and Clyote Transform is found. Its secrets and its control store are Clyote Transform's to
 /// reach when it runs, so those two checks pass.
 pub(super) struct TransformProbes {
     pub(super) pipeline: PathBuf,

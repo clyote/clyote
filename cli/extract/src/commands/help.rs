@@ -1,10 +1,9 @@
 //! `clyote help`: print command help text or emit the parser-derived command tree as JSON.
-use std::path::Path;
 use std::process::ExitCode;
 
 use clap::CommandFactory;
 use clyote_runtime::companion::{
-    ENRICH, LocationSource, TRANSFORM, Tool, companion_command, installed, verify,
+    ENRICH, Located, LocationSource, TRANSFORM, Tool, installed, verify,
 };
 use clyote_runtime::help::{CompanionInfo, HelpTree, run_help_command_with_companions};
 
@@ -17,8 +16,8 @@ pub(crate) struct HelpArgs {
 
 /// Probe a verified companion's top-level commands via `<tool> help --json`, falling back to its
 /// declared command list if the probe does not return a `HelpTree`.
-fn companion_commands(tool: &Tool, program: &Path) -> Vec<String> {
-    if let Ok(output) = companion_command(program).args(["help", "--json"]).output()
+fn companion_commands(tool: &Tool, located: &Located) -> Vec<String> {
+    if let Ok(output) = located.command().args(["help", "--json"]).output()
         && output.status.success()
         && let Ok(tree) = serde_json::from_slice::<HelpTree>(&output.stdout)
     {
@@ -43,23 +42,31 @@ fn companion_commands(tool: &Tool, program: &Path) -> Vec<String> {
 /// Build the `companions` JSON entries and the human-readable companions section for `clyote help`.
 fn inspect_companions() -> (Vec<CompanionInfo>, String) {
     let mut infos = Vec::new();
-    let mut lines = vec!["Companion tools (separate executables, same release):".to_owned()];
+    let mut lines = vec!["Companion tools (same release):".to_owned()];
 
     for tool in [&TRANSFORM, &ENRICH] {
         let verified = installed(tool).and_then(|located| {
-            let version = verify(tool, &located.path)?;
+            let version = verify(tool, &located)?;
             Ok((located, version))
         });
         match verified {
             Ok((located, version)) => {
-                let where_found = match located.source {
-                    LocationSource::Beside => "found beside clyote".to_owned(),
-                    LocationSource::Env => format!("found via {}", tool.bin_env),
+                let (where_found, call) = match located.source {
+                    LocationSource::Own(word) => (
+                        "built into clyote".to_owned(),
+                        format!("clyote {}", word.unwrap_or_default()),
+                    ),
+                    LocationSource::Beside => {
+                        ("found beside clyote".to_owned(), tool.name.to_owned())
+                    }
+                    LocationSource::Env => {
+                        (format!("found via {}", tool.bin_env), tool.name.to_owned())
+                    }
                 };
-                let commands = companion_commands(tool, &located.path).join(", ");
+                let commands = companion_commands(tool, &located).join(", ");
                 lines.push(format!(
-                    "  {:<8} {where_found} ({version})   commands: {commands}   run `{} help`",
-                    tool.name, tool.name
+                    "  {:<8} {where_found} ({version})   commands: {commands}   run `{call} help`",
+                    tool.name
                 ));
                 infos.push(CompanionInfo {
                     binary: tool.name.to_owned(),
@@ -71,8 +78,8 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
             }
             Err(_) => {
                 lines.push(format!(
-                    "  {:<8} not found: install `{}` from the same release, or set {} to its absolute path",
-                    tool.name, tool.name, tool.bin_env
+                    "  {:<8} not found: use a clyote that builds it in, or set {} to a `{}` of the same release",
+                    tool.name, tool.bin_env, tool.name
                 ));
                 infos.push(CompanionInfo {
                     binary: tool.name.to_owned(),

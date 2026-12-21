@@ -1,15 +1,17 @@
-//! `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp`: the process becomes the sibling
-//! executable.
+//! `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp`, when this executable does not
+//! run the surface itself: the process becomes another executable.
 //!
-//! The sibling is found by the rule of the parent module (`CLYOTE_<TOOL>_BIN`, then the file beside
-//! the calling executable, never `PATH`) and must report this release (`verify`). Then it gets the
-//! arguments that follow the word, with the same standard streams and the same environment. On Unix
-//! the process is replaced (`exec`), so the exit code, the signals, the process id and every byte of
-//! the streams are the sibling's, and nothing of `clyote` stays alive between a supervisor and the
-//! tool. Elsewhere the sibling is started and waited for, and its exit code is returned.
+//! The `clyote` binary runs a surface it holds in its own process. This module is for the two other
+//! cases: `CLYOTE_<TOOL>_BIN` names another executable, or this build leaves the surface out and the
+//! executable of the tool's name is beside it. That executable is found by the rule of the parent
+//! module (never `PATH`) and must report this release (`verify`). Then it gets the arguments that
+//! follow the word, with the same standard streams and the same environment. On Unix the process is
+//! replaced (`exec`), so the exit code, the signals, the process id and every byte of the streams are
+//! the other executable's, and nothing of `clyote` stays alive between a supervisor and the tool.
+//! Elsewhere it is started and waited for, and its exit code is returned.
 //!
-//! Nothing here parses an argument, starts logging or telemetry, or reads a document: the sibling
-//! does all of that for itself.
+//! Nothing here parses an argument, starts logging or telemetry, or reads a document: the started
+//! executable does all of that for itself.
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,7 +19,7 @@ use std::process::ExitCode;
 use super::{CLYOTE_OPS, ENRICH, MCP, NOT_FOUND, START_FAILED, TRANSFORM, Tool, locate, verify};
 use crate::exit::EXIT_NOT_STARTED;
 
-/// The words of `clyote` that hand over to a sibling executable, and the executable each starts.
+/// The words of `clyote` that select a command surface, and the surface each selects.
 pub const FORWARDED: [(&str, &Tool); 4] = [
     ("transform", &TRANSFORM),
     ("enrich", &ENRICH),
@@ -25,8 +27,16 @@ pub const FORWARDED: [(&str, &Tool); 4] = [
     ("mcp", &MCP),
 ];
 
-/// The executable that `word`, the first argument after the program name, hands over to; `None` for
-/// any other word.
+/// The word of `clyote` that selects the surface of `tool`; `None` for `clyote` itself.
+pub fn word_of(tool: &Tool) -> Option<&'static str> {
+    FORWARDED
+        .iter()
+        .find(|(_, other)| other.name == tool.name)
+        .map(|&(word, _)| word)
+}
+
+/// The surface that `word`, the first argument after the program name, selects; `None` for any
+/// other word.
 pub fn tool_for(word: &OsStr) -> Option<&'static Tool> {
     FORWARDED
         .iter()
@@ -41,8 +51,8 @@ pub fn prepare(
     env: Option<OsString>,
     current_exe: Option<&Path>,
 ) -> Result<PathBuf, String> {
-    let located = locate(tool, env, current_exe).map_err(|reason| not_found(&reason))?;
-    verify(tool, &located.path)?;
+    let located = locate(tool, env, current_exe, false).map_err(|reason| not_found(&reason))?;
+    verify(tool, &located)?;
     Ok(located.path)
 }
 

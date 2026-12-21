@@ -1,18 +1,28 @@
-//! Companion executable lookup and verification (design P4).
+//! Companion command surfaces: where the code that runs `clyote-ops`, `clyote-mcp`,
+//! `clyote-transform`, `clyote-enrich` or `clyote` is, and its verification (design P4).
 //!
-//! Every Clyote binary resolves another Clyote executable in the same order:
+//! The `clyote` executable holds every surface its Cargo features compile in, and declares them with
+//! [`declare_own_surfaces`]. A caller resolves a surface in this order:
 //! 1. The absolute path in `CLYOTE_<TOOL>_BIN` (`CLYOTE_BIN`, `CLYOTE_OPS_BIN`,
-//!    `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN`). When set, it is the only candidate.
-//! 2. An executable file of the tool's name in the directory of the calling executable.
+//!    `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN`, `CLYOTE_MCP_BIN`). When set, it is the only
+//!    candidate.
+//! 2. This executable, when it holds the surface: the current executable file, run as `clyote` with
+//!    the surface's word. No alias file of another name is needed.
+//! 3. Otherwise (a build that leaves the surface out, or one of the single-surface binaries) an
+//!    executable file of the tool's name in the directory of the calling executable.
 //!
 //! `PATH` is never searched. Before running a companion with user documents, [`verify`] probes
 //! the executable for its product and package version and requires the same ones: `--version --json`
-//! for the transform and enrich executables, `--version` (`<name> <version>`) for the others.
+//! for the transform and enrich surfaces, `--version` (`<name> <version>`) for the others.
 //!
-//! [`forward`] hands the process to a companion for `clyote transform`, `enrich`, `ops` and `mcp`.
+//! [`forward`] hands the process to another executable for `clyote transform`, `enrich`, `ops` and
+//! `mcp`, when this one does not run the surface itself.
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
+
+use clyote_core::product::binary;
 
 pub mod forward;
 
@@ -71,7 +81,7 @@ pub const CLYOTE_OPS: Tool = Tool {
         "completions",
         "help",
     ],
-    install: "Install `clyote-ops` from the same release beside `clyote`, or set CLYOTE_OPS_BIN to its absolute path.",
+    install: "Use a `clyote` built with `ops` (the default), or set CLYOTE_OPS_BIN to a `clyote-ops` of the same release.",
 };
 
 /// The `clyote-mcp` server executable, started by `clyote mcp`.
@@ -80,7 +90,7 @@ pub const MCP: Tool = Tool {
     name: clyote_core::product::binary::MCP,
     probe: Probe::Plain,
     subcommands: &[],
-    install: "Install `clyote-mcp` from the same release beside `clyote`, or set CLYOTE_MCP_BIN to its absolute path.",
+    install: "Use a `clyote` built with `mcp` (the default), or set CLYOTE_MCP_BIN to a `clyote-mcp` of the same release.",
 };
 
 /// Clyote Transform, the transform companion.
@@ -89,7 +99,7 @@ pub const TRANSFORM: Tool = Tool {
     name: clyote_core::product::binary::TRANSFORM,
     probe: Probe::Json,
     subcommands: &["run", "serve", "develop", "validate", "completions", "help"],
-    install: "Install `clyote-transform` from the same release beside `clyote`, or set CLYOTE_TRANSFORM_BIN to its absolute path.",
+    install: "Use a `clyote` built with `transform` (the default), or set CLYOTE_TRANSFORM_BIN to a `clyote-transform` of the same release.",
 };
 
 /// Clyote Enrich, the enrichment companion.
@@ -106,23 +116,68 @@ pub const ENRICH: Tool = Tool {
         "completions",
         "help",
     ],
-    install: "Install `clyote-enrich` from the same release beside `clyote`, or set CLYOTE_ENRICH_BIN to its absolute path.",
+    install: "Use a `clyote` built with `enrich` (the default), or set CLYOTE_ENRICH_BIN to a `clyote-enrich` of the same release.",
 };
 
-/// Where [`locate`] found the executable.
+/// The surfaces this executable holds, by their names; unset in a single-surface binary.
+static OWN_SURFACES: OnceLock<&'static [&'static str]> = OnceLock::new();
+
+/// Declare the surfaces this executable holds (the [`Tool::name`] of each). The `clyote` binary
+/// calls it once, before any surface runs; a later call changes nothing.
+pub fn declare_own_surfaces(names: &'static [&'static str]) {
+    let _ = OWN_SURFACES.set(names);
+}
+
+/// Whether this executable holds the surface of `tool`.
+pub fn is_own(tool: &Tool) -> bool {
+    OWN_SURFACES
+        .get()
+        .is_some_and(|names| names.contains(&tool.name))
+}
+
+/// Where [`locate`] found the surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocationSource {
     /// Explicit absolute path from `Tool::bin_env`.
     Env,
+    /// This executable, with the word that selects the surface; `None` for `clyote` itself.
+    Own(Option<&'static str>),
     /// Sibling file in the directory of the calling executable.
     Beside,
 }
 
-/// A resolved companion executable and how it was found.
+/// A resolved surface: the executable file and how it was found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     pub path: PathBuf,
     pub source: LocationSource,
+}
+
+impl Located {
+    /// The command that runs the surface, with serve authentication tokens stripped. Arguments
+    /// appended to it are the surface's own.
+    pub fn command(&self) -> Command {
+        match self.source {
+            LocationSource::Own(word) => {
+                let mut command = own_command(&self.path);
+                if let Some(word) = word {
+                    command.arg(word);
+                }
+                command
+            }
+            LocationSource::Env | LocationSource::Beside => companion_command(&self.path),
+        }
+    }
+}
+
+/// A command that runs `current_exe`, this executable, as `clyote`, with serve authentication
+/// tokens stripped. The multicall binary picks its surface from the name it is run under, and the
+/// file may be named after another surface (a copy called `clyote-ops`).
+pub fn own_command(current_exe: &Path) -> Command {
+    let mut command = companion_command(current_exe);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::arg0(&mut command, current_exe.with_file_name(binary::CLI));
+    command
 }
 
 /// Locate `tool` using the current process's environment and executable path. Never searches `PATH`.
@@ -131,23 +186,28 @@ pub fn installed(tool: &Tool) -> Result<Located, String> {
         tool,
         std::env::var_os(tool.bin_env),
         std::env::current_exe().ok().as_deref(),
+        is_own(tool),
     )
 }
 
-/// Locate `tool` from an explicit environment variable value or beside `current_exe`.
+/// Locate `tool` from an explicit environment variable value, in `current_exe` when `own` says it
+/// holds the surface, or beside `current_exe`.
 ///
 /// An environment variable that is set and non-empty is the only candidate: a relative or
-/// non-executable path fails instead of falling back. `PATH` is never searched.
+/// non-executable path fails instead of falling back. `PATH` is never searched. A file beside
+/// `current_exe` that is `current_exe` under another name is not found: an alias of a binary that
+/// leaves a surface out does not provide it.
 pub fn locate(
     tool: &Tool,
     env: Option<OsString>,
     current_exe: Option<&Path>,
+    own: bool,
 ) -> Result<Located, String> {
     if let Some(value) = env.filter(|value| !value.is_empty()) {
         let named = PathBuf::from(&value);
         if !named.is_absolute() {
             return Err(format!(
-                "{} is {}, which is not an absolute path. Set it to the absolute path of the `{}` executable, or unset it to search beside the calling executable.\n",
+                "{} is {}, which is not an absolute path. Set it to the absolute path of the `{}` executable, or unset it.\n",
                 tool.bin_env,
                 named.display(),
                 tool.name
@@ -155,7 +215,7 @@ pub fn locate(
         }
         if !is_executable(&named) {
             return Err(format!(
-                "{} names {}, which is not an executable file. Fix the path, or unset {} to search beside the calling executable.\n{}\n",
+                "{} names {}, which is not an executable file. Fix the path, or unset {}.\n{}\n",
                 tool.bin_env,
                 named.display(),
                 tool.bin_env,
@@ -168,11 +228,22 @@ pub fn locate(
         });
     }
 
+    if own && let Some(current) = current_exe {
+        return Ok(Located {
+            path: current.to_path_buf(),
+            source: LocationSource::Own(forward::word_of(tool)),
+        });
+    }
+
     let file = file_name(tool);
     let beside = current_exe
         .and_then(Path::parent)
         .map(|dir| dir.join(&file));
-    if let Some(beside) = beside.as_ref().filter(|candidate| is_executable(candidate)) {
+    if let Some(beside) = beside.as_ref().filter(|candidate| {
+        is_executable(candidate)
+            && (tool.name == binary::CLI
+                || !current_exe.is_some_and(|current| same_file(candidate, current)))
+    }) {
         return Ok(Located {
             path: beside.clone(),
             source: LocationSource::Beside,
@@ -196,6 +267,26 @@ pub fn companion_command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// Whether the two paths are one file, links of either kind followed.
+#[cfg(unix)]
+fn same_file(left: &Path, right: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    match (std::fs::metadata(left), std::fs::metadata(right)) {
+        (Ok(left), Ok(right)) => left.dev() == right.dev() && left.ino() == right.ino(),
+        _ => false,
+    }
+}
+
+/// Whether the two paths resolve to one file.
+#[cfg(not(unix))]
+fn same_file(left: &Path, right: &Path) -> bool {
+    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Identity {
     product: String,
@@ -216,15 +307,15 @@ fn reported_identity(tool: &Tool, stdout: &[u8]) -> Option<(String, String)> {
     }
 }
 
-/// Probe `program` for its product and version (`--version --json`, or `--version` for a tool whose
+/// Probe `located` for its product and version (`--version --json`, or `--version` for a tool whose
 /// [`Probe`] is plain) and require the expected product and package version.
-pub fn verify(tool: &Tool, program: &Path) -> Result<String, String> {
+pub fn verify(tool: &Tool, located: &Located) -> Result<String, String> {
     let version = env!("CARGO_PKG_VERSION");
     let flags: &[&str] = match tool.probe {
         Probe::Json => &["--version", "--json"],
         Probe::Plain => &["--version"],
     };
-    let reason = match companion_command(program).args(flags).output() {
+    let reason = match located.command().args(flags).output() {
         Ok(output) if output.status.success() => match reported_identity(tool, &output.stdout) {
             Some((product, found)) if product == tool.name && found == version => {
                 return Ok(found);
@@ -237,7 +328,7 @@ pub fn verify(tool: &Tool, program: &Path) -> Result<String, String> {
     };
     Err(format!(
         "{INCOMPATIBLE}: {} {reason}. Expected {} {version}. Install {} from the same release as clyote and set {} to its absolute path.",
-        program.display(),
+        located.path.display(),
         tool.name,
         tool.name,
         tool.bin_env
@@ -265,15 +356,15 @@ pub fn validate_quietly(tool: &Tool, args: &[OsString]) -> ToolValidation {
             return ToolValidation::Skipped(message.lines().next().unwrap_or("").to_owned());
         }
     };
-    if let Err(message) = verify(tool, &located.path) {
+    if let Err(message) = verify(tool, &located) {
         return ToolValidation::Failed(message);
     }
-    validate_program(&located.path, args)
+    validate_program(&located, args)
 }
 
-/// Run `program validate <args>...` with stdout/stderr captured and bounded.
-pub fn validate_program(program: &Path, args: &[OsString]) -> ToolValidation {
-    let mut command = companion_command(program);
+/// Run `<surface> validate <args>...` with stdout/stderr captured and bounded.
+pub fn validate_program(located: &Located, args: &[OsString]) -> ToolValidation {
+    let mut command = located.command();
     command.arg("validate").args(args);
     match command.output() {
         Ok(output) if output.status.success() => ToolValidation::Passed,
@@ -287,9 +378,10 @@ pub fn validate_program(program: &Path, args: &[OsString]) -> ToolValidation {
             text.truncate(end);
             ToolValidation::Failed(text.trim().to_owned())
         }
-        Err(error) => {
-            ToolValidation::Skipped(format!("could not start {}: {error}", program.display()))
-        }
+        Err(error) => ToolValidation::Skipped(format!(
+            "could not start {}: {error}",
+            located.path.display()
+        )),
     }
 }
 

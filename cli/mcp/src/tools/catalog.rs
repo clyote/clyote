@@ -417,7 +417,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "transform_run",
         title: "Run Clyote Transform on a pipeline",
-        description: "Run `clyote-transform run --json --quiet --pipeline <path>`: run the `transform` block of a Pipeline document. It reads the input, a `view` or `files` source, runs one SQL file per output and commits the outputs to a destination of type `gcs` or `local`. This writes. The limits of the Pipeline document apply: the command's limit and resource flags are not offered. `max_runs` defaults to 1. The `clyote-transform` executable must be beside clyote-mcp or given with `CLYOTE_TRANSFORM_BIN`; without it the tool is not offered.",
+        description: "Run `clyote-transform run --json --quiet --pipeline <path>`: run the `transform` block of a Pipeline document. It reads the input, a `view` or `files` source, runs one SQL file per output and commits the outputs to a destination of type `gcs` or `local`. This writes. The limits of the Pipeline document apply: the command's limit and resource flags are not offered. `max_runs` defaults to 1. The tool is offered only when the server has Clyote Transform: built into its executable, or `clyote-transform` beside it or named by `CLYOTE_TRANSFORM_BIN`.",
         class: Class::Writes("writes_destination"),
         network: true,
         companion: Some(Companion::Transform),
@@ -445,7 +445,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "enrich_run",
         title: "Run Clyote Enrich on a pipeline",
-        description: "Run `clyote-enrich run --json --quiet --pipeline <path> --max-runs <n>`: run the `enrich` block of a Pipeline document. The rows of its input go to a model, and the model's answers are committed to a destination of type `gcs` or `local`. This calls a paid model service and writes. No argument has a default that spends: `max_runs` must be given, and the Pipeline document must set `enrich.budget.max_tokens` (`clyote-enrich` refuses the run without it) and the installation's `CLYOTE_TOKEN_LIMIT`, when set in the server's environment, is passed on. Calls go only to Google's Vertex origin, and a pipeline with an `audio` block is refused. The `clyote-enrich` executable must be beside clyote-mcp or given with `CLYOTE_ENRICH_BIN`; without it the tool is not offered.",
+        description: "Run `clyote-enrich run --json --quiet --pipeline <path> --max-runs <n>`: run the `enrich` block of a Pipeline document. The rows of its input go to a model, and the model's answers are committed to a destination of type `gcs` or `local`. This calls a paid model service and writes. No argument has a default that spends: `max_runs` must be given, and the Pipeline document must set `enrich.budget.max_tokens` (`clyote-enrich` refuses the run without it) and the installation's `CLYOTE_TOKEN_LIMIT`, when set in the server's environment, is passed on. Calls go only to Google's Vertex origin, and a pipeline with an `audio` block is refused. The tool is offered only when the server has Clyote Enrich: built into its executable, or `clyote-enrich` beside it or named by `CLYOTE_ENRICH_BIN`.",
         class: Class::Spends,
         network: true,
         companion: Some(Companion::Enrich),
