@@ -311,8 +311,11 @@ impl Workdir {
                             Some(clyote_core::product::document::VIEW_KIND) => "view",
                             Some(kind) => kind,
                         };
+                        // The stages of a `view` or `files` source read it in place, without
+                        // an extraction, and `run` is how they run.
+                        let in_place = staged && matches!(source_type, "view" | "files");
                         match usage {
-                            Use::Read | Use::Write if source_type != "api" => {
+                            Use::Read | Use::Write if source_type != "api" && !in_place => {
                                 return Err(Refusal::new(
                                     SOURCE_TYPE_REFUSED,
                                     argument,
@@ -338,7 +341,7 @@ impl Workdir {
                             }
                             _ => {}
                         }
-                        if usage == Use::Companion {
+                        if usage == Use::Companion || in_place {
                             let manifest_base = checked.parent().unwrap_or(&self.root);
                             // Only a `files` or a `view` manifest names files a companion reads.
                             // The `path` of an `api` stream is a URL path of the API, which a

@@ -32,11 +32,10 @@ pub(super) fn help(
         return Err(Stop::Refused(Refusal::new(
             ARGUMENT_INVALID,
             &pointer("command"),
-            "Give the words of a command, such as `pipeline create`.",
+            "Give the words of a command, such as `create pipeline`.",
         )));
     }
     let companion = match words.first() {
-        Some(&"transform") => Some(Companion::Transform),
         Some(&"enrich") => Some(Companion::Enrich),
         Some(&"ops") => Some(Companion::Ops),
         _ => None,
@@ -203,12 +202,12 @@ mod tests {
         let run = compact(&tree, &[], &["run"]);
         assert_eq!(run["command"], "clyote run");
         assert!(run["arguments"].is_array(), "{run}");
-        let group = compact(&tree, &[], &["pipeline"]);
+        let group = compact(&tree, &[], &["create"]);
         let listed = group["commands"].as_array().unwrap();
         assert!(
             listed
                 .iter()
-                .any(|entry| entry["command"] == "clyote pipeline create"),
+                .any(|entry| entry["command"] == "clyote create pipeline"),
             "{group}"
         );
     }

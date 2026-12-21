@@ -4,7 +4,7 @@
   "output": {
     "commands": [
       {"command": "clyote run", "about": "Run a pipeline"},
-      {"command": "clyote pipeline", "subcommands": ["add", "create", "list"]}
+      {"command": "clyote create", "subcommands": ["manifest", "pipeline", "stage"]}
     ],
     "more": "Call help with `command` for one command."
   }

@@ -14,7 +14,7 @@
 //!
 //! - [`runtime`]: the commands that read, validate and run a Pipeline, and the state commands;
 //! - [`authoring`]: the manifest, source, destination and Pipeline commands;
-//! - [`repair`]: `repair plan`, `run`, `list` and `abandon`;
+//! - [`repair`]: `repair` and `list repairs`;
 //! - [`transform`], [`enrich`], [`ops`]: the companions;
 //! - [`help`]: the command tree that all four binaries print.
 //!
@@ -68,6 +68,9 @@ pub(super) struct Success {
     properties: Vec<(&'static str, Value)>,
     /// The keys a success always carries.
     required: Vec<&'static str>,
+    /// The keys a success carries instead of `required` in the other form of the command, such as
+    /// `sample` with `all`. Empty: there is no other form.
+    alternative: Vec<&'static str>,
     /// The result is made by the server itself, with no `exit_code` (`explain`): the shape holds
     /// for every result that is not a refusal.
     local: bool,
@@ -78,6 +81,7 @@ pub(super) fn document(output: Value) -> Success {
     Success {
         properties: vec![("output", output)],
         required: vec!["output"],
+        alternative: Vec::new(),
         local: false,
     }
 }
@@ -88,11 +92,18 @@ pub(super) fn keys(properties: Vec<(&'static str, Value)>, required: &[&'static 
     Success {
         properties,
         required: required.to_vec(),
+        alternative: Vec::new(),
         local: false,
     }
 }
 
 impl Success {
+    /// The command has a second form, which carries `keys` in place of the required ones.
+    pub(super) fn or(mut self, keys: &[&'static str]) -> Self {
+        self.alternative = keys.to_vec();
+        self
+    }
+
     /// The result is the server's own: `explain` runs no command, so it has no `exit_code`.
     pub(super) fn local(mut self) -> Self {
         self.local = true;
@@ -169,7 +180,12 @@ fn envelope(success: Option<Success>) -> Value {
         shaped.insert((*key).to_owned(), shape.clone());
     }
     let mut holds = json!({"properties": shaped});
-    if !success.required.is_empty() {
+    if !success.alternative.is_empty() {
+        holds["anyOf"] = json!([
+            {"required": success.required},
+            {"required": success.alternative},
+        ]);
+    } else if !success.required.is_empty() {
         holds["required"] = json!(success.required);
     }
     json!({
@@ -185,12 +201,17 @@ fn envelope(success: Option<Success>) -> Value {
     })
 }
 
+/// A document that has one of these shapes: a verb has one tool, and what it prints depends on
+/// what it was asked for.
+pub(super) fn any_of<const N: usize>(shapes: [Value; N]) -> Value {
+    json!({"anyOf": shapes.to_vec()})
+}
+
 /// What the result of tool `name` holds when its command succeeded.
 fn success(name: &str) -> Option<Success> {
     runtime::success(name)
         .or_else(|| authoring::success(name))
         .or_else(|| repair::success(name))
-        .or_else(|| transform::success(name))
         .or_else(|| enrich::success(name))
         .or_else(|| ops::success(name))
         .or_else(|| help::success(name))
@@ -256,7 +277,6 @@ mod tests {
             .iter()
             .chain(authoring::NAMES)
             .chain(repair::NAMES)
-            .chain(transform::NAMES)
             .chain(enrich::NAMES)
             .chain(ops::NAMES)
             .chain(help::NAMES)
@@ -268,7 +288,6 @@ mod tests {
             runtime::NAMES.len(),
             authoring::NAMES.len(),
             repair::NAMES.len(),
-            transform::NAMES.len(),
             enrich::NAMES.len(),
             ops::NAMES.len(),
             help::NAMES.len(),
@@ -350,7 +369,7 @@ mod tests {
     /// The tools whose only key of a success is absent when the command printed nothing: the
     /// shape requires no key of them (an export with no record, a maintenance of no table, a
     /// result written to a file).
-    const OPTIONAL_OUTPUT: &[&str] = &["ops_export", "iceberg_maintain", "transform_develop"];
+    const OPTIONAL_OUTPUT: &[&str] = &["export", "ops_iceberg"];
 
     /// Every tool, the ones that real runs cannot reach (a service, a model, a build feature) among
     /// them, has a recorded success that its schema accepts, and the schema is not empty: a key it
@@ -376,7 +395,13 @@ mod tests {
             if name != "explain" {
                 assert_eq!(body["exit_code"], 0, "{name} records a success");
             }
-            let required: Vec<&str> = schema["then"]["required"]
+            let holds = &schema["then"];
+            let required = if holds["required"].is_array() {
+                &holds["required"]
+            } else {
+                &holds["anyOf"][0]["required"]
+            };
+            let required: Vec<&str> = required
                 .as_array()
                 .map(|keys| keys.iter().filter_map(Value::as_str).collect())
                 .unwrap_or_default();

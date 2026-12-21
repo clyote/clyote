@@ -11,11 +11,11 @@
 //! compiler's recursion limit.
 use serde_json::{Map, Value, json};
 
-use super::{Success, counter, document, object};
+use super::{Success, any_of, counter, document, object};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
-pub(super) const NAMES: &[&str] = &["repair_plan", "repair_run", "repair_list", "repair_abandon"];
+pub(super) const NAMES: &[&str] = &["repair", "list_repairs"];
 
 /// A JSON object of schemas from `(name, schema)` pairs.
 pub(super) fn props<const N: usize>(pairs: [(&str, Value); N]) -> Value {
@@ -140,7 +140,7 @@ fn partitions() -> Value {
     )
 }
 
-/// What `repair plan --json` prints.
+/// What `repair --plan --json` prints.
 fn plan() -> Value {
     let range = object(
         props([
@@ -288,7 +288,7 @@ fn plan() -> Value {
     )
 }
 
-/// What `repair run --json` prints.
+/// What `repair --json` prints.
 fn run() -> Value {
     let windows = object(
         props([
@@ -539,10 +539,8 @@ fn abandon() -> Value {
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(document(match name {
-        "repair_plan" => plan(),
-        "repair_run" => run(),
-        "repair_list" => list(),
-        "repair_abandon" => abandon(),
+        "repair" => any_of([plan(), run(), abandon()]),
+        "list_repairs" => list(),
         _ => return None,
     }))
 }

@@ -13,10 +13,10 @@ use crate::confine::Refusal;
 /// A companion is neither held by the server's executable nor beside it, or the path given for it is
 /// not an absolute path to a file, or the file does not report this product and version.
 pub(crate) const UNAVAILABLE: &str = "CLY-MCP-COMPANION-UNAVAILABLE";
-/// A pipeline given to `enrich_run` names a model endpoint other than Google's Vertex origin, or
+/// A pipeline given to a spending call names a model endpoint other than Google's Vertex origin, or
 /// allows a custom endpoint.
 pub(crate) const ENDPOINT_REFUSED: &str = "CLY-MCP-ENDPOINT-REFUSED";
-/// A pipeline given to `enrich_run` has an `audio` block. `clyote enrich` would then read the audio files
+/// A pipeline given to a spending call has an `audio` block. `clyote enrich` would then read the audio files
 /// that the rows name, from places the Pipeline document does not name.
 pub(crate) const AUDIO_REFUSED: &str = "CLY-MCP-AUDIO-REFUSED";
 
@@ -106,7 +106,7 @@ pub(crate) fn reports_this_release(companion: Companion, output: &[u8]) -> bool 
     identity["product"] == companion.command() && identity["version"] == env!("CARGO_PKG_VERSION")
 }
 
-/// Refuses an `enrich_run` that could send anything outside Google's Vertex origin or read a local
+/// Refuses a Pipeline that could send anything outside Google's Vertex origin or read a local
 /// file.
 ///
 /// Spending is not checked here: `clyote enrich` enforces its token limits for every caller (the stage's

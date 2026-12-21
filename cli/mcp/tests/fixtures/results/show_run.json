@@ -1,0 +1,13 @@
+{
+  "exit_code": 0,
+  "output": {
+    "pipeline_id": "orders",
+    "run_id": "6f1c3a52-0d4e-4a43-9c3e-1d1c2f9a0002",
+    "state": "succeeded",
+    "attempt_id": "a1",
+    "created_at": "2026-12-01T10:00:00Z",
+    "finished_at": "2026-12-01T10:02:00Z",
+    "run_record": "_clyote/runs/orders/6f1c3a52-0d4e-4a43-9c3e-1d1c2f9a0002.json",
+    "execution_reference": null
+  }
+}

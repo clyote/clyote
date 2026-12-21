@@ -8,7 +8,6 @@ use clyote_core::authoring::{MAX_DOCUMENTATION, MAX_STREAMS};
 
 const PIPELINE: &str =
     "Pipeline YAML file, inside the working directory, as the documents it links.";
-const CLYOTE_ENRICH_PIPELINE: &str = "Pipeline YAML file with an `enrich` block: Vertex origin, no `audio`, and its SHA-256 approved in CLYOTE_ENRICH_MCP_PIPELINE_SHA256.";
 /// What `confirm` is, for every tool that deletes or resets.
 const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
@@ -48,7 +47,15 @@ macro_rules! command_tool {
                 }
                 if !positional.is_empty() {
                     argv.push("--".into());
-                    argv.extend(positional.iter().filter_map(|name| arguments.text(name)).map(OsString::from));
+                    // A value that is a file is named by the path the guard resolved.
+                    argv.extend(positional.iter().filter_map(|name| {
+                        let file = admitted.path(name);
+                        if file.as_os_str().is_empty() {
+                            arguments.text(name).map(OsString::from)
+                        } else {
+                            Some(file.into())
+                        }
+                    }));
                 }
                 let captured = match $companion {
                     Some(companion) => {
@@ -92,7 +99,7 @@ const OPTIONAL_CONFIRM: Property = optional("confirm", Kind::Confirm, CONFIRM);
 const OPERATION: Property = optional("operation", Kind::Text, "Classification operation name.");
 
 mod repair;
-use repair::{REPAIR_ABANDON, REPAIR_LIST, REPAIR_PLAN, REPAIR_RUN};
+use repair::{LIST_REPAIRS, REPAIR};
 pub(crate) use repair::{REPAIR_REPLACE, replaces_rows};
 
 pub(super) fn path_flag(flag: &str, path: &Path) -> OsString {
@@ -104,28 +111,9 @@ pub(super) fn path_flag(flag: &str, path: &Path) -> OsString {
 
 pub(crate) const TOOLS: &[Tool] = &[
     Tool {
-        name: "validate",
-        title: "Validate a pipeline",
-        description: "Check a pipeline and the source, destination and manifest it links, offline. Each diagnostic names a code, a document and the path of the field.",
-        class: Class::Read,
-        network: false,
-        companion: None,
-        one_of: &["pipeline", "serve_project"],
-        properties: &[
-            optional("pipeline", Kind::Pipeline(Use::Validate), PIPELINE),
-            optional(
-                "serve_project",
-                Kind::ServeProject,
-                "Serve project file inside the working directory.",
-            ),
-            DETAILED,
-        ],
-        call: validate,
-    },
-    Tool {
         name: "explain",
         title: "Explain a diagnostic code",
-        description: "The meaning of a diagnostic code and the action that resolves it.",
+        description: "`clyote explain`: the meaning of a diagnostic code and the action that resolves it.",
         class: Class::Read,
         network: false,
         companion: None,
@@ -138,455 +126,30 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: explain,
     },
     Tool {
-        name: "discover",
-        title: "List streams and schemas",
-        description: "The streams the source of a pipeline offers, with their JSON Schema and sync modes. May call the source.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[required("pipeline", Kind::Pipeline(Use::Read), PIPELINE)],
-        call: discover,
-    },
-    Tool {
-        name: "sample",
-        title: "Read a sample",
-        description: "`clyote sample`: read a few pages from the source and check them against the schema. Writes nothing and saves no state.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
-            optional(
-                "pages",
-                Kind::Integer { min: 1, max: 10 },
-                "Pages per stream. Default 1.",
-            ),
-            optional(
-                "show",
-                Kind::Integer { min: 1, max: 100 },
-                "Records to return, which can hold personal data. Default none.",
-            ),
-            DETAILED,
-        ],
-        call: sample,
-    },
-    Tool {
-        name: "check",
-        title: "Run the check of a manifest",
-        description: "Run the check the manifest declares. Writes nothing.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
-            DETAILED,
-        ],
-        call: check,
-    },
-    Tool {
-        name: "read",
-        title: "Read records without writing",
-        description: "Read the selected streams and return records and the state reached. Writes nothing. Reads the whole stream: a large one is refused with CLY-RUN-BUDGET, so use `sample` first.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
-            optional(
-                "max_returned_records",
-                Kind::Integer { min: 1, max: 1000 },
-                "Records to return, from the first one read. Default 50. `records_read` counts all of them.",
-            ),
-        ],
-        call: read,
-    },
-    Tool {
-        name: "manifest_import",
-        title: "Import a manifest",
-        description: "Draft a manifest from an OpenAPI 3 document and return its YAML with a report. Writes no file.",
+        name: "help",
+        title: "Help for a command",
+        description: "Without `command`: the commands of `clyote`. With it, such as `run` or `create manifest`: its arguments and effect.",
         class: Class::Read,
         network: false,
         companion: None,
         one_of: &[],
-        properties: &[
-            required(
-                "from",
-                Kind::Choice(&["openapi"]),
-                "Format of the input (`--from`): `openapi`, an OpenAPI 3 document saved in the working directory.",
-            ),
-            required(
-                "input",
-                Kind::Path,
-                "Path of the OpenAPI document, inside the working directory.",
-            ),
-            optional(
-                "id",
-                Kind::Text,
-                "The `id` of the manifest written. Default: the name of the input file, or of its directory when the file is named `manifest`.",
-            ),
-        ],
-        call: manifest_import,
+        properties: &[optional(
+            "command",
+            Kind::Text,
+            "Command words, without `clyote`.",
+        )],
+        call: help::help,
     },
     Tool {
-        name: "manifest_create",
-        title: "Create a manifest",
-        description: "Write a minimal manifest from the base URL, streams and authentication, offline, and return its YAML. Writes no file; takes no credential value; fetches nothing.",
-        class: Class::Read,
-        network: false,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required(
-                "id",
-                Kind::Text,
-                "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters.",
-            ),
-            required(
-                "base_url",
-                Kind::Text,
-                "The base URL of the API, `https://` only, without user information, query or fragment.",
-            ),
-            required(
-                "stream",
-                Kind::Texts { max: MAX_STREAMS },
-                "One entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL.",
-            ),
-            optional(
-                "records_path",
-                Kind::Texts { max: MAX_STREAMS },
-                "Where the records are inside a stream's response, `NAME=FIELD[.FIELD...]`. Without it the response is read as the records.",
-            ),
-            optional(
-                "primary_key",
-                Kind::Texts { max: MAX_STREAMS },
-                "The primary key of a stream, `NAME=FIELD[,FIELD...]`; several fields make a composite key.",
-            ),
-            optional(
-                "auth",
-                Kind::Choice(&["none", "bearer", "api_key", "basic"]),
-                "How the API authenticates a request. Default `none`.",
-            ),
-            optional(
-                "auth_header",
-                Kind::Text,
-                "With `auth` `api_key`: the header that carries the key.",
-            ),
-            optional(
-                "auth_param",
-                Kind::Text,
-                "With `auth` `api_key`: the query parameter that carries the key.",
-            ),
-            optional(
-                "documentation",
-                Kind::Texts {
-                    max: MAX_DOCUMENTATION,
-                },
-                "Documentation the manifest is written from: an `https://` URL without user information, query or fragment, or a relative path. It is recorded in the `description` and never opened or fetched.",
-            ),
-        ],
-        call: manifest_create,
-    },
-    Tool {
-        name: "source_describe",
-        title: "Describe a manifest",
-        description: "The streams of one manifest and the values its `pipeline create` needs. Sends no request.",
-        class: Class::Read,
-        network: false,
-        companion: None,
-        one_of: &[],
-        properties: &[required("id", Kind::Text, "Manifest id."), DIR],
-        call: source_describe,
-    },
-    Tool {
-        name: "manifest_infer_schema",
-        title: "Infer stream schemas",
-        description: "Sample the source and return the manifest YAML with the schema of each stream. Writes no file.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
-            optional(
-                "stream",
-                Kind::Text,
-                "Infer only this stream. Default: every selected stream.",
-            ),
-            optional(
-                "max_pages",
-                Kind::Integer { min: 1, max: 10 },
-                "Pages to read per stream. Default 3.",
-            ),
-            optional(
-                "max_records",
-                Kind::Integer { min: 1, max: 5000 },
-                "Records to sample in all. Default 500.",
-            ),
-        ],
-        call: manifest_infer_schema,
-    },
-    Tool {
-        name: "manifest_detect_pagination",
-        title: "Detect pagination",
-        description: "Probe one stream with at most three GET requests and return the manifest YAML with the pagination found. Writes no file.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
-            required("stream", Kind::Text, "The stream to probe."),
-            optional(
-                "max_requests",
-                Kind::Integer { min: 1, max: 3 },
-                "GET requests allowed. Default 2.",
-            ),
-        ],
-        call: manifest_detect_pagination,
-    },
-    Tool {
-        name: "status",
-        title: "Status of a run",
-        description: "One run (`run_id`) or the newest runs of a pipeline: outcome, rows and exit code. Reads a `gcs`, `bigquery` or `duckdb` destination; for `local`, the result of `run` says it.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Status), PIPELINE),
-            optional(
-                "run_id",
-                Kind::Text,
-                "The id of one run, a UUID. Omit it to list the newest runs.",
-            ),
-            optional(
-                "limit",
-                Kind::Integer { min: 1, max: 100 },
-                "How many of the newest runs to list when no run_id is given. Default 10.",
-            ),
-        ],
-        call: status,
-    },
-    Tool {
-        name: "state_show",
-        title: "Committed state of a pipeline",
-        description: "The committed state of each stream (`gcs`, `bigquery` or `duckdb`): last run, schema version and cursor kind, never cursor values.",
-        class: Class::Read,
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[required("pipeline", Kind::Pipeline(Use::Status), PIPELINE)],
-        call: state_show,
-    },
-    Tool {
-        name: "run",
-        title: "Run a pipeline",
-        description: "Read the selected streams, commit them to the destination and run the `transform` stages; `enrich` stages do not run here. This writes: ask the person first. A call stops after 900 seconds.",
-        class: Class::Writes("writes_destination"),
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
-            optional(
-                "max_runs",
-                Kind::Integer { min: 1, max: 1000 },
-                "Runs in all, up to 1000, while each succeeds leaving windows for the next. Default 1. A streaming source ignores it.",
-            ),
-            optional(
-                "idempotency_key",
-                Kind::Text,
-                "Names this run: a run started again with the same key returns the outcome of the first.",
-            ),
-            DETAILED,
-        ],
-        call: run,
-    },
-    Tool {
-        name: "state_reset",
-        title: "Reset the state of one stream",
-        description: "Delete the saved state of one stream (a `gcs`, `local` or `bigquery` store), so its next incremental run reads from the start. Needs `confirm`.",
-        class: Class::Deletes {
-            effect: "state_reset",
-            scope: Some("stream"),
-        },
-        network: true,
-        companion: None,
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Destination), PIPELINE),
-            required(
-                "stream",
-                Kind::Text,
-                "The stream to reset: its name, or `namespace/name`.",
-            ),
-            required("confirm", Kind::Confirm, CONFIRM),
-        ],
-        call: state_reset,
-    },
-    REPAIR_PLAN,
-    REPAIR_RUN,
-    REPAIR_LIST,
-    REPAIR_ABANDON,
-    Tool {
-        name: "transform_run",
-        title: "Run `clyote transform` on a pipeline",
-        description: "Run the `transform` stage of a pipeline on a `view` or `files` input and commit to `gcs` or `local`. This writes.",
-        class: Class::Writes("writes_destination"),
-        network: true,
-        companion: Some(Companion::Transform),
-        one_of: &[],
-        properties: &[
-            required("pipeline", Kind::Pipeline(Use::Companion), PIPELINE),
-            optional(
-                "max_runs",
-                Kind::Integer { min: 1, max: 1000 },
-                "Runs in all, up to 1000, while each succeeds leaving windows for the next. Default 1.",
-            ),
-            optional(
-                "idempotency_key",
-                Kind::Text,
-                "Names this run: a run started again with the same key returns the outcome of the first.",
-            ),
-            optional(
-                "stage",
-                Kind::Text,
-                "The stage to run: its key under the tool's key of the Pipeline (`--stage`). Needed only when the Pipeline holds more than one stage of the tool.",
-            ),
-            DETAILED,
-        ],
-        call: transform_run,
-    },
-    Tool {
-        name: "enrich_run",
-        title: "Run `clyote enrich` on a pipeline",
-        description: "Run the `enrich` stage of a pipeline: rows go to a paid model and answers are committed. It spends and writes: ask the person first. No argument has a default that spends.",
-        class: Class::Spends,
-        network: true,
-        companion: Some(Companion::Enrich),
-        one_of: &[],
-        properties: &[
-            required(
-                "pipeline",
-                Kind::Pipeline(Use::Companion),
-                CLYOTE_ENRICH_PIPELINE,
-            ),
-            required(
-                "max_runs",
-                Kind::Integer { min: 1, max: 1000 },
-                "Runs in all, up to 1000, while each succeeds leaving windows for the next. Required: the number of runs that may spend is given, never assumed.",
-            ),
-            optional(
-                "idempotency_key",
-                Kind::Text,
-                "Names this run: a run started again with the same key returns the outcome of the first.",
-            ),
-            optional(
-                "backfill",
-                Kind::Text,
-                "Analysis fields to backfill, comma-separated. The input is read from its start, and the model is asked only for the missing fields; rows that need nothing make no call.",
-            ),
-            optional(
-                "stage",
-                Kind::Text,
-                "The stage to run: its key under the tool's key of the Pipeline (`--stage`). Needed only when the Pipeline holds more than one stage of the tool.",
-            ),
-            DETAILED,
-        ],
-        call: enrich_run,
-    },
-    command_tool!(
-        "source_list",
-        "List the manifests shipped with Clyote and those in the bundle.",
-        Class::Read,
-        false,
-        None,
-        ["source", "list"],
-        [DIR],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "source_pull",
-        "Download one published version of an official manifest into the bundle's manifests folder, checked against the SHA-256 of the published index. A manifest already there is replaced only with `replace`; stored cursors are kept. It sends requests to the public repository of Clyote.",
-        Class::Writes("writes_files"),
-        true,
-        None,
-        ["source", "pull"],
-        [
-            required(
-                "id",
-                Kind::Text,
-                "Manifest id, optionally followed by @ and a version as x.y.z, for example `pokeapi@0.1.0`. Without a version: the newest one this clyote supports."
-            ),
-            DIR,
-            optional(
-                "replace",
-                Kind::Boolean,
-                "Replace the manifest of the bundle when it differs from the one pulled."
-            )
-        ],
-        ["id"],
-        ["--json"]
-    ),
-    command_tool!(
-        "destination_list",
-        "List destinations and their availability.",
-        Class::Read,
-        false,
-        None,
-        ["destination", "list"],
-        [],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "destination_describe",
-        "Describe the destination's formats, write modes and values.",
-        Class::Read,
-        false,
-        None,
-        ["destination", "describe"],
-        [required("id", Kind::Text, "Destination id.")],
-        ["id"],
-        ["--json"]
-    ),
-    command_tool!(
-        "destination_check",
-        "Check write access to the destination of a pipeline.",
-        Class::Writes("writes_destination"),
-        true,
-        None,
-        ["destination", "check"],
-        [DESTINATION_PIPELINE, TIMEOUT],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "pipeline_list",
-        "List the Pipelines of a bundle.",
-        Class::Read,
-        false,
-        None,
-        ["pipeline", "list"],
-        [DIR],
-        [],
-        ["--json"]
-    ),
-    Tool {
-        name: "pipeline_create",
-        title: "Create a Pipeline",
-        description: "Write the pipeline that connects a source manifest to a destination. Secrets are references. Existing files are replaced only with `force`.",
+        name: "create_pipeline",
+        title: "Create a pipeline",
+        description: "`clyote create pipeline`: write the pipeline that connects a source manifest to a destination. Secrets are references. Existing files are replaced only with `force`.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
         one_of: &[],
         properties: &[
-            required("pipeline", Kind::Text, "New Pipeline id."),
+            required("name", Kind::Text, "Id of the new pipeline."),
             required("source", Kind::Text, "Manifest id."),
             optional("destination", Kind::Text, "Destination id."),
             DIR,
@@ -627,12 +190,87 @@ pub(crate) const TOOLS: &[Tool] = &[
             ),
             optional("force", Kind::Boolean, "Replace existing generated files."),
         ],
-        call: pipeline_create,
+        call: create_pipeline,
     },
     Tool {
-        name: "pipeline_add",
-        title: "Add a stage to a Pipeline",
-        description: "Add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. Writes files only; `enrich_input`, `enrich_model` and `enrich_max_tokens` are required for enrich.",
+        name: "create_manifest",
+        title: "Create a manifest",
+        description: "`clyote create manifest`: write a source manifest from a URL and streams, or from an OpenAPI 3 document in the working directory, and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &["url", "from_openapi", "from_registry"],
+        properties: &[
+            required(
+                "name",
+                Kind::Text,
+                "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With `from_registry`: the published name, optionally `@` and a version as x.y.z.",
+            ),
+            optional(
+                "url",
+                Kind::Text,
+                "The base URL of the API, `https://` only, without user information, query or fragment.",
+            ),
+            optional(
+                "stream",
+                Kind::Texts { max: MAX_STREAMS },
+                "With `url`, one entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL.",
+            ),
+            optional(
+                "records_path",
+                Kind::Texts { max: MAX_STREAMS },
+                "Where the records are inside a stream's response, `NAME=FIELD[.FIELD...]`. Without it the response is read as the records.",
+            ),
+            optional(
+                "primary_key",
+                Kind::Texts { max: MAX_STREAMS },
+                "The primary key of a stream, `NAME=FIELD[,FIELD...]`; several fields make a composite key.",
+            ),
+            optional(
+                "auth",
+                Kind::Choice(&["none", "bearer", "api_key", "basic"]),
+                "How the API authenticates a request. Default `none`.",
+            ),
+            optional(
+                "auth_header",
+                Kind::Text,
+                "With `auth` `api_key`: the header that carries the key.",
+            ),
+            optional(
+                "auth_param",
+                Kind::Text,
+                "With `auth` `api_key`: the query parameter that carries the key.",
+            ),
+            optional(
+                "documentation",
+                Kind::Texts {
+                    max: MAX_DOCUMENTATION,
+                },
+                "Documentation the manifest is written from: an `https://` URL without user information, query or fragment, or a relative path. It is recorded in the `description` and never opened or fetched.",
+            ),
+            optional(
+                "from_openapi",
+                Kind::Path,
+                "An OpenAPI 3 document saved in the working directory: the manifest is derived from it.",
+            ),
+            optional(
+                "from_registry",
+                Kind::Boolean,
+                "Download the published manifest, checked against the SHA-256 of the published index.",
+            ),
+            optional(
+                "force",
+                Kind::Boolean,
+                "With `from_registry`: replace the bundle's manifest when it differs. Stored cursors are kept.",
+            ),
+            DIR,
+        ],
+        call: create_manifest,
+    },
+    Tool {
+        name: "create_stage",
+        title: "Add a stage to a pipeline",
+        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. Writes files only; `enrich_input`, `enrich_model` and `enrich_max_tokens` are required for enrich.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -640,14 +278,14 @@ pub(crate) const TOOLS: &[Tool] = &[
         properties: &[
             required("pipeline", Kind::Pipeline(Use::Validate), PIPELINE),
             required(
-                "with",
+                "kind",
                 Kind::Choice(&["transform", "enrich"]),
-                "The tool of the stage (`--with`).",
+                "What the stage does.",
             ),
             optional(
-                "transform_stage",
+                "name",
                 Kind::Text,
-                "The stage id. Default `<pipeline id>-transform`.",
+                "The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`.",
             ),
             optional(
                 "transform_input",
@@ -663,11 +301,6 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "transform_key",
                 Kind::Texts { max: 16 },
                 "The deduplication keys, each `TABLE=COLUMN[,COLUMN]`. Default the stream's primary key.",
-            ),
-            optional(
-                "enrich_stage",
-                Kind::Text,
-                "The stage id. Default `<pipeline id>-enrich`.",
             ),
             optional(
                 "enrich_stream",
@@ -739,115 +372,384 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Model prices for reporting, `INPUT_TEXT,INPUT_AUDIO,OUTPUT`, USD per million tokens.",
             ),
         ],
-        call: pipeline_add,
+        call: create_stage,
     },
     command_tool!(
-        "inspect",
-        "Inspect a local document or run record.",
+        "list_pipelines",
+        "`clyote list pipelines`: the pipeline files of a bundle.",
         Class::Read,
         false,
         None,
-        ["inspect"],
-        [required("file", Kind::Path, "File to inspect.")],
+        ["list", "pipelines"],
+        [DIR],
+        [],
+        ["--json"]
+    ),
+    command_tool!(
+        "list_manifests",
+        "`clyote list manifests`: the manifests Clyote ships and those of the bundle.",
+        Class::Read,
+        false,
+        None,
+        ["list", "manifests"],
+        [DIR],
+        [],
+        ["--json"]
+    ),
+    command_tool!(
+        "list_destinations",
+        "`clyote list destinations`: the destinations and whether this build can run each.",
+        Class::Read,
+        false,
+        None,
+        ["list", "destinations"],
+        [],
         [],
         ["--json"]
     ),
     Tool {
-        name: "help",
-        title: "Help for a command",
-        description: "Without `command`: the commands of `clyote`. With it, such as `run` or `enrich plan`: its arguments and effect.",
+        name: "list_streams",
+        title: "List streams and schemas",
+        description: "`clyote list streams`: the streams the source of a pipeline offers, with their JSON Schema and sync modes. May call the source.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[required("pipeline", Kind::Pipeline(Use::Read), PIPELINE)],
+        call: list_streams,
+    },
+    Tool {
+        name: "list_runs",
+        title: "List runs",
+        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads a `gcs`, `bigquery` or `duckdb` destination; for `local`, the result of `run` says it.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Status), PIPELINE),
+            optional(
+                "limit",
+                Kind::Integer { min: 1, max: 100 },
+                "How many of the newest runs. Default 10.",
+            ),
+        ],
+        call: list_runs,
+    },
+    LIST_REPAIRS,
+    Tool {
+        name: "show_pipeline",
+        title: "Show a pipeline",
+        description: "`clyote show pipeline`: what a pipeline selects, its configuration and its checks, with no secret value. With `stage`: what that stage reads, calls and writes.",
         class: Class::Read,
         network: false,
         companion: None,
         one_of: &[],
-        properties: &[optional(
-            "command",
-            Kind::Text,
-            "Command words, without `clyote`.",
-        )],
-        call: help::help,
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Validate), PIPELINE),
+            STAGE,
+            DETAILED,
+        ],
+        call: show_pipeline,
+    },
+    Tool {
+        name: "show_manifest",
+        title: "Show a manifest",
+        description: "`clyote show manifest`: the streams of one manifest and the values `create pipeline` needs. Sends no request.",
+        class: Class::Read,
+        network: false,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("name", Kind::NameOrFile, "Manifest id, or a manifest file."),
+            DIR,
+        ],
+        call: show_manifest,
     },
     command_tool!(
-        "transform_validate",
-        "Validate the `clyote transform` stages of a Pipeline offline.",
+        "show_destination",
+        "`clyote show destination`: its write modes, formats and the values it asks for.",
         Class::Read,
         false,
-        Some(Companion::Transform),
-        ["validate"],
-        [COMPANION_PIPELINE, DETAILED],
-        [],
+        None,
+        ["show", "destination"],
+        [required(
+            "name",
+            Kind::NameOrFile,
+            "Destination id, or a destination file."
+        )],
+        ["name"],
         ["--json"]
     ),
-    command_tool!(
-        "transform_describe",
-        "Describe the outputs of a `clyote transform` stage.",
-        Class::Read,
-        false,
-        Some(Companion::Transform),
-        ["describe"],
-        [COMPANION_PIPELINE, STAGE],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "enrich_validate",
-        "Validate the `clyote enrich` stages of a Pipeline offline.",
-        Class::Read,
-        false,
-        Some(Companion::Enrich),
-        ["validate"],
-        [COMPANION_PIPELINE, DETAILED],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "enrich_describe",
-        "Describe the outputs and token limits of a `clyote enrich` stage.",
-        Class::Read,
-        false,
-        Some(Companion::Enrich),
-        ["describe"],
-        [
-            COMPANION_PIPELINE,
+    Tool {
+        name: "show_state",
+        title: "Committed state of a pipeline",
+        description: "`clyote show state`: the committed state of each stream (`gcs`, `bigquery` or `duckdb`): last run, schema version and cursor kind, never cursor values.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[required("pipeline", Kind::Pipeline(Use::Status), PIPELINE)],
+        call: show_state,
+    },
+    Tool {
+        name: "show_run",
+        title: "Show one run",
+        description: "`clyote show run`: one run of a pipeline by its id, or a run record file.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required(
+                "run",
+                Kind::NameOrFile,
+                "The id of the run, a UUID, or the file of a run record.",
+            ),
+            optional(
+                "pipeline",
+                Kind::Pipeline(Use::Status),
+                "The pipeline of the run. Required with an id.",
+            ),
+        ],
+        call: show_run,
+    },
+    Tool {
+        name: "detect_pagination",
+        title: "Detect pagination",
+        description: "`clyote detect pagination`: probe one stream with at most three GET requests and return the manifest YAML with the pagination found. Writes no file.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
+            required("stream", Kind::Text, "The stream to probe."),
+            optional(
+                "max_requests",
+                Kind::Integer { min: 1, max: 3 },
+                "GET requests allowed. Default 2.",
+            ),
+        ],
+        call: detect_pagination,
+    },
+    Tool {
+        name: "infer_schema",
+        title: "Infer stream schemas",
+        description: "`clyote infer schema`: sample the source and return the manifest YAML with the schema of each stream. Writes no file.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
+            optional(
+                "stream",
+                Kind::Text,
+                "Infer only this stream. Default: every selected stream.",
+            ),
+            optional(
+                "max_pages",
+                Kind::Integer { min: 1, max: 10 },
+                "Pages to read per stream. Default 3.",
+            ),
+            optional(
+                "max_records",
+                Kind::Integer { min: 1, max: 5000 },
+                "Records to sample in all. Default 500.",
+            ),
+        ],
+        call: infer_schema,
+    },
+    Tool {
+        name: "validate",
+        title: "Validate a pipeline",
+        description: "`clyote validate`: check a pipeline, its stages and the documents it links, offline. Each diagnostic names a code, a document and the path of the field.",
+        class: Class::Read,
+        network: false,
+        companion: None,
+        one_of: &["pipeline", "serve_project"],
+        properties: &[
+            optional("pipeline", Kind::Pipeline(Use::Validate), PIPELINE),
+            optional(
+                "serve_project",
+                Kind::ServeProject,
+                "Serve project file inside the working directory.",
+            ),
             STAGE,
-            optional("table", Kind::Text, "Table to describe."),
-            DETAILED
+            DETAILED,
+        ],
+        call: validate,
+    },
+    Tool {
+        name: "check",
+        title: "Reach source and destination",
+        description: "`clyote check`: reach the source and the destination of a pipeline. Writes nothing.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
+            TIMEOUT,
+            DETAILED,
+        ],
+        call: check,
+    },
+    Tool {
+        name: "sample",
+        title: "Read without writing",
+        description: "`clyote sample`: read a few pages and check them against the schema; writes nothing and saves no state. With `all`, read every record: a large stream is refused with CLY-RUN-BUDGET, so sample pages first. With `stage`, what that stage gives over the committed rows.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
+            optional(
+                "pages",
+                Kind::Integer { min: 1, max: 10 },
+                "Pages per stream. Default 1.",
+            ),
+            optional(
+                "show",
+                Kind::Integer { min: 1, max: 100 },
+                "Records to return, which can hold personal data. Default none.",
+            ),
+            optional(
+                "all",
+                Kind::Boolean,
+                "Read every record of the selected streams and return records and the state reached.",
+            ),
+            optional(
+                "state",
+                Kind::Path,
+                "With `all`: a file with the state an earlier full read returned, to read on from it.",
+            ),
+            optional(
+                "max_returned_records",
+                Kind::Integer { min: 1, max: 1000 },
+                "With `all`: records to return, from the first one read. Default 50. `records_read` counts all of them.",
+            ),
+            STAGE,
+            optional(
+                "input",
+                Kind::Path,
+                "With `stage`: a local Parquet file to run its SQL over instead of the committed rows.",
+            ),
+            DETAILED,
+        ],
+        call: sample,
+    },
+    Tool {
+        name: "run",
+        title: "Run a pipeline",
+        description: "`clyote run`: read the selected streams, commit them to the destination and run the `transform` stages. This writes: ask the person first. `enrich` stages call a paid model and run only with `with_enrich`. With `plan`, say what would run and the most it may cost, and write nothing. A call stops after 900 seconds.",
+        class: Class::Writes("writes_destination"),
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
+            STAGE,
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would happen, and write nothing.",
+            ),
+            optional(
+                "with_enrich",
+                Kind::Boolean,
+                "Also run the enrich stages: spends money. Needs `max_runs`, and the pipeline's SHA-256 approved in CLYOTE_ENRICH_MCP_PIPELINE_SHA256: Vertex origin, no `audio`.",
+            ),
+            optional("no_stages", Kind::Boolean, "Extract only."),
+            BACKFILL,
+            optional(
+                "max_runs",
+                Kind::Integer { min: 1, max: 1000 },
+                "Runs in all, up to 1000, while each succeeds leaving windows for the next. Default 1; no default with `with_enrich`.",
+            ),
+            optional(
+                "idempotency_key",
+                Kind::Text,
+                "Names this run: a run started again with the same key returns the outcome of the first.",
+            ),
+            DETAILED,
+        ],
+        call: run,
+    },
+    Tool {
+        name: "status",
+        title: "Status of a pipeline",
+        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use).",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Status), PIPELINE),
+            STAGE,
+            DETAILED,
+        ],
+        call: status,
+    },
+    command_tool!(
+        "export",
+        "`clyote export`: committed rows as JSON Lines.",
+        Class::Read,
+        true,
+        None,
+        ["export"],
+        [
+            DESTINATION_PIPELINE,
+            STREAM,
+            optional(
+                "max_records",
+                Kind::Integer { min: 1, max: 10000 },
+                "Maximum records to return."
+            )
         ],
         [],
-        ["--json"]
+        ["--jsonl"]
     ),
+    REPAIR,
+    Tool {
+        name: "reset_state",
+        title: "Reset the state of one stream",
+        description: "`clyote reset state`: delete the saved state of one stream (a `gcs`, `local` or `bigquery` store), so its next incremental run reads from the start. Needs `confirm`, or `plan`.",
+        class: Class::Deletes {
+            effect: "state_reset",
+            scope: Some("stream"),
+        },
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
+            required("pipeline", Kind::Pipeline(Use::Destination), PIPELINE),
+            required(
+                "stream",
+                Kind::Text,
+                "The stream to reset: its name, or `namespace/name`.",
+            ),
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would be reset, and write nothing.",
+            ),
+            optional("confirm", Kind::Confirm, CONFIRM),
+        ],
+        call: reset_state,
+    },
     command_tool!(
-        "enrich_plan",
-        "Estimate a `clyote enrich` run without making model calls.",
-        Class::Read,
-        true,
-        Some(Companion::Enrich),
-        ["plan"],
-        [COMPANION_PIPELINE, BACKFILL],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "enrich_status",
-        "List the open batch jobs, the token reservations and the usage of a `clyote enrich` stage, without making model calls.",
-        Class::Read,
-        true,
-        Some(Companion::Enrich),
-        ["status"],
-        [COMPANION_PIPELINE, STAGE],
-        [],
-        ["--json"]
-    ),
-    command_tool!(
-        "iceberg_maintain",
-        "Expire Iceberg snapshots.",
+        "ops_iceberg",
+        "`clyote ops iceberg`: expire old snapshots of the published tables.",
         Class::Deletes {
-            effect: "iceberg_maintain",
+            effect: "iceberg",
             scope: None
         },
         true,
-        None,
-        ["iceberg", "maintain"],
+        Some(Companion::Ops),
+        ["iceberg"],
         [
             DESTINATION_PIPELINE,
             TYPED_CONFIRM,
@@ -892,23 +794,39 @@ pub(crate) const TOOLS: &[Tool] = &[
         []
     ),
     command_tool!(
-        "ops_export",
-        "Export committed rows as JSON Lines.",
-        Class::Read,
+        "ops_attachments_sync",
+        "Copy attachments from a pinned committed stream.",
+        Class::Writes("writes_destination"),
         true,
         Some(Companion::Ops),
-        ["export"],
+        ["attachments", "sync"],
         [
             DESTINATION_PIPELINE,
-            STREAM,
-            optional(
-                "max_records",
-                Kind::Integer { min: 1, max: 10000 },
-                "Maximum records to return."
-            )
+            required("stream", Kind::Text, "Stream name."),
+            required(
+                "pointer_generation",
+                Kind::Integer {
+                    min: 1,
+                    max: u64::MAX
+                },
+                "Commit pointer generation."
+            ),
+            required("descriptor", Kind::Path, "Attachment descriptor file."),
+            required(
+                "format",
+                Kind::Choice(&["parquet", "avro", "csv", "orc", "jsonl"]),
+                "Committed part format."
+            ),
+            required("target_bucket", Kind::Text, "Target Cloud Storage bucket."),
+            required("target_prefix", Kind::Text, "Target object prefix."),
+            required(
+                "allowed_origin",
+                Kind::Text,
+                "An origin permitted for attachment downloads."
+            ),
         ],
         [],
-        ["--jsonl"]
+        []
     ),
     command_tool!(
         "ops_flat_parts",
@@ -1064,30 +982,6 @@ pub(crate) const TOOLS: &[Tool] = &[
         ["--json"]
     ),
     command_tool!(
-        "transform_develop",
-        "Run one local SQL file against one Parquet input.",
-        Class::Read,
-        false,
-        Some(Companion::Transform),
-        ["develop"],
-        [
-            required("input", Kind::Path, "Parquet input file."),
-            required("sql", Kind::Path, "SQL file containing one SELECT."),
-            optional(
-                "output",
-                Kind::OutputPath,
-                "New Parquet file for the result."
-            ),
-            optional(
-                "relation",
-                Kind::Text,
-                "Name of the input relation. Default raw."
-            ),
-        ],
-        [],
-        []
-    ),
-    command_tool!(
         "enrich_taxonomy_propose",
         "Draft a taxonomy with the approved Pipeline and token limits.",
         Class::Spends,
@@ -1158,40 +1052,5 @@ pub(crate) const TOOLS: &[Tool] = &[
         ],
         [],
         ["--json"]
-    ),
-    command_tool!(
-        "ops_attachments_sync",
-        "Copy attachments from a pinned committed stream.",
-        Class::Writes("writes_destination"),
-        true,
-        Some(Companion::Ops),
-        ["attachments", "sync"],
-        [
-            DESTINATION_PIPELINE,
-            required("stream", Kind::Text, "Stream name."),
-            required(
-                "pointer_generation",
-                Kind::Integer {
-                    min: 1,
-                    max: u64::MAX
-                },
-                "Commit pointer generation."
-            ),
-            required("descriptor", Kind::Path, "Attachment descriptor file."),
-            required(
-                "format",
-                Kind::Choice(&["parquet", "avro", "csv", "orc", "jsonl"]),
-                "Committed part format."
-            ),
-            required("target_bucket", Kind::Text, "Target Cloud Storage bucket."),
-            required("target_prefix", Kind::Text, "Target object prefix."),
-            required(
-                "allowed_origin",
-                Kind::Text,
-                "An origin permitted for attachment downloads."
-            ),
-        ],
-        [],
-        []
     ),
 ];

@@ -44,7 +44,7 @@ pub(super) fn summarize(
         .is_error
         .then(|| cause(&reply.body, arguments))
         .flatten();
-    let next = next(name, status, effects_allowed, &reply.body);
+    let next = next(name, status, effects_allowed, arguments, &reply.body);
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
@@ -81,9 +81,11 @@ fn prune(value: &mut Value) {
 fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
     let output = body.get("output");
     match name {
-        "read" => body.get("records_read")?.as_u64(),
-        "sample" | "check" => output?.get("records")?.as_u64(),
-        "run" | "transform_run" | "enrich_run" => Some(
+        "sample" | "check" => body
+            .get("records_read")
+            .or_else(|| output?.get("records"))?
+            .as_u64(),
+        "run" => Some(
             output?
                 .get("outputs")?
                 .as_array()?
@@ -91,7 +93,7 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
                 .filter_map(|item| item.get("records")?.as_u64())
                 .sum(),
         ),
-        "status" => {
+        "list_runs" | "show_run" | "status" => {
             let output = output?;
             output
                 .get("rows")
@@ -151,21 +153,27 @@ fn cause(body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
 }
 
 /// The one step that usually comes next.
-fn next(name: &str, status: &str, effects_allowed: bool, body: &Value) -> Option<&'static str> {
-    let writes = matches!(
-        name,
-        "run" | "transform_run" | "enrich_run" | "repair_run" | "state_reset"
-    );
+fn next(
+    name: &str,
+    status: &str,
+    effects_allowed: bool,
+    arguments: &Map<String, Value>,
+    body: &Value,
+) -> Option<&'static str> {
+    let asked = |argument| arguments.get(argument) == Some(&Value::Bool(true));
+    let planned = asked("plan");
+    let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
     Some(match (status, name) {
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
         ("failed", _) => "Fix the cause, then call this tool again.",
-        ("ok", "manifest_import" | "manifest_create") => {
-            "Save `manifest` as manifests/<id>/manifest.yaml, then call pipeline_create."
+        ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
+        ("ok", "create_manifest") => {
+            "Save `manifest` as manifests/<name>/manifest.yaml, then call create_pipeline."
         }
-        ("ok", "manifest_detect_pagination" | "manifest_infer_schema") => {
+        ("ok", "detect_pagination" | "infer_schema") => {
             "Save `manifest` over the manifest file, then call validate."
         }
-        ("ok", "pipeline_create" | "pipeline_add") => "Call validate, then sample.",
+        ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
         ("ok", "validate") => "Call sample.",
         ("ok", "sample") if effects_allowed => {
             "Compare the rows with the API. run writes: ask the person first."
@@ -173,7 +181,12 @@ fn next(name: &str, status: &str, effects_allowed: bool, body: &Value) -> Option
         ("ok", "sample") => {
             "Compare the rows with the API. To write, the person runs the pipeline."
         }
-        ("ok", "enrich_plan") => "Ask the person before enrich_run: it spends.",
+        ("ok", "repair") if planned => {
+            "Nothing was written. Ask the person, then call repair with the `run_arguments`."
+        }
+        ("ok", "run" | "reset_state") if planned => {
+            "Nothing was written. Ask the person before the call without `plan`."
+        }
         ("ok", "run") if body["output"]["windows_remaining"] == true => {
             "Call run again for the windows that remain."
         }

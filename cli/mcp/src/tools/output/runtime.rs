@@ -1,59 +1,65 @@
-//! The shapes of the commands that validate, read and run a Pipeline, and of the state commands:
-//! `validate`, `explain`, `discover`, `sample`, `check`, `read`, `status`, `state_show`,
-//! `state_reset`, `run`, `inspect` and `iceberg_maintain`.
+//! The shapes of the commands that validate, sample and run a Pipeline, and of those that show
+//! and reset what it committed.
 //!
 //! Each shape is written from the serializer of its command: `clyote validate` prints
 //! `ValidationReport` (`core/core/src/load.rs`) and the notices of
-//! `cli/extract/src/commands/validate.rs`; `discover` prints `DiscoveredStream`
+//! `cli/extract/src/commands/validate.rs`; `list streams` prints `DiscoveredStream`
 //! (`core/core/src/execution/plan.rs`); `sample` and `check` print `ExecutionReport`
-//! (`core/core/src/execution/runner/report.rs`); `read` prints one JSON line for each record and
+//! (`core/core/src/execution/runner/report.rs`); `sample --all` prints one JSON line for each record and
 //! one for the state (`cli/extract/src/commands/read.rs`), which the server gathers; `status` prints
-//! the object of `status_value` or `runs_value` (`cli/extract/src/commands/status.rs`); `state show`
+//! the object of `status_value` or `runs_value` (`cli/extract/src/commands/status.rs`); `show state`
 //! prints `StateView` (`core/core/src/commit/inspection.rs`); `run` prints
 //! `run_result_value_with` (`core/runtime/src/result.rs`).
 use serde_json::{Value, json};
 
-use super::{Success, counter, document, keys, object};
+use super::{Success, any_of, counter, document, enrich, keys, object, transform};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
     "validate",
     "explain",
-    "discover",
+    "list_streams",
     "sample",
     "check",
-    "read",
+    "list_runs",
     "status",
-    "state_show",
-    "state_reset",
+    "show_state",
+    "reset_state",
     "run",
-    "inspect",
-    "iceberg_maintain",
+    "show_pipeline",
+    "show_run",
+    "ops_iceberg",
 ];
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
         "validate" => document(validate()),
         "explain" => document(explain()).local(),
-        "discover" => document(discover()),
-        "sample" | "check" => document(execution_report()),
-        "read" => read(),
-        "status" => document(status()),
-        "state_show" => document(state_show()),
-        "state_reset" => keys(
+        "list_streams" => document(discover()),
+        "sample" => sample(),
+        "check" => document(execution_report()),
+        "list_runs" => document(status()),
+        "status" => document(any_of([status(), stage_status()])),
+        "show_state" => document(state_show()),
+        "reset_state" => keys(
             vec![(
                 "output",
                 json!({
                     "type": "string",
-                    "description": "The lines the command printed: the pointer generation of the reset and what it cleared for the stream."
+                    "description": "The lines the command printed: the pointer generation of the reset and what it cleared for the stream, or, with `plan`, what would be reset."
                 }),
             )],
             &["output"],
         ),
-        "run" => document(run()),
-        "inspect" => document(inspect()),
-        "iceberg_maintain" => keys(
+        "run" => document(any_of([run(), stage_run(), run_plan()])),
+        "show_pipeline" => document(any_of([
+            inspect(),
+            transform::describe(),
+            enrich::describe(),
+        ])),
+        "show_run" => document(any_of([status(), json!({"type": "object"})])),
+        "ops_iceberg" => keys(
             vec![(
                 "output",
                 json!({
@@ -65,6 +71,51 @@ pub(super) fn success(name: &str) -> Option<Success> {
         ),
         _ => return None,
     })
+}
+
+/// `clyote status --stage --json`: the last run of one stage, and what its tool holds beside it.
+fn stage_status() -> Value {
+    object(
+        json!({"stages": {"type": "array", "items": {"type": "object"}}}),
+        &["stages"],
+    )
+}
+
+/// `clyote run --stage --json`, and a Pipeline with a `view` or `files` source: stages ran and
+/// nothing was extracted.
+fn stage_run() -> Value {
+    object(
+        json!({
+            "status": {"type": "string"},
+            "idempotency_key": {"type": "string"},
+            "stages": {"type": "array", "items": {"type": "object"}}
+        }),
+        &["status", "stages"],
+    )
+}
+
+/// `clyote run --plan --json`.
+fn run_plan() -> Value {
+    object(
+        json!({
+            "plan": {"const": true},
+            "pipeline": {"type": "string"},
+            "extraction": {"type": ["object", "null"]},
+            "stages": {"type": "array", "items": {"type": "object"}}
+        }),
+        &["plan", "pipeline", "stages"],
+    )
+}
+
+/// `clyote sample --json`, or, with `all`, the records and the state the server gathers.
+fn sample() -> Success {
+    let mut success = read();
+    success.properties.push((
+        "output",
+        json!({"anyOf": [execution_report(), {"type": "object"}]}),
+    ));
+    success.required = vec!["output"];
+    success.or(&["records_read", "records", "state"])
 }
 
 fn string() -> Value {
@@ -491,7 +542,7 @@ fn status() -> Value {
     })
 }
 
-/// `clyote state show --json --redact-cursors`: `StateView`. The tool always redacts, so no cursor
+/// `clyote show state --json --redact-cursors`: `StateView`. The tool always redacts, so no cursor
 /// carries a value.
 fn state_show() -> Value {
     let cursor = object(

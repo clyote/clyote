@@ -12,9 +12,9 @@ use super::{Success, counter, document, keys, object};
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
+    "export",
     "ops_attachments_inventory",
     "ops_attachments_sync",
-    "ops_export",
     "ops_flat_parts",
     "ops_gc",
     "ops_history_audit",
@@ -537,7 +537,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
         "ops_attachments_inventory" => document(inventory()),
         "ops_attachments_sync" => document(sync()),
-        "ops_export" => keys(vec![("output", export())], &[]),
+        "export" => keys(vec![("output", export())], &[]),
         "ops_flat_parts" => document(flat_parts()),
         "ops_gc" => document(gc()),
         "ops_history_audit" => document(history_audit()),

@@ -33,7 +33,7 @@ const INVALID_PARAMS: i64 = -32602;
 /// The code the protocol gives a resource that does not exist.
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
-const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `pipeline_create` writes it. For a new API, work in this order: manifest_create, or manifest_import when the API publishes an OpenAPI 3 document; save the returned manifest in the working directory; pipeline_create; manifest_detect_pagination; manifest_infer_schema; validate; sample; check; discover; read; then run, when effects are allowed. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, and those that delete or reset need a typed confirmation. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_connector starts from documentation of the API, which you read yourself: the server fetches nothing.";
+const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `create_pipeline` writes it. Each tool carries the words of one `clyote` command, and a verb has one tool: `run`, `validate`, `sample` and `status` cover the `transform` and `enrich` stages too, with `stage`. For a new API, work in this order: create_manifest (with `from_openapi` when the API publishes an OpenAPI 3 document); save the returned manifest in the working directory; create_pipeline; detect_pagination; infer_schema; validate; sample; check; then run, when effects are allowed. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, those that delete or reset need a typed confirmation, and `plan: true` says what would happen and writes nothing. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_connector starts from documentation of the API, which you read yourself: the server fetches nothing.";
 
 enum Incoming {
     Message(Value),
@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn the_list_hides_the_tools_that_write_unless_they_are_allowed() {
-        let names = |allow: bool| -> Vec<String> {
+        let listed = |allow: bool| -> Vec<Value> {
             let mut lines = handshake();
             lines.push(request(2, "tools/list", json!({})));
             let mut server = server(allow, &[]);
@@ -470,51 +470,56 @@ mod tests {
             server
                 .companions
                 .set(Companion::Enrich, beside("/nonexistent/clyote-enrich"));
-            let responses = exchange(&server, &lines);
-            responses[1]["result"]["tools"]
+            exchange(&server, &lines)[1]["result"]["tools"]
                 .as_array()
                 .unwrap()
-                .iter()
-                .map(|tool| {
-                    assert_eq!(
-                        tool["annotations"]["readOnlyHint"].as_bool().unwrap(),
-                        ![
-                            "run",
-                            "state_reset",
-                            "pipeline_add",
-                            "transform_run",
-                            "enrich_run",
-                            "destination_check",
-                            "pipeline_create",
-                            "source_pull",
-                            "repair_run",
-                            "repair_abandon",
-                            "enrich_cache_prune",
-                            "enrich_taxonomy_propose",
-                            "enrich_taxonomy_approve",
-                            "enrich_taxonomy_drift",
-                        ]
-                        .contains(&tool["name"].as_str().unwrap())
-                    );
-                    tool["name"].as_str().unwrap().to_owned()
-                })
-                .collect()
+                .clone()
         };
-        let default = names(false);
-        assert!(default.contains(&"validate".to_owned()));
-        for writing in [
-            "run",
-            "state_reset",
-            "pipeline_add",
-            "transform_run",
-            "enrich_run",
-        ] {
-            assert!(!default.contains(&writing.to_owned()), "{writing}");
+        let named = |tools: &[Value], name: &str| -> Option<Value> {
+            tools.iter().find(|tool| tool["name"] == name).cloned()
+        };
+        let default = listed(false);
+        for tool in &default {
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+            assert_eq!(
+                tool["annotations"]["destructiveHint"] == true,
+                false,
+                "{tool}"
+            );
         }
-        let allowed = names(true);
-        assert_eq!(allowed.len(), default.len() + 14);
-        assert!(allowed.contains(&"run".to_owned()));
-        assert!(allowed.contains(&"enrich_run".to_owned()));
+        assert!(named(&default, "validate").is_some());
+        for writing in ["create_stage", "create_pipeline", "enrich_taxonomy_approve"] {
+            assert!(named(&default, writing).is_none(), "{writing}");
+        }
+        // A tool that writes and has a form that does not is offered in that form only.
+        for name in ["run", "repair", "reset_state"] {
+            let tool = named(&default, name).expect("the read form of a tool");
+            assert_eq!(tool["inputSchema"]["properties"]["plan"]["const"], true);
+            let required = tool["inputSchema"]["required"].as_array().unwrap();
+            assert!(required.contains(&json!("plan")), "{tool}");
+        }
+        let allowed = listed(true);
+        assert_eq!(allowed.len(), default.len() + 6);
+        let writes: Vec<&str> = allowed
+            .iter()
+            .filter(|tool| tool["annotations"]["readOnlyHint"] == false)
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        for name in [
+            "create_manifest",
+            "create_pipeline",
+            "run",
+            "repair",
+            "reset_state",
+        ] {
+            assert!(writes.contains(&name), "{name}");
+        }
+        let run = named(&allowed, "run").unwrap();
+        assert!(
+            run["inputSchema"]["properties"]["plan"]
+                .get("const")
+                .is_none()
+        );
     }
 
     #[test]
@@ -524,7 +529,7 @@ mod tests {
         lines.push(request(
             3,
             "tools/call",
-            json!({"name": "enrich_run", "arguments": {"pipeline": "pipeline.yaml", "max_runs": 1}}),
+            json!({"name": "enrich_taxonomy_propose", "arguments": {"pipeline": "pipeline.yaml"}}),
         ));
         let responses = exchange(&server(true, &[]), &lines);
         let offered: Vec<&str> = responses[1]["result"]["tools"]
@@ -533,8 +538,8 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert!(!offered.contains(&"transform_run"));
-        assert!(!offered.contains(&"enrich_run"));
+        assert!(!offered.contains(&"enrich_taxonomy_propose"));
+        assert!(!offered.contains(&"ops_gc"));
         let result = &responses[2]["result"];
         assert_eq!(result["isError"], true);
         assert_eq!(
@@ -554,7 +559,7 @@ mod tests {
         lines.push(request(
             3,
             "tools/call",
-            json!({"name": "state_reset", "arguments": {}}),
+            json!({"name": "reset_state", "arguments": {}}),
         ));
         let responses = exchange(&server(false, &[]), &lines);
         for response in &responses[1..] {
