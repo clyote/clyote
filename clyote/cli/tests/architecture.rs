@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+// The direction of the dependencies between the member crates, read from `cargo metadata`.
+#[path = "architecture/dependency_direction.rs"]
+mod dependency_direction;
+
 const MAX_NON_TEST_LINES: usize = 1_500;
 
 const CORE: &str = "clyote-core";
