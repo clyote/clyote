@@ -314,6 +314,8 @@ jobs:
           done < deploy/release-binaries.txt
       - name: Install from this archive and record what macOS does with a downloaded file
         run: dev/scripts/check-macos-download.sh assets "${RELEASE_TAG#v}"
+      - name: Install the formula of this archive with Homebrew
+        run: dev/scripts/check-homebrew-install.sh assets "${RELEASE_TAG#v}"
       - name: Keep the macOS package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

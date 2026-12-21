@@ -23,6 +23,16 @@ The sha256 file comes from the same place as the archive, so it finds a damaged 
 gh attestation verify clyote-0.3.0-linux-amd64.tar.gz --repo clyote/clyote-cli
 ```
 
+## Homebrew
+
+On macOS with Apple silicon and on Linux:
+
+```sh
+brew install clyote/tap/clyote
+```
+
+The formula installs the release archive and the bash, zsh and fish completions. `brew upgrade clyote` moves to a newer release once the tap has it.
+
 ## Other systems
 
 There is no archive for musl (Alpine), Intel Macs or Windows. Use the container image `ghcr.io/clyote/clyote`, or build from source with Rust 1.98.1 or later:

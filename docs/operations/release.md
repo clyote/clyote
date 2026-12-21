@@ -60,7 +60,7 @@ For a pushed tag the `promote` job looks for a successful manual run of this wor
 | `promote` | For a tag push, names a successful dry run of the same commit that still holds every artifact, or none. See [Promoting a dry run](#promoting-a-dry-run). |
 | `memory-gate` | The hosted cgroup gate at 512 MiB and 1 GiB passes, the same workflow as `.github/workflows/memory-gate.yml` (NFR-9). It runs beside the builds, and nothing is published before it passes. |
 | `build` | On native amd64 and arm64 runners: the runtime image of `deploy/Dockerfile`, checked in the local image store and written as an OCI archive with an SBOM and provenance; the Linux archive; the binary size. Fails when the executable needs a glibc above 2.34. Publishes nothing. |
-| `macos` | On the macOS runner: the `darwin-arm64` archive, built with `deploy/build-binaries.sh`. |
+| `macos` | On the macOS runner: the `darwin-arm64` archive, built with `deploy/build-binaries.sh`, installed with `install.sh` and with the Homebrew formula from a loopback server. Records what macOS does with a downloaded executable. |
 | `assemble` | Rehearses the publication against a local registry, writes the sha256 list of every artifact and attests it and the archives (`id-token: write`, `attestations: write`). |
 | `publish` | In the environment `release`. Checks the attestation and every digest, pushes the two images of the OCI archives and joins them into one image index `<image>:<version>`. The index digest is signed keylessly with cosign, and the job fails unless `cosign verify` accepts the signature for this workflow and the GitHub OIDC issuer. The SBOM is extracted and must be non-empty JSON. |
 | `release` | In the environment `release`. The GitHub release carries the changelog section, the image digest, the release numbers rendered by `clyote-ci memory-report` (cgroup peaks and binary sizes), the SBOM, the size files, the Linux and macOS archives and their checksums, `install.sh` with this version written in it, the Homebrew formula `clyote.rb`, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and the JSON schemas under `schemas/`. An `-rc` tag creates a pre-release. |
@@ -108,7 +108,8 @@ The repository holds no secret for any step below.
 5. In a fork or a new repository that adopts the workflow, run `vX.Y.Z-rc.1` there first: the registry, the package visibility, the environment `release` and the OIDC permission are settings of each repository, and a dry run cannot prove them (see [Dry run](#dry-run)).
 6. Pin the BuildKit builder image. The `build` job runs `docker buildx create --driver docker-container`, which pulls `moby/buildkit` by tag. Read its digest and pass it with `--driver-opt image=` once the maintainers have chosen the version.
 7. Create the environment `release` (Settings, Environments) and, when a human should approve a release, add a required reviewer to it. The `publish` and `release` jobs name this environment and wait for that approval. No job before them writes to the registry.
-8. Decide the version policy text (semantic versioning); this page does not state one.
+8. Once: create the public repository `clyote/homebrew-tap` and copy [`deploy/homebrew/update-formula.yml`](../../deploy/homebrew/update-formula.yml) to its `.github/workflows/`. It copies `clyote.rb` of the latest release into `Formula/` daily with the tap's own token; after a release, `gh workflow run update-formula.yml --repo clyote/homebrew-tap` does it at once.
+9. Decide the version policy text (semantic versioning); this page does not state one.
 
 ## Base images
 

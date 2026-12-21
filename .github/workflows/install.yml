@@ -8,12 +8,16 @@ on:
       - install.sh
       - dev/scripts/test-install.sh
       - dev/scripts/stamp-install-script.sh
+      - dev/scripts/homebrew-formula.sh
+      - dev/scripts/check-homebrew-install.sh
       - .github/workflows/install.yml
   pull_request:
     paths:
       - install.sh
       - dev/scripts/test-install.sh
       - dev/scripts/stamp-install-script.sh
+      - dev/scripts/homebrew-formula.sh
+      - dev/scripts/check-homebrew-install.sh
       - .github/workflows/install.yml
   workflow_dispatch:
 
@@ -41,7 +45,9 @@ jobs:
           shellcheck dev/scripts/stamp-install-script.sh dev/scripts/check-glibc-floor.sh \
             dev/scripts/check-macos-download.sh dev/scripts/find-dry-run.sh \
             dev/scripts/release-manifest.sh dev/scripts/push-release-images.sh \
-            dev/scripts/rehearse-release-images.sh dev/scripts/prune-dependency-cache.sh
+            dev/scripts/rehearse-release-images.sh dev/scripts/prune-dependency-cache.sh \
+            dev/scripts/homebrew-formula.sh dev/scripts/test-homebrew-formula.sh \
+            dev/scripts/check-homebrew-install.sh
 
   linux:
     name: linux (${{ matrix.distribution }})
