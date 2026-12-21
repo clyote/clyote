@@ -1,4 +1,4 @@
-//! `clyote ops export`: read-only export of the committed parts or decoded rows a pipeline's
+//! `clyote export`: read-only export of the committed parts or decoded rows a pipeline's
 //! commit pointer references. Takes no lease, lists no staging prefixes, and changes no state
 //! in the destination store.
 use clyote_runtime::exit::operator_commit_error;

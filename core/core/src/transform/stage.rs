@@ -683,7 +683,7 @@ pub fn check_bundle(
         return;
     }
     let own_id = pipeline.get("id").and_then(Value::as_str);
-    // A file with this Pipeline's own id is a copy of it (the temporary file `pipeline add`
+    // A file with this Pipeline's own id is a copy of it (the temporary file `create stage`
     // checks before it replaces the Pipeline), not another Pipeline.
     let siblings: Vec<&(String, Value)> = siblings
         .iter()

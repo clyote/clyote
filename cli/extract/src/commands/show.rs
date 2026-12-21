@@ -18,8 +18,9 @@ pub(crate) struct ShowArgs {
 pub(crate) enum ShowCommand {
     /// Show what a pipeline selects, its configuration and its checks, with no secret value.
     Pipeline {
-        #[command(flatten)]
-        name: PipelineName,
+        /// Its name or its file; not needed when there is only one pipeline.
+        #[arg(value_name = "PIPELINE")]
+        name: Option<String>,
     },
     /// Show one manifest: its streams and every value its config_schema asks for.
     Manifest {
@@ -70,7 +71,7 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
         ShowCommand::Pipeline { name } => {
             let mut pipeline = None;
             const COMMAND: &str = "show pipeline";
-            match name
+            match PipelineName { name }
                 .select_into(&mut pipeline, COMMAND, json)
                 .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
             {

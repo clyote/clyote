@@ -328,7 +328,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         let target = directory.join(relative);
         if target.exists() {
             return Err(vec![Problem::refused(format!(
-                "{} exists: `pipeline add` writes no file over another",
+                "{} exists: `create stage` writes no file over another",
                 target.display()
             ))]);
         }

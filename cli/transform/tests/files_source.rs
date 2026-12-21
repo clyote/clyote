@@ -1255,7 +1255,7 @@ fn an_object_that_lacks_a_declared_column_stops_the_run_naming_the_object_and_th
     );
 }
 
-/// Resets the cursor of the stream `orders`, as `clyote state reset` does.
+/// Resets the cursor of the stream `orders`, as `clyote reset state` does.
 fn reset_orders_cursor(world: &World, reset_id: &str) {
     commit::reset_stream_state(
         &mut world.store.clone(),
@@ -1270,7 +1270,7 @@ fn reset_orders_cursor(world: &World, reset_id: &str) {
 
 /// Declaring `columns` on a stream that has a cursor, or changing them, edits the source document,
 /// but not what the stored cursor means, so it never stops the stream: the run goes on from the
-/// stored cursor. `clyote state reset` still clears the cursor, and the next run reads the whole
+/// stored cursor. `clyote reset state` still clears the cursor, and the next run reads the whole
 /// prefix again under the declaration.
 #[test]
 fn declaring_or_changing_columns_on_a_stream_with_a_cursor_never_stops_the_stream() {

@@ -1,4 +1,4 @@
-//! `clyote pipeline create` writes one
+//! `clyote create pipeline` writes one
 //! Pipeline from flags and from what each manifest's `config_schema` says must be filled, offline.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;

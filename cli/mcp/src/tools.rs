@@ -1871,12 +1871,14 @@ mod tests {
         assert_eq!(schema["required"], json!(["pipeline", "with"]));
         assert_eq!(schema["properties"]["transform_input"]["type"], "array");
         // Every option of the command but `--pipeline` is an argument of the same name.
-        for name in PIPELINE_ADD_OPTIONS {
+        // The kind and the stage's id are written their own way: `--kind` and the NAME.
+        let named = ["with", "transform_stage", "enrich_stage"];
+        for name in PIPELINE_ADD_OPTIONS.iter().chain(&named) {
             assert!(schema["properties"].get(*name).is_some(), "{name}");
         }
         assert_eq!(
             schema["properties"].as_object().unwrap().len(),
-            PIPELINE_ADD_OPTIONS.len() + 1
+            PIPELINE_ADD_OPTIONS.len() + named.len() + 1
         );
         let given = json!({
             "pipeline": "c.yaml",

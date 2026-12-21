@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 pub(crate) use clyote_runtime::pipeline_arg::config_root as root;
 
 /// The folder of the Pipeline documents inside a configuration bundle: the one name both the
-/// local resolver and the bucket snapshot read. `clyote pipeline create` writes the same name.
+/// local resolver and the bucket snapshot read. `clyote create pipeline` writes the same name.
 pub(crate) const PIPELINES: &str = clyote_runtime::pipeline_arg::PIPELINES;
 
 /// Resolve a pipeline selector: a bare name is looked up in `<root>/config/pipelines/`, and
@@ -40,7 +40,7 @@ pub(crate) fn resolve_in(root: &Path, selector: &Path) -> PathBuf {
     if direct.is_file() {
         return direct;
     }
-    // `clyote pipeline create` writes one directory per pipeline: pipelines/<id>/pipeline.yaml.
+    // `clyote create pipeline` writes one directory per pipeline: pipelines/<id>/pipeline.yaml.
     let nested = direct.join("pipeline.yaml");
     if nested.is_file() {
         return nested;

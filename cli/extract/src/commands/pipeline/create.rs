@@ -1,4 +1,4 @@
-//! `clyote pipeline create`: write one Pipeline from flags and from what each manifest's
+//! `clyote create pipeline`: write one Pipeline from flags and from what each manifest's
 //! `config_schema` says must be filled.
 //!
 //! Every refusal happens before a file is written: the files are staged in a scratch directory, the
@@ -443,7 +443,7 @@ fn create(
                 "CLY-MANIFEST-NOT-FOUND",
                 "source",
                 "/source",
-                "No manifest has this id: run `clyote source list` to see the ids.",
+                "No manifest has this id: run `clyote list manifests` to see the ids.",
             )]
         })?;
     if manifest.shadows_shipped {
@@ -470,7 +470,7 @@ fn create(
             "CLY-MANIFEST-INVALID",
             "source",
             "/source",
-            "A manifest with dynamic_streams is not supported by pipeline create: the streams it offers are known only by reading the API.",
+            "A manifest with dynamic_streams is not supported by create pipeline: the streams it offers are known only by reading the API.",
         )]);
     }
     let source_schema = source::schema_of(&document).map_err(refused)?;
@@ -493,7 +493,7 @@ fn create(
                     "CLY-MANIFEST-NOT-FOUND",
                     "destination",
                     "/destination",
-                    "No destination has this id: run `clyote destination list` to see the ids.",
+                    "No destination has this id: run `clyote list destinations` to see the ids.",
                 )]
             })?;
             if !crate::commands::destination::availability(&entry.connector).0 {
@@ -926,7 +926,7 @@ fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
 /// The flags command that gives the answers a terminal run collected, so the next run needs no terminal.
 fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) -> String {
     let mut parts = vec![
-        "clyote pipeline create".to_owned(),
+        "clyote create pipeline".to_owned(),
         format!("--pipeline {}", quote(&args.pipeline)),
         format!("--source {}", quote(&args.source)),
     ];

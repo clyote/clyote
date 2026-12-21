@@ -1,4 +1,4 @@
-//! Offline OpenAPI 3 manifest bootstrap for `clyote manifest import --from openapi`.
+//! Offline OpenAPI 3 manifest bootstrap for `clyote create manifest --from-openapi`.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -133,7 +133,7 @@ pub(super) fn bootstrap_manifest(
     let body = serde_saphyr::to_string(&Value::Object(manifest))
         .map_err(|_| "could not serialize derived manifest")?;
     let mut out = String::from(
-        "# Generated offline by clyote manifest import --from openapi (draft manifest)\n",
+        "# Generated offline by clyote create manifest --from-openapi (draft manifest)\n",
     );
     for gap in &gaps {
         out.push_str(&format!("# GAP: {gap}\n"));

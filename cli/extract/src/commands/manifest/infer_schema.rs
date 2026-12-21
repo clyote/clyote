@@ -1,4 +1,4 @@
-//! `clyote manifest infer-schema`: infer Draft-07 JSON Schema from a bounded sample read.
+//! `clyote infer schema`: infer Draft-07 JSON Schema from a bounded sample read.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 

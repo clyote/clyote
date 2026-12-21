@@ -5,7 +5,7 @@
 //! - full refresh (`append`, `overwrite`, `overwrite_deduped`) and incremental (`append`,
 //!   `append_deduped`) runs against a local loopback HTTP source;
 //! - `clyote status` on a committed run;
-//! - `clyote state reset` (refused on mismatching confirmation, committed on exact confirmation,
+//! - `clyote reset state` (refused on mismatching confirmation, committed on exact confirmation,
 //!   followed by a fresh incremental replay from the start cursor);
 //! - two concurrent `clyote run` processes on one pipeline (one commits, the other is refused);
 //! - a run killed between staging and the commit pointer write, followed by recovery on the next
