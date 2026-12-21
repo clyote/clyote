@@ -195,10 +195,7 @@ fn the_quickstart_runs_as_written_up_to_the_first_request() {
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
     let stdout = succeeded(&scratch.run(offline));
     // The lines the guide says step 3 prints.
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
     assert!(stdout.contains("Source type: api"), "{stdout}");
     for document in [
         "manifests/pokeapi/manifest.yaml",

@@ -107,7 +107,13 @@
           "help": "Backfill these analysis fields (comma-separated): the input is read from its start, and each row that lacks one of them asks the model once, for the missing fields only. The cursor of the pipeline is not moved, and rows that need nothing make no call"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
     },
     {
       "path": [
@@ -169,7 +175,13 @@
           "help": "Unsupported: planning never makes provider calls"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
     },
     {
       "path": [
@@ -252,7 +264,13 @@
           "help": "Print the report, or the diagnostics, as JSON"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
     },
     {
       "path": [

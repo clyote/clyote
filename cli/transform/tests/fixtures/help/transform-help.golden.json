@@ -97,6 +97,12 @@
           "repeatable": false,
           "help": "Run again, up to this many runs in all (1 to 1000), while each succeeds leaving windows for the next (`windows_remaining`): a backlog continues in this process, each run committing what it read. Each run has its own deadline and limits"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -252,6 +258,12 @@
           "repeatable": false,
           "help": "Print the report, or the diagnostics, as JSON"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {

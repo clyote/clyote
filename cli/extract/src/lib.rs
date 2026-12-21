@@ -64,7 +64,7 @@ fn help_template() -> String {
             } else {
                 ""
             };
-            text.push_str(&format!("  {name:<12} {about}{label}\n"));
+            text.push_str(&format!("  {name:<11} {about}{label}\n"));
         }
     }
     text.push_str("\nOptions:\n{options}{after-help}");
@@ -253,18 +253,17 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Check a pipeline's documents offline.
+    /// Check a pipeline with source and destination, or one file, offline.
     ///
-    /// Reads the Source and Destination documents the Pipeline links, without network or cloud access.
+    /// The `kind` of the file decides what is checked: a pipeline with the source and destination it
+    /// names, a manifest alone, or a serve project with every pipeline it lists. A name is a
+    /// pipeline. Nothing is read from the network or a cloud.
     Validate {
         #[command(flatten)]
         name: PipelineName,
         /// Pipeline document; it names its source and destination.
         #[arg(long)]
         pipeline: Option<PathBuf>,
-        /// A serve project (`kind: serve`): check it and every Pipeline document it lists.
-        #[arg(long, conflicts_with_all = ["pipeline", "pipeline_name"])]
-        serve_project: Option<PathBuf>,
         /// Emit the report/diagnostics as JSON.
         #[arg(long)]
         json: bool,
@@ -559,7 +558,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
         },
         Ann {
             path: &["validate"],
-            takes_documents: &["pipeline:reads", "serve_project:reads"],
+            takes_documents: &["pipeline:reads", "serve_project:reads", "manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
             reaches: &[],
@@ -901,14 +900,14 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Inspect(args) => commands::inspect::inspect(args, cli.json),
         Command::Manifest(args) => commands::manifest::run(args),
         Command::Discover { name, mut args } => {
-            match name.apply(&mut args.pipeline, "clyote discover", args.json || cli.json) {
+            match name.apply(&mut args.pipeline, "discover", args.json || cli.json) {
                 Ok(()) => commands::discover::discover(args),
                 Err(code) => code,
             }
         }
         Command::Sample { name, mut args } => {
             let json = args.execution.json || cli.json;
-            match name.apply(&mut args.execution.pipeline, "clyote sample", json) {
+            match name.apply(&mut args.execution.pipeline, "sample", json) {
                 Ok(()) => commands::execute::sample(args),
                 Err(code) => code,
             }
@@ -916,7 +915,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::DryRun { .. } => unreachable!("`dry-run` returns before the adapters register"),
         Command::Check { name, mut args } => {
             let json = args.json || cli.json;
-            match name.apply(&mut args.pipeline, "clyote check", json) {
+            match name.apply(&mut args.pipeline, "check", json) {
                 Ok(()) => commands::execute::check(args),
                 Err(code) => code,
             }
@@ -925,7 +924,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             let applied = if args.names_a_removed_flag() {
                 Ok(())
             } else {
-                name.apply(&mut args.pipeline, "clyote read", cli.json)
+                name.apply(&mut args.pipeline, "read", cli.json)
             };
             match applied {
                 Ok(()) => commands::read::read(args),
@@ -936,7 +935,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Repair(args) => commands::repair::repair(args),
         Command::Status { name, mut args } => {
             let json = args.json || cli.json;
-            match name.apply(&mut args.pipeline, "clyote status", json) {
+            match name.apply(&mut args.pipeline, "status", json) {
                 Ok(()) => commands::status::status(args),
                 Err(code) => code,
             }
@@ -984,18 +983,18 @@ fn dispatch(cli: Cli) -> ExitCode {
             )
         }
         Command::Validate {
-            serve_project: Some(serve_project),
-            json,
-            ..
-        } => commands::validate::validate_serve_project(&serve_project, json),
-        Command::Validate {
             name,
             mut pipeline,
-            serve_project: None,
             json,
-        } => match name.apply(&mut pipeline, "clyote validate", json || cli.json) {
-            Ok(()) => commands::validate::validate(pipeline.as_deref(), json),
-            Err(code) => code,
-        },
+        } => {
+            let json_asked = json || cli.json;
+            match name.select_into(&mut pipeline, "validate", json_asked) {
+                Ok(()) => match pipeline.as_deref().filter(|_| name.name.is_some()) {
+                    Some(path) => commands::validate::validate_named(path, json),
+                    None => commands::validate::validate(pipeline.as_deref(), json),
+                },
+                Err(code) => code,
+            }
+        }
     }
 }

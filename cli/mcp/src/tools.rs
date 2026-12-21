@@ -766,7 +766,7 @@ fn validate(
     if project.as_os_str().is_empty() {
         argv.push(path_flag("--pipeline", admitted.pipeline()));
     } else {
-        argv.push(path_flag("--serve-project", project));
+        argv.push(project.into());
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
     // A transform that is a file of its own is named to the child; the one built into this

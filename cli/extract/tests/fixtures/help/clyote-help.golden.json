@@ -917,6 +917,12 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -993,6 +999,10 @@
       ],
       "conflicts": [
         [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
           "--record",
           "--replay"
         ]
@@ -1055,6 +1065,10 @@
       ],
       "conflicts": [
         [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
           "--record",
           "--replay"
         ]
@@ -1098,6 +1112,12 @@
           "repeatable": false,
           "help": "State JSON that an earlier `read` of this pipeline printed"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -1177,6 +1197,12 @@
           "repeatable": false,
           "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
@@ -1566,6 +1592,10 @@
         [
           "--limit",
           "--run-id"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
         ]
       ]
     },
@@ -1876,10 +1906,11 @@
       "path": [
         "validate"
       ],
-      "about": "Check a pipeline's documents offline",
+      "about": "Check a pipeline with source and destination, or one file, offline",
       "takes_documents": [
         "pipeline:reads",
-        "serve_project:reads"
+        "serve_project:reads",
+        "manifest:reads"
       ],
       "effect": "none",
       "arguments": [
@@ -1900,14 +1931,6 @@
           "help": "Pipeline document; it names its source and destination"
         },
         {
-          "long": "--serve-project",
-          "value_name": "SERVE_PROJECT",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "A serve project (`kind: serve`): check it and every Pipeline document it lists"
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -1918,7 +1941,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "--serve-project"
+          "pipeline_name"
         ]
       ]
     },

@@ -2389,7 +2389,7 @@ fn a_command_takes_the_pipeline_by_name_or_takes_the_only_one() {
     )
     .unwrap();
     let run = |arguments: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_clyote"))
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(arguments)
             .current_dir(&dir.0)
             .env("CLYOTE_CONFIG_DIR", dir.0.join("config-root"))
@@ -2418,4 +2418,33 @@ fn a_command_takes_the_pipeline_by_name_or_takes_the_only_one() {
     );
     let both = run(&["validate", "orders", "--pipeline", "x.yaml"]);
     assert_eq!(both.status.code(), Some(64), "{}", stderr(&both));
+}
+
+#[test]
+fn validate_checks_a_manifest_alone_and_says_what_it_did_not_check() {
+    let dir = FixtureDir::new();
+    let manifest = dir.write("items.yaml", source_yaml("").as_bytes());
+    let run = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .arg(command)
+            .arg(&manifest)
+            .output()
+            .expect("clyote starts")
+    };
+
+    let checked = run("validate");
+    let stdout = String::from_utf8_lossy(&checked.stdout);
+    assert_eq!(checked.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.starts_with("Manifest items-source is valid (1 stream).\nNot checked: "),
+        "{stdout}"
+    );
+
+    let refused = run("sample");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("is a manifest (`kind: manifest`)"),
+        "{stderr}"
+    );
 }

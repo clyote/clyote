@@ -390,7 +390,7 @@ pipelines:
   block and that the `clyote transform` executable is found; `clyote transform` reaches its own secrets and control store when it runs.
   `GET /status` answers `501 status_unavailable` for a `clyote transform` pipeline. `POST /run?pipeline=<id>` runs it now,
   under the same admission.
-- **Validation.** `clyote validate --serve-project` checks each `clyote transform` pipeline with `clyote transform validate --pipeline
+- **Validation.** `clyote validate serve.yaml` checks each `clyote transform` pipeline with `clyote transform validate --pipeline
   <document> --json` as a child, offline. A refusal is `CLY-SERVE-TRANSFORM-INVALID` for the entry, followed by
   `clyote transform`'s own diagnostics with the entry's place in their path. Without a `clyote transform` executable the check is skipped
   with the warning `CLY-SERVE-TRANSFORM-MISSING` (exit `0`); `clyote serve` refuses to start instead, and runs the same

@@ -20,7 +20,7 @@
 //! with `after` has no timer: it runs once after each run of the named pipeline that committed a
 //! new generation.
 //!
-//! Everything here is offline: `clyote validate --serve-project` and the start of `clyote serve`
+//! Everything here is offline: `clyote validate <serve project>` and the start of `clyote serve`
 //! read it the same way.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -658,7 +658,7 @@ fn chain_depth(start: &str, upstream: &BTreeMap<&str, &str>) -> Option<usize> {
     Some(depth)
 }
 
-/// The `clyote validate --serve-project --json` report of a valid project.
+/// The `clyote validate <serve project> --json` report of a valid project.
 pub(crate) fn report(project: &ServeProject) -> Value {
     serde_json::json!({
         "max_concurrent_runs": project.limits.max_concurrent_runs,

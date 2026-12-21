@@ -203,9 +203,8 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Run { name, mut args } => {
-            let command = format!("{} run", product::command::TRANSFORM);
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, &command, quiet) {
+            match name.apply(&mut args.pipeline, "transform run", quiet) {
                 Ok(()) => {
                     clyote_runtime::telemetry::command("transform.run", || command::run(&args))
                 }
@@ -217,9 +216,8 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Develop(args) => develop(&args),
         Command::Validate { name, mut args } => {
-            let command = format!("{} validate", product::command::TRANSFORM);
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, &command, quiet) {
+            match name.apply(&mut args.pipeline, "transform validate", quiet) {
                 Ok(()) => validate(&args),
                 Err(code) => code,
             }

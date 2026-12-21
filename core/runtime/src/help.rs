@@ -990,26 +990,22 @@ fn collect_clap_leaf_arg_keys(
             out.insert(Vec::new(), root_local_keys);
         }
     }
-    if visible.is_empty() || runs_without_a_subcommand(cmd) {
-        if !path.is_empty() {
-            let local_ids = local_ids_by_path.get(path);
-            let keys: Vec<String> = cmd
-                .get_arguments()
-                .filter(|arg| {
-                    is_visible_user_arg(arg)
-                        && local_ids.is_some_and(|ids| ids.contains(arg.get_id().as_str()))
-                })
-                .filter_map(arg_display_name)
-                .collect();
-            out.insert(path.clone(), keys);
-        }
+    if (visible.is_empty() || runs_without_a_subcommand(cmd)) && !path.is_empty() {
+        let local_ids = local_ids_by_path.get(path);
+        let keys: Vec<String> = cmd
+            .get_arguments()
+            .filter(|arg| {
+                is_visible_user_arg(arg)
+                    && local_ids.is_some_and(|ids| ids.contains(arg.get_id().as_str()))
+            })
+            .filter_map(arg_display_name)
+            .collect();
+        out.insert(path.clone(), keys);
     }
-    if !visible.is_empty() {
-        for sub in visible {
-            path.push(sub.get_name().to_owned());
-            collect_clap_leaf_arg_keys(sub, path, local_ids_by_path, out);
-            path.pop();
-        }
+    for sub in visible {
+        path.push(sub.get_name().to_owned());
+        collect_clap_leaf_arg_keys(sub, path, local_ids_by_path, out);
+        path.pop();
     }
 }
 

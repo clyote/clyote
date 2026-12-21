@@ -677,7 +677,7 @@ fn invalid_files_blocks_are_rejected_by_the_schema() {
     }
 }
 
-/// A serve project the loader accepts, by the rules of `clyote validate --serve-project`.
+/// A serve project the loader accepts, by the rules of `clyote validate <serve project>`.
 fn serve_document() -> Value {
     json!({
         "api_version": "clyote/v1",

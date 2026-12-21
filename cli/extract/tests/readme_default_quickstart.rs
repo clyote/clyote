@@ -139,10 +139,7 @@ fn the_run_block_works_as_written_up_to_the_first_request() {
     let script = run_block();
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
     let stdout = succeeded(&scratch.run(offline));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
     let bundle = scratch.0.join("target/quickstart");
     for document in [
         "manifests/pokeapi/manifest.yaml",

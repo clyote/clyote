@@ -78,7 +78,7 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         telemetry.shutdown();
         return ExitCode::from(code);
     }
-    if let Err(code) = name.apply(&mut args.pipeline, "clyote run", args.json) {
+    if let Err(code) = name.apply(&mut args.pipeline, "run", args.json) {
         telemetry.shutdown();
         return code;
     }

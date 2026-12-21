@@ -496,7 +496,7 @@ fn the_derived_pipeline_runs_after_each_committed_raw_run_and_never_after_an_idl
 
     // Offline, with the real clyote transform validate as a child.
     let output = clyote(&transform)
-        .args(["validate", "--json", "--serve-project"])
+        .args(["validate", "--json"])
         .arg(&path)
         .output()
         .unwrap();
@@ -759,7 +759,7 @@ fn serve_refuses_to_start_without_transform_and_validate_warns() {
     let path = project(&workspace, LIMITS);
     let missing = workspace.0.join("no-such-transform");
     let output = clyote(&missing)
-        .args(["validate", "--json", "--serve-project"])
+        .args(["validate", "--json"])
         .arg(&path)
         .output()
         .unwrap();

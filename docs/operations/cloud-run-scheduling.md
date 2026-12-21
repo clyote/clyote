@@ -350,7 +350,7 @@ pipelines:
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
   [`clyote transform` in a serve project](transform.md#clyote-transform-in-a-serve-project).
 
-Check a serve project offline with `clyote validate --serve-project serve.yaml`. Without
+Check a serve project offline with `clyote validate serve.yaml`. Without
 `--serve-project`, `clyote serve` is unchanged. The design and a local load test are in
 [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 

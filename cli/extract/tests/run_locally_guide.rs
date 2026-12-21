@@ -187,10 +187,7 @@ fn the_destination_block_commands_work_as_written_and_write_the_document_shown()
     );
     let scratch = Scratch::new();
     let stdout = succeeded(&scratch.run_in(&scratch.0, script));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
     assert_eq!(scratch.document(PIPELINE), blocks(section, "yaml")[0]);
     assert!(
         scratch
@@ -307,10 +304,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
         &scratch.bundle(),
         &format!("clyote validate --pipeline {PIPELINE}\n"),
     ));
-    assert!(
-        stdout.contains("Pipeline is valid (1 selected stream(s))."),
-        "{stdout}"
-    );
+    assert!(stdout.contains("1 stream selected."), "{stdout}");
 
     // The companion command is the last block of the section, and it names the stage's Pipeline.
     let companion = blocks(derived, "sh")[1];

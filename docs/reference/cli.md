@@ -54,6 +54,16 @@ under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/
 With no argument and exactly one pipeline, the command uses it and says which.
 `--pipeline <file>` keeps working; giving both is a usage error.
 
+`validate` also takes one file of another kind, and the file's `kind` decides what is checked:
+
+| `kind` | What `clyote validate <file>` checks |
+|---|---|
+| `pipeline` | The Pipeline with the source and destination it names. |
+| `manifest` | The manifest alone. What needs a pipeline's values, such as templates that read `config`, and requests to the source are not checked, and the output says so. |
+| `serve` | The serve project and every Pipeline it lists. |
+
+The other commands take only a pipeline; given another kind they say which kind the file is.
+
 ## Commands of the other surfaces
 
 | Command | Feature | Override variable |
@@ -369,8 +379,10 @@ prints the error object of the failing run with the same `run_ids`, so the runs 
 `--idempotency-key <key>` names a run: a run started again with the same key returns the outcome of
 the first instead of running twice. The key has 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`.
 
-`clyote validate` prints `Pipeline is valid (<n> selected stream(s)).`, then `Source type: <type>`
-and the digests of the Pipeline, its source and its destination. When the destination type is
+`clyote validate` first says what it checked, as in
+`Pipeline orders is valid. Source orders and destination local are valid too.`, then
+`<n> stream(s) selected.`, `Source type: <type>` and the digests of the Pipeline, its source and its
+destination. When the destination type is
 declared `experimental` in its manifest, it then prints one line that starts with `Notice:` and names
 the destination page, and `--json` adds an `experimental_destination` block with the same sentence.
 The notice does not change the exit status: a Pipeline that is valid stays valid.

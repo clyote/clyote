@@ -32,8 +32,31 @@ impl PipelineName {
     /// pipeline there is, saying which. With none or several, `pipeline` stays empty and the
     /// command refuses as it does without one. A name that no pipeline has is a usage error.
     ///
-    /// `command` is the command as typed, such as `clyote run`.
+    /// `command` is the command's words, such as `run` or `transform run`.
     pub fn apply(
+        &self,
+        pipeline: &mut Option<PathBuf>,
+        command: &str,
+        json: bool,
+    ) -> Result<(), ExitCode> {
+        self.select_into(pipeline, command, json)?;
+        // The command refuses a document of another kind; this says which kind it is.
+        if !json
+            && let Some(path) = pipeline.as_deref()
+            && let Some(kind) = declared_kind(path)
+            && let Some(advice) = other_kind(&kind, path)
+        {
+            eprintln!(
+                "{advice} `{} {command}` takes a pipeline.",
+                clyote_core::product::command::CLI
+            );
+        }
+        Ok(())
+    }
+
+    /// [`apply`](Self::apply) for a command that reads more than pipelines: it says nothing about
+    /// the kind of the document.
+    pub fn select_into(
         &self,
         pipeline: &mut Option<PathBuf>,
         command: &str,
@@ -53,8 +76,9 @@ impl PipelineName {
             Selection::Several(names) => {
                 if !json {
                     eprintln!(
-                        "There are several pipelines: {}. Name one, as in `{command} {}`.",
+                        "There are several pipelines: {}. Name one, as in `{} {command} {}`.",
                         names.join(", "),
+                        clyote_core::product::command::CLI,
                         names[0]
                     );
                 }
@@ -66,6 +90,32 @@ impl PipelineName {
             }
         }
         Ok(())
+    }
+}
+
+/// The `kind` the document at `path` declares; `None` when it cannot be read or declares none.
+#[must_use]
+pub fn declared_kind(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let document = clyote_core::parse_config_yaml(&bytes).ok()?;
+    Some(document.get("kind")?.as_str()?.to_owned())
+}
+
+/// What to say of a document of `kind`, when it is not a pipeline: which kind it is and the
+/// command that reads it.
+fn other_kind(kind: &str, path: &Path) -> Option<String> {
+    let cli = clyote_core::product::command::CLI;
+    let path = path.display();
+    match kind {
+        "pipeline" => None,
+        "manifest" => Some(format!(
+            "{path} is a manifest (`kind: manifest`): check it with `{cli} validate {path}`."
+        )),
+        "serve" => Some(format!(
+            "{path} is a serve project (`kind: serve`): run it with \
+             `{cli} serve --serve-project {path}`."
+        )),
+        other => Some(format!("{path} declares `kind: {other}`.")),
     }
 }
 

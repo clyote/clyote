@@ -296,9 +296,8 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Run { name, mut args } => {
-            let command = format!("{} run", product::command::ENRICH);
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, &command, quiet) {
+            match name.apply(&mut args.pipeline, "enrich run", quiet) {
                 Ok(()) => {
                     clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
                 }
@@ -306,9 +305,8 @@ fn dispatch(cli: Cli) -> ExitCode {
             }
         }
         Command::Plan { name, mut args } => {
-            let command = format!("{} plan", product::command::ENRICH);
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, &command, quiet) {
+            match name.apply(&mut args.pipeline, "enrich plan", quiet) {
                 Ok(()) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
                 Err(code) => code,
             }
@@ -316,9 +314,8 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Eval(args) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
         Command::Status(args) => status(&args),
         Command::Validate { name, mut args } => {
-            let command = format!("{} validate", product::command::ENRICH);
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, &command, quiet) {
+            match name.apply(&mut args.pipeline, "enrich validate", quiet) {
                 Ok(()) => validate(&args),
                 Err(code) => code,
             }
