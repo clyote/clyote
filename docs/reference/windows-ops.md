@@ -43,16 +43,16 @@ enrichment, configure the credentials and access required by the pipeline.
 & $clyote run --pipeline $raw --idempotency-key 'pokemon-2026-11-28' --json
 $runExit = $LASTEXITCODE
 
-& $clyote transform validate --pipeline $project
-& $clyote transform run --pipeline $project --idempotency-key 'pokemon-transform-2026-11-28' --json
+& $clyote validate --pipeline $project
+& $clyote run --pipeline $project --idempotency-key 'pokemon-transform-2026-11-28' --json
 
-& $clyote enrich validate --pipeline $enrich
-& $clyote enrich plan --pipeline $enrich --json
-& $clyote enrich run --pipeline $enrich --idempotency-key 'calls-2026-11-28' --json
+& $clyote validate --pipeline $enrich
+& $clyote run --plan --pipeline $enrich --json
+& $clyote run --with-enrich --pipeline $enrich --idempotency-key 'calls-2026-11-28' --json
 ```
 
-Run validation successfully before starting the corresponding run. `clyote enrich plan`
-estimates calls and cost. `clyote enrich run` can incur provider charges. Use a new
+Run validation successfully before starting the corresponding run. `clyote run --plan`
+estimates calls and cost. `clyote run --with-enrich` can incur provider charges. Use a new
 idempotency key for a new logical run and reuse the original key when retrying it.
 Capture `$LASTEXITCODE` immediately after each native command when scripting.
 During a foreground run, press Ctrl+C in its console to request cooperative

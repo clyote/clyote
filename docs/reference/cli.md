@@ -11,7 +11,7 @@ and the MCP server. The last four are `clyote transform ...`, `clyote enrich ...
 | Code | Meaning |
 |---|---|
 | 0 | Command succeeded. |
-| 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote transform develop` command. |
+| 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote sample --stage` command. |
 | 2 | Invalid configuration or a command refused before it could start. |
 | 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. It also covers `clyote run` when the extraction committed and a stage failed (`CLY-RUN-STAGE-FAILED`); the same key runs only what did not finish. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
 | 4 | A run was cancelled. |
@@ -68,7 +68,7 @@ The other commands take only a pipeline; given another kind they say which kind 
 
 | Command | Feature | Override variable |
 |---|---|---|
-| `clyote transform <args>` | `transform` | `CLYOTE_TRANSFORM_BIN` |
+| (none: a `transform` stage runs it) | `transform` | `CLYOTE_TRANSFORM_BIN` |
 | `clyote enrich <args>` | `enrich` | `CLYOTE_ENRICH_BIN` |
 | `clyote ops <args>` | `ops` | `CLYOTE_OPS_BIN` |
 | `clyote mcp <args>` | `mcp` | `CLYOTE_MCP_BIN` |
@@ -78,7 +78,7 @@ codes and telemetry service name. The default build holds all four ([build featu
 An option written before the word (`clyote --json transform ...`) is read by `clyote`, not passed on, and exits 64.
 
 `clyote --help` lists the commands under Start, Check, Run, Look, Operate and Agents. `clyote help --json`
-lists every command the executable runs, a surface's commands under its word (`transform run`), and marks
+lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
 with `experimental` a command that may change or go away. The `enrich` commands are experimental.
 
 A surface is looked for in this order:
@@ -466,9 +466,19 @@ The [source conformance page](source-conformance.md) lists, for each source ship
 
 ## Transform and Enrich commands
 
-`clyote transform` and `clyote enrich` have their own commands. `clyote transform help` and `clyote enrich help` print their command
-trees, and `clyote transform help --json` or `clyote enrich help --json` the same tree as JSON. For example,
-`clyote enrich taxonomy propose --help` shows the flags of `clyote enrich taxonomy propose`.
+The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage NAME` narrows each to one stage:
+
+| Command | What it does with stages |
+|---|---|
+| `clyote run` | Runs the `transform` stages after the extraction, and the `enrich` stages with `--with-enrich`. `--no-stages` extracts alone. `--stage NAME` runs one stage over what is committed. |
+| `clyote run --plan` | Says what would run and the most the `enrich` stages may cost. Nothing is written and no model is called. |
+| `clyote validate` | Checks the stages offline. |
+| `clyote sample --stage NAME` | Runs a `transform` stage and prints the result, writing nothing; `--input FILE` reads a local Parquet file. |
+| `clyote show pipeline <file> --stage NAME` | Shows the stage and the columns it writes. |
+| `clyote status` | Lists each stage's last run; with `--stage NAME`, the state of that stage. |
+| `clyote serve --rules FILE` | Runs a `transform` stage when an upstream pipeline commits. |
+
+`clyote enrich` holds what exists nowhere else: `eval`, `taxonomy` and `ledger release`. `clyote help --json` lists them.
 
 ## Operator commands
 
@@ -559,15 +569,15 @@ A migration records the span `clyote-ops.migrate` with the child `clyote.migrate
 
 ## Serve authentication variables
 
-`clyote serve` and `clyote transform serve` read these variables. They are read at start-up and never from a document.
+`clyote serve` and `clyote serve --rules` read these variables. They are read at start-up and never from a document.
 
 | Variable | Meaning |
 | --- | --- |
 | `CLYOTE_SERVE_AUTH_TOKEN`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN` | The current and the previous token of `clyote serve`, each at least 32 bytes. |
 | `CLYOTE_SERVE_AUTH_TOKEN_SHA256`, `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote serve` as `sha256:` and 64 lowercase hex digits, from `clyote serve token-digest`, in place of the token of the same slot. |
 | `CLYOTE_SERVE_AUTH_HEADER` | The header that carries the raw token. Default `X-Clyote-Token`. |
-| `CLYOTE_TRANSFORM_SERVE_TOKEN`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN` | The current and the previous token of `clyote transform serve`, each at least 32 bytes. |
-| `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote transform serve` as a digest, in place of the token of the same slot. |
+| `CLYOTE_TRANSFORM_SERVE_TOKEN`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN` | The current and the previous token of `clyote serve --rules`, each at least 32 bytes. |
+| `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256`, `CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256` | The current and the previous token of `clyote serve --rules` as a digest, in place of the token of the same slot. |
 | `CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER` | The header that carries the raw token. Default `X-Clyote-Transform-Token`. |
 
 A request passes when `Authorization: Bearer <token>` or the token header holds a current or previous token. A slot takes the token or its digest, not both (`CLY-SERVE-AUTH-TOKEN-AND-DIGEST`), and a digest that is not `sha256:` and 64 lowercase hex digits stops the start with `CLY-SERVE-AUTH-DIGEST-MALFORMED` (exit code 2). With a digest the service never holds the plaintext token: it hashes the presented token and compares digests in constant time, and the digest string itself is not accepted as a token. The digest is SHA-256 of a high-entropy token (32 or more random bytes); it is not a password hash and is not meant for human-chosen passwords. A token under 32 bytes stops the start with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT`, and one with a space, newline or control byte with `CLY-SERVE-AUTH-TOKEN-MALFORMED` (both exit code 2); generate it with `openssl rand -base64 32 | tr -d '\n'`. The header name may not be `Authorization`, `Host`, `Content-Length`, `Transfer-Encoding`, `Pipeline`, `Cookie`, `Proxy-Authorization` or `X-Serverless-Authorization`. A refused request logs at most 5 warnings per second, with a `suppressed` count on the next line. A document cannot read the eight token and digest variables through a secret given as `env:`: a Pipeline's `secrets` map and an Iceberg catalog `credentials_ref` are refused with `CLY-SECRET-ENV-RESERVED`, and any other place that resolves a reference fails as a secret error. `clyote serve` and the companion launchers start their children without the serve token and header variables. See [Cloud Run scheduling](../operations/cloud-run-scheduling.md#who-sends-what).

@@ -1423,7 +1423,7 @@ The command starts the OpenTelemetry providers like `run`, `check`, `read` and `
 | `clyote mcp` | `clyote-mcp.start_failures` | counter | `{failure}` | `class` (the same closed set as `clyote.start_failures`): one count when `clyote mcp` refuses to start (exit code 2) because of its own options or environment: `arguments` for a working directory that is not a directory, an allow list that names a path outside the working directory or is empty, or `--allow-effects` without `--audit-log`; `configuration` for an audit log inside the working directory; `secrets` for a secret that cannot be masked; `environment` for an audit log that cannot be written or an executable that is not found; `other` for any other refusal. A refused tool call is not counted here: it is `clyote-mcp.commands` with the outcome `failed` |
 
 `operation` is the span name in the corresponding row. `outcome` is `succeeded`, `failed` or `cancelled`.
-Each run admitted by `clyote transform serve` creates a `transform.run` child of the service span.
+Each run admitted by `clyote serve --rules` creates a `transform.run` child of the service span.
 `clyote enrich` plans contribute estimates, and runs contribute their
 reported usage. Prompt, model output and row content stay out of telemetry. MCP spans and counters use
 the compiled tool catalog and carry neither tool arguments nor tool results.
@@ -1556,7 +1556,7 @@ The `jq` examples were written without running `jq`.
 
 ### Transform run and service signals
 
-`clyote transform run` and the runs `clyote transform serve` admits count what each run committed and
+`clyote run` and the runs `clyote serve --rules` admits count what each run committed and
 how long it took, and `serve` says why it refused a request. Nothing here holds a request body, a
 row value, a file path, a token or error text.
 
@@ -1591,7 +1591,7 @@ export and the `component`, `step` and `reason` fields. The `route` is one of tw
 the request's own path or query, and no header or body is logged. Every field is a top-level key of
 the stderr JSON line, with the name it has here. The three events are on the
 [serve relay](#clyote-serve-the-child-the-relay-and-the-events-of-the-service) list. `clyote serve`
-starts `clyote transform run`, which writes none of them, so the entry is for a child that does; the
+starts `clyote run`, which writes none of them, so the entry is for a child that does; the
 relay keeps `pipeline_id`, `component`, `step` and `reason` of them and drops `method`, `route` and
 `suppressed`.
 

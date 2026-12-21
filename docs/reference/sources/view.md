@@ -9,7 +9,7 @@
 | Sync modes | `incremental` only. |
 | Change capture | No. |
 | What a stream is | One stream of the committed view of another pipeline in the same deployment (Avro or Parquet objects). |
-| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote transform run` only. |
+| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote run` only. |
 | Against a real server | Tested in the tests of this repository; no live cloud store is involved. |
 
 
@@ -174,5 +174,5 @@ To transform Parquet that no Clyote pipeline committed, use a [files source](fil
 has no origin commit to rely on, and [`clyote transform`](../../operations/transform.md#which-source-to-use) compares the two.
 
 `clyote run` runs the stage over the source, after the origin pipeline this source reads has committed, and
-`clyote transform run` runs it alone. See
+`clyote run` runs it alone. See
 [`clyote transform`](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).

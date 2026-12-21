@@ -1,4 +1,4 @@
-# Example Cloud Run Jobs for `clyote transform run` and `clyote enrich run`, in the style of
+# Example Cloud Run Jobs that run a transform stage and an enrich stage alone, in the style of
 # cloud-run-job.yaml. Example only, not run: not deployed, and the two binaries were not started from
 # these definitions.
 #
@@ -37,7 +37,7 @@ spec:
             - name: clyote-stage-transform
               image: "<artifact-registry-image>@sha256:<image-digest>"
               command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
-              args: ["transform", "run", "--pipeline", "/etc/clyote/config/pipelines/example-derived/pipeline.yaml", "--json"]
+              args: ["run", "--pipeline", "/etc/clyote/config/pipelines/example-derived/pipeline.yaml", "--json"]
               # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
               # (see cloud-run-job.yaml).
               resources:
@@ -63,7 +63,7 @@ spec:
             - name: clyote-stage-enrich
               image: "<artifact-registry-image>@sha256:<image-digest>"
               command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
-              args: ["enrich", "run", "--pipeline", "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml", "--json"]
+              args: ["run", "--with-enrich", "--pipeline", "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml", "--json"]
               # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
               # (see cloud-run-job.yaml).
               # Set CLYOTE_TOKEN_LEDGER in `env` when CLYOTE_TOKEN_LIMIT is set (docs/operations/enrich.md).

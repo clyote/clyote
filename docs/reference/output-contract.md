@@ -625,7 +625,7 @@ stage's own pipeline and each output pipeline `<stage>--<table>` with the Pipeli
 (see [Stages](#stages)); give it the file that declares the stage.
 
 What is not promised here: the row columns of `clyote enrich` have no type or nullability contract
-beyond the schema `clyote enrich describe` prints.
+beyond the schema `clyote show pipeline --stage` prints.
 
 ## Destinations that do not conform
 

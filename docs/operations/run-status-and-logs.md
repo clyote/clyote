@@ -280,7 +280,7 @@ written each time `POST /pubsub` answers a redelivery of a failed or cancelled r
 is written when a request fails the token check and is answered `401`. It carries `method`, `route` (`/run`, `/pubsub`,
 `/status` or `other`) and `reason` (`token_rejected`), never the request's own path, query or a header. It goes through the
 level filter like every event, so `--log-level error` hides it. At most 5 are written per second, and the next
-one carries `suppressed`, the count of the refused requests that were not logged. `clyote transform serve` writes the event
+one carries `suppressed`, the count of the refused requests that were not logged. `clyote serve --rules` writes the event
 `clyote_transform_serve_unauthorized` (`WARNING`) with `component`, `step`, `reason` and the route `/commit` or `other`; its `400` answers and
 a receive failure have their own events, listed in [Transform run and service signals](observability.md#transform-run-and-service-signals).
 

@@ -25,7 +25,7 @@ creates a Scheduler job or a role for an orchestrator.
 
 Batch jobs without an HTTP endpoint: [`deploy/gcp/cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) runs
 `clyote run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
-runs `clyote transform run` and `clyote enrich run` the same way (example only, not run; see
+runs `clyote run` and `clyote run --with-enrich` the same way (example only, not run; see
 [scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)). Cloud Run reads
 Artifact Registry, not ghcr.io: [`deploy/resolve-image.sh --mirror`](deployment-contract.md#resolve-a-release-image)
 verifies the release image and copies it to a registry you name.
@@ -76,7 +76,7 @@ token at start-up with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` (exit code 2). The lengt
 
 A Pub/Sub push subscription and an Eventarc trigger send a Google identity token and cannot add a
 custom header, so they cannot carry the serve token. `POST /pubsub` on `clyote serve` and `POST /commit`
-on `clyote transform serve` stay behind the token and answer `401` to such a call. They are not usable behind the
+on `clyote serve --rules` stay behind the token and answer `401` to such a call. They are not usable behind the
 token until Google identity-token verification is added to the application; that verification does not
 exist yet. Cloud Run IAM does not replace the token check: IAM decides who may reach the Service, and the
 application still requires the token. Until then, use `POST /run` from a caller that can send a header,
@@ -345,7 +345,7 @@ pipelines:
   budget to export the final metrics and traces.
 - A change to the serve project or to a listed document takes effect on restart. Pin a document with
   the `sha256` of its entry; `CLYOTE_PIPELINE_CONFIG_SHA256` is refused with a serve project.
-- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote transform run --stage` child, holding a slot and one run's
+- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote run --stage` child, holding a slot and one run's
   share of the memory like any run; `after: <pipeline_id>` runs an entry once after each run of that
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
   [`clyote transform` in a serve project](transform.md#clyote-transform-in-a-serve-project).

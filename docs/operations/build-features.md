@@ -137,7 +137,7 @@ to the evidence. No experimental destination is in the `default` profile; `every
 `clyote run` runs a Pipeline's `transform` stages as children of the transform surface (see
 [`clyote run` runs the stages](transform.md#clyote-run-runs-the-stages)). A `clyote` built without `transform`, with no
 `clyote transform` to find, refuses such a Pipeline in `validate` and `run`, before any request or store access
-(`CLY-COMPANION-NOT-FOUND`). The stages belong to `clyote transform`, and `clyote transform run` runs one alone.
+(`CLY-COMPANION-NOT-FOUND`). `clyote run --stage ID` runs one stage alone.
 `dev/scripts/check-transform-tree.sh` proves that neither `clyote-extract` nor a `clyote` built without
 `transform` lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
 

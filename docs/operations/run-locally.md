@@ -76,7 +76,7 @@ clyote ops export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exporte
 
 ## Derived: `clyote transform` reads that directory and writes more tables
 
-A `clyote transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote transform run` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote pipeline add` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when `clyote transform` is not found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote transform` beside it.
+A `clyote transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run --stage ID` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote pipeline add` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when `clyote transform` is not found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote transform` beside it.
 
 ```sh
 # 4. Add a clyote transform stage to the Pipeline. The default is one output table for the one selected stream.
@@ -105,10 +105,10 @@ FROM pokemon
 
 ```sh
 # 5. After step 3 has committed, transform what it committed.
-clyote transform run --pipeline pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-transform-1
+clyote run --stage pokeapi-raw-transform --pipeline pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-transform-1
 ```
 
-`clyote transform run` needs the `clyote transform` executable ([`clyote transform`](transform.md#stages-in-the-pipeline) describes stages, `--stage` for a Pipeline with several, and the stage's output pipeline). Each run of `clyote transform` reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
+The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `--stage` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
 
 ## Quickstart with the cloud-free CLI
 

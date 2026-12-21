@@ -9,7 +9,7 @@
 | Sync modes | `full_refresh`, `incremental` (the cursor is the family's own token over the objects it has read). |
 | Change capture | No. |
 | What a stream is | The objects under one prefix of a bucket, a container or a local directory: `parquet`, `csv`, `json`, `jsonl`, `avro`, `orc` or `xlsx`. |
-| Required settings | `format` and a list of `streams`, each with a `name` and a `path` (a `gs://`, `s3://` or `az://` prefix, or a `file:///` directory). An `az://` path also needs `account` in the pipeline's source `config`. Read by `clyote run` in a build with the `files` feature, and by `clyote transform run`. |
+| Required settings | `format` and a list of `streams`, each with a `name` and a `path` (a `gs://`, `s3://` or `az://` prefix, or a `file:///` directory). An `az://` path also needs `account` in the pipeline's source `config`. Read by `clyote run` in a build with the `files` feature, and by the transform stage in any build that holds it. |
 | Against a real server | Tested in the tests of this repository; no live cloud store is involved. The `s3://` and `az://` stores are written against the floci and floci-az emulators (`dev/scripts/test-s3-emulator.sh`, `dev/scripts/test-azure-emulator.sh`) and have never run against Amazon S3 or Azure Blob Storage. The sections below describe Parquet objects; the rules for the other formats are in `adapters/files/src/format.rs`. |
 
 
@@ -18,7 +18,7 @@ Spark or DuckDB export, a vendor drop, another tool's output. No Clyote commit h
 rows need no Clyote control column. Both executables read it. `clyote run`, `read`, `discover` and
 `validate` read it in a build with the `files` feature (`gs://` also needs `gcs`, `s3://` needs `s3` and
 `az://` needs `azure`; see [Object stores](#object-stores)), and write the rows to the Pipeline's destination
-as they do for any source. `clyote transform run` reads it for a pipeline with a `transform` stage; see
+as they do for any source. `clyote run` reads it for a pipeline with a `transform` stage; see
 [`clyote transform`](../../operations/transform.md). The crate is `adapters/files`.
 
 ## The files document
@@ -205,7 +205,7 @@ Declaring `columns` is checked offline: a name that is empty or unusable is refu
 `nullable` that is not a boolean) with `CLY-FILES-COLUMNS-INVALID`.
 
 The stream's stored column schema (the digest in the cursor's token, below) is the declared projection, and an
-idle run types its empty relation with the declared columns even when it never read an object. `clyote transform validate`
+idle run types its empty relation with the declared columns even when it never read an object. `clyote validate`
 plans the SQL over empty tables with these columns, so an unknown column, a type error and the key and order
 columns are found before a run; see [`clyote transform`](../../operations/transform.md#what-the-sql-is-planned-against).
 
