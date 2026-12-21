@@ -12,7 +12,10 @@
 #   test    cargo test on the workspace
 #   deny    cargo deny check licenses bans sources advisories (needs cargo-deny 0.20.2)
 #
-# One more step runs only when it is named:
+# Two more steps run only when named:
+#   unit    the unit tests of every library and binary of the workspace and the architecture,
+#           schema snapshot and diagnostic registry tests, with the features of the gate. It is a
+#           part of `test`, for the quick check of a branch (.github/workflows/quick-check.yml).
 #   battery the full profile of the audit regression battery (clyote/cli/tests/audit_regression.rs):
 #           the scenarios that wait for a 90 s lease to expire. About four minutes. The `test` step
 #           already runs the fast profile.
@@ -40,7 +43,7 @@ cd "$(dirname "$0")/../.."
 FEATURES=clyote/duckdb,clyote/bigquery,clyote/postgres,clyote/iceberg
 ALL_STEPS=(fmt clippy test deny)
 # Steps that run only when named.
-EXTRA_STEPS=(battery)
+EXTRA_STEPS=(unit battery)
 # The tested profiles, and the steps that take one. A change to a profile updates this list,
 # profile_arguments below and docs/operations/build-features.md.
 PROFILES=(small default sql everything)
@@ -85,6 +88,12 @@ step_test() {
   else
     run cargo test --workspace --locked --no-fail-fast --features "$FEATURES"
   fi
+}
+
+# No other integration test: those are what makes `test` take long.
+step_unit() {
+  run cargo test --workspace --locked --no-fail-fast --features "$FEATURES" --lib --bins \
+    --test architecture --test schema_snapshot --test diagnostic_registry
 }
 
 step_deny() {
