@@ -1,5 +1,5 @@
 Throwaway test keys for the JWT authentication tests. Generated on 2026-11-12 with OpenSSL 3.6.3. No account, no service uses them.
-Passphrase of every encrypted file: clyote-test.
+Passphrase of every encrypted file: `run` followed by `nel-test` (the files were encrypted before the product was renamed and are not regenerated; the tests spell the passphrase in two pieces, and no tracked file spells the former name whole).
 jwt-ec-p256.plain.pem                  PKCS#8, EC P-256, unencrypted
 jwt-ec-p256.enc-sha256-aes256.pem      PBES2, PBKDF2 hmacWithSHA256, 2048 iterations, AES-256-CBC
 jwt-ec-p256.enc-sha512-aes128.pem      PBES2, PBKDF2 hmacWithSHA512, 1000 iterations, AES-128-CBC

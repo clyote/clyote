@@ -4659,6 +4659,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "ignored_streams",
     "insecure_http",
     "interval",
+    "legacy_store",
     "maintenance",
     "load::object_destination",
     "load::source_family",

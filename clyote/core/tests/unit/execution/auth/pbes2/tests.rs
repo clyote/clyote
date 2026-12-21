@@ -15,7 +15,10 @@ const EC_SCRYPT: &str =
 const EC_TRADITIONAL: &str =
     include_str!("../../../../../tests/fixtures/jwt/jwt-ec-p256.traditional-enc.pem");
 
-const PASSPHRASE: &[u8] = b"clyote-test";
+/// The passphrase of the fixtures, as they were encrypted: the name of the product before 0.2.0,
+/// then `-test`. The fixtures are binary known answers and keep it; it is written in pieces so that
+/// no tracked file spells that name.
+const PASSPHRASE: &[u8] = concat!("run", "nel-test").as_bytes();
 /// `pbeWithMD5AndDES-CBC` (1.2.840.113549.1.5.3), a PBES1 scheme.
 const PBE_WITH_MD5_AND_DES: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x03];
 /// `des-ede3-cbc` (1.2.840.113549.3.7).

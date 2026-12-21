@@ -32,6 +32,12 @@ const CHECKED_ELSEWHERE: [(&str, &str); 1] = [(
     "native_manifest::tests::every_manifest_of_the_reference_lowers_and_resolves",
 )];
 
+/// Dated records written before the product was renamed. Their manifest examples show the
+/// `api_version` of that time, which the loader refuses on purpose (there is no alias and no
+/// migration), and a record is history: it is kept as it was written and is not a manifest to keep.
+const FORMER_NAME_RECORDS: [&str; 1] =
+    ["docs/architecture/native-clyote-manifest-migration-2026-11-28.md"];
+
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -75,7 +81,9 @@ fn collect(root: &Path, directory: &Path, found: &mut Vec<(String, String)>) {
             continue;
         };
         if extension == Some("md") {
-            if CHECKED_ELSEWHERE.iter().any(|(page, _)| *page == relative) {
+            if CHECKED_ELSEWHERE.iter().any(|(page, _)| *page == relative)
+                || FORMER_NAME_RECORDS.contains(&relative.as_str())
+            {
                 continue;
             }
             for (index, block) in text.split("```yaml\n").skip(1).enumerate() {
@@ -245,4 +253,21 @@ streams:
     let open_config = accepted.replace("  additionalProperties: false\n", "");
     assert_ne!(open_config, accepted);
     assert!(load(&open_config).is_err());
+}
+
+/// A record the corpus skips as history exists and holds a manifest example; one that no longer
+/// does leaves the list.
+#[test]
+fn every_record_the_corpus_skips_as_history_still_exists_and_has_a_manifest_example() {
+    for record in FORMER_NAME_RECORDS {
+        let text = std::fs::read_to_string(repository().join(record))
+            .unwrap_or_else(|error| panic!("{record} cannot be read: {error}"));
+        assert!(
+            text.split("```yaml\n")
+                .skip(1)
+                .filter_map(|block| block.split_once("```"))
+                .any(|(yaml, _)| declares_manifest(yaml)),
+            "{record} has no manifest example: remove it from FORMER_NAME_RECORDS"
+        );
+    }
 }

@@ -484,7 +484,7 @@ fn jwt_unusable_keys_fail_without_values() {
     }
 }
 
-/// Encrypted PKCS#8 keys, decrypted with the passphrase `clyote-test`, and their unencrypted
+/// Encrypted PKCS#8 keys, decrypted with the passphrase [`PASSPHRASE`], and their unencrypted
 /// twins, which verify the tokens.
 const EC_ENCRYPTED: &str =
     include_str!("../../../../fixtures/jwt/jwt-ec-p256.enc-sha256-aes256.pem");
@@ -521,7 +521,7 @@ fn jwt_signs_with_an_encrypted_key() {
         let mut http = Http::new(&clock, vec![page(1)]);
         let secrets = Secrets(BTreeMap::from([
             ("signing_key".into(), encrypted.into()),
-            ("passphrase_key".into(), "clyote-test".into()),
+            ("passphrase_key".into(), PASSPHRASE.into()),
         ]));
         let outcome = run(&plan, &mut http, &clock, secrets).unwrap();
         let token = http.header(0, "authorization").unwrap();
@@ -555,7 +555,7 @@ fn jwt_wrong_passphrase_fails_without_values() {
         for text in [error.to_string(), format!("{error:?}")] {
             assert_clean(&text);
             assert!(
-                !text.contains("clyote-test") && !text.contains("BEGIN"),
+                !text.contains(PASSPHRASE) && !text.contains("BEGIN"),
                 "{text}"
             );
         }
@@ -584,14 +584,14 @@ fn jwt_wrong_passphrase_fails_without_values() {
     fail(
         signed("ES256", true),
         &["signing_key", "passphrase_key"],
-        &[("signing_key", EC_PLAIN), ("passphrase_key", "clyote-test")],
+        &[("signing_key", EC_PLAIN), ("passphrase_key", PASSPHRASE)],
     );
     fail(
         signed("HS256", true),
         &["signing_key", "passphrase_key"],
         &[
             ("signing_key", "CANARY-hmac-secret"),
-            ("passphrase_key", "clyote-test"),
+            ("passphrase_key", PASSPHRASE),
         ],
     );
 }
@@ -615,7 +615,7 @@ fn jwt_validation_and_compilation_share_one_verdict() {
             None,
         ),
         (
-            with("passphrase", json!("clyote-test")),
+            with("passphrase", json!(PASSPHRASE)),
             keys,
             json!({}),
             Some("CLY-SECRET-REFERENCE-REQUIRED"),
@@ -623,7 +623,7 @@ fn jwt_validation_and_compilation_share_one_verdict() {
         (
             with("passphrase", json!("{{ config['passphrase_plain'] }}")),
             keys,
-            json!({"passphrase_plain": "clyote-test"}),
+            json!({"passphrase_plain": PASSPHRASE}),
             Some("CLY-SECRET-REFERENCE-REQUIRED"),
         ),
         (

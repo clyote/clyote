@@ -1645,7 +1645,7 @@ fn a_first_run_stages_reads_back_and_publishes_in_one_batch() {
     // The control table is made first, with the four columns of the store.
     assert_eq!(shapes[0], "CREATE SCHEMA IF NOT EXISTS \"analytics\"");
     assert_eq!(shapes[1], "SELECT column_name, data_type, character_max");
-    assert_eq!(shapes[2], "CREATE TABLE IF NOT EXISTS \"analytics\".\"_run");
+    assert_eq!(shapes[2], "CREATE TABLE IF NOT EXISTS \"analytics\".\"_cly");
     assert!(statements[2].starts_with(&format!("CREATE TABLE IF NOT EXISTS {control} (\"path\" VARCHAR(1024) NOT NULL, \"generation\" BIGINT NOT NULL, \"bytes\" VARCHAR(65535) NOT NULL, \"updated_at\" TIMESTAMP NOT NULL)")));
     // The order of what follows: the layout of the stream table, the staging table, the staged
     // rows, the read-back, and the publication last, then the staging table is dropped.
