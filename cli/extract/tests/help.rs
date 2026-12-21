@@ -54,7 +54,7 @@ fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
                 "`clyote help` must begin with `clyote --help`"
             );
             assert!(
-                stdout(&via_help).contains("Companion tools (separate executables, same release):"),
+                stdout(&via_help).contains("Companion tools (same release):"),
                 "`clyote help` must list companion tools:\n{}",
                 stdout(&via_help)
             );
@@ -474,10 +474,7 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
         .unwrap();
     assert_eq!(text_out.status.code(), Some(0));
     let text = stdout(&text_out);
-    assert!(
-        text.contains("Companion tools (separate executables, same release):"),
-        "{text}"
-    );
+    assert!(text.contains("Companion tools (same release):"), "{text}");
     assert!(
         text.contains("transform")
             && text.contains("commands: run, validate")

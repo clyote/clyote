@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+use clyote_runtime::companion::{Located, LocationSource};
 use serde_json::{Map, Value, json};
 
 use crate::audit::{self, Audit, Call};
@@ -58,8 +59,9 @@ pub(crate) struct Server {
     /// `--allow-effects`: the tools that write are offered.
     pub(crate) allow_effects: bool,
     /// The `clyote` executable.
-    pub(crate) clyote: PathBuf,
-    /// The Clyote Transform and Clyote Enrich executables found at start-up. A companion that was not found has none.
+    pub(crate) clyote: Located,
+    /// The Clyote Transform, Clyote Enrich and clyote-ops found at start-up. A companion that was not
+    /// found has none.
     pub(crate) companions: Executables,
     pub(crate) feature_commands: std::collections::BTreeSet<&'static str>,
     /// The whole environment of a child: the same for `clyote`, Clyote Transform and Clyote Enrich.
@@ -660,10 +662,10 @@ impl ChildEnvironment {
 /// Run an installed binary in the working directory with only the environment for its command.
 pub(crate) fn command_for(
     server: &Server,
-    program: &Path,
+    program: &Located,
     environment: ChildEnvironment,
 ) -> Command {
-    let mut command = Command::new(program);
+    let mut command = program.command();
     command.current_dir(server.workdir.root()).env_clear().envs(
         server
             .environment
@@ -767,8 +769,12 @@ fn validate(
         argv.push(path_flag("--serve-project", project));
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
-    if let Some(transform) = server.companions.get(Companion::Transform) {
-        command.env(clyote_core::product::env::TRANSFORM_BIN, transform);
+    // A transform that is a file of its own is named to the child; the one built into this
+    // executable is built into the child too.
+    if let Some(transform) = server.companions.get(Companion::Transform)
+        && !matches!(transform.source, LocationSource::Own(_))
+    {
+        command.env(clyote_core::product::env::TRANSFORM_BIN, &transform.path);
     }
     let captured = spawn(
         server,
@@ -1838,7 +1844,7 @@ mod tests {
         Server {
             workdir: Workdir::open(&std::env::temp_dir()).unwrap(),
             allow_effects: false,
-            clyote: "/nonexistent/clyote".into(),
+            clyote: crate::companion::beside("/nonexistent/clyote"),
             companions: Executables::default(),
             feature_commands: Default::default(),
             environment: Vec::new(),

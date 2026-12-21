@@ -41,14 +41,20 @@ fn u13_t23_lookup_never_searches_path_and_refuses_relative_env() {
         &TRANSFORM,
         Some(OsString::from("clyote-transform")),
         Some(&scratch.0.join("install/clyote")),
+        false,
     )
     .unwrap_err();
     assert!(relative.contains("CLYOTE_TRANSFORM_BIN"), "{relative}");
     assert!(relative.contains("not an absolute path"), "{relative}");
 
     // Relative CLYOTE_ENRICH_BIN is refused too.
-    let relative_enrich =
-        locate(&ENRICH, Some(OsString::from("./clyote-enrich")), None).unwrap_err();
+    let relative_enrich = locate(
+        &ENRICH,
+        Some(OsString::from("./clyote-enrich")),
+        None,
+        false,
+    )
+    .unwrap_err();
     assert!(
         relative_enrich.contains("CLYOTE_ENRICH_BIN"),
         "{relative_enrich}"
@@ -63,6 +69,7 @@ fn u13_t23_lookup_never_searches_path_and_refuses_relative_env() {
         &TRANSFORM,
         Some(explicit.clone().into_os_string()),
         Some(&scratch.0.join("install/clyote")),
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -78,6 +85,7 @@ fn u13_t23_lookup_never_searches_path_and_refuses_relative_env() {
         &TRANSFORM,
         Some(OsString::new()),
         Some(&scratch.0.join("install/clyote")),
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -90,7 +98,13 @@ fn u13_t23_lookup_never_searches_path_and_refuses_relative_env() {
 
     // When neither env var nor sibling exists, lookup fails even if an executable is elsewhere
     // (PATH is not even an input to `locate` and is never searched).
-    let missing = locate(&TRANSFORM, None, Some(&scratch.0.join("elsewhere/clyote"))).unwrap_err();
+    let missing = locate(
+        &TRANSFORM,
+        None,
+        Some(&scratch.0.join("elsewhere/clyote")),
+        false,
+    )
+    .unwrap_err();
     assert!(
         missing.contains("CLYOTE_TRANSFORM_BIN: not set"),
         "{missing}"
@@ -103,7 +117,7 @@ fn u13_t23_lookup_never_searches_path_and_refuses_relative_env() {
 fn u13_t23_non_executable_file_or_directory_is_refused() {
     let scratch = Scratch::new("non-exec");
     std::fs::create_dir_all(scratch.0.join("dir/clyote-transform")).unwrap();
-    assert!(locate(&TRANSFORM, None, Some(&scratch.0.join("dir/clyote"))).is_err());
+    assert!(locate(&TRANSFORM, None, Some(&scratch.0.join("dir/clyote")), false).is_err());
 
     #[cfg(unix)]
     {
@@ -113,8 +127,56 @@ fn u13_t23_non_executable_file_or_directory_is_refused() {
         std::fs::write(&file, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o644))
             .unwrap();
-        assert!(locate(&TRANSFORM, Some(file.into_os_string()), None).is_err());
-        assert!(locate(&TRANSFORM, None, Some(&plain.join("clyote"))).is_err());
+        assert!(locate(&TRANSFORM, Some(file.into_os_string()), None, false).is_err());
+        assert!(locate(&TRANSFORM, None, Some(&plain.join("clyote")), false).is_err());
+    }
+}
+
+#[test]
+fn a_surface_this_executable_holds_is_this_executable_run_as_clyote() {
+    let scratch = Scratch::new("own");
+    // No sibling file is needed, and one beside is not preferred: the current executable is it.
+    executable(&scratch.0, "clyote-transform");
+    let current = scratch.0.join("clyote-ops");
+    let own = locate(&TRANSFORM, None, Some(&current), true).unwrap();
+    assert_eq!(
+        own,
+        Located {
+            path: current.clone(),
+            source: LocationSource::Own(Some("transform"))
+        }
+    );
+    let command = own.command();
+    assert_eq!(command.get_program(), current.as_os_str());
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["transform"]);
+
+    // `clyote` itself takes no word.
+    let clyote = locate(&CLYOTE, None, Some(&current), true).unwrap();
+    assert_eq!(clyote.source, LocationSource::Own(None));
+    assert_eq!(clyote.command().get_args().count(), 0);
+
+    // The override still wins.
+    let explicit = executable(&scratch.0.join("custom"), "my-transform");
+    let from_env = locate(
+        &TRANSFORM,
+        Some(explicit.clone().into_os_string()),
+        Some(&current),
+        true,
+    )
+    .unwrap();
+    assert_eq!(from_env.source, LocationSource::Env);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_alias_of_an_executable_that_leaves_a_surface_out_does_not_provide_it() {
+    let scratch = Scratch::new("alias");
+    let current = executable(&scratch.0, "clyote");
+    std::os::unix::fs::symlink(&current, scratch.0.join("clyote-transform")).unwrap();
+    std::fs::hard_link(&current, scratch.0.join("clyote-enrich")).unwrap();
+    for tool in [&TRANSFORM, &ENRICH] {
+        let missing = locate(tool, None, Some(&current), false).unwrap_err();
+        assert!(missing.contains("was not found"), "{missing}");
     }
 }
 

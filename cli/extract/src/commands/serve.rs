@@ -756,8 +756,8 @@ fn service_status(selector: &[&str], args: &ServeArgs) -> (u16, Vec<u8>) {
     let Some(pipeline) = args.pipeline.as_deref() else {
         return (500, br#"{"code":"CLY-CONFIGURATION-INVALID"}"#.to_vec());
     };
-    let mut command = ProcessCommand::new(exe);
-    clyote_core::serve_auth::remove_serve_variables(&mut command);
+    // This executable again, as `clyote` whatever its file is called.
+    let mut command = clyote_runtime::companion::own_command(&exe);
     command
         .arg("status")
         .args(selector)
@@ -831,7 +831,8 @@ pub(super) fn idempotency_key_argument(key: &str) -> OsString {
 /// The `clyote run` that serves one request, or `None` when the service has no complete input
 /// configuration. Its memory options are this run's share of the service's.
 fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<ProcessCommand> {
-    let mut command = ProcessCommand::new(exe);
+    // This executable again, as `clyote` whatever its file is called.
+    let mut command = clyote_runtime::companion::own_command(&exe);
     command.arg("run");
     // Startup has already loaded this Pipeline document, so the child receives exactly the
     // input the service accepted.
@@ -848,7 +849,6 @@ fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<
         .env(clyote_core::product::env::LOG_LEVEL, log::level().as_str())
         .arg("--json")
         .stdin(Stdio::null());
-    clyote_core::serve_auth::remove_serve_variables(&mut command);
     #[cfg(feature = "otel")]
     super::telemetry::trace_context::configure_child(&mut command);
     Some(command)

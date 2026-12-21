@@ -1,17 +1,17 @@
-//! The server finds optional executables by their CLYOTE_*_BIN setting or beside itself.
-//! It verifies the product and release before any tool can run them.
+//! The server finds the optional command surfaces by their CLYOTE_*_BIN setting, in its own
+//! executable when that holds them, or in an executable beside it. It verifies the product and
+//! release before any tool can run them.
 //!
 //! Clyote Enrich calls a paid model service. The server runs `clyote-enrich run` only for a pipeline that caps
 //! its spend, names no endpoint but Google's Vertex origin, and has no `audio` block: see
 //! [`check_enrich`].
-use std::path::{Path, PathBuf};
-
+use clyote_runtime::companion::Located;
 use serde_json::Value;
 
 use crate::confine::Refusal;
 
-/// The executable of a companion is not beside the server, or the path given for it is not an
-/// absolute path to a file, or the file does not report this product and version.
+/// A companion is neither held by the server's executable nor beside it, or the path given for it is
+/// not an absolute path to a file, or the file does not report this product and version.
 pub(crate) const UNAVAILABLE: &str = "CLY-MCP-COMPANION-UNAVAILABLE";
 /// A pipeline given to `enrich_run` names a model endpoint other than Google's Vertex origin, or
 /// allows a custom endpoint.
@@ -20,7 +20,7 @@ pub(crate) const ENDPOINT_REFUSED: &str = "CLY-MCP-ENDPOINT-REFUSED";
 /// that the rows name, from places the Pipeline document does not name.
 pub(crate) const AUDIO_REFUSED: &str = "CLY-MCP-AUDIO-REFUSED";
 
-/// An optional executable used by the server.
+/// An optional command surface used by the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Companion {
     Transform,
@@ -46,25 +46,26 @@ impl Companion {
 }
 
 #[derive(Default)]
-pub(crate) struct Executables([Option<PathBuf>; 3]);
+pub(crate) struct Executables([Option<Located>; 3]);
 
 impl Executables {
-    pub(crate) fn get(&self, companion: Companion) -> Option<&Path> {
-        self.0[companion as usize].as_deref()
+    pub(crate) fn get(&self, companion: Companion) -> Option<&Located> {
+        self.0[companion as usize].as_ref()
     }
 
-    pub(crate) fn set(&mut self, companion: Companion, path: PathBuf) {
-        self.0[companion as usize] = Some(path);
+    pub(crate) fn set(&mut self, companion: Companion, located: Located) {
+        self.0[companion as usize] = Some(located);
     }
 }
 
-/// A missing sibling is optional. A bad operator override is a startup error.
-pub(crate) fn locate(companion: Companion) -> Result<Option<PathBuf>, String> {
+/// A companion that is missing is optional. A bad operator override is a startup error.
+pub(crate) fn locate(companion: Companion) -> Result<Option<Located>, String> {
     let identity = companion.identity();
     let given = std::env::var_os(identity.bin_env).filter(|value| !value.is_empty());
     let current = std::env::current_exe().ok();
-    match clyote_runtime::companion::locate(identity, given.clone(), current.as_deref()) {
-        Ok(located) => Ok(Some(located.path)),
+    let own = clyote_runtime::companion::is_own(identity);
+    match clyote_runtime::companion::locate(identity, given.clone(), current.as_deref(), own) {
+        Ok(located) => Ok(Some(located)),
         Err(reason) if given.is_some() => Err(refusal(
             companion,
             &reason.lines().collect::<Vec<_>>().join(" "),
@@ -75,10 +76,19 @@ pub(crate) fn locate(companion: Companion) -> Result<Option<PathBuf>, String> {
 
 pub(crate) fn install_hint(companion: Companion) -> String {
     format!(
-        "Install {} from the same release beside clyote-mcp, or set {} to its absolute path.",
-        companion.name(),
-        companion.identity().bin_env
+        "Use a clyote built with that command, or set {} to a `{}` of the same release.",
+        companion.identity().bin_env,
+        companion.name()
     )
+}
+
+/// A surface found at `path` beside the server, for the tests that never start it.
+#[cfg(test)]
+pub(crate) fn beside(path: &str) -> Located {
+    Located {
+        path: path.into(),
+        source: clyote_runtime::companion::LocationSource::Beside,
+    }
 }
 
 /// The start-up line that refuses an executable of `companion`.

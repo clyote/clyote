@@ -303,7 +303,7 @@ pub(crate) fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::companion::{Companion, Executables};
+    use crate::companion::{Companion, Executables, beside};
 
     #[test]
     fn excessive_pending_requests_are_backpressured() {
@@ -345,7 +345,7 @@ mod tests {
         Server {
             workdir: Workdir::open(&std::env::temp_dir()).unwrap(),
             allow_effects,
-            clyote: "/nonexistent/clyote".into(),
+            clyote: beside("/nonexistent/clyote"),
             companions: Executables::default(),
             feature_commands: Default::default(),
             environment: Vec::new(),
@@ -444,12 +444,13 @@ mod tests {
             let mut lines = handshake();
             lines.push(request(2, "tools/list", json!({})));
             let mut server = server(allow, &[]);
+            server.companions.set(
+                Companion::Transform,
+                beside("/nonexistent/clyote-transform"),
+            );
             server
                 .companions
-                .set(Companion::Transform, "/nonexistent/clyote-transform".into());
-            server
-                .companions
-                .set(Companion::Enrich, "/nonexistent/clyote-enrich".into());
+                .set(Companion::Enrich, beside("/nonexistent/clyote-enrich"));
             let responses = exchange(&server, &lines);
             responses[1]["result"]["tools"]
                 .as_array()

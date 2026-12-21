@@ -17,12 +17,13 @@ mod start_failure;
 mod tools;
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
+use clyote_runtime::companion::{Located, LocationSource};
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 
 use audit::Audit;
@@ -71,8 +72,8 @@ A client starts this program and exchanges JSON-RPC messages with it on standard
 `clyote` executable with the flags of one command and returns what the command printed. By default only tools that \
 read and validate are offered; `--allow-effects` adds the tools that write, and it needs `--audit-log`. A tool that \
 deletes or resets also needs the typed `confirm` of its call.\n\n\
-Executables are found through CLYOTE_BIN, CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN, and \
-CLYOTE_OPS_BIN, or beside this program. They must be from the same release. PATH is never searched."
+The `clyote` of each tool is CLYOTE_BIN, CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN when set, else the \
+commands this executable holds, else an executable beside it. All must be of the same release. PATH is never searched."
 )]
 struct Cli {
     /// Emit machine-readable JSON on stdout and errors on stderr.
@@ -206,7 +207,7 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
 }
 
 /// Verify installed executables under a smaller deadline than tool requests.
-fn probe(server: &Server, program: &Path, args: &[&str]) -> child::Ended {
+fn probe(server: &Server, program: &Located, args: &[&str]) -> child::Ended {
     let mut command = tools::command_for(server, program, ChildEnvironment::Probe);
     command.args(args);
     server.running.run_with_timeout(
@@ -324,14 +325,13 @@ fn start(cli: &Cli) -> Result<Server, String> {
         refusal(
             CLYOTE_UNAVAILABLE,
             &format!(
-                "{reason} Install clyote {} beside clyote-mcp, or set CLYOTE_BIN to its absolute path.",
+                "{reason} Unset CLYOTE_BIN or set it to clyote {}; a separate clyote-mcp needs clyote beside it.",
                 env!("CARGO_PKG_VERSION")
             ),
         )
     };
     let clyote = clyote_runtime::companion::installed(&clyote_runtime::companion::CLYOTE)
-        .map_err(|reason| unavailable(reason.lines().collect::<Vec<_>>().join(" ")))?
-        .path;
+        .map_err(|reason| unavailable(reason.lines().collect::<Vec<_>>().join(" ")))?;
     let mut server = Server {
         workdir,
         allow_effects: cli.allow_effects,
@@ -347,7 +347,7 @@ fn start(cli: &Cli) -> Result<Server, String> {
     // The same check `clyote` makes of its companions: the product and the version, before any
     // document is handed over.
     let expected = format!("clyote {}", env!("CARGO_PKG_VERSION"));
-    let program = server.clyote.display();
+    let program = server.clyote.path.display();
     match probe(&server, &server.clyote, &["--version"]) {
         child::Ended::Finished(output)
             if output.exit_code == Some(0)
@@ -366,16 +366,16 @@ fn start(cli: &Cli) -> Result<Server, String> {
         }
     }
     for companion in Companion::ALL {
-        let Some(path) = companion::locate(companion)? else {
+        let Some(located) = companion::locate(companion)? else {
             continue;
         };
-        verify_companion(&server, companion, &path)?;
-        server.companions.set(companion, path);
+        verify_companion(&server, companion, &located)?;
+        server.companions.set(companion, located);
     }
     for &(name, path, companion, _) in tools::FEATURE_COMMANDS {
         let program = match companion {
             Some(companion) => server.companions.get(companion),
-            None => Some(server.clyote.as_path()),
+            None => Some(&server.clyote),
         };
         let Some(program) = program else { continue };
         let args: Vec<&str> = ["help", "--json"]
@@ -395,8 +395,12 @@ fn start(cli: &Cli) -> Result<Server, String> {
     Ok(server)
 }
 
-/// The companion executable `path` must report this companion's product and this version.
-fn verify_companion(server: &Server, companion: Companion, path: &Path) -> Result<(), String> {
+/// The companion at `located` must report this companion's product and this version.
+fn verify_companion(
+    server: &Server,
+    companion: Companion,
+    located: &Located,
+) -> Result<(), String> {
     let flags: &[&str] = if companion == Companion::Ops {
         &["--version"]
     } else {
@@ -410,7 +414,8 @@ fn verify_companion(server: &Server, companion: Companion, path: &Path) -> Resul
             companion::reports_this_release(companion, bytes)
         }
     };
-    match probe(server, path, flags) {
+    let path = &located.path;
+    match probe(server, located, flags) {
         child::Ended::Finished(output)
             if output.exit_code == Some(0)
                 && !output.stdout_cut
@@ -465,11 +470,15 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
+    let line = |located: &Located| match located.source {
+        LocationSource::Own(_) => "built in".to_owned(),
+        LocationSource::Env | LocationSource::Beside => located.path.display().to_string(),
+    };
     let companion_line = |companion: Companion| {
         server
             .companions
             .get(companion)
-            .map_or_else(|| "not found".to_owned(), |path| path.display().to_string())
+            .map_or_else(|| "not found".to_owned(), line)
     };
     eprintln!(
         "{}",
@@ -477,7 +486,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             "clyote-mcp {}: working directory {}; clyote {}; clyote-transform {}; clyote-enrich {}; clyote-ops {}; tools that write: {}; audit log: {}",
             env!("CARGO_PKG_VERSION"),
             server.workdir.root().display(),
-            server.clyote.display(),
+            line(&server.clyote),
             companion_line(Companion::Transform),
             companion_line(Companion::Enrich),
             companion_line(Companion::Ops),

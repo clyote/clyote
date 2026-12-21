@@ -235,11 +235,10 @@ fn child_args(temporary: &Path, stage: &str) -> Vec<OsString> {
 
 /// The output schema Clyote Enrich computes for the stage's table, or why it could not be read.
 fn computed_schema(temporary: &Path, stage: &str, table: &str) -> Result<Option<Value>, Problem> {
-    let program = match companion::installed(&companion::ENRICH) {
-        Ok(located) => located.path,
-        Err(_) => return Ok(None),
+    let Ok(enrich) = companion::installed(&companion::ENRICH) else {
+        return Ok(None);
     };
-    let mut command = clyote_runtime::companion::companion_command(&program);
+    let mut command = enrich.command();
     command
         .arg("validate")
         .args(child_args(temporary, stage))
