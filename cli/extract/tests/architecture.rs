@@ -4789,6 +4789,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "interval",
     "legacy_store",
     "maintenance",
+    "load::destination_settings",
     "load::object_destination",
     "load::source_family",
     "load::pipeline_document",

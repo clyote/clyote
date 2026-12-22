@@ -90,17 +90,19 @@ transform:
     const SCHEMA: &str = "{type: object, properties: {name: {type: string}}}";
     let from_manifest = load(&format!("    schema: {SCHEMA}\n"), "");
     let from_pipeline = load("", &format!(", schema: {SCHEMA}"));
-    let from_neither = load("", "");
+    let from_both = load(
+        &format!("    schema: {SCHEMA}\n"),
+        &format!(", schema: {SCHEMA}"),
+    );
     let directory = std::fs::canonicalize(&pipeline_dir).unwrap().join("data");
-    for loaded in [&from_manifest, &from_pipeline, &from_neither] {
+    for loaded in [&from_manifest, &from_pipeline, &from_both] {
         let origin: serde_json::Value = serde_json::from_slice(&loaded.source_bytes).unwrap();
         assert_eq!(origin["origin"]["path"], directory.to_str().unwrap());
     }
     // The same store gives the stage the same documents, so the same state.
-    assert_eq!(from_manifest.source_bytes, from_neither.source_bytes);
-    assert_eq!(
-        from_manifest.destination_bytes,
-        from_neither.destination_bytes
-    );
+    for loaded in [&from_pipeline, &from_both] {
+        assert_eq!(from_manifest.source_bytes, loaded.source_bytes);
+        assert_eq!(from_manifest.destination_bytes, loaded.destination_bytes);
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }

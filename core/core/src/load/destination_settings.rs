@@ -4,7 +4,10 @@
 //! The core does not name any adapter's fields: an adapter that has a document-relative setting
 //! implements [`crate::destinations::DestinationContract::resolve_document`], and every loader
 //! that reads a destination document goes through here.
-use super::*;
+use crate::diagnostics::ValidationFailure;
+use crate::document::parse_document;
+use serde_json::Value;
+use std::path::Path;
 
 pub(super) fn parse_destination(
     bytes: &[u8],
