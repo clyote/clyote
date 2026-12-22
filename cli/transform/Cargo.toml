@@ -78,6 +78,8 @@ parquet = { version = "59.2.0", default-features = false, features = ["arrow", "
 opentelemetry = { version = "0.33.0", default-features = false, features = ["metrics"] }
 opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["metrics", "testing"] }
 prost = "0.14.6"
+# The object store and the collector the tests share serve over it.
+tiny_http.workspace = true
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
 clyote-local = { path = "../../adapters/local" }
 clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false }
