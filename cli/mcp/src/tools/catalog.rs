@@ -648,7 +648,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "sample",
         title: "Read without writing",
-        description: "`clyote sample`: read a few pages and check them against the schema; writes nothing and saves no state. With `all`, read every record: a large stream is refused with CLY-RUN-BUDGET, so sample pages first. With `stage`, what that stage gives over the committed rows.",
+        description: "`clyote sample`: read a few pages and check them against the schema; writes nothing and saves no state. With `all`, read every record: a large stream is refused with CLY-RUN-BUDGET, so sample pages first. With `stage`, without `pages` or `all`, what that stage gives over the committed rows.",
         class: Class::Read,
         network: true,
         companion: None,

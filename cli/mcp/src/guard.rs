@@ -168,6 +168,21 @@ impl Admitted {
         }
     }
 
+    /// A call whose paths a test gives, without the checks of [`admit`].
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        pipelines: Vec<(PathBuf, Use)>,
+        paths: Vec<(&'static str, PathBuf)>,
+        kept: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            pipelines,
+            paths,
+            kept,
+            pins: Vec::new(),
+        }
+    }
+
     /// The Pipeline of the call. A tool that takes one is never run without it.
     pub(crate) fn pipeline(&self) -> &Path {
         self.pipelines

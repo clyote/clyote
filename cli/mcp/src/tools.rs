@@ -386,6 +386,15 @@ impl<'a> Arguments<'a> {
                 return Err(invalid(argument, format!("Give it with `{other}`.")));
             }
         }
+        // A stage reads rows already committed, or its input file: as the command, it takes neither
+        // the pages nor the whole read of the source.
+        if tool.name == "sample" && arguments.contains_key("stage") {
+            for other in ["pages", "all"] {
+                if !matches!(arguments.get(other), None | Some(Value::Bool(false))) {
+                    return Err(invalid(other, "Not with `stage`.".into()));
+                }
+            }
+        }
         // Without `confirm` the call is answered with the plan, which spends nothing.
         if tool.name == "run"
             && arguments.get("with_enrich") == Some(&Value::Bool(true))
@@ -1827,6 +1836,242 @@ mod tests {
         );
     }
 
+    /// The options the tools send that the command trees of this branch do not declare: the stage
+    /// words of `run`, `sample`, `validate`, `show pipeline` and `status`, which land with the
+    /// stages commands. An entry goes when its golden declares the option.
+    #[cfg(unix)]
+    const PENDING_OPTIONS: &[(&str, &str)] = &[
+        ("run", "--stage"),
+        ("run", "--with-enrich"),
+        ("run", "--no-stages"),
+        ("run", "--backfill"),
+        ("run", "--plan"),
+        ("sample", "--stage"),
+        ("sample", "--input"),
+        ("validate", "--stage"),
+        ("show pipeline", "--stage"),
+        ("status", "--stage"),
+    ];
+
+    /// The words one call gave an executable, against the `help --json` tree of its binary: what is
+    /// wrong with them, one line each.
+    #[cfg(unix)]
+    fn refused_by_the_tree(tree: &Value, words: &[&str]) -> Vec<String> {
+        let path_of = |command: &Value| -> Vec<String> {
+            let path = command["path"].as_array().unwrap().iter();
+            path.map(|word| word.as_str().unwrap().to_owned()).collect()
+        };
+        let commands = tree["commands"].as_array().unwrap().iter();
+        let Some((path, command)) = commands
+            .map(|command| (path_of(command), command))
+            .filter(|(path, _)| words.len() >= path.len() && path[..] == words[..path.len()])
+            .max_by_key(|(path, _)| path.len())
+        else {
+            return vec![format!("no command of the tree starts {words:?}")];
+        };
+        let name = path.join(" ");
+        let arguments: Vec<&Value> = (command["arguments"].as_array().unwrap().iter())
+            .chain(tree["global_arguments"].as_array().unwrap())
+            .collect();
+        let mut wrong = Vec::new();
+        let mut positionals = 0;
+        let mut only_positionals = false;
+        let mut rest = words[path.len()..].iter();
+        while let Some(word) = rest.next() {
+            if !only_positionals && *word == "--" {
+                only_positionals = true;
+            } else if !only_positionals && word.starts_with("--") {
+                let (option, joined) = match word.split_once('=') {
+                    Some((option, _)) => (option, true),
+                    None => (*word, false),
+                };
+                let declared = arguments.iter().find(|a| a["long"] == option);
+                let Some(declared) = declared else {
+                    if !PENDING_OPTIONS.contains(&(name.as_str(), option)) {
+                        wrong.push(format!("`{name}` has no {option}"));
+                    }
+                    continue;
+                };
+                let boolean = declared["value_type"] == "boolean";
+                if boolean && joined {
+                    wrong.push(format!("{option} of `{name}` takes no value"));
+                } else if !boolean && !joined && rest.next().is_none() {
+                    wrong.push(format!("{option} of `{name}` needs a value"));
+                }
+            } else {
+                positionals += 1;
+            }
+        }
+        let taken: Vec<&&Value> = (arguments.iter())
+            .filter(|a| a["positional"].is_string())
+            .collect();
+        if positionals > taken.len() && !taken.iter().any(|a| a["repeatable"] == true) {
+            wrong.push(format!(
+                "`{name}` takes {} positional values, not {positionals}: {words:?}",
+                taken.len()
+            ));
+        }
+        wrong
+    }
+
+    /// A tool names its command's options itself, and a name the command does not have fails only
+    /// when the tool is called. Every tool is called with every argument, without each one, and
+    /// with each boolean alone. `/bin/sh` stands for the executables and writes down what it was
+    /// given, which is held against the goldens of the command trees: no `clyote` is started.
+    #[cfg(unix)]
+    #[test]
+    fn every_option_a_tool_sends_is_one_its_command_takes() {
+        let tree = |golden: &str| -> Value { serde_json::from_str(golden).unwrap() };
+        let clyote = tree(include_str!(
+            "../../extract/tests/fixtures/help/clyote-help.golden.json"
+        ));
+        let transform = tree(include_str!(
+            "../../transform/tests/fixtures/help/transform-help.golden.json"
+        ));
+        let enrich = tree(include_str!(
+            "../../enrich/tests/fixtures/help/enrich-help.golden.json"
+        ));
+        let ops = tree(include_str!(
+            "../../ops/tests/fixtures/help/clyote-ops-help.golden.json"
+        ));
+        for (command, option) in PENDING_OPTIONS {
+            let declared = (clyote["commands"].as_array().unwrap().iter())
+                .filter(|entry| {
+                    let path = entry["path"].as_array().unwrap().iter();
+                    path.filter_map(Value::as_str).collect::<Vec<_>>().join(" ") == *command
+                })
+                .flat_map(|entry| entry["arguments"].as_array().unwrap())
+                .any(|argument| argument["long"] == *option);
+            assert!(!declared, "drop ({command}, {option}) from PENDING_OPTIONS");
+        }
+
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-words-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work/pipelines")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let work = dir.join("work");
+        let log = dir.join("words.log");
+        let script = format!(
+            "{{ printf '%s\\n' \"$0\" \"$@\"; echo --end--; }} >> '{}'\n",
+            log.display()
+        );
+        for golden in [&clyote, &transform, &enrich, &ops] {
+            for command in golden["commands"].as_array().unwrap() {
+                let first = command["path"][0].as_str().unwrap();
+                std::fs::write(work.join(first), &script).unwrap();
+            }
+        }
+        let pipeline = work.join("pipelines/c.yaml");
+        std::fs::write(&pipeline, "kind: pipeline\nid: c\nsource:\n  manifest: s\n").unwrap();
+        let file = work.join("file");
+        // A path an argument names beside the Pipeline, such as a taxonomy.
+        std::fs::write(work.join("pipelines/x"), "").unwrap();
+        let pin = clyote_core::digest::sha256_hex(std::fs::read(&pipeline).unwrap());
+        let mut server = Server {
+            workdir: Workdir::open(&work).unwrap(),
+            allow_effects: false,
+            clyote: crate::companion::beside("/bin/sh"),
+            companions: Executables::default(),
+            feature_commands: Default::default(),
+            environment: vec![(
+                clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256.into(),
+                pin.into(),
+            )],
+            mask: Mask::new(&[]),
+            running: Default::default(),
+            policy: crate::guard::Policy::open(),
+            audit: None,
+        };
+        for companion in [Companion::Transform, Companion::Enrich, Companion::Ops] {
+            let located = crate::companion::beside("/bin/sh");
+            server.companions.set(companion, located);
+        }
+
+        let mut wrong = std::collections::BTreeSet::new();
+        // `help` passes the words it is asked about, and `explain` starts nothing.
+        for tool in TOOLS
+            .iter()
+            .filter(|tool| !matches!(tool.name, "help" | "explain"))
+        {
+            let full: Map<String, Value> = (tool.properties.iter())
+                .map(|property| {
+                    let value = match property.kind {
+                        Kind::Boolean => json!(true),
+                        Kind::Integer { min, .. } => json!(min),
+                        Kind::Choice(choices) => json!(choices[0]),
+                        Kind::TextList { secrets: true } => json!(["a=env:A"]),
+                        Kind::TextList { .. } | Kind::Texts { .. } | Kind::Pipelines { .. } => {
+                            json!(["a=b"])
+                        }
+                        _ => json!("x"),
+                    };
+                    (property.name.to_owned(), value)
+                })
+                .collect();
+            let booleans: Vec<&str> = (tool.properties.iter())
+                .filter(|property| matches!(property.kind, Kind::Boolean))
+                .map(|property| property.name)
+                .collect();
+            let mut bare = full.clone();
+            bare.retain(|name, _| !booleans.contains(&name.as_str()));
+            let mut calls = vec![full.clone(), bare.clone()];
+            for property in tool.properties {
+                let mut without = full.clone();
+                without.remove(property.name);
+                calls.push(without);
+            }
+            for name in &booleans {
+                let mut one = bare.clone();
+                one.insert((*name).to_owned(), json!(true));
+                calls.push(one);
+            }
+            let golden = match tool.companion {
+                None => &clyote,
+                Some(Companion::Transform) => &transform,
+                Some(Companion::Enrich) => &enrich,
+                Some(Companion::Ops) => &ops,
+            };
+            let _ = std::fs::remove_file(&log);
+            for given in &calls {
+                let mut pipelines = Vec::new();
+                let mut paths = Vec::new();
+                let mut kept = Vec::new();
+                for property in tool.properties {
+                    if !given.contains_key(property.name) {
+                        continue;
+                    }
+                    match property.kind {
+                        Kind::Pipeline(usage) => {
+                            pipelines.push((pipeline.clone(), usage));
+                            paths.push((property.name, pipeline.clone()));
+                        }
+                        Kind::Path
+                        | Kind::OutputPath
+                        | Kind::Bundle
+                        | Kind::ServeProject
+                        | Kind::NameOrFile => paths.push((property.name, file.clone())),
+                        Kind::Pipelines { .. } => kept.push(pipeline.clone()),
+                        _ => {}
+                    }
+                }
+                let admitted = crate::guard::Admitted::for_test(pipelines, paths, kept);
+                let _ = (tool.call)(&server, &Arguments(given), &json!(1), &admitted);
+            }
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            if said.is_empty() {
+                wrong.insert(format!("{}: started no command", tool.name));
+            }
+            for call in said.split("--end--\n").filter(|call| !call.is_empty()) {
+                let words: Vec<&str> = call.lines().collect();
+                for line in refused_by_the_tree(golden, &words) {
+                    wrong.insert(format!("{}: {line}", tool.name));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn ops_migrate_is_destructive_unless_it_is_a_plan() {
         let tool = TOOLS
@@ -1981,6 +2226,16 @@ mod tests {
                 "force",
             ),
             ("run", json!({"pipeline": "c", "backfill": "a"}), "backfill"),
+            (
+                "sample",
+                json!({"pipeline": "c", "stage": "t", "pages": 2}),
+                "pages",
+            ),
+            (
+                "sample",
+                json!({"pipeline": "c", "stage": "t", "all": true}),
+                "all",
+            ),
             (
                 "infer_schema",
                 json!({"pipeline": "c", "source_secret": ["t=env:T"]}),
