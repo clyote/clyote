@@ -16,7 +16,7 @@ use clyote_core::postgres_contract::{
 };
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use postgres::Config;
 use postgres::config::SslMode;
@@ -802,10 +802,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
     let mut pages_used = 0usize;
     let mut records_used = 0usize;
     let mut total_bytes = 0usize;
-    let page_limit = match context.mode {
-        clyote_core::execution::Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let selected_streams = context.selected_streams.clone();
     for selected in selected_streams {
         check_run_control(&mut context)?;
@@ -924,9 +921,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         } else {
             ""
         };
-        let sql = format!(
+        let mut sql = format!(
             "SELECT CASE WHEN octet_length(encoded_row) <= {max_record_bytes} THEN encoded_row ELSE NULL END, octet_length(encoded_row)::bigint, octet_length(encoded_row) <= {max_record_bytes}, cursor_value FROM ({source_rows_sql}) AS clyote_rows{order}"
         );
+        let mut sample = TableSample::of(context.mode, context.limits);
+        if let Some(rows) = sample.row_limit() {
+            sql.push_str(&format!(" LIMIT {rows}"));
+        }
         let refs = params
             .iter()
             .map(|param| param.as_ref())
@@ -958,6 +959,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .is_some_and(|signal| signal.is_cancelled())
             {
                 return Err(ExecutionError::Cancelled);
+            }
+            if sample.full() {
+                outcome.report.incomplete_sampling = true;
+                break;
             }
             if records_used >= context.limits.records {
                 return Err(ExecutionError::Budget);
@@ -1025,6 +1030,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 pages_used += 1;
                 batch.clear();
                 batch_bytes = 0;
+                sample.page_sent();
+                if sample.full() {
+                    outcome.report.incomplete_sampling = true;
+                    break;
+                }
             }
             batch.push(record);
             records_used += 1;
@@ -1041,6 +1051,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 pages_used += 1;
                 batch.clear();
                 batch_bytes = 0;
+                sample.page_sent();
             }
         }
         if !batch.is_empty() {
