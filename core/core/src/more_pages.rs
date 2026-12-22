@@ -36,6 +36,28 @@ const TOKENS: [&str; 8] = [
 ];
 /// Objects whose `next` is a token or a page number.
 const PAGING_OBJECTS: [&str; 6] = ["cursor", "cursors", "paging", "pagination", "info", "meta"];
+/// Objects that are about paging, so that a total or a page count in one is of the list.
+const PAGING_HOLDERS: [&str; 19] = [
+    "info",
+    "meta",
+    "metadata",
+    "links",
+    "paging",
+    "pagination",
+    "paginationinfo",
+    "page",
+    "pageinfo",
+    "pagemeta",
+    "pagemetadata",
+    "cursor",
+    "cursors",
+    "responsemetadata",
+    "resultinfo",
+    "resultset",
+    "searchmetadata",
+    "listmetadata",
+    "queryinfo",
+];
 /// Keys that say outright that there is another page.
 const FLAGS: [&str; 8] = [
     "hasmore",
@@ -127,7 +149,8 @@ pub struct Signs {
     pub lead: Option<Found<String>>,
     /// A flag that says there is another page, with the value it has while there is one.
     pub more: Option<Found<bool>>,
-    /// How many records there are in all. Of several, the largest.
+    /// How many records there are in all: the shallowest, and of those at one depth the largest.
+    /// Below the response itself, only an object that is about paging is believed.
     pub total: Option<Found<u64>>,
     /// How many pages there are in all.
     pub pages: Option<Found<u64>>,
@@ -167,7 +190,7 @@ impl Signs {
         }
         let pages = self.pages.as_ref()?;
         let page = self
-            .echo(&["page", "currentpage", "pagenumber"])
+            .echo(&["page", "currentpage", "pagenumber", "number"])
             .map_or(1, |page| page.value);
         (pages.value > 1 && page < pages.value)
             .then(|| format!("`{}` is {}", pages.named(), pages.value))
@@ -217,6 +240,16 @@ pub fn signs(body: &Value, records: &[String]) -> Signs {
                 }
                 let name = plain(key);
                 read_sign(&mut signs, &at, &name, parent.as_deref(), value);
+                // A total of something else, such as of a facet or of an account, is no total
+                // of the list.
+                let about_paging = path.is_empty()
+                    || parent
+                        .as_deref()
+                        .is_some_and(|parent| PAGING_HOLDERS.contains(&parent))
+                    || holds_paging_sign(object, &name);
+                if about_paging && let Some(number) = value.as_u64() {
+                    read_count(&mut signs, &at, &name, number);
+                }
                 match value {
                     Value::Object(inner) if depth < SIGN_DEPTH => below.push((at, inner)),
                     Value::Array(links) if name == "links" => next_link(&mut signs, &at, links),
@@ -291,21 +324,47 @@ fn read_sign(signs: &mut Signs, path: &[String], name: &str, parent: Option<&str
     let Some(number) = value.as_u64() else {
         return;
     };
+    // `count` repeats a page size in some APIs, and is the total in others.
+    // `number` is the page in an object about one, as in `page.number`.
+    let number_of_page = name == "number" && matches!(parent, Some("page" | "pageinfo"));
+    if ECHOES.contains(&name) || matches!(name, "count" | "pageindex") || number_of_page {
+        signs.echoes.push(found(path, number));
+    }
+}
+
+/// Keep the total or the page count `name` holds: the shallowest, and of two totals at one depth
+/// the larger.
+fn read_count(signs: &mut Signs, path: &[String], name: &str, number: u64) {
     if TOTALS.contains(&name)
         && signs
             .total
             .as_ref()
-            .is_none_or(|total| number > total.value)
+            .is_none_or(|total| path.len() == total.path.len() && number > total.value)
     {
         signs.total = Some(found(path, number));
     }
     if PAGE_COUNTS.contains(&name) {
         signs.pages.get_or_insert_with(|| found(path, number));
     }
-    // `count` repeats a page size in some APIs, and is the total in others.
-    if ECHOES.contains(&name) || matches!(name, "count" | "pageindex") {
-        signs.echoes.push(found(path, number));
-    }
+}
+
+/// Whether `object` holds a paging sign beside the key `own`: a repeated parameter, a next, a
+/// flag or a page count.
+fn holds_paging_sign(object: &Map<String, Value>, own: &str) -> bool {
+    object.keys().map(|key| plain(key)).any(|name| {
+        name != own
+            && !TOTALS.contains(&name.as_str())
+            && [
+                &ECHOES[..],
+                &LINKS,
+                &TOKENS,
+                &FLAGS,
+                &LAST_FLAGS,
+                &PAGE_COUNTS,
+            ]
+            .iter()
+            .any(|list| list.contains(&name.as_str()))
+    })
 }
 
 /// The `next` entry of a list of links, such as `[{"rel": "next", "href": …}]`.

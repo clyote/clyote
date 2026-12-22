@@ -10,7 +10,8 @@ use clyote_core::more_pages::{Signs, next_address, signs};
 use clyote_core::read_document_value;
 use serde_json::{Value, json};
 
-const MAX_REQUESTS_CAP: usize = 3;
+/// The first page, the second one asked for, and the first one asked for by its number.
+pub(crate) const MAX_REQUESTS_CAP: usize = 3;
 
 #[derive(clap::Args)]
 pub(crate) struct DetectPaginationArgs {
@@ -20,8 +21,8 @@ pub(crate) struct DetectPaginationArgs {
     /// namespaces share the name. Default: every stream.
     #[arg(long)]
     pub(crate) stream: Option<String>,
-    /// Maximum GET requests allowed (default 2, max 3).
-    #[arg(long, default_value_t = 2)]
+    /// Maximum GET requests allowed (default 3, max 3).
+    #[arg(long, default_value_t = 3)]
     pub(crate) max_requests: usize,
     /// Replace the pagination a stream already declares.
     #[arg(long)]
@@ -285,8 +286,16 @@ fn confirm<H: HttpPort>(
         if http.requests_sent >= max_requests {
             break;
         }
-        if answers_other_records(http, first, records, query, limits) {
-            return Some(candidate);
+        if answer_to(http, first, records, query, limits) != Answer::Other {
+            continue;
+        }
+        // A page numbered by guess must also be the one already read, or a first page numbered 0
+        // would be skipped.
+        match &candidate.first_page {
+            Some(query)
+                if http.requests_sent >= max_requests
+                    || answer_to(http, first, records, query, limits) != Answer::Same => {}
+            _ => return Some(candidate),
         }
     }
     None
@@ -483,14 +492,23 @@ impl<H: HttpPort> HttpPort for GetProbeHttpPort<H> {
     }
 }
 
-/// Whether the request with `query_pairs` succeeds and holds other records than the first.
-fn answers_other_records<H: HttpPort>(
+/// What a follow-up request gave beside the first one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Same,
+    Other,
+    /// Refused, or no JSON.
+    None,
+}
+
+/// Ask again with `query_pairs`, and compare the records.
+fn answer_to<H: HttpPort>(
     http: &mut GetProbeHttpPort<H>,
     base: &CapturedExchange,
     records: &[String],
     query_pairs: &[(String, String)],
     limits: &Limits,
-) -> bool {
+) -> Answer {
     let url = append_query_params(&base.request_url, query_pairs);
     let followup = HttpRequest {
         url,
@@ -501,17 +519,21 @@ fn answers_other_records<H: HttpPort>(
         transport: base.request_transport,
     };
     let Ok(response) = http.send(&followup, limits.response_bytes, limits.elapsed) else {
-        return false;
+        return Answer::None;
     };
     if !(200..300).contains(&response.status) {
-        return false;
+        return Answer::None;
     }
     let read = |body: &[u8]| serde_json::from_slice::<Value>(body).ok();
     match (read(&base.response_body), read(&response.body)) {
-        (Some(first), Some(second)) => {
-            super::records::value_at(&first, records) != super::records::value_at(&second, records)
+        (Some(first), Some(second))
+            if super::records::value_at(&first, records)
+                == super::records::value_at(&second, records) =>
+        {
+            Answer::Same
         }
-        _ => false,
+        (Some(_), Some(_)) => Answer::Other,
+        _ => Answer::None,
     }
 }
 
@@ -574,6 +596,8 @@ struct DetectedPaging {
     proof: Option<Vec<(String, String)>>,
     /// Nothing in the response names the parameter, so it is written only when proved.
     guess: bool,
+    /// For a page numbered by guess, the query that must answer the page already read.
+    first_page: Option<Vec<(String, String)>>,
     /// The parameters the next-page address carries its own value of.
     replaces: Vec<String>,
 }
@@ -585,6 +609,7 @@ impl DetectedPaging {
             paginator,
             proof: None,
             guess: false,
+            first_page: None,
             replaces: Vec::new(),
         }
     }
@@ -718,7 +743,7 @@ fn detect_paginator(
         );
     }
 
-    let page = signs.echo(&["page", "currentpage", "pagenumber", "pageindex"]);
+    let page = signs.echo(&["page", "currentpage", "pagenumber", "pageindex", "number"]);
     let counted_pages = signs
         .total
         .as_ref()
@@ -726,7 +751,7 @@ fn detect_paginator(
         || signs.pages.as_ref().is_some_and(|pages| pages.value > 1);
     if (page.is_some() || counted_pages) && items > 0 {
         let param = match page.map(|page| page.key()) {
-            Some(key) if !matches!(key, "current_page" | "currentPage") => key,
+            Some(key) if !matches!(key, "current_page" | "currentPage" | "number") => key,
             _ => "page",
         };
         let start = page.map_or(1, |page| if page.value <= 1 { page.value } else { 1 });
@@ -742,7 +767,10 @@ fn detect_paginator(
         }
         let mut paging =
             counted("page increment", paginator).proved_by(vec![(param, (start + 1).to_string())]);
-        paging.guess = page.is_none();
+        if page.is_none() {
+            paging.guess = true;
+            paging.first_page = Some(vec![(param.to_owned(), start.to_string())]);
+        }
         found.push(paging);
     }
     found
@@ -943,8 +971,26 @@ mod tests {
         assert_eq!(found[0].paginator["type"], "page_number");
         assert!(found[0].guess);
         assert_eq!(query(&found[0]), [("page", "2")]);
+        // Page 1 must be what was read, or the API numbers from 0.
+        assert_eq!(
+            found[0].first_page,
+            Some(vec![("page".to_owned(), "1".to_owned())])
+        );
         assert!(candidates(json!({"data": [], "total": 100}), "data", 100).is_empty());
         assert!(candidates(json!({"data": []}), "data", 100).is_empty());
+    }
+
+    #[test]
+    fn a_page_object_that_numbers_from_zero_keeps_its_first_page() {
+        let body = json!({
+            "content": [],
+            "page": {"size": 20, "number": 0, "totalElements": 100, "totalPages": 5},
+        });
+        let found = candidates(body, "content", 20);
+        assert_eq!(found[0].paginator["type"], "page_number");
+        assert_eq!(found[0].paginator["page_param"], "page");
+        assert_eq!(found[0].paginator["start_page"], 0);
+        assert_eq!(query(&found[0]), [("page", "1")]);
     }
 
     #[test]

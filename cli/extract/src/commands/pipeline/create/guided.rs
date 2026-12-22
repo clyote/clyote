@@ -728,7 +728,7 @@ fn look_at_the_api(
             let found = detect_pagination::run(detect_pagination::DetectPaginationArgs {
                 subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
                 stream: Some(stream.clone()),
-                max_requests: 2,
+                max_requests: detect_pagination::MAX_REQUESTS_CAP,
                 force: false,
                 plan: false,
                 out: None,

@@ -880,7 +880,10 @@ and add it to `warnings` with `--json`. It is a warning only; the command reads 
 empty, null or false sign says nothing, and nor does a total equal to the rows read.
 
 The signs are looked for in the objects of the response down to three keys, outside the records, such
-as `info.next`, `meta.pagination.total` or `response_metadata.next_cursor`. The body is read for them
+as `info.next`, `meta.pagination.total` or `response_metadata.next_cursor`. A total or a page count
+below the top level counts only in an object about paging (`info`, `meta`, `page`, `pagination` and
+the like, or one that also holds a repeated parameter, a next or a flag), so that the total of a
+facet or of an account says nothing. The body is read for them
 only when the records are in a field of it (`records_path`); a response that is itself the record
 says it only with its `Link` header.
 

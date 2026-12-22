@@ -151,3 +151,34 @@ fn a_next_address_is_followed_only_from_the_root_of_the_same_origin() {
         vec![("page".to_owned(), "2".to_owned())]
     );
 }
+
+#[test]
+fn a_total_of_something_else_is_no_total_of_the_list() {
+    for body in [
+        json!({"usage": {"total": 5000}, "results": [{}]}),
+        json!({"facets": {"brand": {"count": 900}}, "results": [{}]}),
+        json!({"stats": {"pages": 40}}),
+        // The shallowest total is the list's, not the largest.
+        json!({"meta": {"total": 20}, "a": {"pagination": {"total": 900}}}),
+    ] {
+        assert_eq!(said(body.clone(), 20), None, "{body}");
+    }
+    for (body, named) in [
+        (json!({"info": {"count": 826}}), "info.count"),
+        (
+            json!({"meta": {"pagination": {"total": 90}}}),
+            "meta.pagination.total",
+        ),
+        (
+            json!({"page": {"totalElements": 90, "size": 20, "number": 0}}),
+            "page.totalElements",
+        ),
+        (
+            json!({"window": {"total": 90, "offset": 0}}),
+            "window.total",
+        ),
+    ] {
+        let evidence = said(body.clone(), 20).unwrap_or_else(|| panic!("{body}"));
+        assert!(evidence.contains(&format!("`{named}`")), "{evidence}");
+    }
+}
