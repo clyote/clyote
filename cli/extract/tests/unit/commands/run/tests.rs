@@ -5958,7 +5958,7 @@ fn a_run_ends_with_its_rows_time_destination_and_next_command() {
             &rows,
             Duration::from_millis(3240),
             ("local", "/data"),
-            Some("orders".to_owned()),
+            Some("clyote status orders".to_owned()),
         ),
         [
             "  items: 200 rows",

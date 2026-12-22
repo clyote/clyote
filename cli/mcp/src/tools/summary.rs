@@ -244,6 +244,12 @@ fn next(
         ("ok", "detect_pagination" | "infer_schema") => {
             "Save `manifest` over the manifest file, then call validate."
         }
+        ("ok", "create_stage") if planned && effects_allowed => {
+            "Nothing was written. Call again without `plan` to add the stage."
+        }
+        ("ok", "create_stage") if planned => {
+            "Nothing was written. `content` holds the lines: the person, or your file tools, add them."
+        }
         ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
         ("ok", "validate") => "Call sample.",
         ("ok", "sample") if effects_allowed => {
@@ -356,6 +362,21 @@ mod tests {
         assert!(next.contains("later"), "{result}");
         let result = summarized("run", json!({}), body(1), true);
         assert_eq!(result["status"], "failed");
+    }
+
+    #[test]
+    fn a_planned_stage_says_that_nothing_was_written() {
+        let body = json!({"exit_code": 0, "output": {"plan": true, "content": "transform:"}});
+        let planned = summarized("create_stage", json!({"plan": true}), body.clone(), false);
+        assert!(
+            planned["next"]
+                .as_str()
+                .unwrap()
+                .starts_with("Nothing was written."),
+            "{planned}"
+        );
+        let added = summarized("create_stage", json!({}), body, false);
+        assert_eq!(added["next"], "Call validate, then sample.");
     }
 
     #[test]

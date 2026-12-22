@@ -259,8 +259,10 @@ fn pipeline_add() -> Value {
             "schema_version": counter(),
             "pipeline": {"type": "string", "description": "The Pipeline document the stage was added to."},
             "stage": {"type": "string", "description": "The id of the new stage."},
-            "files": {"type": "array", "items": {"type": "string"}, "description": "The starter files written beside the Pipeline document."},
-            "warning": {"type": ["string", "null"]}
+            "files": {"type": "array", "items": {"type": "string"}, "description": "The starter files written beside the Pipeline document; with `plan`, the ones that would be."},
+            "warning": {"type": ["string", "null"]},
+            "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
+            "content": {"type": "string", "description": "With `plan`: the lines that would be added to the Pipeline document."}
         }),
         &["schema_version", "pipeline", "stage", "files", "warning"],
     )

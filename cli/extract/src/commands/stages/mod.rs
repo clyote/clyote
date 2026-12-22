@@ -34,7 +34,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clyote_core::execution::CancellationPort;
 use clyote_core::product::binary::CLI;
@@ -50,7 +50,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::log;
-use super::run::{RunArgs, RunHost};
+use super::run::{RunArgs, RunHost, Tail};
 
 /// The code of a run whose extraction committed and a stage failed.
 const STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
@@ -299,11 +299,9 @@ pub(crate) fn run(
         if stages.in_place {
             return refuse(console, args, host, NO_EXTRACTION);
         }
-        let mut warnings = Vec::new();
-        let code = super::run::extract(args, console, host, &mut None, &mut warnings);
-        warn(console, warnings);
-        return code;
+        return super::run::extract_alone(args, console, host);
     }
+    let started = Instant::now();
     // Every tool this run needs is found and accepts its stage before anything is sent.
     let mut programs = Vec::new();
     for step in stages.listed(args).filter(|step| stages.runs(step, args)) {
@@ -317,8 +315,7 @@ pub(crate) fn run(
     }
     let mut key = None;
     let mut extraction = None;
-    // Printed after the stages' lines.
-    let mut warnings = Vec::new();
+    let mut tail = Tail::default();
     // `--stage` runs one stage over what is committed, and a `view` or `files` source has no
     // extraction.
     let alone = stages.in_place || args.stage.is_some();
@@ -349,13 +346,13 @@ pub(crate) fn run(
             hold: args.json,
             lines: Vec::new(),
         };
-        let code = super::run::extract(args, &mut held, host, &mut key, &mut warnings);
+        let code = super::run::extract(args, &mut held, host, &mut key, &mut tail);
         let mut lines = held.lines;
         if code != EXIT_SUCCESS {
             for line in lines {
                 console.out(&line);
             }
-            warn(console, warnings);
+            tail.print(console, None);
             return code;
         }
         if args.json {
@@ -366,9 +363,47 @@ pub(crate) fn run(
             extraction = last.and_then(|line| serde_json::from_str(&line).ok());
         }
     }
-    let key = key.expect("a run that succeeded has a key");
-    let outcome = apply(stages, args, &programs, &key, console, host);
-    if let Some(mut value) = extraction {
+    let extracted = Extracted {
+        key: key.expect("a run that succeeded has a key"),
+        alone,
+        value: extraction,
+        tail,
+        started,
+    };
+    finish(stages, args, &programs, extracted, console, host)
+}
+
+/// What the stages follow: the run's key, what `--json` prints of the extraction and what a
+/// person reads at the end of it.
+struct Extracted {
+    key: String,
+    /// No extraction ran: the stages are the whole run.
+    alone: bool,
+    value: Option<Value>,
+    tail: Tail,
+    /// When the run began.
+    started: Instant,
+}
+
+/// Runs the stages, then ends the run: the object of `--json`, or the summary of a person after
+/// the last stage line, and the warnings last.
+fn finish(
+    stages: &Stages,
+    args: &RunArgs,
+    programs: &[(String, Located)],
+    extracted: Extracted,
+    console: &mut dyn Console,
+    host: &RunHost<'_>,
+) -> u8 {
+    let Extracted {
+        key,
+        alone,
+        value,
+        mut tail,
+        started,
+    } = extracted;
+    let mut outcome = apply(stages, args, programs, &key, console, host);
+    if let Some(mut value) = value {
         if alone {
             value["status"] = json!(match outcome.exit {
                 EXIT_SUCCESS => "succeeded",
@@ -376,7 +411,7 @@ pub(crate) fn run(
                 _ => "failed",
             });
         }
-        value["stages"] = Value::Array(outcome.entries);
+        value["stages"] = Value::Array(std::mem::take(&mut outcome.entries));
         match outcome.exit {
             EXIT_SUCCESS | EXIT_RUN_CANCELLED => {}
             // Nothing failed: a stage is held by another run.
@@ -385,33 +420,62 @@ pub(crate) fn run(
         }
         console.out(&value.to_string());
     }
-    warn(console, warnings);
+    let mut next = None;
+    if let Some(summary) = &mut tail.summary {
+        summary.elapsed = started.elapsed();
+        next = args
+            .shown_pipeline
+            .as_deref()
+            .or(args.pipeline.as_deref())
+            .map(|path| outcome.next_command(path));
+    }
+    tail.print(console, next);
     outcome.exit
 }
 
-/// The warnings of the extraction, as the last lines of the run.
-fn warn(console: &mut dyn Console, warnings: Vec<String>) {
-    for warning in warnings {
-        console.err(&warning);
-    }
-}
-
 /// What the stages of one run came to.
-struct Outcome {
+struct Outcome<'a> {
     /// One object for each stage, as `--json` lists them.
     entries: Vec<Value>,
     exit: u8,
+    /// The first stage that failed.
+    failed: Option<&'a Step>,
+    /// Whether an enrich stage waits for `--with-enrich`.
+    waiting: bool,
+}
+
+impl Outcome<'_> {
+    /// What a person does next with the pipeline at `path`: run the stage that failed again, see
+    /// what the waiting stages would cost, or ask for the status.
+    fn next_command(&self, path: &Path) -> String {
+        let named = quoted(Path::new(&super::run::status_argument(path)));
+        match self.failed {
+            Some(step) => stage_command(&named, step, false),
+            None if self.waiting => format!("{CLI} run {named} --plan"),
+            None => super::run::status_command(path),
+        }
+    }
+}
+
+/// The command that runs `step` of `pipeline` alone or, with `plan`, says what it would call.
+fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
+    let option = match (plan, kind::of(step.tool).costs_money) {
+        (true, _) => " --plan",
+        (false, true) => " --with-enrich",
+        (false, false) => "",
+    };
+    format!("{CLI} run {pipeline} --stage {}{option}", step.id)
 }
 
 /// Runs the stages in order and says what each did.
-fn apply(
-    stages: &Stages,
-    args: &RunArgs,
+fn apply<'a>(
+    stages: &'a Stages,
+    args: &'a RunArgs,
     programs: &[(String, Located)],
     key: &str,
     console: &mut dyn Console,
     host: &RunHost<'_>,
-) -> Outcome {
+) -> Outcome<'a> {
     let pipeline = args
         .pipeline
         .as_deref()
@@ -421,7 +485,8 @@ fn apply(
     // The stages that did not finish: what reads them is not run.
     let mut unfinished: BTreeSet<&str> = BTreeSet::new();
     let mut pending: Vec<&str> = Vec::new();
-    let (mut failed, mut busy, mut cancelled) = (false, false, false);
+    let mut failed: Option<&Step> = None;
+    let (mut busy, mut cancelled) = (false, false);
     for step in stages.listed(args) {
         let mut entry = Map::new();
         entry.insert("stage".to_owned(), json!(step.id));
@@ -432,15 +497,7 @@ fn apply(
             .map(String::as_str)
             .filter(|id| unfinished.contains(id))
             .collect();
-        // The command that runs this stage alone, or says what it would call.
-        let command = |plan: bool| {
-            let option = match (plan, kind::of(step.tool).costs_money) {
-                (true, _) => " --plan",
-                (false, true) => " --with-enrich",
-                (false, false) => "",
-            };
-            format!("{CLI} run {shown} --stage {}{option}", step.id)
-        };
+        let command = |plan| stage_command(&shown, step, plan);
         let Some((_, program)) = programs.iter().find(|(id, _)| *id == step.id) else {
             pending.push(&step.id);
             entry.insert("status".to_owned(), json!("pending"));
@@ -499,7 +556,9 @@ fn apply(
         cancelled |= stopped;
         let held = !stopped && code == Some(i32::from(EXIT_RETRY_LATER));
         busy |= held;
-        failed |= !stopped && !held;
+        if !stopped && !held {
+            failed.get_or_insert(step);
+        }
         entry.insert(
             "status".to_owned(),
             json!(match (stopped, held) {
@@ -542,7 +601,7 @@ fn apply(
             pending.join(", ")
         ));
     }
-    let exit = if failed {
+    let exit = if failed.is_some() {
         EXIT_RUN_FAILED
     } else if cancelled {
         EXIT_RUN_CANCELLED
@@ -553,7 +612,12 @@ fn apply(
     } else {
         EXIT_SUCCESS
     };
-    Outcome { entries, exit }
+    Outcome {
+        entries,
+        exit,
+        failed,
+        waiting: !pending.is_empty(),
+    }
 }
 
 /// `path` as it can be pasted into a shell command.

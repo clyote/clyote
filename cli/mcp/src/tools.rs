@@ -234,7 +234,9 @@ impl Tool {
     /// without `--allow-effects` offers such a tool with that argument required to be true.
     fn read_form(&self) -> Option<&'static str> {
         match self.name {
-            "run" | "repair" | "reset_state" | "ops_iceberg" | "ops_migrate" => Some("plan"),
+            "create_stage" | "run" | "repair" | "reset_state" | "ops_iceberg" | "ops_migrate" => {
+                Some("plan")
+            }
             _ => None,
         }
     }
@@ -1347,6 +1349,7 @@ const STAGE_OPTIONS: &[&str] = &[
     "enrich_max_input_tokens_per_item",
     "enrich_max_output_tokens_per_item",
     "enrich_pricing",
+    "plan",
 ];
 
 /// `clyote create stage`: one stage inserted into a Pipeline document of the working
@@ -2284,6 +2287,14 @@ mod tests {
             .unwrap();
         assert_eq!(tool.class.effect(), "writes_files");
         assert!(tool.class.has_effect() && !tool.network);
+        // With `plan` the call writes nothing, so it needs no permission to.
+        let planned = json!({"plan": true});
+        let planned = planned.as_object().unwrap();
+        assert!(!tool.class_for(planned).has_effect());
+        assert!(tool.class_for(&Map::new()).has_effect());
+        let mut argv = Vec::new();
+        Arguments(planned).flag("plan", "--plan", &mut argv);
+        assert_eq!(argv, ["--plan"]);
         let schema = input_schema(tool);
         assert_eq!(schema["required"], json!(["pipeline", "kind"]));
         assert_eq!(schema["properties"]["transform_input"]["type"], "array");
