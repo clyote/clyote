@@ -2220,6 +2220,156 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Every tool that can delete or rewrite, with every set of its switches. Without the typed
+    /// confirmation a form that does either starts no command, and no other form says `--yes`.
+    /// With it, the command of each of them is reached, so the walk is known to get that far.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_without_the_typed_confirmation_never_says_yes() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-consent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(
+            dir.join("pipeline.yaml"),
+            "api_version: clyote/v1\nkind: pipeline\nid: orders\ndestination:\n  manifest: local\n  config:\n    path: data\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("input.json"), "{}").unwrap();
+        // `/bin/sh` stands for every executable: it runs the file that the first word of a command
+        // names in the working directory, which records the words it got.
+        let log = dir.join("words.log");
+        for word in [
+            "cache",
+            "clean",
+            "flat-parts",
+            "gc",
+            "history",
+            "iceberg",
+            "migrate",
+            "repair",
+            "repartition",
+            "reset",
+            "taxonomy",
+        ] {
+            let script = format!("echo \"$0 $*\" >> '{}'\n", log.display());
+            std::fs::write(dir.join(word), script).unwrap();
+        }
+        let shell = || crate::companion::beside("/bin/sh");
+        let mut companions = Executables::default();
+        for companion in Companion::ALL {
+            companions.set(companion, shell());
+        }
+        let server = Server {
+            workdir: Workdir::open(&dir).unwrap(),
+            allow_effects: true,
+            clyote: shell(),
+            companions,
+            feature_commands: FEATURE_COMMANDS.iter().map(|entry| entry.0).collect(),
+            environment: Vec::new(),
+            mask: Mask::new(&[]),
+            running: Default::default(),
+            policy: crate::guard::Policy::new(Vec::new(), Vec::new(), usize::MAX),
+            audit: None,
+        };
+        // The words of the command a call starts, empty when it starts none.
+        let started = |tool: &Tool, arguments: &Map<String, Value>| {
+            let _ = std::fs::remove_file(&log);
+            let (_, label) = dispatch(&server, tool.name, arguments, &json!(1));
+            let words = std::fs::read_to_string(&log).unwrap_or_default();
+            (words, label)
+        };
+        let mut walked = 0;
+        for tool in TOOLS {
+            let switches: Vec<&str> = tool
+                .properties
+                .iter()
+                .filter(|property| matches!(property.kind, Kind::Boolean))
+                .map(|property| property.name)
+                .collect();
+            let forms: Vec<Map<String, Value>> = (0..1u32 << switches.len())
+                .map(|set| {
+                    let mut form = Map::new();
+                    for property in tool.properties {
+                        if !property.required && property.name != "stream" {
+                            continue;
+                        }
+                        let value = match property.kind {
+                            Kind::Pipeline(_) => json!("pipeline.yaml"),
+                            Kind::Path => json!("input.json"),
+                            Kind::OutputPath => json!("out.json"),
+                            Kind::Text => json!("items"),
+                            Kind::Integer { min, .. } => json!(min),
+                            Kind::Choice(choices) => json!(choices[0]),
+                            _ => continue,
+                        };
+                        form.insert(property.name.to_owned(), value);
+                    }
+                    for (bit, switch) in switches.iter().enumerate() {
+                        if set & (1 << bit) != 0 {
+                            form.insert((*switch).to_owned(), json!(true));
+                        }
+                    }
+                    form
+                })
+                .collect();
+            if !forms
+                .iter()
+                .any(|form| tool.class_for(form).is_destructive())
+            {
+                continue;
+            }
+            walked += 1;
+            let mut reached = false;
+            for form in &forms {
+                let class = tool.class_for(form);
+                for confirm in [None, Some(json!(true)), Some(json!("orders"))] {
+                    let mut given = form.clone();
+                    if let Some(confirm) = confirm {
+                        given.insert("confirm".to_owned(), confirm);
+                    }
+                    let (words, _) = started(tool, &given);
+                    let said: Vec<&str> = words.split_whitespace().collect();
+                    assert!(
+                        !said.contains(&"--yes") && !said.contains(&"--delete"),
+                        "{} {given:?}: {words}",
+                        tool.name
+                    );
+                    if class.is_destructive() {
+                        assert!(words.is_empty(), "{} {given:?}: {words}", tool.name);
+                    }
+                    // A command that removes unless told otherwise is told to only look.
+                    if said.first().is_some_and(|script| script.ends_with("reset")) {
+                        assert!(said.contains(&"--plan"), "{} {given:?}: {words}", tool.name);
+                    }
+                }
+                if let Class::Deletes { effect, scope } = class {
+                    let mut given = form.clone();
+                    let mut confirm = format!("orders:{effect}");
+                    if let Some(scope) = scope {
+                        confirm.push(':');
+                        confirm.push_str(given[scope].as_str().unwrap());
+                    }
+                    given.insert("confirm".to_owned(), json!(confirm));
+                    let (words, label) = started(tool, &given);
+                    reached |= !words.is_empty();
+                    assert!(
+                        !words.is_empty() || label != NOT_REFUSED,
+                        "{} {given:?} started nothing and said nothing",
+                        tool.name
+                    );
+                }
+            }
+            assert!(
+                reached,
+                "{}: no confirmed form started its command",
+                tool.name
+            );
+        }
+        assert!(walked >= 8, "{walked}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn no_argument_of_run_spends_by_default() {
         let tool = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
