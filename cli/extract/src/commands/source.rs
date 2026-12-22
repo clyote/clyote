@@ -357,7 +357,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             clyote_core::diagnostic_text_line(
                 "CLY-MANIFEST-NOT-FOUND",
                 "source",
-                "No manifest has this id: run `clyote source list` to see the ids.",
+                "No manifest has this id: run `clyote list manifests` to see the ids.",
                 "",
             )
         })?;

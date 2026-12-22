@@ -1,4 +1,4 @@
-//! Questions on a terminal. `pipeline create` asks only for a required value no flag gave (every
+//! Questions on a terminal. `create pipeline` asks only for a required value no flag gave (every
 //! value with `--interactive`); a secret is asked as a reference, never as the secret.
 
 /// How many times one question is asked before the command gives up.

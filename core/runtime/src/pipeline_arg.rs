@@ -129,8 +129,7 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
 /// The `kind` the document at `path` declares; `None` when it cannot be read or declares none.
 #[must_use]
 pub fn declared_kind(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
-    let document = clyote_core::parse_config_yaml(&bytes).ok()?;
+    let document = clyote_core::documents::read_document_value(path, "pipeline").ok()?;
     Some(document.get("kind")?.as_str()?.to_owned())
 }
 

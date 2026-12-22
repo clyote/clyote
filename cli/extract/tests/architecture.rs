@@ -4013,7 +4013,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "diagnostic",
-        45,
+        43,
         "a message that quotes a diagnostic code, or the prefix of the codes (`clyote_core::product::diagnostic`); a whole code is a literal that the registry names and `diagnostic_registry` checks, so it is not counted",
     ),
     (
@@ -4033,7 +4033,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "telemetry",
-        180,
+        177,
         "an instrument, span or service name (`clyote_core::product::telemetry`, `binary`); each is a literal that the telemetry guard reads",
     ),
     (
@@ -4048,7 +4048,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        273,
+        272,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -6296,6 +6296,12 @@ const COMPANION_SOURCE_RATCHET: &[(&str, &str, usize, &str)] = &[
         "clyote_gcs_client",
         1,
         "permanent: the batch job files are GCS objects Vertex reads",
+    ),
+    (
+        "cli/enrich/src/chat.rs",
+        "clyote_http",
+        1,
+        "permanent: the chat-completions client of clyote enrich",
     ),
     (
         "cli/enrich/src/documents.rs",

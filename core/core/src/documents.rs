@@ -305,7 +305,7 @@ pub(crate) fn retired_document_kind(value: &Value) -> Option<DocumentKind> {
 
 /// What every refusal of the retired three-document form says: what replaced it and the command
 /// that writes the Pipeline.
-const RETIRED_FORM: &str = "Source and Destination documents no longer exist: a Pipeline document holds the source's and the destination's values in its source and destination blocks and names each manifest by id. Create the Pipeline with clyote pipeline create.";
+const RETIRED_FORM: &str = "Source and Destination documents no longer exist: a Pipeline document holds the source's and the destination's values in its source and destination blocks and names each manifest by id. Create the Pipeline with clyote create pipeline.";
 
 /// The diagnostic for the retired three-document form, at `path`: a `kind: source` or
 /// `kind: destination` document, or a Pipeline that links one by file name.

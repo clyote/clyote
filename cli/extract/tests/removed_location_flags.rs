@@ -47,7 +47,7 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
                 "items",
             ],
             "--pipeline-id",
-            "clyote state reset --help",
+            "clyote reset state --help",
         ),
         (
             &[

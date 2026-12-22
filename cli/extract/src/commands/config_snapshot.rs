@@ -201,7 +201,7 @@ fn stage_files(pipeline: &Value, pipeline_path: &Path) -> Result<Vec<PathBuf>, &
 
 /// The refusal of a bucket Pipeline in the retired three-document form.
 #[cfg(any(feature = "cloud-control", test))]
-const RETIRED_FORM: &str = "Source and Destination documents no longer exist: the pipeline must hold source and destination blocks that name each manifest by id; create it with clyote pipeline create";
+const RETIRED_FORM: &str = "Source and Destination documents no longer exist: the pipeline must hold source and destination blocks that name each manifest by id; create it with clyote create pipeline";
 
 /// The objects a Pipeline with `source` and `destination` blocks needs besides itself: its source
 /// manifest, at `<bundle>/manifests/<id>/manifest.yaml`, where the bundle is the parent of the
@@ -480,7 +480,7 @@ mod tests {
         let Err(Refusal::Reason(reason)) = refused else {
             panic!("the retired form was accepted");
         };
-        assert!(reason.contains("clyote pipeline create"), "{reason}");
+        assert!(reason.contains("clyote create pipeline"), "{reason}");
     }
 
     #[test]

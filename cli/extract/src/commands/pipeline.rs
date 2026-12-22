@@ -37,7 +37,7 @@ pub(crate) struct Built {
     pub(crate) table: Option<String>,
 }
 
-/// One refusal of `pipeline create` or `pipeline add`, in the shape of every diagnostic: code, document, JSON pointer,
+/// One refusal of `create pipeline` or `create stage`, in the shape of every diagnostic: code, document, JSON pointer,
 /// message. A refusal about a value that is missing also carries the description of that value, so a
 /// caller reads it as it reads `source describe --json`.
 #[derive(Debug)]
@@ -70,7 +70,7 @@ impl Problem {
         Self::new(code, "pipeline", "", message)
     }
 
-    /// A refusal of the flags of `pipeline add` that no more specific code names.
+    /// A refusal of the flags of `create stage` that no more specific code names.
     pub(crate) fn refused(message: impl Into<String>) -> Self {
         Self::coded("CLY-PIPELINE-ADD-REFUSED", message)
     }

@@ -1,5 +1,5 @@
 #![cfg(feature = "local")]
-//! End-to-end tests for `clyote ops export` against a real local object store.
+//! End-to-end tests for `clyote export` against a real local object store.
 //!
 //! Each fixture commits through `clyote_core::commit::run_object_with_ports` and
 //! `clyote_formats::ConfiguredRecordSink`, so the store holds real commit pointers,
@@ -189,7 +189,7 @@ impl Fixture {
             .arg(self.pipeline_path())
             .args(args)
             .output()
-            .expect("run clyote ops export")
+            .expect("run clyote export")
     }
 
     /// Decode one exported part. An ORC part carries no Clyote metadata, so its reader takes the

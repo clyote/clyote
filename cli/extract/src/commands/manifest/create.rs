@@ -4,7 +4,7 @@
 //! first manifest needs (`id`, `version`, `base_url`, `auth`, `config_schema`, `check`, `streams`)
 //! and nothing that `manifest detect-pagination` or `manifest infer-schema` add afterwards. A
 //! credential is never a value here: it is a `config_schema` entry marked secret, so that
-//! `clyote pipeline create` asks for it as a reference.
+//! `clyote create pipeline` asks for it as a reference.
 use crate::commands::pipeline::Problem;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -46,7 +46,7 @@ pub(crate) struct CreateArgs {
     #[arg(long = "primary-key", value_name = "NAME=FIELD[,FIELD...]")]
     pub(crate) primary_key: Vec<String>,
     /// How the API authenticates a request. Every credential becomes a `config_schema` entry marked
-    /// secret; the value is given as a reference to `clyote pipeline create`.
+    /// secret; the value is given as a reference to `clyote create pipeline`.
     #[arg(long, default_value = "none", value_parser = ["none", "bearer", "api_key", "basic"])]
     pub(crate) auth: String,
     /// With `--auth api_key`: the header that carries the key.

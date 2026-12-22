@@ -78,7 +78,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
     let _snapshot = match snapshot_pipeline(&mut args.target.pipeline) {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            console.err(&format!("clyote repair run configuration: {error}"));
+            console.err(&format!("clyote repair configuration: {error}"));
             return clyote_runtime::exit::EXIT_NOT_STARTED;
         }
     };

@@ -290,7 +290,7 @@ paths:
         .unwrap();
     assert!(
         import_output.status.success(),
-        "clyote manifest import --from openapi failed: {}",
+        "clyote create manifest --from-openapi failed: {}",
         String::from_utf8_lossy(&import_output.stderr)
     );
     let init_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
@@ -315,7 +315,7 @@ paths:
         .unwrap();
     assert!(
         init_output.status.success(),
-        "clyote pipeline create failed: {}",
+        "clyote create pipeline failed: {}",
         String::from_utf8_lossy(&init_output.stderr)
     );
     let pipeline = out_dir.join("pipelines/openapi/pipeline.yaml");
