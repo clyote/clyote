@@ -99,6 +99,8 @@ fn a_missing_secret_names_its_flag_and_a_missing_manifest_its_file() {
     assert!(message.contains("manifest.yaml"), "{message}");
 }
 
+// A Pipeline with an API source is read only in a build that has it.
+#[cfg(feature = "http")]
 #[test]
 fn the_one_pipeline_that_reads_the_manifest_gives_its_values() {
     let bundle = Bundle::new();
@@ -119,6 +121,8 @@ fn the_one_pipeline_that_reads_the_manifest_gives_its_values() {
     assert!(message.contains("CLY-VALUE-REQUIRED"), "{message}");
 }
 
+// A Pipeline with an API source is read only in a build that has it.
+#[cfg(feature = "http")]
 #[test]
 fn a_file_that_only_has_the_id_gets_no_value_of_the_pipeline() {
     let bundle = Bundle::new();

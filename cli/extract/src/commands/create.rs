@@ -63,10 +63,22 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         plan,
     } = args;
     let needs_name = |of: &str| {
-        eprintln!(
-            "error: `{} create manifest` needs a NAME{of}.",
-            clyote_core::product::command::CLI
+        let cli = clyote_core::product::command::CLI;
+        let help = format!("{cli} help create manifest");
+        let message = format!(
+            "error: `{cli} create manifest` needs a NAME{of}.\n\nRun '{help}' for its arguments."
         );
+        if json {
+            let refusal = serde_json::json!({
+                "error": "usage",
+                "message": message,
+                "help": ["create", "manifest"],
+                "help_command": help,
+            });
+            eprintln!("{refusal}");
+        } else {
+            eprintln!("{message}");
+        }
         ExitCode::from(EXIT_USAGE)
     };
     if flags.id.is_none() && from_openapi.is_none() {

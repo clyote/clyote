@@ -626,7 +626,7 @@ fn the_json_result_names_the_pipeline_and_the_files_written() {
     assert_eq!(result, golden);
     // A second run writes nothing new on top of the same bundle with another Pipeline.
     let mut flags = GCS.to_vec();
-    flags[3] = "another";
+    flags[2] = "another";
     flags.extend(["--json", "--yes"]);
     let output = workspace.create(&flags);
     success(&output);
@@ -658,7 +658,7 @@ fn a_manifest_that_declares_dynamic_streams_or_is_invalid_leaves_existing_files_
         };
         let mut flags = workspace.local();
         flags[1] = id.into();
-        flags[3] = "another".into();
+        flags[2] = "another".into();
         let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
         assert_eq!(workspace.create(&flags).status.code(), Some(2), "{id}");
         assert_eq!(before, files(&workspace.repo()), "{id}");
@@ -673,7 +673,7 @@ fn adding_a_pipeline_preserves_existing_files_and_force_replaces_only_owned_file
     let repo = workspace.repo();
     let before = files(&repo);
     let mut flags = workspace.local();
-    flags[3] = "another".into();
+    flags[2] = "another".into();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     success(&workspace.create(&flags));
     for (path, bytes) in before {
@@ -708,7 +708,7 @@ fn pipeline_create_never_contacts_the_manifest_endpoint_or_proxy() {
     workspace.manifest("offline", &source);
     let mut flags = workspace.local();
     flags[1] = "offline".into();
-    flags[3] = "offline".into();
+    flags[2] = "offline".into();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     success(&workspace.create(&flags));
     if let Some(listener) = listener {
