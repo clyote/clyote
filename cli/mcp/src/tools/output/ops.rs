@@ -161,12 +161,13 @@ fn sync() -> Value {
     )
 }
 
-/// `clyote export --jsonl`: one record on each line of standard output. The tool returns a
-/// text of several lines as a string, one line as the record's object, and no line as no `output`.
+/// `clyote export --jsonl`: the rows the command printed, as an array, inside the size bound of
+/// the call.
 fn export() -> Value {
     json!({
-        "type": ["string", "object"],
-        "description": "The records as JSON Lines, one record on each line. A single record is its object, and no record leaves `output` out."
+        "type": "array",
+        "items": {"type": "object"},
+        "description": "The rows, one object each."
     })
 }
 
@@ -539,7 +540,10 @@ pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
         "ops_attachments_inventory" => document(inventory()),
         "ops_attachments_sync" => document(sync()),
-        "export" => keys(vec![("output", export())], &[]),
+        "export" => keys(
+            vec![("records", export()), ("rows_total", counter())],
+            &["records", "rows_total"],
+        ),
         "ops_flat_parts" => document(flat_parts()),
         "ops_clean" => document(any_of([gc(), super::enrich::cache_prune()])),
         "ops_history_audit" => document(history_audit()),

@@ -70,7 +70,7 @@ The server speaks the Model Context Protocol over stdio only, negotiating revisi
 | `tools/call` | Runs one tool. |
 | `resources/list`, `resources/read` | The read-only schemas and reference documents compiled into the server. |
 | `resources/templates/list` | Returns an empty list (`{"resourceTemplates": []}`). |
-| `prompts/list`, `prompts/get` | The prompts `create_connector`, `diagnose_run` and `draft_transform`; see [Prompts](#prompts). |
+| `prompts/list`, `prompts/get` | The prompts `create_manifest`, `diagnose_run` and `draft_transform`; see [Prompts](#prompts). |
 | `notifications/cancelled` | Stops the child of the named request, which then gets no response. |
 
 Requests are served one at a time, in the order they arrive. A request other than `initialize` or `ping` before `initialize` is refused. A JSON-RPC batch is refused. A message longer than 1 MiB is answered with a parse error. When the client closes the input, the server answers the requests it has already read and exits. When the process receives SIGTERM, SIGINT or SIGHUP, it ends the child of the request being served without answering that request, flushes its telemetry within five seconds and exits with `0`.
@@ -146,7 +146,9 @@ The table lists the leaf commands from the published help trees: every visible l
 
 `ops_clean` lists what it would remove, and removes it with `delete` and `confirm`. With `cache` it cleans the cached model answers of the destination; `keep` names each other Pipeline that shares it, and a refusal of the command names the ones that are missing. `cache` needs `--allow-effects`, also to list: opening a local cache can create its store. `ops_repartition` takes `out`, which writes the plan file and publishes nothing, or `from_plan`, which applies it and needs `confirm`. `ops_iceberg` and `ops_migrate` take `plan`, which needs no `confirm`.
 
-The tools accept named arguments in closed JSON schemas. Each tool's schema describes the arguments exposed through MCP. The tool uses the command's defaults for flags the schema leaves out. Manifest tools return the manifest as text, and `export` returns JSON Lines in its output.
+The tools accept named arguments in closed JSON schemas. Each tool's schema describes the arguments exposed through MCP. The tool uses the command's defaults for flags the schema leaves out. Manifest tools return the manifest as text.
+
+`export` returns committed rows as a JSON array in `records`, with `rows` returned of `rows_total`. It returns at most 20 rows (`max_records`) and 32 KiB of rows (`max_bytes`, up to 256 KiB). Control columns (`_clyote_*`) are left out unless `control_columns` is set; a field the stream's schema does not declare is kept. For all the rows of a large pipeline, the person writes them to files with `clyote export --out`.
 
 `create_manifest` takes `name` and one of `url` (with `stream`), `from_openapi` or `from_registry`. With `url` or `from_openapi` it writes no file, sends nothing and accepts no credential value: the agent saves the returned `manifest` text in the working directory. `records_path`, `primary_key`, `param` and `header` are lists of `NAME=VALUE` entries of up to 256, as the command takes; `documentation` is a list of up to 16, recorded and never opened. With `from_registry` it downloads the published manifest into `manifests/<name>/` of the bundle (`dir`), and `force` replaces one that differs. That form writes, so it needs `--allow-effects`, except with `plan`, which says which files and versions it would write and writes nothing. A link in that path is refused; it sends requests to the `main` branch of the public repository of Clyote, and every file is checked against the SHA-256 of the index. The closed environment passes no `CLYOTE_SOURCES_URL`, so the tool always reads the public repository, unless that variable is named with `--pass-env`.
 
@@ -253,7 +255,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `sample` | The execution report: `requests`, `pages`, `records`, `response_bytes`, `partitions`, `retries`, `schemas_validated`, the schema observations and, with `details`, the memory estimate. With `all`, no `output`: `records_read`, `records` (each `stream`, `namespace`, `data`) and `state`. | real result and a recorded one |
 | `run` | The run result: `run_id`, `status`, `reused`, `run_record`, `outputs` (each `stream`, `uri`, `generation`, `sha256`, `bytes`, `records`), `error_code`, and the notes the run adds. With `max_runs` above 1: `runs` and `run_ids`. With stages: `stages`. With `stage`: `status` and `stages`. With `plan`: `plan`, `pipeline`, `extraction` and `stages`, each for `enrich` with its `ceiling` and `host`. With `with_enrich` and no `confirm`: that plan, with `ran` false and `confirm_required`. | real result and a recorded one |
 | `status` | `pointer_generation`, `active_run`, the newest run in `runs` and `more`; with stages, `stages`, each with its last run. With `stage`: that stage alone, and what an `enrich` stage holds. | recorded result |
-| `export` | `output` is the records as JSON Lines text (one record: its object; none: no `output`). | real result and a recorded one |
+| `export` | `records` is the rows, one object each; `rows_total` is how many there are. | real result and a recorded one |
 | `repair` | With `plan`: `range`, `step`, `dedup`, `count`, `days` (rows by day), `totals`, `gaps`, `overlapping_repairs`, `warnings`, and the `run_arguments` that run it. Without: `repair_id`, `repair_status`, `ran`, `run_id`, `done_through`, `windows`, `rows`, `run_arguments`. With `abandon`: `previous_status`, the counts and what the cleanup deleted. | recorded result |
 | `reset_state` | `output` is the text the command printed: the pointer generation of the reset and what it cleared, or what `plan` says would be. | real result and a recorded one |
 | `ops_iceberg` | `output` is text, one line for each table, and is absent when there is none. The command is given no `--json`. | recorded result |
@@ -276,7 +278,7 @@ A call the server refuses by itself has `status` `refused`, `cause` and `diagnos
 | `CLY-MCP-ARGUMENT-INVALID` | An argument is unknown, missing, of the wrong type, out of range, or names no file; or a document that a companion reads cannot be read. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file, or a CA file), leaves the working directory. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A tool was given a source whose type it does not read: a tool that reads from a source takes only `api`; a call about one stage takes `view`, `files`, `derived`, or a Pipeline that holds stages. |
-| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool received an unsupported destination type. For example, `status` accepts `gcs`, `bigquery` and `duckdb`. |
+| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool received an unsupported destination type. For example, `status` accepts `gcs`, `bigquery`, `duckdb` and `local`. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool with an effect was called on a server started without `--allow-effects`. |
 | `CLY-MCP-CONFIRM-REQUIRED` | A tool that deletes or resets was called without `confirm`, or with a value other than the expected text. |
 | `CLY-MCP-DESTRUCTIVE-LIMIT` | The calls of tools that delete or reset that `--max-destructive-calls` allows are used. |
@@ -316,19 +318,19 @@ Read-only documents, compiled into the server, so the agent reads the contract o
 | `clyote://schemas/clyote-manifest.schema.json` | JSON Schema of a manifest. |
 | `clyote://schemas/clyote-pipeline.schema.json` | JSON Schema of a Pipeline document. |
 | `clyote://docs/reference/clyote-manifest.md` | The [manifest reference](../reference/clyote-manifest.md). |
-| `clyote://docs/operations/connector-from-documentation.md` | The [authoring guide](connector-from-documentation.md): how to write a connector from documentation of an API, and what each item becomes in the manifest. |
+| `clyote://docs/operations/connector-from-documentation.md` | The [authoring guide](connector-from-documentation.md): how to write a manifest from documentation of an API, and what each item becomes in the manifest. |
 | `clyote://docs/reference/glossary.md` | The [glossary](../reference/glossary.md). |
 | `clyote://mcp/output-schemas.json` | The full JSON Schema of the result of every tool. |
 
 ## Prompts
 
-The server offers three prompts: `create_connector`, which starts the work of writing a connector from documentation of its API; `diagnose_run`, which triages a failed run; and `draft_transform`, which drafts a `transform` stage for a declared schema. A prompt is text for the agent: it reads nothing, runs nothing and calls no tool.
+The server offers three prompts: `create_manifest`, which starts the work of writing a manifest from documentation of its API; `diagnose_run`, which triages a failed run; and `draft_transform`, which drafts a `transform` stage for a declared schema. A prompt is text for the agent: it reads nothing, runs nothing and calls no tool.
 
-### `create_connector`
+### Prompt `create_manifest`
 
 | Argument | Meaning |
 |---|---|
-| `name` | Required. The connector id: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. |
+| `name` | Required. The manifest id: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. |
 | `documentation` | Optional. Where the API is documented: paths inside the working directory and public `https://` URLs without user information, query or fragment, separated by commas, at most 16. The prompt repeats an entry only in a form `create_manifest` accepts: a path inside the working directory given as an absolute path is repeated relative to it. |
 | `notes` | Optional. Free text from the person, at most 4000 bytes. |
 
@@ -347,7 +349,7 @@ The arguments are untrusted. A `documentation` entry that is not an `https://` U
 | `run_id` | Optional. The id of the run, a UUID. |
 | `pointer` | Optional. The JSON Pointer or path the diagnostic named, at most 2000 bytes. |
 
-The message gives the agent the order of work: call `explain` with the code, because the registered summary and action are the authority on what it means; say what the action asks the person to change and where, and change nothing itself; call `status` (with `stage` for an `enrich` stage) only when the person agrees; name the commit outcome as committed, not committed or unknown; **when it is unknown, suggest no replay, call neither `run` nor `repair`, ask the person to reconcile the destination first, and offer `repair` with `plan`**, which reads and plans; and end with a short report that quotes a log line only as far as the diagnosis needs and repeats no credential or row value. A bad `code`, `exit_code` or `run_id` is refused as for `create_connector`. The values are written into the message as JSON strings and described as data.
+The message gives the agent the order of work: call `explain` with the code, because the registered summary and action are the authority on what it means; say what the action asks the person to change and where, and change nothing itself; call `status` (with `stage` for an `enrich` stage) only when the person agrees; name the commit outcome as committed, not committed or unknown; **when it is unknown, suggest no replay, call neither `run` nor `repair`, ask the person to reconcile the destination first, and offer `repair` with `plan`**, which reads and plans; and end with a short report that quotes a log line only as far as the diagnosis needs and repeats no credential or row value. A bad `code`, `exit_code` or `run_id` is refused as for `create_manifest`. The values are written into the message as JSON strings and described as data.
 
 ### `draft_transform`
 
@@ -359,7 +361,7 @@ The message gives the agent the order of work: call `explain` with the code, bec
 
 The message tells the agent to work from the declared schema only and read no real rows; to write a small synthetic Parquet file in the working directory with its own file tools, with nulls, a duplicate key and edge values; to try the SQL with `sample` (`stage` and `input`), then check it with `validate` and `show_pipeline`; to hand the draft to the person marked as a draft, asking for a review of the SQL line by line (conditions, keys, nulls, duplicates and the row count of each output); and to run nothing against real data.
 
-In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_connector`. How other clients present a prompt was not checked here.
+In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_manifest`. How other clients present a prompt was not checked here.
 
 ## Safety
 
@@ -396,7 +398,7 @@ A client that also has file tools reads and writes the working directory itself,
 
 ## Limits of this version
 
-- `status`, `list_runs`, `show_run` and `show_state` read the commit pointer of a `gcs` or `bigquery` destination, or a local DuckDB database. `clyote status` and `clyote show state` themselves read a `local` store; the limit is the MCP server's: these tools take only `gcs`, `bigquery` and `duckdb` destinations. `list_runs` lists the newest runs (`limit`, default 10, at most 100); `show_state` always hides cursor values. The result of `run` carries the status of that run.
+- `status`, `list_runs`, `show_run` and `show_state` take a `gcs`, `bigquery`, `duckdb` or `local` destination; a `local` directory and a DuckDB file must be inside the working directory. Their command gets no secret value and only the Google Cloud credential settings, so read an `s3`, `azure_blob` or database destination with `clyote status` itself. `list_runs` lists the newest runs (`limit`, default 10, at most 100); `show_state` always hides cursor values. The result of `run` carries the status of that run.
 - `sample` with `all` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` without `all` then gives a count of a few pages, and it returns records only with `show`.
 - `validate` takes a pipeline or a serve project: the server validates a manifest only through a pipeline that reads it.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.

@@ -20,7 +20,7 @@ impl Machine {
         let root =
             std::env::temp_dir().join(format!("clyote-mcp-install-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for directory in ["home", "project", "bin", "outside"] {
+        for directory in ["home", "project", "bin", "outside", "temporary"] {
             std::fs::create_dir_all(root.join(directory)).unwrap();
         }
         let root = root.canonicalize().unwrap();
@@ -39,6 +39,7 @@ impl Machine {
             home: Some(root.join("home")),
             cwd: root.join("project"),
             exe: root.join("bin/clyote"),
+            temporary: root.join("temporary"),
             env,
             macos: false,
             windows: false,
@@ -105,7 +106,7 @@ fn drop_it(client: Client, project: bool) -> Remove {
 const COMMENTED: &str = "{\n  // my settings\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"other\": {\"command\": \"other\"}\n  }\n}\n";
 
 #[test]
-fn an_edited_file_keeps_the_rest_has_a_copy_and_does_not_change_twice() {
+fn an_edited_file_keeps_the_rest_leaves_no_copy_and_does_not_change_twice() {
     let machine = Machine::new("edit", &["gemini", "cursor", "copilot"]);
     for (client, path) in [
         (Client::Gemini, "home/.gemini/settings.json"),
@@ -122,7 +123,8 @@ fn an_edited_file_keeps_the_rest_has_a_copy_and_does_not_change_twice() {
             jsonc::get(&written, &["mcpServers", "clyote", "args"]).unwrap(),
             Some(json!(["mcp"]))
         );
-        assert_eq!(machine.file(&format!("{path}.clyote-backup")), COMMENTED);
+        let directory = Path::new(path).parent().unwrap().to_str().unwrap();
+        assert_eq!(machine.files(directory), 1, "no copy beside {path}");
 
         let second = install(&machine.host, &add(client, false)).unwrap();
         assert_eq!(second.value["changed"], false);
@@ -155,7 +157,7 @@ fn a_client_with_a_command_is_changed_by_it() {
         ),
         (
             Client::Vscode,
-            "code --add-mcp '{\"args\":[\"mcp\",\"--workdir\",\"${workspaceFolder}\"],\"command\":\"clyote\",\"name\":\"clyote\"}'",
+            "code --add-mcp '{\"args\":[\"mcp\",\"--workdir\",\"${workspaceFolder}\"],\"command\":\"clyote\",\"name\":\"clyote\",\"type\":\"stdio\"}'",
         ),
         (Client::Agy, "agy mcp add clyote -- clyote mcp"),
     ] {
@@ -217,7 +219,7 @@ fn a_failed_add_puts_the_removed_entry_back() {
     assert_eq!(failure.code, COMMAND_FAILED);
     assert!(failure.message.contains("no room"), "{}", failure.message);
     assert!(
-        failure.message.contains("is back in"),
+        failure.message.contains("is as it was before"),
         "{}",
         failure.message
     );
@@ -233,7 +235,113 @@ fn a_failed_add_puts_the_removed_entry_back() {
         Some(json!(true)),
         "what the client wrote meanwhile stays"
     );
-    assert_eq!(machine.file(&format!("{path}.clyote-backup")), before);
+    assert_eq!(machine.files("home"), 1, "the file and no copy of it");
+    assert_eq!(machine.files("temporary"), 0, "{}", failure.message);
+}
+
+#[test]
+fn a_command_that_fails_after_writing_leaves_the_file_as_it_was() {
+    let machine = Machine::new("half", &[]);
+    symlink("/bin/sh", machine.root.join("bin/agy")).unwrap();
+    let path = "home/.gemini/config/mcp_config.json";
+    let before = "{\"mcpServers\": {\"other\": {\"command\": \"other\"}}}\n";
+    machine.put(path, before);
+    // `agy mcp add` runs the file `mcp`, which cuts the configuration off and fails.
+    machine.put(
+        "project/mcp",
+        "printf '{ cut' > \"$HOME/.gemini/config/mcp_config.json\"\nexit 1\n",
+    );
+    let failure = install(&machine.host, &add(Client::Agy, false)).unwrap_err();
+    assert_eq!(failure.code, COMMAND_FAILED);
+    assert!(
+        failure.message.contains("is as it was before"),
+        "{}",
+        failure.message
+    );
+    assert_eq!(machine.file(path), before);
+    assert_eq!(machine.files("temporary"), 0);
+}
+
+#[test]
+fn a_file_that_cannot_be_restored_leaves_a_private_copy_and_names_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let machine = Machine::new("lost", &[]);
+    let before = "{\"mcpServers\": {\"clyote\": {\"command\": \"mine\", \"args\": []}}}\n";
+    machine.put("home/.claude.json", before);
+    scripted_claude(
+        &machine,
+        "case \"$1\" in\nremove) /bin/rm \"$HOME/.claude.json\"; /bin/mkdir \"$HOME/.claude.json\" ;;\n*) exit 1 ;;\nesac\n",
+    );
+    let mut command = add(Client::Claude, false);
+    command.at.force = true;
+    let failure = install(&machine.host, &command).unwrap_err();
+    let copy = std::fs::read_dir(machine.root.join("temporary"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(
+        failure.message.contains(&copy.display().to_string()),
+        "{}",
+        failure.message
+    );
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), before);
+    let mode = std::fs::metadata(&copy).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn a_copy_is_never_kept_inside_the_project() {
+    let machine = Machine::new("temporary", &[]);
+    let project = machine.root.join("project");
+    std::fs::create_dir(project.join("tmp")).unwrap();
+    let copy = files::keep_copy(&project.join("tmp"), &project, Path::new("a.json"), "{}").unwrap();
+    let inside = copy.starts_with(&project);
+    std::fs::remove_file(&copy).unwrap();
+    assert!(!inside, "{}", copy.display());
+}
+
+#[test]
+fn a_client_that_reads_no_comments_is_not_added_to_a_file_that_has_them() {
+    let machine = Machine::new("strict", &["agy", "claude"]);
+    for (client, path, project) in [
+        (Client::Agy, "home/.gemini/config/mcp_config.json", false),
+        (Client::Claude, "project/.mcp.json", true),
+    ] {
+        machine.put(path, COMMENTED);
+        let failure = install(&machine.host, &add(client, project)).unwrap_err();
+        assert_eq!(failure.code, CONFIG_UNEDITABLE);
+        assert!(
+            failure.message.contains("Remove them"),
+            "{}",
+            failure.message
+        );
+        assert_eq!(machine.file(path), COMMENTED);
+        let mut command = add(client, project);
+        command.at.plan = true;
+        let planned = install(&machine.host, &command).unwrap();
+        assert!(
+            planned.lines.join("\n").contains("this is refused"),
+            "{:?}",
+            planned.lines
+        );
+    }
+}
+
+#[test]
+fn a_command_that_would_drop_the_comments_is_not_run() {
+    let machine = Machine::new("dropped", &["code"]);
+    let path = "home/.config/Code/User/mcp.json";
+    machine.put(path, COMMENTED);
+    let outcome = install(&machine.host, &add(Client::Vscode, false)).unwrap();
+    assert_eq!(outcome.value["command"], Value::Null);
+    let written = machine.file(path);
+    assert!(written.contains("// my settings"), "{written}");
+    assert_eq!(
+        jsonc::get(&written, &["servers", "clyote", "type"]).unwrap(),
+        Some(json!("stdio"))
+    );
 }
 
 #[test]
@@ -331,6 +439,15 @@ fn a_project_gets_the_agent_files_and_an_edited_one_is_kept() {
     command.at.force = true;
     install(&machine.host, &command).unwrap();
     assert_eq!(machine.file(skill), clients::SKILL);
+    machine.put(skill, "mine");
+    let mut command = drop_it(Client::Claude, true);
+    command.at.force = true;
+    remove(&machine.host, &command).unwrap();
+    assert_eq!(
+        machine.files("project/.claude"),
+        0,
+        "no copy in the project"
+    );
 }
 
 #[test]
@@ -421,8 +538,8 @@ fn the_list_names_what_is_found_and_the_command_of_each() {
     assert_eq!(outcome.value["clients"].as_array().unwrap().len(), 8);
 }
 
-/// The installer writes the client's own file, the copy of it and, in a project, the agent files:
-/// nothing else, anywhere on the machine.
+/// The installer writes the client's own file and, in a project, the agent files: nothing else,
+/// anywhere on the machine.
 #[test]
 fn nothing_but_the_files_of_the_client_is_written() {
     fn below(path: &Path, found: &mut Vec<PathBuf>) {
@@ -447,7 +564,7 @@ fn nothing_but_the_files_of_the_client_is_written() {
             install(&machine.host, &add(client, project)).unwrap();
             let scope = if project { Scope::Project } else { Scope::User };
             let config = client.config(&machine.host, scope).unwrap();
-            let mut allowed = vec![files::backup_of(&config.file), config.file];
+            let mut allowed = vec![config.file];
             if project {
                 for (path, _) in client.agent_files() {
                     allowed.push(machine.host.cwd.join(path));
@@ -463,4 +580,12 @@ fn nothing_but_the_files_of_the_client_is_written() {
             }
         }
     }
+}
+
+#[test]
+fn the_plugin_has_the_version_of_the_release_and_an_author() {
+    let plugin: Value =
+        serde_json::from_str(include_str!("../../agent/.claude-plugin/plugin.json")).unwrap();
+    assert_eq!(plugin["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(plugin["author"]["name"], "Clyote");
 }

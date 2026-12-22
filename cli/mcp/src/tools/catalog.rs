@@ -174,7 +174,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_pipeline",
         title: "Create a pipeline",
-        description: "`clyote create pipeline`: write the pipeline that connects a source manifest to a destination. Secrets are references. Existing files are replaced only with `force`.",
+        description: "`clyote create pipeline`: write the pipeline that connects a manifest to a destination. Secrets are references. Existing files are replaced only with `force`.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -227,7 +227,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: write a source manifest from a URL and streams, or from an OpenAPI 3 document in the working directory, and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
+        description: "`clyote create manifest`: write a manifest from a URL and streams, or from an OpenAPI 3 document in the working directory, and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -480,7 +480,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_runs",
         title: "List runs",
-        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads a `gcs`, `bigquery` or `duckdb` destination; for `local`, the result of `run` says it.",
+        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads a `gcs`, `bigquery`, `duckdb` or `local` destination.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -543,7 +543,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "show_state",
         title: "Committed state of a pipeline",
-        description: "`clyote show state`: the committed state of each stream (`gcs`, `bigquery` or `duckdb`): last run, schema version and cursor kind, never cursor values.",
+        description: "`clyote show state`: the committed state of each stream (`gcs`, `bigquery`, `duckdb` or `local`): last run, schema version and cursor kind, never cursor values.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -775,25 +775,38 @@ pub(crate) const TOOLS: &[Tool] = &[
         ],
         call: status,
     },
-    command_tool!(
-        "export",
-        "`clyote export`: committed rows as JSON Lines.",
-        Class::Read,
-        true,
-        None,
-        ["export"],
-        [
+    Tool {
+        name: "export",
+        title: "Read committed rows",
+        description: "`clyote export`: committed rows as a JSON array; `rows` of `rows_total` are returned. Control columns are left out unless `control_columns`; a field outside the schema is kept.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             STREAM,
             optional(
                 "max_records",
                 Kind::Integer { min: 1, max: 10000 },
-                "Maximum records to return."
-            )
+                "Most rows to return. Default 20.",
+            ),
+            optional(
+                "max_bytes",
+                Kind::Integer {
+                    min: 1024,
+                    max: 262_144,
+                },
+                "Most bytes of rows to return. Default 32768.",
+            ),
+            optional(
+                "control_columns",
+                Kind::Boolean,
+                "Also return the columns the writer adds to each row.",
+            ),
         ],
-        ["pipeline"],
-        ["--jsonl"]
-    ),
+        call: super::export::export,
+    },
     REPAIR,
     Tool {
         name: "reset_state",

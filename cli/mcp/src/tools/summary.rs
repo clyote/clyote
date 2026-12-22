@@ -1,5 +1,6 @@
 //! What an agent reads first of a result: the status, the rows, the cause of a failure and the
 //! next step. Digests and memory estimates are left out unless the call asks for `details`.
+use clyote_core::commit::stream_label;
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
@@ -7,10 +8,15 @@ use super::Reply;
 use crate::report::output_codes;
 
 /// The keys that lead the text of a result, in this order.
-pub(crate) const LEADING: [&str; 5] = ["status", "rows", "cause", "stages", "next"];
+pub(crate) const LEADING: [&str; 6] = ["status", "rows", "rows_total", "cause", "stages", "next"];
 
 /// The argument that keeps the digests and estimates of a result.
 pub(super) const DETAILS: &str = "details";
+
+/// The code of a run whose extraction committed and a stage failed.
+const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code a failed `sample` of a stage gets when its command names none.
+const STAGE_SAMPLE_FAILED: &str = "CLY-MCP-STAGE-SAMPLE-FAILED";
 
 /// Add the leading keys to `reply`, the result of tool `name`, and leave out what only `details`
 /// asks for. `detailed` is whether the tool takes that argument.
@@ -24,6 +30,9 @@ pub(super) fn summarize(
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
+    if name == "run" {
+        label_streams(body);
+    }
     if detailed
         && arguments.get(DETAILS) != Some(&Value::Bool(true))
         && let Some(output) = body.get_mut("output")
@@ -53,7 +62,7 @@ pub(super) fn summarize(
     let rows = rows(name, body);
     let cause = reply
         .is_error
-        .then(|| cause(&reply.body, arguments))
+        .then(|| cause(name, &reply.body, arguments))
         .flatten();
     let stages = (name == "run").then(|| stages(&reply.body)).flatten();
     let next = next(name, status, effects_allowed, arguments, &reply.body);
@@ -72,6 +81,26 @@ pub(super) fn summarize(
     }
     if let Some(next) = next {
         body.insert("next".to_owned(), Value::from(next));
+    }
+}
+
+/// Name each stream of a run as `stream` arguments take it, in place of the key its commit record
+/// holds.
+fn label_streams(body: &mut Map<String, Value>) {
+    let Some(output) = body.get_mut("output") else {
+        return;
+    };
+    for list in ["outputs", "bigquery_outputs", "duckdb_outputs"] {
+        for item in output
+            .get_mut(list)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(label) = item["stream"].as_str().map(stream_label) {
+                item["stream"] = Value::from(label);
+            }
+        }
     }
 }
 
@@ -152,6 +181,7 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
                 .filter_map(|item| item.get("records")?.as_u64())
                 .sum(),
         ),
+        "export" => Some(body.get("records")?.as_array()?.len() as u64),
         "list_runs" | "show_run" | "status" => {
             let output = output?;
             output
@@ -163,8 +193,20 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
     }
 }
 
+/// The arguments whose value is a file or a directory.
+const PATH_ARGUMENTS: [&str; 8] = [
+    "pipeline",
+    "manifest",
+    "dir",
+    "input",
+    "from_openapi",
+    "from_plan",
+    "draft",
+    "descriptor",
+];
+
 /// The first diagnostic of a failure: its code, where it is and what to do.
-fn cause(body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
+fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
     let listed = body["diagnostics"]
         .as_array()
         .into_iter()
@@ -173,10 +215,17 @@ fn cause(body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
         .find(|item| item["code"].is_string());
     let diagnostic = match listed {
         Some(diagnostic) => diagnostic.clone(),
-        None => {
-            let codes = output_codes(body);
-            json!({"code": codes.first()?, "message": body["output"]["message"]})
-        }
+        None => match output_codes(body).first() {
+            Some(code) => json!({"code": code, "message": body["output"]["message"]}),
+            // A stage is sampled by its own program, which may fail without a code.
+            None if name == "sample"
+                && arguments.contains_key("stage")
+                && body["exit_code"].is_number() =>
+            {
+                json!({"code": STAGE_SAMPLE_FAILED})
+            }
+            None => return None,
+        },
     };
     let code = diagnostic["code"].as_str()?;
     let mut cause = json!({"code": code});
@@ -187,7 +236,10 @@ fn cause(body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
     // A refusal of the server points at an argument of the call; a command points into one of the
     // documents of the Pipeline, by its kind.
     let file = match path.and_then(|path| path.strip_prefix("/arguments/")) {
-        Some(argument) => arguments.get(argument).and_then(Value::as_str),
+        Some(argument) => arguments
+            .get(argument)
+            .and_then(Value::as_str)
+            .filter(|_| PATH_ARGUMENTS.contains(&argument)),
         None => match diagnostic["document"].as_str() {
             None | Some("pipeline") => arguments.get("pipeline").and_then(Value::as_str),
             Some(kind) => {
@@ -202,13 +254,37 @@ fn cause(body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
     if let Some(path) = path {
         cause["key"] = Value::from(path);
     }
-    let fix = diagnostic["hint"].as_str().or_else(|| {
-        clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
-    });
+    let fix = match code {
+        // The registry says what a person at a terminal does.
+        RUN_STAGE_FAILED => Some(
+            "`messages` names the stage and says why: fix it, then call run with `stage` naming it.",
+        ),
+        _ => diagnostic["hint"].as_str().or_else(|| {
+            clyote_core::diagnostic_registry::lookup(code).map(|entry| entry.action.as_ref())
+        }),
+    };
     if let Some(fix) = fix {
         cause["fix"] = Value::from(fix);
     }
     Some(cause)
+}
+
+/// Whether an export holds fewer rows than were committed, or cannot say how many there are.
+fn rows_are_missing(body: &Value) -> bool {
+    let shown = body["records"].as_array().map_or(0, Vec::len) as u64;
+    body["rows_total"]
+        .as_u64()
+        .is_none_or(|total| total > shown)
+}
+
+/// The host `create manifest --from-openapi` writes when the document names none.
+const PLACEHOLDER_HOST: &str = "api.example.invalid";
+
+/// Whether the manifest of the result holds `text`.
+fn manifest_holds(body: &Value, text: &str) -> bool {
+    body["manifest"]
+        .as_str()
+        .is_some_and(|manifest| manifest.contains(text))
 }
 
 /// The one step that usually comes next.
@@ -237,6 +313,9 @@ fn next(
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
         }
         ("failed", _) => "Fix the cause, then call this tool again.",
+        ("ok", "export") if rows_are_missing(body) => {
+            "Not every row is here: raise `max_records` or `max_bytes`, or the person writes them all to files."
+        }
         ("ok", "create_manifest") if asked("from_registry") && planned && effects_allowed => {
             "Nothing was written. Call again without `plan` to download the manifest."
         }
@@ -244,8 +323,17 @@ fn next(
             "Nothing was written. The person downloads it with create manifest --from-registry."
         }
         ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
+        ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) => {
+            "`base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
+        }
+        ("ok", "create_manifest") if manifest_holds(body, "# GAP:") => {
+            "Read the `# GAP:` lines of `manifest` and complete what the API needs, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
+        }
         ("ok", "create_manifest") => {
             "Save `manifest` as manifests/<name>/manifest.yaml, then call create_pipeline."
+        }
+        ("ok", "detect_pagination") if manifest_holds(body, "# GAP: pagination") => {
+            "No pagination was found (see `# GAP:`): write it in the manifest file from the documentation of the API, then call validate."
         }
         ("ok", "detect_pagination" | "infer_schema") => {
             "Save `manifest` over the manifest file, then call validate."
@@ -282,6 +370,7 @@ fn next(
         ("ok", "run") if any_stage(body, "pending") => {
             "The enrich stages did not run: they cost money. Call run with `with_enrich` and no `confirm` to see what they may cost."
         }
+        ("ok", "run") => "Call status to see what is committed, or export to read the rows.",
         _ => return None,
     })
 }
@@ -408,6 +497,79 @@ mod tests {
     }
 
     #[test]
+    fn an_export_says_how_many_of_how_many_it_holds() {
+        let body = json!({"exit_code": 0, "records": [{"id": 1}], "rows_total": 98});
+        let result = summarized("export", json!({}), body, false);
+        assert_eq!(result["rows"], 1);
+        assert_eq!(result["rows_total"], 98);
+        assert!(
+            result["next"].as_str().unwrap().contains("max_records"),
+            "{result}"
+        );
+        let whole = json!({"exit_code": 0, "records": [{"id": 1}], "rows_total": 1});
+        let result = summarized("export", json!({}), whole, false);
+        assert!(result.get("next").is_none(), "{result}");
+    }
+
+    #[test]
+    fn a_run_names_its_streams_and_says_what_to_call() {
+        let body = json!({"exit_code": 0, "output": {
+            "outputs": [{"stream": "[null,\"orders\"]", "records": 3}],
+        }});
+        let result = summarized("run", json!({}), body, false);
+        assert_eq!(result["output"]["outputs"][0]["stream"], "orders");
+        let next = result["next"].as_str().unwrap();
+        assert!(
+            next.contains("status") && next.contains("export"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn a_manifest_with_something_left_out_says_so_first() {
+        let next = |name: &str, manifest: &str| {
+            let body = json!({"exit_code": 0, "manifest": manifest});
+            summarized(name, json!({}), body, false)["next"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let draft =
+            "# GAP: url_base: replace placeholder\nbase_url: https://api.example.invalid/\n";
+        assert!(next("create_manifest", draft).starts_with("`base_url`"));
+        assert!(next("create_manifest", "# GAP: auth\n").starts_with("Read the `# GAP:`"));
+        assert!(next("create_manifest", "id: a\n").starts_with("Save"));
+        let missed = "# GAP: pagination for stream 'a' was not detected\n";
+        assert!(next("detect_pagination", missed).starts_with("No pagination was found"));
+        assert!(next("detect_pagination", "id: a\n").starts_with("Save"));
+    }
+
+    #[test]
+    fn a_stage_failure_has_a_code_and_a_fix_in_the_words_of_the_tools() {
+        let body = json!({"exit_code": 3, "messages": ["transform output a: no table columns"]});
+        let result = summarized("sample", json!({"stage": "clean"}), body.clone(), true);
+        assert_eq!(
+            result["cause"]["code"], "CLY-MCP-STAGE-SAMPLE-FAILED",
+            "{result}"
+        );
+        assert!(
+            result["cause"]["fix"]
+                .as_str()
+                .unwrap()
+                .contains("`messages`")
+        );
+        let result = summarized("sample", json!({}), body, true);
+        assert!(result.get("cause").is_none(), "{result}");
+        let body = json!({"exit_code": 3, "output": {"code": "CLY-RUN-STAGE-FAILED"}});
+        let result = summarized("run", json!({}), body, true);
+        let fix = result["cause"]["fix"].as_str().unwrap();
+        assert!(
+            fix.contains("call run with `stage`") && !fix.contains("stderr"),
+            "{result}"
+        );
+    }
+
+    #[test]
     fn a_failure_names_the_file_the_key_and_the_fix() {
         let body = json!({"exit_code": 2, "diagnostics": [{
             "code": "CLY-DOCUMENT-UNKNOWN-FIELD", "document": "pipeline", "path": "/foo",
@@ -428,5 +590,10 @@ mod tests {
         assert_eq!(result["cause"]["file"], "../x");
         assert!(result["cause"]["fix"].is_string(), "{result}");
         assert!(result.get("next").is_none(), "{result}");
+        let refused = json!({"diagnostics": [{
+            "code": "CLY-MCP-ARGUMENT-INVALID", "path": "/arguments/run_id", "message": "m"
+        }]});
+        let result = summarized("status", json!({"run_id": "r"}), refused, true);
+        assert!(result["cause"].get("file").is_none(), "{result}");
     }
 }

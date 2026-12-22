@@ -1,7 +1,9 @@
-//! Reading and writing the files the installer touches: whole, atomic, with a copy of what was
-//! there, and never outside the project when the project is what is configured.
+//! Reading and writing the files the installer touches: whole and atomic, and never outside the
+//! project when the project is what is configured. A copy of a file is kept only while a client's
+//! own command changes it.
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use clyote_core::product;
 
@@ -26,16 +28,45 @@ pub(super) fn read(path: &Path) -> Result<Option<String>, String> {
         .map_err(|error| format!("{} cannot be read: {error}.", path.display()))
 }
 
-/// Where the copy of `path` is kept.
-pub(super) fn backup_of(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_owned();
-    name.push(format!(".{}-backup", product::NAME));
-    PathBuf::from(name)
+/// Keep `text`, which is what `path` holds, in a file of `temporary` that only its owner reads:
+/// a client's file may hold secrets. It is never written inside `project`. The caller removes it.
+pub(super) fn keep_copy(
+    temporary: &Path,
+    project: &Path,
+    path: &Path,
+    text: &str,
+) -> Result<PathBuf, String> {
+    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut directory = resolved(temporary);
+    if directory.starts_with(resolved(project)) {
+        directory = PathBuf::from("/tmp");
+    }
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let copy = directory.join(format!(
+        "{}-{}-{stamp}-{}",
+        product::NAME,
+        std::process::id(),
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(&copy)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|error| format!("{} cannot be copied: {error}.", path.display()))?;
+    Ok(copy)
 }
 
-/// Replace `path` with `text` in one rename. A file that exists is copied to [`backup_of`] first
-/// and keeps its permissions; a new one is readable by its owner only when `private`. A link is
-/// followed, so the file it names is the one replaced.
+/// Replace `path` with `text` in one rename, so that it holds the old text or the new one. A file
+/// that exists keeps its permissions; a new one is readable by its owner only when `private`. A
+/// link is followed, so the file it names is the one replaced.
 pub(super) fn write(path: &Path, text: &str, private: bool) -> Result<(), String> {
     let failed = |error: std::io::Error| format!("{} cannot be written: {error}.", path.display());
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -43,13 +74,9 @@ pub(super) fn write(path: &Path, text: &str, private: bool) -> Result<(), String
         .parent()
         .ok_or_else(|| format!("{} cannot be written: it has no directory.", path.display()))?;
     std::fs::create_dir_all(parent).map_err(failed)?;
-    let permissions = match std::fs::metadata(&target) {
-        Ok(metadata) => {
-            std::fs::copy(&target, backup_of(path)).map_err(failed)?;
-            Some(metadata.permissions())
-        }
-        Err(_) => None,
-    };
+    let permissions = std::fs::metadata(&target)
+        .ok()
+        .map(|metadata| metadata.permissions());
     let mut temporary = target.as_os_str().to_owned();
     temporary.push(format!(".{}.tmp", std::process::id()));
     let temporary = PathBuf::from(temporary);

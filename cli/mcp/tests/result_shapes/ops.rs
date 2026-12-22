@@ -34,16 +34,25 @@ fn the_ops_tools_return_the_documents_of_their_commands_for_a_committed_local_de
     assert_eq!(ran["isError"], false, "{ran}");
     let pipeline = json!({"pipeline": "pipelines/pipeline.yaml"});
 
-    // Three records of the committed stream, one on each line: the tool returns them as a string.
+    // Three rows of the committed stream as an array, and how many there are in all.
     let exported = session.call(
         "export",
         json!({"pipeline": "pipelines/pipeline.yaml", "stream": "items", "max_records": 3}),
     );
     shapes.assert_success(CHECKED, "export", &exported);
-    let lines = exported["structuredContent"]["output"]
-        .as_str()
-        .expect("several records come back as JSON Lines text");
-    assert_eq!(lines.lines().count(), 3, "{exported}");
+    let result = &exported["structuredContent"];
+    let rows = result["records"].as_array().expect("the rows are an array");
+    assert_eq!(rows.len(), 3, "{exported}");
+    assert_eq!(result["rows"], 3, "{exported}");
+    assert_eq!(result["rows_total"], 25, "{exported}");
+    assert!(
+        rows.iter().all(|row| row
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|name| !name.starts_with('_'))),
+        "{exported}"
+    );
 
     let collected = session.call("ops_clean", pipeline.clone());
     shapes.assert_success(CHECKED, "ops_clean", &collected);

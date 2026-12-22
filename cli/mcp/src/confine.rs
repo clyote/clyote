@@ -35,9 +35,11 @@ const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
 /// The destination types `clyote-transform` and `clyote enrich` write in this build. Iceberg is left out: its catalog is
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
-/// The destination types `status` reads: the commit pointer of a run is kept in Cloud Storage, or
-/// in the control bucket of a BigQuery destination.
-const STATUS_DESTINATIONS: [&str; 3] = ["gcs", "bigquery", "duckdb"];
+/// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
+/// gets no secret value and only the Google Cloud credential settings, so a store that needs more
+/// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself. A `kafka`,
+/// `pubsub` or `sheets` destination has no store that `clyote status` opens.
+const STATUS_DESTINATIONS: [&str; 4] = ["gcs", "bigquery", "duckdb", "local"];
 
 /// What a tool does with the pipeline it was given.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,8 +52,8 @@ pub(crate) enum Use {
     Write,
     /// Reads or checks the destination without reading from the source.
     Destination,
-    /// Reads the commit pointer of a run: the destination must be `gcs` or `bigquery`, and no
-    /// source is read.
+    /// Reads the commit pointer of a run: the destination is one of [`STATUS_DESTINATIONS`], a
+    /// local one is confined as it is for a run, and no source is read.
     Status,
     /// Runs `clyote-transform` or `clyote enrich`: reads a source of a type they read here, writes to a destination of a
     /// type they write here, and reads the local files the document names.
@@ -285,9 +287,10 @@ impl Workdir {
                     None => Ok(None),
                 }
             };
-        // `clyote validate` and `clyote run` hand each stage of the document to its tool, so what a
-        // stage reads is judged for them too.
-        let staged = matches!(usage, Use::Validate | Use::Write) && holds_stages(&document);
+        // `clyote validate`, `clyote run` and `clyote status` load each stage of the document, so
+        // what a stage reads is judged for them too.
+        let staged =
+            matches!(usage, Use::Validate | Use::Write | Use::Status) && holds_stages(&document);
         if usage == Use::Companion || staged {
             self.files(&document, directory, argument, false)?;
         }
@@ -388,15 +391,26 @@ impl Workdir {
                         ),
                     ));
                 }
-                if matches!(usage, Use::Write | Use::Companion | Use::Destination)
-                    || (usage == Use::Status && destination_type == "duckdb")
-                {
+                if matches!(
+                    usage,
+                    Use::Write | Use::Companion | Use::Destination | Use::Status
+                ) {
+                    // A `kafka`, `pubsub` or `sheets` destination may keep its control records
+                    // in a local directory, which a run writes.
+                    if let Some(control) = destination_block.pointer("/config/control")
+                        && control.get("type").and_then(Value::as_str) == Some("local")
+                        && let Some(path) = control.get("path").and_then(Value::as_str)
+                    {
+                        for base in [directory, self.root.as_path()] {
+                            let root = self.inside(base, path, argument)?;
+                            self.local_store(&root, argument)?;
+                        }
+                    }
                     for section in ["config", "secrets"] {
                         if let Some(map) = destination_block.get(section) {
                             link(map, "path", directory)?;
                             link(map, "path", &self.root)?;
-                            if matches!(usage, Use::Companion | Use::Write | Use::Destination)
-                                && destination_type == "local"
+                            if destination_type == "local"
                                 && let Some(path) = map.get("path").and_then(Value::as_str)
                             {
                                 let root = self.inside(directory, path, argument)?;
@@ -647,6 +661,26 @@ mod tests {
                 "{destination}"
             );
         }
+    }
+
+    #[test]
+    fn a_local_control_directory_outside_is_refused_for_a_tool_that_writes() {
+        let (dir, workdir) = sandbox("control");
+        let kafka = |path: String| {
+            format!(
+                "  manifest: kafka\n  config:\n    control:\n      type: local\n      path: {path}\n"
+            )
+        };
+        let inside = dir.join("work/control").display().to_string();
+        let path = bundle(&dir, "", "", API, &kafka(inside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Write), Ok(()));
+        let outside = dir.join("outside/control").display().to_string();
+        let path = bundle(&dir, "", "", API, &kafka(outside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Write)),
+            PATH_OUTSIDE
+        );
     }
 
     #[test]
@@ -960,9 +994,13 @@ mod tests {
     }
 
     #[test]
-    fn status_takes_the_commit_pointer_of_a_gcs_or_bigquery_destination_only() {
+    fn status_takes_the_destinations_it_can_read_without_a_secret() {
         let (dir, workdir) = sandbox("status-types");
-        for destination in [LOCAL, "  manifest: iceberg\n"] {
+        for destination in [
+            "  manifest: iceberg\n",
+            "  manifest: postgres\n",
+            "  manifest: s3\n  config:\n    bucket: b\n",
+        ] {
             let path = bundle(&dir, "", "", API, destination);
             assert_eq!(
                 code(workdir.pipeline(&path, "/c", Use::Status)),
@@ -971,6 +1009,7 @@ mod tests {
             );
         }
         for destination in [
+            LOCAL,
             "  manifest: gcs\n  config:\n    bucket: b\n",
             "  manifest: bigquery\n",
             "  manifest: duckdb\n  config:\n    path: data.duckdb\n",
@@ -982,6 +1021,52 @@ mod tests {
                 "{destination}"
             );
         }
+    }
+
+    #[test]
+    fn a_local_destination_outside_is_refused_for_status() {
+        let (dir, workdir) = sandbox("status-local-outside");
+        let absolute = format!(
+            "  manifest: local\n  config:\n    path: {}\n",
+            dir.join("outside/data").display()
+        );
+        for destination in [
+            absolute.as_str(),
+            "  manifest: local\n  config:\n    path: ../../outside/data\n",
+        ] {
+            let path = bundle(&dir, "", "", API, destination);
+            assert_eq!(
+                code(workdir.pipeline(&path, "/c", Use::Status)),
+                PATH_OUTSIDE,
+                "{destination}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_local_destination_that_links_outside_is_refused_for_status() {
+        let (dir, workdir) = sandbox("status-local-link");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        let path = bundle(&dir, "", "", API, LOCAL);
+        // The destination directory itself is a link that leaves the working directory.
+        let data = work.join("pipelines/data");
+        std::os::unix::fs::symlink(dir.join("outside"), &data).unwrap();
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Status)),
+            PATH_OUTSIDE
+        );
+        // The directory is inside, and a part of its store is a link that leaves.
+        std::fs::remove_file(&data).unwrap();
+        std::fs::create_dir(&data).unwrap();
+        std::os::unix::fs::symlink(dir.join("outside"), data.join("objects")).unwrap();
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Status)),
+            PATH_OUTSIDE
+        );
+        std::fs::remove_file(data.join("objects")).unwrap();
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Status), Ok(()));
     }
 
     #[test]

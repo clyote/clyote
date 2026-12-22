@@ -294,9 +294,10 @@ pub(super) fn success(name: &str) -> Option<Success> {
                                 "id": {"type": "string"},
                                 "streams": counter(),
                                 "auth": {"type": ["string", "null"], "description": "The authentication type of the manifest."},
-                                "secrets": {"type": "array", "items": {"type": "string"}, "description": "The config schema entries marked secret."}
+                                "secrets": {"type": "array", "items": {"type": "string"}, "description": "The config schema entries marked secret."},
+                                "gaps": {"type": "integer", "description": "With `from_openapi`: the number of things the document did not give, each a `# GAP:` line of the manifest. Such a report has no `streams`, `auth` or `secrets`."}
                             }),
-                            &["status", "id", "streams", "auth", "secrets"],
+                            &["status", "id"],
                         ),
                     ),
                 ],

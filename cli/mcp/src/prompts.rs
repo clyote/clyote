@@ -1,4 +1,4 @@
-//! The prompts: `create_connector`, one message that tells the agent how to write a connector
+//! The prompts: `create_manifest`, one message that tells the agent how to write a manifest
 //! from documentation of an API; `diagnose_run`, how to triage a failed run from what it printed; and
 //! `draft_transform`, how to draft a `transform` stage for a declared schema.
 //!
@@ -25,7 +25,7 @@ pub(crate) const MANIFEST_REFERENCE_URI: &str =
 pub(crate) const GUIDE_URI: &str =
     clyote_core::resource_uri!("docs/operations/connector-from-documentation.md");
 
-const PROMPT: &str = "create_connector";
+const PROMPT: &str = "create_manifest";
 const DIAGNOSE: &str = "diagnose_run";
 const DRAFT: &str = "draft_transform";
 
@@ -35,7 +35,7 @@ const MAX_FREE_BYTES: usize = 2000;
 /// The `prompts/list` result.
 pub(crate) fn list() -> Value {
     json!({
-        "prompts": [create_connector_listed(), diagnose_listed(), draft_listed()]
+        "prompts": [create_manifest_listed(), diagnose_listed(), draft_listed()]
     })
 }
 
@@ -94,15 +94,15 @@ fn draft_listed() -> Value {
     })
 }
 
-fn create_connector_listed() -> Value {
+fn create_manifest_listed() -> Value {
     json!({
         "name": PROMPT,
-        "title": "Create a connector",
-        "description": "Write a Clyote connector for an HTTP API from its documentation: a native manifest, then a Pipeline, checked step by step. The server reads and fetches nothing; you read the documentation.",
+        "title": "Create a manifest",
+        "description": "Write a Clyote manifest for an HTTP API from its documentation, then a Pipeline that reads it, checked step by step. The server reads and fetches nothing; you read the documentation.",
         "arguments": [
             {
                 "name": "name",
-                "description": "The connector id: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters.",
+                "description": "The manifest id: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters.",
                 "required": true,
             },
             {
@@ -189,11 +189,11 @@ pub(crate) fn get(
     match name {
         DIAGNOSE => diagnose_run(&text),
         DRAFT => draft_transform(&text),
-        _ => create_connector(workdir, &text),
+        _ => create_manifest(workdir, &text),
     }
 }
 
-fn create_connector<'a>(
+fn create_manifest<'a>(
     workdir: &Workdir,
     text: &impl Fn(&str) -> Option<&'a str>,
 ) -> Result<Value, Refused> {
@@ -201,7 +201,7 @@ fn create_connector<'a>(
     if !valid_id(id) {
         return Err(invalid(
             "name",
-            "A connector id is a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters.",
+            "A manifest id is a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters.",
         ));
     }
     let references = references(workdir, text("documentation").unwrap_or_default())?;
@@ -218,7 +218,7 @@ fn create_connector<'a>(
         other => other,
     };
     Ok(json!({
-        "description": format!("Create the connector `{id}` from documentation of its API."),
+        "description": format!("Create the manifest `{id}` from documentation of its API."),
         "messages": [{
             "role": "user",
             "content": {"type": "text", "text": message(id, &references, notes)},
@@ -296,7 +296,7 @@ fn quoted(text: &str) -> String {
 
 fn message(id: &str, references: &[String], notes: Option<&str>) -> String {
     let mut text = format!(
-        "Create the Clyote connector `{id}`: a native manifest for the API, then a Pipeline that reads it, built and checked one step at a time.\n\n\
+        "Create the Clyote manifest `{id}` for an API, then a Pipeline that reads it, built and checked one step at a time.\n\n\
 The Clyote server reads no documentation and fetches no URL. You read the documentation with your own file and web tools, and you write the files with your own file tools. Each Clyote tool below runs one `clyote` command inside the working directory.\n\n"
     );
     if references.is_empty() {

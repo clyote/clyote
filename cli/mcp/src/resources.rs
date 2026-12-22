@@ -1,5 +1,5 @@
 //! The read-only resources: the published JSON Schemas of the documents, the manifest reference,
-//! the guide to writing a connector from documentation and the glossary, compiled into the binary so an agent reads the contract of this version.
+//! the guide to writing a manifest from documentation and the glossary, compiled into the binary so an agent reads the contract of this version.
 use std::borrow::Cow;
 
 use serde_json::{Value, json};
@@ -65,8 +65,8 @@ pub(crate) const RESOURCES: &[Resource] = &[
     Resource {
         uri: crate::prompts::GUIDE_URI,
         name: "connector-from-documentation.md",
-        title: "Create a connector from documentation",
-        description: "How to write a connector from documentation of an API: the order of the tools and what to extract, with the manifest key each item becomes.",
+        title: "Create a manifest from documentation",
+        description: "How to write a manifest from documentation of an API: the order of the tools and what to extract, with the manifest key each item becomes.",
         mime_type: MARKDOWN,
         text: Text::Fixed(include_str!(
             "../packaged/docs/operations/connector-from-documentation.md"

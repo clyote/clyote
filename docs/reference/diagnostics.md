@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-913 codes in 108 families.
+914 codes in 108 families.
 
 ## adapter
 
@@ -814,7 +814,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-COMMAND-FAILED` | A mirrored command failed without reporting a registered diagnostic. | Read the command output and messages in the result. |
 | `CLY-MCP-COMPANION-UNAVAILABLE` | A tool of clyote mcp needs the transform, enrich or ops commands, and none that it can use was found. | Use a clyote with that command built in, or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN to its absolute path. |
 | `CLY-MCP-CONFIRM-REQUIRED` | A tool of clyote mcp that deletes or resets was called without `confirm`, or with a value other than the Pipeline id, the effect and the stream joined by `:`. | Send `confirm` as <pipeline id>:<effect>[:<stream>], for example orders:state_reset:items. The refusal names the text it expects. A boolean is never accepted. |
-| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool of clyote mcp was given a destination type it does not use: status takes gcs or bigquery; tools for stages take gcs or local. | Give a pipeline whose destination has a type the tool takes, or run the command yourself for another type. |
+| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool of clyote mcp was given a destination type it does not use: status tools take gcs, bigquery, duckdb or local; stage tools take gcs or local. | Give a pipeline whose destination has a type the tool takes, or run the command yourself for another type. |
 | `CLY-MCP-DESTRUCTIVE-LIMIT` | clyote mcp has run as many calls of tools that delete or reset as --max-destructive-calls allows, so it refuses the rest. | A person restarts clyote mcp, or raises --max-destructive-calls, once the calls so far are reviewed. |
 | `CLY-MCP-DOCUMENT-CHANGED` | A document or a link of a call to clyote mcp changed between the check of the call and the start of its command, so the call was refused. | Send the call again once nothing changes the files in the working directory. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool of clyote mcp that has an effect was called on a server that offers only the tools that read and validate. | A person restarts clyote mcp with --allow-effects to offer the tools that write. |
@@ -824,6 +824,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |
 | `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Use a longer secret, or name the variable with --pass-env to hand it to clyote unmasked. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; tools for stages take view, files and derived. | Give a pipeline whose source has a type the tool takes, or run the clyote command yourself for another type. |
+| `CLY-MCP-STAGE-SAMPLE-FAILED` | The sample tool of clyote mcp failed on a stage whose program named no code of its own. | Read `messages`, fix the stage's SQL or schema, then call validate and sample again. |
 | `CLY-MCP-WORKDIR-INVALID` | The working directory of clyote mcp is not a directory, is the home directory or `/`, or was not named although --allow-effects was given. | Give --workdir a project directory, or start clyote mcp in one. |
 
 ## migrate

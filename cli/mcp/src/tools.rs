@@ -19,6 +19,7 @@ use crate::redact::Mask;
 use crate::report::{Shape, output_codes, report};
 
 mod catalog;
+mod export;
 mod help;
 mod maintenance;
 mod manifest;
