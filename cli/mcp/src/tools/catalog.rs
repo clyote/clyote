@@ -344,7 +344,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "transform_table",
                 Kind::Texts { max: 16 },
-                "The output tables, each `TABLE=RELATION`. Default one table named after each input.",
+                "The output tables, each `TABLE=RELATION`. Default `<stream>_clean` for each stream it reads.",
             ),
             optional(
                 "transform_key",

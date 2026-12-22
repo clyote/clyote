@@ -103,8 +103,8 @@ transform:
       - stream: pokemon
     # The tables the stage writes. Edit the SQL file of each.
     outputs:
-      pokemon:
-        sql: sql/pokemon.sql
+      pokemon_clean:
+        sql: sql/pokemon_clean.sql
         # No primary key to use: these are the required columns. Keep those that identify a row.
         primary_key:
           - name
@@ -122,7 +122,7 @@ transform:
             - url
 ```
 
-and `pipelines/pokeapi-raw/sql/pokemon.sql` holds a query to edit: rename, cast and filter the columns of the relation `pokemon`, which is the raw rows.
+and `pipelines/pokeapi-raw/sql/pokemon_clean.sql` holds a query to edit: rename, cast and filter the columns of the relation `pokemon`, which is the raw rows.
 
 ```sql
 -- Starter SQL of a transform stage for stream `pokemon`. Edit freely: rename, cast and filter columns.

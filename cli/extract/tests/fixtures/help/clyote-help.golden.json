@@ -612,7 +612,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "The output table of an input, TABLE=RELATION. Repeatable. Default one table named after each input"
+          "help": "The output table of an input, TABLE=RELATION. Repeatable. Default `<stream>_clean` for each stream it reads"
         },
         {
           "long": "--transform-key",
