@@ -3968,6 +3968,8 @@ fn create_manifest_returns_a_manifest_that_a_pipeline_then_validates() {
     let body = &created["structuredContent"];
     assert_eq!(body["report"]["status"], "ok", "{body}");
     assert_eq!(body["report"]["secrets"], json!(["api_token"]));
+    // The tool passes `--offline`: nothing is sent before a person has seen the hosts.
+    assert!(body["report"].get("looked_at").is_none(), "{body}");
     let manifest = body["manifest"].as_str().expect("the manifest YAML");
     assert!(manifest.contains("kind: manifest"), "{manifest}");
     assert!(manifest.contains("secret: true"), "{manifest}");
@@ -4070,6 +4072,13 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
     );
     assert_eq!(created["isError"], false, "{created}");
     assert_eq!(created["structuredContent"]["report"]["streams"], 17);
+    // A draft without authentication is one the command would read on its own.
+    assert!(
+        created["structuredContent"]["report"]
+            .get("looked_at")
+            .is_none(),
+        "{created}"
+    );
 
     let created = session.call(
         "create_manifest",

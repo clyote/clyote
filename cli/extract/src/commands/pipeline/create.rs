@@ -1078,6 +1078,25 @@ pub(crate) fn source_values_of_flags(
     values: &[String],
     secrets: &[String],
 ) -> Result<SourceValues, Vec<Problem>> {
+    let (given, lacking) = source_flags(manifest_id, document, values, secrets)?;
+    if lacking.is_empty() {
+        Ok(given)
+    } else {
+        Err(lacking
+            .iter()
+            .map(|value| missing_problem(manifest_id, value))
+            .collect())
+    }
+}
+
+/// What the flags give of a manifest's source values, and the values it still asks for. `Err` says
+/// what is wrong with what was given, and then also names what is missing.
+pub(crate) fn source_flags(
+    manifest_id: &str,
+    document: &Value,
+    values: &[String],
+    secrets: &[String],
+) -> Result<(SourceValues, Vec<ValueDescription>), Vec<Problem>> {
     let schema = source::schema_of(document).map_err(refused)?;
     let descriptions = values_of(&schema, Role::Source);
     let mut problems = Vec::new();
@@ -1089,21 +1108,21 @@ pub(crate) fn source_values_of_flags(
         secrets,
         &mut problems,
     );
-    if problems.is_empty() {
-        let (found, lacking) =
-            check_block(Role::Source, manifest_id, &schema, &descriptions, &block);
-        problems.extend(found);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let (mut problems, lacking) =
+        check_block(Role::Source, manifest_id, &schema, &descriptions, &block);
+    if !problems.is_empty() {
         problems.extend(
             lacking
                 .iter()
                 .map(|value| missing_problem(manifest_id, value)),
         );
-    }
-    if !problems.is_empty() {
         return Err(problems);
     }
     let config = with_schema_defaults(&schema, &descriptions, &block.config);
-    Ok((config, block.secrets))
+    Ok(((config, block.secrets), lacking))
 }
 
 /// The streams a built-in source kind offers: the ones named, each able to run in either mode.
@@ -1167,7 +1186,7 @@ fn offered_streams(
 /// One YAML document a person can edit: the editor modeline for the Pipeline schema, the version
 /// line, the kind, the id and, after a blank line, the `extract` block, in block style and in one
 /// fixed order so the bytes are reproducible.
-fn render_pipeline(id: &str, extract: &Value) -> String {
+pub(super) fn render_pipeline(id: &str, extract: &Value) -> String {
     let mut yaml = String::from(
         "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
     );
@@ -1178,7 +1197,7 @@ fn render_pipeline(id: &str, extract: &Value) -> String {
 }
 
 /// `text` as one word of a shell command.
-pub(super) fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     if !text.is_empty()
         && text
             .chars()

@@ -19,6 +19,9 @@ pub(crate) enum CreateCommand {
     /// Connect a source to a destination; at a terminal, asks for what is missing.
     Pipeline(Box<pipeline::create::CreateArgs>),
     /// Write a source manifest from flags, an OpenAPI document or the published ones.
+    ///
+    /// From a URL or a document, the API is then read for where the records are, how it pages and
+    /// what a record holds. --offline contacts no API.
     Manifest(Box<ManifestArgs>),
     /// Add one transform or enrich stage to a pipeline, without reformatting the rest of its file.
     Stage(Box<pipeline::add::AddArgs>),
@@ -51,6 +54,23 @@ pub(crate) struct ManifestArgs {
     /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
     plan: bool,
+    /// Contact nothing: write only what the flags or the document say, without reading the API.
+    #[arg(long, conflicts_with = "from_registry")]
+    offline: bool,
+    /// A non-secret value the API is read with, NAME=VALUE. Repeatable.
+    #[arg(
+        long = "source-value",
+        value_name = "NAME=VALUE",
+        conflicts_with_all = ["from_registry", "offline"]
+    )]
+    source_value: Vec<String>,
+    /// A secret the API is read with, as a reference: NAME=env:VARIABLE. Repeatable.
+    #[arg(
+        long = "source-secret",
+        value_name = "NAME=REFERENCE",
+        conflicts_with_all = ["from_registry", "offline"]
+    )]
+    source_secret: Vec<String>,
 }
 
 pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
@@ -68,6 +88,9 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         from_registry,
         dir,
         plan,
+        offline,
+        source_value,
+        source_secret,
     } = args;
     let needs_name = |of: &str| {
         let cli = clyote_core::product::command::CLI;
@@ -95,10 +118,20 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         let id = flags.id.as_deref().unwrap_or_default();
         return source::pull_command(id, &dir, flags.force, plan, json);
     }
+    let api = manifest::look::Api {
+        offline,
+        source_value,
+        source_secret,
+    };
     let written = match from_openapi {
         Some(location) => {
             // A file names the manifest when NAME is not given; an address has no name of its own.
             let fetched = if manifest::openapi::is_address(&location) {
+                if api.offline {
+                    return refused(
+                        "--offline contacts nothing: download the document and give the file to --from-openapi.",
+                    );
+                }
                 if flags.id.is_none() {
                     return needs_name(" with the URL of a document");
                 }
@@ -116,10 +149,11 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
                     .map_or_else(|| PathBuf::from(&location), |found| found.file.clone()),
                 dir,
                 plan,
+                api,
                 flags,
             })
         }
-        None => manifest::create::run(flags, &dir, plan),
+        None => manifest::create::run(flags, &dir, plan, &api),
     };
     match written {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),

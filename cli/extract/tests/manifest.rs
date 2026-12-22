@@ -9,7 +9,7 @@ use serde_json::Value;
 fn import(input: &Path, options: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     command
-        .args(["create", "manifest", "--from-openapi"])
+        .args(["create", "manifest", "--offline", "--from-openapi"])
         .arg(input)
         .args(options);
     if !options.contains(&"--out") {

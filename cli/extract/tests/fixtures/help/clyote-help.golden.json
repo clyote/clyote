@@ -447,6 +447,29 @@
           "required": false,
           "repeatable": false,
           "help": "Say what would be written, and write nothing. The manifest goes to standard output"
+        },
+        {
+          "long": "--offline",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Contact nothing: write only what the flags or the document say, without reading the API"
+        },
+        {
+          "long": "--source-value",
+          "value_name": "NAME=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A non-secret value the API is read with, NAME=VALUE. Repeatable"
+        },
+        {
+          "long": "--source-secret",
+          "value_name": "NAME=REFERENCE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "A secret the API is read with, as a reference: NAME=env:VARIABLE. Repeatable"
         }
       ],
       "conflicts": [
@@ -480,6 +503,10 @@
         ],
         [
           "--from-registry",
+          "--offline"
+        ],
+        [
+          "--from-registry",
           "--out"
         ],
         [
@@ -500,11 +527,27 @@
         ],
         [
           "--from-registry",
+          "--source-secret"
+        ],
+        [
+          "--from-registry",
+          "--source-value"
+        ],
+        [
+          "--from-registry",
           "--stream"
         ],
         [
           "--from-registry",
           "--url"
+        ],
+        [
+          "--offline",
+          "--source-secret"
+        ],
+        [
+          "--offline",
+          "--source-value"
         ]
       ]
     },

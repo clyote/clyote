@@ -16,7 +16,7 @@ fn import_and_create(
     id: &str,
 ) -> std::process::Output {
     let imported = clyote()
-        .args(["create", "manifest", "--from-openapi"])
+        .args(["create", "manifest", "--offline", "--from-openapi"])
         .arg(spec)
         .arg("-o")
         .arg(repo.join(format!("manifests/{id}/manifest.yaml")))
@@ -307,7 +307,7 @@ fn openapi_ref_cycle_and_swagger2_fail_cleanly() {
     )
     .unwrap();
     let cycle_out = clyote()
-        .args(["create", "manifest", "--from-openapi"])
+        .args(["create", "manifest", "--offline", "--from-openapi"])
         .arg(&cycle_path)
         .output()
         .unwrap();
@@ -325,7 +325,7 @@ fn openapi_ref_cycle_and_swagger2_fail_cleanly() {
     )
     .unwrap();
     let swagger_out = clyote()
-        .args(["create", "manifest", "--from-openapi"])
+        .args(["create", "manifest", "--offline", "--from-openapi"])
         .arg(&swagger2_path)
         .output()
         .unwrap();

@@ -5,6 +5,7 @@ pub(crate) mod detect_pagination;
 mod edit;
 pub(crate) mod import;
 pub(crate) mod infer_schema;
+pub(crate) mod look;
 pub(crate) mod openapi;
 pub(crate) mod records;
 pub(crate) mod subject;
@@ -243,51 +244,6 @@ fn stage_manifest(target_path: &Path, yaml_text: &str) -> Result<std::path::Path
     std::fs::write(&temp_path, yaml_text.as_bytes())
         .map_err(|_| "CLY-MANIFEST-WRITE-FAILED: unable to write temporary manifest.".to_owned())?;
     Ok(temp_path)
-}
-
-/// Serialize a `serde_json::Value` to YAML without `serde_json`'s `arbitrary_precision`
-/// `$serde_json::private::Number` wrapper.
-pub(super) fn serialize_yaml_clean(value: &Value) -> Result<String, String> {
-    serde_saphyr::to_string(&CleanYamlValue(value))
-        .map_err(|_| "CLY-MANIFEST-SERIALIZE-FAILED: unable to serialize manifest.".to_owned())
-}
-
-struct CleanYamlValue<'a>(&'a Value);
-
-impl serde::Serialize for CleanYamlValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::{SerializeMap, SerializeSeq};
-        match self.0 {
-            Value::Null => serializer.serialize_unit(),
-            Value::Bool(b) => serializer.serialize_bool(*b),
-            Value::Number(n) => {
-                if let Some(u) = n.as_u64() {
-                    serializer.serialize_u64(u)
-                } else if let Some(i) = n.as_i64() {
-                    serializer.serialize_i64(i)
-                } else if let Some(f) = n.as_f64() {
-                    serializer.serialize_f64(f)
-                } else {
-                    serializer.serialize_str(&n.to_string())
-                }
-            }
-            Value::String(s) => serializer.serialize_str(s),
-            Value::Array(arr) => {
-                let mut seq = serializer.serialize_seq(Some(arr.len()))?;
-                for item in arr {
-                    seq.serialize_element(&CleanYamlValue(item))?;
-                }
-                seq.end()
-            }
-            Value::Object(map) => {
-                let mut m = serializer.serialize_map(Some(map.len()))?;
-                for (k, v) in map {
-                    m.serialize_entry(k, &CleanYamlValue(v))?;
-                }
-                m.end()
-            }
-        }
-    }
 }
 
 /// A declared stream: its namespace, its name and its position in `streams`.

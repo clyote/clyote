@@ -418,7 +418,7 @@ paths:
 "##,
     );
     let import_output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["create", "manifest", "--from-openapi"])
+        .args(["create", "manifest", "--offline", "--from-openapi"])
         .arg(&spec_path)
         .arg("-o")
         .arg(out_dir.join("manifests/openapi/manifest.yaml"))

@@ -2,26 +2,25 @@
 //! destination, and the manifest it writes from an OpenAPI document or an API URL before the
 //! Pipeline that reads it.
 //!
-//! The manifest is drafted in a directory of the system's temporary folder, through the functions
+//! The manifest is drafted and read in a scratch folder (see `probe`), through the functions
 //! behind `create manifest`, `detect pagination` and `infer schema`, so a failure
 //! or an interrupt leaves no file in the bundle.
 use super::super::{
-    Problem, install::Stage, interactive::Prompter, interactive::ask_with_attempts,
+    Problem,
+    interactive::Prompter,
+    interactive::ask_with_attempts,
+    probe::{self, MAX_PROBED_STREAMS, Page, Scratch, Told, read_page},
 };
 use super::{
     Block, CreateArgs, ask_value, check_block, leaves, missing_problem, read_flags, refused,
-    render_pipeline, with_schema_defaults,
+    with_schema_defaults,
 };
 use crate::commands::{
-    manifest::{
-        create as manifest_create, detect_pagination, infer_schema, openapi,
-        records::{self, records_field},
-        subject,
-    },
+    manifest::{create as manifest_create, openapi, records::records_field},
     source::{self, SourceManifest},
     values::{Role, values_of},
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
 /// Where the Pipeline's source comes from.
@@ -40,10 +39,6 @@ pub(super) struct Drafted {
     pub(super) manifest: SourceManifest,
     pub(super) asked: bool,
 }
-
-/// The most streams whose pagination and schema are looked for, so that a large API description
-/// does not send a request for every one of its operations.
-const MAX_PROBED_STREAMS: usize = 3;
 
 fn missing(path: &str, message: &str) -> Vec<Problem> {
     vec![Problem::new(
@@ -443,9 +438,7 @@ fn draft_from_url(
             "--url holds a credential, such as a signature, and a manifest holds none: take it out of the URL and give it with --auth.",
         ));
     }
-    crate::commands::manifest::serialize_yaml_clean(&manifest)
-        .map(String::into_bytes)
-        .map_err(refused)
+    Ok(crate::commands::pipeline::manifest_yaml(&manifest).into_bytes())
 }
 
 /// The values the manifest asks for, from the flags and the terminal. What is answered joins the
@@ -559,124 +552,6 @@ fn chosen_streams(
     Ok(if named.is_empty() { declared } else { named })
 }
 
-/// The scratch bundle the draft is read in.
-struct Scratch {
-    /// Removes the folder of the draft when the draft ends.
-    _folder: Stage,
-    manifest: PathBuf,
-    pipeline: PathBuf,
-}
-
-impl Scratch {
-    /// Write the Pipeline that reads `streams` of the draft, with the values given.
-    fn write_pipeline(&self, id: &str, block: &Block, streams: &[String]) -> Result<(), String> {
-        let mut source = json!({"manifest": id});
-        if !block.config.is_empty() {
-            source["config"] = Value::Object(block.config.clone());
-        }
-        if !block.secrets.is_empty() {
-            source["secrets"] = Value::Object(block.secrets.clone());
-        }
-        let manifest = self.document()?;
-        let streams: Vec<Value> = streams
-            .iter()
-            .map(|name| {
-                let mut stream = json!({"name": name, "sync_mode": "full_refresh"});
-                if declared_stream(&manifest, name)
-                    .is_none_or(|declared| declared.get("schema").is_none())
-                {
-                    stream["schema"] = json!({"type": "object"});
-                }
-                stream
-            })
-            .collect();
-        let extract = json!({"source": source, "streams": streams});
-        std::fs::create_dir_all(self.pipeline.parent().expect("a Pipeline has a folder"))
-            .and_then(|()| std::fs::write(&self.pipeline, render_pipeline(id, &extract)))
-            .map_err(|_| "the draft Pipeline could not be staged".to_owned())
-    }
-
-    fn document(&self) -> Result<Value, String> {
-        let bytes = std::fs::read(&self.manifest).map_err(|_| "the draft could not be read")?;
-        clyote_core::parse_config_yaml(&bytes).map_err(|_| "the draft is not YAML".to_owned())
-    }
-}
-
-fn declared_stream<'a>(manifest: &'a Value, name: &str) -> Option<&'a Value> {
-    manifest["streams"]
-        .as_array()?
-        .iter()
-        .find(|stream| stream["name"].as_str() == Some(name))
-}
-
-/// One page of one stream of the draft.
-struct Page {
-    records: Vec<Value>,
-    /// The body of the first response.
-    body: Value,
-    more: bool,
-}
-
-fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
-    use clyote_core::execution::{Limits, SystemClock};
-    crate::register_for_validation().map_err(|failure| failure.to_string())?;
-    let (manifest, mut selected) =
-        clyote_core::read_pipeline_source(pipeline).map_err(|failure| failure.to_string())?;
-    if let Some(streams) = selected.get_mut("streams").and_then(Value::as_array_mut) {
-        streams.retain(|entry| entry["name"].as_str() == Some(stream));
-    }
-    let limits = Limits {
-        pages: 1,
-        records: 1_000,
-        ..Limits::default()
-    };
-    let client =
-        crate::commands::source_client(clyote_core::read_pipeline_transport(Some(pipeline)))
-            .map_err(|error| error.to_string())?;
-    let mut http = detect_pagination::GetProbeHttpPort::new(client, 2);
-    let mut secrets = crate::commands::composition::secrets().map_err(|error| error.to_string())?;
-    let mut clock = SystemClock::default();
-    let loaded = clyote_core::load_source_read_with_ports(
-        &manifest,
-        selected,
-        &mut http,
-        &mut secrets,
-        &mut clock,
-        &limits,
-    )
-    .map_err(|failure| failure.to_string())?;
-    let (records, more) = infer_schema::sample_records(
-        &loaded.plan,
-        &loaded.resolver_secret_pins,
-        loaded.remaining_execution_limits(&limits),
-        &mut http,
-        &mut secrets,
-        &mut clock,
-    )?;
-    Ok(Page {
-        records: records.into_iter().map(|(_, record)| record).collect(),
-        body: http
-            .first_body()
-            .and_then(|body| serde_json::from_slice(body).ok())
-            .unwrap_or(Value::Null),
-        more,
-    })
-}
-
-/// Set where the records of `stream` are, from the field a response holds them in.
-fn set_records_path(scratch: &Scratch, stream: &str, field: &str) -> Result<(), String> {
-    let mut manifest = scratch.document()?;
-    if let Some(found) = manifest["streams"].as_array_mut().and_then(|streams| {
-        streams
-            .iter_mut()
-            .find(|declared| declared["name"].as_str() == Some(stream))
-    }) {
-        records::set_records_path(found, field);
-    }
-    let yaml = crate::commands::manifest::serialize_yaml_clean(&manifest)?;
-    std::fs::write(&scratch.manifest, yaml).map_err(|_| "the draft could not be staged".to_owned())
-}
-
 /// Read the draft once, find where the records are, how the API pages and what a record holds, and
 /// show a sample. Each step says what it tried and found.
 fn look_at_the_api(
@@ -690,7 +565,7 @@ fn look_at_the_api(
 ) -> Result<(), Vec<Problem>> {
     let first = &streams[0];
     scratch
-        .write_pipeline(&manifest_id(scratch), block, streams)
+        .write_pipeline(&block.config, &block.secrets, streams)
         .map_err(refused)?;
     prompter.tell(&format!("Reading one page of stream {first}"));
     let page = match read_page(&scratch.pipeline, first) {
@@ -726,42 +601,16 @@ fn look_at_the_api(
         };
         if let Some(field) = field {
             prompter.tell(&format!("The records are under `{field}`"));
-            set_records_path(scratch, first, &field).map_err(refused)?;
+            probe::set_records_path(scratch, first, &field).map_err(refused)?;
         }
     }
-    let id = manifest_id(scratch);
     for stream in streams.iter().take(MAX_PROBED_STREAMS) {
-        let manifest = scratch.document().map_err(refused)?;
-        let declared = declared_stream(&manifest, stream);
-        if declared.is_none_or(|declared| declared.get("pagination").is_none()) {
-            prompter.tell(&format!("Looking for the pagination of stream {stream}"));
-            let found = detect_pagination::run(detect_pagination::DetectPaginationArgs {
-                subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
-                stream: Some(stream.clone()),
-                max_requests: detect_pagination::MAX_REQUESTS_CAP,
-                force: false,
-                plan: false,
-                out: None,
-            });
-            if let Err(message) = found {
-                prompter.tell(&message);
+        probe::complete_stream(scratch, stream, false, &mut |told| match told {
+            Told::Step(line) | Told::NoPagination(line) | Told::NoSchema(line) => {
+                prompter.tell(&line);
             }
-        }
-        if declared.is_none_or(|declared| declared["schema"].get("properties").is_none()) {
-            prompter.tell(&format!("Inferring the schema of stream {stream}"));
-            let inferred = infer_schema::run(infer_schema::InferSchemaArgs {
-                subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
-                stream: Some(stream.clone()),
-                max_pages: 3,
-                max_records: 500,
-                force: false,
-                plan: false,
-                out: None,
-            });
-            if let Err(message) = inferred {
-                prompter.tell(&message);
-            }
-        }
+        })
+        .map_err(refused)?;
     }
     if streams.len() > MAX_PROBED_STREAMS {
         prompter.tell(&format!(
@@ -770,7 +619,7 @@ fn look_at_the_api(
     }
     // The sample is read with what was written above, so it is what a run reads.
     scratch
-        .write_pipeline(&id, block, streams)
+        .write_pipeline(&block.config, &block.secrets, streams)
         .map_err(refused)?;
     match read_page(&scratch.pipeline, first) {
         Ok(page) => {
@@ -779,16 +628,6 @@ fn look_at_the_api(
         }
         Err(message) => without_sample(first, &message, prompter, asking),
     }
-}
-
-/// The id of the draft: the name of the folder that holds it.
-fn manifest_id(scratch: &Scratch) -> String {
-    scratch
-        .manifest
-        .parent()
-        .and_then(Path::file_name)
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// The count and the field names of a sample. The values are shown only when asked for, as a
@@ -858,24 +697,12 @@ pub(super) fn draft(
     asking: bool,
 ) -> Result<Drafted, Vec<Problem>> {
     let mut asked = false;
-    let temporary = std::env::temp_dir();
-    let temporary = temporary.canonicalize().unwrap_or(temporary);
-    let bundle = Stage::new(&temporary).map_err(refused)?;
-    let manifest = bundle.0.join(format!("manifests/{id}/manifest.yaml"));
-    let pipeline = bundle.0.join(format!("pipelines/{id}/pipeline.yaml"));
-    let scratch = Scratch {
-        _folder: bundle,
-        manifest,
-        pipeline,
-    };
     let bytes = match origin {
         Origin::OpenApi(location) => draft_from_openapi(location, id, prompter)?,
         Origin::Url(url) => draft_from_url(args, url, id, prompter, asking, &mut asked)?,
         Origin::Manifest(_) => return Err(refused("a manifest that exists is not drafted")),
     };
-    std::fs::create_dir_all(scratch.manifest.parent().expect("a manifest has a folder"))
-        .and_then(|()| std::fs::write(&scratch.manifest, &bytes))
-        .map_err(|_| refused("the manifest could not be staged"))?;
+    let scratch = Scratch::new(id, &bytes).map_err(refused)?;
     let document = scratch.document().map_err(refused)?;
     let (mut block, read_with) = source_values(args, id, &document, prompter, asking, &mut asked)?;
     block.config = read_with;
@@ -884,8 +711,7 @@ pub(super) fn draft(
     look_at_the_api(
         args, &scratch, &block, &streams, url_given, prompter, asking,
     )?;
-    let bytes = std::fs::read(&scratch.manifest)
-        .map_err(|_| refused("the draft manifest could not be read"))?;
+    let bytes = scratch.text().map_err(refused)?;
     Ok(Drafted {
         manifest: SourceManifest {
             id: id.to_owned(),

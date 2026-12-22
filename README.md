@@ -216,7 +216,7 @@ clyote run orders
 The manifest describes the API. There are three ways to get one, and none starts from an empty file:
 
 - **The API has an OpenAPI document:** `clyote create manifest shop --from-openapi openapi.yaml`.
-- **You have a URL:** `clyote create manifest shop --url …`, then `clyote detect pagination shop` and `clyote infer schema shop`. Clyote calls the API and writes down what it finds.
+- **You have a URL:** `clyote create manifest shop --url …`. Clyote calls the API and writes down where the records are, how it pages and what a record holds. `clyote detect pagination shop` and `clyote infer schema shop` serve a manifest you already have.
 - **You work with an AI agent:** `clyote mcp install claude` gives it the same commands. See [below](#use-it-from-an-ai-agent).
 
 `clyote create pipeline` asks where the API is, does the first two for you and connects the result to a destination. The [authoring guide](docs/operations/create-a-manifest.md) covers the rest.

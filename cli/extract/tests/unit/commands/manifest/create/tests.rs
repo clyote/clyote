@@ -162,7 +162,7 @@ fn streams_carry_their_records_path_and_primary_key() {
 #[test]
 fn the_yaml_round_trips_and_holds_no_credential_value() {
     let manifest = made(&["--stream", "orders=orders", "--auth", "bearer"]);
-    let yaml = crate::commands::manifest::serialize_yaml_clean(&manifest).unwrap();
+    let yaml = manifest_yaml(&manifest);
     assert_eq!(
         clyote_core::parse_config_yaml(yaml.as_bytes()).unwrap(),
         manifest
@@ -614,7 +614,11 @@ fn concurrent_creates_to_one_path_publish_exactly_one_manifest() {
                     .unwrap()
                     .args;
                     barrier.wait();
-                    (caller, run(args, std::path::Path::new("."), false))
+                    let api = Api {
+                        offline: true,
+                        ..Api::default()
+                    };
+                    (caller, run(args, std::path::Path::new("."), false, &api))
                 })
             })
             .collect();
@@ -750,4 +754,177 @@ fn a_download_of_a_published_manifest_takes_no_flag_it_would_ignore() {
         };
         assert!(error.to_string().contains(flag[0]), "{flag:?}: {error}");
     }
+}
+
+/// The keys stand in the order a person reads them, and a list is indented under its key. The
+/// names of the columns are data: they keep their order, and one may be called `properties`.
+#[test]
+fn a_manifest_is_written_in_the_order_it_is_read() {
+    let mut manifest = made(&[
+        "--stream",
+        "orders=orders?status=open",
+        "--records-path",
+        "orders=data",
+        "--primary-key",
+        "orders=id",
+        "--auth",
+        "bearer",
+    ]);
+    manifest["streams"][0]["pagination"] =
+        json!({"type": "page_number", "page_param": "page", "start_page": 1});
+    manifest["streams"][0]["schema"] = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+            "id": {"type": "integer"},
+            "properties": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {"name": {"type": ["string", "null"]}},
+            },
+        },
+    });
+    assert_eq!(
+        manifest_yaml(&manifest),
+        r##"api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: "0.1.0"
+base_url: https://api.example.test/v1/
+auth:
+  type: bearer
+  token: "{{ config.api_token }}"
+config_schema:
+  type: object
+  required:
+    - api_token
+  additionalProperties: false
+  properties:
+    api_token:
+      type: string
+      description: "The bearer token."
+      secret: true
+check:
+  stream_names:
+    - orders
+streams:
+  - name: orders
+    path: orders
+    method: GET
+    params:
+      status: open
+    records_path:
+      - data
+    primary_key:
+      - id
+    pagination:
+      type: page_number
+      page_param: page
+      start_page: 1
+    schema:
+      $schema: "http://json-schema.org/draft-07/schema#"
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: integer
+        properties:
+          type: object
+          additionalProperties: true
+          properties:
+            name:
+              type:
+                - string
+                - "null"
+"##
+    );
+}
+
+/// Whatever a manifest holds, the YAML written reads back as that value.
+#[test]
+fn hard_values_read_back_as_they_were() {
+    let texts = [
+        "",
+        " ",
+        " led",
+        "trailed ",
+        "123",
+        "0123",
+        "-1",
+        "+1",
+        "1.5",
+        "1e5",
+        "0x1F",
+        "1_000",
+        ".inf",
+        "inf",
+        "nan",
+        "true",
+        "False",
+        "No",
+        "on",
+        "y",
+        "null",
+        "Null",
+        "~",
+        "2026-01-01",
+        "0.1.0",
+        "- a",
+        "a: b",
+        "a #b",
+        "#/definitions/a",
+        "*a",
+        "&a",
+        "{{ config.a }}",
+        "[a]",
+        "@a",
+        "`a",
+        "%a",
+        "!a",
+        "|",
+        ">",
+        "'a'",
+        "\"a\"",
+        "a\\b",
+        "a/b",
+        "\\/",
+        "trailing:",
+        "a:b",
+        "---",
+        "...",
+        "<<",
+        "$ref",
+        "$schema",
+        "$other",
+        "two\nlines\n",
+        "tab\there",
+        "cr\r\nlf",
+        "controls \u{0}\u{1}\u{8}\u{c}\u{1b}\u{7f}\u{80}\u{85}\u{9f}",
+        "breaks \u{2028}\u{2029}",
+        "marks \u{a0}\u{feff}\u{fffe}\u{ffff}",
+        "città, 日本語, 😀",
+    ];
+    let keyed: Map<String, Value> = texts
+        .iter()
+        .map(|text| ((*text).to_owned(), json!(text)))
+        .collect();
+    let manifest = json!({
+        "description": "A long line of a description.\n".repeat(100),
+        "texts": texts.as_slice(),
+        "keyed": keyed,
+        "integers": [0, 1, -1, i64::MIN, i64::MAX, u64::MAX],
+        "floats": [0.0, -0.0, 1.0, 1.5, -2.25, 1e-7, 1e300],
+        "others": [true, false, null, {}, [], [[]], [{}], [[1, 2], [{"a": 1, "b": [2]}]]],
+        "empty": {"map": {}, "list": [], "nothing": null},
+        "properties": {"type": {"type": "string"}, "$ref": {"$ref": "#/definitions/a"}},
+    });
+    let yaml = manifest_yaml(&manifest);
+    assert_eq!(
+        clyote_core::parse_config_yaml(yaml.as_bytes()).unwrap(),
+        manifest,
+        "{yaml}"
+    );
+    assert!(yaml.contains("\n    $ref: \"#/definitions/a\"\n"), "{yaml}");
+    assert!(yaml.contains("\n  $schema: $schema\n"), "{yaml}");
 }

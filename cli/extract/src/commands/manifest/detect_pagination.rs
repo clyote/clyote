@@ -33,6 +33,9 @@ pub(crate) struct DetectPaginationArgs {
     /// Write the completed manifest to this file, not over the manifest read.
     #[arg(long, conflicts_with = "plan")]
     pub(crate) out: Option<PathBuf>,
+    /// Leave out the lines on standard error, for a command that says its own.
+    #[arg(skip)]
+    pub(crate) quiet: bool,
 }
 
 /// Probe and write. `Ok` names the file written; `None` with `--plan`.
@@ -73,13 +76,13 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             wanted.push(target);
         } else if args.stream.is_some() {
             return Err(super::already_declared(target, "a pagination"));
-        } else {
+        } else if !args.quiet {
             eprintln!(
                 "stream '{target}' already declares pagination: left as it is, and no request was sent for it"
             );
         }
     }
-    if wanted.is_empty() && !targets.is_empty() {
+    if wanted.is_empty() && !targets.is_empty() && !args.quiet {
         eprintln!("Nothing to do: every stream already declares its pagination.");
     }
     let mut gap_header = String::new();
@@ -92,6 +95,7 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             args.max_requests,
             target,
             &mut manifest,
+            args.quiet,
         ) {
             Ok(Some(gap)) => gap_header.push_str(&gap),
             Ok(None) => {}
@@ -141,6 +145,7 @@ fn detect_stream(
     max_requests: usize,
     target: &str,
     manifest: &mut Value,
+    quiet: bool,
 ) -> Result<Option<String>, String> {
     let (namespace, stream_name, position) = super::locate_stream(manifest, target)?;
     ensure_get_only_stream(manifest, position, &stream_name)?;
@@ -206,6 +211,7 @@ fn detect_stream(
     let (records, items) = super::records::records_of(declared, &body_json);
     if let Some(said) =
         super::records::complete_records_path(manifest, position, target, &body_json)
+        && !quiet
     {
         eprintln!("{said}");
     }
@@ -241,33 +247,38 @@ fn detect_stream(
             match absorb_params(&mut completed) {
                 Ok(absorbed) => moved.extend(absorbed),
                 Err(why) => {
-                    eprintln!(
-                        "pagination '{}' was detected for stream '{target}', and {why}: the stream was left as it is",
-                        found.label
-                    );
+                    if !quiet {
+                        eprintln!(
+                            "pagination '{}' was detected for stream '{target}', and {why}: the stream was left as it is",
+                            found.label
+                        );
+                    }
                     return Ok(Some(format!(
                         "# GAP: pagination for stream '{target}' was not added: {why}\n"
                     )));
                 }
             }
             *stream_obj = completed;
-            eprintln!(
-                "detected pagination '{}' for stream '{target}' using {} GET request(s)",
-                found.label, http.requests_sent
-            );
-            for name in moved {
+            if !quiet {
+                eprintln!(
+                    "detected pagination '{}' for stream '{target}' using {} GET request(s)",
+                    found.label, http.requests_sent
+                );
+            }
+            for name in moved.iter().filter(|_| !quiet) {
                 eprintln!("parameter '{name}' of stream '{target}' is now sent by its pagination");
             }
             Ok(None)
         }
         None => {
-            eprintln!(
-                "pagination for stream '{target}' was not detected after {} GET request(s); tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages",
-                http.requests_sent
-            );
-            let signs = signs(&body_json, &records);
-            if let Some(seen) = seen(&signs, items) {
-                eprintln!("{}", by_hand(target, &seen));
+            if !quiet {
+                eprintln!(
+                    "pagination for stream '{target}' was not detected after {} GET request(s); tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages",
+                    http.requests_sent
+                );
+                if let Some(seen) = seen(&signs(&body_json, &records), items) {
+                    eprintln!("{}", by_hand(target, &seen));
+                }
             }
             Ok(Some(format!(
                 "# GAP: pagination for stream '{target}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n"
@@ -465,6 +476,7 @@ pub(crate) struct GetProbeHttpPort<H> {
     max_requests: usize,
     requests_sent: usize,
     first_exchange: Option<CapturedExchange>,
+    failed: Option<ExecutionError>,
 }
 
 impl<H> GetProbeHttpPort<H> {
@@ -474,7 +486,15 @@ impl<H> GetProbeHttpPort<H> {
             max_requests,
             requests_sent: 0,
             first_exchange: None,
+            failed: None,
         }
+    }
+
+    /// Why the transport failed, when no request was answered.
+    pub(crate) fn unanswered(&self) -> Option<&ExecutionError> {
+        self.failed
+            .as_ref()
+            .filter(|_| self.first_exchange.is_none())
     }
 
     /// The body of the first response.
@@ -506,7 +526,10 @@ impl<H: HttpPort> HttpPort for GetProbeHttpPort<H> {
             return Err(ExecutionError::Budget);
         }
         self.requests_sent += 1;
-        let response = self.inner.send(request, max_bytes, timeout)?;
+        let response = self
+            .inner
+            .send(request, max_bytes, timeout)
+            .inspect_err(|error| self.failed = Some(error.clone()))?;
         if self.first_exchange.is_none() {
             self.first_exchange = Some(CapturedExchange {
                 request_url: request.url.clone(),

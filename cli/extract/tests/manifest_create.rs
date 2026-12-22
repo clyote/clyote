@@ -241,6 +241,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
         &[
             "create",
             "manifest",
+            "--offline",
             "orders-api",
             "--url",
             "https://api.example.test/v1/",
@@ -282,6 +283,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
         &[
             "create",
             "manifest",
+            "--offline",
             "orders-api",
             "--url",
             "https://api.example.test/v1/",
@@ -418,6 +420,7 @@ fn a_refusal_writes_nothing_and_names_the_field() {
         &[
             "create",
             "manifest",
+            "--offline",
             "Orders",
             "--url",
             "http://api.example.test/",
@@ -462,6 +465,7 @@ fn a_refusal_writes_nothing_and_names_the_field() {
         &[
             "create",
             "manifest",
+            "--offline",
             "orders",
             "--url",
             "https://api.example.test/",
@@ -484,6 +488,7 @@ fn a_plan_prints_the_manifest_and_writes_nothing() {
         &[
             "create",
             "manifest",
+            "--offline",
             "orders-api",
             "--url",
             "https://api.example.test/v1/",
@@ -522,6 +527,7 @@ fn a_manifest_is_written_to_its_place_in_the_bundle() {
         &[
             "create",
             "manifest",
+            "--offline",
             "orders-api",
             "--url",
             "https://api.example.test/v1/",
@@ -576,6 +582,7 @@ fn every_authentication_choice_validates_through_a_pipeline() {
         let mut create = vec![
             "create",
             "manifest",
+            "--offline",
             &id,
             "--url",
             "https://api.example.test/v1/",

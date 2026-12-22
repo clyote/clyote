@@ -4039,7 +4039,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "diagnostic",
-        40,
+        39,
         "a message that quotes a diagnostic code, or the prefix of the codes (`clyote_core::product::diagnostic`); a whole code is a literal that the registry names and `diagnostic_registry` checks, so it is not counted",
     ),
     (
@@ -5859,9 +5859,9 @@ fn neutral_scan_errors_on_a_member_without_sources_and_tolerates_a_planned_crate
     );
 }
 
-/// A Pipeline over a manifest that exists is written offline. `pipeline/create/guided.rs` is the one
-/// part that reads an API: it runs only when the manifest is written first, from `--from-openapi` or
-/// `--url`, and is left out of this list for that reason.
+/// A Pipeline over a manifest that exists is written offline. `pipeline/create/guided.rs` and
+/// `pipeline/probe.rs` are what reads an API: they run only when a manifest is written first, from
+/// `--from-openapi` or `--url`, and are left out of this list for that reason.
 #[test]
 fn pipeline_create_has_no_socket_client_or_secret_resolution_path() {
     let root = workspace_root();

@@ -1,7 +1,7 @@
 //! A manifest's text, changed where its streams changed and nowhere else, so that the comments and
 //! the layout a person wrote stay. The edit is made line by line in block style and is kept only
 //! when it reads as the intended document.
-use crate::commands::pipeline::Problem;
+use crate::commands::pipeline::{Problem, manifest_yaml};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -51,7 +51,7 @@ pub(super) fn rewrite(
             source.display()
         );
     }
-    super::serialize_yaml_clean(after)
+    Ok(manifest_yaml(after))
 }
 
 /// Whether a line of `text` holds a YAML comment: a `#` at its start or after a space, outside a
@@ -262,7 +262,7 @@ impl Mapping<'_> {
     fn insert(&mut self, at: usize, name: &str, value: &Value) -> Option<()> {
         let mut wrapped = Map::new();
         wrapped.insert(name.to_owned(), value.clone());
-        let yaml = super::serialize_yaml_clean(&json!(wrapped)).ok()?;
+        let yaml = manifest_yaml(&json!(wrapped));
         let block: Vec<String> = yaml
             .lines()
             .map(|line| format!("{}{line}{}", " ".repeat(self.indent), self.ending))
@@ -306,8 +306,18 @@ impl Mapping<'_> {
         self.insert(key, name, wanted)
     }
 
-    /// A new key goes after the last line of the mapping.
+    /// A new key goes after the last line of the mapping, or before its `schema`, which is read
+    /// last. A `$schema` goes first.
     fn append(&mut self, name: &str, value: &Value) -> Option<()> {
+        if name == "$schema" && self.dashed.is_none() {
+            return self.insert(self.start, name, value);
+        }
+        // After the last line that says something, so a comment above `schema` stays with it.
+        if let Some((key, _)) = self.block("schema")
+            && let Some(last) = (self.start..key).rfind(|&line| says(self.at(line).1))
+        {
+            return self.insert(last + 1, name, value);
+        }
         let mut at = self.start;
         for line in self.start..self.end {
             let (indent, content) = self.at(line);

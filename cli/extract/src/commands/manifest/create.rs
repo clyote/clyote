@@ -1,11 +1,12 @@
-//! `clyote create manifest NAME --url URL`: write a minimal, valid native manifest from flags, offline.
+//! `clyote create manifest NAME --url URL`: write a valid native manifest from flags.
 //!
-//! The command contacts nothing and opens no documentation it is given. It writes the keys a
-//! first manifest needs (`id`, `version`, `base_url`, `auth`, `config_schema`, `check`, `streams`)
-//! and nothing that `detect pagination` or `infer schema` add afterwards. A
+//! The flags give the keys a first manifest needs (`id`, `version`, `base_url`, `auth`,
+//! `config_schema`, `check`, `streams`). The API is then read for how it pages and what a record
+//! holds (see `look`), unless `--offline`. No documentation the command is given is opened. A
 //! credential is never a value here: it is a `config_schema` entry marked secret, so that
 //! `clyote create pipeline` asks for it as a reference.
-use crate::commands::pipeline::Problem;
+use super::look::{self, Api};
+use crate::commands::pipeline::{Problem, manifest_yaml};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -123,6 +124,36 @@ impl Undelivered {
     }
 }
 
+/// Refuses, before the API is read, a target that [`deliver`] could not write: a path that is taken
+/// without `--force`, or a folder no file can be made in. Nothing is left behind.
+pub(crate) fn check_target(target: &Path, force: bool) -> Result<(), Vec<Problem>> {
+    if let Ok(found) = std::fs::symlink_metadata(target)
+        && (!force || !found.is_file())
+    {
+        let taken = Undelivered::Occupied {
+            file: found.is_file(),
+        };
+        return Err(taken.problem(target).into_iter().collect());
+    }
+    let folder = target
+        .ancestors()
+        .skip(1)
+        .find(|folder| !folder.as_os_str().is_empty() && folder.symlink_metadata().is_ok())
+        .unwrap_or_else(|| Path::new("."));
+    let probe = folder.join(format!(".manifest-check-{}.tmp", uuid::Uuid::new_v4()));
+    match std::fs::File::create_new(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            Ok(())
+        }
+        Err(_) => Err(vec![refusal(
+            "CLY-MANIFEST-WRITE-FAILED",
+            "",
+            format!("No file can be written in {}.", folder.display()),
+        )]),
+    }
+}
+
 /// The end of `create manifest`: the text in the file `target`, or with `plan` on standard output
 /// with nothing written.
 pub(crate) fn deliver(
@@ -213,10 +244,10 @@ pub(super) fn given(args: &CreateArgs, problems: &mut Vec<Problem>) -> Given {
     }
 }
 
-pub(crate) fn run(args: CreateArgs, dir: &Path, plan: bool) -> Result<(), String> {
+pub(crate) fn run(args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Result<(), String> {
     let report_json = args.report_json;
     let manifest = build(&args).map_err(|problems| render(&problems, report_json))?;
-    let yaml = super::serialize_yaml_clean(&manifest)?;
+    let yaml = manifest_yaml(&manifest);
     if clyote_core::parse_config_yaml(yaml.as_bytes())
         .as_ref()
         .ok()
@@ -229,23 +260,29 @@ pub(crate) fn run(args: CreateArgs, dir: &Path, plan: bool) -> Result<(), String
     }
     let id = manifest["id"].as_str().unwrap_or_default();
     let target = target(dir, args.out.as_deref(), id);
-    deliver(&target, &yaml, args.force, plan).map_err(|undelivered| {
+    let looked = look::before_writing(api, id, &yaml, &target, args.force, plan, report_json)
+        .map_err(|problems| render(&problems, report_json))?;
+    let yaml = looked.as_ref().map_or(&yaml, |found| &found.yaml);
+    deliver(&target, yaml, args.force, plan).map_err(|undelivered| {
         match undelivered.problem(&target) {
             Ok(problem) => render(&[problem], report_json),
             Err(message) => message,
         }
     })?;
     if report_json {
-        eprintln!(
-            "{}",
-            json!({
-                "status": "ok",
-                "id": manifest["id"],
-                "streams": manifest["streams"].as_array().map_or(0, Vec::len),
-                "auth": manifest["auth"]["type"],
-                "secrets": secret_names(&manifest),
-            })
-        );
+        let mut report = json!({
+            "status": "ok",
+            "id": manifest["id"],
+            "streams": manifest["streams"].as_array().map_or(0, Vec::len),
+            "auth": manifest["auth"]["type"],
+            "secrets": secret_names(&manifest),
+        });
+        if let Some(found) = &looked {
+            report["looked_at"] = found.report();
+        }
+        eprintln!("{report}");
+    } else if let Some(found) = &looked {
+        eprintln!("{}", found.last_line(&target, id, args.force, plan));
     } else if plan {
         eprintln!("{}", planned(&target, args.force));
     } else {

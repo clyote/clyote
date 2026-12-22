@@ -51,7 +51,7 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 |---|---|
 | `pipeline create --pipeline NAME` | `create pipeline NAME` |
 | `pipeline add` | `create stage NAME --pipeline P`; its `--transform-input` is `--stream` |
-| `manifest create` | `create manifest NAME` |
+| `manifest create` | `create manifest NAME`, which reads the API unless `--offline` |
 | `manifest import` | `create manifest NAME --from-openapi FILE` |
 | `source pull` | `create manifest NAME --from-registry` |
 | `manifest detect-pagination` | `detect pagination NAME` |
@@ -82,6 +82,7 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 ### Scripts that read output or write files
 
 - `create manifest`, `detect pagination` and `infer schema` write the manifest. Pass `--plan` to print it, as 0.2.0 did.
+- `create manifest` reads the API to complete the manifest, with `--url` and with `--from-openapi`. Pass `--offline` where a job must send nothing, as 0.2.0 did.
 - The span `clyote-ops.gc` is `clyote-ops.clean`.
 - A Pipeline gives its secrets only to the manifest file it reads. A second file with the same `id` needs its own values.
 

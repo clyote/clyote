@@ -68,6 +68,8 @@ mod manifest_bootstrap;
 mod manifest_create;
 #[path = "manifest_import_openapi.rs"]
 mod manifest_import_openapi;
+#[path = "manifest_read.rs"]
+mod manifest_read;
 #[path = "native_manifest_e2e.rs"]
 mod native_manifest_e2e;
 // `otlp.rs` declares a module `otlp` itself; a module of the same name

@@ -33,6 +33,9 @@ pub(crate) struct InferSchemaArgs {
     /// Write the completed manifest to this file, not over the manifest read.
     #[arg(long, conflicts_with = "plan")]
     pub(crate) out: Option<PathBuf>,
+    /// Leave out the lines on standard error, for a command that says its own.
+    #[arg(skip)]
+    pub(crate) quiet: bool,
 }
 
 /// Sample and write. `Ok` names the file written; `None` with `--plan`.
@@ -87,13 +90,17 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         if args.stream.is_some() {
             return Err(super::already_declared(&label, "a schema"));
         }
-        eprintln!(
-            "stream '{label}' already declares a schema: left as it is, and no request was sent for it"
-        );
+        if !args.quiet {
+            eprintln!(
+                "stream '{label}' already declares a schema: left as it is, and no request was sent for it"
+            );
+        }
         kept += 1;
     }
     if wanted.is_empty() && kept > 0 {
-        eprintln!("Nothing to do: every stream already declares its schema.");
+        if !args.quiet {
+            eprintln!("Nothing to do: every stream already declares its schema.");
+        }
         return super::write_completed(
             &source,
             args.out,
@@ -130,6 +137,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         if let Some(body) = body
             && let Some(said) =
                 super::records::complete_records_path(&mut manifest, *position, name, &body)
+            && !args.quiet
         {
             eprintln!("{said}");
         }
@@ -138,7 +146,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
     let completed = if manifest == before {
         None
     } else {
-        let yaml = super::serialize_yaml_clean(&manifest)?;
+        let yaml = crate::commands::pipeline::manifest_yaml(&manifest);
         Some(clyote_core::candidate::hold([(
             source.clone(),
             yaml.into_bytes(),
@@ -267,10 +275,11 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         &pipeline,
     )?;
 
-    for said in &guessed {
+    for said in guessed.iter().filter(|_| !args.quiet) {
         eprintln!("{said}");
     }
-    for (name, record_count, prop_count, at_limit) in summaries {
+    for (name, record_count, prop_count, at_limit) in summaries.into_iter().filter(|_| !args.quiet)
+    {
         let more = if at_limit {
             "; the sample stopped at its limit, so the source may have more"
         } else {

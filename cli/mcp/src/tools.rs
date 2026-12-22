@@ -1213,8 +1213,9 @@ fn create_manifest(
         arguments.flag("force", "--force", &mut argv);
         arguments.flag("plan", "--plan", &mut argv);
     } else {
-        // `--plan` prints the manifest and writes nothing: the agent saves it.
-        argv.extend(words(&["--plan", "--report-json"]));
+        // `--plan` prints the manifest and writes nothing: the agent saves it. `--offline`: a
+        // person sees the hosts of the draft before anything is sent to them.
+        argv.extend(words(&["--plan", "--offline", "--report-json"]));
         let openapi = admitted.path("from_openapi");
         if !openapi.as_os_str().is_empty() {
             argv.push(path_flag("--from-openapi", openapi));

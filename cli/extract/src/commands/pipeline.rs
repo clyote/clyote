@@ -4,15 +4,17 @@
 //! Pipeline file that exists, checked against the schemas before the file is touched.
 pub(crate) mod add;
 pub(crate) mod create;
-pub(crate) use create::source_values_of_flags;
+pub(crate) use create::{quote, source_flags, source_values_of_flags};
 mod enrich_stage;
 mod insert;
 mod install;
 pub(super) mod interactive;
 pub(crate) mod list;
+pub(crate) mod probe;
 pub(super) mod selection;
 mod transform_stage;
 mod yaml;
+pub(crate) use yaml::manifest_yaml;
 
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf};

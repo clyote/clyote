@@ -27,7 +27,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | Command | What it does | Writes |
 |---|---|---|
 | `clyote create pipeline [NAME]` | Connects a source to a destination ([below](#clyote-create-pipeline)). Offline for a manifest that exists; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml`, `product.lock` |
-| `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest from flags; `--from-openapi FILE\|URL` derives it from an OpenAPI 3 document instead. | `manifests/<name>/manifest.yaml`, or `--out` |
+| `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest from flags and reads the API to complete it; `--from-openapi FILE\|URL` derives it from an OpenAPI 3 document instead. [`--offline`](#manifest-helpers) contacts no API. | `manifests/<name>/manifest.yaml`, or `--out` |
 | `clyote create manifest <name>[@<version>] --from-registry [--dir DIR] [--force] [--plan]` | Downloads one published version of an official manifest into the bundle. See [`clyote create manifest --from-registry`](#clyote-create-manifest---from-registry). | `manifests/<name>/manifest.yaml` |
 | `clyote create stage [name] --pipeline P --kind transform\|enrich` | Adds one stage to a Pipeline; `--plan` writes nothing. | the Pipeline, and a transform's SQL files |
 | `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
@@ -344,9 +344,9 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
 
 ## Manifest helpers
 
-- `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a minimal native
-  manifest to `manifests/NAME/manifest.yaml` of the bundle (`--dir`, default the current directory),
-  offline: it contacts nothing. `--stream` is repeatable and at least one is required;
+- `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a native manifest
+  to `manifests/NAME/manifest.yaml` of the bundle (`--dir`, default the current directory), and reads
+  the API to complete it, as said below. `--stream` is repeatable and at least one is required;
   `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
   named stream holds. A stream path may end in a query (`orders=orders?status=open`);
   `--param KEY=VALUE` adds a query parameter to every stream and `--header NAME=VALUE` a header to every
@@ -358,9 +358,10 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   value. `--documentation <reference>` (an `https://` URL without user information, query or fragment,
   or a relative path, repeatable; a signed link carries its credential in the query, so it is refused)
   is recorded in the manifest's `description` as a `Documentation:` line and never opened or fetched.
-  The manifest has no pagination and a schema of `{type: object}`: `detect pagination` and
-  `infer schema` replace them. The base URL must be `https://`, without user information, query or
-  fragment. `--out FILE` writes another file instead; `--plan` prints the YAML and writes nothing. An
+  Before the API is read, the manifest has no pagination and a schema of `{type: object}`, and with
+  `--offline` it stays so. The base URL must be `https://`, without user information, query or
+  fragment. `--out FILE` writes another file instead; `--plan` reads the API too, prints the YAML
+  and writes nothing. An
   existing file is replaced only with `--force` (otherwise `CLY-MANIFEST-CREATE-FILE-EXISTS`, also when
   another process creates the file while the manifest is being written: the file appears complete or not
   at all). `--report-json` prints a JSON report on stderr; a refusal is a JSON array of diagnostics
@@ -384,6 +385,25 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   record fields with none required, or else any object. It also reads an operation whose response
   shows no single list of records. `--from-registry` downloads a published manifest as it is, and
   refuses these flags.
+- **What `create manifest` reads.** From a URL or a document, it reads the API before it writes: one
+  page of each stream to find the records, then what `detect pagination` and `infer schema` do. One
+  command gives the manifest the three give in a row. It adds only what the flags and the document
+  leave out, reads at most three streams, and names the commands for the rest. The requests go to
+  the hosts the manifest declares, under the network rules of those two commands: public HTTPS only.
+  - A manifest with a secret is read only when the call gives its reference,
+    `--source-secret NAME=REFERENCE`, and `--source-value NAME=VALUE` for the other values it
+    requires. Nothing is asked for.
+  - Without them, when a read fails, and when several lists could hold the records, the file is still
+    written, as a draft. Standard error says what was not found and why, the last line says what
+    finishes it, and the exit code is 0.
+  - The file is written once. A target that exists without `--force` is refused before any request,
+    and an interrupted read leaves no file in the bundle.
+  - `--quiet` leaves out the steps, not what failed or the last line. `--report-json` adds
+    `looked_at`: for each stream read, `stream`, `records_path`, `pagination` (its type), `schema`
+    (its number of properties) and `problems`. What was not found is `null`, and the list is empty
+    when nothing was read.
+  - `--offline` contacts no API and writes only what the flags or the document say. It is not taken
+    with `--from-registry`, or with the address of a document, which would have to be fetched.
 - `clyote infer schema NAME` reads a bounded sample from the API of a manifest, infers each stream's
   JSON Schema and writes it to the manifest. `NAME` is its id under `manifests/`, or its file; `--plan`
   prints the manifest and writes nothing, and `--out` writes another file. A stream is keyed by namespace
