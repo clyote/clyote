@@ -15,6 +15,7 @@
 pub mod adapters;
 pub mod attachments;
 pub mod authoring;
+pub mod candidate;
 mod clyote_template;
 pub mod commit;
 mod components;

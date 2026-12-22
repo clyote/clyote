@@ -435,9 +435,16 @@ fn a_chat_completions_stage_is_added_with_its_endpoint_and_model() {
 
 #[test]
 fn a_planned_stage_shows_its_lines_and_writes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
     let bundle = Bundle::new();
     let before = bundle.files();
+    let folder = bundle.pipeline().parent().unwrap().to_path_buf();
+    let set_mode = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set_mode(0o555);
     let output = bundle.add(&["--kind", "transform", "--plan"]);
+    set_mode(0o755);
     succeeded(&output);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["plan"], true);

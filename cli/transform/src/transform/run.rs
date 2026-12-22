@@ -365,8 +365,16 @@ pub fn plan_of(
 }
 
 /// Reads one SQL file: a regular text file of at most 1 MiB, whose real path (links resolved) is
-/// inside the pipeline directory. A link that leaves the directory is not read.
-fn read_sql(dir: &Path, path: &Path) -> Option<String> {
+/// inside the pipeline directory. A link that leaves the directory is not read. A file held before
+/// it is written (see [`clyote_core::candidate`]) is read under the same limits.
+pub(super) fn read_sql(dir: &Path, path: &Path) -> Option<String> {
+    if let Some(bytes) = clyote_core::candidate::held(path) {
+        let inside = clyote_core::candidate::resolved(path)
+            .starts_with(clyote_core::candidate::resolved(dir));
+        return (inside && bytes.len() as u64 <= MAX_SQL_BYTES)
+            .then(|| String::from_utf8(bytes).ok())
+            .flatten();
+    }
     let real = std::fs::canonicalize(path).ok()?;
     if !real.starts_with(std::fs::canonicalize(dir).ok()?) {
         return None;

@@ -272,6 +272,15 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     let refused = read_only.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"]);
     assert!(!work.join("pipelines").exists());
+    let mut planned = base.clone();
+    planned["plan"] = json!(true);
+    let plan = read_only.call("create_pipeline", planned);
+    assert_eq!(plan["isError"], false, "{plan}");
+    assert_eq!(
+        std::fs::read_dir(&work).unwrap().count(),
+        0,
+        "a plan writes nothing"
+    );
     read_only.finish();
 
     let mut restricted = Session::start(
@@ -365,11 +374,12 @@ const FIXTURE_HOST: &str = "127.0.0.1:18081";
 /// A credential the source refuses.
 const WRONG: &str = "ERRADO_SEGREDO_FASE2_9f3a";
 
-/// What a server without `--allow-effects` lists. `run`, `repair`, `reset_state` and
-/// `ops_migrate` are there only in the form that writes nothing.
+/// What a server without `--allow-effects` lists. `create_pipeline`, `create_stage`, `run`,
+/// `repair`, `reset_state` and `ops_migrate` are there only in the form that writes nothing.
 const READ_ONLY_TOOLS: &[&str] = &[
     "explain",
     "help",
+    "create_pipeline",
     "create_manifest",
     "create_stage",
     "list_pipelines",

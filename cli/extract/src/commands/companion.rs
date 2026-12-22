@@ -10,8 +10,8 @@ use clyote_runtime::companion::forward::FORWARDED;
 use clyote_runtime::exit::EXIT_USAGE;
 
 pub(crate) use clyote_runtime::companion::{
-    ENRICH, INCOMPATIBLE, TRANSFORM, ToolValidation, installed, validate_program, validate_quietly,
-    verify,
+    ENRICH, INCOMPATIBLE, TRANSFORM, ToolValidation, installed, output_with_candidate,
+    validate_program, validate_quietly, verify,
 };
 
 /// The refusal of `clyote --json transform ...`: an option written before the word is parsed by

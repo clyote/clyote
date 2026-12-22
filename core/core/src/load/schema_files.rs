@@ -149,7 +149,13 @@ pub(crate) fn hydrate_json_file_schemas(
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let bundle = std::fs::canonicalize(bundle).map_err(|_| {
+    let bundle = std::fs::canonicalize(bundle).or_else(|error| {
+        // A manifest held before it is written may name a folder that does not exist yet.
+        crate::candidate::holds_below(bundle)
+            .then(|| crate::candidate::resolved(bundle))
+            .ok_or(error)
+    });
+    let bundle = bundle.map_err(|_| {
         ValidationFailure(vec![diagnostic(
             "CLY-SCHEMA-BUNDLE-READ",
             "source",

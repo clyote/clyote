@@ -194,8 +194,11 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::Sample(args) => sample(&args),
         Command::Validate { name, mut args } => {
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, "transform validate", quiet) {
-                Ok(()) => validate(&args),
+            match clyote_runtime::companion::receive_candidate().and_then(|candidate| {
+                name.apply(&mut args.pipeline, "transform validate", quiet)
+                    .map(|()| candidate)
+            }) {
+                Ok(_candidate) => validate(&args),
                 Err(code) => code,
             }
         }
