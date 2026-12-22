@@ -400,7 +400,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DOCUMENT-INVALID-UTF8` | Document must be valid UTF-8. | Save the file as UTF-8 and validate again. |
 | `CLY-DOCUMENT-KIND-INVALID` | Document must be a mapping that declares its kind. | Write the document as a mapping that declares api_version and kind at its top level. |
 | `CLY-DOCUMENT-KIND-RETIRED` | Source and Destination documents no longer exist: a Pipeline holds both in its source and destination blocks. | Create the Pipeline with clyote create pipeline. |
-| `CLY-DOCUMENT-MALFORMED` | Document is not valid JSON. | Fix the syntax error the message names, so that the document parses as JSON. |
+| `CLY-DOCUMENT-MALFORMED` | Document is not valid JSON or YAML. | Fix the syntax of the file. A YAML message names the line and the column. |
 | `CLY-DOCUMENT-OUTPUT-PREFIX-INVALID` | Output prefix, table_prefix and raw_path must each be a string. | Set the output field to a string. |
 | `CLY-DOCUMENT-TOO-LARGE` | Document exceeds the 16 MiB validation limit. | Split the document or remove parts it does not use; a document may hold at most 16 MiB. |
 | `CLY-DOCUMENT-UNKNOWN-FIELD` | Document contains an unknown field; remove it or use a supported field. | Remove the field at the reported path, or replace it with a supported field. |
