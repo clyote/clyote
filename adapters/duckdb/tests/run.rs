@@ -963,7 +963,7 @@ fn a_run_that_leaves_windows_never_moves_the_cursor_past_the_last_window_it_read
 
 #[test]
 fn a_backfill_without_an_end_bound_still_moves_on_over_runs_that_leave_windows() {
-    // Requests carry only their start, and only the first day has a record: each run that
+    // The cursor sends only the start of a window, and only the first day has a record: each run that
     // leaves windows still ends at its last window, so the next reads new windows instead of
     // the same ones.
     let workspace = Workspace::new("checkpoint-no-end-bound");
@@ -976,7 +976,13 @@ fn a_backfill_without_an_end_bound_still_moves_on_over_runs_that_leave_windows()
     )
     .unwrap();
     let source = workspace.dir.join("events-source.yaml");
-    let without_end = INCREMENTAL_SOURCE.replace("      end_param: end\n", "");
+    // A template sends the end of the window, so the cursor has no bound of its own.
+    let without_end = INCREMENTAL_SOURCE
+        .replace("      end_param: end\n", "")
+        .replace(
+            "    path: events\n",
+            "    path: events\n    params: {until: \"{{ stream_interval.end_time }}\"}\n",
+        );
     assert_ne!(without_end, INCREMENTAL_SOURCE);
     std::fs::write(&source, without_end).unwrap();
     let loaded = fixture_pipeline::load(
