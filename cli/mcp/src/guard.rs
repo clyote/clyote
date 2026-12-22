@@ -690,10 +690,15 @@ fn serve_project(
     Ok(())
 }
 
-/// Whether a command reads `text`, its positional value, as a file and not as a name.
+/// Whether a command reads `text`, its positional value, as a file and not as a name. It takes in
+/// every spelling `clyote show` reads as a file, a path separator or a document extension, so no
+/// value the guard passes on as a name is opened as a file.
 fn is_file_spelling(workdir: &Workdir, text: &str) -> bool {
     text.contains('/')
         || text.contains(std::path::MAIN_SEPARATOR)
+        || [".yaml", ".yml", ".json"]
+            .iter()
+            .any(|extension| text.ends_with(extension))
         || workdir.root().join(text).is_file()
 }
 
@@ -954,6 +959,22 @@ mod tests {
             admitted.verify(&workdir).unwrap_err().code,
             DOCUMENT_CHANGED
         );
+    }
+
+    #[test]
+    fn a_value_the_command_would_open_as_a_file_is_checked_as_a_file() {
+        let (_, workdir) = sandbox("spelling");
+        for file in ["sources/a", "a.yaml", "a.yml", "record.json"] {
+            assert!(is_file_spelling(&workdir, file), "{file}");
+        }
+        for name in [
+            "github",
+            "local",
+            "yaml",
+            "0190b7c4-2f3a-7c11-9d52-5f1e8a1b2c3d",
+        ] {
+            assert!(!is_file_spelling(&workdir, name), "{name}");
+        }
     }
 
     #[cfg(unix)]
