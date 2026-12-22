@@ -1,5 +1,17 @@
 # Cloud Run scheduling
 
+## Does anything need to call it?
+
+Often nothing does. Start with a Job, and use the Service only when something must call Clyote over HTTP.
+
+- **A Cloud Run Job** runs `clyote run` and ends. Cloud Scheduler, Workflows or `gcloud run jobs execute` starts it, Google's IAM decides who may, and there is no address to call and no token.
+- **To see what happened,** you do not call the container either. State, run history and rows are in the destination: from your machine, with read access to the bucket, `clyote status`, `clyote query` and `clyote export` on the same Pipeline file answer.
+- **A Cloud Run Service** (`clyote serve`) is for a load that an HTTP request starts, or for runs less than a minute apart. It has an address, so it asks for a token. The caller sends the token; the service can hold only its SHA-256 digest (`clyote serve token-digest`), which cannot be used to call it.
+
+The rest of this page is about the Service.
+
+## The two checks of the Service
+
 A Cloud Scheduler job calls `POST /run` on the pipeline's Cloud Run Service, which scales to zero.
 Two checks stand in front of the application, and a call must pass both:
 
