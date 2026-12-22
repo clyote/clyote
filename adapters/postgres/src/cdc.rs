@@ -26,7 +26,7 @@ use decoding::{
     strip_table_prefix, truncate_change,
 };
 mod relation;
-pub(crate) use relation::require_captured_table;
+pub(crate) use relation::{require_captured_table, warn_of_left_out_values};
 
 const PAGE_ROWS: usize = 512;
 
@@ -936,6 +936,9 @@ fn read_changes(
 ) -> Result<CdcToken, ExecutionError> {
     let mut position = token.lsn;
     let mut changes: Vec<&str> = Vec::new();
+    // The changes delivered without a value the server did not write again, and its columns.
+    let mut incomplete = 0_usize;
+    let mut incomplete_columns = BTreeSet::new();
     for row in wal {
         if row.data.starts_with("BEGIN") {
             changes.clear();
@@ -949,21 +952,22 @@ fn read_changes(
                 if !in_snapshot {
                     let commit_lsn = format_lsn(row.lsn);
                     let committed_at = parse_commit_timestamp(&row.data);
-                    let records: Vec<Value> = changes
+                    let (records, left_out): (Vec<Value>, Vec<Vec<String>>) = changes
                         .drain(..)
                         .filter_map(|change| {
                             parse_test_decoding_change(change, &commit_lsn, committed_at.as_deref())
                         })
-                        .map(|mut record| {
+                        .map(|(mut record, mut left_out)| {
                             // The decoded row image carries every column: the ones the pipeline
                             // does not list arrive and are dropped here, never delivered.
                             if let (Some(columns), Some(object)) = (columns, record.as_object_mut())
                             {
                                 clyote_core::sources::columns::retain_record(object, columns);
+                                left_out.retain(|name| columns.contains(name));
                             }
-                            record
+                            (record, left_out)
                         })
-                        .collect();
+                        .unzip();
                     if !emitter.fits(&records)? {
                         if emitter.untouched() {
                             return Err(ExecutionError::Budget);
@@ -972,6 +976,10 @@ fn read_changes(
                     }
                     for record in records {
                         emitter.push(source_index, record, committed_at.as_deref())?;
+                    }
+                    for names in left_out.into_iter().filter(|names| !names.is_empty()) {
+                        incomplete += 1;
+                        incomplete_columns.extend(names);
                     }
                 }
                 position = position.max(row.lsn);
@@ -982,6 +990,9 @@ fn read_changes(
         {
             changes.push(change);
         }
+    }
+    if incomplete > 0 {
+        relation::warn_of_incomplete_changes(schema, table, incomplete, &incomplete_columns);
     }
     Ok(CdcToken {
         lsn: position,
@@ -1755,7 +1766,9 @@ mod tests {
             None
         );
         assert_eq!(strip_table_prefix(line, "public", "items"), None);
-        let marker = parse_test_decoding_change("TRUNCATE: (no-flags)", "0/16B3748", None).unwrap();
+        let marker = parse_test_decoding_change("TRUNCATE: (no-flags)", "0/16B3748", None)
+            .unwrap()
+            .0;
         assert_eq!(
             marker,
             json!({
@@ -1843,7 +1856,7 @@ mod tests {
             "0/16B3748",
             None,
         )
-        .unwrap();
+        .unwrap().0;
         assert_eq!(ins["id"], json!(42));
         assert_eq!(ins["name"], json!("Alice O'Brien"));
         assert_eq!(ins["active"], json!(true));
@@ -1857,7 +1870,8 @@ mod tests {
             "0/16B3900",
             Some("2026-06-01T12:00:00Z"),
         )
-        .unwrap();
+        .unwrap()
+        .0;
         assert_eq!(del["id"], json!(42));
         assert_eq!(del["_clyote_cdc_op"], json!("d"));
         assert_eq!(del["_clyote_cdc_deleted_at"], json!("2026-06-01T12:00:00Z"));
@@ -1873,7 +1887,8 @@ mod tests {
             "0/1",
             None,
         )
-        .unwrap();
+        .unwrap()
+        .0;
         assert_eq!(record["UserId"], json!(7));
         assert_eq!(record["a \"b"], json!("x"));
         // The columns after an array are read too.
@@ -1973,7 +1988,7 @@ mod tests {
 
     #[test]
     fn the_words_of_the_log_inside_a_value_do_not_cut_an_update() {
-        let read = |line: &str| parse_test_decoding_change(line, "0/1", None).unwrap();
+        let read = |line: &str| parse_test_decoding_change(line, "0/1", None).unwrap().0;
         let record = read("UPDATE: id[integer]:1 body[text]:'log: new-tuple: x'");
         assert_eq!(record["id"], json!(1));
         assert_eq!(record["body"], json!("log: new-tuple: x"));
@@ -1997,7 +2012,8 @@ mod tests {
             "0/1",
             None,
         )
-        .unwrap();
+        .unwrap()
+        .0;
         assert_eq!(record["long"].to_string(), "123456789012345678.0123456789");
         assert_eq!(record["cents"].to_string(), "-0.10");
         // Not numbers of JSON: text, as a table read gives them.
@@ -2009,11 +2025,61 @@ mod tests {
     fn a_large_value_an_update_left_alone_comes_from_the_old_row_or_is_absent() {
         let new = "new-tuple: id[integer]:1 body[text]:unchanged-toast-datum";
         let full = format!("UPDATE: old-key: id[integer]:1 body[text]:'long' {new}");
-        let record = parse_test_decoding_change(&full, "0/1", None).unwrap();
+        let record = parse_test_decoding_change(&full, "0/1", None).unwrap().0;
         assert_eq!(record["body"], json!("long"));
         let keyed = "UPDATE: id[integer]:1 body[text]:unchanged-toast-datum";
-        let record = parse_test_decoding_change(keyed, "0/1", None).unwrap();
+        let (record, left_out) = parse_test_decoding_change(keyed, "0/1", None).unwrap();
         assert!(!record.as_object().unwrap().contains_key("body"));
+        assert_eq!(left_out, ["body"]);
+        let (_, left_out) = parse_test_decoding_change(&full, "0/1", None).unwrap();
+        assert!(left_out.is_empty());
+    }
+
+    #[test]
+    fn a_run_says_once_how_many_changes_arrived_without_a_value() {
+        let update = |id: u8| {
+            format!(
+                "table public.orders: UPDATE: id[integer]:{id} body[text]:unchanged-toast-datum"
+            )
+        };
+        let (first, second) = (update(1), update(2));
+        let mut session = ScriptedSession::answering(&[
+            &[&["test_decoding", "true", "0/100"]],
+            &[
+                &["0/110", "11", "BEGIN 11"],
+                &["0/110", "11", &first],
+                &["0/110", "11", &second],
+                &["0/120", "11", "COMMIT 11"],
+            ],
+        ]);
+        let _ = clyote_core::sources::warnings::take();
+        let committed = BTreeMap::from([(0, token("0/100", None))]);
+        let (result, records, _) = run_cdc(&mut session, &[0], committed);
+        result.unwrap();
+        assert_eq!(records[&0].len(), 2);
+        let warnings = clyote_core::sources::warnings::take();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with(
+                "PostgreSQL capture of public.orders: 2 change(s) arrived without a value of column(s) body"
+            ),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn a_check_names_the_columns_a_change_can_leave_out_and_the_remedy() {
+        let _ = clyote_core::sources::warnings::take();
+        let columns: &[&[&str]] = &[&["name"], &["body"], &["doc"], &["notes"], &["tags"]];
+        let mut session = ScriptedSession::answering(&[columns, &[]]);
+        warn_of_left_out_values(&mut session, "public", "orders", None).unwrap();
+        let warnings = clyote_core::sources::warnings::take();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("column(s) name, body, doc and 2 more"));
+        assert!(warnings[0].contains(r#"ALTER TABLE "public"."orders" REPLICA IDENTITY FULL"#));
+        // A table with no such column is not warned about.
+        warn_of_left_out_values(&mut session, "public", "orders", None).unwrap();
+        assert!(clyote_core::sources::warnings::take().is_empty());
     }
 
     #[test]

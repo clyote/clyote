@@ -11,6 +11,7 @@ pub mod failure;
 pub mod failure_class;
 mod objects;
 pub use objects::SourceObjectStore;
+pub mod warnings;
 
 /// An opaque source-type selector written in `source.type` and recorded with every run.
 ///

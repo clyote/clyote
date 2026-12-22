@@ -551,6 +551,7 @@ pub(super) fn extract(
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
         let _ = clyote_core::more_pages::take();
+        let _ = clyote_core::sources::warnings::take();
         let result = (|| {
             // Validation rejects a destination this build left out, so this fails closed only if
             // that guarantee is ever broken.
@@ -611,9 +612,12 @@ pub(super) fn extract(
             &detect_subject,
             &more_pages,
         );
+        // Said at the end of the run: the streams with more pages, and what a database source
+        // warned about.
         let page_warnings: Vec<String> = more_pages
             .iter()
             .map(|stream| stream.message(&detect_subject))
+            .chain(clyote_core::sources::warnings::take())
             .collect();
         let undeclared_warnings = drift_undeclared
             .into_iter()

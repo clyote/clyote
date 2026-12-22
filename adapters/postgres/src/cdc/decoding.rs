@@ -80,19 +80,20 @@ pub(super) fn parse_commit_timestamp(data: &str) -> Option<String> {
     Some(ts.to_owned())
 }
 
-/// Parse one `test_decoding` tuple line after `table schema.table: `.
+/// Parse one `test_decoding` tuple line after `table schema.table: `. Returns the record and the
+/// columns whose value the server left out of it, because an `UPDATE` did not change them.
 pub(crate) fn parse_test_decoding_change(
     rest: &str,
     lsn: &str,
     commit_ts: Option<&str>,
-) -> Option<Value> {
+) -> Option<(Value, Vec<String>)> {
     if rest.starts_with("TRUNCATE:") {
         // A marker row: the table was emptied at this position. It carries no column values.
         let mut obj = Map::new();
         obj.insert(CDC_OP_COLUMN.to_owned(), json!("t"));
         obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(lsn));
         obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
-        return Some(Value::Object(obj));
+        return Some((Value::Object(obj), Vec::new()));
     }
     let mut old_key = None;
     let (op, cols_str) = if let Some(s) = rest.strip_prefix("INSERT: ") {
@@ -113,12 +114,14 @@ pub(crate) fn parse_test_decoding_change(
         let s = rest.strip_prefix("DELETE: ")?;
         ("d", s)
     };
-    let mut obj = parse_decoding_columns(cols_str);
+    let (mut obj, mut left_out) = parse_decoding_columns(cols_str);
     // A large value an UPDATE left alone is not written again; the old row, when the server
     // wrote it, still has it.
-    for (name, value) in old_key.map(parse_decoding_columns).unwrap_or_default() {
+    let (old_row, _) = old_key.map(parse_decoding_columns).unwrap_or_default();
+    for (name, value) in old_row {
         obj.entry(name).or_insert(value);
     }
+    left_out.retain(|name| !obj.contains_key(name));
     obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(lsn));
     obj.insert(
@@ -133,7 +136,7 @@ pub(crate) fn parse_test_decoding_change(
             Value::Null
         },
     );
-    Some(Value::Object(obj))
+    Some((Value::Object(obj), left_out))
 }
 
 /// The old key and the new row of an `UPDATE` that writes both, split at the first
@@ -156,8 +159,10 @@ fn split_at_new_tuple(text: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn parse_decoding_columns(input: &str) -> Map<String, Value> {
+/// The values of a tuple text, and the names of the columns it lists without one.
+fn parse_decoding_columns(input: &str) -> (Map<String, Value>, Vec<String>) {
     let mut out = Map::new();
+    let mut left_out = Vec::new();
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -219,13 +224,14 @@ fn parse_decoding_columns(input: &str) -> Map<String, Value> {
             }
             let raw = &input[val_start..i];
             if raw == "unchanged-toast-datum" {
+                left_out.push(col_name);
                 continue;
             }
             convert_decoded_value(col_type, raw, false)
         };
         out.insert(col_name, val);
     }
-    out
+    (out, left_out)
 }
 
 fn convert_decoded_value(col_type: &str, raw: &str, quoted: bool) -> Value {

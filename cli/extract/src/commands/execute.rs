@@ -129,8 +129,9 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
         pages: 1,
     };
     let _ = clyote_core::more_pages::take();
+    let _ = clyote_core::sources::warnings::take();
     match execute_report(&exercise, Show::default()) {
-        Ok(outcome) => Ok(with_more_pages(
+        Ok(outcome) => Ok(with_warnings(
             format_check_report(&outcome.report, args.json, view::reader()),
             args,
         )),
@@ -148,6 +149,7 @@ struct Show {
 fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
     let json = exercise.args.json;
     let _ = clyote_core::more_pages::take();
+    let _ = clyote_core::sources::warnings::take();
     // A person at a terminal sees the first rows of each stream without asking for them.
     let table = !json && table::at_terminal();
     let kept = Show {
@@ -161,7 +163,7 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
             } else {
                 format_sample_report(&outcome, json, show)
             };
-            println!("{}", with_more_pages(report, exercise.args));
+            println!("{}", with_warnings(report, exercise.args));
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(failure) => refuse(failure, json),
@@ -431,15 +433,20 @@ fn format_check_report(report: &ExecutionReport, json: bool, reader: view::Reade
     summary
 }
 
-/// `report` with the warnings of the streams that do not paginate and whose response said there
+/// `report` with the warnings a database source noted, and those of the streams that do not
+/// paginate and whose response said there
 /// is more: lines after it, or its `warnings` with `--json`.
-fn with_more_pages(report: String, args: &ExecutionArgs) -> String {
+fn with_warnings(report: String, args: &ExecutionArgs) -> String {
     let found = clyote_core::more_pages::take();
-    if found.is_empty() {
+    let mut warnings = Vec::new();
+    if !found.is_empty() {
+        let subject = detect_words(args.pipeline.as_deref());
+        warnings.extend(found.iter().map(|one| one.message(&subject)));
+    }
+    warnings.extend(clyote_core::sources::warnings::take());
+    if warnings.is_empty() {
         return report;
     }
-    let subject = detect_words(args.pipeline.as_deref());
-    let warnings: Vec<String> = found.iter().map(|one| one.message(&subject)).collect();
     if args.json
         && let Ok(mut value) = serde_json::from_str::<Value>(&report)
     {

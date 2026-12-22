@@ -775,7 +775,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 && selected.source_mode == clyote_core::commit::SourceSyncMode::Incremental
             {
                 let (schema, table) = cdc::stream_table(plan, selected.source_index)?;
-                cdc::require_captured_table(&mut client, schema, table)?;
+                if !cdc::require_captured_table(&mut client, schema, table)? {
+                    let listed = sources::columns::from_plan(query_plan)?;
+                    cdc::warn_of_left_out_values(&mut client, schema, table, listed.as_deref())?;
+                }
             }
             let statements = check_statements(query_plan, cdc_enabled)?;
             if let (Some(all_columns), Some(selected)) =

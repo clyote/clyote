@@ -2,7 +2,10 @@
 //! relation that stores the row, and writes none for a relation that is not logged, so only an
 //! ordinary logged table delivers its changes under its own name.
 
+use std::collections::BTreeSet;
+
 use clyote_core::execution::{ExecutionError, SourceRefusal};
+use clyote_core::sources::warnings;
 
 use super::CdcSession;
 
@@ -21,8 +24,70 @@ pub(crate) const CHILDREN_SQL: &str = "SELECT n.nspname::text, c.relname::text \
      JOIN pg_namespace n ON n.oid = c.relnamespace \
      WHERE i.inhparent = $1::text::regclass ORDER BY 1, 2";
 
-/// How many partitions or child tables a message names before it counts the rest.
-const NAMED_RELATIONS: usize = 3;
+/// The columns whose values the server may store out of line, and leave out of a change.
+pub(crate) const OUT_OF_LINE_SQL: &str = "SELECT a.attname::text FROM pg_attribute a \
+     WHERE a.attrelid = $1::text::regclass AND a.attnum > 0 AND NOT a.attisdropped \
+     AND a.attstorage IN ('x', 'e') ORDER BY a.attnum";
+
+/// How many partitions, child tables or columns a message names before it counts the rest.
+const NAMED: usize = 3;
+
+/// The table as a statement names it.
+fn quoted(schema: &str, table: &str) -> String {
+    format!(
+        "{}.{}",
+        crate::quote_identifier(schema),
+        crate::quote_identifier(table)
+    )
+}
+
+/// The first few of `names`, then how many more there are.
+fn named<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+    let more = names.len().saturating_sub(NAMED);
+    let shown = names.take(NAMED).collect::<Vec<_>>().join(", ");
+    match more {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
+/// What `check` says of a table whose updates can arrive without a value: one with a column
+/// stored out of line, among those the stream reads, and no full old row.
+pub(crate) fn warn_of_left_out_values(
+    session: &mut dyn CdcSession,
+    schema: &str,
+    table: &str,
+    listed: Option<&[String]>,
+) -> Result<(), ExecutionError> {
+    let relation = quoted(schema, table);
+    let columns: Vec<String> = session
+        .rows(OUT_OF_LINE_SQL, &[&relation])?
+        .into_iter()
+        .filter_map(|row| row.into_iter().next().flatten())
+        .filter(|column| listed.is_none_or(|listed| listed.contains(column)))
+        .collect();
+    if !columns.is_empty() {
+        warnings::note(format!(
+            "PostgreSQL capture of {schema}.{table}: a large value of column(s) {} is stored out of line, and an UPDATE that does not change it arrives without it, so it is written as null. Run `ALTER TABLE {relation} REPLICA IDENTITY FULL` to have every change carry it.",
+            named(columns.iter().map(String::as_str))
+        ));
+    }
+    Ok(())
+}
+
+/// What a run says when it delivered changes without a value the server did not write again.
+pub(super) fn warn_of_incomplete_changes(
+    schema: &str,
+    table: &str,
+    changes: usize,
+    columns: &BTreeSet<String>,
+) {
+    let relation = quoted(schema, table);
+    warnings::note(format!(
+        "PostgreSQL capture of {schema}.{table}: {changes} change(s) arrived without a value of column(s) {} that did not change, and it is written as null. Run `ALTER TABLE {relation} REPLICA IDENTITY FULL` for the changes to come, and take a new snapshot to restore the rows written.",
+        named(columns.iter().map(String::as_str))
+    ));
+}
 
 /// Refuses a stream whose relation would deliver no change under its name, and returns whether
 /// the old row of an update carries every value (`REPLICA IDENTITY FULL`).
@@ -80,15 +145,9 @@ fn instead(
     schema: &str,
     table: &str,
 ) -> Result<String, ExecutionError> {
-    let parent = format!(
-        "{}.{}",
-        crate::quote_identifier(schema),
-        crate::quote_identifier(table)
-    );
-    let rows = session.rows(sql, &[&parent])?;
-    let names: Vec<String> = rows
+    let names: Vec<String> = session
+        .rows(sql, &[&quoted(schema, table)])?
         .iter()
-        .take(NAMED_RELATIONS)
         .filter_map(|row| match row.as_slice() {
             [Some(schema), Some(table)] => Some(format!("{schema}.{table}")),
             _ => None,
@@ -99,12 +158,8 @@ fn instead(
             "It has no {what} to capture; read it with replication_method standard."
         ));
     }
-    let more = match rows.len().saturating_sub(NAMED_RELATIONS) {
-        0 => String::new(),
-        more => format!(" and {more} more"),
-    };
     Ok(format!(
-        "Use its {what} as the streams: {}{more}.",
-        names.join(", ")
+        "Use its {what} as the streams: {}.",
+        named(names.iter().map(String::as_str))
     ))
 }
