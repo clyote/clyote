@@ -312,7 +312,16 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         &loaded.resolver_secret_pins,
         &mut sink,
     )
-    .map_err(ExecutionFailure::Runtime)?;
+    .map_err(|error| {
+        // A secret read from the environment is refused by its name, not only by its code.
+        if matches!(error.primary_error(), ExecutionError::Secret)
+            && let Some(failure) =
+                super::composition::unset_env_secret(&loaded.plan, "CLY-EXECUTION-SECRET")
+        {
+            return ExecutionFailure::Validation(failure);
+        }
+        ExecutionFailure::Runtime(error)
+    })?;
     let streams = loaded
         .plan
         .selected_stream_descriptors()

@@ -290,6 +290,7 @@ fn a_start_failure_has_a_closed_class_by_its_code() {
         ("deadline_invalid", false, "arguments"),
         ("CLY-RUN-MAX-RUNS-INVALID", false, "arguments"),
         ("CLY-SECRET-BACKEND-UNAVAILABLE", false, "secrets"),
+        ("CLY-SECRET-BACKEND-UNAVAILABLE", true, "secrets"),
         ("CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE", false, "secrets"),
         ("CLY-RUN-WEBHOOK-NOT-CONFIGURED", false, "webhook"),
         ("CLY-RUN-WEBHOOK-LISTENER-FAILED", false, "webhook"),

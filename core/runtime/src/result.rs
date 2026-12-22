@@ -941,7 +941,8 @@ pub const START_FAILURE_CLASSES: [&str; 8] = [
 /// The class of a start failure by its stable `code`. A failure that carries diagnostics of the
 /// document (`has_details`) is `validation`. Any code not listed is `other`.
 pub fn start_failure_class(code: &str, has_details: bool) -> &'static str {
-    if has_details {
+    // A secret that cannot be read is named in a diagnostic, and is still its own class.
+    if has_details && code != "CLY-SECRET-BACKEND-UNAVAILABLE" {
         return "validation";
     }
     match code {

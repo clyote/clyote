@@ -143,6 +143,27 @@ fn env_references_present(plan: &clyote_core::execution::ExecutionPlan) -> bool 
         .all(|reference| EnvSecrets.access(reference, ENV_PREFLIGHT_TIMEOUT).is_ok())
 }
 
+/// The first environment reference of the plan whose variable holds no value, as a diagnostic of
+/// `code` that names the Pipeline's key and the reference. Both are names, never a value.
+pub fn unset_env_secret(
+    plan: &clyote_core::execution::ExecutionPlan,
+    code: &'static str,
+) -> Option<clyote_core::ValidationFailure> {
+    let (key, reference) = plan.secret_references().iter().find(|(_, reference)| {
+        EnvSecrets::handles(reference)
+            && EnvSecrets.access(reference, ENV_PREFLIGHT_TIMEOUT).is_err()
+    })?;
+    let message = clyote_core::dynamic_message(
+        format!(
+            "`secrets.{key}` of the source reads {reference}, and that environment variable is not set or is empty. Set it, then run the command again."
+        ),
+        "An environment variable that a secret reference names is not set or is empty.",
+    );
+    Some(clyote_core::ValidationFailure(vec![
+        clyote_core::diagnostic(code, "pipeline", "", message),
+    ]))
+}
+
 /// Whether the plan names no AWS Secrets Manager reference that this build cannot serve. A build
 /// without `aws-secrets` has no AWS route, so such a reference would reach no backend.
 fn aws_references_absent(plan: &clyote_core::execution::ExecutionPlan) -> bool {

@@ -108,7 +108,7 @@ pub use secret_paths::spec_secret_paths;
 
 pub(crate) use components::SUPPORTED_COMPONENTS;
 pub use diagnostics::{
-    EXPLAIN_COMMAND, diagnostic, explain_line as diagnostic_explain_line,
+    EXPLAIN_COMMAND, diagnostic, dynamic_message, explain_line as diagnostic_explain_line,
     hint_lines as diagnostic_hint_lines, stderr_text as diagnostic_stderr_text,
     stderr_text_of_lines as diagnostic_stderr_text_of_lines, text_line as diagnostic_text_line,
 };
