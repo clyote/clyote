@@ -27,8 +27,8 @@ The image contains one executable, `clyote`, in `/usr/local/bin/`, and its entry
 ### Resolve a release image
 
 ```sh
-deploy/resolve-image.sh 0.2.0                                 # prints ghcr.io/clyote/clyote@sha256:<digest>, after cosign verify
-deploy/resolve-image.sh --mirror <registry>/<path> 0.2.0      # copies the verified digest, prints the mirrored reference
+deploy/resolve-image.sh 0.3.0                                 # prints ghcr.io/clyote/clyote@sha256:<digest>, after cosign verify
+deploy/resolve-image.sh --mirror <registry>/<path> 0.3.0      # copies the verified digest, prints the mirrored reference
 ```
 
 The script is an example that was not run (see its header). It needs `docker` (for `buildx imagetools`), `cosign` v2 and, for `--mirror`, `docker` with a login to the target registry. It prints one line to standard output and every message to standard error, so `IMAGE=$(deploy/resolve-image.sh 0.2.0)` is the reference to put in a manifest. The digest it prints is the one that `cosign verify` accepted; it never prints a reference it did not verify. For a fork or a mirror of the release, set `CLYOTE_IMAGE_REPOSITORY=<owner>/<name>` (the image path, default `clyote/clyote`) and `CLYOTE_SOURCE_REPOSITORY=<owner>/<name>` (the GitHub repository whose `release.yml` signed the image, default `clyote/clyote-cli`, from which the signature identity is built) for the script. They are read by the script, not by `clyote`, so they are not in the table below.
