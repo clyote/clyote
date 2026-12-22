@@ -738,6 +738,14 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--stage",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Show one stage of the pipeline: what it reads, calls and writes"
         }
       ]
     },
@@ -1061,6 +1069,14 @@
           "required": false,
           "repeatable": false,
           "help": "Emit the report/diagnostics as JSON"
+        },
+        {
+          "long": "--stage",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Check the tool of one stage only, beside the Pipeline's documents"
         }
       ],
       "conflicts": [
@@ -1245,6 +1261,22 @@
           "required": false,
           "repeatable": false,
           "help": "With --all: the state an earlier full read printed, to read on from it"
+        },
+        {
+          "long": "--stage",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Sample one stage instead of the source: what its SQL gives over the rows committed now"
+        },
+        {
+          "long": "--input",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --stage, run its SQL over this local file instead of the committed rows"
         }
       ],
       "conflicts": [
@@ -1265,12 +1297,28 @@
           "--show"
         ],
         [
+          "--all",
+          "--stage"
+        ],
+        [
+          "--pages",
+          "--stage"
+        ],
+        [
           "--pipeline",
           "pipeline_name"
         ],
         [
           "--record",
           "--replay"
+        ],
+        [
+          "--record",
+          "--stage"
+        ],
+        [
+          "--replay",
+          "--stage"
         ]
       ]
     },
@@ -1350,6 +1398,29 @@
           "help": "Also run the enrich stages, which call a model and cost money"
         },
         {
+          "long": "--stage",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Run one stage alone, over what is committed: no extraction"
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say what would run and the most the enrich stages may cost. Nothing is written and no model is called"
+        },
+        {
+          "long": "--backfill",
+          "value_name": "FIELDS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "With --stage, fill these analysis fields (comma-separated) of an enrich stage for the rows that lack them, from the start of its input"
+        },
+        {
           "long": "--webhook-bind",
           "value_name": "WEBHOOK_BIND",
           "value_type": "string",
@@ -1367,6 +1438,14 @@
         }
       ],
       "conflicts": [
+        [
+          "--idempotency-key",
+          "--plan"
+        ],
+        [
+          "--no-stages",
+          "--stage"
+        ],
         [
           "--no-stages",
           "--with-enrich"
@@ -1437,6 +1516,14 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false
+        },
+        {
+          "long": "--stage",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch jobs, token use)"
         }
       ],
       "conflicts": [

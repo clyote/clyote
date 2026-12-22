@@ -118,6 +118,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote transform develop` | `transform_develop` |
 | `clyote transform validate` | `transform_validate` |
 | `clyote transform describe` | `transform_describe` |
+| `clyote transform sample` | None. It is what `clyote sample --stage` runs: it prints rows of the destination, which may hold personal data. |
 | `clyote transform completions` | None. Shell setup is performed outside MCP. |
 | `clyote transform help` | `transform_help` |
 | `clyote enrich run` | `enrich_run` |
