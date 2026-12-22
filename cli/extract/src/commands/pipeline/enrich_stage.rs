@@ -16,12 +16,51 @@ pub(super) struct Flags {
     pub(super) operation: Option<String>,
     pub(super) table: Option<String>,
     pub(super) key: Option<String>,
+    pub(super) provider: Option<String>,
+    pub(super) endpoint: Option<String>,
     pub(super) model: Option<String>,
+    pub(super) api_key_secret: Option<String>,
     pub(super) max_tokens: Option<u64>,
     pub(super) period: Option<String>,
     pub(super) max_input_tokens_per_item: Option<u64>,
     pub(super) max_output_tokens_per_item: Option<u64>,
     pub(super) pricing: Option<String>,
+}
+
+/// The stage's `model` without its prices. The stage's own offline check judges the values.
+fn model_block(flags: &Flags) -> Result<Value, Problem> {
+    if flags.provider.as_deref() == Some("chat_completions") {
+        let endpoint = flags.endpoint.as_deref().ok_or_else(|| {
+            Problem::refused(
+                "--enrich-endpoint URL is required with --enrich-provider chat_completions",
+            )
+        })?;
+        let name = flags.model.as_deref().ok_or_else(|| {
+            Problem::refused("--enrich-model NAME is required: no default model is safe")
+        })?;
+        let mut model = json!({"provider": "chat_completions", "endpoint": endpoint, "name": name});
+        if let Some(reference) = &flags.api_key_secret {
+            model["api_key_secret"] = json!(reference);
+        }
+        return Ok(model);
+    }
+    if flags.endpoint.is_some() || flags.api_key_secret.is_some() {
+        return Err(Problem::refused(
+            "--enrich-endpoint and --enrich-api-key-secret go with --enrich-provider chat_completions",
+        ));
+    }
+    let model = flags.model.as_deref().ok_or_else(|| {
+        Problem::refused(
+            "--enrich-model PROJECT/LOCATION/NAME is required: no default model is safe",
+        )
+    })?;
+    let parts: Vec<&str> = model.split('/').collect();
+    let [project, location, name] = parts.as_slice() else {
+        return Err(Problem::refused(format!(
+            "--enrich-model takes PROJECT/LOCATION/NAME, not {model:?}"
+        )));
+    };
+    Ok(json!({"provider": "vertex", "project": project, "location": location, "name": name}))
 }
 
 /// Whether a column's schema allows a string.
@@ -188,19 +227,7 @@ pub(super) fn build(
             json!(columns)
         }
     };
-    let model = flags.model.as_deref().ok_or_else(|| {
-        Problem::refused(
-            "--enrich-model PROJECT/LOCATION/NAME is required: no default model is safe",
-        )
-    })?;
-    let parts: Vec<&str> = model.split('/').collect();
-    let [project, location, name] = parts.as_slice() else {
-        return Err(Problem::refused(format!(
-            "--enrich-model takes PROJECT/LOCATION/NAME, not {model:?}"
-        )));
-    };
-    let mut model =
-        json!({"provider": "vertex", "project": project, "location": location, "name": name});
+    let mut model = model_block(flags)?;
     if let Some(pricing) = &flags.pricing {
         let parts: Vec<&str> = pricing.split(',').collect();
         let [input_text, input_audio, output] = parts.as_slice() else {

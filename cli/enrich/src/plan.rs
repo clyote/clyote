@@ -22,7 +22,9 @@ use std::time::Duration;
 
 use arrow::array::RecordBatch;
 use clyote_core::execution::{DeduplicationProgress, ExecutionError, NeverCancelled, SystemClock};
-use clyote_enrich::{EnrichBlock, Executor, MemoryCache, PlanEstimate, ResultCache, RunOptions};
+use clyote_enrich::{
+    EnrichBlock, Executor, MemoryCache, PlanEstimate, Provider, ResultCache, RunOptions,
+};
 use clyote_runtime::composition;
 use clyote_runtime::derived::Block;
 use clyote_runtime::derived::convert::batches_to_rows;
@@ -498,10 +500,16 @@ fn report(
     console.out(&format!(
         "  {calls} model call(s), {hits} result(s) already in the cache."
     ));
+    // A chat-completions endpoint counts no tokens before a call: the input is an estimate.
+    let (inputs, most) = if block.model.provider == Provider::ChatCompletions {
+        ("About ", "about")
+    } else {
+        ("", "at most")
+    };
     console.out(&format!(
-        "  {input} input token(s), at most {output} output token(s)."
+        "  {inputs}{input} input token(s), at most {output} output token(s)."
     ));
-    console.out(&format!("  Estimated cost: at most ${usd:.6}."));
+    console.out(&format!("  Estimated cost: {most} ${usd:.6}."));
     if let Some(cap) = total
         && tokens > cap
     {

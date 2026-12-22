@@ -58,9 +58,18 @@ pub(crate) struct AddArgs {
     /// The output table's key, COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "enrich-key", value_name = "COLUMNS")]
     enrich_key: Option<String>,
-    /// The model, PROJECT/LOCATION/NAME.
-    #[arg(long = "enrich-model", value_name = "P/L/N")]
+    /// The model provider: vertex, the default, or chat_completions, any endpoint that takes the chat-completions request (experimental).
+    #[arg(long = "enrich-provider", value_parser = ["vertex", "chat_completions"])]
+    enrich_provider: Option<String>,
+    /// The base URL of a chat_completions endpoint: HTTPS, or HTTP on a loopback host with a port.
+    #[arg(long = "enrich-endpoint", value_name = "URL")]
+    enrich_endpoint: Option<String>,
+    /// The model: the name a chat_completions endpoint takes, or PROJECT/LOCATION/NAME for vertex.
+    #[arg(long = "enrich-model", value_name = "MODEL")]
     enrich_model: Option<String>,
+    /// The secret reference of the endpoint's key, such as env:NAME, never the key itself.
+    #[arg(long = "enrich-api-key-secret", value_name = "REF")]
+    enrich_api_key_secret: Option<String>,
     /// The most tokens, input plus output, the stage may use.
     #[arg(long = "enrich-max-tokens", value_name = "N")]
     enrich_max_tokens: Option<u64>,
@@ -157,7 +166,10 @@ fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
         || args.enrich_operation.is_some()
         || args.enrich_table.is_some()
         || args.enrich_key.is_some()
+        || args.enrich_provider.is_some()
+        || args.enrich_endpoint.is_some()
         || args.enrich_model.is_some()
+        || args.enrich_api_key_secret.is_some()
         || args.enrich_max_tokens.is_some()
         || args.enrich_period.is_some()
         || args.enrich_max_input_tokens_per_item.is_some()
@@ -221,7 +233,10 @@ fn build(
                 operation: args.enrich_operation.clone(),
                 table: args.enrich_table.clone(),
                 key: args.enrich_key.clone(),
+                provider: args.enrich_provider.clone(),
+                endpoint: args.enrich_endpoint.clone(),
                 model: args.enrich_model.clone(),
+                api_key_secret: args.enrich_api_key_secret.clone(),
                 max_tokens: args.enrich_max_tokens,
                 period: args.enrich_period.clone(),
                 max_input_tokens_per_item: args.enrich_max_input_tokens_per_item,

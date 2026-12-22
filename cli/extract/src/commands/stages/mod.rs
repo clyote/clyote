@@ -690,7 +690,3 @@ fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::
 #[cfg(test)]
 #[path = "../../../tests/unit/commands/stages/tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../../tests/unit/commands/stages/tests.rs"]
-mod tests;

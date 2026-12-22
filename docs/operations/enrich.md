@@ -10,7 +10,7 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 | Command | What it does |
 | --- | --- |
 | `clyote validate` | Checks the documents, the `enrich` stages, the prompt and taxonomy files and the output table schemas. Exit code 0 or 2. |
-| `clyote run --plan` | Prints what the next run would call and cost: items, model calls, results already in the cache, input tokens, an upper bound in tokens and the USD figure of the price list, and for each operation the model it calls and its cost line (see [The model](#the-model)). Nothing is paid and nothing is written. |
+| `clyote run --plan` | Prints what the next run would call and cost: items, model calls, results already in the cache, input tokens, the host the rows go to, an upper bound in tokens ("about" for a `chat_completions` endpoint) and the USD figure of the price list, and for each operation the model it calls and its cost line (see [The model](#the-model)). Nothing is paid and nothing is written. |
 | `clyote run --with-enrich` | Runs the stage after the extraction, if the source has one, and commits each output table as the pipeline `<pipeline>--<table>`. `--stage ID` runs one stage alone; with it, `--backfill <field>[,<field>]` fills named analysis fields for the rows that lack them, from the start of the input. |
 | `clyote status --stage ID` | Read only. Lists the batch jobs of a stage and their phase, the holds of the installation ledger (one for each open batch job and one for each running invocation) and the tokens used in the period at each level. No model is called and nothing is written or released. See [Token limits](#token-limits). |
 | `clyote enrich eval` | Runs one operation over a small labelled set for two or more models and prints each model's agreement with the labels and its cost. It calls the models. Unverified: see [Evaluating models on a labelled set](#evaluating-models-on-a-labelled-set). |
@@ -80,7 +80,9 @@ The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over su
 Pipeline holds more than one `clyote enrich` stage (`CLY-STAGE-REQUIRED`) and refused when it names none
 (`CLY-STAGE-NOT-FOUND`). `clyote create stage --pipeline FILE --kind enrich` adds a stage from flags: the stream,
 what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYPE_PREFIX`), the taxonomy or the default
-one to propose and approve, the model and `--enrich-max-tokens`. `clyote enrich taxonomy approve` still writes its backfill as
+one to propose and approve, the model and `--enrich-max-tokens`. The model is `--enrich-model PROJECT/LOCATION/NAME` for
+`vertex`; for a [chat-completions endpoint](#chat-completions-endpoints-experimental) it is `--enrich-provider chat_completions
+--enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` still writes its backfill as
 three files beside the Pipeline, described below, for a Pipeline in either form.
 
 ## What a run commits, and what stops it
@@ -245,6 +247,9 @@ placeholder token. `clyote enrich` sends a `file://` audio path inline only to a
 The price list in `enrich.<stage>.model.pricing` applies to all models in the stage. It feeds the USD figures of reports and
 plans only: no limit is stated in USD. `clyote enrich` warns with `ENR-PRICING-MISSING` and reports zero USD when prices are
 absent.
+Both `clyote run --plan` and `clyote show pipeline --stage` name the host the rows go to, as text and as `host` in `--json`:
+the host of `model.endpoint` when it is set, else the Vertex host of `model.location`.
+
 **Cost per operation.** `clyote run --plan` and `clyote show pipeline --stage` print, for every operation, the model it will
 call and its cost line, and `--json` carries the same as `model` and `cost` (`model`, `model_overridden`, `mode`,
 `online`, `batch`, `price_source`). The only price data is `enrich.<stage>.model.pricing`: no price is stored anywhere else and

@@ -1,7 +1,7 @@
 Stage herbarium-memos-enriched
   Input stream: survey_memos
   Mode: online
-  Model: vertex gemini-2.5-flash (example-project, us-central1)
+  Model: vertex gemini-2.5-flash (example-project, us-central1), rows go to us-central1-aiplatform.googleapis.com
   Limits:
     Per call: input not limited, output at most 8,192 tokens a call.
     Stage (enrich.herbarium-memos-enriched.budget.max_tokens): 50,000,000 tokens, period day; used 0, remaining 50,000,000.

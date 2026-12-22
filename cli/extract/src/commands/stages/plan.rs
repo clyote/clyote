@@ -2,6 +2,8 @@
 //! stages may cost. It checks each stage offline as a run does, asks a kind that calls a model
 //! what it would call, and writes nothing.
 
+use std::process::{Command, Stdio};
+
 use clyote_core::transform::Step;
 use clyote_runtime::exit::EXIT_SUCCESS;
 use clyote_runtime::result::Console;
@@ -18,6 +20,8 @@ struct Planned<'a> {
     /// Whether this run, with these options, would run it.
     runs: bool,
     ceiling: Option<Ceiling>,
+    /// The host the rows go to, when a run of the stage sends them out.
+    host: Option<String>,
     /// What the kind counted over the rows committed now: its text, or its JSON object.
     estimate: Option<Result<String, i32>>,
 }
@@ -59,7 +63,7 @@ pub(super) fn plan(
             if !args.backfill.is_empty() {
                 child.arg("--backfill").arg(args.backfill.join(","));
             }
-            child.stderr(std::process::Stdio::inherit());
+            child.stderr(Stdio::inherit());
             match child.output() {
                 Ok(output) if output.status.success() => {
                     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -75,6 +79,12 @@ pub(super) fn plan(
             step,
             runs: stages.runs(step, args),
             ceiling: (kind.ceiling)(block),
+            // Only a kind that calls a model sends rows out; its own description says where.
+            host: if kind.costs_money {
+                host_of(&mut child(step, &program, kind.show, pipeline))
+            } else {
+                None
+            },
             estimate,
         });
     }
@@ -89,6 +99,16 @@ pub(super) fn plan(
         }
     }
     EXIT_SUCCESS
+}
+
+/// The host the description of a stage names for its model, when `describe` could give one.
+fn host_of(describe: &mut Command) -> Option<String> {
+    let output = describe.arg("--json").stderr(Stdio::null()).output().ok()?;
+    let description: Value = serde_json::from_slice(&output.stdout).ok()?;
+    description
+        .pointer("/stages/0/model/host")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// The streams the extraction reads, each with its sync mode.
@@ -126,6 +146,9 @@ fn as_json(id: &str, extraction: Option<&Value>, planned: &[Planned<'_>]) -> Val
                 "tool": planned.step.tool.key(),
                 "runs": planned.runs,
             });
+            if let Some(host) = &planned.host {
+                entry["host"] = json!(host);
+            }
             if let Some(ceiling) = &planned.ceiling {
                 entry["ceiling"] = ceiling.json();
             }
@@ -172,6 +195,9 @@ fn as_text(
             (false, _) => "runs only with --with-enrich".to_owned(),
         };
         lines.push(format!("{}: {runs}.", name(planned.step)));
+        if let Some(host) = &planned.host {
+            lines.push(format!("  Its rows go to {host}."));
+        }
         if let Some(ceiling) = &planned.ceiling {
             lines.push(format!("  {}", ceiling.line()));
         }

@@ -72,6 +72,9 @@ pub(crate) struct Ceiling {
     /// USD: every token of the limit at the highest of the model's prices. `None` without a
     /// limit or without prices.
     pub(crate) max_usd: Option<f64>,
+    /// Whether the tokens of a request are estimated before it is sent, not counted: a
+    /// `chat_completions` endpoint has no count, so a run may pass the limit by the error.
+    pub(crate) approximate: bool,
 }
 
 impl Ceiling {
@@ -84,14 +87,25 @@ impl Ceiling {
             .period
             .as_ref()
             .map_or(String::new(), |period| format!(" each {period}"));
-        match self.max_usd {
+        let (most, no_more) = if self.approximate {
+            ("About", "about")
+        } else {
+            ("At most", "no more than")
+        };
+        let mut line = match self.max_usd {
             Some(usd) => format!(
-                "At most {tokens} tokens{each} (budget.max_tokens): no more than ${usd:.2} at the model's prices."
+                "{most} {tokens} tokens{each} (budget.max_tokens): {no_more} ${usd:.2} at the model's prices."
             ),
             None => format!(
-                "At most {tokens} tokens{each} (budget.max_tokens). Set model.pricing to see it in USD."
+                "{most} {tokens} tokens{each} (budget.max_tokens). Set model.pricing to see it in USD."
             ),
+        };
+        if self.approximate {
+            line.push_str(
+                " This provider's tokens are estimated before a call, so a run may pass the limit a little before it stops.",
+            );
         }
+        line
     }
 
     pub(crate) fn json(&self) -> Value {
@@ -99,6 +113,7 @@ impl Ceiling {
             "max_tokens": self.max_tokens,
             "period": self.period,
             "max_usd": self.max_usd,
+            "approximate": self.approximate,
         })
     }
 }
@@ -123,5 +138,7 @@ fn token_ceiling(block: &Value) -> Ceiling {
         max_usd: max_tokens
             .zip(highest)
             .map(|(tokens, price)| tokens as f64 * price / 1_000_000.0),
+        approximate: block.pointer("/model/provider").and_then(Value::as_str)
+            == Some("chat_completions"),
     }
 }

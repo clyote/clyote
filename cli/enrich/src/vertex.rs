@@ -41,15 +41,27 @@ impl<A> std::fmt::Debug for VertexModel<A> {
     }
 }
 
+/// The host a model's requests go to: that of `endpoint` when one is set, with its port if it
+/// names one, else the host of the Vertex API in `location`.
+pub(crate) fn host(endpoint: Option<&str>, location: &str) -> String {
+    match endpoint {
+        Some(endpoint) => {
+            let rest = endpoint
+                .split_once("://")
+                .map_or(endpoint, |(_, rest)| rest);
+            let authority = rest.split('/').next().unwrap_or_default();
+            authority.to_ascii_lowercase()
+        }
+        None if location == "global" => "aiplatform.googleapis.com".to_owned(),
+        None => format!("{location}-aiplatform.googleapis.com"),
+    }
+}
+
 impl VertexModel {
     /// ADC and the cloud-platform scope, with a regional or global Vertex endpoint.
     pub fn production(config: VertexConfig) -> Result<Self, ModelError> {
         validate_config(&config)?;
-        let host = if config.location == "global" {
-            "aiplatform.googleapis.com".to_owned()
-        } else {
-            format!("{}-aiplatform.googleapis.com", config.location)
-        };
+        let host = host(None, &config.location);
         Ok(Self {
             auth: GoogleAdcTokenProvider::with_scopes(&[
                 "https://www.googleapis.com/auth/cloud-platform",

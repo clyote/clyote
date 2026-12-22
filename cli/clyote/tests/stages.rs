@@ -379,6 +379,10 @@ fn a_plan_of_a_run_sends_nothing_and_writes_nothing() {
         plan["stages"][1]["ceiling"]["max_tokens"], 5_000_000,
         "{plan}"
     );
+    let host = plan["stages"][1]["host"]
+        .as_str()
+        .expect("the model's host");
+    assert!(host.starts_with("127.0.0.1:"), "{plan}");
     assert!(bundle.source.seen().is_empty(), "{stderr}");
     assert!(bundle.model.seen().is_empty(), "{stderr}");
     assert!(!bundle.dir.join("data").exists(), "{stderr}");
@@ -497,6 +501,35 @@ fn an_enrich_stage_runs_against_a_chat_completions_endpoint() {
             .all(|seen| seen.path == "/v1/chat/completions")
     );
     assert!(bundle.model.seen().is_empty());
+}
+
+#[test]
+fn the_chat_completions_stage_that_create_writes_passes_its_own_check() {
+    let bundle = Bundle::new("chat-added", "SELECT id, name FROM items", "string", "");
+
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "create",
+        "stage",
+        "more-notes",
+        "--kind",
+        "enrich",
+        "--enrich-input",
+        "text:name",
+        "--enrich-provider",
+        "chat_completions",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-model",
+        "local-model",
+        "--enrich-max-tokens",
+        "1000",
+    ]);
+
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(!stderr.contains("warning"), "{stderr}");
+    let (code, stdout, stderr) = bundle.clyote(&["validate"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(bundle.source.seen().is_empty());
 }
 
 #[test]

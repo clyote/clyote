@@ -418,3 +418,16 @@ fn token_count_requires_valid_totals_and_audio_cannot_exceed_total() {
         );
     }
 }
+
+#[test]
+fn the_host_named_is_the_host_the_requests_go_to() {
+    assert_eq!(host(None, "global"), "aiplatform.googleapis.com");
+    assert_eq!(
+        host(None, "europe-west1"),
+        "europe-west1-aiplatform.googleapis.com"
+    );
+    assert_eq!(
+        host(Some("https://Models.Example:8443/v1"), ""),
+        "models.example:8443"
+    );
+}

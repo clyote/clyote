@@ -382,3 +382,53 @@ fn t51_each_refusal_comes_before_any_write() {
         assert_eq!(bundle.files(), before, "{flags:?} wrote");
     }
 }
+
+#[test]
+fn a_chat_completions_stage_is_added_with_its_endpoint_and_model() {
+    let bundle = Bundle::new();
+    succeeded(&bundle.add(&[
+        "--kind",
+        "enrich",
+        "--enrich-input",
+        "text:name",
+        "--enrich-provider",
+        "chat_completions",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-model",
+        "org/local-model",
+        "--enrich-api-key-secret",
+        "env:MODEL_KEY",
+        "--enrich-max-tokens",
+        "5000000",
+        "--enrich-key",
+        "name",
+    ]));
+    let text = bundle.text();
+    for written in [
+        "chat_completions",
+        "http://127.0.0.1:8000/v1",
+        "org/local-model",
+        "env:MODEL_KEY",
+    ] {
+        assert!(text.contains(written), "{written}: {text}");
+    }
+    let other = Bundle::new();
+    let before = other.files();
+    let output = other.add(&[
+        "--kind",
+        "enrich",
+        "--enrich-input",
+        "text:name",
+        "--enrich-model",
+        "p/l/n",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-max-tokens",
+        "10",
+        "--enrich-key",
+        "name",
+    ]);
+    assert_eq!(refusals(&output), ["CLY-PIPELINE-ADD-REFUSED"]);
+    assert_eq!(other.files(), before);
+}

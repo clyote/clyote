@@ -267,6 +267,7 @@ fn model_value(block: &EnrichBlock) -> Value {
     let mut model = json!({
         "provider": block.model.provider.name(),
         "name": block.model.name,
+        "host": host(block),
         "pricing": block.model.pricing.map(|p| json!({
             "input_text": p.input_text,
             "input_audio": p.input_audio,
@@ -284,24 +285,24 @@ fn model_value(block: &EnrichBlock) -> Value {
     model
 }
 
+/// The host the rows of the stage go to.
+fn host(block: &EnrichBlock) -> String {
+    crate::vertex::host(block.model.endpoint.as_deref(), &block.model.location)
+}
+
 /// The model in one line of the text description.
 fn model_line(block: &EnrichBlock) -> String {
     let model = &block.model;
-    match model.provider {
-        Provider::Vertex => format!(
-            "{} {} ({}, {})",
-            model.provider.name(),
-            model.name,
-            model.project,
-            model.location
-        ),
-        Provider::ChatCompletions => format!(
-            "{} {} ({})",
-            model.provider.name(),
-            model.name,
-            model.endpoint.as_deref().unwrap_or_default()
-        ),
-    }
+    let settings = match model.provider {
+        Provider::Vertex => format!("{}, {}", model.project, model.location),
+        Provider::ChatCompletions => model.endpoint.clone().unwrap_or_default(),
+    };
+    format!(
+        "{} {} ({settings}), rows go to {}",
+        model.provider.name(),
+        model.name,
+        host(block)
+    )
 }
 
 /// The whole `--json` description.

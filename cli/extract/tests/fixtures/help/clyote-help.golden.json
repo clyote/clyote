@@ -470,12 +470,40 @@
           "help": "The output table's key, COLUMN[,COLUMN]. Default the stream's primary key"
         },
         {
-          "long": "--enrich-model",
-          "value_name": "P/L/N",
+          "long": "--enrich-provider",
+          "value_name": "ENRICH_PROVIDER",
+          "value_type": "string",
+          "possible_values": [
+            "vertex",
+            "chat_completions"
+          ],
+          "required": false,
+          "repeatable": false,
+          "help": "The model provider: vertex, the default, or chat_completions, any endpoint that takes the chat-completions request (experimental)"
+        },
+        {
+          "long": "--enrich-endpoint",
+          "value_name": "URL",
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The model, PROJECT/LOCATION/NAME"
+          "help": "The base URL of a chat_completions endpoint: HTTPS, or HTTP on a loopback host with a port"
+        },
+        {
+          "long": "--enrich-model",
+          "value_name": "MODEL",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The model: the name a chat_completions endpoint takes, or PROJECT/LOCATION/NAME for vertex"
+        },
+        {
+          "long": "--enrich-api-key-secret",
+          "value_name": "REF",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The secret reference of the endpoint's key, such as env:NAME, never the key itself"
         },
         {
           "long": "--enrich-max-tokens",

@@ -29,3 +29,20 @@ fn only_a_pipeline_with_a_stage_has_stages() {
     assert!(has_stages(&json!({"enrich": {"b": {}}})));
     assert!(!has_stages(&json!({"streams": [{"name": "items"}]})));
 }
+
+#[test]
+fn a_ceiling_over_estimated_tokens_says_about() {
+    let line = |provider: &str| {
+        let block = json!({
+            "budget": {"max_tokens": 1000},
+            "model": {"provider": provider, "pricing": {"input_text": 1.0, "output": 2.0}},
+        });
+        (kind::of(Tool::Enrich).ceiling)(&block)
+            .expect("an enrich stage has a ceiling")
+            .line()
+    };
+
+    assert!(line("vertex").starts_with("At most 1000 tokens"));
+    assert!(line("chat_completions").starts_with("About 1000 tokens"));
+    assert!(line("chat_completions").contains("may pass the limit"));
+}

@@ -35,6 +35,7 @@
       },
       "mode": "online",
       "model": {
+        "host": "us-central1-aiplatform.googleapis.com",
         "location": "us-central1",
         "name": "gemini-2.5-flash",
         "pricing": {
