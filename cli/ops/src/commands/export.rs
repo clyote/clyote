@@ -25,6 +25,8 @@ use clyote_core::diagnostic_registry::with_hint;
 #[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_core::execution::{DestinationConfig, DestinationFormat, ExecutionError};
 #[cfg(any(feature = "local", feature = "gcs"))]
+use clyote_core::transform::{Tool, stages};
+#[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, Exit};
 
@@ -46,8 +48,12 @@ pub(crate) struct ExportArgs {
     #[arg(long, value_name = "PATH")]
     pipeline: PathBuf,
     /// Limit the export to one committed stream: its name, `namespace/name`, or raw stream key.
+    /// With `--stage`, to one table the stage writes.
     #[arg(long, value_name = "STREAM")]
     stream: Option<String>,
+    /// Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams.
+    #[arg(long, value_name = "ID")]
+    stage: Option<String>,
     /// Write each committed part as a plain file, in its own format, under this directory,
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(
@@ -151,10 +157,35 @@ fn supported_destination_types() -> &'static [&'static str] {
 
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
-    let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(|failure| {
+    let refused = |failure: clyote_core::ValidationFailure| {
         let code = clyote_runtime::load::operator_configuration_code(&failure);
         fail_with_diagnostics(args, json, code, &failure.0)
-    })?;
+    };
+    let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(refused)?;
+    // The commit pointers to read: the Pipeline's own, or one for each table of a stage.
+    let (loaded, pipelines) = match &args.stage {
+        None => {
+            let pipelines = vec![loaded.pipeline_id.clone()];
+            (loaded, pipelines)
+        }
+        Some(stage) => {
+            let document =
+                clyote_core::read_document_value(&args.pipeline, "pipeline").map_err(refused)?;
+            let tool = Tool::ALL
+                .into_iter()
+                .find(|tool| {
+                    stages(&document, *tool)
+                        .into_iter()
+                        .any(|entry| entry.id == stage)
+                })
+                .unwrap_or(Tool::Transform);
+            // A stage the file does not hold is refused here.
+            let loaded =
+                clyote_core::load_stage(&args.pipeline, tool, Some(stage)).map_err(refused)?;
+            let pipelines = stage_pipelines(&document[tool.key()][stage], stage, args, json)?;
+            (loaded, pipelines)
+        }
+    };
 
     #[cfg(feature = "local")]
     if loaded.destination_type == clyote_local::LOCAL_DESTINATION_TYPE {
@@ -204,7 +235,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
                 None,
             )
         })?;
-        return export_from_store(&mut store, &loaded, destination, args, json);
+        return export_from_store(&mut store, &loaded, &pipelines, destination, args, json);
     }
 
     #[cfg(feature = "gcs")]
@@ -223,7 +254,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
             clyote_gcs_client::GoogleStorageClient::default(),
         )
         .in_prefix(&destination.prefix);
-        return export_from_store(&mut store, &loaded, destination, args, json);
+        return export_from_store(&mut store, &loaded, &pipelines, destination, args, json);
     }
 
     Err(unsupported_destination(
@@ -248,8 +279,45 @@ fn unsupported_destination(args: &ExportArgs, json: bool, kind: &str) -> Exit {
     )
 }
 
+/// The pipeline `<stage>--<table>` of each table the stage writes, or of the one `--stream` names.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn stage_pipelines(
+    block: &serde_json::Value,
+    stage: &str,
+    args: &ExportArgs,
+    json: bool,
+) -> Result<Vec<String>, Exit> {
+    let tables: Vec<&str> = block["outputs"]
+        .as_object()
+        .map(|outputs| outputs.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    let wanted: Vec<String> = tables
+        .iter()
+        .filter(|table| args.stream.as_deref().is_none_or(|name| name == **table))
+        .map(|table| format!("{stage}--{table}"))
+        .collect();
+    if let Some(requested) = args.stream.as_deref()
+        && wanted.is_empty()
+    {
+        let message = format!(
+            "Unknown stream '{requested}'. Stage {stage} writes: {}.",
+            tables.join(", ")
+        );
+        return Err(emit_error(
+            args,
+            json,
+            EXIT_USAGE,
+            "export_stream_unknown",
+            Some(&message),
+        ));
+    }
+    Ok(wanted)
+}
+
 #[cfg(any(feature = "local", feature = "gcs"))]
 struct SelectedStream {
+    /// The pipeline whose pointer holds the stream.
+    pipeline: String,
     key: String,
     label: String,
     view: StreamView,
@@ -260,36 +328,51 @@ struct SelectedStream {
 fn export_from_store<S: CommitControlPort>(
     store: &mut S,
     loaded: &clyote_core::ValidatedConfiguration,
+    pipelines: &[String],
     destination: &DestinationConfig,
     args: &ExportArgs,
     json: bool,
 ) -> Result<ExitCode, Exit> {
-    let pointer_object = store
-        .read(&pointer_path(&loaded.pipeline_id), READ_TIMEOUT)
-        .map_err(|error| {
+    let mut committed: Vec<(String, String, StreamView)> = Vec::new();
+    for pipeline in pipelines {
+        let Some(pointer_object) =
+            store
+                .read(&pointer_path(pipeline), READ_TIMEOUT)
+                .map_err(|error| {
+                    emit_error(
+                        args,
+                        json,
+                        EXIT_NOT_STARTED,
+                        operator_commit_error(&error),
+                        None,
+                    )
+                })?
+        else {
+            continue;
+        };
+        let pointer = parse_pointer_object(&pointer_object).map_err(|error| {
             emit_error(
                 args,
                 json,
-                EXIT_NOT_STARTED,
+                EXIT_FAILURE,
                 operator_commit_error(&error),
                 None,
             )
-        })?
-        .ok_or_else(|| {
-            let message = format!("No commit found for pipeline '{}'.", loaded.pipeline_id);
-            emit_error(args, json, EXIT_FAILURE, PIPELINE_NOT_FOUND, Some(&message))
         })?;
-    let pointer = parse_pointer_object(&pointer_object).map_err(|error| {
-        emit_error(
-            args,
-            json,
-            EXIT_FAILURE,
-            operator_commit_error(&error),
-            None,
-        )
-    })?;
-    if pointer.streams.is_empty() {
-        let message = format!("No commit found for pipeline '{}'.", loaded.pipeline_id);
+        committed.extend(
+            pointer
+                .streams
+                .into_iter()
+                .map(|(key, view)| (pipeline.clone(), key, view)),
+        );
+    }
+    if committed.is_empty() {
+        let message = match &args.stage {
+            Some(stage) => format!(
+                "No commit found for pipeline '{stage}': the stage has written no rows yet."
+            ),
+            None => format!("No commit found for pipeline '{}'.", loaded.pipeline_id),
+        };
         return Err(emit_error(
             args,
             json,
@@ -298,53 +381,37 @@ fn export_from_store<S: CommitControlPort>(
             Some(&message),
         ));
     }
-    let mut available: Vec<(String, String)> = pointer
-        .streams
-        .keys()
-        .map(|key| (stream_label(key), key.clone()))
-        .collect();
-    available.sort();
+    committed.sort_by_cached_key(|(_, key, _)| (stream_label(key), key.clone()));
 
-    let chosen_keys: Vec<(String, String)> = if let Some(requested) = args.stream.as_deref() {
-        let matched = if pointer.streams.contains_key(requested) {
-            Some((stream_label(requested), requested.to_owned()))
+    // With `--stage`, `--stream` has already chosen the pipelines.
+    if let Some(requested) = args.stream.as_deref().filter(|_| args.stage.is_none()) {
+        let by_label = stream_key_of_label(requested);
+        let wanted = if committed.iter().any(|(_, key, _)| key == requested) {
+            requested.to_owned()
         } else {
-            let by_label = stream_key_of_label(requested);
-            pointer
-                .streams
-                .contains_key(&by_label)
-                .then(|| (stream_label(&by_label), by_label))
+            by_label
         };
-        match matched {
-            Some(found) => vec![found],
-            None => {
-                let existing = available
-                    .iter()
-                    .map(|(label, _)| label.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let message =
-                    format!("Unknown stream '{requested}'. Committed streams: {existing}.");
-                return Err(emit_error(
-                    args,
-                    json,
-                    EXIT_USAGE,
-                    "export_stream_unknown",
-                    Some(&message),
-                ));
-            }
+        if !committed.iter().any(|(_, key, _)| *key == wanted) {
+            let existing = committed
+                .iter()
+                .map(|(_, key, _)| stream_label(key))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let message = format!("Unknown stream '{requested}'. Committed streams: {existing}.");
+            return Err(emit_error(
+                args,
+                json,
+                EXIT_USAGE,
+                "export_stream_unknown",
+                Some(&message),
+            ));
         }
-    } else {
-        available
-    };
+        committed.retain(|(_, key, _)| *key == wanted);
+    }
 
-    let mut selected = Vec::with_capacity(chosen_keys.len());
-    for (label, key) in chosen_keys {
-        let view = pointer
-            .streams
-            .get(&key)
-            .expect("selected key comes from pointer.streams")
-            .clone();
+    let mut selected = Vec::with_capacity(committed.len());
+    for (pipeline, key, view) in committed {
+        let label = stream_label(&key);
         if !valid_identity(&view.identity) {
             return Err(emit_error(
                 args,
@@ -354,8 +421,8 @@ fn export_from_store<S: CommitControlPort>(
                 Some("Committed stream view carries an invalid output identity."),
             ));
         }
-        let objects = view_objects(store, &loaded.pipeline_id, &key, &view, READ_TIMEOUT).map_err(
-            |error| {
+        let objects =
+            view_objects(store, &pipeline, &key, &view, READ_TIMEOUT).map_err(|error| {
                 emit_error(
                     args,
                     json,
@@ -363,8 +430,7 @@ fn export_from_store<S: CommitControlPort>(
                     operator_commit_error(&error),
                     None,
                 )
-            },
-        )?;
+            })?;
         for object in &objects {
             if object.generation == 0
                 || !valid_digest(&object.sha256)
@@ -381,6 +447,7 @@ fn export_from_store<S: CommitControlPort>(
             }
         }
         selected.push(SelectedStream {
+            pipeline,
             key,
             label,
             view,
@@ -789,7 +856,7 @@ fn resolve_schema_document<S: CommitControlPort>(
 ) -> Result<serde_json::Value, Exit> {
     if let Some(document) = read_schema_document(
         store,
-        &loaded.pipeline_id,
+        &stream.pipeline,
         &stream.view.identity.schema,
         READ_TIMEOUT,
     )

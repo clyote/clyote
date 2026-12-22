@@ -789,6 +789,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         [
             DESTINATION_PIPELINE,
             STREAM,
+            STAGE,
             optional(
                 "max_records",
                 Kind::Integer { min: 1, max: 10000 },

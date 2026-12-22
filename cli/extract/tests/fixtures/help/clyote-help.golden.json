@@ -2071,7 +2071,15 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Limit the export to one committed stream: its name, `namespace/name`, or raw stream key"
+          "help": "Limit the export to one committed stream: its name, `namespace/name`, or raw stream key. With `--stage`, to one table the stage writes"
+        },
+        {
+          "long": "--stage",
+          "value_name": "ID",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams"
         },
         {
           "long": "--out",
