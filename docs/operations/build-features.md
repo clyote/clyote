@@ -349,25 +349,9 @@ There is one image: its entrypoint is `clyote`, and an operator command is run w
 
 ### Hosted release binaries
 
-The figures below come from the release job of `v0.1.0-rc.1` ([run 49304940475](https://github.com/juniorverli/runnel/actions/runs/49304940475)) and from nothing else: a number measured on another build, machine or commit does not belong here. They are the sizes of the files the release workflow publishes, built with the default features of each binary (`http`, `gcs`, `localfs`, `secrets`, `otel-otlp` for `clyote`; see [Features](#features)). That release published five executables; one executable now holds every command, and its size is not stated here until a release measures it. The figures are not refreshed on this page: each release publishes its own numbers as the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` ([Release procedure](release.md)).
+Every release measures its own files and publishes the numbers beside them, so they are not copied to this page. On the [releases page](https://github.com/clyote/clyote-cli/releases), the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` state the sizes ([Release procedure](release.md)).
 
-Published archives (`.tar.gz`, compressed), as listed on the [release page](https://github.com/juniorverli/runnel/releases/tag/v0.1.0-rc.1):
-
-| Binary | Linux `amd64` bytes | Linux `arm64` bytes |
-| --- | ---: | ---: |
-| `clyote` | 21,832,452 | 20,175,461 |
-| `clyote-transform` | 59,749,018 | 55,968,077 |
-| `clyote enrich` | 24,193,186 | 22,219,691 |
-| `clyote ops` | 20,952,405 | 19,341,280 |
-| `clyote mcp` | 3,759,057 | 3,475,714 |
-
-The binary itself, unpacked: the release job reports the size of the `clyote` executable only (`binary-size-amd64.txt`, `binary-size-arm64.txt`).
-
-| Binary | Linux `amd64` bytes | Linux `arm64` bytes |
-| --- | ---: | ---: |
-| `clyote` | 55,459,328 | 46,359,712 |
-
-The sizes of the other four executables unpacked are not reported by the job and are not stated. The sections below are measurements of older builds on a different machine and stay as the history they are.
+The sections below are measurements of older builds on a different machine and stay as the history they are.
 
 ### Measured builds and crate counts (2026-11-19 loading audit)
 

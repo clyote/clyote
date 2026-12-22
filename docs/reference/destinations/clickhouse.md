@@ -17,11 +17,11 @@
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: reads the control table. `reset state`: not verified for this destination. `ops clean`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
-| Against a live service | Tested against statement-recording fakes and not run against a ClickHouse server in this release candidate. |
+| Against a live service | Tested against statement-recording fakes and not run against a ClickHouse server. |
 
 
 > [!WARNING]
-> **Experimental.** The ClickHouse destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The ClickHouse destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 >
 > Nothing on this page has run against a ClickHouse server. The adapter's tests check the exact
 > statements it sends and their order against a transport fake; the test that reads tables back

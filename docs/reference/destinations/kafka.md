@@ -20,7 +20,7 @@
 | Against a live service | Not run against a broker. A test file and a script for a disposable local broker are in the repository; see [Tests](#tests). |
 
 > [!NOTE]
-> **Experimental.** The Kafka-compatible destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against a broker in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Kafka-compatible destination is experimental: implemented and tested against stand-ins, not yet proven against a broker in this project's tests; behaviour and settings may change in a later release.
 >
 > This destination was written against the published Kafka protocol as the `rskafka` client speaks it. Its run tests use a recording stand-in for the brokers, and it has not been run against Apache Kafka, Redpanda or any other broker.
 

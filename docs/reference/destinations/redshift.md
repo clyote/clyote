@@ -21,7 +21,7 @@
 
 
 > [!NOTE]
-> **Experimental.** The Amazon Redshift destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Amazon Redshift destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 >
 > This destination was written against the published Amazon Redshift Data API description and has not been run against the live service. The offline tests drive the real runtime against a stand-in for the Data API that records every statement; they prove which statements are sent and in which order, not how Redshift answers them. [What was not verified](#what-was-not-verified) lists what rests on the documentation alone. The check that does run against the service, `redshift_serverless_incremental_round_trip` in `adapters/redshift/tests/runs.rs`, is ignored unless a workgroup is configured.
 

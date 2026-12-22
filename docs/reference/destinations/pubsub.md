@@ -21,7 +21,7 @@
 
 
 > [!NOTE]
-> **Experimental.** The Google Cloud Pub/Sub destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Google Cloud Pub/Sub destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 >
 > This destination was written against the published Pub/Sub REST reference. Its tests use a recording transport, and it has not been run against the live service.
 

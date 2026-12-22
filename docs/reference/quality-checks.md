@@ -1,7 +1,7 @@
 # Data-quality checks
 
 > [!NOTE]
-> **Experimental.** Quality checks are new in this release candidate. The four checks, the `quality` block and the result fields may change before 0.1.0. They are tested against the local directory and the Cloud Storage emulator of the regression battery, and against the core's unit tests. Other destinations see the same core code path and have no check-specific test of their own.
+> **Experimental.** The four quality checks, the `quality` block and the result fields may change in a later release. They are tested against the local directory and the Cloud Storage emulator of the regression battery, and against the core's unit tests. Other destinations see the same core code path and have no check-specific test of their own.
 
 A stream can declare checks on what a run is about to commit. Clyote evaluates them in the core, before it publishes, so they behave the same for every destination. A check that fails either stops the commit or is recorded and lets the commit go on.
 

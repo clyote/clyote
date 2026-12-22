@@ -21,7 +21,7 @@
 
 
 > [!NOTE]
-> **Experimental.** The Snowflake destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Snowflake destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 
 `type: snowflake` writes a run's records into tables of one Snowflake schema through the Snowflake
 SQL API v2 (`POST /api/v2/statements`) over HTTPS. There is no Snowflake driver and no C library.

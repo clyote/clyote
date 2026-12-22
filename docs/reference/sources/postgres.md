@@ -15,7 +15,7 @@
 
 
 > [!NOTE]
-> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service beyond a single live capture test; behaviour and settings may change.
+> **Experimental (`replication_method: cdc`).** Change capture on the PostgreSQL source is experimental: implemented and tested against stand-ins, not yet proven against the live service beyond a single live capture test; behaviour and settings may change.
 
 The `postgres` source type reads relational tables. It is a built-in source type beside `api`
 (HTTP APIs described by a manifest), with its own document (`kind: postgres`); it does not

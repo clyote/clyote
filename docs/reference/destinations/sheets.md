@@ -21,7 +21,7 @@
 
 
 > [!NOTE]
-> **Experimental.** The Google Sheets destination is experimental in this release candidate: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change before 0.1.0.
+> **Experimental.** The Google Sheets destination is experimental: implemented and tested against stand-ins, not yet proven against the live service in this project's tests; behaviour and settings may change in a later release.
 >
 > This destination was written against the published Google Sheets API v4 reference. Its tests use a recording transport, and it has not been run against the live service. In particular, nothing here has measured how large a single `spreadsheets.batchUpdate` or `values:append` request the service accepts, so the request bounds below are this project's own choice and untested against it.
 
