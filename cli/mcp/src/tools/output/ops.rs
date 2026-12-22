@@ -245,7 +245,7 @@ fn stopped() -> Value {
     )
 }
 
-/// `clyote ops gc`: the report of a Cloud Storage destination, or of a local one.
+/// `clyote ops clean`: the report of a Cloud Storage destination, or of a local one.
 fn gc() -> Value {
     let files = |items: Value| {
         object(

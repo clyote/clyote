@@ -37,12 +37,19 @@ const ROWS: &[Row] = &[
         code: "CLY-CONFIGURATION-INVALID",
     },
     Row {
-        args: &["gc", "--pipeline", "missing.yaml"],
+        args: &["clean", "--pipeline", "missing.yaml", "--plan"],
         exit: 2,
         code: GC_CODE,
     },
     Row {
-        args: &["gc", "--min-age-hours", "0"],
+        args: &[
+            "clean",
+            "--pipeline",
+            "missing.yaml",
+            "--plan",
+            "--min-age-hours",
+            "0",
+        ],
         exit: 2,
         code: "gc_scope_invalid",
     },

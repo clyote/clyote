@@ -1813,7 +1813,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
+          "help": "Arguments of `clyote ops`, as `clyote ops clean orders` passes `clean orders`"
         }
       ]
     },

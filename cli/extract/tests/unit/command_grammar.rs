@@ -50,9 +50,6 @@ const SYNONYMS: &[&str] = &[
     "dry-run",
 ];
 
-/// Commands that still carry such a word, until one `ops` command takes both.
-const PENDING: &[&str] = &["ops gc", "enrich cache prune"];
-
 /// Vendors, clouds and storage formats, which shared help does not name. A command may say its own
 /// words.
 const VENDORS: &[&str] = &[
@@ -164,7 +161,7 @@ fn tree() -> Vec<Entry> {
     ))
     .expect("the golden of enrich");
     all.extend(entries(Some("enrich"), &enrich, |path| {
-        matches!(path[0].as_str(), "eval" | "taxonomy" | "ledger" | "cache")
+        matches!(path[0].as_str(), "eval" | "taxonomy" | "ledger")
     }));
     all
 }
@@ -188,8 +185,7 @@ fn no_command_says_a_verb_with_another_word() {
             found.insert(entry.path());
         }
     }
-    let pending: BTreeSet<String> = PENDING.iter().map(|path| (*path).to_owned()).collect();
-    assert_eq!(found, pending);
+    assert_eq!(found, BTreeSet::new());
 }
 
 #[test]

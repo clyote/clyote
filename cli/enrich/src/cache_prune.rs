@@ -1,4 +1,4 @@
-//! `clyote enrich cache prune`: the field entries of the analysis kind that no pipeline references any more.
+//! `clyote ops clean --cache`, run here: the field entries of the analysis kind that no pipeline references any more.
 //!
 //! A field's entry is the archive of a paid answer, so a removed field keeps its entries: nothing is
 //! deleted by a run. The prune is plan-first. It reads the pipelines given, computes the digest of
@@ -177,7 +177,7 @@ pub fn prune(args: &PruneArgs, console: &mut dyn Console) -> u8 {
             if args.delete {
                 format!(", {deleted} deleted")
             } else {
-                ": nothing deleted without --delete".to_owned()
+                ", none removed".to_owned()
             }
         ));
     }

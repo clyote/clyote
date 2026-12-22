@@ -933,23 +933,23 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
-    command_tool!(
-        "ops_gc",
-        "Collect staged objects not referenced by committed state.",
-        Class::Read,
-        true,
-        Some(Companion::Ops),
-        ["gc"],
-        [
+    Tool {
+        name: "ops_gc",
+        title: "Collect staged objects not referenced by committed state.",
+        description: "Collect staged objects not referenced by committed state.",
+        class: Class::Read,
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             optional("files", Kind::Boolean, "List file staging objects."),
             TIMEOUT,
             optional("delete", Kind::Boolean, "Delete eligible objects."),
             OPTIONAL_CONFIRM,
         ],
-        [],
-        ["--json"]
-    ),
+        call: ops_gc,
+    },
     command_tool!(
         "ops_history_audit",
         "Verify a committed archive chain.",

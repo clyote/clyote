@@ -488,7 +488,7 @@ trees, and `clyote transform help --json` or `clyote enrich help --json` the sam
 
 ## Operator commands
 
-`clyote ops` (`clyote ops`) provides `export`, `history`, `gc`, `repartition`, `migrate`, `attachments`,
+`clyote ops` (`clyote ops`) provides `clean`, `export`, `history`, `repartition`, `migrate`, `attachments`,
 and `flat-parts`.
 
 With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote transform` and `clyote enrich` except `help` and

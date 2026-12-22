@@ -14,7 +14,7 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 | `clyote enrich status` | Read only. Lists the batch jobs of a stage and their phase, the holds of the installation ledger (one for each open batch job and one for each running invocation) and the tokens used in the period at each level. No model is called and nothing is written or released. Exit code 0 or 2. See [Token limits](#token-limits). |
 | `clyote enrich eval` | Runs one operation over a small labelled set for two or more models and prints each model's agreement with the labels and its cost. It calls the models. Unverified: see [Evaluating models on a labelled set](#evaluating-models-on-a-labelled-set). |
 | `clyote enrich run` | Enriches the window and commits each output table as the pipeline `<pipeline>--<table>`. `--backfill <field>[,<field>]` fills named analysis fields for the rows that lack them, from the start of the input. |
-| `clyote enrich cache prune` | Lists the analysis field entries that no pipeline references and, with `--delete`, removes the unreferenced ones older than `--retention-days` (30). See [Analysis](#analysis-fields-cached-one-by-one). |
+| `clyote ops clean <pipeline> --cache` | Removes the analysis field entries that no pipeline references and that are older than `--retention-days` (30); `--plan` lists them. See [Analysis](#analysis-fields-cached-one-by-one). |
 | `clyote enrich ledger release` | Takes back the reservations of a `clyote enrich run` that died, by the ledger entry it printed (`--entry ID`). See [Token limits](#token-limits). |
 | `clyote enrich taxonomy propose` | Drafts a taxonomy for a smart classification from a sample of the texts it reads. See below. |
 | `clyote enrich taxonomy approve` | Checks an edited draft, stamps it approved and writes the approved taxonomy file. See below. |
@@ -460,8 +460,9 @@ cx:
 - Adding a field asks it for the rows the run visits from then on. Old rows keep their values, and their new field
   stays null until a backfill.
 - Changing a field's instructions or schema asks that field again. A group is asked as a unit.
-- Removing a field keeps its cache entries. `clyote enrich cache prune --pipeline <path>` reports the entries no
-  pipeline references. `--delete --retention-days 30` removes the old ones; nothing is deleted without `--delete`.
+- Removing a field keeps its cache entries. `clyote ops clean <pipeline> --cache --plan` reports the entries no
+  pipeline references; name every other pipeline of the destination with `--keep`. With `--yes` it removes the old
+  ones (`--retention-days`, 30).
   On a local destination, pruning removes the cache entry from the index. A checkpoint can still hold
   its bytes while the checkpoint is referenced by other results or billed usage.
 - `clyote enrich run --backfill tone` fills a field for the rows that lack it: one call per such row, with only the missing
@@ -569,7 +570,7 @@ larger than one period's total completes over several periods and publishes once
 **The cache a stop leaves.** A paid answer is kept, create-only, at
 `[<prefix>/]_clyote/control/enrich/shared/cache/<operation>/<result id>.json` in the destination; for a local
 destination the same entries live in the checkpoint directory `.enrich-paid-<digest>` beside it. Nothing expires
-them: only `clyote enrich cache prune --delete` removes entries, and only the analysis-field entries that no pipeline
+them: only `clyote ops clean --cache` removes entries, and only the analysis-field entries that no pipeline
 references any more and that are older than `--retention-days` (30); an entry of any other operation stays until
 someone deletes it. A cached answer costs no tokens against any of the three limits when a later run reuses it:
 its tokens were counted once, when it was paid. If an entry is lost between runs (deleted, or the store was

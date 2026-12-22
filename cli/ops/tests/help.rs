@@ -27,7 +27,7 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
         &["history", "audit"][..],
         &["repartition"][..],
         &["repartition", "plan"][..],
-        &["gc"][..],
+        &["clean"][..],
     ] {
         let mut help_args = vec!["help"];
         help_args.extend_from_slice(path);
@@ -84,7 +84,7 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
         "attachments",
         "export",
         "flat-parts",
-        "gc",
+        "clean",
         "history",
         "migrate",
         "repartition",

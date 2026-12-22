@@ -944,6 +944,30 @@ fn destination_describe(
     Ok(command_report(clyote(server, id, admitted, argv)?))
 }
 
+/// `clyote ops clean`, which removes with `--yes` and only lists with `--plan`: the tool's `delete`
+/// says which.
+fn ops_gc(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["clean", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    arguments.flag("files", "--files", &mut argv);
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    let delete = arguments.value("delete") == Some(&Value::Bool(true));
+    argv.push(if delete { "--yes" } else { "--plan" }.into());
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
 fn destination_check(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1604,6 +1628,7 @@ mod tests {
             &["repair_plan", "repair_run", "repair_abandon"],
         ),
         ("clyote reset state", &["state_reset"]),
+        ("clyote ops clean", &["ops_gc", "enrich_cache_prune"]),
         ("clyote ops export", &["ops_export"]),
         ("clyote ops iceberg", &["iceberg_maintain"]),
     ];

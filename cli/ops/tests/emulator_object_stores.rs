@@ -1,10 +1,10 @@
 //! End-to-end `clyote ops` proofs against the three object-store emulators:
 //!
-//! - Cloud Storage (`floci-gcp`): `gc` (dry-run and `--delete`), `repartition plan` + `apply`
+//! - Cloud Storage (`floci-gcp`): `clean` (`--plan` and `--yes`), `repartition plan` + `apply`
 //!   (and idempotent replay), and `history audit`.
-//! - Amazon S3 (`floci`): `gc` and `repartition plan` are refused with
+//! - Amazon S3 (`floci`): `clean` and `repartition plan` are refused with
 //!   `CLY-DESTINATION-OPERATION-UNSUPPORTED`; `history audit` succeeds.
-//! - Azure Blob Storage (`floci-az`): `gc` and `repartition plan` are refused with
+//! - Azure Blob Storage (`floci-az`): `clean` and `repartition plan` are refused with
 //!   `CLY-DESTINATION-OPERATION-UNSUPPORTED`; `history audit` succeeds.
 //!
 //! Every test is `#[ignore]`d by default and returns early unless its emulator environment variable
@@ -332,11 +332,12 @@ streams:
 
         let envs = [("CLYOTE_GCS_LOOPBACK_ENDPOINT", endpoint.as_str())];
 
-        // 1. clyote ops gc (dry-run) runs cleanly against floci-gcp through CLYOTE_GCS_LOOPBACK_ENDPOINT.
+        // 1. clyote ops clean --plan runs cleanly against floci-gcp through CLYOTE_GCS_LOOPBACK_ENDPOINT.
         let (gc_out, gc_json) = run_ops(
             workspace.path(),
             &[
-                "gc",
+                "clean",
+                "--plan",
                 "--pipeline",
                 unpartitioned.to_str().unwrap(),
                 "--min-age-hours",
@@ -544,7 +545,13 @@ mod s3 {
         // gc and repartition are refused cleanly with CLY-DESTINATION-OPERATION-UNSUPPORTED.
         let (gc_out, gc_json) = run_ops(
             workspace.path(),
-            &["gc", "--pipeline", pipeline.to_str().unwrap(), "--json"],
+            &[
+                "clean",
+                "--plan",
+                "--pipeline",
+                pipeline.to_str().unwrap(),
+                "--json",
+            ],
             &envs,
         );
         assert_eq!(gc_out.status.code(), Some(2));
@@ -692,7 +699,13 @@ mod azure {
 
         let (gc_out, gc_json) = run_ops(
             workspace.path(),
-            &["gc", "--pipeline", pipeline.to_str().unwrap(), "--json"],
+            &[
+                "clean",
+                "--plan",
+                "--pipeline",
+                pipeline.to_str().unwrap(),
+                "--json",
+            ],
             &envs,
         );
         assert_eq!(gc_out.status.code(), Some(2));

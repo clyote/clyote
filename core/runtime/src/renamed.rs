@@ -43,7 +43,10 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("iceberg", "ops iceberg"),
     ("ops export", "export"),
     ("history", "ops history"),
-    ("gc", "ops gc"),
+    ("gc", "ops clean"),
+    ("ops gc", "ops clean"),
+    ("enrich cache prune", "ops clean --cache"),
+    ("enrich cache", "ops clean --cache"),
     ("repartition", "ops repartition"),
     ("attachments", "ops attachments"),
 ];

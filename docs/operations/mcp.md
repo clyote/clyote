@@ -129,7 +129,6 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote enrich eval` | None. It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell. |
 | `clyote enrich validate` | `enrich_validate` |
 | `clyote enrich describe` | `enrich_describe` |
-| `clyote enrich cache prune` | `enrich_cache_prune` |
 | `clyote enrich ledger release` | None. The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell. |
 | `clyote enrich taxonomy propose` | `enrich_taxonomy_propose` |
 | `clyote enrich taxonomy approve` | `enrich_taxonomy_approve` |
@@ -140,7 +139,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops attachments sync` | `ops_attachments_sync` |
 | `clyote ops export` | `ops_export` |
 | `clyote ops flat-parts` | `ops_flat_parts` |
-| `clyote ops gc` | `ops_gc` |
+| `clyote ops clean` | `ops_gc`, `enrich_cache_prune` |
 | `clyote ops history audit` | `ops_history_audit` |
 | `clyote ops history index` | `ops_history_index` |
 | `clyote ops iceberg` | `iceberg_maintain` |

@@ -359,7 +359,7 @@ fails closed on any lookup or `append_deduped` run that reaches it.
 
 Staged output under `<prefix>/_clyote/staging/<pipeline_id>/` is also never safe for an
 age-based lifecycle rule: committed views and history reference those objects in
-place. `clyote ops gc --pipeline <c>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
+place. `clyote ops clean <c>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
 documents and lists the staged parts nothing references: a path of exactly
 `<prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/<stream dir>/part-NNNNN.<avro|parquet|csv|orc|jsonl>`
 (`<stream dir>` is `stream=<name>`, or `stream=<namespace>.<name>`, each
@@ -371,13 +371,13 @@ view or view segment, in no history entry (inline or archived), outside the
 active attempt, last written at least `--min-age-hours` ago (24 by default, up to
 8760). These are parts of runs that failed or were superseded before publishing
 them; parts an overwrite replaced stay referenced by the history and are kept.
-`--delete` removes each at exactly the generation listed: one deleted or
+`--yes` removes each at exactly the generation listed: one deleted or
 rewritten since is reported as skipped, a failed deletion does not stop the
 others, and the command exits 1 if any failed. `--json` prints the found,
 deleted, skipped, failed and not-attempted lists.
 
 Landed raw files (`<prefix>/raw/<raw_path>/_files/<raw_name>/`, from a stream's `files` block) are collected
-the same way with `clyote ops gc --files`, which lists them without deleting; add `--delete` to remove them.
+the same way with `clyote ops clean --files --plan`, which lists them without deleting; with `--yes` it removes them.
 A file is a candidate when no row of a committed part carries its `gs://` path in `_clyote_file_path` and it
 was last updated at least seven days ago (a longer `--min-age-hours` wins; a reuse of the file refreshes the
 update time). The command reads that column of every committed part of the pipeline's stream views, by
@@ -386,15 +386,15 @@ nothing deleted and exit code 1. It deletes each file at the generation listed, 
 kept (`skipped`). With `--json` the result has a `files` object beside the staging lists. A lifecycle rule on
 `raw/*/_files/` is not safe for the same reason as one on staging: committed rows point at those objects.
 The local destination follows the same rule with the file's modification time as its age
-(`clyote_local::files_gc`). The local destination collects staged objects too: `clyote ops gc` on a local
-destination lists, and with `--delete` removes, the objects under `_clyote/staging/<pipeline_id>/` that no
+(`clyote_local::files_gc`). The local destination collects staged objects too: `clyote ops clean` on a local
+destination lists with `--plan`, and with `--yes` removes, the objects under `_clyote/staging/<pipeline_id>/` that no
 committed view or history references, that do not belong to the attempt the commit pointer names as active, and
 that were last written at least `--min-age-hours` ago, the same rule as the object stores. The staging of a run that
 is alive is therefore never touched, and neither is anything outside that folder, another pipeline's staging
 included. Each object is deleted at the generation listed, so one rewritten since is `skipped`. The store
 directory is read as a store: an entry that is a link, not a regular file, is skipped and never followed.
-`--files` adds the landed files. The command reads the `file://` paths, lists by default and deletes with
-`--delete`, refuses a directory that holds no commit pointer of the pipeline (`pipeline_not_found`), and with
+`--files` adds the landed files. The command reads the `file://` paths, lists with `--plan` and removes with
+`--yes`, refuses a directory that holds no commit pointer of the pipeline (`pipeline_not_found`), and with
 `--json` prints `{"path": ..., "staging": {...}, "files": {...}}`, where `files` is null without `--files`. Each
 object list (`found`, `deleted`, `skipped`, `failed`, `not_attempted`) carries `path`, `generation` and
 `updated_at` for staged objects and `path`, `bytes` and `modified` for files.

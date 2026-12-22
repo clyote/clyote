@@ -201,7 +201,7 @@ enum Command {
     },
     /// Clean up, audit and migrate what a destination stores.
     Ops {
-        /// Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`
+        /// Arguments of `clyote ops`, as `clyote ops clean orders` passes `clean orders`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,

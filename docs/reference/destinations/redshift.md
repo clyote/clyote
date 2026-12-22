@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `refuse`; removal: `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a recording transport inside this repository has run it, never a Redshift cluster. See [repair](../repair.md#repair-on-table-destinations). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `reset state`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `region`, `database`, `s3_bucket`, `iam_role_arn` |
 | Against a live service | Tested against a recording transport. Never run against a Redshift cluster. |
 

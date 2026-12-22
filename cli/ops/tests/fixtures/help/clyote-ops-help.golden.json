@@ -452,27 +452,46 @@
     },
     {
       "path": [
-        "gc"
+        "clean"
       ],
-      "about": "List, or delete with --delete, staged objects no commit references",
+      "about": "Remove staged objects, raw files or cache entries nothing references",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "none",
-      "effect_flags": {
-        "--delete": "deletes"
-      },
+      "effect": "deletes",
       "reaches": [
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix collected come from it and the documents it links"
+          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix cleaned come from it and the documents it links"
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "List what would be removed, and remove nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Remove without asking. Needed without a terminal"
         },
         {
           "long": "--min-age-hours",
@@ -506,14 +525,30 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Also collect landed raw files (`raw/<raw_path>/_files/`) that no committed row of the pipeline references. Only files last updated at least 7 days ago (or `--min-age-hours` when that is longer) are considered, and nothing is deleted unless every committed part was read to the end. Without `--delete` the files are only listed"
+          "help": "Also collect landed raw files (`raw/<raw_path>/_files/`) that no committed row of the pipeline references. Only files last updated at least 7 days ago (or `--min-age-hours` when that is longer) are considered, and nothing is removed unless every committed part was read to the end"
         },
         {
-          "long": "--delete",
+          "long": "--cache",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Delete the objects found; without it they are only listed"
+          "help": "Clean the result cache of the analysis fields instead: the entries that neither this pipeline nor a `--keep` one references. Name every pipeline that shares the destination"
+        },
+        {
+          "long": "--keep",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": true,
+          "help": "With --cache: another pipeline of the same destination, whose entries stay. Repeatable"
+        },
+        {
+          "long": "--retention-days",
+          "value_name": "DAYS",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --cache: days an unreferenced entry is kept before it may be removed (30 by default)"
         },
         {
           "long": "--json",
