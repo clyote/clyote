@@ -193,6 +193,69 @@ fn a_client_command_that_fails_is_reported() {
     assert_eq!(failure.code, COMMAND_FAILED);
 }
 
+/// A `claude` that is a shell: `claude mcp <verb>` runs the file `mcp` of the project, so the
+/// test says what each verb does without writing an executable.
+fn scripted_claude(machine: &Machine, script: &str) {
+    symlink("/bin/sh", machine.root.join("bin/claude")).unwrap();
+    machine.put("project/mcp", script);
+}
+
+#[test]
+fn a_failed_add_puts_the_removed_entry_back() {
+    let machine = Machine::new("restore", &[]);
+    let path = "home/.claude.json";
+    let before = "{\"mcpServers\": {\"other\": {\"command\": \"other\"}, \"clyote\": {\"command\": \"mine\", \"args\": [\"x\"], \"env\": {\"A\": \"b\"}}}}\n";
+    machine.put(path, before);
+    // Removing rewrites the file, as the client would, with a key of its own; adding fails.
+    scripted_claude(
+        &machine,
+        "case \"$1\" in\nremove) printf '%s' '{\"mcpServers\": {\"other\": {\"command\": \"other\"}}, \"later\": true}' > \"$HOME/.claude.json\" ;;\n*) echo 'no room' >&2; exit 1 ;;\nesac\n",
+    );
+    let mut command = add(Client::Claude, false);
+    command.at.force = true;
+    let failure = install(&machine.host, &command).unwrap_err();
+    assert_eq!(failure.code, COMMAND_FAILED);
+    assert!(failure.message.contains("no room"), "{}", failure.message);
+    assert!(
+        failure.message.contains("is back in"),
+        "{}",
+        failure.message
+    );
+    let written = machine.file(path);
+    let entry = |name: &str| jsonc::get(&written, &["mcpServers", name]).unwrap();
+    assert_eq!(
+        entry("clyote"),
+        Some(json!({"command": "mine", "args": ["x"], "env": {"A": "b"}}))
+    );
+    assert_eq!(entry("other"), Some(json!({"command": "other"})));
+    assert_eq!(
+        jsonc::get(&written, &["later"]).unwrap(),
+        Some(json!(true)),
+        "what the client wrote meanwhile stays"
+    );
+    assert_eq!(machine.file(&format!("{path}.clyote-backup")), before);
+}
+
+#[test]
+fn a_client_that_says_more_than_a_pipe_holds_is_not_stopped() {
+    let machine = Machine::new("loud", &[]);
+    // 200 KB on standard error, then a failure.
+    scripted_claude(
+        &machine,
+        "i=0\nwhile [ $i -lt 2000 ]; do printf '%0100d' 0 >&2; i=$((i+1)); done\nexit 3\n",
+    );
+    let started = Instant::now();
+    let failure = install(&machine.host, &add(Client::Claude, false)).unwrap_err();
+    assert!(started.elapsed() < COMMAND_DEADLINE);
+    assert_eq!(failure.code, COMMAND_FAILED);
+    assert!(
+        failure.message.contains("failed (exit status: 3)"),
+        "{}",
+        failure.message
+    );
+    assert!(failure.message.len() < 1000, "{}", failure.message.len());
+}
+
 #[test]
 fn a_missing_client_is_named_with_what_to_copy_and_nothing_is_written() {
     let machine = Machine::new("missing", &[]);

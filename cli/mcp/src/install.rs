@@ -14,8 +14,10 @@ mod toml;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use clap::{Args, ValueEnum};
@@ -34,6 +36,8 @@ const CONFLICT: &str = "CLY-MCP-INSTALL-CONFLICT";
 const COMMAND_FAILED: &str = "CLY-MCP-CLIENT-COMMAND-FAILED";
 /// How long a client's own command may take.
 const COMMAND_DEADLINE: Duration = Duration::from_secs(60);
+/// The most of a client's standard error that is kept.
+const MAX_SAID_BYTES: usize = 8 * 1024;
 /// What an editor replaces with the folder it has open.
 const WORKSPACE_FOLDER: &str = "${workspaceFolder}";
 
@@ -476,10 +480,12 @@ fn call(host: &Host, program: &Path, client: Client, args: &[String]) -> Result<
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| failed(format!("did not start: {error}.")))?;
+    // Read while the command runs: a full pipe would stop it.
+    let said = child.stderr.take().map(drain);
     let started = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() < COMMAND_DEADLINE => {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -489,16 +495,107 @@ fn call(host: &Host, program: &Path, client: Client, args: &[String]) -> Result<
                 return Err(failed("did not finish within 60 seconds.".to_owned()));
             }
         }
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|error| failed(format!("failed: {error}.")))?;
-    if output.status.success() {
+    };
+    if status.success() {
         return Ok(());
     }
-    let said = String::from_utf8_lossy(&output.stderr);
+    let said = said.map(|(kept, done)| {
+        // A process the command left behind may hold the pipe open: what came is enough.
+        let _ = done.recv_timeout(Duration::from_secs(1));
+        kept.lock().map(|kept| kept.clone()).unwrap_or_default()
+    });
+    let said = String::from_utf8_lossy(said.as_deref().unwrap_or_default());
     let said: String = said.trim().chars().take(600).collect();
-    Err(failed(format!("failed ({}): {said}", output.status)))
+    Err(failed(format!("failed ({status}): {said}")))
+}
+
+/// Empty `pipe` on a thread of its own, keeping its start. The receiver hears when it ends.
+fn drain(mut pipe: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, mpsc::Receiver<()>) {
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let (ended, done) = mpsc::channel();
+    let into = Arc::clone(&kept);
+    std::thread::spawn(move || {
+        let mut chunk = [0; 4096];
+        while let Ok(read @ 1..) = pipe.read(&mut chunk) {
+            if let Ok(mut into) = into.lock() {
+                let room = MAX_SAID_BYTES.saturating_sub(into.len());
+                into.extend_from_slice(&chunk[..read.min(room)]);
+            }
+        }
+        let _ = ended.send(());
+    });
+    (kept, done)
+}
+
+/// A client's entry that its own command replaces in two steps: remove, then add.
+struct Replacement<'a> {
+    config: &'a Config,
+    scope: Scope,
+    name: &'a str,
+    /// The file as it was read before.
+    text: &'a str,
+    remove: &'a [String],
+    add: &'a [String],
+}
+
+/// Run the two commands of `replacement`. When the add fails, the one entry that was removed is put
+/// back in the file as it is now, since the client may have written it meanwhile, and the failure
+/// says so.
+fn replace_with_command(
+    host: &Host,
+    found: &Path,
+    client: Client,
+    replacement: &Replacement<'_>,
+) -> Result<(), Failure> {
+    let &Replacement {
+        config,
+        scope,
+        name,
+        text,
+        remove,
+        add,
+    } = replacement;
+    let path: Option<Vec<&str>> = config.servers.map(|keys| {
+        let mut path = keys.to_vec();
+        path.push(name);
+        path
+    });
+    let previous = match &path {
+        Some(path) => jsonc::get(text, path).map_err(|why| uneditable(config, why))?,
+        None => None,
+    };
+    let copy = files::backup_of(&config.file);
+    std::fs::copy(&config.file, &copy).map_err(|error| {
+        Failure::new(
+            CONFIG_UNEDITABLE,
+            format!("{} cannot be copied: {error}.", config.file.display()),
+        )
+    })?;
+    call(host, found, client, remove)?;
+    let Err(mut failure) = call(host, found, client, add) else {
+        return Ok(());
+    };
+    let put_back = path.zip(previous).is_some_and(|(path, previous)| {
+        read(config)
+            .ok()
+            .and_then(|now| jsonc::set(&now.unwrap_or_default(), &path, &previous).ok())
+            .is_some_and(|edited| write(&config.file, &edited, scope).is_ok())
+    });
+    // Writing the file copied what the command left: the copy is of the file before it.
+    let _ = std::fs::write(&copy, text);
+    let outcome = if put_back {
+        format!(
+            "The `{name}` that was there is back in {}.",
+            config.file.display()
+        )
+    } else {
+        format!(
+            "The `{name}` that was there was removed and could not be put back: take it from {}.",
+            copy.display()
+        )
+    };
+    failure.message = format!("{} {outcome}", failure.message);
+    Err(failure)
 }
 
 fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
@@ -602,13 +699,25 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         }
         // A file with comments is edited here: not every client's command can read one.
         if let Some(add) = add.filter(|_| command_can_edit(client, text.as_deref())) {
-            if !client.add_replaces(scope)
-                && before.is_some()
-                && let Some(remove) = client.remove_command(scope, &at.name)
-            {
-                call(host, &found, client, &remove)?;
+            let remove = client
+                .remove_command(scope, &at.name)
+                .filter(|_| !client.add_replaces(scope) && before.is_some());
+            match remove {
+                Some(remove) => replace_with_command(
+                    host,
+                    &found,
+                    client,
+                    &Replacement {
+                        config: &config,
+                        scope,
+                        name: &at.name,
+                        text: text.as_deref().unwrap_or_default(),
+                        remove: &remove,
+                        add: &add,
+                    },
+                )?,
+                None => call(host, &found, client, &add)?,
             }
-            call(host, &found, client, &add)?;
             ran = Some(shown(client.program(), &add));
             // A command takes no variable names and no time limit: they are written after it.
             if config.servers.is_none() && (!entry.env_names.is_empty() || entry.effects) {
