@@ -40,7 +40,9 @@ use serde_json::{Map, Value, json};
 
 use crate::cdc_log::{self, Change, LogReading};
 use crate::charset;
-use crate::source::{bit_value, exact_decimal, mysql_type_to_json_schema, row_to_json};
+use crate::source::{
+    bit_value, count_nulled, exact_decimal, mysql_type_to_json_schema, row_to_json,
+};
 use crate::sql;
 use crate::table_layout::{self, Saved};
 
@@ -349,8 +351,8 @@ pub(crate) trait CaptureSession {
     fn execute(&mut self, statement: &str) -> Result<(), ExecutionError>;
     /// Read every row with each cell as text.
     fn text_rows(&mut self, statement: &str) -> Result<Vec<Vec<Option<String>>>, ExecutionError>;
-    /// Read every row as a JSON object.
-    fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError>;
+    /// Read every row as a JSON object, with the columns written as null ([`row_to_json`]).
+    fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError>;
 }
 
 pub(crate) struct ConnSession<'a> {
@@ -399,7 +401,7 @@ impl CaptureSession for ConnSession<'_> {
             .collect()
     }
 
-    fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError> {
+    fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
         // Prepared, so the server sends typed values as it does for a table read: the text
         // protocol would give every number and time of a snapshot as a string.
         let rows: Vec<Row> = self
@@ -622,7 +624,7 @@ fn read_binlog_status(session: &mut dyn CaptureSession) -> Result<BinlogCoord, E
 struct Snapshot {
     coord: BinlogCoord,
     columns: Vec<(String, String)>,
-    rows: Vec<Value>,
+    rows: Vec<(Value, Vec<String>)>,
 }
 
 /// Read one table as a consistent snapshot together with the binlog coordinate it ends at.
@@ -978,7 +980,7 @@ pub(crate) fn execute_cdc(
                         _ => after.or(before),
                     };
                     let row_img = row_img.ok_or_else(undecoded)?;
-                    let mut obj = binlog_row_to_map(
+                    let (mut obj, nulled) = binlog_row_to_map(
                         row_img,
                         &columns,
                         &slots,
@@ -990,6 +992,7 @@ pub(crate) fn execute_cdc(
                     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
                     obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
                     context.observe_cdc(Some(op), event_time);
+                    count_nulled(outcome, selected.source_index, &nulled);
                     deliver(
                         Value::Object(obj),
                         &mut batch,
@@ -1038,7 +1041,8 @@ pub(crate) fn execute_cdc(
             let cursor_str = format!("{}:{}", coord.file, coord.pos);
 
             let mut batch = Vec::with_capacity(PAGE_ROWS);
-            for row in rows {
+            for (row, nulled) in rows {
+                count_nulled(outcome, selected.source_index, &nulled);
                 let mut val = row;
                 if let Some(obj) = val.as_object_mut() {
                     obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
@@ -1091,22 +1095,33 @@ fn binlog_row_to_map(
     width: usize,
     listed: Option<&[String]>,
     at: &str,
-) -> Result<Map<String, Value>, ExecutionError> {
+) -> Result<(Map<String, Value>, Vec<String>), ExecutionError> {
     // An image holds only the columns it carries, so one that leaves some out is shorter than
     // the table map's width, and its positions are not the table's.
     if row.len() != width {
         return Err(ExecutionError::Response);
     }
     let mut map = Map::with_capacity(columns.len());
+    // Values the row holds that JSON cannot: a zero date, or one that no calendar has.
+    let mut nulled = Vec::new();
     for ((col_name, col_type), slot) in columns.iter().zip(slots) {
         let wanted = listed.is_none_or(|listed| listed.contains(col_name));
         let val = match slot {
             None => Value::Null,
             Some(index) => match row.take(*index) {
                 Some(BinlogValue::JsonDiff(_)) | None => return Err(ExecutionError::Response),
-                Some(bv) if wanted => binlog_value_to_json(bv, col_type).map_err(|why| {
-                    cdc_log::unreadable(&format!("The value of column {col_name} of {at} {why}"))
-                })?,
+                Some(bv) if wanted => {
+                    let sent = matches!(&bv, BinlogValue::Value(v) if *v != MysqlValue::NULL);
+                    let value = binlog_value_to_json(bv, col_type).map_err(|why| {
+                        cdc_log::unreadable(&format!(
+                            "The value of column {col_name} of {at} {why}"
+                        ))
+                    })?;
+                    if sent && value.is_null() {
+                        nulled.push(col_name.clone());
+                    }
+                    value
+                }
                 Some(_) => continue,
             },
         };
@@ -1114,7 +1129,7 @@ fn binlog_row_to_map(
             map.insert(col_name.clone(), val);
         }
     }
-    Ok(map)
+    Ok((map, nulled))
 }
 
 /// One value of a row image as a table read gives it. The log carries the stored form: an
@@ -1406,9 +1421,9 @@ mod tests {
                 other => panic!("unexpected statement: {other}"),
             })
         }
-        fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError> {
+        fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
             self.note(statement)?;
-            Ok(vec![json!({ "id": 1 })])
+            Ok(vec![(json!({ "id": 1 }), Vec::new())])
         }
     }
 
@@ -1435,7 +1450,7 @@ mod tests {
             ]
         );
         assert_eq!((coord.file.as_str(), coord.pos), ("binlog.000007", 4242));
-        assert_eq!(rows, vec![json!({ "id": 1 })]);
+        assert_eq!(rows, vec![(json!({ "id": 1 }), Vec::new())]);
         assert_eq!(columns, vec![("id".to_owned(), "int".to_owned())]);
     }
 
@@ -1501,7 +1516,7 @@ mod tests {
             }
             self.0.text_rows(statement)
         }
-        fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError> {
+        fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
             self.0.rows(statement)
         }
     }
@@ -1689,7 +1704,8 @@ mod tests {
             Some(BinlogValue::Value(MysqlValue::Int(7))),
             Some(BinlogValue::Value(MysqlValue::NULL)),
         ]);
-        let map = binlog_row_to_map(full, &two_columns(), &BOTH, 2, None, AT).expect("full image");
+        let (map, _) =
+            binlog_row_to_map(full, &two_columns(), &BOTH, 2, None, AT).expect("full image");
         assert_eq!(map["id"], json!(7));
         assert_eq!(map["doc"], Value::Null);
 
@@ -1703,6 +1719,26 @@ mod tests {
                 Err(ExecutionError::Response)
             ));
         }
+    }
+
+    #[test]
+    fn a_date_that_does_not_exist_is_counted_and_a_real_null_is_not() {
+        let columns = [
+            ("made".to_owned(), "date".to_owned()),
+            ("seen".to_owned(), "timestamp".to_owned()),
+            ("gone".to_owned(), "datetime".to_owned()),
+        ];
+        let row = image(vec![
+            Some(BinlogValue::Value(MysqlValue::Date(
+                2026, 2, 30, 0, 0, 0, 0,
+            ))),
+            Some(BinlogValue::Value(MysqlValue::Bytes(b"0".to_vec()))),
+            Some(BinlogValue::Value(MysqlValue::NULL)),
+        ]);
+        let slots = [Some(0), Some(1), Some(2)];
+        let (map, nulled) = binlog_row_to_map(row, &columns, &slots, 3, None, AT).unwrap();
+        assert!(map.values().all(Value::is_null));
+        assert_eq!(nulled, ["made", "seen"]);
     }
 
     #[test]
@@ -1733,11 +1769,11 @@ mod tests {
             binlog_row_to_map(bytes_image(bytes), columns, &[Some(0)], 1, None, AT)
         };
         assert_eq!(
-            read(&column("latin1"), b"caf\xE9").unwrap()["name"],
+            read(&column("latin1"), b"caf\xE9").unwrap().0["name"],
             json!("café")
         );
         assert_eq!(
-            read(&column("utf8mb4"), "café".as_bytes()).unwrap()["name"],
+            read(&column("utf8mb4"), "café".as_bytes()).unwrap().0["name"],
             json!("café")
         );
         let Err(ExecutionError::SourceRefused(refusal)) = read(&column("utf8mb4"), b"caf\xE9")
@@ -1759,7 +1795,7 @@ mod tests {
             Some(&listed),
             AT,
         );
-        assert!(map.unwrap().is_empty());
+        assert!(map.unwrap().0.is_empty());
     }
 
     #[test]
@@ -1885,7 +1921,7 @@ mod tests {
     #[test]
     fn decoder_takes_each_value_from_its_place() {
         let narrow = image(vec![Some(BinlogValue::Value(MysqlValue::Int(7)))]);
-        let map = binlog_row_to_map(narrow, &two_columns(), &[Some(0), None], 1, None, AT)
+        let (map, _) = binlog_row_to_map(narrow, &two_columns(), &[Some(0), None], 1, None, AT)
             .expect("a column added after the event");
         assert_eq!(map["id"], json!(7));
         assert_eq!(map["doc"], Value::Null);
@@ -1896,7 +1932,7 @@ mod tests {
             Some(BinlogValue::Value(MysqlValue::Int(7))),
         ]);
         let one = [("id".to_owned(), "bigint".to_owned())];
-        let map =
+        let (map, _) =
             binlog_row_to_map(wider, &one, &[Some(1)], 2, None, AT).expect("a dropped column");
         assert_eq!(map.len(), 1);
         assert_eq!(map["id"], json!(7));

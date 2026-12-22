@@ -49,6 +49,13 @@ impl<'a> NativeMetadataSink<'a> {
     /// holds it.
     pub(super) fn report_nulled(&self, report: &mut ExecutionReport) {
         report.merge_nulled_values(&self.nulled);
+        // A source that writes a value as null itself, such as a date no calendar has, counts it
+        // in its report: the run's validation says those too.
+        if !report.nulled_values.is_empty() {
+            self.plan
+                .schema_validation()
+                .publish(report.schema_validations());
+        }
     }
 
     /// Count the values of one page written as null, and publish the run's validation as a

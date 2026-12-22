@@ -896,7 +896,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let _ = runtime.block_on(conn.disconnect());
                 return Err(ExecutionError::Budget);
             }
-            let record = row_to_json(&row);
+            let (record, nulled) = row_to_json(&row);
             let record_bytes = serde_json::to_vec(&record)
                 .map_err(|_| ExecutionError::Response)?
                 .len();
@@ -952,6 +952,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 pages_used += 1;
                 batch_bytes = 0;
             }
+            count_nulled(&mut outcome, selected.source_index, &nulled);
             batch.push(record);
             records_used += 1;
             total_bytes += record_bytes;
@@ -1133,16 +1134,29 @@ pub(crate) fn mysql_type_to_json_schema(
     }
 }
 
-pub(crate) fn row_to_json(row: &Row) -> Value {
+/// A row as a JSON object, and the columns written as null although the server sent a value: a
+/// zero date, or one that no calendar has.
+pub(crate) fn row_to_json(row: &Row) -> (Value, Vec<String>) {
     let mut obj = Map::with_capacity(row.len());
+    let mut nulled = Vec::new();
     for (idx, col) in row.columns_ref().iter().enumerate() {
         let name = col.name_str().into_owned();
-        let val = row
-            .as_ref(idx)
-            .map_or(Value::Null, |v| mysql_value_to_json(v, col));
+        let sent = row.as_ref(idx);
+        let val = sent.map_or(Value::Null, |v| mysql_value_to_json(v, col));
+        if val.is_null() && matches!(sent, Some(MysqlValue::Date(..))) {
+            nulled.push(name.clone());
+        }
         obj.insert(name, val);
     }
-    Value::Object(obj)
+    (Value::Object(obj), nulled)
+}
+
+/// Counts in the run's report a delivered record with values written as null here.
+pub(crate) fn count_nulled(outcome: &mut ExecutionOutcome, source_index: usize, fields: &[String]) {
+    if !fields.is_empty() {
+        let nulled = outcome.report.nulled_values.entry(source_index);
+        nulled.or_default().note_row(fields);
+    }
 }
 
 /// A `bit` column: `bit(1)` is a boolean, a wider one the number its bytes spell.
