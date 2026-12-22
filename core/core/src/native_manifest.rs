@@ -18,12 +18,14 @@ mod records;
 mod retry;
 mod streaming;
 mod timeout;
+mod unknown_key;
 
 use auth::*;
 use incremental::lower_incremental;
 use partitions::{lower_partitions, shares_one_cursor};
 use records::*;
 use retry::*;
+use unknown_key::unknown_key;
 
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     let schema = serde_json::from_str(include_str!(
@@ -50,30 +52,30 @@ fn unsupported(path: impl Into<String>, message: &'static str) -> Diagnostic {
 pub fn lower(document: &Value) -> Result<Value, ValidationFailure> {
     if let Err(error) = SCHEMA.validate(document) {
         // Schema errors can contain input values. Report only locations and property names.
+        // An unknown key is reported before anything else: a misspelled key is also why a
+        // required one is missing.
+        if let Some(path) = SCHEMA
+            .iter_errors(document)
+            .find_map(|error| unknown_key(&error))
+        {
+            let message = "Remove this unknown field from the manifest.";
+            return Err(ValidationFailure(vec![invalid(path, message)]));
+        }
         let mut path = error.instance_path().to_string();
         use jsonschema::error::ValidationErrorKind;
         let native_block = path.starts_with("/streams/")
             && matches!(path.split('/').nth(3), Some("job" | "files" | "streaming"));
         let message = if native_block {
-            let (property, message) = match error.kind() {
-                ValidationErrorKind::AdditionalProperties { unexpected } => (
-                    unexpected.first().map(String::as_str),
-                    "Remove this unknown field from the manifest block.",
-                ),
-                ValidationErrorKind::Required { property } => (
-                    property.as_str(),
-                    "Add this required field to the manifest block.",
-                ),
-                _ => (
-                    None,
-                    "Use the field type and values defined in the manifest schema.",
-                ),
-            };
-            if let Some(key) = property {
-                path.push('/');
-                path.push_str(&key.replace('~', "~0").replace('/', "~1"));
+            match error.kind() {
+                ValidationErrorKind::Required { property } => {
+                    if let Some(key) = property.as_str() {
+                        path.push('/');
+                        path.push_str(&crate::documents::pointer_segment(key));
+                    }
+                    "Add this required field to the manifest block."
+                }
+                _ => "Use the field type and values defined in the manifest schema.",
             }
-            message
         } else {
             "Field does not match the clyote/v1 manifest schema."
         };
@@ -3146,6 +3148,48 @@ mod tests {
             streams[0]
                 .supported_sync_modes
                 .contains(&SyncMode::Incremental)
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_is_named_at_any_depth() {
+        let named = |edit: &dyn Fn(&mut Value), path: &str| {
+            let mut manifest = golden(1);
+            edit(&mut manifest);
+            let error = lower(&manifest).unwrap_err().0[0].clone();
+            assert_eq!(error.code, "CLY-MANIFEST-INVALID");
+            assert_eq!(error.path, path);
+        };
+        named(
+            &|manifest: &mut Value| manifest["colour"] = json!("red"),
+            "/colour",
+        );
+        named(
+            &|manifest: &mut Value| manifest["streams"][0]["colour"] = json!("red"),
+            "/streams/0/colour",
+        );
+        // A misspelled key is named, not the key it leaves missing.
+        named(
+            &|manifest: &mut Value| {
+                let streams = manifest.as_object_mut().unwrap().remove("streams");
+                manifest["stream"] = streams.unwrap();
+            },
+            "/stream",
+        );
+        // Inside a place that takes one of several shapes.
+        named(
+            &|manifest: &mut Value| {
+                manifest["streams"][0]["retry"] = json!({
+                    "backoff": [{"constant": {"delay_seconds": 1, "jiter_seconds": 2}}]
+                });
+            },
+            "/streams/0/retry/backoff/0/constant/jiter_seconds",
+        );
+        named(
+            &|manifest: &mut Value| {
+                manifest["streams"][0]["incremental"]["start"] = json!({"templat": "2024-01-01"});
+            },
+            "/streams/0/incremental/start/templat",
         );
     }
 }

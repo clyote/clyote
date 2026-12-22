@@ -700,7 +700,7 @@
                 }
               },
               "valid_records": {
-                "description": "The share of the commit unit's records that do not match the stream's declared schema, or had a value written as null because its JSON type is not the column's, stays at or below max_invalid_ratio. Counted from the schema validation of the run (the clyote_schema_validation event). The short form valid_records: {} allows no invalid record.",
+                "description": "The share of the commit unit's records that do not match the stream's declared schema, or had a value written as null because its column cannot hold it (another JSON type, or a text that is not the date or time of the column), stays at or below max_invalid_ratio. Counted from the schema validation of the run (the clyote_schema_validation event). The short form valid_records: {} allows no invalid record.",
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {

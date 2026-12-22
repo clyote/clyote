@@ -445,7 +445,9 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                     input.max_bytes,
                     &mut progress.clone(),
                     &mut self.retained,
-                )? {
+                )
+                .map_err(in_stream(stream_index))?
+                {
                     dedup::IncrementalOutcome::Merged(merged) => {
                         drop(committed);
                         remaining_records = remaining_records
@@ -483,7 +485,8 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 input.max_bytes,
                 &mut progress.clone(),
                 &mut self.retained,
-            )?;
+            )
+            .map_err(in_stream(stream_index))?;
             drop(committed);
             remaining_records = remaining_records
                 .checked_sub(deduplicated.rows.len())
@@ -578,7 +581,8 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             input.max_bytes,
             &mut progress.clone(),
             &mut self.retained,
-        )?;
+        )
+        .map_err(in_stream(stream_index))?;
         drop(committed);
         if !deduplicated.rows.is_empty() {
             writer.page(stream_index, &deduplicated.rows)?;
@@ -658,24 +662,26 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 meter.release(std::mem::take(chunk_bytes));
                 Ok(())
             };
-            let winners = spill.deduplicate_stream(
-                stream_index,
-                primary_key,
-                input.cursors.get(&stream_index),
-                input.max_records,
-                &mut self.retained,
-                &mut progress.clone(),
-                &mut |meter, row| {
-                    let retained = retained_value_bytes(&row);
-                    if !chunk.is_empty() && chunk_bytes.saturating_add(retained) > chunk_limit {
-                        write_chunk(meter, &mut chunk, &mut chunk_bytes)?;
-                    }
-                    meter.charge(retained)?;
-                    chunk_bytes += retained;
-                    chunk.push(row);
-                    Ok(())
-                },
-            )?;
+            let winners = spill
+                .deduplicate_stream(
+                    stream_index,
+                    primary_key,
+                    input.cursors.get(&stream_index),
+                    input.max_records,
+                    &mut self.retained,
+                    &mut progress.clone(),
+                    &mut |meter, row| {
+                        let retained = retained_value_bytes(&row);
+                        if !chunk.is_empty() && chunk_bytes.saturating_add(retained) > chunk_limit {
+                            write_chunk(meter, &mut chunk, &mut chunk_bytes)?;
+                        }
+                        meter.charge(retained)?;
+                        chunk_bytes += retained;
+                        chunk.push(row);
+                        Ok(())
+                    },
+                )
+                .map_err(in_stream(stream_index))?;
             write_chunk(&mut self.retained, &mut chunk, &mut chunk_bytes)?;
             remaining_records = remaining_records
                 .checked_sub(winners)
@@ -685,6 +691,14 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
         // Remove the spill files before the result is handed on.
         drop(spill);
         completion(&self.retained, output, BTreeMap::new())
+    }
+}
+
+/// A rank knows no stream, so the merge of one stream names it in a refusal.
+fn in_stream(stream_index: usize) -> impl Fn(ExecutionError) -> ExecutionError {
+    move |error| match error {
+        ExecutionError::Mapping(error) => ExecutionError::Mapping(error.in_stream(stream_index)),
+        other => other,
     }
 }
 

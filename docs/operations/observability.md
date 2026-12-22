@@ -148,8 +148,8 @@ The `clyote_schema_validation` event is written once per stream for each run tha
 record of the stream or wrote a value of it as null. It holds `examined`, `matching` and
 `mismatching` (the records judged against the stream's declared schema, see
 [Source schema observations](run-status-and-logs.md#source-schema-observations)),
-`rows_with_nulled_values`, `nulled_values` (the values the mapper wrote as null because their JSON
-type is not the column's), `nulled_by_field` (the declared field names, at most 20, with the
+`rows_with_nulled_values`, `nulled_values` (the values the mapper wrote as null because their column
+cannot hold them), `nulled_by_field` (the declared field names, at most 20, with the
 values nulled in each) and `nulled_in_other_fields` (the values nulled in the fields beyond those
 20). Its severity is `WARNING` when a record did not match or a value was written as null, and
 `INFO` otherwise. It never holds a value of a record. The numbers are those of the whole run; a
@@ -524,7 +524,7 @@ Meter `clyote`.
 | `clyote.schema.drift` | counter | `{change}` | `pipeline_id`, `classification` (`additive`, `removal`, `widening`, `breaking`, `undeclared`), `decision` (`applied`, `refused`, `reported`) |
 | `clyote.stream.definition_changes` | counter | `{stream}` | `pipeline_id`, `cursor` (`unchanged`, `compatible`, `changed_continued`, `changed_restarted`, `refused`): the streams that went on from state written under another definition of them, by what the run did about the stored cursor; `refused` is a stored cursor of another `source_identity`, which the run does not use. No stream name, field name or value is a label. |
 | `clyote.schema.records` | counter | `{record}` | `pipeline_id`, `outcome` (`valid`, `mismatch`): the records judged against the stream's declared schema. No stream or field name is a label. |
-| `clyote.schema.field_changes` | counter | `{field}` | `pipeline_id`, `change_type` (`nulled`, `coerced`), `reason_type` (`type_mismatch`): the values the mapper wrote as null because their JSON type is not the column's (`nulled`), and the values `schema_normalization: default` converted to the column's type (`coerced`). |
+| `clyote.schema.field_changes` | counter | `{field}` | `pipeline_id`, `change_type` (`nulled`, `coerced`), `reason_type` (`type_mismatch`): the values the mapper wrote as null because their column cannot hold them (`nulled`), and the values `schema_normalization: default` converted to the column's type (`coerced`). |
 | `clyote.cdc.records` | counter | `{record}` | `pipeline_id`, `operation` (`read`, `insert`, `update`, `delete`, `truncate`) |
 | `clyote.cdc.lag` | histogram | `s` | `pipeline_id`, `operation` (`insert`, `update`, `delete`, `truncate` when a position timestamp is available) |
 | `clyote.start_failures` | counter | `{failure}` | `class` (`validation`, `configuration`, `arguments`, `secrets`, `webhook`, `resources`, `environment`, `other`); a refused `create manifest --from-registry` counts here too, as `arguments`, `environment` (network, answer, hash or a manifest this binary cannot load), `resources` (write) or `other` |

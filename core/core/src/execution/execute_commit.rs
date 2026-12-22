@@ -388,6 +388,9 @@ impl ExecutionPlan {
                     cancellation: Some(cancellation),
                 },
             );
+            if let Ok(outcome) = &mut result {
+                source_sink.report_nulled(&mut outcome.report);
+            }
             if let Err(error) = &result {
                 crate::sources::failure::note_failure("source", "extract", error);
                 self.note_record_location(error);

@@ -146,7 +146,7 @@ fn bundle_with(dir: &FixtureDir, id: &str, bytes: &[u8]) -> PathBuf {
 
 #[test]
 fn source_describe_names_the_values_of_a_manifest_without_pipeline_or_destination_files() {
-    let manifest = "api_version: clyote/v1\nkind: manifest\nid: example\nversion: 1.0.0\nbase_url: https://api.example.invalid\nconfig_schema:\n  type: object\n  required: [api_key]\n  properties:\n    api_key: {type: string, secret: true}\n    region: {type: string, default: west}\nstreams:\n  - name: items\n    path: /items\n    records_path: [items]\n    schema: {type: object}\n";
+    let manifest = "api_version: clyote/v1\nkind: manifest\nid: example\nversion: 1.0.0\nbase_url: https://api.example.invalid\nconfig_schema:\n  type: object\n  additionalProperties: false\n  required: [api_key]\n  properties:\n    api_key: {type: string, secret: true}\n    region: {type: string, default: west}\nstreams:\n  - name: items\n    path: /items\n    records_path: [items]\n    schema: {type: object}\n";
     {
         let (name, text) = ("native", manifest);
         let dir = FixtureDir::new();
@@ -2348,6 +2348,46 @@ fn source_describe_failures_emit_no_partial_stdout_and_name_safe_diagnostics() {
             String::from_utf8_lossy(&output.stderr).contains(code),
             "{id}: {}",
             String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_manifest_with_an_unknown_key_is_neither_valid_nor_shown() {
+    let manifest = b"api_version: clyote/v1
+kind: manifest
+id: example
+version: 1.0.0
+base_url: https://api.example.invalid
+streams:
+  - name: items
+    path: items
+    colour: red
+    records_path:
+      - items
+    schema:
+      type: object
+";
+    let dir = FixtureDir::new();
+    let bundle = bundle_with(&dir, "example", manifest);
+    let file = bundle.join("manifests/example/manifest.yaml");
+    let file = file.to_str().unwrap();
+    let bundle = bundle.to_str().unwrap();
+    for args in [
+        &["validate", file][..],
+        &["show", "manifest", file],
+        &["show", "manifest", "example", "--dir", bundle],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(
+            stderr.contains("CLY-MANIFEST-INVALID") && stderr.contains("/streams/0/colour"),
+            "{args:?}: {stderr}"
         );
     }
 }

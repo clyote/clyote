@@ -123,3 +123,28 @@ fn naive_times_read_a_fraction_and_no_offset() {
     assert_eq!(parse_naive_time("12:30:00+02:00"), None);
     assert_eq!(parse_naive_time("24:00:00"), None);
 }
+
+#[test]
+fn an_offset_without_its_colon_is_the_same_instant() {
+    let expected = parse_zoned_timestamp("2026-01-01T00:00:00.000+00:00").unwrap();
+    assert_eq!(
+        parse_zoned_timestamp("2026-01-01T00:00:00.000+0000"),
+        Some(expected)
+    );
+    assert_eq!(
+        parse_instant("2026-01-01T02:00:00+0200"),
+        Some(expected.to_utc())
+    );
+    for bad in [
+        "",
+        "+0000",
+        "2026-01-01",
+        "2026-01-01+0000",
+        "2026-01-01T00:00:00+000",
+        "2026-01-01T00:00:00+00:0000",
+        "2026-13-01T00:00:00+0000",
+        "yesterday",
+    ] {
+        assert_eq!(parse_zoned_timestamp(bad), None, "{bad}");
+    }
+}

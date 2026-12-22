@@ -133,25 +133,39 @@ pub(crate) fn validate_named(path: &Path, json: bool, stage: Option<&str>) -> Ex
     }
 }
 
-/// A manifest alone: the checks a load makes of the document before any Pipeline gives it values.
-fn validate_manifest(path: &Path, json: bool) -> ExitCode {
+/// The checks a load makes of a manifest document before any Pipeline gives it values. `show
+/// manifest` makes them too, so it describes no manifest that `validate` refuses.
+pub(super) fn check_manifest(
+    manifest: &serde_json::Value,
+) -> Result<(), clyote_core::ValidationFailure> {
     use clyote_core::ValidationFailure;
-    let checked = clyote_core::read_document_value(path, "source").and_then(|manifest| {
-        clyote_core::adapters::require_clyote_manifest(&manifest)
-            .map_err(|diagnostic| ValidationFailure(vec![diagnostic]))?;
-        clyote_core::native_manifest::lower(&manifest)?;
-        let mut found = manifest
-            .get("config_schema")
-            .map(clyote_core::check_config_schema_closed)
-            .unwrap_or_default();
-        found.extend(clyote_core::check_config_keys_declared(&manifest));
-        if found.is_empty() {
-            Ok(manifest)
-        } else {
-            Err(ValidationFailure(found))
-        }
-    });
-    let manifest = match checked {
+    clyote_core::adapters::require_clyote_manifest(manifest)
+        .map_err(|diagnostic| ValidationFailure(vec![diagnostic]))?;
+    clyote_core::native_manifest::lower(manifest)?;
+    let mut found = manifest
+        .get("config_schema")
+        .map(clyote_core::check_config_schema_closed)
+        .unwrap_or_default();
+    found.extend(clyote_core::check_config_keys_declared(manifest));
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(ValidationFailure(found))
+    }
+}
+
+/// [`check_manifest`] of the document in the file `path`.
+pub(super) fn checked_manifest(
+    path: &Path,
+) -> Result<serde_json::Value, clyote_core::ValidationFailure> {
+    let manifest = clyote_core::read_document_value(path, "source")?;
+    check_manifest(&manifest)?;
+    Ok(manifest)
+}
+
+/// A manifest alone, without a Pipeline.
+fn validate_manifest(path: &Path, json: bool) -> ExitCode {
+    let manifest = match checked_manifest(path) {
         Ok(manifest) => manifest,
         Err(failure) => return refuse(&failure, json),
     };
@@ -189,7 +203,7 @@ fn counted(count: usize, noun: &str) -> String {
     }
 }
 
-fn refuse(failure: &clyote_core::ValidationFailure, json: bool) -> ExitCode {
+pub(super) fn refuse(failure: &clyote_core::ValidationFailure, json: bool) -> ExitCode {
     if json {
         eprintln!(
             "{}",

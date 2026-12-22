@@ -45,35 +45,20 @@ pub(super) fn exact_number_as_f64(value: &serde_json::Number) -> Option<f64> {
 
 pub(super) fn parse_date(value: &str) -> Option<i32> {
     use chrono::Datelike;
-    let date = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
+    let date = clyote_core::time::parse_date(value)?;
     date.num_days_from_ce().checked_sub(719_163)
 }
 
 pub(super) fn parse_time(value: &str) -> Option<i64> {
     use chrono::Timelike;
-    let time = if let Some(time) = clyote_core::time::parse_naive_time(value) {
-        time
-    } else {
-        let timestamp = chrono::DateTime::parse_from_str(
-            &format!("1970-01-01T{value}"),
-            "%Y-%m-%dT%H:%M:%S%.f%:z",
-        )
-        .ok()?
-        .with_timezone(&chrono::Utc);
-        timestamp.time()
-    };
+    let time = clyote_core::time::parse_time_of_day(value)?;
     i64::from(time.num_seconds_from_midnight())
         .checked_mul(1_000_000)?
         .checked_add(i64::from(time.nanosecond() / 1_000))
 }
 
 pub(super) fn parse_timestamp(value: &str) -> Option<i64> {
-    if let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(value) {
-        return Some(timestamp.with_timezone(&chrono::Utc).timestamp_micros());
-    }
-    // A timestamp without an offset (`timestamp_without_timezone`) is read as UTC,
-    // as `time` already is.
-    clyote_core::time::parse_naive_timestamp(value).map(|naive| naive.and_utc().timestamp_micros())
+    clyote_core::time::parse_instant(value).map(|instant| instant.timestamp_micros())
 }
 
 #[cfg(test)]

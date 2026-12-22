@@ -563,6 +563,11 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
         )
     })?;
     let schema = schema_of(&document)?;
+    // A source kind such as `postgres` is not a manifest `validate` reads; a manifest is.
+    if document["kind"] == "manifest" {
+        super::validate::check_manifest(&document)
+            .map_err(|failure| failure.to_string().trim_end().to_owned())?;
+    }
     let values = values_of(&schema, Role::Source);
     let streams = streams_of(&document);
     if json {

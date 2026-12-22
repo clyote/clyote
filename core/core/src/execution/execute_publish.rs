@@ -449,7 +449,7 @@ impl ExecutionPlan {
             if resume.is_some() {
                 Ok(ExecutionOutcome::new())
             } else {
-                self.execute_selected_checked(
+                let mut result = self.execute_selected_checked(
                     selected_source_type,
                     SourceRunContext {
                         config: &self.config,
@@ -468,7 +468,11 @@ impl ExecutionPlan {
                         lease_supervisor: Some(&mut control),
                         cancellation: Some(cancellation),
                     },
-                )
+                );
+                if let Ok(outcome) = &mut result {
+                    source_sink.report_nulled(&mut outcome.report);
+                }
+                result
             }
         };
         let mut outcome = match execution_result {

@@ -61,9 +61,9 @@ impl SourceSchemaObservation {
 /// other fields are counted together.
 pub const MAX_NULLED_FIELDS_LISTED: usize = 20;
 
-/// The values the mapper wrote as null in the records of one stream, because their JSON type is
-/// not the one the column declares (see [`crate::mapping`]). Counters and declared field names
-/// only: never a value. It is not persisted.
+/// The values the mapper wrote as null in the records of one stream, because their column cannot
+/// hold them: another JSON type, or a text that is not the date or time of the column (see
+/// [`crate::mapping`]). Counters and declared field names only: never a value. It is not persisted.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct NulledValues {
     /// Records with at least one value written as null.

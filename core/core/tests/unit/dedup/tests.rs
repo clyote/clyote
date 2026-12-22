@@ -213,16 +213,25 @@ fn cursor_values_compare_as_typed_values_never_as_raw_strings() {
             "{kind:?} {invalid}"
         );
     }
-    // An unparseable cursor fails ranking, so the run fails before publication.
-    assert_eq!(
-        WinnerRank::of(
-            &json!({"updated_at": "yesterday"}),
+    // An unparseable cursor fails ranking, so the run fails before publication. The refusal
+    // names the field, and a timestamp without an offset is one of the values it refuses.
+    for text in ["yesterday", "2024-06-01T09:00:00"] {
+        let refused = WinnerRank::of(
+            &json!({"updated_at": text}),
             Some(&date_time_cursor()),
             true,
-            0
-        ),
-        Err(ExecutionError::Response)
-    );
+            3,
+        );
+        let Err(ExecutionError::Mapping(error)) = refused else {
+            panic!("{text}: {refused:?}");
+        };
+        assert_eq!(
+            (error.code(), error.record_index(), error.path()),
+            ("CLY-MAPPING-INCOMPATIBLE", 3, "/updated_at"),
+            "{text}"
+        );
+        assert_eq!(error.in_stream(2).stream_index(), 2);
+    }
 }
 
 #[test]
@@ -518,5 +527,19 @@ fn deduplication_keys_carry_typed_cursors_and_fail_closed_when_json_encoded() {
     assert_eq!(
         deduplication_keys(&[stream(0, Some("updated_at"))], |_| (schema, None)).err(),
         Some(ExecutionError::Configuration)
+    );
+}
+
+#[test]
+fn a_cursor_written_with_a_compact_offset_ranks_as_its_instant() {
+    assert_eq!(
+        cursor_value(
+            CursorType::DateTime,
+            Some(&serde_json::json!("2026-01-01T02:00:00+0200"))
+        ),
+        cursor_value(
+            CursorType::DateTime,
+            Some(&serde_json::json!("2026-01-01T00:00:00Z"))
+        )
     );
 }
