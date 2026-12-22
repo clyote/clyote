@@ -90,7 +90,7 @@ pub(crate) struct CreateArgs {
     /// The sync mode of a selected stream that names none.
     #[arg(long, default_value = "full_refresh", value_parser = ["full_refresh", "incremental"])]
     mode: String,
-    /// How the destination takes the records; one of the destination's `write_modes`. Default append.
+    /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
     /// The bundle: the directory that holds `manifests/` and `pipelines/`. No git command is run.
@@ -119,6 +119,8 @@ struct Done {
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
+    /// How the destination takes the records, when there is a destination.
+    write_mode: Option<String>,
     /// The values taken from what the destination suggests, without a question.
     suggested: Vec<String>,
     /// With `--plan`: the Pipeline document that was not written.
@@ -176,20 +178,30 @@ fn plan_summary(done: &Done, document: &str) -> String {
         .collect();
     format!(
         "Nothing was written. Without --plan this writes{place}:\n{files}{}\n{}:\n{document}",
-        suggested_line(done),
+        chosen_lines(done),
         done.pipeline
     )
 }
 
-/// The line that says which values were the destination's suggestion; empty when none was.
-fn suggested_line(done: &Done) -> String {
-    if done.suggested.is_empty() {
-        return String::new();
+/// What the command chose by itself, or was told, that a person should know: how rows are
+/// written, and which values were the destination's suggestion.
+fn chosen_lines(done: &Done) -> String {
+    let mut lines = String::new();
+    if let Some(mode) = &done.write_mode {
+        let effect = match mode.as_str() {
+            "overwrite" => ": each run replaces the rows",
+            "append" => ": each run adds rows",
+            _ => "",
+        };
+        lines.push_str(&format!("Write mode {mode}{effect}\n"));
     }
-    format!(
-        "Taken from what the destination suggests: {}\n",
-        done.suggested.join(", ")
-    )
+    if !done.suggested.is_empty() {
+        lines.push_str(&format!(
+            "Taken from what the destination suggests: {}\n",
+            done.suggested.join(", ")
+        ));
+    }
+    lines
 }
 
 /// Which file is which, and the commands that come next.
@@ -211,9 +223,9 @@ fn summary(done: &Done) -> String {
     } else {
         format!(" in {}", done.dir.display())
     };
-    let suggested = suggested_line(done);
+    let chosen = chosen_lines(done);
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{suggested}Next{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run {name}\n"));
@@ -657,10 +669,7 @@ fn create(
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
     }
-    let write_mode = args
-        .write_mode
-        .clone()
-        .unwrap_or_else(|| "append".to_owned());
+    let mut replaces_rows = false;
     let destination_side = match &args.destination {
         None => None,
         Some(id) => {
@@ -693,7 +702,11 @@ fn create(
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
-            if !modes.is_empty() && !modes.contains(&write_mode.as_str()) {
+            replaces_rows = modes.contains(&"overwrite");
+            if let Some(write_mode) = args.write_mode.as_deref()
+                && !modes.is_empty()
+                && !modes.contains(&write_mode)
+            {
                 return Err(vec![Problem::new(
                     "CLY-VALUE-INVALID",
                     "pipeline",
@@ -873,6 +886,15 @@ fn create(
             )]
         })?
     };
+    // A full refresh reads everything again: appending it would add every row once more each run.
+    let write_mode = args.write_mode.clone().unwrap_or_else(|| {
+        let full_refresh = chosen.iter().all(|item| item.mode == "full_refresh");
+        if replaces_rows && full_refresh {
+            "overwrite".to_owned()
+        } else {
+            "append".to_owned()
+        }
+    });
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
     // stream the manifest gives no schema is written as an open object, which the Pipeline has to say.
     let streams: Vec<Value> = chosen
@@ -1005,7 +1027,6 @@ fn create(
         install::publish(&args.dir, &files).map_err(refused)?;
         None
     };
-    args.write_mode = Some(write_mode);
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
     Ok(Done {
         name: id,
@@ -1015,6 +1036,7 @@ fn create(
         pipeline: pipeline_relative,
         files: written,
         equivalent,
+        write_mode: destination_side.as_ref().map(|_| write_mode),
         suggested,
         planned,
     })
@@ -1214,9 +1236,7 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     if args.mode != "full_refresh" {
         parts.push(format!("--mode {}", args.mode));
     }
-    if let Some(mode) = &args.write_mode
-        && mode != "append"
-    {
+    if let Some(mode) = &args.write_mode {
         parts.push(format!("--write-mode {mode}"));
     }
     if args.dir != Path::new(".") {

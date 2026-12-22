@@ -650,7 +650,10 @@ fn without_a_terminal_the_values_the_destination_suggests_are_taken_and_written(
     let pipeline = written(&bundle);
     assert!(pipeline.contains("    format: parquet\n"), "{pipeline}");
     assert!(pipeline.contains("    path: data\n"), "{pipeline}");
+    // A full refresh replaces the rows: appending it would add them all again each run.
+    assert!(pipeline.contains("  write_mode: overwrite\n"), "{pipeline}");
     let text = summary(&done);
+    assert!(text.contains("Write mode overwrite"), "{text}");
     assert!(
         text.contains("destination format = parquet, destination path = data"),
         "{text}"
@@ -689,4 +692,25 @@ fn a_refusal_for_a_missing_value_lists_its_choices() {
     );
     let text = missing_problem("support", &values[0]).text();
     assert!(text.contains("one of eu or us."), "{text}");
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_write_mode_that_was_given_wins_and_an_incremental_read_appends() {
+    for (extra, expected) in [
+        (["--write-mode", "append"], "append"),
+        (["--mode", "incremental"], "append"),
+    ] {
+        let bundle = Bundle::new();
+        let mut args = SUGGESTED.to_vec();
+        args.extend(extra);
+        let done = create(bare(&bundle, &args), &mut Script::new(&[]), false)
+            .map_err(|p| p[0].text())
+            .unwrap();
+        assert_eq!(done.write_mode.as_deref(), Some(expected), "{extra:?}");
+        assert!(
+            written(&bundle).contains(&format!("  write_mode: {expected}\n")),
+            "{extra:?}"
+        );
+    }
 }

@@ -223,7 +223,7 @@
           ],
           "required": false,
           "repeatable": false,
-          "help": "How the destination takes the records; one of the destination's `write_modes`. Default append"
+          "help": "How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append"
         },
         {
           "long": "--dir",
