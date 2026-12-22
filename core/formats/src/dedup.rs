@@ -30,6 +30,12 @@ impl KeyColumns {
     }
 }
 
+/// What makes the key of a row: the paths of its parts, and the stored types of the columns.
+struct KeyRule<'a> {
+    paths: &'a [Vec<String>],
+    columns: &'a KeyColumns,
+}
+
 /// Deduplicate mapped current-run rows in response order, for a stream
 /// without a cursor: the later row for a primary key wins. Output is sorted
 /// by canonical key bytes, making the compacted file deterministic.
@@ -61,8 +67,10 @@ pub fn deduplicate_ranked(
 ) -> Result<Vec<Value>, ExecutionError> {
     deduplicate_ranked_with_progress(
         records,
-        primary_key,
-        &KeyColumns::default(),
+        KeyRule {
+            paths: primary_key,
+            columns: &KeyColumns::default(),
+        },
         cursor,
         max_records,
         max_bytes,
@@ -88,18 +96,18 @@ const WINNER_ENTRY_OVERHEAD: usize =
 /// winner map holds. A key that does not fit fails with a budget error, losing no row silently.
 fn deduplicate_ranked_with_progress(
     records: impl IntoIterator<Item = (Value, bool)>,
-    primary_key: &[Vec<String>],
-    columns: &KeyColumns,
+    key_rule: KeyRule<'_>,
     cursor: Option<&CursorColumn>,
     max_records: usize,
     max_bytes: usize,
     progress: &mut dyn DeduplicationProgress,
     meter: &mut RetainedMeter,
 ) -> Result<Deduplicated, ExecutionError> {
-    if primary_key.is_empty() || max_records == 0 || max_bytes == 0 {
+    let KeyRule { paths, columns } = key_rule;
+    if paths.is_empty() || max_records == 0 || max_bytes == 0 {
         return Err(ExecutionError::Configuration);
     }
-    if primary_key.iter().any(Vec::is_empty) {
+    if paths.iter().any(Vec::is_empty) {
         return Err(ExecutionError::Configuration);
     }
     let mut rows = BTreeMap::<Vec<u8>, (WinnerRank, Value, usize)>::new();
@@ -120,7 +128,7 @@ fn deduplicate_ranked_with_progress(
             return Err(ExecutionError::Budget);
         }
 
-        let key = primary_key_bytes(&record, primary_key, columns)?;
+        let key = primary_key_bytes(&record, paths, columns)?;
         // Every row is ranked, so an unparseable cursor fails the run even
         // when its key never competes.
         let rank = WinnerRank::of(&record, cursor, current_run, position)?;
@@ -399,8 +407,10 @@ pub(crate) fn merge_output_records_with_progress(
     let current = new_records.into_iter().map(|record| (record, true));
     let deduplicated = deduplicate_ranked_with_progress(
         committed.chain(current),
-        primary_key,
-        &KeyColumns::of(schema),
+        KeyRule {
+            paths: primary_key,
+            columns: &KeyColumns::of(schema),
+        },
         cursor,
         max_records,
         max_bytes,
