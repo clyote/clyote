@@ -312,14 +312,17 @@ fn draft_from_openapi(
         .map_or_else(|| PathBuf::from(location), |found| found.file.clone());
     let address = fetched.as_ref().map(|_| location);
     let (_, bytes, gaps) =
-        openapi::bootstrap_manifest(&file, Some(id), address).map_err(|message| {
-            vec![Problem::new(
-                "CLY-MANIFEST-INVALID",
-                "source",
-                "/source",
-                format!("{location}: {message}"),
-            )]
-        })?;
+        openapi::bootstrap_manifest(&file, Some(id), address, &Default::default()).map_err(
+            |refusal| match refusal {
+                openapi::Refusal::Document(message) => vec![Problem::new(
+                    "CLY-MANIFEST-INVALID",
+                    "source",
+                    "/source",
+                    format!("{location}: {message}"),
+                )],
+                openapi::Refusal::Flags(problems) => problems,
+            },
+        )?;
     for gap in gaps {
         prompter.tell(&format!("openapi gap: {gap}"));
     }
@@ -415,7 +418,7 @@ fn draft_from_url(
     }
     let created = manifest_create::CreateArgs {
         id: Some(id.to_owned()),
-        base_url,
+        base_url: Some(base_url),
         stream: vec![format!("{stream}={path}")],
         records_path: args
             .records_path
@@ -425,7 +428,7 @@ fn draft_from_url(
         param: Vec::new(),
         header: args.header.clone(),
         primary_key: Vec::new(),
-        auth: args.auth.clone().unwrap_or_else(|| "none".to_owned()),
+        auth: args.auth.clone(),
         auth_header: args.auth_header.clone(),
         auth_param: args.auth_param.clone(),
         documentation: Vec::new(),

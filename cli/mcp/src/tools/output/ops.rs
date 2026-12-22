@@ -541,7 +541,14 @@ pub(super) fn success(name: &str) -> Option<Success> {
         "ops_attachments_inventory" => document(inventory()),
         "ops_attachments_sync" => document(sync()),
         "export" => keys(
-            vec![("records", export()), ("rows_total", counter())],
+            vec![
+                ("records", export()),
+                ("rows_total", counter()),
+                (
+                    "not_reached",
+                    json!({"type": "array", "items": {"type": "string"}}),
+                ),
+            ],
             &["records", "rows_total"],
         ),
         "ops_flat_parts" => document(flat_parts()),

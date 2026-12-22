@@ -31,6 +31,7 @@ With `--project`, every client also gets the skill that teaches an agent the pat
 - The server only reads unless you add `--allow-effects`, which needs `--workdir` and `--audit-log`; `--allow-pipeline`, `--allow-destination-location`, `--secret-env` and `--pass-env` are written into the entry too ([Start-up options](mcp.md#start-up-options)).
 - A secret is named, never written. Codex does not forward your environment, so the installer lists the names in `env_vars`.
 - When the client is not installed, the command prints the configuration to copy and exits with an error.
+- `remove` takes out the entry and keeps the file. A VS Code file that then lists no server is named, so you can delete it if `install` created it.
 
 To use the plugin in Claude Code instead, which holds the same skill, subagent and server:
 
@@ -41,23 +42,29 @@ claude plugin install clyote@clyote
 
 ## What was run
 
-All on Linux `arm64`. The server only read in every run.
+All on Linux `arm64`.
 
 ### The installer, without a login
 
-On 2026-12-22, `clyote mcp install` from a build of commit `2505a9610` ran with each client in a temporary home, with no login and no model call.
+On 2026-12-22, `clyote mcp install` from a build of commit `9022b93e5` ran with each client in a temporary home, with no login and no model call. The server only read.
 
 | Client and version | Written and removed, user and `--project` | Did the client reach the server? |
 |---|---|---|
 | Claude Code 2.1.354 | yes | yes: `claude mcp list` says connected; a project entry only after approval |
-| Codex 0.179.0 | yes | yes: through `codex app-server`, the tools were listed and `explain` and `list_pipelines` called |
+| Codex 0.179.0 | yes | yes: through `codex app-server`, the tools were listed and called |
 | OpenCode 2.4.4 | yes | yes: `opencode mcp list` says connected |
-| Antigravity CLI 1.6.1 | yes | not proven, configuration only: `agy mcp list` shows the entry of the user file and starts no server, and no way to connect without a login was found |
+| Antigravity CLI 1.6.1 | yes | not proven, configuration only: `agy mcp list` starts no server, and no way to connect without a login was found |
 | VS Code 1.146.0 | yes; the files have the `servers` format VS Code documents | not proven: it needs the window |
 
-- The second run changed nothing, and an entry that differed was kept until `--force`, with every client but VS Code, where this was run for an unchanged entry only.
-- VS Code documents `type` as required. That build left it out of `code --add-mcp`; the command writes it when given, and the installer now gives it.
-- The Claude Code plugin, added from a copy of the repository, installed and connected. It was not added from GitHub.
+- A second run changed nothing, an entry that differed was kept until `--force`, and no copy of a file was left behind.
+- `remove` gave each file back as it was, byte for byte, with two exceptions: `claude` rewrites the layout of its project file, and where VS Code had no file, one stays with an empty `servers` and `inputs`.
+- A variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode. With Antigravity CLI and VS Code only the written entry was checked.
+- Without `code` on `PATH`, `install vscode` prints the entry and writes nothing.
+- The Claude Code plugin, added from a copy of the repository, passed `claude plugin validate --strict` with one warning (no icon), installed and connected. It was not added from GitHub.
+
+### The tools, with a scripted client
+
+With the same build and no model, the tools took two public APIs from documentation to exported rows, one from an OpenAPI document (with two corrections by hand) and one from an address (with none), and ran a `transform` stage. An `enrich` run over the server failed in that build. It was fixed afterwards and is covered by a test with a stand-in model; no client has run it.
 
 ### Sessions with a model, registered by hand
 
@@ -74,6 +81,8 @@ On 2026-12-21, with release 0.2.0 written into each client by hand.
 
 - A model using the tools through an entry the installer wrote.
 - VS Code with the server: nothing but its files and its add command was run.
+- Antigravity CLI connecting to the server, its project file and its variables.
+- An `enrich` run through a client, or with a real model provider.
 - GitHub Copilot CLI, Cursor and Gemini CLI were not installed, so nothing was run with them. Their places come from their documentation.
 - How long each client waits for a tool was not measured.
 

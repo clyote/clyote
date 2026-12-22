@@ -927,6 +927,19 @@ fn list(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     })
 }
 
+/// Whether the JSON document `text` holds only empty objects and lists.
+fn lists_nothing(text: &str) -> bool {
+    let root = jsonc::get(text, &[]).ok().flatten();
+    root.as_ref()
+        .and_then(Value::as_object)
+        .is_some_and(|root| {
+            root.values().all(|value| {
+                value.as_object().is_some_and(serde_json::Map::is_empty)
+                    || value.as_array().is_some_and(Vec::is_empty)
+            })
+        })
+}
+
 fn remove(host: &Host, command: &Remove) -> Result<Outcome, Failure> {
     let at = &command.at;
     check_name(&at.name)?;
@@ -1042,6 +1055,17 @@ fn remove(host: &Host, command: &Remove) -> Result<Outcome, Failure> {
                 files_removed.push(path.clone());
             }
         }
+    }
+    // No record is kept of what `install` created, so a VS Code file that lists no server any
+    // more stays: it may have been there before.
+    if removed
+        && client == Client::Vscode
+        && read(&config)?.is_some_and(|text| lists_nothing(&text))
+    {
+        lines.push(format!(
+            "{} now lists no server. It is left in place, because remove cannot know whether install created it: delete it yourself if you do not need it.",
+            config.file.display()
+        ));
     }
     let changed = removed || !files_removed.is_empty();
     let value = json!({

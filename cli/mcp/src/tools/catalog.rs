@@ -13,6 +13,8 @@ const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
 /// What `confirm` is for a `run` whose enrich stages spend.
 const ENRICH_CONFIRM: &str = "`<pipeline id>:enrich`, after the person saw what it may cost: at most the `ceiling` of the plan, or about that where it is `approximate`. Without it `with_enrich` answers with the plan and nothing runs.";
+/// What `confirm` is for a taxonomy proposal, which calls a model.
+const PROPOSE_CONFIRM: &str = "`<pipeline id>:taxonomy_propose`, after the person saw the plan. Without it the answer is the plan and no model is called.";
 /// A manifest a command reads without a Pipeline, and what it reads the API with.
 const MANIFEST_ALONE: Property = optional(
     "manifest",
@@ -231,7 +233,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: write a manifest from a URL and streams, or from an OpenAPI 3 document in the working directory, and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
+        description: "`clyote create manifest`: write a manifest from a URL and streams, or from an OpenAPI 3 document in the working directory (other arguments then say what differs), and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -245,12 +247,12 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "url",
                 Kind::Text,
-                "The base URL of the API, `https://` only, without user information, query or fragment.",
+                "The base URL of the API, `https://` only, without user information, query or fragment. With `from_openapi` it replaces the servers of the document.",
             ),
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, one entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL, which may end in a query.",
+                "With `url`, one entry for each stream, `NAME=PATH`: its name and its request path relative to the base URL, which may end in a query. With `from_openapi`, names alone: only those streams of the document.",
             ),
             optional(
                 "param",
@@ -265,17 +267,17 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "records_path",
                 Kind::Texts { max: MAX_STREAMS },
-                "Where the records are inside a stream's response, `NAME=FIELD[.FIELD...]`. Without it the response is read as the records.",
+                "Where the records are inside a stream's response, `NAME=FIELD[.FIELD...]`. Without it, as the document says, or the response is the records. With `from_openapi`, one stream.",
             ),
             optional(
                 "primary_key",
                 Kind::Texts { max: MAX_STREAMS },
-                "The primary key of a stream, `NAME=FIELD[,FIELD...]`; several fields make a composite key.",
+                "The primary key of a stream, `NAME=FIELD[,FIELD...]`; several fields make a composite key. With `from_openapi`, one stream.",
             ),
             optional(
                 "auth",
                 Kind::Choice(&["none", "bearer", "api_key", "basic"]),
-                "How the API authenticates a request. Default `none`.",
+                "How the API authenticates a request. Default `none`, or what the document declares.",
             ),
             optional(
                 "auth_header",
@@ -782,7 +784,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "export",
         title: "Read committed rows",
-        description: "`clyote export`: committed rows as a JSON array; `rows` of `rows_total` are returned. Control columns are left out unless `control_columns`; a field outside the schema is kept.",
+        description: "`clyote export`: committed rows as a JSON array; `rows` of `rows_total` are returned. Control columns but a row's enrich status are left out unless `control_columns`; a field outside the schema is kept.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -1065,37 +1067,44 @@ pub(crate) const TOOLS: &[Tool] = &[
         ],
         call: ops_repartition,
     },
-    command_tool!(
-        "enrich_taxonomy_propose",
-        "Draft a taxonomy with the approved Pipeline and token limits.",
-        Class::Spends,
-        true,
-        Some(Companion::Enrich),
-        ["taxonomy", "propose"],
-        [
+    Tool {
+        name: "enrich_taxonomy_propose",
+        title: "",
+        description: "Draft a taxonomy with the approved Pipeline and token limits. This calls a paid model: without `confirm` it answers with the plan (host, model, calls, texts sent and what it may cost) and calls nothing. With `plan` it writes nothing either.",
+        class: Class::Spends,
+        network: true,
+        companion: Some(Companion::Enrich),
+        one_of: &[],
+        properties: &[
             COMPANION_PIPELINE,
+            STAGE,
             OPERATION,
             optional("name", Kind::Text, "Taxonomy name."),
             optional(
                 "version",
                 Kind::Integer {
                     min: 1,
-                    max: u32::MAX as u64
+                    max: u32::MAX as u64,
                 },
-                "Draft version."
+                "Draft version.",
             ),
             optional(
                 "sample_size",
                 Kind::Integer {
                     min: 1,
-                    max: 100000
+                    max: 100000,
                 },
-                "Maximum number of texts sampled."
+                "Maximum number of texts sampled.",
             ),
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would be sent, and call no model.",
+            ),
+            optional("confirm", Kind::Confirm, PROPOSE_CONFIRM),
         ],
-        ["pipeline"],
-        ["--json"]
-    ),
+        call: taxonomy_propose,
+    },
     command_tool!(
         "enrich_taxonomy_approve",
         "Approve an edited taxonomy draft.",
@@ -1108,6 +1117,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         ["taxonomy", "approve"],
         [
             COMPANION_PIPELINE,
+            STAGE,
             OPERATION,
             required("draft", Kind::Path, "Edited taxonomy draft."),
             required("out", Kind::OutputPath, "Approved taxonomy output file."),
@@ -1126,6 +1136,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         ["taxonomy", "drift"],
         [
             COMPANION_PIPELINE,
+            STAGE,
             OPERATION,
             optional("name", Kind::Text, "Taxonomy name."),
             optional(

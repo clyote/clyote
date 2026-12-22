@@ -422,7 +422,7 @@ pub(crate) fn confirmed(
         CONFIRM_REQUIRED,
         &pointer("confirm"),
         format!(
-            "This tool deletes or resets. Set `confirm` to the text `{}`: the id of the Pipeline, the effect{}. A boolean is never accepted.",
+            "This call needs a typed confirmation. Set `confirm` to the text `{}`: the id of the Pipeline, the effect{}. A boolean is never accepted.",
             if id.is_some() {
                 expected.as_str()
             } else {
@@ -851,8 +851,37 @@ fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
                     .any(|name| arguments.value(name) == Some(&Value::Bool(true)))
         }
         "sample" | "status" => stage,
+        // With and without `confirm`: the plan refuses the endpoint the call would.
+        "enrich_taxonomy_propose" => true,
         _ => false,
     }
+}
+
+/// A `stage` that a Pipeline with stages does not have is refused, naming the ones it has.
+fn known_stage(pipeline: &Path, arguments: &Arguments<'_>) -> Result<(), Refusal> {
+    let Some(wanted) = arguments.text("stage") else {
+        return Ok(());
+    };
+    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
+        return Ok(());
+    };
+    let ids: Vec<&str> = clyote_core::transform::Tool::ALL
+        .into_iter()
+        .flat_map(|tool| clyote_core::transform::stages(&document, tool))
+        .map(|entry| entry.id)
+        .collect();
+    if ids.is_empty() || ids.contains(&wanted) {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        ARGUMENT_INVALID,
+        &pointer("stage"),
+        format!(
+            "The Pipeline has no such stage. Its stages: `{}`.",
+            ids.join("`, `")
+        ),
+    )
+    .with_hint("Give one of the stage ids the message names."))
 }
 
 /// Let a call through, or refuse it before anything starts.
@@ -876,6 +905,20 @@ pub(crate) fn admit(
             continue;
         };
         let argument = pointer(property.name);
+        if property.name == "from_openapi"
+            && ["http://", "https://"]
+                .iter()
+                .any(|scheme| text.starts_with(scheme))
+        {
+            return Err(Refusal::new(
+                ARGUMENT_INVALID,
+                &argument,
+                "`from_openapi` takes a file inside the working directory, not an address.",
+            )
+            .with_hint(
+                "Download the document into the working directory, then give its path in `from_openapi`.",
+            ));
+        }
         if matches!(
             property.kind,
             Kind::Path | Kind::OutputPath | Kind::ServeProject | Kind::Pipeline(_)
@@ -961,6 +1004,9 @@ pub(crate) fn admit(
                             )
                         })?;
                     crate::companion::check_enrich(&document, &argument)?;
+                }
+                if tool.name != "create_stage" {
+                    known_stage(&path, arguments)?;
                 }
                 admitted.pins.push(Pinned::take(path.clone()));
                 for linked in server.workdir.bundle_documents(&path) {

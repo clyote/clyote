@@ -129,8 +129,16 @@ fn load_with(
     ports: Option<LoadPorts<'_>>,
     stage: Option<(crate::transform::Tool, &str)>,
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
+    load_read(read_pipeline(path, stage)?, scope, ports)
+}
+
+/// [`load_with`] for a Pipeline that is already read.
+fn load_read(
+    merged: Merged,
+    scope: LoadScope,
+    ports: Option<LoadPorts<'_>>,
+) -> Result<ValidatedConfiguration, ValidationFailure> {
     let selected_only = scope == LoadScope::Selected;
-    let merged = read_pipeline(path, stage)?;
     require_destination(&merged)?;
     let identity = Identity::of(&merged);
     let written =
@@ -272,6 +280,7 @@ fn load_source_only(
         resolver_elapsed: loaded.resolver_elapsed,
         pipeline_dir: None,
         normalized_config: Value::Null,
+        file_sha256: None,
     })
 }
 
@@ -409,7 +418,15 @@ fn read_pipeline(
     path: &Path,
     stage: Option<(crate::transform::Tool, &str)>,
 ) -> Result<Merged, ValidationFailure> {
-    let (pipeline_document, pipeline) = read_document(path, "pipeline")?;
+    read_pipeline_from(path, read_document(path, "pipeline")?, stage)
+}
+
+/// [`read_pipeline`] for the bytes and the value of one read of the file.
+fn read_pipeline_from(
+    path: &Path,
+    (pipeline_document, pipeline): (Vec<u8>, Value),
+    stage: Option<(crate::transform::Tool, &str)>,
+) -> Result<Merged, ValidationFailure> {
     if retired_document_kind(&pipeline).is_some() {
         return Err(ValidationFailure(vec![retired_form_diagnostic("/kind")]));
     }
@@ -616,7 +633,16 @@ pub fn load_stage(
     tool: crate::transform::Tool,
     wanted: Option<&str>,
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
-    let (_, raw) = read_document(path, "pipeline")?;
+    // The file is read once: the stages, what is loaded and the digest a pin is compared with are
+    // those of the same bytes.
+    let document = read_document(path, "pipeline")?;
+    let file_sha256 = sha256(&document.0);
+    let of_file = |mut loaded: ValidatedConfiguration| {
+        loaded.file_sha256 = Some(file_sha256.clone());
+        loaded
+    };
+    let raw = document.1.clone();
+    let read = |stage| read_pipeline_from(path, document.clone(), stage);
     let entries = crate::transform::stages(&raw, tool);
     crate::transform::note_stage(tool, None);
     let not_found = |code: &'static str| {
@@ -633,21 +659,23 @@ pub fn load_stage(
     };
     // A Pipeline without a block is loaded as it is: the caller reports that it has no stage.
     if entries.is_empty() {
-        let loaded = load_pipeline(path, LoadScope::All, None)?;
+        let loaded = load_read(read(None)?, LoadScope::All, None)?;
         return match wanted {
             Some(_) => Err(not_found("CLY-STAGE-NOT-FOUND")),
-            None => Ok(loaded),
+            None => Ok(of_file(loaded)),
         };
     }
     let entry = crate::transform::select(&raw, tool, wanted).map_err(not_found)?;
     let id = entry.id.to_owned();
     crate::transform::note_stage(tool, Some(&id));
     let remap = |errors| ValidationFailure(crate::transform::remap_all(tool, &id, errors));
-    if reads_in_place(&read_pipeline(path, None)?.source_type) {
-        return load_with(path, LoadScope::All, None, Some((tool, &id)))
+    if reads_in_place(&read(None)?.source_type) {
+        return read(Some((tool, &id)))
+            .and_then(|merged| load_read(merged, LoadScope::All, None))
+            .map(of_file)
             .map_err(|failure| remap(failure.0));
     }
-    let loaded = load_pipeline(path, LoadScope::All, None)?;
+    let loaded = load_read(read(None)?, LoadScope::All, None)?;
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)
         .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     for tool in crate::transform::Tool::ALL {
@@ -679,6 +707,7 @@ pub fn load_stage(
         &path.with_file_name("origin.yaml"),
         "view",
     )
+    .map(of_file)
     .map_err(|failure| ValidationFailure(crate::transform::remap_all(tool, &id, failure.0)))
 }
 

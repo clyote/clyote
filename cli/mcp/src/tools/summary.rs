@@ -1,6 +1,9 @@
 //! What an agent reads first of a result: the status, the rows, the cause of a failure and the
 //! next step. Digests and memory estimates are left out unless the call asks for `details`.
+use std::path::Path;
+
 use clyote_core::commit::stream_label;
+use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
@@ -15,8 +18,72 @@ pub(super) const DETAILS: &str = "details";
 
 /// The code of a run whose extraction committed and a stage failed.
 const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code of a run of an enrich stage that was not allowed to spend.
+const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The code a failed `sample` of a stage gets when its command names none.
 const STAGE_SAMPLE_FAILED: &str = "CLY-MCP-STAGE-SAMPLE-FAILED";
+
+/// What the Pipeline of a call says about its enrich stages, for the `next` of its result.
+#[derive(Default)]
+pub(super) struct EnrichStages {
+    /// The enrich stages the call is about: the one it names, or every one.
+    ids: Vec<String>,
+    /// Each classification of those whose labels are not written: the stage and the operation.
+    unlabelled: Vec<(String, String)>,
+}
+
+impl EnrichStages {
+    /// Read them from the Pipeline of a call of tool `name`, a file below `root`. None for a tool
+    /// whose `next` does not depend on them, or a Pipeline that cannot be read.
+    pub(super) fn of(name: &str, root: &Path, arguments: &Map<String, Value>) -> Self {
+        let wanted = matches!(name, "validate" | "create_stage" | "run")
+            && arguments.get("no_stages") != Some(&Value::Bool(true));
+        let path = arguments
+            .get("pipeline")
+            .and_then(Value::as_str)
+            .filter(|_| wanted)
+            .map(|path| root.join(path));
+        let Some((path, document)) = path.and_then(|path| {
+            let document = clyote_core::read_document_value(&path, "pipeline").ok()?;
+            Some((path, document))
+        }) else {
+            return Self::default();
+        };
+        let directory = path.parent().unwrap_or(root);
+        // `stage` of the other tools is the one stage they are about.
+        let named = (name != "create_stage")
+            .then(|| arguments.get("stage")?.as_str())
+            .flatten();
+        let mut found = Self::default();
+        for stage in stages_of(&document, Tool::Enrich) {
+            if named.is_some_and(|named| named != stage.id) {
+                continue;
+            }
+            found.ids.push(stage.id.to_owned());
+            for operation in unlabelled(&document, directory, stage.id) {
+                found
+                    .unlabelled
+                    .push((stage.id.to_owned(), operation.to_owned()));
+            }
+        }
+        found
+    }
+
+    /// The sentence that says whose labels come first, and what drafts them.
+    fn labels_first(&self) -> Option<String> {
+        let waiting: Vec<String> = self
+            .unlabelled
+            .iter()
+            .map(|(stage, operation)| format!("`{operation}` of stage `{stage}`"))
+            .collect();
+        (!waiting.is_empty()).then(|| {
+            format!(
+                "Labels are not approved yet for {}: enrich_taxonomy_propose drafts them, one `stage` and `operation` a call; with `plan` it only says what that may cost.",
+                waiting.join(", ")
+            )
+        })
+    }
+}
 
 /// Add the leading keys to `reply`, the result of tool `name`, and leave out what only `details`
 /// asks for. `detailed` is whether the tool takes that argument.
@@ -25,12 +92,13 @@ pub(super) fn summarize(
     detailed: bool,
     effects_allowed: bool,
     arguments: &Map<String, Value>,
+    enrich: &EnrichStages,
     reply: &mut Reply,
 ) {
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
-    if name == "run" {
+    if matches!(name, "run" | "sample") {
         label_streams(body);
     }
     if detailed
@@ -65,7 +133,14 @@ pub(super) fn summarize(
         .then(|| cause(name, &reply.body, arguments))
         .flatten();
     let stages = (name == "run").then(|| stages(&reply.body)).flatten();
-    let next = next(name, status, effects_allowed, arguments, &reply.body);
+    let next = next(
+        name,
+        status,
+        effects_allowed,
+        arguments,
+        &reply.body,
+        enrich,
+    );
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
@@ -84,8 +159,9 @@ pub(super) fn summarize(
     }
 }
 
-/// Name each stream of a run as `stream` arguments take it, in place of the key its commit record
-/// holds.
+/// Name each stream of a run or a sample as `stream` arguments take it, in place of the key its
+/// commit record holds: where it is a value, and where it names an entry. The rows are the
+/// Pipeline's own and are left as they are.
 fn label_streams(body: &mut Map<String, Value>) {
     let Some(output) = body.get_mut("output") else {
         return;
@@ -101,6 +177,26 @@ fn label_streams(body: &mut Map<String, Value>) {
                 item["stream"] = Value::from(label);
             }
         }
+    }
+    label_keys(output);
+}
+
+fn label_keys(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            if object.keys().any(|key| stream_label(key) != *key) {
+                *object = std::mem::take(object)
+                    .into_iter()
+                    .map(|(key, value)| (stream_label(&key), value))
+                    .collect();
+            }
+            object
+                .iter_mut()
+                .filter(|(key, _)| !matches!(key.as_str(), "records" | "data"))
+                .for_each(|(_, value)| label_keys(value));
+        }
+        Value::Array(items) => items.iter_mut().for_each(label_keys),
+        _ => {}
     }
 }
 
@@ -254,7 +350,16 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
     if let Some(path) = path {
         cause["key"] = Value::from(path);
     }
+    // The command says which option a person at a terminal adds.
+    if code == ENRICH_NOT_ALLOWED {
+        cause["message"] = Value::from(
+            "The stage calls a model, which costs money, and this call did not allow it.",
+        );
+    }
     let fix = match code {
+        ENRICH_NOT_ALLOWED => Some(
+            "Call run again with `with_enrich` and no `confirm`: it answers with what the stage would call and cost.",
+        ),
         // The registry says what a person at a terminal does.
         RUN_STAGE_FAILED => Some(
             "`messages` names the stage and says why: fix it, then call run with `stage` naming it.",
@@ -287,8 +392,75 @@ fn manifest_holds(body: &Value, text: &str) -> bool {
         .is_some_and(|manifest| manifest.contains(text))
 }
 
-/// The one step that usually comes next.
+/// Whether a line of the command's messages in `body` starts with `text`.
+fn said(body: &Value, text: &str) -> bool {
+    body["messages"].as_array().is_some_and(|messages| {
+        messages
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|line| line.starts_with(text))
+    })
+}
+
+/// [`usual_next`], with the name of the manifest the call drafted, and what comes first for the
+/// enrich stages: their labels and their cost, and never a `sample` of them.
 fn next(
+    name: &str,
+    status: &str,
+    effects_allowed: bool,
+    arguments: &Map<String, Value>,
+    body: &Value,
+    enrich: &EnrichStages,
+) -> Option<String> {
+    let usual = usual_next(name, status, effects_allowed, arguments, body);
+    let planned = arguments.get("plan") == Some(&Value::Bool(true));
+    let adds_enrich = arguments.get("kind").and_then(Value::as_str) == Some("enrich");
+    let about_enrich = match name {
+        "create_stage" => adds_enrich,
+        "validate" => arguments.contains_key("stage") && !enrich.ids.is_empty(),
+        _ => false,
+    };
+    if status == "ok" && !planned && matches!(name, "create_stage" | "validate") {
+        let first = if name == "create_stage" {
+            "Call validate. "
+        } else {
+            ""
+        };
+        if let Some(labels) = enrich
+            .labels_first()
+            .filter(|_| name == "validate" || adds_enrich)
+        {
+            return Some(format!("{first}{labels}"));
+        }
+        if about_enrich {
+            let then = if name == "create_stage" {
+                "Call validate, then run"
+            } else {
+                "Call run"
+            };
+            return Some(format!(
+                "{then} with `plan` and `with_enrich` to see what the stage may cost."
+            ));
+        }
+    }
+    if name == "run"
+        && matches!(status, "ok" | "confirm_required")
+        && let Some(labels) = enrich.labels_first()
+    {
+        return Some(match usual {
+            Some(usual) => format!("{usual} {labels}"),
+            None => labels,
+        });
+    }
+    let usual = usual?;
+    Some(match arguments.get("name").and_then(Value::as_str) {
+        Some(manifest) if name == "create_manifest" => usual.replace("<name>", manifest),
+        _ => usual.to_owned(),
+    })
+}
+
+/// The one step that usually comes next.
+fn usual_next(
     name: &str,
     status: &str,
     effects_allowed: bool,
@@ -300,6 +472,12 @@ fn next(
     let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
     Some(match (status, name) {
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
+        ("confirm_required", "enrich_taxonomy_propose") => {
+            "No model was called. Tell the person the `host`, `model`, about how many `calls` and about what `estimated_usd` in `output` (unknown with `cost_unknown`), and the `ceiling` of the stage there; with their yes, call again with `confirm` set to `confirm_required`."
+        }
+        ("ok", "enrich_taxonomy_propose") if planned => {
+            "Nothing was written. Ask the person before the call without `plan`."
+        }
         ("confirm_required", _) if approximate(body) => {
             "Nothing ran. Tell the person the host in `stages` and that it may cost about the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
         }
@@ -313,6 +491,9 @@ fn next(
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
         }
         ("failed", _) => "Fix the cause, then call this tool again.",
+        ("ok", "export") if body["not_reached"].is_array() => {
+            "Not every row is here, and the streams in `not_reached` have none: call export with `stream` naming one of them."
+        }
         ("ok", "export") if rows_are_missing(body) => {
             "Not every row is here: raise `max_records` or `max_bytes`, or the person writes them all to files."
         }
@@ -323,6 +504,11 @@ fn next(
             "Nothing was written. The person downloads it with create manifest --from-registry."
         }
         ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
+        ("ok", "create_manifest")
+            if arguments.contains_key("from_openapi") && manifest_holds(body, PLACEHOLDER_HOST) =>
+        {
+            "`base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API."
+        }
         ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) => {
             "`base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
         }
@@ -332,8 +518,21 @@ fn next(
         ("ok", "create_manifest") => {
             "Save `manifest` as manifests/<name>/manifest.yaml, then call create_pipeline."
         }
-        ("ok", "detect_pagination") if manifest_holds(body, "# GAP: pagination") => {
-            "No pagination was found (see `# GAP:`): write it in the manifest file from the documentation of the API, then call validate."
+        ("ok", "detect_pagination")
+            if manifest_holds(body, "# GAP: pagination for stream '")
+                && said(body, "detected pagination '") =>
+        {
+            "Save `manifest` over the manifest file, then call validate. Some streams got no pagination (see their `# GAP:` lines): where their API has more pages, add it from the documentation."
+        }
+        ("ok", "detect_pagination") if manifest_holds(body, "# GAP: pagination for stream '") => {
+            "No pagination was added (see the `# GAP:` line of each stream): where the API has more pages, write it in the manifest file from its documentation, then call validate."
+        }
+        ("ok", "detect_pagination")
+            if body["diagnostics"]
+                .as_array()
+                .is_some_and(|d| !d.is_empty()) =>
+        {
+            "Save `manifest` over the manifest file, then call validate. `diagnostics` names the streams that could not be probed."
         }
         ("ok", "detect_pagination" | "infer_schema") => {
             "Save `manifest` over the manifest file, then call validate."
@@ -381,7 +580,15 @@ mod tests {
 
     fn summarized(name: &str, arguments: Value, body: Value, is_error: bool) -> Value {
         let mut reply = Reply { body, is_error };
-        summarize(name, true, true, arguments.as_object().unwrap(), &mut reply);
+        let enrich = EnrichStages::default();
+        summarize(
+            name,
+            true,
+            true,
+            arguments.as_object().unwrap(),
+            &enrich,
+            &mut reply,
+        );
         reply.body
     }
 
@@ -445,6 +652,16 @@ mod tests {
         let next = result["next"].as_str().unwrap();
         assert!(next.contains("about"), "{result}");
         assert!(!next.contains("at most"), "{result}");
+    }
+
+    #[test]
+    fn an_export_that_missed_a_stream_says_to_ask_for_it() {
+        let body = json!({"exit_code": 0, "records": [{"id": 1}], "rows_total": 4,
+                          "not_reached": ["orders"]});
+        let result = summarized("export", json!({}), body, false);
+        let next = result["next"].as_str().unwrap();
+        assert!(next.contains("`not_reached`"), "{result}");
+        assert!(next.contains("`stream`"), "{result}");
     }
 
     #[test]
@@ -540,8 +757,65 @@ mod tests {
         assert!(next("create_manifest", "# GAP: auth\n").starts_with("Read the `# GAP:`"));
         assert!(next("create_manifest", "id: a\n").starts_with("Save"));
         let missed = "# GAP: pagination for stream 'a' was not detected\n";
-        assert!(next("detect_pagination", missed).starts_with("No pagination was found"));
+        assert!(next("detect_pagination", missed).starts_with("No pagination was added"));
         assert!(next("detect_pagination", "id: a\n").starts_with("Save"));
+        let body = json!({"exit_code": 0, "manifest": missed,
+                          "messages": ["detected pagination 'offset' for stream 'b' using 2 GET request(s)"]});
+        let result = summarized("detect_pagination", json!({}), body, false);
+        let some = result["next"].as_str().unwrap();
+        assert!(
+            some.starts_with("Save") && some.contains("Some streams"),
+            "{result}"
+        );
+        let body = json!({"exit_code": 0, "manifest": "id: a\n"});
+        let result = summarized("create_manifest", json!({"name": "shop"}), body, false);
+        assert_eq!(
+            result["next"],
+            "Save `manifest` as manifests/shop/manifest.yaml, then call create_pipeline."
+        );
+    }
+
+    #[test]
+    fn an_enrich_stage_is_never_sampled_and_its_labels_come_first() {
+        let next = |name: &str, arguments: Value, enrich: &EnrichStages| {
+            let mut reply = Reply {
+                body: json!({"exit_code": 0, "output": {}}),
+                is_error: false,
+            };
+            summarize(
+                name,
+                true,
+                true,
+                arguments.as_object().unwrap(),
+                enrich,
+                &mut reply,
+            );
+            reply.body["next"].as_str().unwrap().to_owned()
+        };
+        let labelled = EnrichStages {
+            ids: vec!["notes".to_owned()],
+            unlabelled: Vec::new(),
+        };
+        let waiting = EnrichStages {
+            ids: vec!["notes".to_owned()],
+            unlabelled: vec![("notes".to_owned(), "topic".to_owned())],
+        };
+        for (name, arguments) in [
+            ("create_stage", json!({"kind": "enrich"})),
+            ("validate", json!({"stage": "notes"})),
+        ] {
+            let ready = next(name, arguments.clone(), &labelled);
+            assert!(ready.contains("`with_enrich`"), "{ready}");
+            assert!(!ready.contains("sample"), "{ready}");
+            let first = next(name, arguments, &waiting);
+            assert!(first.contains("enrich_taxonomy_propose"), "{first}");
+            assert!(first.contains("`topic` of stage `notes`"), "{first}");
+            assert!(!first.contains("sample"), "{first}");
+        }
+        let planned = next("run", json!({"plan": true}), &waiting);
+        assert!(planned.contains("enrich_taxonomy_propose"), "{planned}");
+        let other = next("validate", json!({}), &labelled);
+        assert_eq!(other, "Call sample.");
     }
 
     #[test]

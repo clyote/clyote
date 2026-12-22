@@ -301,7 +301,9 @@ service or local model has been run.
       pricing: {input_text: 0, input_audio: 0, output: 0}
 ```
 
-- The key is read at the first call and sent as `Authorization: Bearer` to that endpoint only. Redirects are not followed.
+- The key is sent as `Authorization: Bearer` to that endpoint only. Redirects are not followed. A run or a proposal
+  whose key has no value stops before it calls anything (`CLY-SECRET-BACKEND-UNAVAILABLE`), and a key written in the
+  Pipeline itself is refused (`CLY-INLINE-SECRET`).
   Without `api_key_secret` the request carries no `Authorization`. A Pipeline names where its data and this secret go, so
   review a document you did not write before running it.
 - The address is part of what identifies a cached answer, because two servers may serve different models under one
@@ -591,7 +593,15 @@ clyote enrich taxonomy propose enrich/pipelines/herbarium-memos-enriched.yaml \
    ends with the `approve` command for that file.
 
 `<name>` is `--name`, else the name in the approved file, else the file's name; `<N>` is `--version`, else the approved
-file's version plus one, else 1. The draft's name is create-only: a second `propose` for the same version reads the
+file's version plus one, else 1.
+
+With `--plan` nothing is called and nothing is written. The command reads the input and takes the sample, and says
+the host, the model, the number of texts, about how many calls and about what they cost by `model.pricing`
+(`cost_unknown` without a price list). The calls and the cost are estimates, marked `approximate` in `--json`. The
+limit is the stage's `budget.max_tokens`, which counts the proposal with the runs of the stage: the plan says it apart,
+as `ceiling`.
+
+The draft's name is create-only: a second `propose` for the same version reads the
 draft, makes no model call and changes nothing (`"status": "exists"`). `propose` writes `reason: initial`; the drift
 check writes `reason: drift`.
 

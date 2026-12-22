@@ -1,5 +1,6 @@
-//! The calls of `clyote run`, which may spend, and of `clyote reset state`: what each is told when
-//! the typed confirmation is missing, and the digest the operator approves a spending run with.
+//! The calls that may spend, `clyote run` and `clyote enrich taxonomy propose`, and of
+//! `clyote reset state`: what each is told when the typed confirmation is missing, and the digest
+//! the operator approves a spending call with.
 use super::*;
 
 /// `clyote run`. With `with_enrich` it spends, so it needs the typed confirmation: without it the
@@ -14,15 +15,8 @@ pub(super) fn run(
 ) -> Result<Reply, Stop> {
     let asked = arguments.value("plan") == Some(&Value::Bool(true));
     let enrich = arguments.value("with_enrich") == Some(&Value::Bool(true));
-    let pipeline_id = guard::pipeline_id(admitted.pipeline());
-    let consent = format!(
-        "{}:enrich",
-        pipeline_id.as_deref().unwrap_or("<pipeline id>")
-    );
-    let unconfirmed = enrich
-        && !asked
-        && (pipeline_id.is_none()
-            || arguments.value("confirm").and_then(Value::as_str) != Some(consent.as_str()));
+    let (consent, confirmed) = consent(arguments, admitted, "enrich");
+    let unconfirmed = enrich && !asked && !confirmed;
     let plan = asked || unconfirmed;
     let pinned = (enrich && !plan)
         .then(|| approved_enrich(server, admitted.pipeline()))
@@ -59,6 +53,59 @@ pub(super) fn run(
         reply.body["confirm_required"] = Value::from(consent);
     }
     Ok(reply)
+}
+
+/// `clyote enrich taxonomy propose`, which calls a paid model and so follows [`run`]: without the
+/// typed confirmation the call is the plan and no model is asked; with it, the operator must have
+/// approved the Pipeline's digest, and the command is pinned to those bytes.
+pub(super) fn taxonomy_propose(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let asked = arguments.value("plan") == Some(&Value::Bool(true));
+    let (consent, confirmed) = consent(arguments, admitted, "taxonomy_propose");
+    let unconfirmed = !asked && !confirmed;
+    let plan = asked || unconfirmed;
+    let pinned = (!plan)
+        .then(|| approved_enrich(server, admitted.pipeline()))
+        .transpose()?;
+    let mut argv = words(&["taxonomy", "propose", "--json"]);
+    for name in ["stage", "operation", "name", "version", "sample_size"] {
+        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    if plan {
+        argv.push("--plan".into());
+    }
+    name_pipeline(&mut argv, admitted);
+    let captured = companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Enrich,
+        argv,
+        pinned.as_deref(),
+    )?;
+    let mut reply = command_report(captured);
+    if unconfirmed && !reply.is_error {
+        reply.body["ran"] = Value::Bool(false);
+        reply.body["confirm_required"] = Value::from(consent);
+    }
+    Ok(reply)
+}
+
+/// The `confirm` that lets a call of `effect` spend on the Pipeline, and whether the call carries
+/// it. A Pipeline whose id cannot be read is confirmed by no text.
+fn consent(arguments: &Arguments<'_>, admitted: &Admitted, effect: &str) -> (String, bool) {
+    let pipeline_id = guard::pipeline_id(admitted.pipeline());
+    let consent = format!(
+        "{}:{effect}",
+        pipeline_id.as_deref().unwrap_or("<pipeline id>")
+    );
+    let given = pipeline_id.is_some()
+        && arguments.value("confirm").and_then(Value::as_str) == Some(consent.as_str());
+    (consent, given)
 }
 
 /// `clyote reset state` of one stream. Without `plan` the guard has checked `confirm`, which is
@@ -122,7 +169,11 @@ pub(super) fn check_enrich_pipeline(
             ARGUMENT_INVALID,
             argument,
             "The `clyote enrich` Pipeline must match the operator-approved CLYOTE_ENRICH_MCP_PIPELINE_SHA256 digest. The Pipeline sets the model pricing used to estimate spend.",
-        ).into());
+        )
+        .with_hint(
+            "The operator sets that variable to the SHA-256 of the reviewed Pipeline and gives the server `--pass-env` for it.",
+        )
+        .into());
     }
     Ok(digest)
 }

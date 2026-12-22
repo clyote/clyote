@@ -19,6 +19,9 @@ mod vocabulary;
 // A real result of each tool against its output schema, one file for each group of tools.
 #[path = "result_shapes/mod.rs"]
 mod result_shapes;
+// Pinned runs of a Pipeline with stages, over a stand-in model.
+#[path = "pinned_stages/mod.rs"]
+mod pinned_stages;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};
@@ -407,6 +410,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "ops_clean",
     "ops_history_audit",
     "ops_migrate",
+    "enrich_taxonomy_propose",
 ];
 
 /// A gate with a shared Cargo target can pin its matching executables in one directory.
@@ -1006,6 +1010,41 @@ fn the_manifest_tools_return_what_the_commands_print() {
             .as_str()
             .is_some_and(|text| text.contains("id: orders-api"))
     );
+    // What differs from the document is said by argument, with no edit by hand.
+    let adjusted = session.call(
+        "create_manifest",
+        json!({
+            "name": "orders-api",
+            "from_openapi": "orders-openapi.json",
+            "url": "https://other.example.test/v2/",
+            "stream": ["listorders"],
+            "records_path": ["listorders=data"],
+            "primary_key": ["listorders=order_id"],
+        }),
+    );
+    assert_eq!(adjusted["isError"], false, "{adjusted}");
+    let adjusted = adjusted["structuredContent"]["manifest"].as_str().unwrap();
+    assert!(
+        adjusted.contains("https://other.example.test/v2/"),
+        "{adjusted}"
+    );
+    assert!(!adjusted.contains("api.example.test"), "{adjusted}");
+    // A document that names no server: the next step is the argument, not an edit.
+    write(
+        &dir.join("work"),
+        "orders-openapi.json",
+        &ORDERS_OPENAPI.replace(
+            r#""servers": [{"url": "https://api.example.test/v1"}],"#,
+            "",
+        ),
+    );
+    let unplaced = session.call(
+        "create_manifest",
+        json!({"name": "orders-api", "from_openapi": "orders-openapi.json"}),
+    );
+    let next = unplaced["structuredContent"]["next"].as_str().unwrap();
+    assert!(next.contains("with `url`"), "{unplaced}");
+    write(&dir.join("work"), "orders-openapi.json", ORDERS_OPENAPI);
     // Nothing was written beside the input.
     let mut files: Vec<String> = std::fs::read_dir(dir.join("work"))
         .unwrap()

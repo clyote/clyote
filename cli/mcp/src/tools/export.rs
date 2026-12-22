@@ -1,9 +1,11 @@
 //! `export`: the committed rows of a pipeline, few enough for an agent to read. The command
 //! reads and counts; this keeps the rows inside a size bound, leaves the control columns out
-//! unless the call asks for them, and says how many of how many are here.
+//! unless the call asks for them (by the rule of the command's tables, so
+//! `_clyote_enrich_status` stays), and says how many of how many are here.
 use std::ffi::{OsStr, OsString};
 
-use clyote_core::output_contract::{PAYLOAD_COLUMN, is_reserved_column};
+use clyote_core::output_contract::{COLUMN_PREFIX, PAYLOAD_COLUMN};
+use clyote_runtime::table::leave_out_control_columns;
 use serde_json::{Map, Value};
 
 use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, words};
@@ -12,6 +14,9 @@ use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, wo
 const DEFAULT_ROWS: u64 = 20;
 /// The bytes of rows a result holds when the call names no number.
 const DEFAULT_BYTES: u64 = 32 * 1024;
+
+/// The streams the shared limit of rows did not reach, as the command names them.
+const NOT_REACHED: &str = "not_reached";
 
 /// The argument that keeps the control columns of each row.
 const CONTROL_COLUMNS: &str = "control_columns";
@@ -47,15 +52,19 @@ fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
 /// Turn the lines the command printed into `records`, and add `rows_total`.
 ///
 /// The command says on standard error how many of how many rows it printed when it left some
-/// out. It says nothing when it printed them all, so the total is then the number of its lines.
+/// out, and which streams have none here. It says nothing when it printed them all, so the total
+/// is then the number of its lines.
 fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
     let failed = reply.is_error;
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
-    let total = take_total(body);
+    let (total, not_reached) = take_counts(body);
     if failed {
         return;
+    }
+    if let Some(not_reached) = not_reached {
+        body.insert(NOT_REACHED.to_owned(), not_reached);
     }
     let printed: Vec<Value> = match body.remove("output") {
         Some(Value::String(lines)) => lines
@@ -89,17 +98,30 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
 }
 
 /// Take the line of the command that counts the rows out of the log events, and return its
-/// total.
-fn take_total(body: &mut Map<String, Value>) -> Option<u64> {
-    let events = body.get_mut("events")?.as_array_mut()?;
-    let at = events
+/// total and the streams it names as not reached.
+fn take_counts(body: &mut Map<String, Value>) -> (Option<u64>, Option<Value>) {
+    let Some(events) = body.get_mut("events").and_then(Value::as_array_mut) else {
+        return (None, None);
+    };
+    let Some(at) = events
         .iter()
-        .position(|event| event["printed"].is_u64() && event["total"].is_u64())?;
-    let total = events.remove(at)["total"].as_u64();
+        .position(|event| event["printed"].is_u64() && event["total"].is_u64())
+    else {
+        return (None, None);
+    };
+    let mut counted = events.remove(at);
     if events.is_empty() {
         body.remove("events");
     }
-    total
+    let not_reached = counted.get_mut(NOT_REACHED).map(Value::take);
+    (counted["total"].as_u64(), not_reached)
+}
+
+/// Leave the columns the writer adds out of a row, as the command's tables do.
+fn leave_out_added(row: &mut Map<String, Value>) {
+    let mut shown: Vec<String> = row.keys().cloned().collect();
+    leave_out_control_columns(&mut shown);
+    row.retain(|name, _| shown.contains(name));
 }
 
 /// The row as the schema of its stream describes it. A field the schema does not declare is in
@@ -112,15 +134,33 @@ fn without_control_columns(record: Value) -> Value {
         Some(Value::String(text)) => serde_json::from_str(text).ok(),
         other => other.cloned(),
     };
-    row.retain(|name, _| !is_reserved_column(name));
     if let Some(Value::Object(whole)) = whole {
         for (name, value) in whole {
-            if !is_reserved_column(&name) {
+            if !name.starts_with(COLUMN_PREFIX) {
                 row.entry(name).or_insert(value);
             }
         }
     }
+    leave_out_added(&mut row);
     Value::Object(row)
+}
+
+/// The rows a stage's sample prints, without the columns the writer adds to a table.
+pub(super) fn drop_sample_control_columns(body: &mut Value) {
+    let Some(outputs) = body
+        .pointer_mut("/output/outputs")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for output in outputs {
+        let records = output.get_mut("records").and_then(Value::as_array_mut);
+        for record in records.into_iter().flatten() {
+            if let Some(row) = record.as_object_mut() {
+                leave_out_added(row);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -173,6 +213,7 @@ mod tests {
     fn rows_are_an_array_without_control_columns_and_keep_every_field() {
         let mut result = reply(&[line(1), line(2)], Value::Null);
         shape(&mut result, DEFAULT_BYTES, false);
+        // `_clyote_enrich_status` stays: it says whether a row has its answers.
         assert_eq!(
             result.body["records"],
             json!([
@@ -189,11 +230,35 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_sample_shows_rows_without_control_columns() {
+        let mut body = json!({"output": {"outputs": [{"table": "t", "rows": 1, "records": [
+            {"id": 1, "_clyote_raw_id": "r", "_clyote_record_json": "{\"id\":1}",
+             "_clyote_enrich_status": "failed"},
+        ]}]}});
+        drop_sample_control_columns(&mut body);
+        assert_eq!(
+            body["output"]["outputs"][0]["records"],
+            json!([{"id": 1, "_clyote_enrich_status": "failed"}])
+        );
+    }
+
+    #[test]
     fn the_total_is_the_one_the_command_counted() {
         let counted = json!([{"severity": "WARNING", "printed": 2, "total": 98, "message": "m"}]);
         let mut result = reply(&[line(1), line(2)], counted);
         shape(&mut result, DEFAULT_BYTES, false);
         assert_eq!(result.body["rows_total"], 98);
+        assert!(result.body.get("events").is_none(), "{}", result.body);
+    }
+
+    #[test]
+    fn the_streams_the_limit_did_not_reach_are_named_in_the_answer() {
+        let counted = json!([{"severity": "WARNING", "printed": 2, "total": 9, "message": "m",
+                              "not_reached": ["orders", "refunds"]}]);
+        let mut result = reply(&[line(1), line(2)], counted);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body["not_reached"], json!(["orders", "refunds"]));
+        assert_eq!(result.body["rows_total"], 9);
         assert!(result.body.get("events").is_none(), "{}", result.body);
     }
 

@@ -41,7 +41,7 @@ pub struct ChatConfig {
 pub type KeyReader = fn(&str, Duration) -> Option<String>;
 
 /// The key from this build's secret backends.
-fn read_key(reference: &str, timeout: Duration) -> Option<String> {
+pub(crate) fn read_key(reference: &str, timeout: Duration) -> Option<String> {
     clyote_runtime::composition::register_secret_syntaxes();
     LazySecrets::default()
         .access(reference, timeout)

@@ -601,9 +601,20 @@ pub struct ValidatedConfiguration {
     /// Pipeline's `secrets`, and a config value the schema marks secret is refused at load.
     /// `Null` for a load that normalizes nothing.
     pub normalized_config: Value,
+    /// The digest of the Pipeline file a stage was loaded from. A stage is rebuilt in memory, so
+    /// `report.pipeline_sha256` names the rebuilt document, which identifies the stage's state.
+    /// `None` for every other load, whose report already names the file.
+    pub(crate) file_sha256: Option<String>,
 }
 
 impl ValidatedConfiguration {
+    /// The digest of the Pipeline file as it was loaded: what an operator's pin is compared with.
+    pub fn pipeline_file_sha256(&self) -> &str {
+        self.file_sha256
+            .as_deref()
+            .unwrap_or(&self.report.pipeline_sha256)
+    }
+
     /// Limits left for ordinary stream reads after dynamic discovery used the
     /// same invocation's request, page, record, byte, retry and time budgets.
     pub fn remaining_execution_limits(&self, limits: &execution::Limits) -> execution::Limits {

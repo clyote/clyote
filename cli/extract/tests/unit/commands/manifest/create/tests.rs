@@ -721,3 +721,33 @@ fn a_credential_a_template_or_a_repeated_name_is_refused_as_a_parameter_or_heade
     // A page token is a position, not a credential.
     assert!(build(&parse(&["--stream", "a=a", "--param", "page_token=1"])).is_ok());
 }
+
+#[test]
+fn a_download_of_a_published_manifest_takes_no_flag_it_would_ignore() {
+    #[derive(Parser)]
+    struct Command {
+        #[command(flatten)]
+        args: crate::commands::create::ManifestArgs,
+    }
+    for flag in [
+        &["--url", "https://api.example.test/"][..],
+        &["--from-openapi", "api.json"],
+        &["--stream", "a=a"],
+        &["--records-path", "a=b"],
+        &["--param", "a=b"],
+        &["--header", "a=b"],
+        &["--primary-key", "a=b"],
+        &["--auth", "bearer"],
+        &["--auth-header", "X-Key"],
+        &["--auth-param", "key"],
+        &["--documentation", "docs.md"],
+        &["--out", "manifest.yaml"],
+        &["--report-json"],
+    ] {
+        let argv = ["create", "orders", "--from-registry"].iter().chain(flag);
+        let Err(error) = Command::try_parse_from(argv) else {
+            panic!("accepted: {flag:?}");
+        };
+        assert!(error.to_string().contains(flag[0]), "{flag:?}: {error}");
+    }
+}
