@@ -107,6 +107,9 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - A record whose cursor cannot be read was delivered without a word. The run says how many there were, and a page with no cursor that can be read stops it (`CLY-EXECUTION-CURSOR-UNREADABLE`).
 - A read by page token that ended while the response showed more pages warns, as a read without pagination does.
 - A small CSV, JSON, Avro or Excel file made to ask for gigabytes of memory could end the process. The readers count the memory before they use it.
+- `clyote mcp --allow-destination-location` compared only the name of a bucket, so a destination with an `endpoint` of its own passed under a listed name. Such an address needs an entry of its own now ([Allow-lists](docs/operations/mcp.md#the-guard)).
+- A recording (`--record`) could keep a token that the source gave at login. Every token the run obtains is removed, as its secrets are.
+- `serve --rules`: one slow or very large request blocked every other one, and could end the service.
 - Two `append_deduped` streams of one Pipeline to BigQuery failed.
 - A released executable aborted or waited for ever when a variable meant for tests was set.
 - A CSV column with cells such as `00123`, `007.5`, `+5`, an integer beyond 64 bits or a decimal with more digits than a number can hold lost part of each value, and a text column was written from the parsed number (`10.50` as `10.5`). Such a column is text now, with each cell as the file writes it. It was a number before, so a table that already has it as a number needs the column declared in `columns`, and an incremental stream then needs a reset. A JSON integer beyond 64 bits is text too, no longer rounded.
