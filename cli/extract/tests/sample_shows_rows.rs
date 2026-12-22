@@ -1,7 +1,7 @@
 //! `clyote sample` hands the rows it read to whoever asked to see them: `--show`, its JSON form
 //! (`shown_records`) and so the MCP tool. The source is the recorded PokeAPI page, so nothing is
 //! requested.
-#![cfg(all(feature = "http", feature = "local"))]
+#![cfg(all(unix, feature = "local"))]
 
 use std::fs;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use std::process::Command;
 #[test]
 fn sample_show_prints_the_rows_it_read() {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let recording = repository.join("sources/pokeapi/recordings/first-page");
+    let recording = crate::source_conformance::first_page("pokeapi");
     let root = std::env::temp_dir().join(format!("clyote-sample-rows-{}", uuid::Uuid::new_v4()));
     let manifests = root.join("manifests/pokeapi");
     let pipelines = root.join("pipelines");

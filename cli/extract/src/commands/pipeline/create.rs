@@ -1004,9 +1004,7 @@ fn create(
             (".gitattributes", "* text=auto eol=lf\n"),
             ("README.md", README),
         ] {
-            if std::fs::symlink_metadata(args.dir.join(name)).is_err() {
-                files.insert(PathBuf::from(name), text.as_bytes().to_vec());
-            }
+            files.insert(PathBuf::from(name), text.as_bytes().to_vec());
         }
     }
     install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;

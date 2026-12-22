@@ -52,26 +52,13 @@ pub(super) fn check_path(root: &Path, relative: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the folder holds anything `create pipeline` does not put there itself. Such a folder is
-/// somebody's project: it gets no README.md and no .gitattributes of ours.
+/// Whether the folder holds anything but `.git`. Such a folder is somebody's project: it gets no
+/// README.md and no .gitattributes of ours.
 pub(super) fn has_files_of_its_own(root: &Path) -> bool {
-    const OURS: [&str; 8] = [
-        ".git",
-        ".gitattributes",
-        ".gitignore",
-        "README.md",
-        "manifests",
-        "pipelines",
-        "product.lock",
-        "schemas",
-    ];
-    let Ok(entries) = fs::read_dir(root) else {
-        return false;
-    };
-    entries.filter_map(Result::ok).any(|entry| {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        !OURS.contains(&name.as_ref()) && !name.starts_with(clyote_core::product::PROJECT_DIRECTORY)
+    fs::read_dir(root).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name() != ".git")
     })
 }
 

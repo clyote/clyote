@@ -27,6 +27,15 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The first page recorded for `source`, for a test that replays it.
+#[cfg(feature = "local")]
+pub(super) fn first_page(source: &str) -> PathBuf {
+    repository_root()
+        .join("sources")
+        .join(source)
+        .join("recordings/first-page")
+}
+
 /// What a source is, as far as a recording is concerned.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Transport {
