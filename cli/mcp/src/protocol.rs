@@ -481,11 +481,7 @@ mod tests {
         let default = listed(false);
         for tool in &default {
             assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
-            assert_eq!(
-                tool["annotations"]["destructiveHint"] == true,
-                false,
-                "{tool}"
-            );
+            assert!(tool["annotations"]["destructiveHint"] != true, "{tool}");
         }
         assert!(named(&default, "validate").is_some());
         for writing in ["create_stage", "create_pipeline", "enrich_taxonomy_approve"] {
