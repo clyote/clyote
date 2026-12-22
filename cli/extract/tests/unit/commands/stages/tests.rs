@@ -167,10 +167,13 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
 
     let (code, lines) = ended(&succeeds, false);
     assert_eq!(code, EXIT_SUCCESS);
-    assert_eq!(
-        lines[3], "Next: clyote export orders --max-records 10",
-        "{lines:?}"
-    );
+    // A build with no local directory destination cannot export it, so it names `status`.
+    let next = if cfg!(feature = "localfs") {
+        "Next: clyote export orders --max-records 10"
+    } else {
+        "Next: clyote status orders"
+    };
+    assert_eq!(lines[3], next, "{lines:?}");
 
     // A failed stage comes before a waiting one.
     let (code, lines) = ended(Path::new("/bin/false"), true);

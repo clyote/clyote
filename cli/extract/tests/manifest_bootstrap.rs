@@ -841,6 +841,8 @@ fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
 
 /// Two rows of three, with the paging under `info`: the shape that loaded one page and said
 /// nothing. `check` warns about it, `detect pagination` finds it, and every row is then read.
+// The stand-in destination of the composed Pipeline is a local directory or Cloud Storage.
+#[cfg(any(feature = "localfs", feature = "gcs"))]
 #[test]
 fn paging_under_an_envelope_object_is_warned_about_then_detected() {
     let server = MockServer::start(|req| {

@@ -96,8 +96,21 @@ The lines it adds to `pipeline.yaml` are:
 ```yaml
 transform:
   pokeapi-raw-transform:
-    inputs: [{"stream":"pokemon"}]
-    outputs: {"pokemon":{"primary_key":["name","url"],"schema":{"properties":{"name":{"type":"string"},"url":{"format":"uri","type":"string"}},"required":["name","url"],"type":"object"},"sql":"sql/pokemon.sql"}}
+    # What the SQL reads: the rows committed for each stream.
+    inputs:
+      - stream: pokemon
+    # The tables the stage writes. Edit the SQL file of each.
+    outputs:
+      pokemon:
+        sql: sql/pokemon.sql
+        # No primary key to use: these are the required columns. Keep those that identify a row.
+        primary_key: [name, url]
+        schema:
+          type: object
+          properties:
+            name: {type: string}
+            url: {type: string, format: uri}
+          required: [name, url]
 ```
 
 and `pipelines/pokeapi-raw/sql/pokemon.sql` holds a query to edit: rename, cast and filter the columns of the relation `pokemon`, which is the raw rows.

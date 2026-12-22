@@ -3,6 +3,7 @@
 # An entry that matches no offending file fails the test, so this list cannot rot. Keep it short.
 docs/reference/source-conformance.md | names the `recordings` folder of the record and replay feature: stored HTTP exchanges of an API, not audio
 cli/extract/tests/source_conformance.rs | reads the `recordings` folder of each source: stored HTTP exchanges of an API, not audio
+cli/extract/tests/sample_shows_rows.rs | replays a folder of `recordings` of a source: stored HTTP exchanges of an API, not audio
 CHANGELOG.md | release history: the sections of 0.1.x are written under the former product name and are never edited
 docs/decisions/ | dated decision records (ADRs): history under the name of their day
 docs/architecture/bigquery-readable-raw-layout-2026-11-20.md | dated architecture record: history under the name of its day

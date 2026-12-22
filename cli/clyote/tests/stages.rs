@@ -273,7 +273,8 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
     );
     let (code, status, stderr) = bundle.clyote(&["status"]);
     assert_eq!(code, Some(0), "{status} {stderr}");
-    assert_eq!(status.matches("  rows 2  ").count(), 2, "{status}");
+    // The extraction's run and each of the two stages say the rows they committed.
+    assert_eq!(status.matches("  rows 2  ").count(), 3, "{status}");
 
     let (code, again, stderr) = bundle.run("key-1", &["--with-enrich"]);
     assert_eq!(code, Some(0), "{again} {stderr}");

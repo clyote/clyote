@@ -1,4 +1,6 @@
 //! The manifest `detect` and `infer` made is checked before it is written, from memory.
+// The check loads a Pipeline with an `api` source.
+#![cfg(feature = "http")]
 use super::*;
 use serde_json::json;
 
