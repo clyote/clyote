@@ -88,7 +88,9 @@ says otherwise.
   run. A reader never sees a mixture of the two (the divergences below name the types that cannot promise it for every
   stream).
 - **`append_deduped`** (incremental only). The view keeps one row per primary key. The winner of each key in the run
-  replaces the committed row, or is added when the key is new.
+  replaces the committed row, or is added when the key is new. On files and buckets the run reads the rows the table
+  already holds, and they count in `limits.max_records`: a table with more rows than that (100,000 by default, at most
+  1,000,000) takes no further run. Use a database or a warehouse for a larger table.
 - **`overwrite_deduped`** (full refresh only). As `overwrite`, with one row per primary key.
 
 For both deduplicating modes the key and the winner follow one rule:
@@ -413,7 +415,10 @@ Clyote can deliver a record more than once. Repeats come from:
 - a partition whose saved cursor was evicted from bounded partition state. The
   run reports the count in `partition_states_evicted`. When a later run reads
   that partition again, it starts at the partition's start date. Test
-  `data_integrity_append_reports_evictions_and_replays_an_evicted_partition`.
+  `data_integrity_append_reports_evictions_and_replays_an_evicted_partition`;
+- a cursor sent in a coarser `format` than the records hold, such as a day for records with a time: each run asks
+  for the last day again. `validate` and the run warn about it; see
+  [the manifest reference](clyote-manifest.md#2-fixed-window-incremental-date-cursor).
 
 `write_mode: append` keeps the repeats, with one exception. An incremental
 stream with one datetime cursor and no per-partition state asks the source again
@@ -566,10 +571,14 @@ Clyote cannot guarantee the following, because the source controls them:
   `client_lookback_respects_start_end_missing_state_and_zero_duration`.
 - A record can carry a cursor value in the future (a mistyped date, a sentinel such as
   `9999-12-31`). The cursor does not follow it: it stops at the earlier of the window end and the
-  run's clock (`incremental.beyond`, default `clamp`). The record is delivered, and with
+  start of the run (`incremental.beyond`, default `clamp`). The record is delivered, and with
   `write_mode: append` a run delivers it again until the ceiling reaches its date; `drop` discards it
   and `fail` stops the run. See [Cursor ceiling](../operations/observability.md#cursor-ceiling).
   Test `a_record_dated_after_the_run_clock_does_not_move_the_cursor_past_it`.
+- A record can be dated while the run reads. It is delivered, and the cursor stops at the start of
+  the run, because an earlier record can appear on a page that was already read. The next run reads
+  the time since then again: with `write_mode: append` a record dated in it can be written twice, and
+  `append_deduped` keeps one.
 - A data feed (`is_data_feed`) stops after the first page whose last record has
   a cursor value before the lower bound of the window. A record that the source
   places on a later page out of order is not read. Test

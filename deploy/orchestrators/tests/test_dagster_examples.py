@@ -86,7 +86,7 @@ def test_a_busy_pipeline_is_tried_again_with_the_same_key(fake, monkeypatch: pyt
     again: three tries of `BUSY_ATTEMPTS` calls each, the second and the third with the keys `-r1` and
     `-r2` (docs/operations/orchestrators.md, "Keys and retries"), 60 seconds apart. That is the design,
     and it is why a test that materializes cannot count three calls. A context from
-    `build_asset_context` cannot be used either: its `retry_number` fails in Dagster 1.9.
+    `build_asset_context` cannot be used either: its `retry_number` fails (checked with Dagster 1.13).
     """
     monkeypatch.setattr(clyote_asset, "BUSY_ATTEMPTS", 3)
     binary, log = fake("busy")
@@ -101,12 +101,12 @@ def test_a_busy_pipeline_is_tried_again_with_the_same_key(fake, monkeypatch: pyt
 
 
 def test_a_step_retry_takes_the_next_key_and_keeps_the_dagster_run_id() -> None:
-    first = SimpleNamespace(run_id="abc", retry_number=0)
-    retry = SimpleNamespace(run_id="abc", retry_number=2)
+    first = SimpleNamespace(run=SimpleNamespace(run_id="abc"), retry_number=0)
+    retry = SimpleNamespace(run=SimpleNamespace(run_id="abc"), retry_number=2)
     assert clyote_asset._idempotency_key(first) == "dagster-abc"
     assert clyote_asset._idempotency_key(retry) == "dagster-abc-r2"
     with pytest.raises(dagster.Failure) as raised:
-        clyote_asset._idempotency_key(SimpleNamespace(run_id="r" * 200, retry_number=0))
+        clyote_asset._idempotency_key(SimpleNamespace(run=SimpleNamespace(run_id="r" * 200), retry_number=0))
     assert raised.value.allow_retries is False
 
 

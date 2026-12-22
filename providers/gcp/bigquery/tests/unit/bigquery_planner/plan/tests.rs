@@ -336,6 +336,62 @@ fn multi_stream_transaction_combines_targets_and_names_temp_tables_uniquely() {
     assert!(combine_transaction_plans(&[]).is_err());
 }
 
+/// A temporary table lives for the whole query job: the script of a Pipeline may create each name
+/// once, whatever the write mode of its streams.
+#[test]
+fn two_streams_of_each_write_mode_create_no_temporary_table_twice() {
+    let modes = [
+        WriteMode::FullRefreshOverwrite,
+        WriteMode::FullRefreshAppend,
+        WriteMode::FullRefreshOverwriteDeduped,
+        WriteMode::IncrementalAppend,
+        WriteMode::IncrementalAppendDeduped,
+    ];
+    let plans: Vec<QueryPlan> = modes
+        .iter()
+        .chain(&modes)
+        .enumerate()
+        .map(|(index, mode)| {
+            let target = TableRef {
+                project: "project".into(),
+                dataset: "dataset".into(),
+                table: format!("table_{index}"),
+            };
+            plan_write(
+                *mode,
+                &target,
+                &TableRef {
+                    table: format!("stage_{index}"),
+                    ..target.clone()
+                },
+                &["id".into(), "extracted_at".into()],
+                &["id".into()],
+                None,
+                "extracted_at",
+                OWNER,
+            )
+            .unwrap()
+        })
+        .collect();
+    let sql = combine_transaction_plans(&plans).unwrap();
+    let created: Vec<&str> = sql
+        .split("CREATE TEMP TABLE `")
+        .skip(1)
+        .map(|rest| rest.split('`').next().unwrap())
+        .collect();
+    let distinct: std::collections::BTreeSet<&str> = created.iter().copied().collect();
+    // One table for each overwrite_deduped stream, two for each append_deduped stream.
+    assert_eq!(created.len(), 6, "{created:?}");
+    assert_eq!(distinct.len(), created.len(), "{created:?}");
+    // Every temporary table the script reads is one it created.
+    for read in sql.split("`_clyote_").skip(1) {
+        let name = format!("_clyote_{}", read.split('`').next().unwrap());
+        if name.starts_with("_clyote_replacement") || name.starts_with("_clyote_delta_keys") {
+            assert!(distinct.contains(name.as_str()), "{name}");
+        }
+    }
+}
+
 #[test]
 fn write_plans_reject_missing_keys_duplicate_columns_and_sql_fragments() {
     let table = TableRef {

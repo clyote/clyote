@@ -1,6 +1,5 @@
 //! Apache Avro Object Container File (OCF) decoder for the `files` source family.
 
-use std::collections::BTreeSet;
 use std::io::Cursor;
 
 use apache_avro::Reader;
@@ -8,20 +7,21 @@ use apache_avro::types::Value as AvroValue;
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use base64::Engine as _;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::columns::Declared;
 use crate::decode::{DecodeBudget, DecodeError};
-use crate::decode_tabular::{TableData, table_to_batches, table_to_declared_batches};
+use crate::decode_tabular::{
+    Columns, RowSink, TableReader, table_to_batches, table_to_declared_batches,
+};
 
 pub(crate) fn decode_avro(
     bytes: Vec<u8>,
     stream: Option<&SchemaRef>,
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
-    let held = bytes.len();
-    let table = parse_avro(&bytes, budget)?;
-    table_to_batches(table, stream, held, budget)
+    let table = AvroTable::new(&bytes, budget)?;
+    table_to_batches(&table, stream, bytes.len(), budget)
 }
 
 pub(crate) fn decode_avro_declared(
@@ -29,53 +29,43 @@ pub(crate) fn decode_avro_declared(
     declared: &Declared,
     budget: DecodeBudget,
 ) -> Result<Vec<RecordBatch>, DecodeError> {
-    let held = bytes.len();
-    let table = parse_avro(&bytes, budget)?;
-    table_to_declared_batches(table, declared, held, budget)
+    let table = AvroTable::new(&bytes, budget)?;
+    table_to_declared_batches(&table, declared, bytes.len(), budget)
 }
 
-fn parse_avro(bytes: &[u8], budget: DecodeBudget) -> Result<TableData, DecodeError> {
-    if bytes.len() > budget.max_bytes {
-        return Err(DecodeError::Budget);
-    }
-    let reader = Reader::new(Cursor::new(bytes)).map_err(|_| DecodeError::Unreadable)?;
-    let mut header_set = BTreeSet::new();
-    if let apache_avro::Schema::Record(record_schema) = reader.writer_schema() {
-        for field in &record_schema.fields {
-            header_set.insert(field.name.clone());
-        }
-    }
-    let mut objects: Vec<Map<String, Value>> = Vec::new();
-    for item in reader {
-        let value = item.map_err(|_| DecodeError::Unreadable)?;
-        if objects.len() >= budget.max_records {
+struct AvroTable<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> AvroTable<'a> {
+    fn new(bytes: &'a [u8], budget: DecodeBudget) -> Result<Self, DecodeError> {
+        if bytes.len() > budget.max_bytes {
             return Err(DecodeError::Budget);
         }
-        let json = avro_to_json(value);
-        let obj = json.as_object().ok_or(DecodeError::Unreadable)?.clone();
-        for k in obj.keys() {
-            header_set.insert(k.clone());
+        Ok(Self { bytes })
+    }
+}
+
+impl TableReader for AvroTable<'_> {
+    fn read(&self, columns: &mut Columns<'_>, row: &mut RowSink<'_>) -> Result<(), DecodeError> {
+        let reader = Reader::new(Cursor::new(self.bytes)).map_err(|_| DecodeError::Unreadable)?;
+        // The writer's fields are columns even when the object holds no record.
+        if let apache_avro::Schema::Record(record_schema) = reader.writer_schema() {
+            for field in &record_schema.fields {
+                columns.named(&field.name)?;
+            }
         }
-        objects.push(obj);
+        let mut cells = Vec::new();
+        for item in reader {
+            let value = item.map_err(|_| DecodeError::Unreadable)?;
+            let Value::Object(object) = avro_to_json(value) else {
+                return Err(DecodeError::Unreadable);
+            };
+            columns.object_cells(object, &mut cells)?;
+            row(&cells)?;
+        }
+        Ok(())
     }
-    let headers: Vec<String> = header_set.into_iter().collect();
-    if headers.is_empty() {
-        return Err(DecodeError::Unreadable);
-    }
-    let rows: Vec<Vec<Value>> = objects
-        .into_iter()
-        .map(|mut obj| {
-            headers
-                .iter()
-                .map(|h| obj.remove(h).unwrap_or(Value::Null))
-                .collect()
-        })
-        .collect();
-    Ok(TableData {
-        headers,
-        rows,
-        cells_are_text: false,
-    })
 }
 
 fn avro_to_json(value: AvroValue) -> Value {

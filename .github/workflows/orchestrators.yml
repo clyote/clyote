@@ -78,7 +78,7 @@ jobs:
           python_version="$("$RUNNER_TEMP/venv/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
           "$RUNNER_TEMP/venv/bin/pip" install \
             -r deploy/orchestrators/requirements-airflow.txt \
-            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-${python_version}.txt"
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-${python_version}.txt"
       - name: Import the DAGs and render their keys
         run: |
           "$RUNNER_TEMP/venv/bin/python" -m pytest deploy/orchestrators/tests/test_airflow_examples.py
@@ -160,8 +160,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           python_version="$("$RUNNER_TEMP/venv/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-          "$RUNNER_TEMP/venv/bin/pip" install apache-airflow==2.10.5 \
-            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-${python_version}.txt"
+          "$RUNNER_TEMP/venv/bin/pip" install apache-airflow==3.4.1 \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-${python_version}.txt"
       - name: Run the DAG against the real binary
         run: |
           chmod +x "$RUNNER_TEMP/bin/clyote"

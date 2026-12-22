@@ -1203,3 +1203,54 @@ fn r6_6_ignored_later_streamed_page_fails_the_read() {
     let first = run_lazy(&plan, &mut first_http, &mut first_sink).unwrap();
     assert_eq!(first.report.records, 0);
 }
+
+#[test]
+fn a_token_read_that_ends_while_the_response_shows_more_pages_says_so() {
+    let token_paginator = |stop: Option<&'static str>| {
+        plan_with(
+            json!({"type":"JsonDecode"}),
+            json!(["items"]),
+            move |source: &mut Value| {
+                let mut paging =
+                    json!({"type":"CursorPaging","cursor_value":"{{ response.next }}"});
+                if let Some(stop) = stop {
+                    paging["stop_condition"] = json!(stop);
+                }
+                source["streams"][0]["reader"]["paging_rule"] = json!({
+                    "type":"Paginator","paging_mode":paging,
+                    "paging_token":{"type":"RequestOption","inject_into":"request_parameter","field_name":"after"}
+                });
+            },
+        )
+    };
+    let warned = |plan: &ExecutionPlan, streams: bool, last: &'static str| {
+        let body = |text: &'static str| -> Parts {
+            Box::new(move |part| (part == 0).then(|| text.as_bytes().to_vec()))
+        };
+        let mut http = Lazy::new(vec![
+            body(r#"{"items":[{"id":1}],"next":"t2"}"#),
+            body(last),
+        ]);
+        http.streams = streams;
+        let _ = crate::more_pages::take();
+        let outcome = run_lazy(plan, &mut http, &mut Batches::default()).unwrap();
+        assert_eq!(outcome.report.records, 2);
+        if streams {
+            assert_eq!(outcome.report.memory.streamed_pages, 2);
+        }
+        crate::more_pages::take()
+    };
+    let more = r#"{"items":[{"id":2}],"meta":{"has_more":true},"total":5}"#;
+    for streams in [true, false] {
+        let found = warned(&token_paginator(None), streams, more);
+        assert_eq!(found.len(), 1, "streams: {streams}");
+        assert_eq!(found[0].ended, crate::more_pages::Ended::NoToken);
+        assert_eq!(found[0].evidence, "`total` is 5 and 2 were read");
+        // A response that says it is the last is taken at its word, whatever its total counts.
+        let last = r#"{"items":[{"id":2}],"has_more":false,"total":5}"#;
+        assert!(warned(&token_paginator(None), streams, last).is_empty());
+        // A read its stop condition ended is one the manifest asked to end.
+        let stopped = token_paginator(Some("{{ response.total }}"));
+        assert!(warned(&stopped, streams, more).is_empty());
+    }
+}

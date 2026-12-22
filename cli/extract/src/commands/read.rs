@@ -57,6 +57,7 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     super::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
     let _ = clyote_core::more_pages::take();
     let _ = clyote_core::sources::warnings::take();
+    let _ = clyote_core::cursor_notes::take();
     let result = execute_source_read(
         &loaded,
         cursor_states,
@@ -69,6 +70,9 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
 
     for warning in clyote_core::sources::warnings::take() {
         eprintln!("Warning: {warning}");
+    }
+    for note in clyote_core::cursor_notes::take() {
+        eprintln!("Warning: {}", note.message());
     }
     let more_pages = clyote_core::more_pages::take();
     if !more_pages.is_empty() {

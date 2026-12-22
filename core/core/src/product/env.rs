@@ -135,6 +135,20 @@ pub const TEST_CA_CERT: &str = "CLYOTE_TEST_CA_CERT";
 /// Set to make a debug build's source client refuse private, loopback and metadata destinations.
 pub const TEST_EGRESS_STRICT: &str = "CLYOTE_TEST_EGRESS_STRICT";
 
+/// What the crash point variable `variable` ([`TEST_ABORT_AT`] or [`TEST_HOLD_AT`]) holds in a
+/// test build: a debug build, or one with the `crash-points` feature.
+#[cfg(any(debug_assertions, feature = "crash-points"))]
+pub fn crash_point(variable: &str) -> Option<String> {
+    std::env::var(variable).ok()
+}
+
+/// A shipped build has no crash point, so it reads no such variable and cannot be made to stop or
+/// wait by one.
+#[cfg(not(any(debug_assertions, feature = "crash-points")))]
+pub fn crash_point(_variable: &str) -> Option<String> {
+    None
+}
+
 /// Every variable above, for tests of the whole table.
 pub const ALL: &[&str] = &[
     BIN,

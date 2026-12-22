@@ -565,13 +565,27 @@ pub mod conformance {
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
 
-    /// The same records for every destination: the first has an undeclared field.
+    /// The same records for every destination. They hold the values a destination is most likely
+    /// to change on the way: text that reads as a number (`00123`), an integer past 2^53 in a
+    /// declared column and in an undeclared field, a decimal of 28 digits, date-times spelled with
+    /// `+00:00` and with `.000Z`, text outside ASCII and an explicit null. The first and the last
+    /// have an undeclared field. [`verify`] asks every destination for each of them as it is.
+    ///
+    /// Where a destination legally holds another value, which the rows its test reads cannot show:
+    ///
+    /// | destination | value | what a reader gets |
+    /// | --- | --- | --- |
+    /// | `sheets` | an integer past 2^53 in a declared column | the service holds a number as a double; `_clyote_record_json` keeps every digit |
     pub fn records() -> Vec<Value> {
-        vec![
-            json!({"id": 1, "name": "first", "extra": {"nested": [1, 2]}}),
-            json!({"id": 2, "name": "second"}),
-            json!({"id": 3, "name": "third", "extra": "text"}),
+        // Parsed from text: a number keeps every digit it is written with.
+        [
+            r#"{"id": 1, "name": "00123", "extra": {"nested": [1, 2], "big": 9007199254740993, "decimal": 1234567890.123456789012345678, "offset": "2026-01-02T03:04:05+00:00", "millis": "2026-01-02T03:04:05.000Z"}}"#,
+            r#"{"id": 2, "name": "Zoë — 東京"}"#,
+            r#"{"id": 9007199254740993, "name": null, "extra": "text"}"#,
         ]
+        .iter()
+        .map(|record| serde_json::from_str(record).expect("a conformance record is JSON"))
+        .collect()
     }
 
     /// The schema of the conformance stream: `id` and `name` are declared, `extra` is not.
@@ -579,7 +593,7 @@ pub mod conformance {
         json!({
             "type": "object",
             "required": ["id"],
-            "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}
+            "properties": {"id": {"type": "integer"}, "name": {"type": ["string", "null"]}}
         })
     }
 

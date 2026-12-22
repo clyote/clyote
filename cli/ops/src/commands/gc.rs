@@ -11,6 +11,19 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
 
+/// The refusal of a `--files` collection whose committed rows name files that are not there.
+#[cfg(any(feature = "gcs", feature = "local"))]
+const FILES_NOT_UNDER_PATH: &str = "gc_files_not_under_path";
+
+/// Says why no file was deleted; `folder` is where the files were looked for.
+#[cfg(any(feature = "gcs", feature = "local"))]
+fn say_files_unmatched(folder: &std::path::Path) {
+    eprintln!(
+        "{FILES_NOT_UNDER_PATH}: committed rows name files, and none of them is under {}. No file was deleted. Point the destination at the folder that holds those files, and check that raw_path did not change.",
+        folder.display()
+    );
+}
+
 /// What one collection is asked to do; `ops clean` gives the meaning of each value.
 #[cfg_attr(not(any(feature = "gcs", feature = "local")), allow(dead_code))]
 pub(super) struct GcArgs {
@@ -285,7 +298,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
                 files.report.skipped.len(),
                 files.report.failed.len()
             );
-            if let Some(code) = files.stopped {
+            if let Some(code) = files.stopped.filter(|_| !files.report.unmatched) {
                 println!(
                     "Stopped before deleting {} files: {code}. Run again to continue.",
                     files.report.not_attempted.len()
@@ -355,11 +368,20 @@ fn collect_files(
     let report = store
         .collect_file_garbage(target, chrono::Utc::now(), &options)
         .map_err(|error| clyote_runtime::exit::operator_commit_error(&error))?;
-    let stopped = report.stopped.map(|diagnostic| {
-        clyote_runtime::exit::operator_commit_error(&clyote_core::commit::CommitError::HistoryRead(
-            diagnostic,
-        ))
-    });
+    let stopped = if report.unmatched {
+        let folder = std::path::Path::new(prefix.trim_matches('/'))
+            .join("raw")
+            .join(&raw_path)
+            .join("_files");
+        say_files_unmatched(&folder);
+        Some(FILES_NOT_UNDER_PATH)
+    } else {
+        report.stopped.map(|diagnostic| {
+            clyote_runtime::exit::operator_commit_error(
+                &clyote_core::commit::CommitError::HistoryRead(diagnostic),
+            )
+        })
+    };
     Ok(FilesOutcome { report, stopped })
 }
 

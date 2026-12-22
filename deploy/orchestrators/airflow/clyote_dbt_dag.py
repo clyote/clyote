@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from airflow import DAG
-from airflow.operators.bash import BashOperator
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
 
 PROJECT_DIR = "/opt/clyote/warehouse"
 KEY = "airflow-{{ dag.dag_id[:24] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.try_number }}"

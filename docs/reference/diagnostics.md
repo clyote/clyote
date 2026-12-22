@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-943 codes in 111 families.
+945 codes in 111 families.
 
 ## adapter
 
@@ -412,7 +412,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-DUCKDB-CONFIG-INVALID` | The DuckDB source pipeline has a missing or invalid config object or database path. | Provide a valid local database file path in source.config.path. |
 | `CLY-DUCKDB-CURSOR-INVALID` | A DuckDB source stream cursor_field is not a safe SQL column identifier. | Set cursor_field to a valid column name. |
-| `CLY-DUCKDB-CURSOR-KIND-INVALID` | A DuckDB source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
+| `CLY-DUCKDB-CURSOR-KIND-INVALID` | A DuckDB source stream cursor_kind is not incrementing (datetime is not supported), or is set without cursor_field. | Use an integer cursor_field, or leave cursor_field out and read the stream with sync_mode full_refresh. |
 | `CLY-DUCKDB-DESTINATION-CONTROL-STATE-INVALID` | The control tables, the commit pointer or the run record of the DuckDB database do not match this run. Nothing of the run was published. | Run again. If it repeats, the step names the record that does not match. |
 | `CLY-DUCKDB-DESTINATION-DATABASE-FAILED` | DuckDB refused a statement of the run, or its database file could not be used; the step names which. Nothing of the run was published. | Check the database file, its free disk space and the access of the account to it, then run again. |
 | `CLY-DUCKDB-DESTINATION-INVALID` | The Destination document or the schema of a DuckDB destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination duckdb lists the values this destination takes. |
@@ -489,6 +489,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-CONCURRENCY` | A worker task panicked during a bounded concurrent run, so the run stops. | Run again; if it repeats, reduce the concurrency of the pipeline and keep the log lines of the failed run. |
 | `CLY-EXECUTION-CONFIGURATION` | A source or pipeline field has a value Clyote does not accept, such as a wrong type, an out-of-range value, or a missing required option. | Fix the field the message names: give it the right type, a value in range, or the missing required option. |
 | `CLY-EXECUTION-CURSOR-BEYOND-CEILING` | A record is dated after the cursor ceiling (the earlier of the window end and the run clock); incremental.beyond is fail, so the run stops. | Set incremental.end to the real end of the data, fix the source's date, or choose incremental.beyond: clamp or drop. |
+| `CLY-EXECUTION-CURSOR-UNREADABLE` | A page of records holds no readable cursor value, and at least one is in a form the stream does not read, so the run stops. | Add the form the source sends to incremental.read_formats, or name the right field in incremental.cursor_field; then run again. |
 | `CLY-EXECUTION-DEADLINE` | The run's time limit ran out before its work finished, so the run stops. | Run again with a larger --deadline-seconds, or narrow the work; the next run starts from the committed state. |
 | `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED` | The in-memory dedup buffer is full: the rows of a deduplicating stream passed its budget (64 MiB at 512 MiB of instance memory) with no spill directory set. | Set CLYOTE_DEDUP_SPILL_DIR to an absolute writable directory on a mounted volume or disk, so the deduplicating merge spills to disk instead of memory. |
 | `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` | The opt-in dedup spill files would pass their byte cap, so the run stops before publishing; the spill directory is removed. | Raise CLYOTE_DEDUP_SPILL_MAX_BYTES within the disk the spill directory has, or append and deduplicate in the warehouse. |
@@ -645,6 +646,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `files_not_configured` | File collection was requested for a pipeline without file configuration. | Select a pipeline that configures file storage or omit file collection. |
+| `gc_files_not_under_path` | Committed rows name files and none of them is under the destination path, so no file was deleted. | Point the destination at the folder or prefix that holds those files, and check raw_path. |
 | `gc_object_limit_exceeded` | The garbage collection inventory exceeded its object limit. | Narrow the collection scope or raise the object limit before retrying. |
 | `gc_scope_invalid` | The garbage collection scope is invalid. | Specify a valid pipeline and control store scope. |
 | `gc_unavailable` | Garbage collection could not access the configured storage. | Check the storage configuration and credentials. |

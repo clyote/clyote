@@ -23,11 +23,11 @@
 Enable the CLI feature `mssql` to use the destination type `mssql`. Use a SQL
 Server database with compatibility level 130 or later for `OPENJSON`.
 
-**Status.** The destination is tested in this repository against Azure SQL Edge, a
-disposable server with the SQL Server 2019 engine, over a plain loopback connection with SQL
-authentication. [What was run](#what-was-run) lists the tests and
-[What was not run](#what-was-not-run) lists what stays unproved, among them SQL Server 2022,
-Azure SQL and TLS to a real server.
+**Status.** The destination is tested in this repository against a disposable SQL Server 2022
+container, in the `mssql` job of the Gate, over a plain loopback connection with SQL
+authentication. It was written against Azure SQL Edge, which has the 2019 engine.
+[What was run](#what-was-run) lists the tests and [What was not run](#what-was-not-run) lists what
+stays unproved, among them Azure SQL and TLS to a real server.
 
 ```yaml
 api_version: clyote/v1
@@ -165,16 +165,14 @@ For `CLY-MSSQL-DESTINATION-DATABASE-FAILED` the failure also carries a closed `r
 
 - Table and column names are checked and quoted. A name longer than 128 characters is refused.
 - The destination never drops a table and never changes the type of a column.
-- `clyote status` does not read SQL Server's control tables; the run record in the database is
-  the source of truth.
+- The run record in the database is the source of truth, and `clyote status` reads it.
 - A parallel plan of a move statement can deadlock with itself, so every move statement runs
   with `OPTION (MAXDOP 1)`.
 
 ## What was run
 
-Against Azure SQL Edge, one container at a time, with the tests in
-`adapters/mssql/tests/destination.rs` and `cli/extract/tests/mssql_destination.rs`, each run
-alone and then as a suite:
+On every pull request against SQL Server 2022, and before that against Azure SQL Edge, with the tests in
+`adapters/mssql/tests/destination.rs` and `cli/extract/tests/mssql_destination.rs`:
 
 - 24 destination tests: thirty concurrent runs produce a single commit; two racing runs have one
   committer in each of thirty rounds; two connections of one database do not block each other;
@@ -190,8 +188,7 @@ alone and then as a suite:
 
 ## What was not run
 
-- SQL Server 2022 and Azure SQL Database. The engine under test is the 2019 one. The code avoids
-  2022-only forms (the two-argument `ISJSON`), but only that engine ran.
+- Azure SQL Database. The code avoids forms that only the 2022 engine has (the two-argument `ISJSON`).
 - TLS and Microsoft Entra ID tokens against a real server.
 - A lease that expires during a long publication, and large volumes.
 - A reader at `READ UNCOMMITTED`.

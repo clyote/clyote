@@ -1,18 +1,19 @@
-# Native source-family coverage
+# Source types and what proves them
 
-This inventory lists Clyote's family adapters. A family adapter supports its own
-documented Clyote pipeline contract.
+Each source type has a page with its settings, its limits and what was tested. This page says, for the
+databases, which tests run against a real server. The words of the status are those of the
+[source index](../reference/sources/README.md).
 
-| Family adapter | Status | Clyote document | Authentication | Offline evidence | Runtime evidence | Unsupported behavior |
-| --- | --- | --- | --- | --- | --- | --- |
-| PostgreSQL | Scalar and JSON/JSONB source implemented; log-based CDC (`replication_method: cdc`) implemented; prior PostgreSQL 17 five-check pass; resumed verification tracked separately | [`postgres-source.md`](../reference/sources/postgres.md) | Username/password through `pipeline.secrets.password`; TLS verified by system roots and hostname by default | Document/TLS/identifier contracts; decoder precision/duplicate-key checks; explicit disposable-selection guard; host-only payload/declared JSON round trips through real Avro/Parquet | Five exact SQL tests cover snapshot/resume, JSON values, cursor boundaries, budgets and committed publication/retry. Previous actual pass: A7 result. Separate source-memory samples: A4 report. Current host/hosted boundary: resumed report. | AWS IAM auth; SQL domain types and unlisted types; duplicate-key JSON values; invalid Unicode/deep JSON; composite cursors; late equal/below-boundary changes; deletes in cursor mode; concurrent DDL protocol; connection pooling |
+| Source type | Status | Tests against a real server | Page |
+| --- | --- | --- | --- |
+| `postgres` | Tested; change capture is Experimental | PostgreSQL 17 in a container, in the `postgres` job of the Gate: whole tables, integer and date cursors, JSON, limits, a retry, and change capture | [PostgreSQL](../reference/sources/postgres.md) |
+| `mysql` | Tested; change capture is Experimental | MySQL 8.4 in a container, in the `mysql` job of the Gate: whole tables, cursors and change capture | [MySQL](../reference/sources/mysql.md) |
+| `mssql` | Experimental | SQL Server 2022 in a container, in the `mssql` job of the Gate: whole tables, cursors and change capture | [SQL Server](../reference/sources/mssql.md) |
+| `bigquery` | Experimental | none: the tests run against a stand-in of the API | [BigQuery](../reference/sources/bigquery.md) |
+| `duckdb` | Tested; not in the default build | a DuckDB file | [DuckDB](../reference/sources/duckdb.md) |
 
-The baseline local adapter test proves snapshot and resume behavior, while the shared
-core fenced-commit tests prove source failure, cancellation, and sink failure
-leave the existing destination view and cursor unchanged through the common
-adapter contract. The prior server evidence used a disposable loopback container
-and made no cloud calls. Resumed local checks keep Docker/Linux VMs off,
-exercise host-only formats and require a separately selected disposable database
-for SQL tests; they do not silently connect to an ambient service.
+The tests run through the `clyote` executable, from the source to a committed destination. No test runs against a
+managed service of a cloud provider, so a service that differs from the server in the container (its log settings,
+its privileges, its character sets) is not proven here.
 
-The final integration report records the reviewed snapshot and disposable PostgreSQL result. Cloud-managed variants and the unsupported behaviors above are not certified by that test. Future extensions follow the integration roadmap.
+An API needs no source type of its own: see [Create a manifest](../operations/create-a-manifest.md).

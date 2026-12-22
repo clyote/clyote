@@ -679,48 +679,11 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
   row has none. With `commit_notifications`, the `run.committed` event names the repair in its `repair` field.
   There is no switch to keep a repair silent.
 
-## Adopting files produced elsewhere (planned, not in this release)
+## Files produced elsewhere
 
-<!-- command-check: off -->
-
-`clyote ops flat-parts --adopt` is specified below and is not implemented in this release. When built, it adds Parquet files that were made outside Clyote to a stream, through the same commit. Put the files under the stream's inbox, not in its raw folder:
-
-```text
-raw/<raw_path>/_adopt/<raw_name>/[dt=YYYY-MM-DD/]<any name>.parquet
-```
-
-A file placed directly in the raw folder under a `part-…` name is deleted by `--prune` and by the hourly
-maintenance tick, because it is not in the stream's list.
-
-```sh
-clyote ops flat-parts pipelines/example-items/pipeline.yaml --adopt
-clyote ops flat-parts pipelines/example-items/pipeline.yaml --adopt --apply
-```
-
-Without `--apply`, adoption checks each file and prints the result; it writes nothing. With `--apply`, it takes
-the pipeline's lease, copies the accepted files to the stream's staging area, commits them to the stream, and
-copies them to the raw folder under the next numbers of their days. Every file must pass every check, or nothing
-is adopted. `--adopt` cannot be combined with `--prune` or `--compact`.
-
-Each file must:
-
-- lie directly under the stream's inbox, in a `dt=` folder when the stream is date-partitioned and at its root
-  otherwise;
-- be Parquet, for a stream written as Parquet;
-- have the schema of the stream's live output: the same columns in the same order, with the same types,
-  nullability and field IDs, and the key-value metadata `clyote.pipeline_id` and `clyote.stream_index` of the
-  pipeline and the stream;
-- hold, in every row, the `_clyote_partition_date` of its `dt=` folder;
-- hold a non-null `_clyote_raw_id` in every row, unique within the file;
-- keep the generation that was checked until it is copied.
-
-Adoption does not compare the rows of a file with the rows already in the stream. A file that repeats rows adds
-them again. Check first with `clyote repair --plan --count data`, or give `--check-keys`, which reports how many
-rows of each file have a key that the folder already holds and adopts nothing. A file whose bytes equal a
-committed file is reported as `already_present` and skipped. Adoption never deletes or moves a file of the
-inbox; remove them yourself after the adoption.
-
-<!-- command-check: on -->
+A repair reads the source again. There is no command that adds a Parquet file made outside Clyote to a stream. Do not
+put one in the raw folder: `clyote ops flat-parts --prune` and the hourly maintenance delete a file under a `part-…`
+name that is not in the stream's list.
 
 ## What is guaranteed
 
@@ -821,7 +784,7 @@ defined in `.github/workflows/gate.yml`.
 - Asynchronous job streams whose creation request sends the window.
 - `skip_existing` and `when_changed` on Parquet output only (an object store); a table destination takes them whatever its columns, with a primary key of top-level columns.
 - Windows are read one after the other, never in parallel.
-- `run.committed` event `repair` metadata, `clyote ops flat-parts --adopt`, and `clyote serve`-scheduled repairs are not in this release. <!-- command-check: off --><!-- command-check: on -->
+- `run.committed` event `repair` metadata and `clyote serve`-scheduled repairs are not in this release.
 - At most 64 open or complete repairs per pipeline.
 
 ## JSON output
@@ -904,8 +867,6 @@ always `null`: an abandon is not a run.
 
 The command asks a person before every repair that writes or is ended, so `repair` without `plan` requires the MCP confirmation and uses one destructive call: `<pipeline id>:repair_replace:<stream>` for `dedup: replace`, `when_changed` or none, `<pipeline id>:repair:<stream>` for `skip_existing`, and `<pipeline id>:repair_abandon` with `abandon`. See [the MCP guard](../operations/mcp.md#the-guard).
 
-`clyote ops flat-parts --adopt` has no MCP tool, like every `clyote ops` command. <!-- command-check: off --><!-- command-check: on -->
-
 ## Diagnostics
 
 | Code | When | What to do |
@@ -943,13 +904,6 @@ The command asks a person before every repair that writes or is ended, so `repai
 | `CLY-REPAIR-CURSOR-MISSING` | A row of the window has no cursor value. | Fix the manifest's cursor field; nothing of the window was committed. |
 | `CLY-REPAIR-NOT-FOUND` | `abandon` names no repair of the pipeline. | Check the ID with `clyote list repairs`. |
 | `CLY-REPAIR-RUNNING` | `abandon` names a repair whose run holds the lease. | Cancel the run, or wait for it. |
-| `CLY-ADOPT-LOCATION-INVALID` | An inbox file is outside the expected folders. | Move it under `raw/<raw_path>/_adopt/<raw_name>/[dt=D/]`. |
-| `CLY-ADOPT-FORMAT-UNSUPPORTED` | A file is not Parquet, or the stream is not written as Parquet. | Adopt Parquet into Parquet streams. |
-| `CLY-ADOPT-SCHEMA-MISMATCH` | A file's schema differs from the live output's. The message names the first difference. | Write the file with the live schema. |
-| `CLY-ADOPT-PARTITION-MISMATCH` | A row's `_clyote_partition_date` differs from its folder. | Split the file by day. |
-| `CLY-ADOPT-RAW-ID-INVALID` | A row has no `_clyote_raw_id`, or two rows share one. | Give every row its own raw ID. |
-| `CLY-ADOPT-FILE-CHANGED` | A file changed between its check and its copy. | Run the adoption again. |
-| `CLY-ADOPT-IDENTITY-MISMATCH` | The stream's committed view has another identity than its documents. | Fix the documents first. |
 
 Run outcome codes (`pipeline_active`, `commit_outcome_unknown`, `lease_lost` and the others) keep their meaning.
 See [Delivery guarantees](delivery-guarantees.md).

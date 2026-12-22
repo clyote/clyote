@@ -15,7 +15,7 @@
 
 The `files` source family reads Parquet objects that any writer put under an object-storage prefix: a
 Spark or DuckDB export, a vendor drop, another tool's output. No Clyote commit has to exist, and the
-rows need no Clyote control column. Both executables read it. `clyote run`, `read`, `discover` and
+rows need no Clyote control column. `clyote run`, `sample`, `check`, `list streams` and
 `validate` read it in a build with the `files` feature (`gs://` also needs `gcs`, `s3://` needs `s3` and
 `az://` needs `azure`; see [Object stores](#object-stores)), and write the rows to the Pipeline's destination
 as they do for any source. `clyote run` reads it for a pipeline with a `transform` stage; see

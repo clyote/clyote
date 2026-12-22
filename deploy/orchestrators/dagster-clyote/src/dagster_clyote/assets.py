@@ -57,7 +57,7 @@ def clyote_assets(
     )
     def _clyote_assets(context: AssetExecutionContext, clyote: ClyoteResource):
         run = clyote.run_pipeline(
-            pipeline_path, context.run_id, context.retry_number, log=context.log.info
+            pipeline_path, context.run.run_id, context.retry_number, log=context.log.info
         )
         raise_unless_succeeded(run)
         records = {stream: 0 for stream in names}

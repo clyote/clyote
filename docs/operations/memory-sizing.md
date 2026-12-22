@@ -178,10 +178,9 @@ above, and from `max_partitions` (the count of partitions).
   object entry. It is not process RSS and is not exact: allocator rounding and map
   layout are approximated. The partition values a child derives from the rows, and
   the response a page was decoded from, are outside it.
-- **The budget.** 64 MiB by default across the run. Each row is charged before it is
+- **The budget.** `resources.parent_cache_bytes`: 512 MiB across the run, held to the memory budget of the run, so 256 MiB by default. Each row is charged before it is
   retained. A row that would pass the budget fails the run with a budget error before
-  any child request or page, so no partial publication follows. It is a fixed bound,
-  not a pipeline option. Streams with a parent run serially:
+  any child request or page, so no partial publication follows. Streams with a parent run serially:
   `parallel_streams_supported` (`core/core/src/execution/runner.rs`) refuses
   the parallel path for any stream that resolves a parent, so one run never holds two
   copies of a parent for concurrent children. The partitions of one such child can be

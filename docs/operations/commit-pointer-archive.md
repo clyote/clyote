@@ -381,12 +381,15 @@ deleted, skipped, failed and not-attempted lists.
 
 Landed raw files (`<prefix>/raw/<raw_path>/_files/<raw_name>/`, from a stream's `files` block) are collected
 the same way with `clyote ops clean --files --plan`, which lists them without deleting; with `--yes` it removes them.
-A file is a candidate when no row of a committed part carries its `gs://` path in `_clyote_file_path` and it
+A file is a candidate when no row of a committed part names it in `_clyote_file_path` and it
 was last updated at least seven days ago (a longer `--min-age-hours` wins; a reuse of the file refreshes the
 update time). The command reads that column of every committed part of the pipeline's stream views, by
 projection, before it deletes anything, and a deadline, an interruption or an unreadable part ends it with
 nothing deleted and exit code 1. It deletes each file at the generation listed, so a file rewritten since is
-kept (`skipped`). With `--json` the result has a `files` object beside the staging lists. A lifecycle rule on
+kept (`skipped`). The part of the path below `raw/<raw_path>/_files/` is what is compared, so a bucket or a
+folder that was moved or renamed keeps its files. When committed rows name files and none of them is under
+the destination, the command deletes nothing and says so (`gc_files_not_under_path`).
+With `--json` the result has a `files` object beside the staging lists. A lifecycle rule on
 `raw/*/_files/` is not safe for the same reason as one on staging: committed rows point at those objects.
 The local destination follows the same rule with the file's modification time as its age
 (`clyote_local::files_gc`). The local destination collects staged objects too: `clyote ops clean` on a local

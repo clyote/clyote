@@ -612,6 +612,11 @@ The default socket is `127.0.0.1:8080`. Set `CLYOTE_TRANSFORM_SERVE_TOKEN` to re
 `Authorization: Bearer` token, or `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256` (from `clyote serve token-digest`) to keep only its SHA-256 digest in the process. The token or its digest is required for non-loopback binds.
 Use an authenticated HTTPS ingress for external delivery.
 
+One run goes at a time, and a commit that arrives meanwhile waits for it. The service takes 64
+connections at once and answers `503` to one more. A body may have 1 MiB (`413`) and must arrive
+within 30 seconds (`408`). A request without the token is answered `401` and closed before its body
+is read.
+
 ## Checking a stage
 
 ```sh

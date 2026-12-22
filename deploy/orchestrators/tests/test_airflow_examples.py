@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("airflow")
 
-from airflow.models import DagBag  # noqa: E402
+from airflow.dag_processing.dagbag import DagBag  # noqa: E402
 
 DAG_FOLDER = Path(__file__).resolve().parent.parent / "airflow"
 KEY = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
@@ -25,7 +25,7 @@ RUN_IDS = [
 
 @pytest.fixture(scope="module")
 def dagbag() -> DagBag:
-    return DagBag(dag_folder=str(DAG_FOLDER), include_examples=False)
+    return DagBag(dag_folder=str(DAG_FOLDER))
 
 
 def _dag(dagbag: DagBag, dag_id: str):
@@ -85,7 +85,7 @@ def test_a_long_dag_id_still_gives_a_key_within_128_characters(dagbag: DagBag) -
 
 def test_the_repair_dag_has_no_schedule_and_runs_repair_run(dagbag: DagBag) -> None:
     dag = _dag(dagbag, "clyote_repair")
-    assert dag.schedule_interval is None
+    assert dag.schedule is None
     args = dag.get_task("clyote_repair_run").overrides["container_overrides"][0]["args"]
     assert args[0] == "repair" and not args[1].startswith("-")
     assert "--yes" in args
