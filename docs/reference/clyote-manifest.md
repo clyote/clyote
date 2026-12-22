@@ -110,11 +110,13 @@ streams:
         - title
 ```
 
-A datetime cursor ends its window at the instant the run started, however long the run takes. To end it earlier, so records the API has not indexed yet are read by the next run, set `end` to the clock minus a span: `end: "{{ now_utc() - duration('PT10M') }}"`.
+A datetime cursor ends its window at the instant the run started, however long the run takes. To end it earlier, so records the API has not indexed yet are read by the next run, set `end` to the clock minus a span: `end: "{{ now_utc() - duration('PT10M') }}"`. A record dated while the run reads is delivered, and the saved cursor still stops at the start of the run. The next run therefore reads that record again: with `append` it is written twice, and with `append_deduped` once.
 
-`step` splits the time to read into windows. A window ends one `granularity` before the next one starts, so that an API that includes both ends does not send a record twice. When the records hold a finer time than that (`granularity: PT1S` and records with milliseconds), a record between the two instants is never read. Set `granularity: PT0S` for such an API: each window then ends where the next one starts.
+`step` splits the time to read into windows. A window ends one `granularity` before the next one starts, so that an API that includes both ends does not send a record twice. When the records hold a finer time than that (`granularity: PT1S` and records with milliseconds), a record between the two instants is never read. Set `granularity: PT0S` for such an API: each window then ends where the next one starts. A run that meets such a record warns. `step` needs `end_param`, or a template in the stream's request that reads `stream_interval.end_time`: without either, each window would ask for everything after its start, and the manifest is refused.
 
-`format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor.
+`format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor. `validate` and `run` warn about it.
+
+A record whose cursor is missing, null or in a form that `read_formats` does not name is delivered and does not move the cursor, and the run says how many there were. A page that holds such a form and not one value that can be read stops the run with `CLY-EXECUTION-CURSOR-UNREADABLE`.
 
 ### 3. OAuth2 + Parent-Child `resolve`
 ```yaml
@@ -935,9 +937,10 @@ partitions:
 
 ### The cursor ceiling (`incremental.beyond`)
 
-A datetime cursor does not move past its ceiling, the earlier of `incremental.end` and the instant the
-run started, so a record dated far in the future cannot make later runs
-skip real data. `beyond` says what a record dated after the ceiling does:
+A datetime cursor does not move past the earlier of `incremental.end` and the instant the run
+started, so a record dated far in the future cannot make later runs skip real data. `beyond` says
+what happens to a record dated after its ceiling, which is the earlier of `incremental.end` and the
+clock when the page arrives, so a record dated while the run reads is not one of them:
 
 | Value | What happens |
 | --- | --- |

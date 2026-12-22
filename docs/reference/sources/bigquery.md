@@ -18,6 +18,14 @@ The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `
 | Required settings | `project`, `dataset`. |
 | Against a real server | Tested against stand-ins. Not run against the live service in this repository's tests. |
 
+## Values
+
+- **`NUMERIC` and `BIGNUMERIC`** are numbers with every digit the service sends.
+- **`TIMESTAMP`** keeps microseconds.
+- **An update in change capture** is one `u` row with the new values. `CHANGES()` reports it as a delete and an insert, and Clyote joins the two. When the update changes the primary key, nothing says that the old key is gone.
+
+`clyote sample` limits the rows that a query returns, not the bytes the service reads and bills.
+
 ## Column selection
 
 A stream of the Pipeline can list the columns to read with `columns: [...]`. The list is checked

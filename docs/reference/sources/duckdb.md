@@ -1,6 +1,6 @@
 # DuckDB source
 
-The `duckdb` source type reads tables of a DuckDB database file. A stream with a `cursor_field` can run `incremental`. The cursor column holds integers; `cursor_kind: datetime` is not supported ([database cursor columns](README.md#cursor-columns-of-database-sources)).
+The `duckdb` source type reads tables of a DuckDB database file. A stream with a `cursor_field` can run `incremental`. The cursor column holds integers; `cursor_kind: datetime` is refused with `CLY-DUCKDB-CURSOR-KIND-INVALID` ([database cursor columns](README.md#cursor-columns-of-database-sources)).
 
 - [DuckDB destination](../destinations/duckdb.md).
 - [Source types](../../compatibility/native-source-families.md): the support boundary and the evidence.
@@ -17,6 +17,10 @@ The `duckdb` source type reads tables of a DuckDB database file. A stream with a
 | What a stream is | One table of a DuckDB file. |
 | Required settings | `path`. |
 | Against a real server | Runs against a DuckDB file with the pinned library. No service is involved. |
+
+## Values
+
+A `DECIMAL` is a number with every digit of the column, up to 38.
 
 ## Column selection
 

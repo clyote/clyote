@@ -721,14 +721,15 @@ No partition identifier or cursor value is in an event or on a label.
 
 ### Cursor ceiling
 
-A datetime cursor does not move past its ceiling: the earlier of the window end (`incremental.end`,
-the run's clock when it is not set) and the run's clock. A record dated after it, such as one dated in
-2099 or one carrying a sentinel such as `9999-12-31`, would otherwise move the committed cursor, and
-every later run would ask for data from that date and skip the real data in between. The key
-`incremental.beyond` says what the stream does with such a record: `clamp` (the default) delivers
-it and stops the cursor at the ceiling, `drop` discards it, `fail` fails the run with
-`CLY-EXECUTION-CURSOR-BEYOND-CEILING`, and `allow` keeps the cursor following the record, as before
-the ceiling existed. Only a datetime cursor has a ceiling.
+A datetime cursor does not move past the earlier of the window end (`incremental.end`, when it is
+set) and the start of the run. A record is beyond the ceiling when its date is after that end or
+after the clock at the moment its page arrives; a record dated while the run reads is not beyond it.
+A record dated in 2099, or one carrying a sentinel such as `9999-12-31`, would otherwise move the
+committed cursor, and every later run would ask for data from that date and skip the real data in
+between. The key `incremental.beyond` says what the stream does with such a record: `clamp` (the
+default) delivers it and stops the cursor at the ceiling, `drop` discards it, `fail` fails the run
+with `CLY-EXECUTION-CURSOR-BEYOND-CEILING`, and `allow` keeps the cursor following the record, as
+before the ceiling existed. Only a datetime cursor has a ceiling.
 
 | Event | Severity | Fields |
 | --- | --- | --- |

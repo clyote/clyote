@@ -76,6 +76,10 @@ output:
 
 Put an index on the cursor column of a large table: the bound is sent with the type of the column, so the database can use it.
 
+## Samples of a table
+
+`clyote sample` reads `--pages` pages of 512 rows of each stream of a database source, and asks the database for no more than that. It ends with success. With `--json`, `incomplete_sampling` says that a table holds more rows. `sample --all` reads every row, under the limits of the Pipeline.
+
 ## Versions of the official manifests
 
 An official manifest (`kind: manifest`) is published in versions, and each published version is immutable. The version of a manifest moves independently of the version of Clyote: a new Clyote release does not change a manifest, and a new manifest version needs no release.

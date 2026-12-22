@@ -251,6 +251,22 @@ its commit record lies after the committed position and the snapshot did not con
 rows), so every row of one transaction carries the same value. The slot is advanced only to
 positions a destination already committed, and only when every selected stream has one.
 
+A stream of change capture names an ordinary table that the server writes to its log.
+`CLY-POSTGRES-CDC-RELATION-UNSUPPORTED` refuses the others, in `check` and in `run`, and says what
+to name instead:
+
+- a partitioned table, because the log names the partition of each change: make one stream for each
+  partition;
+- a table that other tables inherit from, because its rows can live in the child;
+- a view, a materialized view and a foreign table, which have no changes in the log, and an unlogged
+  table;
+- a table the server does not have.
+
+The server leaves out of an update a large value that the update did not change, and the column is
+null in that row. `check` names the columns stored that way, and `run` warns with the number of
+changes that arrived without a value. `ALTER TABLE orders REPLICA IDENTITY FULL` makes the server
+send it from then on.
+
 A run is refused with `CLY-EXECUTION-SOURCE-CURSOR-INVALID` when the slot is missing, when it
 was advanced past a committed position, or when the committed token belongs to another slot or
 was written before positions were commit positions. The changes in between cannot be read
