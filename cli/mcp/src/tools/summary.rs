@@ -18,6 +18,8 @@ pub(super) const DETAILS: &str = "details";
 
 /// The code of a run whose extraction committed and a stage failed.
 const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code of `status` and its like where no run has written yet.
+const NOTHING_COMMITTED: &str = "pipeline_not_found";
 /// The code of a run of an enrich stage that was not allowed to spend.
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The codes of a secret that the command could not read.
@@ -195,6 +197,40 @@ pub(super) fn summarize(
     if let Some(next) = next {
         body.insert("next".to_owned(), Value::from(next));
     }
+}
+
+/// Where `next` sends the agent to `status` and that tool does not read the destination, name the
+/// command the person runs instead.
+pub(super) fn status_for_the_person(
+    root: &Path,
+    arguments: &Map<String, Value>,
+    reply: &mut Reply,
+) {
+    let Some(pipeline) = arguments.get("pipeline").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(body) = reply.body.as_object_mut() else {
+        return;
+    };
+    let asks_status = body
+        .get("next")
+        .and_then(Value::as_str)
+        .is_some_and(|next| next.contains("Call status"));
+    if !asks_status || !crate::confine::status_refuses(&root.join(pipeline)) {
+        return;
+    }
+    let first = if body.get("status") == Some(&Value::from("timed_out")) {
+        "Do not run again yet, as the run may have written. The person checks it"
+    } else {
+        "The person sees what is committed"
+    };
+    let cli = clyote_core::product::binary::CLI;
+    body.insert(
+        "next".to_owned(),
+        Value::from(format!(
+            "{first} with `{cli} status {pipeline}`: the `status` tool does not read this destination."
+        )),
+    );
 }
 
 /// Name each stream of a run or a sample as `stream` arguments take it, in place of the key its
@@ -538,6 +574,11 @@ fn usual_next(
         ("failed", "run") if any_stage(body, "failed") => {
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
         }
+        ("failed", "status" | "list_runs" | "show_state")
+            if output_codes(body).contains(&NOTHING_COMMITTED) =>
+        {
+            "Nothing is committed yet: no run has written to this destination. A run writes: validate and sample first, then ask the person."
+        }
         ("failed", _) => "Fix the cause, then call this tool again.",
         ("ok", "export") if body["not_reached"].is_array() => {
             "Not every row is here, and the streams in `not_reached` have none: call export with `stream` naming one of them."
@@ -734,6 +775,44 @@ mod tests {
         assert!(next.contains("later"), "{result}");
         let result = summarized("run", json!({}), body(1), true);
         assert_eq!(result["status"], "failed");
+    }
+
+    #[test]
+    fn status_before_a_first_run_says_that_nothing_is_committed() {
+        let body = json!({"exit_code": 2, "output": {"code": "pipeline_not_found"}});
+        let read = summarized("status", json!({}), body, true);
+        let next = read["next"].as_str().unwrap();
+        assert!(next.starts_with("Nothing is committed yet"), "{next}");
+    }
+
+    #[test]
+    fn a_destination_status_does_not_read_is_checked_by_the_person() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-next-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, destination) in [("remote.yaml", "postgres"), ("local.yaml", "local")] {
+            std::fs::write(
+                dir.join(file),
+                format!("destination: {{manifest: {destination}}}\n"),
+            )
+            .unwrap();
+        }
+        let after = |file: &str, status: &str| {
+            let mut reply = Reply {
+                body: json!({"status": status, "next": "Call status before running again."}),
+                is_error: false,
+            };
+            let arguments = json!({ "pipeline": file });
+            status_for_the_person(&dir, arguments.as_object().unwrap(), &mut reply);
+            reply.body["next"].as_str().unwrap().to_owned()
+        };
+        let refused = after("remote.yaml", "timed_out");
+        assert!(refused.contains("status remote.yaml`"), "{refused}");
+        assert!(refused.starts_with("Do not run again yet"), "{refused}");
+        assert_eq!(
+            after("local.yaml", "ok"),
+            "Call status before running again."
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

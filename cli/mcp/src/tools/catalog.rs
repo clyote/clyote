@@ -778,7 +778,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "status",
         title: "Status of a pipeline",
-        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use).",
+        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use). Reads a `gcs`, `bigquery`, `duckdb` or `local` destination.",
         class: Class::Read,
         network: true,
         companion: None,
