@@ -27,8 +27,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Names that older releases installed beside `clyote`. A command is written `clyote <word> ...`.
 FORMER_NAMES = ("clyote-transform", "clyote-enrich", "clyote-ops", "clyote-mcp")
 ALWAYS = {"--help", "-h", "--version", "-V"}
-# The words whose commands are a surface of their own, each with clap's `help`.
-SURFACES = ("enrich", "mcp", "ops")
+# The words whose commands are a surface of their own, with a `help --json` of its own.
+SURFACES = ("enrich", "mcp", "ops", "transform")
 # `clyote --all-features` speaks of the build of the executable, not of running it.
 CARGO_FLAGS = {"--features", "--all-features", "--no-default-features"}
 OPERATORS = set("();<>|&")
@@ -52,17 +52,33 @@ def add_arguments(options, positionals, arguments):
                 options[argument[key]] = takes_value
 
 
-def help_tree(binary, words):
-    run = [binary, *words, "help", "--json"]
+def ask(run):
     try:
-        output = subprocess.run(
+        return subprocess.run(
             run, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL
         )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        sys.exit(f"check-doc-commands: `{' '.join(run)}` failed: {error}")
+
+
+def help_tree(binary, words, required=True):
+    """The `help --json` of the binary or of a surface; None when a surface gives none."""
+    run = [binary, *words, "help", "--json"]
+    output = ask(run)
+    try:
         if output.returncode != 0:
             raise ValueError(output.stderr.strip() or f"exit status {output.returncode}")
         return json.loads(output.stdout)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        sys.exit(f"check-doc-commands: `{' '.join(run)}` failed: {error}")
+    except ValueError as error:
+        if required:
+            sys.exit(f"check-doc-commands: `{' '.join(run)}` failed: {error}")
+        return None
+
+
+def is_old_name(binary, path):
+    """Whether the binary answers these words with their new name (exit code 64)."""
+    output = ask([binary, *path, "--help"])
+    return output.returncode == 64 and " is now " in output.stderr
 
 
 def load_commands(binary):
@@ -87,6 +103,17 @@ def load_commands(binary):
     for path in forwarding:
         del commands[path]
         merge(path, help_tree(binary, path), root_options)
+    # A surface may run commands that the list of the binary leaves out, as `ops help`, or a word
+    # that is hidden as a whole. Its own list names them.
+    listed = dict(commands)
+    for word in SURFACES:
+        tree = help_tree(binary, [word], required=False)
+        if tree is not None:
+            merge((word,), tree, root_options)
+    for path in [path for path in commands if path not in listed]:
+        if is_old_name(binary, path):
+            del commands[path]
+    commands.update(listed)
     return commands, root_options
 
 
@@ -118,8 +145,6 @@ def check(tokens, commands, root_options):
     rest = tokens[index:]
     if len(complete) != len(paths):
         # `clyote ops help` runs; `help --json` lists `help` once, at the top.
-        if len(path) == 1 and path[0] in SURFACES and rest[:1] == ["help"]:
-            return None
         if rest and rest[0] != PLACEHOLDER and not rest[0].startswith("-"):
             return f"there is no command `clyote {' '.join(path + (rest[0],))}`"
     if path == ("help",):

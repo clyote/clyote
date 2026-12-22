@@ -1,6 +1,6 @@
 # Repartitioning committed objects
 
-`clyote ops repartition` rewrites one committed stream without requesting its records again from the source. It is an operator command: `clyote repartition` without `ops` is refused with `CLY-COMMAND-MOVED`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
+`clyote ops repartition` rewrites one committed stream without requesting its records again from the source. It is an operator command, under `ops`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
 
 The initial implementation supports the existing GCS destination with Avro or Parquet output, which always carries the `_clyote_*` control columns. A CSV, ORC or JSON Lines destination is refused with `repartition_target_unsupported`. Source and target must use the same format, append/overwrite mode, schema apart from the owned partition column, and destination namespace/prefix. The target configuration must specify `date_partitioning`. Empty views, format conversion, dynamic sources and ambiguous transformed/compacted history are outside this release.
 

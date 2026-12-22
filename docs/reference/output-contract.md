@@ -500,7 +500,7 @@ keeps, for each part it replaces, a small immutable record of where the part wen
 generation, digest, size, rows), the part that took its place, the stream and the output identity
 before and after. It is written before the pointer is published and is kept for good, and every
 reader that meets a part that is gone asks there before it concludes the part was lost: the rebuild
-of a run's manifest (a retried run id, `clyote ops status`, a view stage's output keys), the proof
+of a run's manifest (a retried run id, `clyote status`, a view stage's output keys), the proof
 that a repartition's inputs came from the runs that wrote them, and the cursor of a pipeline that
 reads the view, which therefore does not read the whole view again after the migration (a cursor
 the migration cannot translate, because a part has no record, reads it again as a compacted view

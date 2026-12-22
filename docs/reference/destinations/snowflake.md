@@ -208,7 +208,7 @@ destinations; a `DATE` column holds midnights only); the refusal runs against th
 
 A cursor the source proposed is written by the publication transaction and by nothing else. It
 therefore advances exactly when the rows it covers were committed, and a run that failed leaves
-the cursor where it was: the next run reads that range again. `clyote state` and `clyote status`
+the cursor where it was: the next run reads that range again. `clyote show state` and `clyote status`
 read the same control table.
 
 ### When the answer to the publication is lost

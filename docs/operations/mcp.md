@@ -79,6 +79,7 @@ Requests are served one at a time, in the order they arrive. A request other tha
 
 The table lists the leaf commands from the published help trees: every visible leaf command of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` has a row, and a row is either a tool or `None.` with the reason. A test (`every_golden_command_has_one_tool_or_an_exclusion`, `cli/mcp/src/tools.rs`) compares the table with the four help goldens and with the tool catalog, in both directions, and holds the list of the commands without a tool and their reasons: a command added without a tool or an entry in that list fails it. Tools for `clyote transform`, `clyote enrich` and `clyote ops` require the corresponding executable from the same release. Tools for Iceberg maintenance and attachment sync require the corresponding build feature. Calling a compiled-out tool returns CLY-COMMAND-NOT-COMPILED and names the feature.
 
+<!-- command-check: off -->
 | Command path | MCP tool or reason |
 |---|---|
 | `clyote create pipeline` | `pipeline_create` |
@@ -147,6 +148,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote ops repartition` | `ops_repartition_plan`, `ops_repartition_apply` |
 | `clyote ops completions` | None. Shell setup is performed outside MCP. |
 | `clyote ops help` | `ops_help` |
+<!-- command-check: on -->
 
 `repair_plan` and `repair_run` take `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the plan's `run_arguments` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same two tools and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests.
 

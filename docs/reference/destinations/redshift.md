@@ -119,7 +119,7 @@ destinations; a `DATE` column holds midnights only); the refusal runs against th
 
 ## Cursors and delivery
 
-A cursor the source proposed is written by the publication batch and by nothing else. It therefore advances exactly when the rows it covers were published, and a run that failed leaves the cursor where it was: the next run reads that range again. `clyote state` and `clyote status` read the same control table.
+A cursor the source proposed is written by the publication batch and by nothing else. It therefore advances exactly when the rows it covers were published, and a run that failed leaves the cursor where it was: the next run reads that range again. `clyote show state` and `clyote status` read the same control table.
 
 When two runs of one pipeline both hold the pointer at one generation, the first batch to commit moves it. The second batch finds the pointer moved, its guard fails, the service rolls the batch back, and the run fails without changing a row or the cursor of the first.
 
