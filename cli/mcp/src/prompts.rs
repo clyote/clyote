@@ -361,16 +361,19 @@ Resources: the authoring guide `{GUIDE_URI}` lists what to extract and the manif
     text
 }
 
-/// A diagnostic code as the registry writes it: upper-case segments joined by hyphens.
+/// A diagnostic code: one the registry holds, in either of its two forms (a run prints
+/// `commit_outcome_unknown` too), or upper-case segments joined by hyphens, so that the code of
+/// another version is still triaged.
 fn valid_code(code: &str) -> bool {
-    code.len() <= 80
-        && code.split('-').count() >= 3
-        && code.split('-').all(|part| {
-            !part.is_empty()
-                && part
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-        })
+    clyote_core::diagnostic_registry::lookup(code).is_some()
+        || (code.len() <= 80
+            && code.split('-').count() >= 3
+            && code.split('-').all(|part| {
+                !part.is_empty()
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            }))
 }
 
 /// A run id: a UUID in its text form.
@@ -401,7 +404,7 @@ fn diagnose_run<'a>(text: &impl Fn(&str) -> Option<&'a str>) -> Result<Value, Re
     if !valid_code(code) {
         return Err(invalid(
             "code",
-            "A diagnostic code is upper-case segments joined by hyphens, such as CLY-SYNC-MODE-INVALID.",
+            "A diagnostic code as `explain` takes it, such as CLY-SYNC-MODE-INVALID or commit_outcome_unknown.",
         ));
     }
     let exit_code = match text("exit_code").map(str::trim).filter(|v| !v.is_empty()) {
@@ -731,6 +734,15 @@ mod tests {
         assert!(text.contains("only when the person agrees"));
         assert!(text.contains("If it is unknown"));
         assert!(text.contains("do not call `run` or `repair`"));
+    }
+
+    #[test]
+    fn the_triage_prompt_takes_every_code_of_the_registry() {
+        for entry in clyote_core::diagnostic_registry::registry() {
+            assert!(valid_code(&entry.code), "{}", entry.code);
+        }
+        assert!(valid_code("commit_outcome_unknown"));
+        assert!(!valid_code("not a code"));
     }
 
     #[test]
