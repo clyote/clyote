@@ -3,7 +3,7 @@
 use super::*;
 
 /// `clyote run`. With `with_enrich` it spends, so it needs the typed confirmation: without it the
-/// call is the plan, with the most the enrich stages may cost, and nothing runs. With it, the
+/// call is the plan, with what the enrich stages may cost, and nothing runs. With it, the
 /// operator must also have approved the Pipeline's digest before anything starts, and the run is
 /// pinned to those bytes. The token limits are `clyote enrich`'s own, for every caller.
 pub(super) fn run(
@@ -54,33 +54,11 @@ pub(super) fn run(
         "The clyote executable",
     )?;
     let mut reply = report(captured, Shape::Json);
-    if plan {
-        name_hosts(admitted.pipeline(), &mut reply.body);
-    }
     if unconfirmed && !reply.is_error {
         reply.body["ran"] = Value::Bool(false);
         reply.body["confirm_required"] = Value::from(consent);
     }
     Ok(reply)
-}
-
-/// Say in the plan of `body`, for each enrich stage, the host its rows go to.
-pub(super) fn name_hosts(pipeline: &Path, body: &mut Value) {
-    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
-        return;
-    };
-    let stages = body
-        .pointer_mut("/output/stages")
-        .and_then(Value::as_array_mut);
-    for entry in stages.into_iter().flatten() {
-        let Some(block) = entry["stage"]
-            .as_str()
-            .and_then(|stage| document["enrich"].get(stage))
-        else {
-            continue;
-        };
-        entry["sends_rows_to"] = Value::from(companion::model_host(block));
-    }
 }
 
 /// `clyote reset state` of one stream. Without `plan` the guard has checked `confirm`, which is

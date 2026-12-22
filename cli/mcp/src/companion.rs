@@ -165,25 +165,6 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
 /// The `model.provider` of a stage whose endpoint is whatever its document names.
 const CHAT_PROVIDER: &str = "chat_completions";
 
-/// The host the rows of the `enrich` stage `block` are sent to, without any user information.
-pub(crate) fn model_host(block: &Value) -> String {
-    let model = &block["model"];
-    if let Some(endpoint) = model["endpoint"].as_str() {
-        let rest = endpoint
-            .split_once("://")
-            .map_or(endpoint, |(_, rest)| rest);
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        return authority
-            .rsplit_once('@')
-            .map_or(authority, |(_, host)| host)
-            .to_owned();
-    }
-    match model["location"].as_str() {
-        None | Some("global") => "aiplatform.googleapis.com".to_owned(),
-        Some(location) => format!("{location}-aiplatform.googleapis.com"),
-    }
-}
-
 fn endpoint_refused(argument: &str, message: &str) -> Refusal {
     Refusal::new(ENDPOINT_REFUSED, argument, message)
 }
@@ -295,28 +276,6 @@ mod tests {
         for model in refused {
             let refusal = check_enrich(&capped(model.clone()), "/a").unwrap_err();
             assert_eq!(refusal.code, ENDPOINT_REFUSED, "{model}");
-        }
-    }
-
-    #[test]
-    fn the_host_of_a_stage_is_where_its_rows_go() {
-        for (model, host) in [
-            (json!({}), "aiplatform.googleapis.com"),
-            (json!({"location": "global"}), "aiplatform.googleapis.com"),
-            (
-                json!({"location": "us-central1"}),
-                "us-central1-aiplatform.googleapis.com",
-            ),
-            (
-                json!({"endpoint": "https://models.example:8443/v1"}),
-                "models.example:8443",
-            ),
-            (
-                json!({"endpoint": concat!("https://name:word", "@models.example/v1")}),
-                "models.example",
-            ),
-        ] {
-            assert_eq!(model_host(&json!({"model": model})), host, "{model}");
         }
     }
 

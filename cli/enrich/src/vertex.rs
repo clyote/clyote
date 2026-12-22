@@ -42,15 +42,18 @@ impl<A> std::fmt::Debug for VertexModel<A> {
 }
 
 /// The host a model's requests go to: that of `endpoint` when one is set, with its port if it
-/// names one, else the host of the Vertex API in `location`.
+/// names one, else the host of the Vertex API in `location`. Never any user information.
 pub(crate) fn host(endpoint: Option<&str>, location: &str) -> String {
     match endpoint {
         Some(endpoint) => {
             let rest = endpoint
                 .split_once("://")
                 .map_or(endpoint, |(_, rest)| rest);
-            let authority = rest.split('/').next().unwrap_or_default();
-            authority.to_ascii_lowercase()
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+            authority
+                .rsplit_once('@')
+                .map_or(authority, |(_, host)| host)
+                .to_ascii_lowercase()
         }
         None if location == "global" => "aiplatform.googleapis.com".to_owned(),
         None => format!("{location}-aiplatform.googleapis.com"),

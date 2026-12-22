@@ -115,7 +115,7 @@ impl Success {
 /// shape is in the `then` of the schema, where it holds only for a success.
 fn envelope(success: Option<Success>) -> Value {
     let mut properties = json!({
-        "status": {"type": "string", "enum": ["ok", "failed", "refused", "timed_out"]},
+        "status": {"type": "string", "enum": ["ok", "confirm_required", "busy", "failed", "refused", "timed_out"]},
         "rows": {"type": "integer", "minimum": 0, "description": "The rows read or written."},
         "cause": {"type": "object", "description": "The first diagnostic of a failure: `code`, `message`, `file`, `key` and `fix`."},
         "next": {"type": "string", "description": "The step that usually comes next."},

@@ -1,5 +1,6 @@
 //! What an agent reads first of a result: the status, the rows, the cause of a failure and the
 //! next step. Digests and memory estimates are left out unless the call asks for `details`.
+use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
 use super::Reply;
@@ -30,12 +31,20 @@ pub(super) fn summarize(
         prune(output);
     }
     let timed_out = body.get("timed_out") == Some(&Value::Bool(true));
+    // Exit 75 with a busy stage: another run holds it, and nothing of this call failed.
+    let busy = body.get("exit_code") == Some(&Value::from(EXIT_RETRY_LATER))
+        && body
+            .get("output")
+            .and_then(|output| output["stages"].as_array())
+            .is_some_and(|stages| stages.iter().any(|stage| stage["status"] == "busy"));
     let status = if !reply.is_error && body.contains_key("confirm_required") {
         "confirm_required"
     } else if !reply.is_error {
         "ok"
     } else if timed_out {
         "timed_out"
+    } else if busy {
+        "busy"
     } else if body.contains_key("exit_code") {
         "failed"
     } else {
@@ -81,7 +90,7 @@ fn stages(body: &Value) -> Option<Value> {
                 ("code", "error_code"),
                 ("runs", "runs"),
                 ("ceiling", "ceiling"),
-                ("sends_rows_to", "sends_rows_to"),
+                ("host", "host"),
                 ("command", "command"),
             ] {
                 if let Some(value) = entry.get(from).filter(|value| !value.is_null()) {
@@ -99,6 +108,15 @@ fn any_stage(body: &Value, status: &str) -> bool {
     body["output"]["stages"]
         .as_array()
         .is_some_and(|stages| stages.iter().any(|stage| stage["status"] == status))
+}
+
+/// Whether a ceiling of the plan in `body` is an estimate, which a run may pass by its error.
+fn approximate(body: &Value) -> bool {
+    body["output"]["stages"].as_array().is_some_and(|stages| {
+        stages
+            .iter()
+            .any(|stage| stage["ceiling"]["approximate"] == true)
+    })
 }
 
 /// Take the digests and memory estimates out of a command's output.
@@ -206,8 +224,14 @@ fn next(
     let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
     Some(match (status, name) {
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
+        ("confirm_required", _) if approximate(body) => {
+            "Nothing ran. Tell the person the host in `stages` and that it may cost about the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+        }
         ("confirm_required", _) => {
-            "Nothing ran. Tell the person the ceiling and the host in `stages`; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+            "Nothing ran. Tell the person the host in `stages` and that it may cost at most the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+        }
+        ("busy", _) => {
+            "Another run holds a stage, so it did not run here. Call run again later, with `stage` naming it."
         }
         ("failed", "run") if any_stage(body, "failed") => {
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
@@ -238,7 +262,7 @@ fn next(
             "Call run again for the windows that remain."
         }
         ("ok", "run") if any_stage(body, "pending") => {
-            "The enrich stages did not run: they cost money. Call run with `with_enrich` and no `confirm` to see the most they may cost."
+            "The enrich stages did not run: they cost money. Call run with `with_enrich` and no `confirm` to see what they may cost."
         }
         _ => return None,
     })
@@ -299,15 +323,39 @@ mod tests {
             "plan": true,
             "stages": [{"stage": "b", "tool": "enrich", "runs": true,
                         "ceiling": {"max_tokens": 10, "max_usd": 1.0},
-                        "sends_rows_to": "models.example"}],
+                        "host": "models.example"}],
         }});
-        let result = summarized("run", json!({"with_enrich": true}), plan, false);
+        let result = summarized("run", json!({"with_enrich": true}), plan.clone(), false);
         assert_eq!(result["status"], "confirm_required");
-        assert_eq!(result["stages"][0]["sends_rows_to"], "models.example");
-        assert!(
-            result["next"].as_str().unwrap().starts_with("Nothing ran."),
-            "{result}"
-        );
+        assert_eq!(result["stages"][0]["host"], "models.example");
+        let next = result["next"].as_str().unwrap();
+        assert!(next.starts_with("Nothing ran."), "{result}");
+        assert!(next.contains("at most"), "{result}");
+
+        let mut estimated = plan;
+        estimated["output"]["stages"][0]["ceiling"]["approximate"] = json!(true);
+        let result = summarized("run", json!({"with_enrich": true}), estimated, false);
+        let next = result["next"].as_str().unwrap();
+        assert!(next.contains("about"), "{result}");
+        assert!(!next.contains("at most"), "{result}");
+    }
+
+    #[test]
+    fn a_held_stage_is_busy_and_not_failed() {
+        let body = |exit_code: u8| {
+            json!({"exit_code": exit_code, "output": {"stages": [
+                {"stage": "a", "tool": "transform", "status": "busy",
+                 "error_code": "pipeline_active", "command": "clyote run p.yaml --stage a"},
+            ]}})
+        };
+        let result = summarized("run", json!({}), body(75), true);
+        assert_eq!(result["status"], "busy");
+        assert_eq!(result["stages"][0]["status"], "busy");
+        let next = result["next"].as_str().unwrap();
+        assert!(next.starts_with("Another run holds"), "{result}");
+        assert!(next.contains("later"), "{result}");
+        let result = summarized("run", json!({}), body(1), true);
+        assert_eq!(result["status"], "failed");
     }
 
     #[test]

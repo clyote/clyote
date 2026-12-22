@@ -430,4 +430,8 @@ fn the_host_named_is_the_host_the_requests_go_to() {
         host(Some("https://Models.Example:8443/v1"), ""),
         "models.example:8443"
     );
+    assert_eq!(
+        host(Some(concat!("https://name:word", "@models.example/v1")), ""),
+        "models.example"
+    );
 }

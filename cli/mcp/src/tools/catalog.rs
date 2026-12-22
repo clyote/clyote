@@ -12,7 +12,7 @@ const PIPELINE: &str =
 const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
 /// What `confirm` is for a `run` whose enrich stages spend.
-const ENRICH_CONFIRM: &str = "`<pipeline id>:enrich`, after the person saw the cost. Without it `with_enrich` answers with the plan and nothing runs.";
+const ENRICH_CONFIRM: &str = "`<pipeline id>:enrich`, after the person saw what it may cost: at most the `ceiling` of the plan, or about that where it is `approximate`. Without it `with_enrich` answers with the plan and nothing runs.";
 /// A manifest a command reads without a Pipeline, and what it reads the API with.
 const MANIFEST_ALONE: Property = optional(
     "manifest",
@@ -708,7 +708,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "run",
         title: "Run a pipeline",
-        description: "`clyote run`: read the selected streams, commit them to the destination and run the `transform` stages. This writes: ask the person first. `enrich` stages call a paid model and run only with `with_enrich`. With `plan`, say what would run and the most it may cost, and write nothing. A call stops after 900 seconds.",
+        description: "`clyote run`: read the selected streams, commit them to the destination and run the `transform` stages. This writes: ask the person first. `enrich` stages call a paid model and run only with `with_enrich`. With `plan`, say what would run and what it may cost (at most, or about where `approximate`), and write nothing. A call stops after 900 seconds.",
         class: Class::Writes("writes_destination"),
         network: true,
         companion: None,
