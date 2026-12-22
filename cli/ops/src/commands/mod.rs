@@ -14,36 +14,9 @@ mod repartition_plan_file;
 #[cfg(feature = "gcs")]
 mod repartition_refusal;
 
-use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_USAGE, Exit};
-
-/// Asks before `command` deletes or rewrites, unless `--yes` was given. The error is the exit of a
-/// command that was told no, or that has no terminal to ask at.
-pub(crate) fn confirm(yes: bool, question: &str, command: &str) -> Result<(), Exit> {
-    if yes {
-        return Ok(());
-    }
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
-        eprintln!(
-            "error: `{} {command}` asks first, and there is no terminal to ask at: pass --yes, or \
-             --plan to see what it would do.",
-            clyote_core::product::command::CLI
-        );
-        return Err(Exit::code(EXIT_USAGE));
-    }
-    eprint!("{question} [y/N] ");
-    let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    let _ = std::io::stdin().lock().read_line(&mut answer);
-    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-        Ok(())
-    } else {
-        eprintln!("Nothing was changed.");
-        Err(Exit::code(EXIT_NOT_STARTED))
-    }
-}
+use clyote_runtime::exit::{EXIT_NOT_STARTED, Exit};
 
 /// Refuse a destination type that the operation does not support. The check reads the document's
 /// type, so it runs before any client is built and before any network call. The output names the

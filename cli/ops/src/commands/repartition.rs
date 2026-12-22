@@ -680,7 +680,7 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
     let file: PlanFile =
         super::repartition_plan_file::read(&args.plan).map_err(|code| fail(args.json, code))?;
     file.validate().map_err(|code| fail(args.json, code))?;
-    super::confirm(
+    clyote_runtime::consent::require(
         args.yes,
         &format!(
             "This rewrites {} committed objects of pipeline {} as the plan says. Continue?",
@@ -688,6 +688,7 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
             file.evidence.pipeline_id
         ),
         COMMAND,
+        args.json,
     )?;
     let binding = file
         .binding_sha256()
