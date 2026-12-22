@@ -100,10 +100,10 @@ fn gate_image_version(script: &str) -> Option<&str> {
     Some(image.split(['-', '@']).next().unwrap_or_default())
 }
 
-/// The version that a document names after the pinned-toolchain sentence in its first 40 lines.
+/// The version that a document names after its first pinned-toolchain sentence.
 /// A sentence without a version, such as "the Rust toolchain", yields `None`.
 fn documented_pin(document: &str) -> Option<&str> {
-    let line = document.lines().take(40).find(|line| line.contains(PIN))?;
+    let line = document.lines().find(|line| line.contains(PIN))?;
     let version = line.split(PIN).nth(1)?;
     if !version.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
