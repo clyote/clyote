@@ -43,21 +43,22 @@ fn exists(store: &Store, file: &str) -> bool {
 /// A committed part whose rows reference `files`: its bytes are one referenced path per line, which
 /// the tests' reader returns as the column. The real column readers are tested with the formats.
 fn commit_part(store: &mut Store, run: &str, part: usize, files: &[&str]) {
+    let uris = files.iter().map(|file| uri(file)).collect::<Vec<_>>();
+    commit_uris(store, run, part, &uris);
+}
+
+/// [`commit_part`] with the references spelled out.
+fn commit_uris(store: &mut Store, run: &str, part: usize, uris: &[String]) {
     let path =
         format!("{PREFIX}/_clyote/staging/{CONN}/{run}/a/stream=items/part-{part:05}.parquet");
-    let bytes = files
-        .iter()
-        .map(|file| uri(file))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into_bytes();
+    let bytes = uris.join("\n").into_bytes();
     let generation = ObjectPort::put(store, &path, bytes.clone(), T).unwrap();
     let object = ObjectRef {
         path,
         generation,
         sha256: hex::encode(sha2::Sha256::digest(&bytes)),
         bytes: bytes.len() as u64,
-        records: files.len() as u64,
+        records: uris.len() as u64,
     };
     commit(store, run, vec![object], false);
 }
@@ -371,3 +372,34 @@ fn too_many_listed_objects_fail_before_any_deletion() {
 
 #[path = "real_parts.rs"]
 mod real_parts;
+
+#[test]
+fn rows_written_under_another_bucket_and_prefix_still_keep_their_files() {
+    let mut store = store();
+    for file in ["kept.opus", "orphan.opus"] {
+        land(&mut store, file);
+        old(&store, file);
+    }
+    let copied_from = format!("gs://old-bucket/old/prefix/raw/{CONN}/_files/memos/kept.opus");
+    commit_uris(&mut store, "r1", 0, &[copied_from]);
+    let report = collect(&mut store, true);
+    assert!(!report.unmatched);
+    assert_eq!(paths(&report.deleted), [name("orphan.opus")]);
+    assert!(exists(&store, "kept.opus"));
+}
+
+#[test]
+fn rows_that_name_no_listed_file_delete_nothing() {
+    let mut store = store();
+    land(&mut store, "orphan.opus");
+    old(&store, "orphan.opus");
+    let elsewhere = format!("gs://{BUCKET}/{PREFIX}/raw/another/_files/memos/kept.opus");
+    commit_uris(&mut store, "r1", 0, &[elsewhere]);
+    let report = collect(&mut store, true);
+    assert!(report.unmatched, "{report:?}");
+    assert!(
+        report.deleted.is_empty() && report.found.is_empty(),
+        "{report:?}"
+    );
+    assert!(exists(&store, "orphan.opus"));
+}

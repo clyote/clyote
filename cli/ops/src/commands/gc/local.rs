@@ -129,7 +129,17 @@ pub(super) fn gc_local(
         diagnostic.map(|diagnostic| operator_commit_error(&CommitError::HistoryRead(diagnostic)))
     };
     let staging_stopped = stopped(staging.stopped);
-    let files_stopped = files.as_ref().and_then(|report| stopped(report.stopped));
+    let unmatched = files.as_ref().is_some_and(|report| report.unmatched);
+    if unmatched {
+        super::say_files_unmatched(&root.join("raw").join(loaded.raw_path()).join("_files"));
+    }
+    let files_stopped = files.as_ref().and_then(|report| {
+        if report.unmatched {
+            Some(super::FILES_NOT_UNDER_PATH)
+        } else {
+            stopped(report.stopped)
+        }
+    });
     print_report(
         args.json,
         &root,
@@ -263,7 +273,7 @@ fn print_report(json: bool, root: &std::path::Path, report: &Report<'_>) {
         files.skipped.len(),
         files.failed.len()
     );
-    if let Some(code) = report.files_stopped {
+    if let Some(code) = report.files_stopped.filter(|_| !files.unmatched) {
         println!(
             "Stopped before deleting {} files: {code}. Run again to continue.",
             files.not_attempted.len()

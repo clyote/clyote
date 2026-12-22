@@ -561,6 +561,14 @@ fn collect_files<C: StorageClient>(
         read_paths: files.read_paths,
     };
     match control.collect_file_garbage_counted(files.target, now, &collect) {
+        // Nothing was deleted: the rows name files that are not the ones listed.
+        Ok(garbage) if garbage.unmatched => CollectorReport {
+            ran: true,
+            listed: garbage.listed,
+            error: Some("gc_files_not_under_path"),
+            reason: Some(CollectorReason::Other),
+            ..CollectorReport::default()
+        },
         Ok(garbage) => CollectorReport {
             ran: true,
             listed: garbage.listed,

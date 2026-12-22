@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-940 codes in 111 families.
+941 codes in 111 families.
 
 ## adapter
 
@@ -645,6 +645,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `files_not_configured` | File collection was requested for a pipeline without file configuration. | Select a pipeline that configures file storage or omit file collection. |
+| `gc_files_not_under_path` | Committed rows name files and none of them is under the destination path, so no file was deleted. | Point the destination at the folder or prefix that holds those files, and check raw_path. |
 | `gc_object_limit_exceeded` | The garbage collection inventory exceeded its object limit. | Narrow the collection scope or raise the object limit before retrying. |
 | `gc_scope_invalid` | The garbage collection scope is invalid. | Specify a valid pipeline and control store scope. |
 | `gc_unavailable` | Garbage collection could not access the configured storage. | Check the storage configuration and credentials. |
