@@ -2706,3 +2706,28 @@ fn a_cadence_serve_does_not_keep_is_said_with_who_would_keep_it() {
     );
     assert_eq!(unkept_cadence(&serde_json::json!({}), false), None);
 }
+
+#[test]
+fn the_children_that_answer_get_status_are_commands_the_parser_takes() {
+    use clap::Parser;
+    let run = "00000000-0000-5000-8000-000000000000";
+    for (words, expected) in [
+        (status_words(Some(run), None), vec!["show", "run", run]),
+        (status_words(None, None), vec!["list", "runs"]),
+        (
+            status_words(None, Some(25)),
+            vec!["list", "runs", "--limit", "25"],
+        ),
+    ] {
+        let command = status_command("clyote".as_ref(), &words, "c.yaml".as_ref());
+        let arguments: Vec<_> = command.get_args().collect();
+        assert_eq!(
+            arguments,
+            [expected, vec!["--json", "--pipeline", "c.yaml"]].concat()
+        );
+        let parsed = crate::Cli::try_parse_from(
+            std::iter::once(std::ffi::OsStr::new("clyote")).chain(arguments.iter().copied()),
+        );
+        assert!(parsed.is_ok(), "{arguments:?}: {:?}", parsed.err());
+    }
+}

@@ -4,7 +4,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::PipelineName;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -784,8 +784,7 @@ fn status_run_id(url: &str) -> Option<String> {
 }
 
 /// The `limit` of `GET /status` without `run_id`: `Some(None)` for `/status`, `Some(Some(n))` for
-/// `/status?limit=<n>`, and `None` for anything else. The list needs `clyote status` to take
-/// `--limit` and to list the newest runs when it has no `--run-id`.
+/// `/status?limit=<n>`, and `None` for anything else.
 fn status_list_limit(url: &str) -> Option<Option<u64>> {
     if url == "/status" {
         return Some(None);
@@ -797,37 +796,51 @@ fn status_list_limit(url: &str) -> Option<Option<u64>> {
         .map(Some)
 }
 
-/// Look a run up through `clyote status`, scoped to this service's pipeline
+/// Look a run up through `clyote show run`, scoped to this service's pipeline
 /// and destination. The service never reads the pointer itself.
 fn execute_service_status(run_id: &str, args: &ServeArgs) -> (u16, Vec<u8>) {
-    service_status(&["--run-id", run_id], args)
+    service_status(&status_words(Some(run_id), None), args)
 }
 
-/// List the newest runs through `clyote status` without `--run-id`, scoped like
+/// List the newest runs through `clyote list runs`, scoped like
 /// [`execute_service_status`]. `limit` is the child's own `--limit` (its default when `None`).
 fn execute_service_status_list(limit: Option<u64>, args: &ServeArgs) -> (u16, Vec<u8>) {
-    match limit {
-        Some(limit) => service_status(&["--limit", &limit.to_string()], args),
-        None => service_status(&[], args),
-    }
+    service_status(&status_words(None, limit), args)
 }
 
-fn service_status(selector: &[&str], args: &ServeArgs) -> (u16, Vec<u8>) {
+/// The command and its values that answer `GET /status`: one run, or the newest ones.
+fn status_words(run_id: Option<&str>, limit: Option<u64>) -> Vec<String> {
+    let words: &[&str] = match run_id {
+        Some(run_id) => &["show", "run", run_id],
+        None => &["list", "runs"],
+    };
+    let mut words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+    if let Some(limit) = limit {
+        words.extend(["--limit".to_owned(), limit.to_string()]);
+    }
+    words
+}
+
+fn service_status(words: &[String], args: &ServeArgs) -> (u16, Vec<u8>) {
     let Ok(exe) = std::env::current_exe() else {
         return (500, br#"{"code":"runtime_unavailable"}"#.to_vec());
     };
     let Some(pipeline) = args.pipeline.as_deref() else {
         return (500, br#"{"code":"CLY-CONFIGURATION-INVALID"}"#.to_vec());
     };
+    run_status_child(&mut status_command(&exe, words, pipeline))
+}
+
+/// The child that answers: `words` on the service's pipeline, as JSON.
+fn status_command(exe: &Path, words: &[String], pipeline: &Path) -> ProcessCommand {
     // This executable again, as `clyote` whatever its file is called.
-    let mut command = clyote_runtime::companion::own_command(&exe);
+    let mut command = clyote_runtime::companion::own_command(exe);
     command
-        .arg("status")
-        .args(selector)
+        .args(words)
         .arg("--json")
         .arg("--pipeline")
         .arg(pipeline);
-    run_status_child(&mut command)
+    command
 }
 
 fn run_status_child(command: &mut ProcessCommand) -> (u16, Vec<u8>) {
@@ -837,7 +850,7 @@ fn run_status_child(command: &mut ProcessCommand) -> (u16, Vec<u8>) {
     }
 }
 
-/// Map `clyote status --json` to an HTTP answer: its exit code `0` carries the
+/// Map the answer of `clyote show run` or `clyote list runs` to an HTTP one: its exit code `0` carries the
 /// run or the list of runs, `1` means the run is unknown, anything else is an opaque failure.
 fn project_status_output(exit_code: Option<i32>, stdout: &[u8]) -> (u16, Vec<u8>) {
     match exit_code {
