@@ -223,7 +223,7 @@
           ],
           "required": false,
           "repeatable": false,
-          "help": "How the destination takes the records; one of the destination's `write_modes`. Default append"
+          "help": "How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append"
         },
         {
           "long": "--dir",
@@ -1269,10 +1269,10 @@
           "long": "--max-requests",
           "value_name": "MAX_REQUESTS",
           "value_type": "integer",
-          "default": "2",
+          "default": "3",
           "required": false,
           "repeatable": false,
-          "help": "Maximum GET requests allowed (default 2, max 3)"
+          "help": "Maximum GET requests allowed (default 3, max 3)"
         },
         {
           "long": "--force",

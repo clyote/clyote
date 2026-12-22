@@ -55,6 +55,7 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     )
     .map_err(|failure| fail_text(failure.stderr_text()))?;
     super::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
+    let _ = clyote_core::more_pages::take();
     let result = execute_source_read(
         &loaded,
         cursor_states,
@@ -65,6 +66,13 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     )
     .map_err(|error| fail_text(error.stderr_text()))?;
 
+    let pipeline = args
+        .pipeline
+        .as_deref()
+        .map_or_else(|| "FILE".to_owned(), |path| path.display().to_string());
+    for stream in clyote_core::more_pages::take() {
+        eprintln!("Warning: {}", stream.message(&pipeline));
+    }
     if !result.source_schema_observations.is_empty() {
         eprintln!(
             "Source schema observations: {}",

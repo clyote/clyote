@@ -264,3 +264,27 @@ fn a_walk_with_an_overlapping_probe_fails_its_debug_check() {
         10,
     );
 }
+
+#[test]
+fn an_envelope_probe_keeps_the_scalars_beside_the_records_and_no_list() {
+    let set = ProbeSet::envelope(3);
+    let body = br#"{"info":{"count":826,"next":"x","tags":["a"],"deep":{"a":{"b":{"c":1}}}},"data":{"results":[{"id":1}],"total":2.5},"has_more":true,"none":null}"#;
+    let walked = walk(body, &["data", "results"], Some(&set), 10);
+    assert!(walked.result.is_ok(), "{}", kind(&walked.result));
+    assert_eq!(walked.records, vec![json!({"id":1})]);
+    assert_eq!(
+        walked.captured,
+        json!({"info":{"count":826,"next":"x"},"data":{"total":2.5},"has_more":true})
+    );
+    // A large envelope is cut short and never fails the page.
+    let long = "x".repeat(3000);
+    let keys: Vec<String> = (0..2000).map(|key| format!("\"k{key}\":{key}")).collect();
+    let body = format!(
+        r#"{{"long":"{long}",{},"results":[{{"id":1}}]}}"#,
+        keys.join(",")
+    );
+    let walked = walk(body.as_bytes(), &["results"], Some(&set), 10);
+    assert!(walked.result.is_ok(), "{}", kind(&walked.result));
+    assert!(walked.captured.get("long").is_none());
+    assert_eq!(walked.captured.as_object().unwrap().len(), 512);
+}

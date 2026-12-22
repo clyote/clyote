@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 /// What `create manifest --from-openapi` asks of the import.
 pub(crate) struct ImportArgs {
+    /// Where the document was read from, when `input` is a copy of an address.
+    pub(crate) address: Option<String>,
     /// Path to the file to convert.
     pub(crate) input: PathBuf,
     /// The `id` of the manifest written; without it the id comes from the file name.
@@ -50,7 +52,11 @@ fn report_error(args: &ImportArgs, message: String) -> String {
 /// Derive a draft manifest from an OpenAPI 3 document, offline. What the draft could not carry over
 /// goes to stderr, one `openapi gap:` line each, so stdout stays clear for `--plan`.
 fn import_openapi(args: &ImportArgs) -> Result<(), String> {
-    let (id, bytes, gaps) = super::openapi::bootstrap_manifest(&args.input, args.id.as_deref())?;
+    let (id, bytes, gaps) = super::openapi::bootstrap_manifest(
+        &args.input,
+        args.id.as_deref(),
+        args.address.as_deref(),
+    )?;
     for gap in &gaps {
         eprintln!("openapi gap: {gap}");
     }

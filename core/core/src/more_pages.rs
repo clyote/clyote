@@ -1,31 +1,422 @@
-//! A stream that does not paginate and whose response says there is more: a warning of the run,
-//! never a guess that changes what the run does.
-use serde_json::Value;
+//! The signs a response gives that there are more records than it holds, and the warning of a run
+//! whose stream does not paginate and got such a response: never a guess that changes what the run
+//! does. `detect pagination` reads the same signs.
+use serde_json::{Map, Value};
 use std::{cell::RefCell, collections::BTreeMap};
 
-use crate::execution::response_probe::ProbeSet;
+/// How far below the response signs are looked for: objects this many keys deep are read.
+pub(crate) const SIGN_DEPTH: usize = 3;
+/// The most keys one response is searched for.
+const MAX_KEYS: usize = 5_000;
 
-/// The objects of a response that commonly describe its paging; the empty name is the response.
-const HOLDERS: [&str; 6] = ["", "links", "_links", "meta", "paging", "pagination"];
-/// Keys that hold the address of the next page.
-const LINKS: [&str; 5] = [
+// The names below are compared without case, `_`, `-` and the `@odata.` prefix.
+/// Keys that hold the address of the next page, or an object that does.
+const LINKS: [&str; 10] = [
     "next",
-    "next_url",
-    "next_page_url",
-    "nextLink",
-    "@odata.nextLink",
+    "nexturl",
+    "nexturi",
+    "nextpage",
+    "nextpageurl",
+    "nextpageuri",
+    "nextlink",
+    "nextpagelink",
+    "nexthref",
+    "nextrecordsurl",
 ];
-/// Keys that hold the token or number of the next page.
-const TOKENS: [&str; 4] = [
-    "next_cursor",
-    "next_page_token",
-    "nextPageToken",
-    "next_page",
+/// Keys that hold the token or number of the next page wherever they are.
+const TOKENS: [&str; 8] = [
+    "nextcursor",
+    "nextpagetoken",
+    "nexttoken",
+    "nextpage",
+    "endcursor",
+    "continuationtoken",
+    "nextcontinuationtoken",
+    "nextmarker",
+];
+/// Objects whose `next` is a token or a page number.
+const PAGING_OBJECTS: [&str; 6] = ["cursor", "cursors", "paging", "pagination", "info", "meta"];
+/// Objects that are about paging, so that a total or a page count in one is of the list.
+const PAGING_HOLDERS: [&str; 19] = [
+    "info",
+    "meta",
+    "metadata",
+    "links",
+    "paging",
+    "pagination",
+    "paginationinfo",
+    "page",
+    "pageinfo",
+    "pagemeta",
+    "pagemetadata",
+    "cursor",
+    "cursors",
+    "responsemetadata",
+    "resultinfo",
+    "resultset",
+    "searchmetadata",
+    "listmetadata",
+    "queryinfo",
 ];
 /// Keys that say outright that there is another page.
-const FLAGS: [&str; 4] = ["has_more", "hasMore", "has_next", "has_next_page"];
+const FLAGS: [&str; 8] = [
+    "hasmore",
+    "hasnext",
+    "hasnextpage",
+    "moreresults",
+    "moreresultsavailable",
+    "hasmoreresults",
+    "hasmoreitems",
+    "morerecords",
+];
+/// Keys that say there is another page when they are `false`.
+const LAST_FLAGS: [&str; 3] = ["islastpage", "islast", "lastpage"];
 /// Keys that hold how many records there are in all.
-const TOTALS: [&str; 4] = ["total", "total_count", "totalCount", "total_results"];
+const TOTALS: [&str; 11] = [
+    "total",
+    "count",
+    "totalcount",
+    "totalresults",
+    "totalrecords",
+    "totalitems",
+    "totalelements",
+    "totalentries",
+    "totalhits",
+    "totalsize",
+    "nbhits",
+];
+/// Keys that hold how many pages there are in all.
+const PAGE_COUNTS: [&str; 7] = [
+    "totalpages",
+    "totalpage",
+    "pagecount",
+    "pages",
+    "lastpage",
+    "numpages",
+    "nbpages",
+];
+/// Keys under which an answer repeats the paging parameters it was asked with.
+const ECHOES: [&str; 15] = [
+    "offset",
+    "skip",
+    "start",
+    "startat",
+    "startindex",
+    "limit",
+    "maxresults",
+    "perpage",
+    "pagesize",
+    "size",
+    "take",
+    "top",
+    "page",
+    "currentpage",
+    "pagenumber",
+];
+
+/// The keys from the response to a value; an array index is written as digits.
+pub type KeyPath = Vec<String>;
+
+/// A number or a value of the response, and where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found<T> {
+    pub path: KeyPath,
+    pub value: T,
+}
+
+impl<T> Found<T> {
+    /// The path as a person reads it, such as `info.next`.
+    pub fn named(&self) -> String {
+        self.path.join(".")
+    }
+
+    /// The last key of the path.
+    pub fn key(&self) -> &str {
+        self.path.last().map_or("", String::as_str)
+    }
+}
+
+/// What the envelope of one response says about pages, the shallowest first of each kind. Only
+/// signs that say something are kept: an empty, null or false one is no sign.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Signs {
+    /// The address of the next page, absolute or relative.
+    pub next_url: Option<Found<String>>,
+    /// The token or number of the next page.
+    pub token: Option<Found<Value>>,
+    /// A `cursor` or `after` value that may be the token of the next page, or of this one: a lead
+    /// to try, never evidence.
+    pub lead: Option<Found<String>>,
+    /// A flag that says there is another page, with the value it has while there is one.
+    pub more: Option<Found<bool>>,
+    /// How many records there are in all: the shallowest, and of those at one depth the largest.
+    /// Below the response itself, only an object that is about paging is believed.
+    pub total: Option<Found<u64>>,
+    /// How many pages there are in all.
+    pub pages: Option<Found<u64>>,
+    /// The paging parameters the answer repeats.
+    pub echoes: Vec<Found<u64>>,
+}
+
+impl Signs {
+    /// The first repeated parameter whose name is one of `names` (as compared: see the lists).
+    pub fn echo(&self, names: &[&str]) -> Option<&Found<u64>> {
+        names
+            .iter()
+            .find_map(|name| self.echoes.iter().find(|echo| plain(echo.key()) == *name))
+    }
+
+    /// What says that `read` records are not all of them, in the words of the warning.
+    pub fn evidence(&self, read: usize) -> Option<String> {
+        if let Some(total) = self
+            .total
+            .as_ref()
+            .filter(|total| total.value > read as u64)
+        {
+            return Some(format!(
+                "`{}` is {} and {read} were read",
+                total.named(),
+                total.value
+            ));
+        }
+        let named = self
+            .next_url
+            .as_ref()
+            .map(Found::named)
+            .or_else(|| self.token.as_ref().map(Found::named))
+            .or_else(|| self.more.as_ref().map(Found::named));
+        if let Some(named) = named {
+            return Some(format!("`{named}` in the response"));
+        }
+        let pages = self.pages.as_ref()?;
+        let page = self
+            .echo(&["page", "currentpage", "pagenumber", "number"])
+            .map_or(1, |page| page.value);
+        (pages.value > 1 && page < pages.value)
+            .then(|| format!("`{}` is {}", pages.named(), pages.value))
+    }
+}
+
+/// A key name as it is compared.
+fn plain(key: &str) -> String {
+    let key = key.strip_prefix("@odata.").unwrap_or(key);
+    key.chars()
+        .filter(|c| !matches!(c, '_' | '-'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Whether a text is an address, absolute or relative, and not a token or a word.
+fn is_address(text: &str) -> bool {
+    ["http://", "https://", "/", "?", "./"]
+        .iter()
+        .any(|start| text.starts_with(start))
+        || (text.contains('?') && text.contains('=') && !text.contains(char::is_whitespace))
+}
+
+/// The signs in the envelope of `body`: its objects down to [`SIGN_DEPTH`] keys, shallowest
+/// first, outside the records at `records` (empty when the records are no object of the response).
+/// Lists are not entered, but for a list of links.
+pub fn signs(body: &Value, records: &[String]) -> Signs {
+    let mut signs = Signs::default();
+    let Some(root) = body.as_object() else {
+        return signs;
+    };
+    let mut seen = 0;
+    let mut level: Vec<(KeyPath, &Map<String, Value>)> = vec![(Vec::new(), root)];
+    for depth in 0..=SIGN_DEPTH {
+        let mut below = Vec::new();
+        for (path, object) in level {
+            let parent = path.last().map(|key| plain(key));
+            for (key, value) in object {
+                seen += 1;
+                if seen > MAX_KEYS {
+                    return signs;
+                }
+                let mut at = path.clone();
+                at.push(key.clone());
+                if !records.is_empty() && at == records {
+                    continue;
+                }
+                let name = plain(key);
+                read_sign(&mut signs, &at, &name, parent.as_deref(), value);
+                // A total of something else, such as of a facet or of an account, is no total
+                // of the list.
+                let about_paging = path.is_empty()
+                    || parent
+                        .as_deref()
+                        .is_some_and(|parent| PAGING_HOLDERS.contains(&parent))
+                    || holds_paging_sign(object, &name);
+                if about_paging && let Some(number) = value.as_u64() {
+                    read_count(&mut signs, &at, &name, number);
+                }
+                match value {
+                    Value::Object(inner) if depth < SIGN_DEPTH => below.push((at, inner)),
+                    Value::Array(links) if name == "links" => next_link(&mut signs, &at, links),
+                    _ => {}
+                }
+            }
+        }
+        level = below;
+    }
+    signs
+}
+
+fn found<T>(path: &[String], value: T) -> Found<T> {
+    Found {
+        path: path.to_vec(),
+        value,
+    }
+}
+
+/// Keep `value` of the key `name` at `path` as the sign it is, unless one of its kind was found.
+fn read_sign(signs: &mut Signs, path: &[String], name: &str, parent: Option<&str>, value: &Value) {
+    if LINKS.contains(&name) {
+        match value {
+            Value::String(url) if is_address(url) => {
+                signs
+                    .next_url
+                    .get_or_insert_with(|| found(path, url.clone()));
+            }
+            Value::Object(link) => {
+                if let Some((key, url)) = ["href", "url", "link"].iter().find_map(|key| {
+                    let url = link.get(*key)?.as_str()?;
+                    is_address(url).then_some((*key, url))
+                }) {
+                    signs.next_url.get_or_insert_with(|| {
+                        let mut path = path.to_vec();
+                        path.push(key.to_owned());
+                        found(&path, url.to_owned())
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    let of_next = parent == Some("next") && matches!(name, "after" | "cursor");
+    let next_of_paging = name == "next" && parent.is_some_and(|p| PAGING_OBJECTS.contains(&p));
+    let token = match value {
+        Value::String(token) => !token.is_empty() && !is_address(token),
+        Value::Number(number) => number.as_u64().is_some_and(|number| number > 0),
+        _ => false,
+    };
+    let is_token = TOKENS.contains(&name)
+        || of_next
+        || next_of_paging
+        || (name == "next" && value.is_number());
+    if token && is_token {
+        signs
+            .token
+            .get_or_insert_with(|| found(path, value.clone()));
+    }
+    if matches!(name, "cursor" | "after")
+        && let Value::String(text) = value
+        && !text.is_empty()
+        && !is_address(text)
+    {
+        signs.lead.get_or_insert_with(|| found(path, text.clone()));
+    }
+    if let Value::Bool(flag) = value
+        && ((*flag && FLAGS.contains(&name)) || (!*flag && LAST_FLAGS.contains(&name)))
+    {
+        signs.more.get_or_insert_with(|| found(path, *flag));
+    }
+    let Some(number) = value.as_u64() else {
+        return;
+    };
+    // `count` repeats a page size in some APIs, and is the total in others.
+    // `number` is the page in an object about one, as in `page.number`.
+    let number_of_page = name == "number" && matches!(parent, Some("page" | "pageinfo"));
+    if ECHOES.contains(&name) || matches!(name, "count" | "pageindex") || number_of_page {
+        signs.echoes.push(found(path, number));
+    }
+}
+
+/// Keep the total or the page count `name` holds: the shallowest, and of two totals at one depth
+/// the larger.
+fn read_count(signs: &mut Signs, path: &[String], name: &str, number: u64) {
+    if TOTALS.contains(&name)
+        && signs
+            .total
+            .as_ref()
+            .is_none_or(|total| path.len() == total.path.len() && number > total.value)
+    {
+        signs.total = Some(found(path, number));
+    }
+    if PAGE_COUNTS.contains(&name) {
+        signs.pages.get_or_insert_with(|| found(path, number));
+    }
+}
+
+/// Whether `object` holds a paging sign beside the key `own`: a repeated parameter, a next, a
+/// flag or a page count.
+fn holds_paging_sign(object: &Map<String, Value>, own: &str) -> bool {
+    object.keys().map(|key| plain(key)).any(|name| {
+        name != own
+            && !TOTALS.contains(&name.as_str())
+            && [
+                &ECHOES[..],
+                &LINKS,
+                &TOKENS,
+                &FLAGS,
+                &LAST_FLAGS,
+                &PAGE_COUNTS,
+            ]
+            .iter()
+            .any(|list| list.contains(&name.as_str()))
+    })
+}
+
+/// The `next` entry of a list of links, such as `[{"rel": "next", "href": …}]`.
+fn next_link(signs: &mut Signs, path: &[String], links: &[Value]) {
+    let next = links.iter().enumerate().find_map(|(index, link)| {
+        (link.get("rel")?.as_str()? == "next").then_some(())?;
+        let url = link.get("href")?.as_str()?;
+        (!url.is_empty()).then_some((index, url))
+    });
+    if let Some((index, url)) = next {
+        signs.next_url.get_or_insert_with(|| {
+            let mut path = path.to_vec();
+            path.extend([index.to_string(), "href".to_owned()]);
+            Found {
+                path,
+                value: url.to_owned(),
+            }
+        });
+    }
+}
+
+/// How an address a response gave for its next page relates to the request that was answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextAddress {
+    /// Whether a `next_url` paginator can follow it as it is: it starts at the root of the same
+    /// origin, so that it means the same from the base URL as from the request.
+    pub follows: bool,
+    /// The query parameters that differ from those of the request, or that the request lacked.
+    pub changed: Vec<(String, String)>,
+}
+
+/// Read `next` as the answer to `request`; `None` when either is no address.
+pub fn next_address(request: &str, next: &str) -> Option<NextAddress> {
+    let request = url::Url::parse(request).ok()?;
+    let resolved = request.join(next).ok()?;
+    let same_origin = resolved.scheme() == request.scheme()
+        && resolved.host_str() == request.host_str()
+        && resolved.port_or_known_default() == request.port_or_known_default()
+        && resolved.username().is_empty()
+        && resolved.password().is_none()
+        && resolved.fragment().is_none();
+    let absolute = next.starts_with("http://") || next.starts_with("https://");
+    let asked: BTreeMap<String, String> = request.query_pairs().into_owned().collect();
+    Some(NextAddress {
+        follows: same_origin && (absolute || next.starts_with('/')),
+        changed: resolved
+            .query_pairs()
+            .into_owned()
+            .filter(|(name, value)| asked.get(name) != Some(value))
+            .collect(),
+    })
+}
 
 /// One stream that was read once and whose response said there is more.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +427,7 @@ pub struct MorePages {
 }
 
 impl MorePages {
-    /// What a person is told. `pipeline` is how the run named its Pipeline.
+    /// What a person is told. `pipeline` is how the command named its Pipeline.
     pub fn message(&self, pipeline: &str) -> String {
         format!(
             "The response of stream `{stream}` shows more pages ({evidence}) and the manifest does not paginate it, so only the first page was read. Run `{cli} detect pagination --pipeline {pipeline} --stream {stream}`.",
@@ -61,33 +452,15 @@ pub fn take() -> Vec<MorePages> {
     NOTED.with(|noted| std::mem::take(&mut *noted.borrow_mut()))
 }
 
-/// The keys [`evidence`] reads, for a page that is read as it arrives.
-pub(crate) fn probes() -> ProbeSet {
-    let keys = LINKS.iter().chain(&TOKENS).chain(&FLAGS).chain(&TOTALS);
-    ProbeSet::new(
-        HOLDERS
-            .iter()
-            .flat_map(|holder| {
-                keys.clone().map(move |key| {
-                    [*holder, *key]
-                        .into_iter()
-                        .filter(|part| !part.is_empty())
-                        .map(str::to_owned)
-                        .collect()
-                })
-            })
-            .collect(),
-    )
-}
-
-/// What in a response of `items` records says that there are more, if anything does. The body is
-/// looked at only when the records are in a field of it (`records_in_a_field`): in a response that
-/// is itself the record, `total` or `next` may be any field of that record.
+/// What in a response of `items` records says that there are more, if anything does. `records`
+/// is where the records are when they are inside a field of the response; without it only the
+/// headers are looked at, because in a response that is itself the record, `total` or `next` may
+/// be any field of that record.
 pub(crate) fn evidence(
     headers: &BTreeMap<String, String>,
     body: &Value,
     items: usize,
-    records_in_a_field: bool,
+    records: Option<&[String]>,
 ) -> Option<String> {
     // An empty page is the end, whatever else the response carries.
     if items == 0 {
@@ -104,50 +477,7 @@ pub(crate) fn evidence(
     {
         return Some("a `Link` header with rel=next".to_owned());
     }
-    if !records_in_a_field {
-        return None;
-    }
-    HOLDERS.iter().find_map(|holder| {
-        let object = if holder.is_empty() {
-            body
-        } else {
-            body.get(holder)?
-        };
-        let named = |key: &str| {
-            if holder.is_empty() {
-                key.to_owned()
-            } else {
-                format!("{holder}.{key}")
-            }
-        };
-        let link = LINKS.iter().find(|key| match object.get(**key) {
-            Some(Value::String(url)) => ["http://", "https://", "/", "?"]
-                .iter()
-                .any(|start| url.starts_with(start)),
-            Some(Value::Object(link)) => link.get("href").is_some_and(Value::is_string),
-            _ => false,
-        });
-        let token = || {
-            TOKENS.iter().find(|key| match object.get(**key) {
-                Some(Value::String(token)) => !token.is_empty(),
-                Some(Value::Number(number)) => number.as_u64().is_some_and(|n| n > 0),
-                _ => false,
-            })
-        };
-        let flag = || {
-            FLAGS
-                .iter()
-                .find(|key| object.get(**key) == Some(&Value::Bool(true)))
-        };
-        if let Some(key) = link.or_else(token).or_else(flag) {
-            return Some(format!("`{}` in the response", named(key)));
-        }
-        TOTALS.iter().find_map(|key| {
-            let total = object.get(*key)?.as_u64()?;
-            (total > items as u64)
-                .then(|| format!("`{}` is {total} and {items} were read", named(key)))
-        })
-    })
+    signs(body, records?).evidence(items)
 }
 
 #[cfg(test)]

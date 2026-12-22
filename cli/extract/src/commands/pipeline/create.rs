@@ -9,7 +9,7 @@
 use super::install;
 use super::interactive::{Prompter, Terminal, ask_with_attempts};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
-use super::{Files, Problem, print_problems};
+use super::{Files, Problem, print_problems, yaml};
 mod guided;
 
 use crate::commands::{
@@ -90,7 +90,7 @@ pub(crate) struct CreateArgs {
     /// The sync mode of a selected stream that names none.
     #[arg(long, default_value = "full_refresh", value_parser = ["full_refresh", "incremental"])]
     mode: String,
-    /// How the destination takes the records; one of the destination's `write_modes`. Default append.
+    /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
     /// The bundle: the directory that holds `manifests/` and `pipelines/`. No git command is run.
@@ -119,6 +119,10 @@ struct Done {
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
+    /// How the destination takes the records, when there is a destination.
+    write_mode: Option<String>,
+    /// The values taken from what the destination suggests, without a question.
+    suggested: Vec<String>,
     /// With `--plan`: the Pipeline document that was not written.
     planned: Option<String>,
 }
@@ -173,9 +177,31 @@ fn plan_summary(done: &Done, document: &str) -> String {
         .map(|file| format!("  {file}\n"))
         .collect();
     format!(
-        "Nothing was written. Without --plan this writes{place}:\n{files}\n{}:\n{document}",
+        "Nothing was written. Without --plan this writes{place}:\n{files}{}\n{}:\n{document}",
+        chosen_lines(done),
         done.pipeline
     )
+}
+
+/// What the command chose by itself, or was told, that a person should know: how rows are
+/// written, and which values were the destination's suggestion.
+fn chosen_lines(done: &Done) -> String {
+    let mut lines = String::new();
+    if let Some(mode) = &done.write_mode {
+        let effect = match mode.as_str() {
+            "overwrite" => ": each run replaces the rows",
+            "append" => ": each run adds rows",
+            _ => "",
+        };
+        lines.push_str(&format!("Write mode {mode}{effect}\n"));
+    }
+    if !done.suggested.is_empty() {
+        lines.push_str(&format!(
+            "Taken from what the destination suggests: {}\n",
+            done.suggested.join(", ")
+        ));
+    }
+    lines
 }
 
 /// Which file is which, and the commands that come next.
@@ -197,8 +223,9 @@ fn summary(done: &Done) -> String {
     } else {
         format!(" in {}", done.dir.display())
     };
+    let chosen = chosen_lines(done);
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\nNext{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run {name}\n"));
@@ -206,7 +233,7 @@ fn summary(done: &Done) -> String {
     text
 }
 
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate --pipeline pipelines/<id>/pipeline.yaml`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nSet referenced secrets outside this repository before running a pipeline.\n";
 
 fn refused(message: impl Into<String>) -> Vec<Problem> {
     vec![Problem::new(
@@ -430,17 +457,49 @@ fn check_block(
 }
 
 fn missing_problem(manifest_id: &str, value: &ValueDescription) -> Problem {
+    let allowed = choices(value).map_or_else(String::new, |found| format!(", one of {found}"));
     let mut problem = Problem::new(
         "CLY-VALUE-REQUIRED",
         "pipeline",
         value.path.clone(),
         format!(
-            "{} is required by the manifest {manifest_id}: give {}.",
+            "{} is required by the manifest {manifest_id}: give {}{allowed}.",
             value.name, value.flag
         ),
     );
     problem.value = Some(value.to_json());
     problem
+}
+
+/// What a destination suggests for a value it cannot do without.
+fn suggestion(role: Role, value: &ValueDescription) -> Option<&Value> {
+    value
+        .suggestion
+        .as_ref()
+        .filter(|_| role == Role::Destination && value.required && !value.secret)
+}
+
+/// The values `enum` allows, as one says them: `a, b or c`.
+fn choices(value: &ValueDescription) -> Option<String> {
+    let allowed: Vec<String> = value
+        .rules
+        .get("enum")?
+        .as_array()?
+        .iter()
+        .map(plain)
+        .collect();
+    match allowed.split_last() {
+        Some((last, [])) => Some(last.clone()),
+        Some((last, rest)) => Some(format!("{} or {last}", rest.join(", "))),
+        None => None,
+    }
+}
+
+/// A value without the quotes of a string.
+fn plain(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 /// Ask for one value; a secret is asked as a reference.
@@ -449,27 +508,38 @@ fn ask_value(
     role: Role,
     value: &ValueDescription,
 ) -> Result<Option<Value>, String> {
+    let choices = choices(value);
     let what = if value.secret {
         "reference to the secret (env:NAME or projects/P/secrets/S/versions/V)"
     } else {
-        value.kind.as_str()
+        choices.as_deref().unwrap_or(&value.kind)
     };
     let need = if value.required {
         "required"
     } else {
         "optional, empty skips"
     };
-    let question = format!("{} {} ({what}; {need}):", role.as_str(), value.name);
+    let title = value
+        .title
+        .as_ref()
+        .map_or_else(String::new, |title| format!(", {title}"));
+    let suggested = suggestion(role, value);
+    let shown = suggested.map_or_else(String::new, |found| format!(" [{}]", plain(found)));
+    let question = format!(
+        "{} {}{title} ({what}; {need}){shown}:",
+        role.as_str(),
+        value.name
+    );
     let eof = format!(
         "input ended before {} was answered; give {}",
         value.name, value.flag
     );
     ask_with_attempts(prompter, &question, &eof, |answer| {
         if answer.is_empty() {
-            return if value.required {
-                Err(format!("{} is required", value.name))
-            } else {
-                Ok(None)
+            return match suggested {
+                Some(found) => Ok(Some(found.clone())),
+                None if value.required => Err(format!("{} is required", value.name)),
+                None => Ok(None),
             };
         }
         if value.secret {
@@ -479,9 +549,12 @@ fn ask_value(
                 Err("a secret is a reference, never the secret itself".to_owned())
             };
         }
-        typed(&value.kind, answer)
-            .map(Some)
-            .map_err(|expected| format!("expected {expected}"))
+        let given =
+            typed(&value.kind, answer).map_err(|expected| format!("expected {expected}"))?;
+        match value.rules.get("enum").and_then(Value::as_array) {
+            Some(allowed) if !allowed.contains(&given) => Err(format!("expected {what}")),
+            _ => Ok(Some(given)),
+        }
     })
 }
 
@@ -596,10 +669,7 @@ fn create(
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
     }
-    let write_mode = args
-        .write_mode
-        .clone()
-        .unwrap_or_else(|| "append".to_owned());
+    let mut replaces_rows = false;
     let destination_side = match &args.destination {
         None => None,
         Some(id) => {
@@ -632,7 +702,11 @@ fn create(
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
-            if !modes.is_empty() && !modes.contains(&write_mode.as_str()) {
+            replaces_rows = modes.contains(&"overwrite");
+            if let Some(write_mode) = args.write_mode.as_deref()
+                && !modes.is_empty()
+                && !modes.contains(&write_mode)
+            {
                 return Err(vec![Problem::new(
                     "CLY-VALUE-INVALID",
                     "pipeline",
@@ -699,6 +773,8 @@ fn create(
             .as_ref()
             .map(|side| (Role::Destination, side)),
     );
+    // What a destination suggested and nobody was there to confirm.
+    let mut suggested = Vec::new();
     for (role, side) in pending {
         let block = match role {
             Role::Source => &mut source_block,
@@ -719,6 +795,18 @@ fn create(
                 if let Some(given) = ask_value(prompter, role, value).map_err(refused)? {
                     block.put(value, given);
                     asked = true;
+                }
+            }
+        } else if !asking {
+            for value in wanted {
+                if let Some(found) = suggestion(role, value) {
+                    block.put(value, found.clone());
+                    suggested.push(format!(
+                        "{} {} = {}",
+                        role.as_str(),
+                        value.name,
+                        plain(found)
+                    ));
                 }
             }
         }
@@ -798,6 +886,15 @@ fn create(
             )]
         })?
     };
+    // A full refresh reads everything again: appending it would add every row once more each run.
+    let write_mode = args.write_mode.clone().unwrap_or_else(|| {
+        let full_refresh = chosen.iter().all(|item| item.mode == "full_refresh");
+        if replaces_rows && full_refresh {
+            "overwrite".to_owned()
+        } else {
+            "append".to_owned()
+        }
+    });
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
     // stream the manifest gives no schema is written as an open object, which the Pipeline has to say.
     let streams: Vec<Value> = chosen
@@ -892,19 +989,26 @@ fn create(
         )
         .into_bytes(),
     );
-    files.insert(
-        PathBuf::from(".gitattributes"),
-        b"* text=auto eol=lf\n".to_vec(),
+    // A project somebody already has keeps its own README.md and .gitattributes, and its
+    // .gitignore only gains lines.
+    let ignored = install::with_lines(
+        &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
+        &[
+            format!("{}/", clyote_core::product::PROJECT_DIRECTORY),
+            "pipelines/*/data/".to_owned(),
+        ],
     );
-    files.insert(
-        PathBuf::from(".gitignore"),
-        format!(
-            "{}/\npipelines/*/data/\n",
-            clyote_core::product::PROJECT_DIRECTORY
-        )
-        .into_bytes(),
-    );
-    files.insert(PathBuf::from("README.md"), README.as_bytes().to_vec());
+    files.insert(PathBuf::from(".gitignore"), ignored);
+    if !install::has_files_of_its_own(&args.dir) {
+        for (name, text) in [
+            (".gitattributes", "* text=auto eol=lf\n"),
+            ("README.md", README),
+        ] {
+            if std::fs::symlink_metadata(args.dir.join(name)).is_err() {
+                files.insert(PathBuf::from(name), text.as_bytes().to_vec());
+            }
+        }
+    }
     install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;
     let held = clyote_core::candidate::hold(
         files
@@ -930,7 +1034,6 @@ fn create(
         install::publish(&args.dir, &files).map_err(refused)?;
         None
     };
-    args.write_mode = Some(write_mode);
     let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
     Ok(Done {
         name: id,
@@ -940,6 +1043,8 @@ fn create(
         pipeline: pipeline_relative,
         files: written,
         equivalent,
+        write_mode: destination_side.as_ref().map(|_| write_mode),
+        suggested,
         planned,
     })
 }
@@ -1068,102 +1173,12 @@ fn render_pipeline(fields: &Value) -> String {
     let mut yaml = String::from(
         "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
     );
-    block_yaml(fields, 0, &mut yaml);
+    yaml::pipeline_lines(fields, &mut yaml);
     yaml
 }
 
-/// The keys a reader looks for first, in this order; any other key follows, sorted.
-const KEY_ORDER: [&str; 11] = [
-    "id",
-    "source",
-    "destination",
-    "streams",
-    "output",
-    "manifest",
-    "config",
-    "secrets",
-    "name",
-    "namespace",
-    "sync_mode",
-];
-
-/// The lines of a non-empty mapping or list, indented by `indent` spaces.
-fn block_yaml(value: &Value, indent: usize, out: &mut String) {
-    let pad = " ".repeat(indent);
-    match value {
-        Value::Object(map) => {
-            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by_key(|(key, _)| {
-                let rank = KEY_ORDER.iter().position(|known| known == key);
-                (rank.unwrap_or(KEY_ORDER.len()), key.as_str())
-            });
-            for (key, value) in entries {
-                out.push_str(&pad);
-                out.push_str(&scalar_text(key));
-                out.push(':');
-                if holds_entries(value) {
-                    out.push('\n');
-                    block_yaml(value, indent + 2, out);
-                } else {
-                    out.push(' ');
-                    out.push_str(&scalar_yaml(value));
-                    out.push('\n');
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                out.push_str(&pad);
-                out.push_str("- ");
-                if holds_entries(item) {
-                    // The item's first line shares the line of its dash.
-                    let mut nested = String::new();
-                    block_yaml(item, indent + 2, &mut nested);
-                    out.push_str(&nested[indent + 2..]);
-                } else {
-                    out.push_str(&scalar_yaml(item));
-                    out.push('\n');
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn holds_entries(value: &Value) -> bool {
-    match value {
-        Value::Object(map) => !map.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        _ => false,
-    }
-}
-
-/// A value on one line: a string as `scalar_text`, anything else as JSON, which YAML reads.
-fn scalar_yaml(value: &Value) -> String {
-    match value {
-        Value::String(text) => scalar_text(text),
-        other => other.to_string(),
-    }
-}
-
-/// A string without quotes when YAML can only read it back as that string, quoted otherwise.
-fn scalar_text(text: &str) -> String {
-    let plain = text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '/')
-        && !text.ends_with(':')
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./:-".contains(c))
-        && !["true", "false", "null", "yes", "no", "on", "off", "y", "n"]
-            .iter()
-            .any(|word| word.eq_ignore_ascii_case(text));
-    if plain {
-        text.to_owned()
-    } else {
-        Value::String(text.to_owned()).to_string()
-    }
-}
-
-fn quote(text: &str) -> String {
+/// `text` as one word of a shell command.
+pub(super) fn quote(text: &str) -> String {
     if !text.is_empty()
         && text
             .chars()
@@ -1228,9 +1243,7 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     if args.mode != "full_refresh" {
         parts.push(format!("--mode {}", args.mode));
     }
-    if let Some(mode) = &args.write_mode
-        && mode != "append"
-    {
+    if let Some(mode) = &args.write_mode {
         parts.push(format!("--write-mode {mode}"));
     }
     if args.dir != Path::new(".") {

@@ -4,6 +4,7 @@
 //! `validate` checks it (the Pipeline itself, then the tool's own offline check as a child) while it
 //! is held in memory. Only a stage that passes, without `--plan`, is written: the starter files,
 //! then the Pipeline through a temporary file beside it. A refusal and a plan write nothing.
+use super::create::quote;
 use super::insert::insert_stage;
 use super::{Built, Problem, StreamInfo, enrich_stage, print_problems, transform_stage};
 use crate::commands::companion::{self, ToolValidation};
@@ -149,10 +150,10 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     eprintln!("warning: {warning}");
                 }
                 println!(
-                    "Added stage {} to {}. Next: review it, run `clyote validate --pipeline {}`, then commit.",
+                    "Added stage {} to {}.\n{}",
                     done.stage,
                     done.pipeline.display(),
-                    done.pipeline.display()
+                    next_step(&done)
                 );
             }
             ExitCode::from(EXIT_SUCCESS)
@@ -161,6 +162,45 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
             print_problems(&problems, json);
             ExitCode::from(EXIT_NOT_STARTED)
         }
+    }
+}
+
+/// What a person types for this Pipeline: its name when it is `pipelines/<name>/pipeline.yaml`
+/// here, else its file.
+fn pipeline_word(path: &Path) -> String {
+    let parts: Vec<&str> = path
+        .components()
+        .filter(|part| !matches!(part, std::path::Component::CurDir))
+        .filter_map(|part| part.as_os_str().to_str())
+        .collect();
+    match parts.as_slice() {
+        [folder, name, "pipeline.yaml"] if *folder == clyote_runtime::pipeline_arg::PIPELINES => {
+            quote(name)
+        }
+        _ => quote(&path.display().to_string()),
+    }
+}
+
+/// What to do with the stage that was added.
+fn next_step(done: &Done) -> String {
+    let cli = clyote_core::product::command::CLI;
+    let pipeline = pipeline_word(&done.pipeline);
+    let stage = &done.stage;
+    let directory = done.pipeline.parent().unwrap_or_else(|| Path::new(""));
+    let sql: Vec<String> = done
+        .files
+        .iter()
+        .map(|file| directory.join(file).display().to_string())
+        .collect();
+    if sql.is_empty() {
+        format!(
+            "Next: run `{cli} validate {pipeline}`, then `{cli} run {pipeline} --plan --stage {stage}` to see what it would call."
+        )
+    } else {
+        format!(
+            "Next: edit {}, then run `{cli} validate {pipeline}`. After a run, `{cli} sample {pipeline} --stage {stage}` shows what the stage gives.",
+            sql.join(" and ")
+        )
     }
 }
 
@@ -346,7 +386,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         Tool::Enrich
     };
     // A key written in flow style is refused first: no check of what is there could make it extendable.
-    insert_stage(&text, tool.key(), "probe", &[])
+    insert_stage(&text, tool.key(), "probe", &[], &[])
         .map_err(|refused| vec![Problem::coded(refused.code, refused.message)])?;
     let loaded = clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
@@ -405,7 +445,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         .collect();
     let files = first.files.clone();
     let insert = |built: &Built| {
-        insert_stage(&text, tool.key(), &built.id, &built.fields)
+        insert_stage(&text, tool.key(), &built.id, &built.fields, &built.notes)
             .map_err(|refused| vec![Problem::coded(refused.code, refused.message)])
     };
     let hold_pipeline = |inserted: &str| {

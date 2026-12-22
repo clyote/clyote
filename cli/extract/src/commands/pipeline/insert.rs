@@ -4,6 +4,8 @@
 //! when the tool's key is absent, or after the last line of the key's block when the key holds
 //! other stages. Comments, order and every other byte stay. A tool key written in flow style cannot
 //! be extended line by line, so it is refused.
+use super::yaml::{Note, stage_lines};
+use serde_json::Value;
 
 /// Why a stage could not be inserted.
 #[derive(Debug, PartialEq, Eq)]
@@ -19,13 +21,14 @@ const FLOW_STYLE: Refused = Refused {
 
 const STEP: &str = "  ";
 
-/// `text` with the stage `id`, whose keys and compact JSON values are `fields`, inserted under the
-/// key `tool`.
+/// `text` with the stage `id`, whose keys and values are `fields` and whose comments are `notes`,
+/// inserted under the key `tool`.
 pub(super) fn insert_stage(
     text: &str,
     tool: &str,
     id: &str,
-    fields: &[(String, String)],
+    fields: &[(String, Value)],
+    notes: &[Note],
 ) -> Result<String, Refused> {
     if text.trim_start().starts_with('{') {
         return Err(FLOW_STYLE);
@@ -40,7 +43,7 @@ pub(super) fn insert_stage(
             out.push_str(newline);
         }
         out.push_str(&format!("{tool}:{newline}"));
-        for line in stage_lines(STEP, id, fields) {
+        for line in stage_lines(STEP, id, fields, notes) {
             out.push_str(&line);
             out.push_str(newline);
         }
@@ -79,24 +82,13 @@ pub(super) fn insert_stage(
             if !line.ends_with('\n') {
                 out.push_str(newline);
             }
-            for added in stage_lines(&indent, id, fields) {
+            for added in stage_lines(&indent, id, fields, notes) {
                 out.push_str(&added);
                 out.push_str(newline);
             }
         }
     }
     Ok(out)
-}
-
-/// The lines of the stage: its id at `indent`, and each field one `indent` deeper.
-fn stage_lines(indent: &str, id: &str, fields: &[(String, String)]) -> Vec<String> {
-    let mut lines = vec![format!("{indent}{id}:")];
-    lines.extend(
-        fields
-            .iter()
-            .map(|(key, value)| format!("{indent}{indent}{key}: {value}")),
-    );
-    lines
 }
 
 #[cfg(test)]

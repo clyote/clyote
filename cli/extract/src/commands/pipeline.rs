@@ -12,6 +12,7 @@ pub(super) mod interactive;
 pub(crate) mod list;
 pub(super) mod selection;
 mod transform_stage;
+mod yaml;
 
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -28,11 +29,13 @@ pub(crate) struct StreamInfo {
     pub(crate) primary_key: Vec<Vec<String>>,
 }
 
-/// A stage the flags describe: its id, the compact JSON of each of its keys, and the starter files
-/// it needs beside the Pipeline file (path relative to that file, content).
+/// A stage the flags describe: its id, the value of each of its keys in the order to write them,
+/// the comments to write above keys, and the starter files it needs beside the Pipeline file (path
+/// relative to that file, content).
 pub(crate) struct Built {
     pub(crate) id: String,
-    pub(crate) fields: Vec<(String, String)>,
+    pub(crate) fields: Vec<(String, Value)>,
+    pub(crate) notes: Vec<(String, String)>,
     pub(crate) files: Vec<(PathBuf, String)>,
     /// The output table whose schema the tool computes, when it does.
     pub(crate) table: Option<String>,

@@ -161,6 +161,15 @@ shows the count and the field names of a sample (the values only if you ask, as 
 data). It writes the files only at the end, so a failure or an interrupt leaves none behind, and it says
 which file is the source and which one connects it.
 
+At a terminal a question shows the values a setting allows and, in brackets, the one the destination
+suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
+that has a suggestion takes it, and the output says so. For `local` these are `format: parquet` and
+`path: data`, a folder beside the Pipeline file, so this is a whole command:
+
+```sh
+clyote create pipeline pokemon --source pokeapi --destination local
+```
+
 Every question has a flag, so the same runs without a terminal. Over a manifest that exists it is
 entirely offline:
 
@@ -190,10 +199,21 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `NAME` | The Pipeline's `id` and folder name. It names the state, so it is chosen, never derived. |
 | `--source <id>` | An id `list manifests` shows. A shipped manifest is copied into `manifests/<id>/` and pinned in `product.lock`. |
 | `--from-openapi FILE\|URL` | An OpenAPI 3 document. Its manifest is written under the Pipeline's name. |
-| `--url URL` | The URL of one list of an API, with `--stream NAME`; or its base URL, with `--stream NAME=PATH`. Its manifest is written under the Pipeline's name. |
+| `--url URL` | The URL of one list of an API, whose last path part names the stream unless `--stream NAME` does; or its base URL, with `--stream NAME=PATH`. Its manifest is written under the Pipeline's name. |
 | `--auth`, `--auth-header`, `--auth-param`, `--header NAME=VALUE` | With `--url`: as for `create manifest`. |
 | `--records-path FIELD[.FIELD]` | With `--url`: where the records are in a response, when it is not found. |
 | `--destination <id>` | An id `list destinations` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
+| `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
+| `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
+| `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
+| `--all` | Select every static stream. This is also the default when no `--stream` is given. |
+| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`. |
+| `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. |
+| `--dir PATH` | The bundle directory; defaults to the current directory. No git command is run. |
+| `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
+| `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |
+| `--yes` | Never ask. A missing required value is an error. |
+| `--plan` | Check everything, print the files that would be written and the Pipeline, and write nothing. |
 
 `--source`, `--from-openapi` and `--url` exclude each other. Without a terminal, or with `--yes`, one of
 them and the name are required. A manifest that already has the Pipeline's name is not written over
@@ -201,17 +221,6 @@ without `--force`: at a terminal the command asks to use it. When the sample can
 asks before it writes without one; without a terminal it exits 2 with `CLY-PIPELINE-SAMPLE-FAILED` and
 writes nothing. A URL that holds a credential (user information, or a key, token or signature in its
 query) is refused before any request and is not printed; a credential goes through `--auth`.
-| `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
-| `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
-| `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
-| `--all` | Select every static stream. This is also the default when no `--stream` is given. |
-| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`. |
-| `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `append`. |
-| `--dir PATH` | The bundle directory; defaults to the current directory. No git command is run. |
-| `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
-| `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |
-| `--yes` | Never ask. A missing required value is an error. |
-| `--plan` | Check everything, print the files that would be written and the Pipeline, and write nothing. |
 
 What the command checks, before any file is written:
 
@@ -235,8 +244,9 @@ What the command checks, before any file is written:
 - **The result loads.** The files are staged in a scratch directory and the Pipeline is loaded there
   with the same offline loader as `clyote validate`. Only then are the files installed.
 
-The generated tree contains `product.lock`, `.gitattributes`, `.gitignore`, a short `README.md`,
-`schemas/*.schema.json`, `manifests/<source>/manifest.yaml` and
+The generated tree contains `product.lock`, `.gitattributes`, `.gitignore`, a short `README.md`
+(neither `README.md` nor `.gitattributes` in a folder that already has files of its own; a `.gitignore`
+that is there only gains lines), `schemas/*.schema.json`, `manifests/<source>/manifest.yaml` and
 `pipelines/<id>/pipeline.yaml`. The Pipeline starts with an editor schema modeline,
 `api_version: clyote/v1` and `kind: pipeline`, and holds a `source` block and a `destination` block:
 each names its manifest by id and repeats only the values the flags gave, so a default of the schema is
@@ -359,7 +369,8 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   [Create a connector from documentation](../operations/connector-from-documentation.md).
 - `clyote create manifest NAME --from-openapi FILE|URL` derives a draft manifest from the GET
   operations of an OpenAPI 3 document, a file or an `https://` address. What the draft could not carry
-  over goes to stderr, one `openapi gap:` line each. It is written where the other form writes, under the
+  over goes to stderr, one `openapi gap:` line each. A relative `servers[0].url` of a document read from
+  an address is resolved against that address. It is written where the other form writes, under the
   same `--dir`, `--out`, `--plan` and `--force`, and ends by naming the next command. An address that
   holds a credential is not requested: download the document and give the file.
 - `clyote infer schema NAME` reads a bounded sample from the API of a manifest, infers each stream's
@@ -373,12 +384,21 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   and keeps the rest of what it says.
 - `clyote detect pagination NAME` uses bounded HTTP GET probes to find the pagination of
   `--stream <name>`, or of every stream, and writes it to the manifest, with the same `--plan` and
-  `--out`. A stream that already declares `pagination` is left as it is and not probed. A query
+  `--out`. It reads the `Link` header and the objects of the response outside the records: the next
+  page's address or token, and the parameters the answer repeats (`skip`/`limit`, `start`/`count`,
+  `page`/`per_page` and the like). A paginator that needs a parameter is written when the second page
+  it asks for holds other records. When the response says there is more and no paginator is
+  confirmed, it says what it saw and what to write by hand. A stream that already declares
+  `pagination` is left as it is and not probed. A query
   parameter that the pagination sends moves into it (`page: "0"` becomes `start_page: 0`); when the
   pagination cannot express its value, such as `offset: "100"`, the stream is left as it was. When no
   stream changes, the file is not written. When streams of several namespaces share the name,
   `--stream` must be `NAMESPACE/NAME`; a bare name exits 2 with `CLY-MANIFEST-STREAM-AMBIGUOUS` before
   any request.
+
+For a stream without `records_path`, both commands look for the list of records in the first
+response, such as `{"total": 2, "products": [...]}`, write `records_path` and say so. When several
+lists could be the records, they name them and write none.
 
 Both commands complete a manifest and replace nothing: `--stream` on a stream that already declares
 what the command writes exits 2 with `CLY-MANIFEST-STREAM-DECLARED`, and `--force` replaces it. The

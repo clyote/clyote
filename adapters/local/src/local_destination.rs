@@ -180,7 +180,16 @@ impl DestinationContract for LocalDestinationContract {
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        let base = std::fs::canonicalize(parent).map_err(|_| {
+        // A Pipeline that is checked before it is written has no folder yet: `create pipeline`
+        // holds it in memory.
+        let base = std::fs::canonicalize(parent).or_else(|error| {
+            if clyote_core::candidate::holds_below(parent) {
+                Ok(clyote_core::candidate::resolved(parent))
+            } else {
+                Err(error)
+            }
+        });
+        let base = base.map_err(|_| {
             vec![clyote_core::diagnostic(
                 "CLY-DESTINATION-PATH-INVALID",
                 "destination",

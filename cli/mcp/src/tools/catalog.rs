@@ -598,7 +598,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "max_requests",
                 Kind::Integer { min: 1, max: 3 },
-                "GET requests allowed for each stream. Default 2.",
+                "GET requests allowed for each stream. Default 3.",
             ),
             optional(
                 "force",

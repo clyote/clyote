@@ -873,11 +873,19 @@ ignoring that status). The data of the skipped partitions is not read until the 
 ### A response that shows more pages
 
 A stream with no `pagination` sends one request for each read. When its response says there is
-more (a `Link` header with `rel=next`, a next link or token, `has_more`, or a total above the
-records read), `clyote run` still succeeds and says so: one event for each stream, and at the end
-of the run a `Warning:` line. It is a warning only; the run reads what it read. The body is read for
-this only when the records are in a field of it (`records_path`); a response that is itself the
-record says it only with its `Link` header.
+more (a `Link` header with `rel=next`, a total or a page count above what was read, a next link or
+token, or a has-more flag), `clyote run` still succeeds and says so: one event for each stream, and
+at the end of the run a `Warning:` line. `clyote sample` and `clyote check` print the same warning,
+and add it to `warnings` with `--json`. It is a warning only; the command reads what it read. An
+empty, null or false sign says nothing, and nor does a total equal to the rows read.
+
+The signs are looked for in the objects of the response down to three keys, outside the records, such
+as `info.next`, `meta.pagination.total` or `response_metadata.next_cursor`. A total or a page count
+below the top level counts only in an object about paging (`info`, `meta`, `page`, `pagination` and
+the like, or one that also holds a repeated parameter, a next or a flag), so that the total of a
+facet or of an account says nothing. The body is read for them
+only when the records are in a field of it (`records_path`); a response that is itself the record
+says it only with its `Link` header.
 
 | Event | Severity | Fields |
 | --- | --- | --- |

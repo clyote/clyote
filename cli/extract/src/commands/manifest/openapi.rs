@@ -68,10 +68,12 @@ pub(crate) fn fetch(_url: &str) -> Result<Fetched, String> {
 }
 
 /// A draft manifest from an OpenAPI 3 document, and what the draft could not carry over. `id` names
-/// the manifest; without it the id comes from the file name.
+/// the manifest; without it the id comes from the file name. `address` is where the document was
+/// read from, when it was not a file.
 pub(crate) fn bootstrap_manifest(
     path: &Path,
     id: Option<&str>,
+    address: Option<&str>,
 ) -> Result<(String, Vec<u8>, Vec<String>), String> {
     let raw = std::fs::read(path).map_err(|_| "openapi document could not be read")?;
     if raw.len() > MAX_MANIFEST_BYTES {
@@ -106,7 +108,7 @@ pub(crate) fn bootstrap_manifest(
     }
 
     let mut gaps = Vec::new();
-    let url_base = derive_url_base(&doc, &mut gaps);
+    let url_base = derive_url_base(&doc, address, &mut gaps);
     let (authenticator, spec) = derive_auth(&doc, &mut gaps);
 
     let mut streams = Vec::new();
@@ -157,10 +159,7 @@ pub(crate) fn bootstrap_manifest(
     }
 
     if streams.is_empty() {
-        return Err(format!(
-            "no GET collection streams could be derived from the OpenAPI document ({})",
-            gaps.join("; ")
-        ));
+        return Err(no_stream(&gaps));
     }
 
     gaps.push(
@@ -201,6 +200,30 @@ pub(crate) fn bootstrap_manifest(
     Ok((source_id, out.into_bytes(), gaps))
 }
 
+/// The refusal of a document that gives no stream: what to do, then one reason on each line.
+fn no_stream(gaps: &[String]) -> String {
+    const SHOWN: usize = 20;
+    let cli = clyote_core::product::command::CLI;
+    let mut text = format!(
+        "Write the manifest from the address of one list instead: `{cli} create manifest NAME --url URL --stream NAME=PATH`.\nNo stream could be derived from the OpenAPI document:"
+    );
+    let skipped: Vec<&String> = gaps
+        .iter()
+        .filter(|gap| gap.starts_with("skipped "))
+        .collect();
+    if skipped.is_empty() {
+        text.push_str("\n  it declares no GET operation");
+    }
+    for reason in skipped.iter().take(SHOWN) {
+        text.push_str("\n  ");
+        text.push_str(reason);
+    }
+    if skipped.len() > SHOWN {
+        text.push_str(&format!("\n  and {} more", skipped.len() - SHOWN));
+    }
+    text
+}
+
 fn check_depth(value: &Value, depth: usize) -> Result<(), String> {
     if depth > MAX_JSON_DEPTH {
         return Err("openapi document exceeds maximum nesting depth".into());
@@ -234,21 +257,29 @@ fn normalize_id(stem: &str) -> String {
     out.trim_matches(['-', '_']).to_owned()
 }
 
-fn derive_url_base(doc: &Value, gaps: &mut Vec<String>) -> String {
-    if let Some(url) = doc
+fn derive_url_base(doc: &Value, address: Option<&str>, gaps: &mut Vec<String>) -> String {
+    let server = doc
         .pointer("/servers/0/url")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|url| url.starts_with("https://") && !url.contains('{'))
-    {
+        .filter(|url| !url.is_empty() && !url.contains('{'));
+    // A relative server URL is relative to where the document is.
+    let absolute = server.and_then(|url| {
+        if url.contains("://") {
+            Some(url.to_owned())
+        } else {
+            clyote_core::authoring::resolved_address(address?, url)
+        }
+    });
+    if let Some(url) = absolute.filter(|url| url.starts_with("https://")) {
         if url.ends_with('/') {
-            url.to_owned()
+            url
         } else {
             format!("{url}/")
         }
     } else {
         gaps.push(
-            "url_base: servers[0].url is absent, non-https, or templated; replace placeholder"
+            "url_base: servers[0].url is absent, non-https, templated, or relative in a file; replace placeholder"
                 .into(),
         );
         "https://api.example.invalid/".into()
@@ -561,3 +592,7 @@ fn unique_name(base: String, used: &mut BTreeSet<String>) -> String {
         n += 1;
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/manifest/openapi/tests.rs"]
+mod tests;
