@@ -102,6 +102,11 @@ pub use super::continuation::PageSnapshot;
 use super::continuation::{MAX_TOKEN_BYTES, TRAIL_DIGESTS};
 
 impl PageState {
+    /// The items of the pages read so far.
+    pub(super) fn items_read(&self) -> usize {
+        self.offset
+    }
+
     /// The position after the page just read, or `None` when no token follows it.
     pub(super) fn snapshot(&self) -> Option<PageSnapshot> {
         Some(PageSnapshot {
@@ -577,6 +582,21 @@ impl Pagination {
             Strategy::Cursor { start, .. } if state.page == 0 => start.as_ref(),
             _ => None,
         })
+    }
+
+    /// Whether the paginator counts pages of a size, so that a shorter page ends the read.
+    pub(super) fn counts_by_size(&self) -> bool {
+        matches!(self.strategy, Strategy::Increment { .. }) && self.size.is_some()
+    }
+
+    /// Whether a response of `items` items to the request of `state` ends a counted read by
+    /// being shorter than its size. A read that does not start at the first page is left out: what
+    /// it reads is not all the response counts.
+    pub(super) fn ends_short(&self, state: &PageState, items: usize) -> bool {
+        matches!(&self.strategy, Strategy::Increment { start, .. } if *start <= 1)
+            && self
+                .effective_size(state)
+                .is_some_and(|size| items > 0 && items < size)
     }
 
     /// The page size the next request asks for.

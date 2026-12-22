@@ -3,10 +3,11 @@
 //! the operator approves a spending call with.
 use super::*;
 
-/// `clyote run`. With `with_enrich` it spends, so it needs the typed confirmation: without it the
-/// call is the plan, with what the enrich stages may cost, and nothing runs. With it, the
-/// operator must also have approved the Pipeline's digest before anything starts, and the run is
-/// pinned to those bytes. The token limits are `clyote enrich`'s own, for every caller.
+/// `clyote run`. With `with_enrich`, or `step: enrich`, it spends, so it needs the typed
+/// confirmation: without it the call is the plan, with what the enrich stages may cost, and
+/// nothing runs. With it, the operator must also have approved the Pipeline's digest before
+/// anything starts, and the run is pinned to those bytes. The token limits are `clyote enrich`'s
+/// own, for every caller.
 pub(super) fn run(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -14,7 +15,7 @@ pub(super) fn run(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let asked = arguments.value("plan") == Some(&Value::Bool(true));
-    let enrich = arguments.value("with_enrich") == Some(&Value::Bool(true));
+    let enrich = run_spends(|name| arguments.value(name));
     let (consent, confirmed) = consent(arguments, admitted, "enrich");
     let unconfirmed = enrich && !asked && !confirmed;
     let plan = asked || unconfirmed;
@@ -23,8 +24,13 @@ pub(super) fn run(
         .transpose()?;
     // `--quiet` keeps the progress events of the run out of the result; errors still come.
     let mut argv = words(&["run", "--json", "--quiet"]);
-    for name in ["stage", "with_enrich", "no_stages", "backfill"] {
+    for name in ["stage", "step", "backfill", "parallel"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    // `step: enrich` names the stages that spend and is confirmed as `with_enrich` is, so the
+    // command is given both.
+    if enrich {
+        argv.push("--with-enrich".into());
     }
     if plan {
         argv.push("--plan".into());

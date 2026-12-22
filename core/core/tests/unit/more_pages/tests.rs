@@ -182,3 +182,36 @@ fn a_total_of_something_else_is_no_total_of_the_list() {
         assert!(evidence.contains(&format!("`{named}`")), "{evidence}");
     }
 }
+
+#[test]
+fn a_short_page_of_a_counted_read_says_there_is_more_only_by_what_it_states() {
+    let short = |body: Value, read: usize| {
+        short_page_evidence(&BTreeMap::new(), &body, read, Some(&["results".to_owned()]))
+    };
+    assert_eq!(
+        short(json!({"total": 500}), 250).as_deref(),
+        Some("`total` is 500 and 250 were read")
+    );
+    assert!(short(json!({"total": 8, "next": "/items?page=3"}), 8).is_some());
+    for body in [
+        json!({"total": 8, "next": null, "has_more": false}),
+        // A count of pages without the number of this one says nothing.
+        json!({"total_pages": 3, "total": 8}),
+    ] {
+        assert_eq!(short(body.clone(), 8), None, "{body}");
+    }
+    let warning = MorePages {
+        stream: "items".to_owned(),
+        evidence: "`total` is 500 and 250 were read".to_owned(),
+        short_page: true,
+    }
+    .message("unused");
+    assert!(
+        warning.contains("ended on a page shorter than its `page_size`"),
+        "{warning}"
+    );
+    assert!(
+        warning.contains("`total` is 500 and 250 were read"),
+        "{warning}"
+    );
+}

@@ -88,8 +88,8 @@ struct PartitionOutput {
 
 impl ExecutionPlan {
     /// How many partitions of stream `index` the run may read at once, as far as the plan can say:
-    /// the stream's `partitions.concurrency` when everything the stream does can be read by
-    /// workers and taken in order, else 1. A stream whose partitions are retried (`partition_retry`),
+    /// the stream's `partitions.concurrency`, or the number `parallel` asked for, when everything
+    /// the stream does can be read by workers and taken in order, else 1. A stream whose partitions are retried (`partition_retry`),
     /// whose cursor is one value for every partition, a feed or a token, that runs async jobs,
     /// streams, resolves its schema or its properties at run time, or logs in with a session
     /// reads its partitions one after the other, as does a run with a rotating key. A stepped
@@ -100,7 +100,17 @@ impl ExecutionPlan {
         index: usize,
         stream: &execution::Stream,
     ) -> usize {
-        let serial = stream.partition_concurrency < 2
+        // `parallel` stands in place of the stream's own number, and the downloads of a stream
+        // that lands files are within it.
+        let wanted = match self.parallel_reads {
+            None => stream.partition_concurrency,
+            Some(level) => self
+                .file_landing
+                .downloads()
+                .filter(|_| self.file_landing.of(index).is_some())
+                .map_or(level, |downloads| level.min(downloads)),
+        };
+        let serial = wanted < 2
             || stream.partition.is_none()
             || stream.async_retriever.is_some()
             || stream.streaming.is_some()
@@ -121,11 +131,7 @@ impl ExecutionPlan {
             || self.date_partitioning_of(index).is_some()
             || self.partition_retry.contains_key(&index)
             || !self.rotating_keys.is_empty();
-        if serial {
-            1
-        } else {
-            stream.partition_concurrency
-        }
+        if serial { 1 } else { wanted }
     }
 }
 

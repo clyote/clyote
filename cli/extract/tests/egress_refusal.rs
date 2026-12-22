@@ -1,6 +1,6 @@
 #![cfg(all(feature = "http", any(feature = "gcs", feature = "localfs")))]
 //! The egress policy of the source client, seen from the CLI: a `sample` against a private or
-//! metadata address is refused as `UnsafeRequest` unless the pipeline allows the host, and a
+//! metadata address is refused as `EgressRefused` unless the pipeline allows the host, and a
 //! debug build reaches loopback addresses only when the strict hook is not set.
 
 #[path = "support/document_args.rs"]
@@ -125,7 +125,11 @@ fn strict_hook_refuses_loopback_before_any_pipeline() {
     let (output, elapsed) = sample("strict-loopback", "https://127.0.0.1:1/", None, true);
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
-    assert!(text.contains("CLY-EXECUTION-UNSAFE-REQUEST"), "{text}");
+    assert!(text.contains("CLY-EXECUTION-EGRESS-REFUSED"), "{text}");
+    assert!(
+        text.contains("127.0.0.1") && text.contains("network.allow_hosts"),
+        "{text}"
+    );
     assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
 }
 
@@ -140,7 +144,7 @@ fn an_allowed_loopback_host_reaches_the_network_and_fails_as_http() {
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
     assert!(text.contains("CLY-SOURCE-HTTP"), "{text}");
-    assert!(!text.contains("CLY-EXECUTION-UNSAFE-REQUEST"), "{text}");
+    assert!(!text.contains("CLY-EXECUTION-EGRESS-REFUSED"), "{text}");
 }
 
 #[cfg(debug_assertions)]
@@ -150,7 +154,7 @@ fn a_debug_build_without_the_hook_reaches_loopback_and_fails_as_http() {
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
     assert!(text.contains("CLY-SOURCE-HTTP"), "{text}");
-    assert!(!text.contains("CLY-EXECUTION-UNSAFE-REQUEST"), "{text}");
+    assert!(!text.contains("CLY-EXECUTION-EGRESS-REFUSED"), "{text}");
 }
 
 #[test]
@@ -163,7 +167,7 @@ fn the_metadata_address_is_refused_even_when_loopback_is_allowed() {
     );
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
-    assert!(text.contains("CLY-EXECUTION-UNSAFE-REQUEST"), "{text}");
+    assert!(text.contains("CLY-EXECUTION-EGRESS-REFUSED"), "{text}");
     assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
 }
 
@@ -172,7 +176,7 @@ fn file_read_refuses_loopback_without_an_allow_list() {
     let (output, elapsed) = file_read("read-strict-loopback", "https://127.0.0.1:1/", None);
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
-    assert!(text.contains("CLY-EXECUTION-UNSAFE-REQUEST"), "{text}");
+    assert!(text.contains("CLY-EXECUTION-EGRESS-REFUSED"), "{text}");
     assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
 }
 
@@ -186,5 +190,5 @@ fn file_read_with_an_allowed_loopback_host_reaches_the_network_and_fails_as_http
     let text = rendered(&output);
     assert!(!output.status.success(), "{text}");
     assert!(text.contains("CLY-SOURCE-HTTP"), "{text}");
-    assert!(!text.contains("CLY-EXECUTION-UNSAFE-REQUEST"), "{text}");
+    assert!(!text.contains("CLY-EXECUTION-EGRESS-REFUSED"), "{text}");
 }

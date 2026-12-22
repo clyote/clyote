@@ -15,12 +15,15 @@
 //! (an incrementing integer or a date-time), so the deduplicated write ranks rows by it first, the
 //! greatest value winning, in the run and against the committed rows. Without it the cursor is an
 //! opaque token, and a row of this run wins over a committed one, then the row the output gave last.
+//!
+//! A stage that replaces its tables (`replace` in the `config`) reads the stream as a full refresh
+//! instead: the rows of this run are the whole table, written `overwrite_deduped`.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clyote_core::Diagnostic;
-use clyote_core::commit::CursorStateKind;
+use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{ExecutionError, ExecutionOutcome, SyncMode};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
@@ -113,6 +116,7 @@ impl SourceAdapter for OutputFamily {
                     "table": {"type": "string"},
                     "primary_key": {"type": "array", "items": {"type": "string"}},
                     "slot": {"type": "string"},
+                    "replace": {"type": "boolean"},
                     "order_by": {"type": "string"},
                     "order_kind": {"enum": ["integer", "date-time"]}
                 }
@@ -147,12 +151,17 @@ impl SourceAdapter for OutputFamily {
             Some((column, kind)) => (column.to_owned(), kind),
             None => (CURSOR_FIELD.to_owned(), SourceCursorKind::SyncToken),
         };
+        let sync_mode = if config.get("replace") == Some(&Value::Bool(true)) {
+            SyncMode::FullRefresh
+        } else {
+            SyncMode::Incremental
+        };
         let plan = SourceDocumentPlan {
             streams: vec![SourceStreamDefinition {
                 name: table.to_owned(),
                 namespace: None,
                 json_schema: None,
-                supported_sync_modes: vec![SyncMode::Incremental],
+                supported_sync_modes: vec![sync_mode],
                 primary_key,
                 cursor_field: Some(cursor_field),
                 cursor_kind: Some(cursor_kind),
@@ -160,7 +169,7 @@ impl SourceAdapter for OutputFamily {
             }],
             selected_streams: vec![SelectedSourceStream {
                 source_index: 0,
-                sync_mode: SyncMode::Incremental,
+                sync_mode,
             }],
             adapter_plan: json!({"table": table}),
         };
@@ -175,11 +184,13 @@ impl SourceAdapter for OutputFamily {
             .and_then(Value::as_str)
             .ok_or(ExecutionError::Configuration)?;
         let staged = take_rows(slot).ok_or(ExecutionError::Configuration)?;
-        let stream = context
+        let selected = context
             .selected_streams
             .first()
-            .ok_or(ExecutionError::Configuration)?
-            .source_index;
+            .ok_or(ExecutionError::Configuration)?;
+        let stream = selected.source_index;
+        // A replaced table keeps no cursor: every run of its stage rewrites it whole.
+        let incremental = selected.source_mode == SourceSyncMode::Incremental;
         if staged.rows > context.limits.records as u64 {
             return Err(ExecutionError::Budget);
         }
@@ -212,7 +223,7 @@ impl SourceAdapter for OutputFamily {
         // its rows in full, so the cursor only records that it did: the destination keys the rows,
         // and nothing reads it back to select rows.
         let mut outcome = ExecutionOutcome::new();
-        if read > 0 {
+        if read > 0 && incremental {
             match greatest {
                 None => outcome.set_cursor_candidate(
                     stream,

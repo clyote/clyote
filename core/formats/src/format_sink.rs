@@ -4,6 +4,7 @@
 use crate::avro_schema::{avro_writer_schema, json_to_avro};
 use crate::iceberg::IcebergFieldIds;
 use crate::parquet_encoding::{ParquetColumns, add_field_ids, parquet_batch, parquet_columns};
+use crate::part_writers::{Part, PartWriters};
 use crate::parts::{
     ByStream, PartCounters, PartKey, PartSink, admit_partition, other_open_part, part_bookkeeping,
     part_path, validate_partition_schema, write_routed_page,
@@ -15,7 +16,7 @@ use apache_avro::{
 use arrow_array::RecordBatch;
 use clyote_core::execution::{
     Compression, DeduplicationProgress, DestinationBufferMetrics, DestinationConfig,
-    ExecutionError, ObjectPort, RecordSink, write_immutable_part,
+    ExecutionError, ObjectPort, RecordSink,
 };
 use miniz_oxide::deflate::CompressionLevel;
 use parquet::{
@@ -125,6 +126,8 @@ pub struct FormatSink<O: ObjectPort, F: PartFormat> {
     /// them for an interrupted run's continuation.
     pub(crate) confirm_pages: bool,
     pub(crate) buffer: BufferBudget,
+    /// The threads that write finished parts, when more than one may be written at once.
+    writers: Option<Box<PartWriters>>,
     format: F,
 }
 
@@ -167,6 +170,7 @@ impl<O: ObjectPort, F: PartFormat> FormatSink<O, F> {
             checkpoints: false,
             confirm_pages: false,
             buffer: BufferBudget::default(),
+            writers: None,
         })
     }
 
@@ -177,6 +181,16 @@ impl<O: ObjectPort, F: PartFormat> FormatSink<O, F> {
     pub fn with_buffer_limit(mut self, bytes: usize) -> Result<Self, ExecutionError> {
         self.buffer.set_limit(bytes)?;
         Ok(self)
+    }
+
+    /// Write up to `writes` finished parts at once; 1 writes each in turn on this thread.
+    pub(crate) fn set_write_parallelism(&mut self, writes: usize) {
+        self.writers = (writes > 1).then(|| Box::new(PartWriters::new(writes)));
+    }
+
+    /// The memory of the parts handed to a writing thread and not written yet.
+    fn held_by_writers(&self) -> usize {
+        self.writers.as_ref().map_or(0, |writers| writers.held())
     }
 
     /// Encode each stream `destination` gives a schema of its own with that schema, and stage
@@ -204,7 +218,8 @@ impl<O: ObjectPort, F: PartFormat> FormatSink<O, F> {
 
     /// Stage the open part of every date of `stream_index` (the unpartitioned part too), in key
     /// order, so a checkpoint holds everything the stream has buffered. A date's part keeps its
-    /// number, so the next part of that date takes the next name.
+    /// number, so the next part of that date takes the next name. Every part handed over is
+    /// written and listed when it returns, so the checkpoint can take them.
     pub(crate) fn flush_stream(&mut self, stream_index: usize) -> Result<(), ExecutionError> {
         let keys = self
             .streams
@@ -214,6 +229,9 @@ impl<O: ObjectPort, F: PartFormat> FormatSink<O, F> {
             .collect::<Vec<_>>();
         for key in keys {
             self.flush(key)?;
+        }
+        if let Some(writers) = &mut self.writers {
+            writers.finish(&mut self.staged)?;
         }
         Ok(())
     }
@@ -233,6 +251,9 @@ impl<O: ObjectPort, F: PartFormat> FormatSink<O, F> {
                 self.timeout = progress.bound_write_timeout(timeout)?;
             }
             self.flush(stream_index)?;
+        }
+        if let Some(writers) = &mut self.writers {
+            writers.finish(&mut self.staged)?;
         }
         Ok((
             self.object_store,
@@ -283,10 +304,8 @@ impl<O: ObjectPort, F: PartFormat> PartSink for FormatSink<O, F> {
     }
 
     fn observe_buffer_peak(&mut self, extra_bytes: usize) {
-        self.buffer.peak = self
-            .buffer
-            .peak
-            .max(self.buffer_usage().1.saturating_add(extra_bytes));
+        let held = self.buffer_usage().1.saturating_add(self.held_by_writers());
+        self.buffer.peak = self.buffer.peak.max(held.saturating_add(extra_bytes));
     }
 
     fn part_limits(&self) -> (usize, usize) {
@@ -309,7 +328,16 @@ impl<O: ObjectPort, F: PartFormat> PartSink for FormatSink<O, F> {
             attempt_id: &self.attempt_id,
         };
         let part = self.streams.entry(key).or_default();
-        self.format.append(&identity, key.stream, part, prepared)
+        self.format.append(&identity, key.stream, part, prepared)?;
+        // The parts being written count in the sink's buffer with the open ones: what was just
+        // added may have to wait for a write to end. It never changes where a part is cut.
+        if self.writers.is_some() {
+            let room = self.buffer.limit.saturating_sub(self.buffer_usage().1);
+            if let Some(writers) = &mut self.writers {
+                writers.make_room(room, &mut self.staged)?;
+            }
+        }
+        Ok(())
     }
 
     fn flush(&mut self, key: PartKey) -> Result<(), ExecutionError> {
@@ -325,7 +353,8 @@ impl<O: ObjectPort, F: PartFormat> PartSink for FormatSink<O, F> {
                 part_bookkeeping::<F::Part>(self.streams.len())
             } else {
                 0
-            });
+            })
+            .saturating_add(self.held_by_writers());
         let state = self.streams.entry(key).or_default();
         let Some(data) = F::finish_part(state, other_retained, &mut self.buffer.peak)? else {
             return Ok(());
@@ -341,23 +370,23 @@ impl<O: ObjectPort, F: PartFormat> PartSink for FormatSink<O, F> {
             part,
             F::EXTENSION,
         );
-        let bytes = data.len();
-        let object = write_immutable_part(
-            &mut self.object_store,
-            path,
-            data,
-            records as u64,
-            self.timeout,
-        )?;
-        self.staged.push(StagedObject {
-            path: object.path,
+        let finished = Part {
             stream_index,
             part,
             records,
-            bytes,
-            generation: object.generation,
-            sha256: object.sha256,
-        });
+            path,
+            data,
+        };
+        let in_turn = match &mut self.writers {
+            Some(writers) => {
+                writers.start(&self.object_store, finished, self.timeout, &mut self.staged)?
+            }
+            None => Some(finished),
+        };
+        if let Some(finished) = in_turn {
+            let staged = finished.write(&mut self.object_store, self.timeout)?;
+            self.staged.push(staged);
+        }
         let previous = std::mem::take(state);
         *state = F::next_part(previous);
         Ok(())

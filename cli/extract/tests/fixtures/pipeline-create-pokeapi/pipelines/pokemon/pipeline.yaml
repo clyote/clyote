@@ -2,15 +2,17 @@
 api_version: clyote/v1
 kind: pipeline
 id: pokemon
-source:
-  manifest: pokeapi
-destination:
-  manifest: gcs
-  config:
-    bucket: example-bucket
-    format: parquet
-streams:
-  - name: pokemon
-    sync_mode: full_refresh
-output:
-  write_mode: overwrite
+
+extract:
+  source:
+    manifest: pokeapi
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-bucket
+      format: parquet
+  streams:
+    - name: pokemon
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite

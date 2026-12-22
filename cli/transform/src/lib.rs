@@ -14,6 +14,7 @@ mod app;
 pub mod command;
 pub mod describe;
 pub mod develop;
+pub mod query;
 pub mod runner;
 pub mod sample;
 pub mod serve;

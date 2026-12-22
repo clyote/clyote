@@ -5,7 +5,8 @@ destination_type: kafka
 stability: experimental
 dual_source: false
 cdc_supported: false
-write_modes: ["append"]
+write_modes:
+  - append
 formats: []
 schema_drift:
   typed_columns: false
@@ -15,7 +16,9 @@ schema_drift:
 config_schema:
   type: object
   additionalProperties: false
-  required: ["bootstrap_servers", "topic"]
+  required:
+    - bootstrap_servers
+    - topic
   properties:
     bootstrap_servers:
       type: array
@@ -37,7 +40,10 @@ config_schema:
       description: Whether the connection to the brokers uses TLS. The certificate is checked against the platform trust store. A login without TLS is accepted only when every broker is on this machine.
     sasl_mechanism:
       type: string
-      enum: ["plain", "scram-sha-256", "scram-sha-512"]
+      enum:
+        - plain
+        - scram-sha-256
+        - scram-sha-512
       description: The SASL mechanism of the login. Set it together with `sasl_username` and `sasl_password_secret`, or none of the three.
     sasl_username:
       type: string
@@ -51,12 +57,17 @@ config_schema:
       description: Secret reference of the password of the SASL login.
     message_key:
       type: string
-      enum: ["primary_key", "none"]
+      enum:
+        - primary_key
+        - none
       default: primary_key
       description: Where the key of a message comes from. `primary_key` takes the primary key of the stream, so the records of one key stay in order inside one partition; `none` sends no key and spreads the messages over the partitions in turn.
     compression:
       type: string
-      enum: ["none", "gzip", "snappy"]
+      enum:
+        - none
+        - gzip
+        - snappy
       default: none
       description: The compression of each batch sent to a partition. `lz4` and `zstd` are not offered.
     max_message_bytes:
@@ -84,7 +95,8 @@ config_schema:
       description: How long one call to the brokers may take before the run counts the batch as not acknowledged.
     control:
       type: object
-      required: ["type"]
+      required:
+        - type
       additionalProperties: false
       properties:
         type:

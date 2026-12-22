@@ -43,7 +43,7 @@ fn only_run_and_serve_keep_their_own_span_and_two_commands_only_print() {
             telemetry,
             CommandTelemetry::Observed { .. }
         )),
-        ["describe", "develop", "sample", "validate"]
+        ["describe", "develop", "query", "sample", "validate"]
     );
 }
 

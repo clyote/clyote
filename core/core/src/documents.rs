@@ -5,7 +5,7 @@
 //! read. Manifests are resolved by the loader, because they need the file system; this module
 //! reads none.
 use crate::diagnostics::{Diagnostic, ValidationFailure, diagnostic};
-use crate::document::{parse_document, read_config_file, reject_unknown_fields};
+use crate::document::{parse_document, parse_pipeline, read_config_file, reject_unknown_fields};
 use crate::sources::valid_adapter_id;
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -20,11 +20,13 @@ const SOURCE_FIELDS_IN_PIPELINE: &[&str] = &["config", "secrets", "budget_group"
 /// Envelope names the merged destination never carries.
 const DESTINATION_ENVELOPE_FIELDS: &[&str] = &["api_version", "kind", "id"];
 
-/// Top-level fields a Pipeline document may hold.
+/// Top-level fields a Pipeline document may hold, with its `extract` block lifted. `parallel` is
+/// one a file writes under `extract` only.
 pub const PIPELINE_DOCUMENT_FIELDS: &[&str] = &[
     "api_version",
     "kind",
     "id",
+    "extract",
     "source_identity",
     "source",
     "destination",
@@ -37,9 +39,104 @@ pub const PIPELINE_DOCUMENT_FIELDS: &[&str] = &[
     "resources",
     "commit_granularity",
     "async_download_origins",
+    "parallel",
     "transform",
     "enrich",
 ];
+
+/// The block a Pipeline writes what it extracts under: what it reads, where it lands and the
+/// limits of that run.
+const EXTRACT_BLOCK: &str = "extract";
+
+/// The keys of the [`EXTRACT_BLOCK`]. A Pipeline written before the block holds each at the top.
+pub(crate) const EXTRACT_FIELDS: &[&str] = &[
+    "source",
+    "destination",
+    "streams",
+    "output",
+    "limits",
+    "resources",
+    "commit_granularity",
+    "async_download_origins",
+    "source_identity",
+    crate::parallel::FIELD,
+];
+
+/// Refuses `parallel` at the top of a Pipeline file without an `extract` block. No release read it
+/// there, so unlike the other [`EXTRACT_FIELDS`] it has no older form. For a document as written:
+/// a lifted one holds the key at its top.
+pub(crate) fn refuse_parallel_at_top(document: &Value) -> Result<(), Diagnostic> {
+    let written = document.get("kind").and_then(Value::as_str) == Some("pipeline")
+        && document.get(crate::parallel::FIELD).is_some();
+    if written {
+        return Err(diagnostic(
+            "CLY-DOCUMENT-UNKNOWN-FIELD",
+            "pipeline",
+            format!("/{}", crate::parallel::FIELD),
+            "parallel is written under extract, not at the top of the Pipeline.",
+        ));
+    }
+    Ok(())
+}
+
+/// Lifts the `extract` block of a Pipeline document to its top level, where everything that reads
+/// a Pipeline finds those keys, and says whether the document had one. A document without the
+/// block, an older file or one already lifted, is left as it is, and so is one of another kind.
+///
+/// # Errors
+///
+/// The block is not a mapping, holds a key that is not one of the extraction's, or the document
+/// writes one of those keys at its top level too.
+pub fn lift_extract(document: &mut Value) -> Result<bool, Diagnostic> {
+    let Some(map) = document.as_object_mut() else {
+        return Ok(false);
+    };
+    if map.get("kind").and_then(Value::as_str) != Some("pipeline") {
+        return Ok(false);
+    }
+    let Some(block) = map.remove(EXTRACT_BLOCK) else {
+        return Ok(false);
+    };
+    let Value::Object(block) = block else {
+        return Err(diagnostic(
+            "CLY-DOCUMENT-EXTRACT-INVALID",
+            "pipeline",
+            "/extract",
+            "extract must be a mapping of the keys that describe the extraction.",
+        ));
+    };
+    if let Some(key) = block
+        .keys()
+        .find(|key| !EXTRACT_FIELDS.contains(&key.as_str()))
+    {
+        return Err(diagnostic(
+            "CLY-DOCUMENT-UNKNOWN-FIELD",
+            "pipeline",
+            format!("/extract/{}", pointer_segment(key)),
+            "Document contains an unknown field; remove it or use a supported field.",
+        ));
+    }
+    if let Some(key) = EXTRACT_FIELDS.iter().find(|key| map.contains_key(**key)) {
+        return Err(diagnostic(
+            "CLY-DOCUMENT-EXTRACT-REPEATED",
+            "pipeline",
+            format!("/{key}"),
+            "A Pipeline with an extract block writes the extraction's keys under extract only.",
+        ));
+    }
+    map.extend(block);
+    Ok(true)
+}
+
+/// `path`, a pointer into a Pipeline with its `extract` block lifted, as the author wrote it:
+/// under `/extract` when its first key is one of `lifted`, else as it is.
+pub(crate) fn authored_pointer(path: &str, lifted: &[&str]) -> Option<String> {
+    let rest = path.strip_prefix('/')?;
+    let first = rest.split(['/', ' ']).next()?;
+    lifted
+        .contains(&first)
+        .then(|| format!("/{EXTRACT_BLOCK}{path}"))
+}
 
 /// Fields of the merged destination that the Pipeline document owns: what one pipeline
 /// writes and where below the destination. None may appear in a Destination document. The loader
@@ -204,7 +301,15 @@ pub(crate) fn pointer_segment(key: &str) -> String {
 /// `budget_group` and `network` when present.
 fn merged_pipeline(pipeline: &Value, source: &Value) -> Value {
     let mut merged: Map<String, Value> = pipeline.as_object().cloned().unwrap_or_default();
-    for key in ["api_version", "kind", "source", "destination", "output"] {
+    // `parallel` says how fast a run goes: left out, no digest of the merged values holds it.
+    for key in [
+        "api_version",
+        "kind",
+        "source",
+        "destination",
+        "output",
+        crate::parallel::FIELD,
+    ] {
         merged.remove(key);
     }
     for stream in merged
@@ -355,6 +460,7 @@ pub(crate) fn check_pipeline_blocks(pipeline: &Value) -> Result<BlockManifests, 
         check_destination_values(destination, &mut errors);
     }
     check_pipeline_output(pipeline, &mut errors);
+    crate::parallel::validate(pipeline, &mut errors);
     match (source, destination) {
         (Some(source), Some(destination)) if errors.is_empty() => Ok(BlockManifests {
             source,
@@ -422,6 +528,17 @@ fn check_block(
         ));
     }
     manifest.map(str::to_owned)
+}
+
+/// The checks of the `destination` block `holder` writes, a stage as a Pipeline does: its shape
+/// and the names of its values. With the manifest it names, when it names one.
+pub(crate) fn check_destination_block(holder: &Value) -> (Option<String>, Vec<Diagnostic>) {
+    let mut errors = Vec::new();
+    let manifest = check_block(holder, "destination", DESTINATION_BLOCK_FIELDS, &mut errors);
+    if let Some(destination) = holder.get("destination").filter(|value| value.is_object()) {
+        check_destination_values(destination, &mut errors);
+    }
+    (manifest, errors)
 }
 
 /// The values of the `destination` block become the fields of the merged destination, so none may
@@ -599,6 +716,16 @@ pub fn read_document_value(
 ) -> Result<Value, ValidationFailure> {
     let bytes = read_config_file(path, document)?;
     parse_document(&bytes, document, path).map_err(|error| ValidationFailure(vec![error]))
+}
+
+/// Whether the Pipeline file at `path` writes its `source` at the top level, the form older than
+/// the `extract` block. `false` for a file that cannot be read, whose load says why.
+#[must_use]
+pub fn writes_extraction_at_top(path: &Path) -> bool {
+    read_config_file(path, "pipeline")
+        .ok()
+        .and_then(|bytes| parse_pipeline(&bytes, path).ok())
+        .is_some_and(|(value, under_extract)| !under_extract && value.get("source").is_some())
 }
 
 #[cfg(test)]

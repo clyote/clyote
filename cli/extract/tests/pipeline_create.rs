@@ -199,7 +199,7 @@ fn creates_offline_and_a_second_run_is_refused_until_forced() {
     let before = files(&repo);
     assert_eq!(
         before[Path::new("manifests/pokeapi/manifest.yaml")],
-        include_bytes!("../../../sources/pokeapi/0.1.0/manifest.yaml")
+        include_bytes!("../../../sources/pokeapi/0.1.1/manifest.yaml")
     );
     let again = workspace.run_local(&[]);
     assert!(refused(&again).contains("CLY-PIPELINE-WRITE-REFUSED"));
@@ -234,7 +234,7 @@ fn a_default_is_written_only_when_the_command_line_gave_it() {
     success(&tickets(&other, &flags));
     let text =
         std::fs::read_to_string(other.repo().join("pipelines/support/pipeline.yaml")).unwrap();
-    assert!(text.contains("\n    page_size: 250\n"), "{text}");
+    assert!(text.contains("\n      page_size: 250\n"), "{text}");
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn a_value_the_schema_does_not_declare_is_refused() {
     flags.extend(["--source-value", "colour=blue", "--yes"]);
     let text = refused(&tickets(&workspace, &flags));
     assert!(text.contains("CLY-VALUE-UNKNOWN"), "{text}");
-    assert!(text.contains("/source/config/colour"), "{text}");
+    assert!(text.contains("/extract/source/config/colour"), "{text}");
 }
 
 #[test]
@@ -429,13 +429,22 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
 #[test]
 fn a_local_manifest_with_the_id_of_a_shipped_one_and_other_bytes_is_ambiguous() {
     let workspace = Workspace::new();
-    let shipped = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
+    let shipped = include_str!("../../../sources/pokeapi/0.1.1/manifest.yaml");
     workspace.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
     let text = refused(&workspace.run_local(&["--yes"]));
     assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
     // The shipped bytes under the same id are the same manifest: a second create reuses them.
     workspace.manifest("pokeapi", shipped);
     success(&workspace.run_local(&["--yes"]));
+    // So is the version an earlier release shipped, and the project keeps it.
+    let older = Workspace::new();
+    let earlier = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
+    older.manifest("pokeapi", earlier);
+    success(&older.run_local(&["--yes"]));
+    assert_eq!(
+        std::fs::read_to_string(older.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
+        earlier
+    );
 }
 
 #[test]
@@ -916,7 +925,7 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
             + &String::from_utf8_lossy(&refused.stderr);
         assert!(text.contains("CLY-VALUE-REQUIRED"), "{auth:?}: {text}");
         assert!(
-            text.contains("/destination/secrets/secret"),
+            text.contains("/extract/destination/secrets/secret"),
             "{auth:?}: {text}"
         );
         assert!(

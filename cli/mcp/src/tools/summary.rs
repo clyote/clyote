@@ -49,7 +49,10 @@ impl EnrichStages {
     ) -> Self {
         let pays = matches!(name, "run" | "enrich_taxonomy_propose");
         let wanted = (pays || matches!(name, "validate" | "create_stage"))
-            && arguments.get("no_stages") != Some(&Value::Bool(true));
+            && !matches!(
+                arguments.get("step").and_then(Value::as_str),
+                Some("extract" | "transform")
+            );
         let path = arguments
             .get("pipeline")
             .and_then(Value::as_str)
@@ -248,6 +251,7 @@ fn stages(body: &Value) -> Option<Value> {
                 ("status", "status"),
                 ("code", "code"),
                 ("code", "error_code"),
+                ("limit", "limit"),
                 ("runs", "runs"),
                 ("ceiling", "ceiling"),
                 ("host", "host"),
@@ -312,7 +316,7 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
                 .filter_map(|item| item.get("records")?.as_u64())
                 .sum(),
         ),
-        "export" => Some(body.get("records")?.as_array()?.len() as u64),
+        "export" | "query" => Some(body.get("records")?.as_array()?.len() as u64),
         "list_runs" | "show_run" | "status" => {
             let output = output?;
             output
@@ -416,7 +420,7 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
     Some(cause)
 }
 
-/// Whether an export holds fewer rows than were committed, or cannot say how many there are.
+/// Whether an export or a query holds fewer rows than there are, or cannot say how many there are.
 fn rows_are_missing(body: &Value) -> bool {
     let shown = body["records"].as_array().map_or(0, Vec::len) as u64;
     body["rows_total"]
@@ -538,6 +542,12 @@ fn usual_next(
         }
         ("ok", "export") if rows_are_missing(body) => {
             "Not every row is here: raise `max_records` or `max_bytes`, or the person writes them all to files."
+        }
+        ("ok", "query") if body["records"].is_null() => {
+            "The result passed the server's limit of output: select fewer or shorter columns, or lower `max_records`."
+        }
+        ("ok", "query") if rows_are_missing(body) => {
+            "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
         }
         ("ok", "create_manifest") if asked("from_registry") && planned && effects_allowed => {
             "Nothing was written. Call again without `plan` to download the manifest."

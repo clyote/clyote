@@ -302,7 +302,16 @@ fn overview_lines(
     let stages: Vec<Vec<String>> = clyote_core::transform::run_order(document)
         .map_err(|problems| format!("{}\n", problems.join("\n")))?
         .iter()
-        .map(|step| vec![step.id.clone(), step.tool.key().to_owned()])
+        .map(|step| {
+            // A stage that names a destination of its own says which.
+            let own = document[step.tool.key()][step.id.as_str()]["destination"]["manifest"]
+                .as_str()
+                .map(|destination| format!("{} to {destination}", step.tool.key()));
+            vec![
+                step.id.clone(),
+                own.unwrap_or_else(|| step.tool.key().to_owned()),
+            ]
+        })
         .collect();
     if !stages.is_empty() {
         lines.push("stages:".to_owned());

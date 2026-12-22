@@ -10,6 +10,7 @@ use crate::commands::stages::quoted_text as quoted;
 use clyote_core::read_document_value;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 /// The manifest a command was given: by name or file, or through a Pipeline.
 #[derive(clap::Args, Debug, Clone)]
@@ -40,6 +41,22 @@ pub(crate) struct SubjectArgs {
 }
 
 impl SubjectArgs {
+    /// `--pipeline` as other commands read it: a file, or the name of a pipeline, looked up in
+    /// the bundle of `--dir` first.
+    pub(crate) fn name_pipeline(&mut self, command: &str) -> Result<(), ExitCode> {
+        use clyote_runtime::pipeline_arg::{PIPELINES, resolve_flag};
+        // Without the option the manifest is what was named; no pipeline is picked for it.
+        let Some(typed) = self.pipeline.as_deref().and_then(Path::to_str) else {
+            return Ok(());
+        };
+        let in_bundle = self.dir.join(PIPELINES).join(typed).join("pipeline.yaml");
+        if !typed.contains(['/', std::path::MAIN_SEPARATOR]) && in_bundle.is_file() {
+            self.pipeline = Some(in_bundle);
+            return Ok(());
+        }
+        resolve_flag(&mut self.pipeline, command, false)
+    }
+
     /// The manifest of a Pipeline, as that Pipeline reads it.
     pub(crate) fn of_pipeline(pipeline: PathBuf) -> Self {
         Self {

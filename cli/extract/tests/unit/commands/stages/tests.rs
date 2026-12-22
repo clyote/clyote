@@ -156,7 +156,7 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
     assert_eq!(
         lines,
         [
-            "Stage species (transform): succeeded, 2 row(s) written.",
+            "Stage species (transform): succeeded, tables written with 2 row(s) in all.",
             "Not run: enrich stage notes calls a model, which costs money. See the calls and the cost with `clyote run orders --plan --stage notes`, then run with --with-enrich.",
             "  items: 2 rows",
             "Finished in 60.0 s. Destination: local /data.",

@@ -1,16 +1,19 @@
 api_version: clyote/v1
 kind: pipeline
 id: herbarium-memos-enriched
-source:
-  manifest: survey-memos-view
-destination:
-  manifest: gcs
-  config:
-    bucket: example-derived-bucket
-    format: parquet
-streams:
-  - name: survey_memos
-    sync_mode: incremental
+
+extract:
+  source:
+    manifest: survey-memos-view
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-derived-bucket
+      format: parquet
+  streams:
+    - name: survey_memos
+      sync_mode: incremental
+
 enrich:
   herbarium-memos-enriched:
     input:
@@ -23,7 +26,9 @@ enrich:
       content_type: _clyote_file_content_type
       size: _clyote_file_bytes
       status: _clyote_file_status
-      status_in: [stored, reused]
+      status_in:
+        - stored
+        - reused
       max_bytes: 104857600
       max_seconds: 3600
     model:
@@ -48,7 +53,9 @@ enrich:
       period: day
     outputs:
       memo_enrichment:
-        primary_key: [survey_id, memo_id]
+        primary_key:
+          - survey_id
+          - memo_id
         order_by: _clyote_enrich_enriched_at
         operations:
           transcript:
@@ -71,7 +78,8 @@ enrich:
             labels:
               - id: catalogue_question
                 description: Questions about a catalogue record, its label or its accession dates.
-                examples: ["why does the catalogue list two dates for this sheet"]
+                examples:
+                  - "why does the catalogue list two dates for this sheet"
               - id: loan_request
                 description: Asks for, accepts or refuses a loan of a specimen.
               - id: cabinet_issue
@@ -95,7 +103,12 @@ enrich:
               since: "2026-11-01"
         schema:
           type: object
-          required: [survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]
+          required:
+            - survey_id
+            - memo_id
+            - _clyote_enrich_status
+            - visit_reason_taxonomy_version
+            - growth_topic_taxonomy_version
           properties:
             survey_id:
               type: string
@@ -120,13 +133,21 @@ enrich:
             visit_reason_confidence:
               type: number
             visit_reason_taxonomy_version:
-              type: [string, "null"]
+              type:
+                - string
+                - "null"
             growth_topic:
-              type: [string, "null"]
+              type:
+                - string
+                - "null"
             growth_topic_other_suggestion:
-              type: [string, "null"]
+              type:
+                - string
+                - "null"
             growth_topic_taxonomy_version:
-              type: [string, "null"]
+              type:
+                - string
+                - "null"
             _clyote_enrich_status:
               type: string
             _clyote_enrich_errors_json:

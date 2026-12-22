@@ -21,6 +21,7 @@ pub(super) const NAMES: &[&str] = &[
     "explain",
     "list_streams",
     "sample",
+    "query",
     "check",
     "list_runs",
     "status",
@@ -38,6 +39,24 @@ pub(super) fn success(name: &str) -> Option<Success> {
         "explain" => document(explain()).local(),
         "list_streams" => document(discover()),
         "sample" => sample(),
+        "query" => keys(
+            vec![
+                (
+                    "columns",
+                    json!({"type": "array", "items": {"type": "string"}}),
+                ),
+                (
+                    "records",
+                    json!({
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": "The rows of the result, one object each."
+                    }),
+                ),
+                ("rows_total", counter()),
+            ],
+            &["columns", "records", "rows_total"],
+        ),
         "check" => document(execution_report()),
         "list_runs" => document(status()),
         "status" => document(any_of([status(), stage_status()])),

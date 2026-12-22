@@ -118,8 +118,10 @@ pub(crate) use download_origin::{
     ASYNC_DOWNLOAD_ORIGINS_FIELD, MAX_ASYNC_DOWNLOAD_ORIGINS, parse_origin,
 };
 pub(crate) use secret_refs::SecretRefs;
+mod request_concurrency;
 mod source_adapter;
 mod source_job;
+pub use request_concurrency::{ConcurrencyHold, RequestConcurrency};
 mod stream_outputs;
 mod streaming_read;
 mod streaming_webhook;
@@ -168,7 +170,7 @@ pub use memory::{
 pub use pagination::PageSnapshot;
 pub use plan::{
     Compression, DestinationConfig, DestinationFormat, DiscoveredStream, ExecutionPlan,
-    SelectedStreamDescriptor, StreamDestinationOverride, SyncMode, WriteMode,
+    Replacement, SelectedStreamDescriptor, StreamDestinationOverride, SyncMode, WriteMode,
 };
 mod grpc_port;
 pub use grpc_port::{GrpcCall, GrpcFailure, GrpcKeepAlive, GrpcMessages, GrpcPoll, GrpcSchema};

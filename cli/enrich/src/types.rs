@@ -68,7 +68,7 @@ pub(crate) fn input_columns(
 /// The columns of the output `named`, `<stage>--<table>`, of an enrich stage of the same document
 /// that declares no schema for it.
 fn written_by_a_stage(path: &Path, named: &str) -> Option<Value> {
-    let (stage, table) = named.split_once("--")?;
+    let (stage, table) = named.rsplit_once("--")?;
     let (valid, _) = crate::validate::check_block(Some(path), Some(stage)).ok()?;
     let destination =
         clyote_core::destinations::destination_document(&valid.loaded.destination_bytes)?;
@@ -289,10 +289,10 @@ pub(crate) fn mismatches(
                         "ENR-STREAM-SCHEMA-REQUIRED-NULLABLE",
                         "pipeline",
                         at,
-                        "A required column can be null, when the row fails or a result is missing. Declare it as [type, \"null\"].",
+                        "A required column can be null, when the row fails or a result is missing. Declare its type as a list that also holds \"null\".",
                     )
                     .with_detail(format!(
-                        "column `{name}`: declare type [{}, \"null\"]",
+                        "column `{name}`: declare `type` as a list of {} and \"null\"",
                         spelled(&source_type).split(' ').next().unwrap_or_default()
                     )),
                 );

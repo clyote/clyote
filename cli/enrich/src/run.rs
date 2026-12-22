@@ -35,7 +35,6 @@ use clyote_enrich::LockError;
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
 use clyote_runtime::composition;
-use clyote_runtime::derived::Block;
 use clyote_runtime::derived::output::{
     OutputConfig, OutputSpec, destination_value, output_configurations,
 };
@@ -44,6 +43,7 @@ use clyote_runtime::derived::publication::{
     output_retry_shared, output_runner_reporting, retry_idle_outputs,
 };
 use clyote_runtime::derived::run::{NoHttp, OutputProducer, Stage, run_derived};
+use clyote_runtime::derived::{Block, Refusal, take_refusal};
 use clyote_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
 use clyote_runtime::invocation::{
     chained_run_id, configured_pipeline_digest, pipeline_digest_matches, runs_again,
@@ -826,6 +826,8 @@ pub fn execute<K: CancellationPort>(
             None
         };
         let run_stats = SharedStats::default();
+        // A refusal left by an earlier run of this process is not this run's.
+        let _ = take_refusal();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let objects = ProcessStores::objects(&loaded, &bucket);
@@ -907,6 +909,7 @@ pub fn execute<K: CancellationPort>(
                 )
             }
         })();
+        let refusal = take_refusal();
         let usage = totals.get();
         crate::telemetry::usage(&crate::telemetry::Usage {
             mode: "run",
@@ -1033,6 +1036,7 @@ pub fn execute<K: CancellationPort>(
                             display_idempotency_key,
                             &totals,
                             &note(None),
+                            None,
                         );
                     }
                     continue;
@@ -1052,6 +1056,7 @@ pub fn execute<K: CancellationPort>(
                     value["runs"] = json!(runs);
                     add_totals(&mut value, &totals, &labels);
                     add_rows_waiting(&mut value, rows);
+                    mark_refusal(&mut value, &manifest, reused, refusal.as_ref());
                     console.out(&value.to_string());
                 } else {
                     print_result(
@@ -1062,6 +1067,7 @@ pub fn execute<K: CancellationPort>(
                         display_idempotency_key,
                         &totals,
                         &note(rows),
+                        refusal.as_ref(),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -1080,7 +1086,11 @@ pub fn execute<K: CancellationPort>(
                     json,
                     Some(&run_id),
                     display_idempotency_key,
-                    failure.safe_code(),
+                    // The refusal of the stage says more than the closed word of the failure.
+                    refusal
+                        .as_ref()
+                        .filter(|_| failure.safe_code() == "execution_failed")
+                        .map_or(failure.safe_code(), |refusal| refusal.code.as_str()),
                     None,
                     failure.history_diagnostic(),
                 );
@@ -1217,6 +1227,7 @@ fn add_rows_waiting(value: &mut Value, rows: Option<u64>) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn print_result(
     console: &mut dyn Console,
     manifest: &RunManifest,
@@ -1225,6 +1236,7 @@ fn print_result(
     idempotency_key: Option<&str>,
     totals: &Totals,
     wait: &Wait<'_>,
+    refusal: Option<&Refusal>,
 ) {
     result::print_run_result_with(
         console,
@@ -1238,6 +1250,7 @@ fn print_result(
         |value| {
             add_totals(value, totals, wait.operations);
             add_rows_waiting(value, wait.rows);
+            mark_refusal(value, manifest, reused, refusal);
         },
     );
     if !json {
@@ -1265,6 +1278,21 @@ fn print_result(
             totals.cache_hits,
             crate::cost::amount(totals.cost_usd, totals.unpriced)
         ));
+    }
+}
+
+/// The result of a run that this process saw fail at a refusal of its stage names that refusal.
+fn mark_refusal(
+    value: &mut Value,
+    manifest: &RunManifest,
+    reused: bool,
+    refusal: Option<&Refusal>,
+) {
+    if let Some(refusal) = refusal
+        && !reused
+        && manifest.status == TerminalStatus::Failed
+    {
+        refusal.mark(value);
     }
 }
 

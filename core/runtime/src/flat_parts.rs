@@ -121,6 +121,31 @@ impl<O: clyote_core::execution::ObjectPort> clyote_core::execution::ObjectPort
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.inner.file_sinks()
     }
+
+    /// The wrapped store's writer, with the same crash point: a run that writes parts at once
+    /// stops after an upload as one that writes them in turn does.
+    fn fork_for_writer(&self) -> Option<Box<dyn clyote_core::execution::ObjectPort + Send>> {
+        let inner = Forked(self.inner.fork_for_writer()?);
+        Some(Box::new(AbortAfterUpload {
+            inner,
+            armed: self.armed,
+            hold_after: self.hold_after,
+        }))
+    }
+}
+
+/// A writer handle of the wrapped store, as a store of its own.
+struct Forked(Box<dyn clyote_core::execution::ObjectPort + Send>);
+
+impl clyote_core::execution::ObjectPort for Forked {
+    fn put(
+        &mut self,
+        path: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, clyote_core::execution::ExecutionError> {
+        self.0.put(path, bytes, timeout)
+    }
 }
 
 /// Whether the run's destination asks for flat parts.

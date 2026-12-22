@@ -24,6 +24,11 @@
 //! succeeded: it returns its stored manifest and is not committed twice. A terminal failure is
 //! final for its key (see `docs/operations/orchestrators.md`), so `n` counts the failed
 //! runs the window already has, and the retry runs under the next one.
+//!
+//! A stage with `output.write_mode: overwrite` replaces its tables instead. Its input run reads
+//! every input from its start and commits nothing when one has no committed view, its outputs are
+//! written `overwrite_deduped`, and the window holds the run's ID: the same rows read again must
+//! replace what a run in between wrote.
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -44,6 +49,7 @@ use clyote_core::execution::{
 };
 use clyote_core::sources::failure::note_failure;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::Block;
 use crate::budget::AfterRunBudget;
@@ -113,6 +119,7 @@ impl Inputs {
                     "transform: {} at {}: {} ({total} bytes held, budget {})",
                     refusal.code, refusal.path, refusal.message, self.memory_bytes
                 );
+                super::note_refusal(refusal.code, Some("max_memory_bytes"));
                 note_failure(STAGE_COMPONENT, "input_buffer", &ExecutionError::Budget);
                 return Err(ExecutionError::Budget);
             }
@@ -333,7 +340,17 @@ pub fn run_derived<C: CommitControlPort + 'static>(
     // memory, against the stage's memory budget.
     let spool = open_spool(&loaded.pipeline_id, run_id, attempt_id);
     let stage_spool = spool.clone();
-    let finisher: Finisher = Box::new(move |captured, progress| {
+    // A replacement needs every input the run reads, by name, and the run's ID.
+    let replaced_by = loaded.plan.replacement().map(|_| {
+        (
+            run_id.to_owned(),
+            names.values().cloned().collect::<Vec<_>>(),
+        )
+    });
+    let finisher: Finisher = Box::new(move |mut captured, progress| {
+        if let Some((run_id, expected)) = &replaced_by {
+            replacement_window(block, expected, &mut captured, run_id)?;
+        }
         finish_spooled(stage, captured, progress, shared, &context, stage_spool)
     });
     clyote_core::commit::run_object_with_destination_pins(
@@ -357,6 +374,32 @@ pub fn run_derived<C: CommitControlPort + 'static>(
         lease_policy,
         &[],
     )
+}
+
+/// Refuses a replacement whose input run did not read every input, and gives its window the run's
+/// ID. A run that read no input at all has nothing to replace a table with and goes on as it is.
+fn replacement_window(
+    block: Block,
+    expected: &[String],
+    captured: &mut Captured,
+    run_id: &str,
+) -> Result<(), ExecutionError> {
+    let read =
+        |name: &&String| captured.inputs.contains_key(*name) || captured.idle.contains_key(*name);
+    let nothing_read = captured.inputs.is_empty() && captured.idle.is_empty();
+    if let Some(name) = expected.iter().find(|name| !read(name))
+        && !nothing_read
+    {
+        return Err(refused(super::diagnostic(
+            "CLY-TRANSFORM-REPLACE-INCOMPLETE",
+            block.stream_path(name),
+            "An input has no committed rows to read, so replacing the tables would drop its part of them. No table was changed; run the extraction first.",
+        )));
+    }
+    captured.window = hex::encode(Sha256::digest(
+        format!("{}\n{run_id}", captured.window).as_bytes(),
+    ));
+    Ok(())
 }
 
 /// The spool of one run, in the directory the environment gives. `None`, with one line that says
@@ -388,6 +431,10 @@ fn spool_failure(path: &str, error: &SpoolError) -> ExecutionError {
             eprintln!(
                 "transform: {} at {}: {} ({bytes} bytes spooled, limit {max_bytes})",
                 refusal.code, refusal.path, refusal.message
+            );
+            super::note_refusal(
+                refusal.code,
+                Some(clyote_core::product::env::DEDUP_SPILL_MAX_BYTES),
             );
             ExecutionError::Configuration
         }
@@ -500,8 +547,13 @@ fn finish_steps<C: CommitControlPort + 'static>(
         ..
     } = context;
     let lease_ttl = lease.ttl;
-    // The origin has nothing the cursor has not consumed: there is nothing to derive.
-    if captured.inputs.is_empty() {
+    let replacement = stage
+        .outputs
+        .first()
+        .and_then(|output| output.loaded.plan.replacement());
+    // The origin has nothing the cursor has not consumed: there is nothing to derive. A replacement
+    // reads the whole origin, where a stream with no row is an emptied table.
+    if captured.inputs.is_empty() && (replacement.is_none() || captured.idle.is_empty()) {
         return Ok(());
     }
     // A stream with no new row is an empty relation with its origin schema: a query that joins it plans and
@@ -542,7 +594,7 @@ fn finish_steps<C: CommitControlPort + 'static>(
                 std::slice::from_ref(&batch),
                 (limits.records as u64).saturating_sub(writer.rows()),
             )
-            .map_err(refused)?;
+            .map_err(|refusal| limit_refused(refusal, "limits.max_records"))?;
             at.set(step::MEMORY);
             writer
                 .push(&batch)
@@ -554,7 +606,7 @@ fn finish_steps<C: CommitControlPort + 'static>(
                     held_before.saturating_add(writer.array_bytes()),
                     stage.memory_bytes,
                 )
-                .map_err(refused)?;
+                .map_err(|refusal| limit_refused(refusal, "max_memory_bytes"))?;
             }
             at.set(step::QUERY);
             Ok(())
@@ -592,23 +644,50 @@ fn finish_steps<C: CommitControlPort + 'static>(
             &captured.window,
             &spec.definition_digest(),
         )?;
-        if matches!(key, Key::Free(_)) {
+        // A replacement merges nothing into the committed rows, so their size is no limit on it.
+        if matches!(key, Key::Free(_)) && replacement.is_none() {
             let (view_records, view_bytes) = committed_view(&mut control, output)?;
+            let new_rows = produced
+                .get(&output.table)
+                .and_then(Option::as_ref)
+                .map_or(0, Spooled::rows);
+            let limit = if view_records.saturating_add(new_rows) > limits.records as u64 {
+                "limits.max_records"
+            } else {
+                "limits.max_total_bytes"
+            };
             guard::check_merge_budget(
                 block,
                 &output.table,
-                produced
-                    .get(&output.table)
-                    .and_then(Option::as_ref)
-                    .map_or(0, Spooled::rows),
+                new_rows,
                 view_records,
                 view_bytes,
                 limits.records as u64,
                 max_view_bytes,
             )
-            .map_err(refused)?;
+            .map_err(|refusal| limit_refused(refusal, limit))?;
         }
         keys.push(key);
+    }
+    // An output with no row is not replaced unless the destination says so. It is found here, while
+    // no table has changed, and not in the run of that output, after the ones before it.
+    if replacement.is_some_and(|replacement| replacement.refuse_empty) {
+        at.set(step::OUTPUT_CHECK);
+        let empty = stage.outputs.iter().zip(&keys).find(|(output, key)| {
+            matches!(key, Key::Free(_))
+                && produced
+                    .get(&output.table)
+                    .and_then(Option::as_ref)
+                    .is_none_or(|rows| rows.rows() == 0)
+        });
+        if let Some((output, _)) = empty {
+            super::note_refusal("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED", None);
+            eprintln!(
+                "{}: the query gave no row, and reject_empty_overwrite is not false, so no table was changed",
+                block.output_label(&output.table)
+            );
+            return Err(ExecutionError::EmptyOverwriteRejected);
+        }
     }
     // Before the first output commits, the time the invocation has left must cover every output that still
     // has to run, at the least an output run takes.
@@ -679,6 +758,13 @@ fn finish_steps<C: CommitControlPort + 'static>(
                 );
             }
             Ok(manifest) => {
+                if let Some(code) = manifest
+                    .safe_error_code
+                    .as_deref()
+                    .filter(|code| code.starts_with("CLY-"))
+                {
+                    super::note_refusal(code, None);
+                }
                 eprintln!(
                     "{}: run {run_id} {}",
                     block.output_label(&output.table),
@@ -703,6 +789,9 @@ fn finish_steps<C: CommitControlPort + 'static>(
                     if failure.safe_code() == clyote_core::raw_names::RAW_FOLDER_OWNED {
                         raw_folder_owned(&output.table)
                     } else {
+                        if failure.safe_code().starts_with("CLY-") {
+                            super::note_refusal(failure.safe_code(), None);
+                        }
                         ExecutionError::Sink
                     },
                 );
@@ -813,11 +902,20 @@ fn raw_folder_owned(table: &str) -> ExecutionError {
 
 /// A stage refusal, printed with its registered code and pointer. The run fails before any commit.
 pub fn refused(diagnostic: Diagnostic) -> ExecutionError {
+    super::note_refusal(diagnostic.code, None);
     eprintln!(
         "transform: {} at {}: {}",
         diagnostic.code, diagnostic.path, diagnostic.message
     );
     ExecutionError::Configuration
+}
+
+/// [`refused`] for a check that a limit of the run failed: the result names the limit too.
+fn limit_refused(diagnostic: Diagnostic, limit: &'static str) -> ExecutionError {
+    if diagnostic.code == "CLY-TRANSFORM-LIMIT-EXCEEDED" {
+        super::note_refusal(diagnostic.code, Some(limit));
+    }
+    refused(diagnostic)
 }
 
 /// The refusal of a run whose time left cannot cover the next output. Printed with its registered code. The

@@ -110,14 +110,24 @@ pub(super) fn compile_with_declarations(
     };
     // A stream runs one asynchronous job at a time, so keeping the streams that
     // run together at or below the declared job count keeps the jobs below it.
-    let concurrency_level = match source.get("max_concurrent_async_job_count") {
-        Some(cap) => concurrency_level.min(super::concurrency::resolve_async_job_cap(
-            cap,
-            &config,
-            &crate::secret_paths::key_set(secrets.paths()),
-        )?),
-        None => concurrency_level,
-    };
+    let async_jobs = source
+        .get("max_concurrent_async_job_count")
+        .map(|cap| {
+            super::concurrency::resolve_async_job_cap(
+                cap,
+                &config,
+                &crate::secret_paths::key_set(secrets.paths()),
+            )
+        })
+        .transpose()?
+        .unwrap_or(super::concurrency::MAX_RUN_CONCURRENCY);
+    let concurrency_level = concurrency_level.min(async_jobs);
+    // What a Pipeline or a flag may raise the level to.
+    let concurrency_maximum = source.get("concurrency_level").map_or(
+        super::concurrency::MAX_RUN_CONCURRENCY,
+        super::concurrency::declared_maximum,
+    );
+    let concurrency_maximum = concurrency_maximum.min(async_jobs);
     let budget = source
         .get("api_budget")
         .map(|b| super::budget::api_budget(b, &config, &is_secret))
@@ -1127,6 +1137,8 @@ pub(super) fn compile_with_declarations(
         stream_outputs: BTreeMap::new(),
         destination_write_modes,
         concurrency_level,
+        concurrency_maximum,
+        parallel_reads: None,
         rotating_keys,
         stream_group_indices,
         budget,
@@ -1135,6 +1147,7 @@ pub(super) fn compile_with_declarations(
         source_document_plan: None,
         continuation: None,
         resume_from: None,
+        replacement: None,
         client_certificate,
         insecure_http_hosts,
         interval: None,

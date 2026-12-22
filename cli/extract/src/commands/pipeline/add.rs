@@ -6,7 +6,9 @@
 //! then the Pipeline through a temporary file beside it. A refusal and a plan write nothing.
 use super::create::quote;
 use super::insert::insert_stage;
-use super::{Built, Problem, StreamInfo, enrich_stage, print_problems, transform_stage};
+use super::{
+    Built, Problem, StageTable, StreamInfo, enrich_stage, print_problems, transform_stage,
+};
 use crate::commands::companion::{self, ToolValidation};
 use clyote_core::transform::{Tool, stages};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -30,7 +32,7 @@ pub(crate) struct AddArgs {
     kind: String,
     #[arg(skip)]
     transform_stage: Option<String>,
-    /// A stream the stage reads. For transform: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; repeatable, default every selected stream. For enrich: one STREAM, needed when the Pipeline selects several.
+    /// What the stage reads: STREAM, or STAGE:TABLE for a table another stage of this file writes. For transform: repeatable, also PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; default every selected stream. For enrich: one of them, needed when the Pipeline selects several streams.
     #[arg(long = "stream", value_name = "STREAM")]
     stream: Vec<String>,
     /// The output table of an input, TABLE=RELATION. Repeatable. Default one table named after each input.
@@ -94,6 +96,8 @@ struct Done {
     stage: String,
     files: Vec<PathBuf>,
     warning: Option<String>,
+    /// The stage was written with `output.write_mode: overwrite`.
+    replaces_tables: bool,
     /// With `--plan`: the lines that were not inserted into the Pipeline file.
     planned: Option<String>,
 }
@@ -142,6 +146,9 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                 for file in &done.files {
                     println!("and writes {}", file.display());
                 }
+                if done.replaces_tables {
+                    println!("{REPLACED_TABLES}");
+                }
             } else {
                 if let Some(warning) = &done.warning {
                     eprintln!("warning: {warning}");
@@ -152,6 +159,9 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     done.pipeline.display(),
                     next_step(&done)
                 );
+                if done.replaces_tables {
+                    println!("{REPLACED_TABLES}");
+                }
                 for line in crate::commands::stages::label_steps_of(&done.pipeline, &done.stage) {
                     println!("{line}");
                 }
@@ -163,6 +173,21 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }
+}
+
+const REPLACED_TABLES: &str = "The stage's tables are replaced in each run.";
+
+/// The stage with `output.write_mode: overwrite`, after its other keys.
+fn replacing(mut built: Built) -> Built {
+    built.fields.push((
+        "output".to_owned(),
+        serde_json::json!({"write_mode": "overwrite"}),
+    ));
+    built.notes.push((
+        "output".to_owned(),
+        "Each run replaces the stage's tables with what the SQL gives.".to_owned(),
+    ));
+    built
 }
 
 /// What a person types for this Pipeline: its name when it is `pipelines/<name>/pipeline.yaml`
@@ -305,11 +330,44 @@ fn streams_of(loaded: &clyote_core::ValidatedConfiguration) -> Vec<StreamInfo> {
         .collect()
 }
 
+/// The tables the stages of the file write, with what each declares of them.
+fn stage_tables(pipeline: &Value) -> Vec<StageTable> {
+    [Tool::Transform, Tool::Enrich]
+        .into_iter()
+        .flat_map(|tool| stages(pipeline, tool))
+        .flat_map(|entry| {
+            let id = entry.id;
+            entry
+                .value
+                .get("outputs")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(move |(table, output)| StageTable {
+                    stage: id.to_owned(),
+                    table: table.clone(),
+                    schema: output
+                        .get("schema")
+                        .filter(|schema| schema.is_object())
+                        .cloned(),
+                    primary_key: output
+                        .get("primary_key")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|column| column.as_str().map(str::to_owned))
+                        .collect(),
+                })
+        })
+        .collect()
+}
+
 fn build(
     args: &AddArgs,
     pipeline_id: &str,
     directory: &Path,
     streams: &[StreamInfo],
+    stage_tables: Vec<StageTable>,
 ) -> Result<Built, Problem> {
     let selected: Vec<String> = streams.iter().map(|stream| stream.name.clone()).collect();
     if args.kind == "transform" {
@@ -322,6 +380,7 @@ fn build(
                 inputs: args.stream.clone(),
                 tables: args.transform_table.clone(),
                 keys: args.transform_key.clone(),
+                stage_tables,
             },
         )
     } else if args.stream.len() > 1 {
@@ -335,6 +394,7 @@ fn build(
             streams,
             &selected,
             &enrich_stage::Flags {
+                stage_tables,
                 stage: args.enrich_stage.clone(),
                 stream: args.stream.first().cloned(),
                 input: args.enrich_input.clone(),
@@ -397,8 +457,14 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         .to_path_buf();
     let streams = streams_of(&loaded);
 
-    let first =
-        build(args, &loaded.pipeline_id, &directory, &streams).map_err(|problem| vec![problem])?;
+    let first = build(
+        args,
+        &loaded.pipeline_id,
+        &directory,
+        &streams,
+        stage_tables(&value),
+    )
+    .map_err(|problem| vec![problem])?;
     if !clyote_core::valid_document_id(&first.id) {
         return Err(vec![Problem::coded(
             "CLY-STAGE-ID-INVALID",
@@ -451,7 +517,18 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     let hold_pipeline = |inserted: &str| {
         clyote_core::candidate::hold([(path.to_path_buf(), inserted.as_bytes().to_vec())])
     };
-    let inserted = insert(&first)?;
+    let mut inserted = insert(&first)?;
+    // A transform stage replaces its tables when that is accepted. The check of the Pipeline
+    // decides, so the command never writes what `validate` refuses.
+    let mut replaces_tables = false;
+    if tool == Tool::Transform {
+        let candidate = insert(&replacing(first.clone()))?;
+        let _held = hold_pipeline(&candidate);
+        if clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None).is_ok() {
+            inserted = candidate;
+            replaces_tables = true;
+        }
+    }
     let mut warning = None;
     let held = hold_pipeline(&inserted);
     clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
@@ -492,6 +569,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         stage: first.id,
         files: written,
         warning,
+        replaces_tables,
         planned,
     })
 }

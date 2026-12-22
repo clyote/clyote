@@ -311,9 +311,72 @@ fn a_run_without_the_flag_names_the_enrich_stage_it_left() {
     );
     assert!(stdout.contains("--plan --stage species-notes"), "{stdout}");
 
-    let (code, alone, stderr) = bundle.run("key-2", &["--no-stages"]);
+    let (code, alone, stderr) = bundle.run("key-2", &["--step", "extract"]);
     assert_eq!(code, Some(0), "{alone} {stderr}");
     assert!(alone.get("stages").is_none(), "{alone}");
+}
+
+/// A transform that reads the enrich stage's table has nothing to read until that stage has run:
+/// it waits, and does not report a success over nothing.
+#[test]
+fn a_stage_that_reads_an_enrich_stage_that_never_ran_waits_for_it() {
+    let bundle = Bundle::new("after-enrich", "SELECT id, name FROM items", "string", "");
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let pipeline = std::fs::read_to_string(&path).expect("the pipeline");
+    let added = "
+  notes-stage:
+    inputs: [{pipeline: species-notes--species_notes, stream: species_notes}]
+    outputs:
+      noted:
+        sql: sql/noted.sql
+        primary_key: [id]
+        schema:
+          type: object
+          required: [id]
+          properties:
+            id: {type: integer}
+enrich:
+";
+    std::fs::write(&path, pipeline.replacen("\nenrich:\n", added, 1)).expect("write");
+    std::fs::write(
+        bundle.dir.join("pipelines/items/sql/noted.sql"),
+        "SELECT id FROM species_notes",
+    )
+    .expect("write");
+
+    let (code, first, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    assert_eq!(
+        statuses(&first),
+        [
+            ("species-stage", "succeeded"),
+            ("species-notes", "pending"),
+            ("notes-stage", "waiting")
+        ],
+        "{first} {stderr}"
+    );
+    assert_eq!(
+        first["stages"][2]["after"],
+        json!(["species-notes"]),
+        "{first}"
+    );
+
+    let (code, enriched, stderr) = bundle.run("key-1", &["--with-enrich"]);
+    assert_eq!(code, Some(0), "{enriched} {stderr}");
+    assert_eq!(
+        statuses(&enriched)[2],
+        ("notes-stage", "succeeded"),
+        "{enriched} {stderr}"
+    );
+
+    // What the enrich stage committed is there to read, whether or not it runs this time.
+    let (code, later, stderr) = bundle.run("key-2", &[]);
+    assert_eq!(code, Some(0), "{later} {stderr}");
+    assert_eq!(
+        statuses(&later)[2],
+        ("notes-stage", "succeeded"),
+        "{later} {stderr}"
+    );
 }
 
 #[test]
@@ -338,6 +401,16 @@ fn a_failed_stage_leaves_the_extraction_committed_and_says_how_to_run_it_again()
         stderr.contains("The extraction committed and is not undone.")
             && stderr.contains("clyote run ")
             && stderr.contains("--stage species-stage"),
+        "{stderr}"
+    );
+    // The stage names its own refusal, and no repeat of the same rows is offered.
+    let stage = &result["stages"][0];
+    assert_eq!(stage["code"], "CLY-TRANSFORM-SQL-INVALID", "{result}");
+    assert_eq!(stage["retryable"], false, "{result}");
+    assert!(
+        stderr.contains("fails the same way")
+            && stderr.contains("explain CLY-TRANSFORM-SQL-INVALID")
+            && !stderr.contains("Run this stage again alone"),
         "{stderr}"
     );
     let (code, stdout, stderr) = bundle.clyote(&["status"]);
@@ -407,9 +480,44 @@ fn a_plan_of_a_run_sends_nothing_and_writes_nothing() {
 }
 
 #[test]
+fn a_plan_says_where_a_stage_with_a_destination_of_its_own_writes() {
+    let bundle = Bundle::new("own", "SELECT id, name FROM items", "string", "");
+    let pipeline = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).expect("read");
+    let own = bundle.dir.join("derived").display().to_string();
+    let block = format!(
+        "    destination:\n      manifest: local\n      config:\n        path: {own}\n    inputs: [{{stream: items}}]\n"
+    );
+    std::fs::write(
+        &pipeline,
+        text.replace("    inputs: [{stream: items}]\n", &block),
+    )
+    .expect("write");
+
+    let (code, stdout, stderr) = bundle.clyote(&["run", "--plan", "--json"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let plan: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(
+        plan["stages"][0]["destination"],
+        json!({"type": "local", "path": own}),
+        "{plan}"
+    );
+    assert!(plan["stages"][1].get("destination").is_none(), "{plan}");
+
+    let (code, stdout, stderr) = bundle.clyote(&["run", "--plan"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert_eq!(stdout.matches("It writes to ").count(), 1, "{stdout}");
+    assert!(
+        stdout.contains(&format!("It writes to local, path {own}.")),
+        "{stdout}"
+    );
+    assert!(bundle.source.seen().is_empty(), "{stderr}");
+}
+
+#[test]
 fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
     let bundle = Bundle::new("one", "SELECT id, name FROM items", "string", "");
-    let (code, first, stderr) = bundle.run("key-1", &["--no-stages"]);
+    let (code, first, stderr) = bundle.run("key-1", &["--step", "extract"]);
     assert_eq!(code, Some(0), "{first} {stderr}");
     let requests = bundle.source.seen().len();
 
@@ -458,6 +566,112 @@ fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.contains("has no stage nothing"), "{stderr}");
     assert!(bundle.model.seen().is_empty(), "{stderr}");
+}
+
+#[test]
+fn the_three_steps_with_one_key_commit_what_one_run_with_that_key_commits() {
+    let bundle = Bundle::new("steps", "SELECT id, name FROM items", "string", "");
+    let (code, extracted, stderr) = bundle.run("key-1", &["--step", "extract", "--parallel", "4"]);
+    assert_eq!(code, Some(0), "{extracted} {stderr}");
+    assert!(extracted.get("stages").is_none(), "{extracted}");
+    let requests = bundle.source.seen().len();
+
+    let (code, transformed, stderr) = bundle.run("key-1", &["--step", "transform"]);
+    assert_eq!(code, Some(0), "{transformed} {stderr}");
+    assert_eq!(
+        statuses(&transformed),
+        [("species-stage", "succeeded")],
+        "{transformed} {stderr}"
+    );
+    assert_eq!(generate_calls(&bundle.model), 0);
+
+    let (code, enriched, stderr) = bundle.run("key-1", &["--step", "enrich", "--with-enrich"]);
+    assert_eq!(code, Some(0), "{enriched} {stderr}");
+    assert_eq!(
+        statuses(&enriched),
+        [("species-notes", "succeeded")],
+        "{enriched} {stderr}"
+    );
+    assert_eq!(generate_calls(&bundle.model), 2, "{enriched}");
+    assert_eq!(bundle.source.seen().len(), requests, "{stderr}");
+
+    // The whole run of the same key finds every part of it done.
+    let (code, whole, stderr) = bundle.run("key-1", &["--with-enrich"]);
+    assert_eq!(code, Some(0), "{whole} {stderr}");
+    assert_eq!(whole["reused"], true, "{whole}");
+    assert_eq!(whole["stages"][0]["reused"], true, "{whole}");
+    assert_eq!(whole["stages"][1]["reused"], true, "{whole}");
+    assert_eq!(generate_calls(&bundle.model), 2, "{whole}");
+    assert_eq!(bundle.source.seen().len(), requests, "{stderr}");
+
+    // And a step started again repeats nothing.
+    let (code, again, stderr) = bundle.run("key-1", &["--step", "enrich", "--with-enrich"]);
+    assert_eq!(code, Some(0), "{again} {stderr}");
+    assert_eq!(again["stages"][0]["reused"], true, "{again}");
+    assert_eq!(generate_calls(&bundle.model), 2, "{again}");
+}
+
+#[test]
+fn a_step_that_cannot_run_as_asked_is_refused_before_anything_is_sent() {
+    let bundle = Bundle::new("refused", "SELECT id, name FROM items", "string", "");
+    let (code, _, stderr) = bundle.clyote(&["run", "--step", "enrich"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("CLY-RUN-ENRICH-NOT-ALLOWED"), "{stderr}");
+    for options in [
+        &["--step", "extract", "--with-enrich"][..],
+        &["--step", "transform", "--with-enrich"][..],
+        &["--step", "transform", "--stage", "species-stage"][..],
+        &["--step", "transform", "--parallel", "4"][..],
+        &["--stage", "species-stage", "--parallel", "4"][..],
+        &["--parallel", "0"][..],
+        &["--parallel", "33"][..],
+    ] {
+        let mut args = vec!["run"];
+        args.extend(options);
+        let (code, _, stderr) = bundle.clyote(&args);
+        assert_eq!(code, Some(64), "{options:?}: {stderr}");
+    }
+
+    // The same Pipeline without its enrich stage has no such step.
+    let pipeline = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).expect("read");
+    let (without, _) = text.split_once("\nenrich:\n").expect("an enrich block");
+    std::fs::write(&pipeline, format!("{without}\n")).expect("write");
+    let (code, _, stderr) = bundle.clyote(&["run", "--step", "enrich", "--with-enrich"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains("This Pipeline has no enrich step. It has: extract, transform.")
+            && stderr.contains("CLY-RUN-STEP-ABSENT"),
+        "{stderr}"
+    );
+    assert!(bundle.source.seen().is_empty(), "{stderr}");
+    assert!(bundle.model.seen().is_empty(), "{stderr}");
+    assert!(!bundle.dir.join("data").exists(), "{stderr}");
+}
+
+#[test]
+fn a_plan_says_that_a_deduplicated_write_goes_one_part_at_a_time() {
+    let bundle = Bundle::new("in-turn", "SELECT id, name FROM items", "string", "");
+    let pipeline = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let clause = "a deduplicated write is written one part at a time";
+    let notice = || {
+        let (code, stdout, stderr) = bundle.clyote(&["run", "--plan", "--json", "--parallel", "4"]);
+        assert_eq!(code, Some(0), "{stdout} {stderr}");
+        let plan: Value = serde_json::from_str(stdout.trim()).expect("one object");
+        plan["parallel_notice"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(!notice().contains(clause), "{}", notice());
+    let text = std::fs::read_to_string(&pipeline).expect("read");
+    std::fs::write(
+        &pipeline,
+        text.replace("write_mode: append", "write_mode: append_deduped"),
+    )
+    .expect("write");
+    assert!(notice().contains(clause), "{}", notice());
+    assert!(bundle.source.seen().is_empty());
 }
 
 /// A value the answer schema of a chat-completions request accepts.
@@ -734,3 +948,6 @@ fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
     );
     assert_eq!(std::fs::read_dir(&pipeline).expect("the folder").count(), 2);
 }
+
+#[path = "stages_query.rs"]
+mod query;

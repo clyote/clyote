@@ -885,6 +885,11 @@ impl CommitControlPort for LocalObjectStore {
 }
 
 impl ObjectPort for LocalObjectStore {
+    /// A handle on the same directory. Writes still take the directory's lock one at a time.
+    fn fork_for_writer(&self) -> Option<Box<dyn ObjectPort + Send>> {
+        Some(Box::new(self.clone()))
+    }
+
     /// Raw files land as plain files below `<root>/raw/`.
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         Some(std::sync::Arc::new(LocalFileSinks::new(

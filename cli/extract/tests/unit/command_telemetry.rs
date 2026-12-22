@@ -68,13 +68,14 @@ fn only_the_commands_with_their_own_telemetry_or_none_are_left_out() {
             "export",
             "help",
             "mcp",
-            "ops"
+            "ops",
+            "query"
         ]
     );
-    // Every other visible leaf is observed: all but the two own and the seven skipped (those
+    // Every other visible leaf is observed: all but the two own and the eight skipped (those
     // that hand the process to another surface, which does its own telemetry, among them).
     let observed = leaves(|telemetry| matches!(telemetry, CommandTelemetry::Observed { .. }));
-    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 9);
+    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 10);
 }
 
 #[test]

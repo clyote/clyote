@@ -115,6 +115,7 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             before: &before,
             after: &manifest,
             header: &gap_header,
+            notes: &[],
         },
         &selected,
     )
@@ -266,7 +267,7 @@ fn detect_stream(
             );
             let signs = signs(&body_json, &records);
             if let Some(seen) = seen(&signs, items) {
-                eprintln!("{}", by_hand(target, &seen, items));
+                eprintln!("{}", by_hand(target, &seen));
             }
             Ok(Some(format!(
                 "# GAP: pagination for stream '{target}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n"
@@ -340,11 +341,13 @@ fn seen(signs: &Signs, items: usize) -> Option<String> {
 }
 
 /// What to write when the signs were seen and no pagination was proved.
-fn by_hand(stream: &str, seen: &str, items: usize) -> String {
+fn by_hand(stream: &str, seen: &str) -> String {
+    // No `page_size`: it is not known, and one the API does not keep ends the read early. The
+    // first page is 1, and counting starts at 0 unless it says so.
     format!(
         "Warning: {seen}. A run would read only those. Add the pagination of stream '{stream}' to \
          its manifest by hand, with the parameter the API documents, for example:\n  pagination:\n    \
-         type: page_number\n    page_param: page\n    page_size: {items}\n\
+         type: page_number\n    page_param: page\n    start_page: 1\n\
          or type offset or cursor (see the manifest reference, pagination)."
     )
 }
@@ -652,6 +655,10 @@ impl DetectedPaging {
 
 /// The ways the response says it pages, the surest first. `records` is where its records are and
 /// `items` how many it holds.
+///
+/// A `page_size` ends the read at the first page shorter than it, so it is written only when the
+/// request sends it or the response repeats it: the rows of the first page are not one. Without it
+/// the read ends at the first empty page.
 fn detect_paginator(
     headers: &BTreeMap<String, String>,
     body: &Value,
@@ -709,7 +716,7 @@ fn detect_paginator(
                     counted(
                         "page increment",
                         json!({ "type": "page_number", "page_param": name, "start_page": 1,
-                                "page_size": items, "inject_into": "request_parameter" }),
+                                "inject_into": "request_parameter" }),
                     )
                     .proved_by(vec![(name.as_str(), value.clone())]),
                 );
@@ -717,7 +724,7 @@ fn detect_paginator(
                 found.push(
                     counted(
                         "offset/limit",
-                        json!({ "type": "offset", "offset_param": name, "page_size": items,
+                        json!({ "type": "offset", "offset_param": name,
                                 "inject_into": "request_parameter" }),
                     )
                     .proved_by(vec![(name.as_str(), value.clone())]),
@@ -745,12 +752,10 @@ fn detect_paginator(
                                         "inject_into": "request_parameter" });
             let step = if short { items as u64 } else { size.max(1) };
             let mut proof = vec![(offset_param, step.to_string())];
-            if !short && size > 0 {
+            if !short && let Some(limit) = limit.filter(|_| size > 0) {
                 paginator["page_size"] = json!(size);
-                if let Some(limit) = limit {
-                    paginator["limit_param"] = json!(limit.key());
-                    proof.push((limit.key(), size.to_string()));
-                }
+                paginator["limit_param"] = json!(limit.key());
+                proof.push((limit.key(), size.to_string()));
             }
             found.push(counted("offset/limit", paginator).proved_by(proof));
         }
@@ -783,11 +788,12 @@ fn detect_paginator(
         let size = signs
             .echo(&["perpage", "pagesize", "limit", "size"])
             .filter(|size| size.value > 0)
-            .map_or(items as u64, |size| size.value);
+            .map(|size| size.value);
         let mut paginator = json!({ "type": "page_number", "page_param": param,
                                     "start_page": start, "inject_into": "request_parameter" });
-        // Without a size the read ends at the first empty page, which is safe.
-        if !(more && (items as u64) < size) {
+        // A first page shorter than the size it repeats, with more to read, is a size the API does
+        // not keep.
+        if let Some(size) = size.filter(|size| !(more && (items as u64) < *size)) {
             paginator["page_size"] = json!(size);
         }
         let mut paging =
@@ -812,9 +818,9 @@ fn push_token(
     if let Some(number) = value.as_u64() {
         let paginator = if number == 2 {
             json!({ "type": "page_number", "page_param": "page", "start_page": 1,
-                    "page_size": items, "inject_into": "request_parameter" })
+                    "inject_into": "request_parameter" })
         } else if number == items as u64 {
-            json!({ "type": "offset", "offset_param": "offset", "page_size": items,
+            json!({ "type": "offset", "offset_param": "offset",
                     "inject_into": "request_parameter" })
         } else {
             return;
@@ -937,7 +943,7 @@ mod tests {
         assert_eq!(
             found[0].paginator,
             json!({"type": "page_number", "page_param": "page", "start_page": 1,
-                   "page_size": 20, "inject_into": "request_parameter",
+                   "inject_into": "request_parameter",
                    "stop_condition": "{{ not response[\"info\"][\"next\"] }}"})
         );
         assert_eq!(query(&found[0]), [("page", "2")]);
@@ -962,6 +968,28 @@ mod tests {
         assert_eq!(found[0].paginator["page_param"], "page");
         assert_eq!(found[0].paginator["page_size"], 50);
         assert!(!found[0].guess);
+    }
+
+    #[test]
+    fn the_rows_of_the_first_page_are_never_a_page_size() {
+        // A total alone, a token that is the number of the next page or of the next offset, and a
+        // repeated offset with no limit: nothing sends or repeats a size.
+        for body in [
+            json!({"data": [], "total": 300}),
+            json!({"data": [], "next_page": 2}),
+            json!({"data": [], "next_page": 100}),
+            json!({"data": [], "offset": 0, "total": 300}),
+        ] {
+            let found = candidates(body.clone(), "data", 100);
+            assert!(!found.is_empty(), "{body}");
+            for paging in found {
+                assert!(
+                    paging.paginator.get("page_size").is_none(),
+                    "{body}: {}",
+                    paging.paginator
+                );
+            }
+        }
     }
 
     #[test]
@@ -1036,9 +1064,10 @@ mod tests {
             seen,
             "the API reports 826 rows (`info.count`); 20 were read"
         );
-        let message = by_hand("character", &seen, 20);
+        let message = by_hand("character", &seen);
         assert!(message.contains("stream 'character'"), "{message}");
-        assert!(message.contains("page_size: 20"), "{message}");
+        assert!(message.contains("start_page: 1"), "{message}");
+        assert!(!message.contains("page_size"), "{message}");
     }
 
     #[test]

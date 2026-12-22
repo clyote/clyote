@@ -715,7 +715,7 @@
                           "pattern": "^[A-Za-z0-9._-]+$"
                         },
                         "taxonomy": {
-                          "description": "Manual mode: {name, version} with `labels`. Smart mode: {file}, a versioned taxonomy document in the configuration repository.",
+                          "description": "Manual mode: `name` and `version`, with `labels`. Smart mode: `file`, a versioned taxonomy document in the configuration repository.",
                           "type": "object",
                           "additionalProperties": false,
                           "properties": {
@@ -863,7 +863,7 @@
                           }
                         },
                         "on_version_change": {
-                          "description": "`new_items_only` (the default) classifies only rows enriched after the switch. `reclassify` and {reclassify: all} run a backfill over every row; {reclassify: since, since: YYYY-MM-DD} over the rows from that date.",
+                          "description": "`new_items_only` (the default) classifies only rows enriched after the switch. `reclassify`, or a mapping with `reclassify: all`, runs a backfill over every row; with `reclassify: since` and `since: YYYY-MM-DD`, over the rows from that date.",
                           "oneOf": [
                             {
                               "enum": [
@@ -1094,12 +1094,9 @@
           }
         },
         "input": {
-          "description": "The stream the stage reads: a stream of this Pipeline, or, with pipeline, a stream of another Pipeline of the bundle (or an output <stage>--<table>) written to the same destination store and prefix.",
+          "description": "The stream the stage reads, written as stream, for a stream extract reads; as stage and table, for a table a stage of this file writes; or as pipeline and stream, for another Pipeline of the bundle whose rows are at the same destination store and prefix.",
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "stream"
-          ],
           "properties": {
             "stream": {
               "type": "string",
@@ -1107,11 +1104,42 @@
               "maxLength": 64
             },
             "pipeline": {
-              "description": "The id of the Pipeline, or of the output <stage>--<table>, that committed the stream.",
+              "description": "The id of another Pipeline of the bundle that committed the stream.",
               "type": "string",
               "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            },
+            "stage": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "description": "A stage of this file, whose output the input reads."
+            },
+            "table": {
+              "description": "The table of that stage's outputs the input reads.",
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_]{0,63}$"
             }
-          }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "stream"
+              ],
+              "properties": {
+                "stage": false,
+                "table": false
+              }
+            },
+            {
+              "required": [
+                "stage",
+                "table"
+              ],
+              "properties": {
+                "stream": false,
+                "pipeline": false
+              }
+            }
+          ]
         },
         "output": {
           "description": "The stage's pipeline-owned destination fields for its outputs. Its outputs are always written append_deduped, so write_mode is not accepted. schema_drift is the policy of the stage's tables. The Pipeline's own output block applies to the raw streams only.",
@@ -1130,6 +1158,35 @@
             "date_partitioning": {},
             "events": {},
             "schema_drift": {}
+          }
+        },
+        "destination": {
+          "description": "Optional: where this stage writes its outputs and keeps its state, in the shape of extract.destination. Without it the stage writes to the destination of extract. A stage reads each input from the store that input was written to, and all of its inputs from one store.",
+          "type": "object",
+          "required": [
+            "manifest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "manifest": {
+              "description": "The id of the destination: a stage writes to gcs or local.",
+              "enum": [
+                "gcs",
+                "local"
+              ]
+            },
+            "config": {
+              "description": "The values of the destination that are not secrets, as under extract.destination.config.",
+              "type": "object"
+            },
+            "secrets": {
+              "description": "Map from a value the destination marks secret to the reference of its secret, as under extract.destination.secrets.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         }
       },

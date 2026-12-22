@@ -58,6 +58,7 @@ pub(crate) struct CleanArgs {
     /// days ago (30 by default).
     #[arg(long, value_name = "DAYS", requires = "cache")]
     retention_days: Option<u32>,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }
@@ -95,13 +96,21 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
         return clean_cache(&args, &keep, globals);
     }
     if !args.plan {
-        let what = if args.files {
+        let removes_files = args.files && gc::removes_files(Some(&pipeline));
+        let what = if removes_files {
             "staged objects and raw files"
         } else {
             "staged objects"
         };
+        let files = if removes_files {
+            " A raw file that only a table of another Pipeline names is removed too."
+        } else if args.files {
+            " Raw files are only listed: this Pipeline has a stage."
+        } else {
+            ""
+        };
         let question = format!(
-            "This removes the {what} that no commit of {} references; --plan lists them first. \
+            "This removes the {what} that no commit of {} references; --plan lists them first.{files} \
              Continue?",
             pipeline.display()
         );

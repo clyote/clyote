@@ -105,7 +105,7 @@ pub(super) fn gc_local(
         let raw_path = loaded.raw_path();
         let options = LocalFilesGcOptions {
             min_age,
-            delete: args.delete,
+            delete: args.delete && super::removes_files(args.pipeline.as_deref()),
             timeout,
             max_listed_files: args.max_objects,
             cancellation: Some(&crate::cancellation::HistoryCancellation),

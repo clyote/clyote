@@ -134,7 +134,7 @@ fn the_default_base_is_the_main_branch_and_the_variable_overrides_it() {
     let default = base_url(None);
     assert_eq!(
         default,
-        "https://raw.githubusercontent.com/clyote/clyote-cli/main/sources"
+        "https://raw.githubusercontent.com/clyote/clyote-sources/main"
     );
     assert!(
         !default.contains(env!("CARGO_PKG_VERSION")),

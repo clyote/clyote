@@ -216,11 +216,61 @@ pub(crate) fn check_destination(
     }
     let loaded = super::load_pipeline(pipeline)
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
-    let mut destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
+    let destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
         .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
+    reach(pipeline, &loaded.destination_type, destination, timeout)?;
+    let path = super::selected_pipeline(pipeline)
+        .map_err(|failure| failure.to_string().trim_end().to_owned())?;
+    for (stage, destination_type, values) in stage_destinations(&path) {
+        reach(Some(&path), &destination_type, values, timeout)
+            .map_err(|code| format!("{code}: the destination of stage {stage}"))?;
+    }
+    Ok(())
+}
+
+/// The destinations the stages of the Pipeline at `path` name for themselves: each stage's id, the
+/// type of its destination and the values of it. The load of the Pipeline has checked them; a file
+/// that cannot be read names none.
+fn stage_destinations(path: &std::path::Path) -> Vec<(String, String, serde_json::Value)> {
+    use clyote_core::transform::{Tool, stages};
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return Vec::new();
+    };
+    Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(&document, tool))
+        .filter_map(|stage| {
+            let block = stage.value.get("destination")?;
+            let manifest = block.get("manifest")?.as_str()?;
+            let destination_type = clyote_core::destinations::catalog_entry(manifest)
+                .map_or_else(|| manifest.to_owned(), |entry| entry.connector);
+            let mut values = serde_json::Map::new();
+            for map in ["config", "secrets"] {
+                if let Some(written) = block.get(map).and_then(serde_json::Value::as_object) {
+                    values.extend(written.clone());
+                }
+            }
+            values.insert("type".to_owned(), destination_type.clone().into());
+            Some((
+                stage.id.to_owned(),
+                destination_type,
+                serde_json::Value::Object(values),
+            ))
+        })
+        .collect()
+}
+
+/// Reaches the destination of the type `destination_type` with the values `destination`, which the
+/// Pipeline at `pipeline` names, writing nothing.
+fn reach(
+    pipeline: Option<&std::path::Path>,
+    destination_type: &str,
+    mut destination: serde_json::Value,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
     // A relative setting, such as the `path` of a local directory, binds to the Pipeline's
     // directory, as the load of a run binds it.
-    if let Some(registered) = clyote_core::destinations::registered(&loaded.destination_type) {
+    if let Some(registered) = clyote_core::destinations::registered(destination_type) {
         let document = super::selected_pipeline(pipeline)
             .map_err(|failure| failure.to_string().trim_end().to_owned())?;
         registered
@@ -228,7 +278,7 @@ pub(crate) fn check_destination(
             .resolve_document(&document, &mut destination)
             .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
     }
-    let runtime = clyote_core::destinations::runtime(&loaded.destination_type)
+    let runtime = clyote_core::destinations::runtime(destination_type)
         .ok_or_else(|| "CLY-DESTINATION-TYPE-UNAVAILABLE".to_owned())?;
     // Built only when the runtime asks for it; a runtime that needs no secrets never builds it.
     let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {

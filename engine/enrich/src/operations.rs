@@ -401,7 +401,7 @@ fn read_classification(
         reader.push(
             "ENR-CLASSIFICATION-MODE-INVALID",
             &taxonomy_at,
-            "A classification is manual (`taxonomy: {name, version}` with `labels`) or smart (`taxonomy: {file}`), not both and not neither.",
+            "A classification is manual (`taxonomy` with `name` and `version`, plus `labels`) or smart (`taxonomy` with `file`), not both and not neither.",
         );
     };
     if manual == smart {
@@ -530,7 +530,7 @@ fn read_drift(reader: &mut Reader, value: &Value, at: &str) -> Option<Drift> {
 
 fn read_version_change(reader: &mut Reader, value: Option<&Value>, at: &str) -> VersionChange {
     let at = format!("{at}/on_version_change");
-    let expected = "`new_items_only`, `reclassify`, or {reclassify: all} or {reclassify: since, since: YYYY-MM-DD}";
+    let expected = "`new_items_only`, `reclassify`, or a mapping: `reclassify: all`, or `reclassify: since` with `since: YYYY-MM-DD`";
     match value {
         None => VersionChange::NewItemsOnly,
         Some(Value::String(text)) => match text.as_str() {

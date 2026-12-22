@@ -13,3 +13,4 @@ Each version is immutable at `<version>/manifest.yaml` and listed in [`../index.
 | Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
 | 0.1.0 | 0.2.0 | 2026-12-18 | The first published version: the reference example of the `api` type. |
+| 0.1.1 | 0.2.0 | 2026-12-22 | The same manifest written in block YAML: one key and one item per line. |

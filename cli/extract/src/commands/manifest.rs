@@ -96,6 +96,8 @@ pub(super) struct Completed<'a> {
     pub(super) after: &'a Value,
     /// Comment lines for a copy of the manifest; the file itself is not annotated.
     pub(super) header: &'a str,
+    /// Sentences kept as comments at the top of the manifest, the file itself included.
+    pub(super) notes: &'a [String],
 }
 
 /// Where `detect` and `infer` put the completed manifest: into the file it was read from, in the
@@ -112,6 +114,7 @@ pub(super) fn write_completed(
         before,
         after,
         header,
+        notes,
     } = completed;
     let in_place = !plan && out.is_none();
     if in_place && before == after {
@@ -124,13 +127,35 @@ pub(super) fn write_completed(
         validate_manifest_offline(source_path, &written, selected)?;
     }
     let json = serde_json::from_str::<Value>(&written).is_ok();
-    let written = if in_place || json {
+    let written = if json {
         written
+    } else if in_place {
+        annotate(&written, notes)
     } else {
-        format!("{header}{written}")
+        format!("{header}{}", annotate(&written, notes))
     };
     write_or_print_manifest(source_path, out.as_deref(), in_place, &written)?;
     Ok((!plan).then(|| out.unwrap_or_else(|| source_path.to_path_buf())))
+}
+
+/// `text`, a YAML manifest, with each of `notes` as a comment line after the comments it starts
+/// with, unless the file says it already.
+fn annotate(text: &str, notes: &[String]) -> String {
+    let at: usize = text
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with('#'))
+        .map(str::len)
+        .sum();
+    let (head, rest) = text.split_at(at);
+    let mut out = head.to_owned();
+    for note in notes {
+        let line = format!("# {note}\n");
+        if !text.contains(&line) {
+            out.push_str(&line);
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The refusal of `--stream` on a stream that declares `what` already.

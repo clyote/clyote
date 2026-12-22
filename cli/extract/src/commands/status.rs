@@ -18,6 +18,7 @@ pub(crate) struct StatusArgs {
     /// The most runs to list: one for `status`, `--limit` of `list runs`.
     #[arg(skip = 1_u64)]
     limit: u64,
+    /// Print the status as JSON.
     #[arg(long)]
     pub(crate) json: bool,
     /// Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch
@@ -275,6 +276,38 @@ pub(super) fn stage_outputs(
         .collect()
 }
 
+/// Whether no run of the stage `step` has committed any of its tables, so what reads them has
+/// nothing to read. `false` when that cannot be known.
+pub(super) fn stage_never_committed(
+    path: &std::path::Path,
+    step: &clyote_core::transform::Step,
+    cancellation: &dyn clyote_core::execution::CancellationPort,
+) -> bool {
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return false;
+    };
+    let ids: Vec<Option<&str>> = document[step.tool.key()][step.id.as_str()]["outputs"]
+        .as_object()
+        .map(|outputs| outputs.keys().map(String::as_str).map(Some).collect())
+        .unwrap_or_default();
+    let Ok(lists) = stage_history(
+        path,
+        step,
+        &ids,
+        clyote_core::commit::MAX_RECENT_RUNS,
+        cancellation,
+    ) else {
+        return false;
+    };
+    !lists.is_empty()
+        && lists.iter().all(|list| {
+            list.as_ref().is_none_or(|list| {
+                // Older runs than the list holds may have committed.
+                !list.more && list.runs.iter().all(|run| run.state != "succeeded")
+            })
+        })
+}
+
 /// The rows the runs of `runs` that started between `from` and `to` committed; `None` without one.
 fn rows_between(
     runs: &[clyote_core::commit::RunSummary],
@@ -317,7 +350,8 @@ fn stage_history(
     let Some(mut control) =
         clyote_core::destinations::open_control(request).map_err(|_| UNAVAILABLE)?
     else {
-        return Ok(tables.iter().map(|_| None).collect());
+        // No list at all: the destination keeps no run records, so nothing is known of a table.
+        return Ok(Vec::new());
     };
     let mut history =
         clyote_core::commit::HistoryReadContext::new(Duration::from_secs(30), Some(cancellation));

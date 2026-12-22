@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use crate::command::{self, RunArgs};
 use crate::describe::{DescribeArgs, describe};
 use crate::develop::{DevelopArgs, develop};
+use crate::query::{QueryArgs, query};
 use crate::sample::{SampleArgs, sample};
 use crate::serve::{ServeArgs, serve};
 use crate::validate::{ValidateArgs, validate};
@@ -65,6 +66,9 @@ enum Command {
     /// writing nothing.
     #[command(hide = true)]
     Sample(SampleArgs),
+    /// Run one SELECT over the committed tables of a pipeline, writing nothing.
+    #[command(hide = true)]
+    Query(QueryArgs),
     /// Check a transform pipeline's documents and SQL without network, store or lease: exit code
     /// 0 when valid, 2 when not.
     #[command(hide = true)]
@@ -117,9 +121,11 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
 };
 
 /// The commands the verbs of `clyote` run in a child process (`run`, `validate`, `sample`, `show`,
-/// `status` and `serve` of a stage). Help hides them: no one types them.
+/// `status` and `serve` of a stage, and `query`). Help hides them: no one types them.
 #[cfg(test)]
-const INTERNAL: &[&str] = &["run", "serve", "develop", "sample", "validate", "describe"];
+const INTERNAL: &[&str] = &[
+    "run", "serve", "develop", "sample", "query", "validate", "describe",
+];
 
 /// The telemetry of every leaf command of `clyote-transform`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `transform.` and its path with dots and
@@ -130,6 +136,7 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["serve"], CommandTelemetry::Own),
     (&["develop"], observed("transform.develop")),
     (&["sample"], observed("transform.sample")),
+    (&["query"], observed("transform.query")),
     (
         &["validate"],
         CommandTelemetry::Observed {
@@ -192,6 +199,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Develop(args) => develop(&args),
         Command::Sample(args) => sample(&args),
+        Command::Query(args) => query(&args),
         Command::Validate { name, mut args } => {
             let quiet = args.json || cli.quiet;
             match clyote_runtime::companion::receive_candidate().and_then(|candidate| {

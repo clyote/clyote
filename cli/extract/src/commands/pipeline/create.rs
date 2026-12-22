@@ -357,14 +357,14 @@ fn read_flags(
                 problems.push(Problem::new(
                     "CLY-VALUE-INVALID",
                     "pipeline",
-                    format!("/{role_name}"),
+                    format!("/extract/{role_name}"),
                     format!("{flag} expects NAME=VALUE, and the text given has no name before an equals sign."),
                 ));
                 continue;
             };
             let known = descriptions.iter().find(|value| value.name == name);
             let pointer = format!(
-                "/{role_name}/{}/{}",
+                "/extract/{role_name}/{}/{}",
                 if secret_flag { "secrets" } else { "config" },
                 name.replace('.', "/")
             );
@@ -437,20 +437,20 @@ fn check_block(
     for diagnostic in
         clyote_core::check_values(manifest_id, schema, role_of, &block.config, &block.secrets)
     {
+        // The check names the block itself; the author writes it under `extract`.
+        let mut problem = Problem::of(&diagnostic);
+        problem.path = format!("/extract{}", problem.path);
         match diagnostic.code {
             "CLY-VALUE-REQUIRED" => {
-                if let Some(value) = descriptions
-                    .iter()
-                    .find(|value| value.path == diagnostic.path)
-                {
+                if let Some(value) = descriptions.iter().find(|value| value.path == problem.path) {
                     missing.push(value.clone());
                 } else {
-                    problems.push(Problem::of(&diagnostic));
+                    problems.push(problem);
                 }
             }
             // The flags never put a secret under `config`: the refusal was given above.
             "CLY-INLINE-SECRET" => {}
-            _ => problems.push(Problem::of(&diagnostic)),
+            _ => problems.push(problem),
         }
     }
     (problems, missing)
@@ -603,8 +603,8 @@ fn create(
     }
 
     // The source: a manifest of the bundle, a shipped one, or one drafted now. A local manifest
-    // under a shipped id with other bytes would make the id mean two things, so it is refused until
-    // one is renamed.
+    // under a shipped id that is no published version of it would make the id mean two things, so it
+    // is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
     asked |= chosen_at_terminal;
     let (source_id, manifests) = match &origin {
@@ -626,7 +626,7 @@ fn create(
             vec![Problem::new(
                 "CLY-MANIFEST-NOT-FOUND",
                 "source",
-                "/source",
+                "/extract/source",
                 "No manifest has this id: run `clyote list manifests` to see the ids.",
             )]
         })?;
@@ -634,9 +634,9 @@ fn create(
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
-            "/source",
+            "/extract/source",
             format!(
-                "The id {} names a manifest under manifests/ whose bytes differ from the one this binary ships; rename one of them.",
+                "The id {} names a manifest under manifests/ that is no published version of the one this binary ships; rename one of them.",
                 manifest.id
             ),
         )]);
@@ -645,7 +645,7 @@ fn create(
         vec![Problem::new(
             "CLY-MANIFEST-INVALID",
             "source",
-            "/source",
+            "/extract/source",
             "The manifest is not a readable document.",
         )]
     })?;
@@ -653,7 +653,7 @@ fn create(
         return Err(vec![Problem::new(
             "CLY-MANIFEST-INVALID",
             "source",
-            "/source",
+            "/extract/source",
             "A manifest with dynamic_streams is not supported by create pipeline: the streams it offers are known only by reading the API.",
         )]);
     }
@@ -677,7 +677,7 @@ fn create(
                 vec![Problem::new(
                     "CLY-MANIFEST-NOT-FOUND",
                     "destination",
-                    "/destination",
+                    "/extract/destination",
                     "No destination has this id: run `clyote list destinations` to see the ids.",
                 )]
             })?;
@@ -690,7 +690,7 @@ fn create(
                 return Err(vec![Problem::new(
                     clyote_core::adapters::ADAPTER_NOT_COMPILED,
                     "destination",
-                    "/destination",
+                    "/extract/destination",
                     message,
                 )]);
             }
@@ -710,7 +710,7 @@ fn create(
                 return Err(vec![Problem::new(
                     "CLY-VALUE-INVALID",
                     "pipeline",
-                    "/output/write_mode",
+                    "/extract/output/write_mode",
                     format!(
                         "The destination {id} writes in {}, not {write_mode}.",
                         modes.join(", ")
@@ -735,7 +735,7 @@ fn create(
         return Err(vec![Problem::new(
             "CLY-VALUE-UNKNOWN",
             "pipeline",
-            "/destination",
+            "/extract/destination",
             "A destination value needs --destination: no destination is named.",
         )]);
     }
@@ -866,7 +866,7 @@ fn create(
             vec![Problem::new(
                 "CLY-MANIFEST-INVALID",
                 "source",
-                "/source",
+                "/extract/source",
                 message,
             )]
         })?;
@@ -881,7 +881,7 @@ fn create(
             vec![Problem::new(
                 "CLY-PIPELINE-STREAM-INVALID",
                 "pipeline",
-                "/streams",
+                "/extract/streams",
                 message,
             )]
         })?
@@ -927,19 +927,18 @@ fn create(
         }
         value
     };
-    let mut pipeline = json!({
-        "id": id,
+    let mut extract = json!({
         "source": block_of(&source_side.id, &source_block),
         "streams": streams,
     });
     if let Some(side) = &destination_side {
-        pipeline["destination"] = block_of(&side.id, &destination_block);
-        pipeline["output"] = json!({"write_mode": write_mode});
+        extract["destination"] = block_of(&side.id, &destination_block);
+        extract["output"] = json!({"write_mode": write_mode});
     } else if args.write_mode.is_some() {
-        pipeline["output"] = json!({"write_mode": write_mode});
+        extract["output"] = json!({"write_mode": write_mode});
     }
-    if built_in && pipeline.get("output").is_some() {
-        pipeline["output"]["schema"] = json!({"type": "object"});
+    if built_in && extract.get("output").is_some() {
+        extract["output"]["schema"] = json!({"type": "object"});
     }
     let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
@@ -947,7 +946,7 @@ fn create(
     files.insert(manifest_relative.clone(), manifest.bytes.clone());
     files.insert(
         PathBuf::from(&pipeline_relative),
-        render_pipeline(&pipeline).into_bytes(),
+        render_pipeline(&id, &extract).into_bytes(),
     );
     let mut digest = BodyDigest::new();
     for (name, bytes) in assets::SCHEMAS {
@@ -1113,7 +1112,7 @@ fn named_streams(requests: &[String]) -> Result<Vec<Offered>, Vec<Problem>> {
         return Err(vec![Problem::new(
             "CLY-PIPELINE-STREAM-INVALID",
             "pipeline",
-            "/streams",
+            "/extract/streams",
             "This source type lists its streams only by reading the source: name each one with --stream.",
         )]);
     }
@@ -1166,12 +1165,15 @@ fn offered_streams(
 }
 
 /// One YAML document a person can edit: the editor modeline for the Pipeline schema, the version
-/// line, the kind and the fields in block style, in one fixed order so the bytes are reproducible.
-fn render_pipeline(fields: &Value) -> String {
+/// line, the kind, the id and, after a blank line, the `extract` block, in block style and in one
+/// fixed order so the bytes are reproducible.
+fn render_pipeline(id: &str, extract: &Value) -> String {
     let mut yaml = String::from(
         "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
     );
-    yaml::pipeline_lines(fields, &mut yaml);
+    yaml::pipeline_lines(&json!({"id": id}), &mut yaml);
+    yaml.push('\n');
+    yaml::pipeline_lines(&json!({"extract": extract}), &mut yaml);
     yaml
 }
 

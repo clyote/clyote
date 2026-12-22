@@ -78,7 +78,12 @@ fn parse(bytes: &[u8]) -> Result<Value, &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("configuration object exceeds 16 MiB");
     }
-    clyote_core::parse_config_yaml(bytes).map_err(|_| "invalid configuration document")
+    let mut document =
+        clyote_core::parse_config_yaml(bytes).map_err(|_| "invalid configuration document")?;
+    // The checks below read the Pipeline's keys, which it may write under `extract`.
+    clyote_core::documents::lift_extract(&mut document)
+        .map_err(|_| "the pipeline's extract block is not valid; validate the file to see why")?;
+    Ok(document)
 }
 
 /// The object of a Pipeline under `_clyote/config/pipelines/`, with `.` and `..` resolved; a
@@ -376,6 +381,36 @@ mod tests {
             },
         )?
         .ok_or(Refusal::Reason("missing snapshot"))
+    }
+
+    /// The same Pipeline with the extraction's keys under `extract`.
+    fn extract_fixture(destination: &str) -> BTreeMap<String, Vec<u8>> {
+        let mut objects = blocks_fixture(destination);
+        let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+        let map = pipeline.as_object_mut().unwrap();
+        let mut extract = serde_json::Map::new();
+        for key in ["source", "destination", "streams", "output"] {
+            extract.insert(key.to_owned(), map.remove(key).unwrap());
+        }
+        map.insert("extract".to_owned(), Value::Object(extract));
+        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+        objects
+    }
+
+    #[test]
+    fn a_pipeline_with_an_extract_block_is_checked_as_the_older_form_is() {
+        let Err(refusal) = snapshot(&extract_fixture("s3"), None, None) else {
+            panic!("an s3 destination under extract was accepted");
+        };
+        assert!(matches!(&refusal, Refusal::DestinationType(t) if t == "s3"));
+        let objects = extract_fixture("gcs");
+        let manifest_pin = clyote_core::digest::sha256_hex(&objects[MANIFEST_KEY]);
+        assert!(snapshot(&objects, None, Some("bad")).is_err());
+        let saved = snapshot(&objects, None, Some(&manifest_pin)).unwrap();
+        assert_eq!(
+            std::fs::read(&saved.pipeline).unwrap(),
+            objects[PIPELINE_KEY]
+        );
     }
 
     #[test]

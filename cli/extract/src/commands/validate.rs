@@ -20,6 +20,44 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination type is declared `experimental`: a notice, not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_destination: Option<serde_json::Value>,
+    /// Present only when `extract.parallel` asks for more than the run reads or writes at once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parallel_notice: Option<String>,
+    /// Present only when a stage's tables keep rows the source no longer has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kept_rows_notice: Option<String>,
+}
+
+/// The one line about the stages of `document` that `wanted` keeps and whose tables never lose a
+/// row: every enrich stage, and a transform stage without `output.write_mode: overwrite`.
+pub(crate) fn kept_rows_notice(
+    document: &serde_json::Value,
+    wanted: impl Fn(&str) -> bool,
+) -> Option<String> {
+    use clyote_core::transform::{Tool, replaces_tables, stages};
+    let mut ids = Vec::new();
+    let mut transform = false;
+    for tool in Tool::ALL {
+        for entry in stages(document, tool) {
+            if wanted(entry.id) && !(tool == Tool::Transform && replaces_tables(entry.value)) {
+                transform |= tool == Tool::Transform;
+                ids.push(entry.id);
+            }
+        }
+    }
+    if ids.is_empty() {
+        return None;
+    }
+    let mut text = format!(
+        "Rows removed at the source stay in the tables of these stages: {}.",
+        ids.join(", ")
+    );
+    if transform {
+        text.push_str(
+            " With output.write_mode: overwrite, a transform stage replaces its tables each run.",
+        );
+    }
+    Some(text)
 }
 
 /// Whether the manifest of `destination_type` declares it `experimental`.
@@ -63,6 +101,9 @@ fn interval_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde
         })
     })
 }
+
+/// The one line about a Pipeline written before the `extract` block, which is still read.
+const EXTRACT_NOTICE: &str = "source, destination, streams and the other keys of the extraction now go under extract; this file is still read as it is.";
 
 /// What `validate` leaves unchecked in a manifest that no Pipeline gives values to.
 const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as templates that read config, and requests to the source";
@@ -220,9 +261,19 @@ fn print_digests(report: &clyote_core::ValidationReport) {
 
 /// `clyote validate`: the Pipeline's documents, then its stages, or the one stage `stage` names.
 pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> ExitCode {
-    match load_pipeline_for_source(pipeline) {
-        Ok(loaded)
+    let checked = load_pipeline_for_source(pipeline).map(|mut loaded| {
+        let held = parallel_notice(pipeline, &mut loaded);
+        (loaded, held)
+    });
+    let kept = super::selected_pipeline(pipeline)
+        .ok()
+        .and_then(|path| clyote_core::read_document_value(&path, "pipeline").ok())
+        .and_then(|document| kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id)));
+    match checked {
+        Ok((loaded, held))
             if json
+                && held.is_none()
+                && kept.is_none()
                 && loaded.plan.insecure_http_hosts().is_empty()
                 && loaded.plan.interval_shorter_than_deadline().is_none()
                 && !is_experimental(&loaded.destination_type) =>
@@ -233,7 +284,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
             );
             stages_exit(pipeline, json, stage)
         }
-        Ok(loaded) if json => {
+        Ok((loaded, held)) if json => {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&ReportWithNotices {
@@ -241,12 +292,14 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                     insecure_transport: insecure_report(&loaded),
                     interval_warning: interval_report(&loaded),
                     experimental_destination: experimental_report(&loaded.destination_type),
+                    parallel_notice: held,
+                    kept_rows_notice: kept,
                 })
                 .expect("report serializes")
             );
             stages_exit(pipeline, json, stage)
         }
-        Ok(loaded) => {
+        Ok((loaded, held)) => {
             println!("{}", checked_line(pipeline, &loaded));
             let report = loaded.report;
             println!("{} selected.", counted(report.selected_streams, "stream"));
@@ -317,10 +370,34 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
             if is_experimental(&loaded.destination_type) {
                 println!("Notice: {}", experimental_notice(&loaded.destination_type));
             }
+            if let Some(held) = held {
+                println!("Notice: {held}");
+            }
+            if let Some(kept) = kept {
+                println!("Notice: {kept}");
+            }
+            if pipeline.is_some_and(|path| {
+                clyote_core::documents::writes_extraction_at_top(
+                    &super::config_dir::resolve_pipeline(path),
+                )
+            }) {
+                println!("Notice: {EXTRACT_NOTICE}");
+            }
             stages_exit(pipeline, json, stage)
         }
         Err(failure) => refuse(&failure, json),
     }
+}
+
+/// The one notice of `extract.parallel`: what a run of the Pipeline still reads or writes one at
+/// a time.
+fn parallel_notice(
+    pipeline: Option<&Path>,
+    loaded: &mut clyote_core::ValidatedConfiguration,
+) -> Option<String> {
+    let pipeline = super::selected_pipeline(pipeline).ok()?;
+    let asked = super::parallel::asked(Some(&pipeline), None)?;
+    super::parallel::apply(loaded, asked).map(|held| held.text)
 }
 
 /// The exit of a valid Pipeline: when it holds stages, the companion tool of each checks its

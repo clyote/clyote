@@ -51,14 +51,16 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::log;
-use super::run::{RunArgs, RunHost, Tail};
+use super::run::{RunArgs, RunHost, RunStep, Tail};
 
 /// The code of a run whose extraction committed and a stage failed.
 const STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
-/// The code of `--stage` on a stage that costs money without `--with-enrich`.
+/// The code of `--stage` or `--step enrich` without `--with-enrich`.
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
-/// The code of `--no-stages` on a source that only the stages read.
+/// The code of `--step extract` on a source that only the stages read.
 const NO_EXTRACTION: &str = "CLY-RUN-NO-EXTRACTION";
+/// The code of `--step` naming a step the Pipeline does not have.
+const STEP_ABSENT: &str = "CLY-RUN-STEP-ABSENT";
 
 /// The stages of one Pipeline, as one `clyote run` applies them.
 pub(crate) struct Stages {
@@ -122,12 +124,13 @@ pub(crate) fn check_served(pipeline: &Path, listed: &[String]) -> Result<Vec<Str
 }
 
 /// The stages the run of `args` has to think about, or `None` for a Pipeline without any. A
-/// Pipeline that does not load is `None` too: the run's own load reports it. With `--plan` or
-/// `--stage`, which never extract, a Pipeline that loads is `Some` with or without stages.
+/// Pipeline that does not load is `None` too: the run's own load reports it. With `--plan`,
+/// `--stage` or `--step`, which must not fall back to a whole run, a Pipeline that loads is
+/// `Some` with or without stages.
 pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     let path = args.pipeline.as_deref()?;
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
-    let asked = args.plan || args.stage.is_some();
+    let asked = args.plan || args.stage.is_some() || args.step.is_some();
     if !asked && !has_stages(&document) {
         return None;
     }
@@ -140,8 +143,8 @@ pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     })
 }
 
-/// The refusal of `--plan` or `--stage` on a Pipeline that does not load. Neither falls back to
-/// the run, which would extract and write.
+/// The refusal of `--plan`, `--stage` or `--step` on a Pipeline that does not load. None falls
+/// back to the run, which would extract and write.
 pub(crate) fn unreadable(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     let failure = super::load_selected_pipeline(args.pipeline.as_deref()).err();
     let code = "configuration_invalid";
@@ -157,7 +160,7 @@ pub(crate) fn unreadable(args: &RunArgs, console: &mut dyn Console, host: &RunHo
     )
 }
 
-/// What `--plan` and `--stage` do with a Pipeline that loaded.
+/// What `--plan`, `--stage` and `--step` do with a Pipeline that loaded.
 pub(crate) fn asked(
     stages: &Stages,
     args: &RunArgs,
@@ -188,6 +191,31 @@ pub(crate) fn asked(
             return refuse(console, args, host, ENRICH_NOT_ALLOWED);
         }
     }
+    if let Some(one) = args.step {
+        if one == RunStep::Extract && stages.in_place {
+            return refuse(console, args, host, NO_EXTRACTION);
+        }
+        if let Some(tool) = one.tool() {
+            if !stages.steps.iter().any(|step| step.tool == tool) {
+                console.err(&format!(
+                    "This Pipeline has no {} step. It has: {}.",
+                    tool.key(),
+                    stages.step_names().join(", ")
+                ));
+                return refuse(console, args, host, STEP_ABSENT);
+            }
+            if !args.plan && stages.listed(args).any(|step| !stages.runs(step, args)) {
+                // A person reads the coded refusal alone, which says the same.
+                if args.json {
+                    console.err(&format!(
+                        "The {} step calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
+                        tool.key()
+                    ));
+                }
+                return refuse(console, args, host, ENRICH_NOT_ALLOWED);
+            }
+        }
+    }
     if args.plan {
         plan::plan(stages, args, console, host)
     } else {
@@ -204,12 +232,40 @@ impl Stages {
     }
 
     /// The stages left to run here: those `clyote serve` runs as entries of their own are not,
-    /// and `--stage` leaves its one.
+    /// `--stage` leaves its one, and `--step` those of its tool, which is none for the
+    /// extraction.
     fn listed<'a>(&'a self, args: &'a RunArgs) -> impl Iterator<Item = &'a Step> {
         self.steps.iter().filter(|step| {
             !args.skip_stages.contains(&step.id)
                 && args.stage.as_ref().is_none_or(|stage| *stage == step.id)
+                && args.step.is_none_or(|one| one.tool() == Some(step.tool))
         })
+    }
+
+    /// Whether the run of `args` has an extraction.
+    fn extracts(&self, args: &RunArgs) -> bool {
+        !self.in_place && args.stage.is_none() && args.step.is_none_or(|one| one.tool().is_none())
+    }
+
+    /// The steps the Pipeline has, as `--step` names them.
+    fn step_names(&self) -> Vec<&'static str> {
+        let extract = (!self.in_place).then_some("extract");
+        let tools = Tool::ALL
+            .into_iter()
+            .filter(|tool| self.steps.iter().any(|step| step.tool == *tool))
+            .map(Tool::key);
+        extract.into_iter().chain(tools).collect()
+    }
+
+    /// The step that commits what `step` reads: that of a stage of another tool it reads, else
+    /// the extraction.
+    fn step_before(&self, step: &Step) -> Option<&'static str> {
+        step.after
+            .iter()
+            .filter_map(|id| self.steps.iter().find(|other| other.id == *id))
+            .find(|other| other.tool != step.tool)
+            .map(|other| other.tool.key())
+            .or_else(|| (!self.in_place).then_some("extract"))
     }
 }
 
@@ -301,11 +357,16 @@ pub(crate) fn run(
         .pipeline
         .as_deref()
         .expect("stages were read from a Pipeline");
-    if args.no_stages {
-        if stages.in_place {
-            return refuse(console, args, host, NO_EXTRACTION);
-        }
+    if args.step == Some(RunStep::Extract) {
         return super::run::extract_alone(args, console, host);
+    }
+    // A view or files source has no extraction for `parallel` to set.
+    if stages.in_place && args.parallel.is_some() {
+        return super::parallel::usage_code(
+            console,
+            args.json,
+            "`--parallel` sets how the extraction runs: a view or files source has none.",
+        );
     }
     let started = Instant::now();
     // Every tool this run needs is found and accepts its stage before anything is sent.
@@ -322,9 +383,9 @@ pub(crate) fn run(
     let mut key = None;
     let mut extraction = None;
     let mut tail = Tail::default();
-    // `--stage` runs one stage over what is committed, and a `view` or `files` source has no
-    // extraction.
-    let alone = stages.in_place || args.stage.is_some();
+    // `--stage` and `--step` run stages over what is committed, and a `view` or `files` source has
+    // no extraction.
+    let alone = !stages.extracts(args);
     if alone {
         let generated = args
             .idempotency_key
@@ -516,6 +577,8 @@ fn apply<'a>(
     // The stages whose tables no run has written, because a taxonomy is not approved: what reads
     // them waits too.
     let mut unwritten: BTreeSet<&str> = BTreeSet::new();
+    // The enrich stages this run leaves that have committed nothing yet, and what reads them.
+    let mut never_ran: BTreeSet<&str> = BTreeSet::new();
     let mut failed: Option<&Step> = None;
     let (mut busy, mut cancelled) = (false, false);
     for step in stages.listed(args) {
@@ -530,6 +593,14 @@ fn apply<'a>(
             .collect();
         let command = |plan| stage_command(&shown, step, plan);
         let Some((_, program)) = programs.iter().find(|(id, _)| *id == step.id) else {
+            // Asked only where a stage of this run reads it.
+            if stages
+                .listed(args)
+                .any(|other| other.after.contains(&step.id))
+                && super::status::stage_never_committed(pipeline, step, host.cancellation)
+            {
+                never_ran.insert(&step.id);
+            }
             pending.push(&step.id);
             entry.insert("status".to_owned(), json!("pending"));
             entry.insert("command".to_owned(), json!(command(true)));
@@ -574,6 +645,27 @@ fn apply<'a>(
             }
             entry.insert("status".to_owned(), json!("waiting"));
             entry.insert("after".to_owned(), json!(waits));
+            entries.push(Value::Object(entry));
+            continue;
+        }
+        // Its input was never written: a run of it would find nothing and say it succeeded.
+        let empty: Vec<&str> = step
+            .after
+            .iter()
+            .map(String::as_str)
+            .filter(|id| never_ran.contains(id))
+            .collect();
+        if !empty.is_empty() {
+            never_ran.insert(&step.id);
+            if !args.json {
+                console.out(&format!(
+                    "{}: not run: it reads stage {}, which has written nothing yet.",
+                    name(step),
+                    empty.join(", ")
+                ));
+            }
+            entry.insert("status".to_owned(), json!("waiting"));
+            entry.insert("after".to_owned(), json!(empty));
             entries.push(Value::Object(entry));
             continue;
         }
@@ -622,6 +714,21 @@ fn apply<'a>(
                 {
                     console.out(&label_step(pipeline, &step.id, operation));
                 }
+                // A step run alone that read nothing may run before the step it reads.
+                if args.step.is_some()
+                    && answer["idle"] == true
+                    && answer["reused"] != true
+                    && let Some(before) = stages.step_before(step)
+                {
+                    let paid = if before == Tool::Enrich.key() {
+                        " --with-enrich"
+                    } else {
+                        ""
+                    };
+                    console.out(&format!(
+                        "  If the {before} step has not committed yet, run it first: {CLI} run {shown} --step {before}{paid}"
+                    ));
+                }
             }
             entry.entry("status").or_insert_with(|| json!("succeeded"));
             entries.push(Value::Object(entry));
@@ -648,18 +755,33 @@ fn apply<'a>(
             entry.insert("exit_code".to_owned(), json!(code));
         }
         entry.insert("command".to_owned(), json!(command(false)));
-        let cause = answer["code"]
+        let failure = answer["code"]
             .as_str()
-            .or_else(|| answer["error_code"].as_str())
-            .map(|code| format!(" ({code})"))
-            .unwrap_or_default();
-        let extraction = if stages.in_place || args.stage.is_some() {
-            ""
-        } else {
+            .or_else(|| answer["error_code"].as_str());
+        let cause = match (failure, answer["limit"].as_str()) {
+            (Some(code), Some(limit)) => format!(" ({code}, limit {limit})"),
+            (Some(code), None) => format!(" ({code})"),
+            (None, _) => String::new(),
+        };
+        let extraction = if stages.extracts(args) {
             " The extraction committed and is not undone."
+        } else {
+            ""
+        };
+        // A repeat is offered only where it can end differently.
+        let next = if stopped || held || answer["retryable"] != false {
+            "Run this stage again alone:".to_owned()
+        } else {
+            let explain = failure
+                .filter(|code| code.starts_with("CLY-") || code.starts_with("ENR-"))
+                .map_or_else(
+                    || "Fix what it reports".to_owned(),
+                    |code| format!("`{CLI} explain {code}` says what to change"),
+                );
+            format!("Running it again as it is fails the same way. {explain}; then run the stage:")
         };
         console.err(&format!(
-            "{} {}{cause}.{extraction} Run this stage again alone: {}",
+            "{} {}{cause}.{extraction} {next} {}",
             name(step),
             match (stopped, held) {
                 (true, _) => "was cancelled",
@@ -745,6 +867,7 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
         "code",
         "retryable",
         "retry_class",
+        "limit",
         "provider_calls",
         "cache_hits",
         "cost_usd",
@@ -787,7 +910,8 @@ fn summary(answer: &Value) -> String {
                     .sum()
             });
         match rows {
-            Some(rows) => format!("{status}, {rows} row(s) written."),
+            // Not the number of new rows: a merge writes the earlier rows of a table again.
+            Some(rows) => format!("{status}, tables written with {rows} row(s) in all."),
             None => format!("{status}."),
         }
     };

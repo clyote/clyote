@@ -373,6 +373,11 @@ fn engine_diagnostic(error: TransformError) -> Diagnostic {
             let path = output
                 .as_deref()
                 .map_or_else(|| "/transform".to_owned(), output_path);
+            let code = match kind {
+                LimitKind::Duration => "CLY-TRANSFORM-STAGE-TIMEOUT",
+                _ => "CLY-TRANSFORM-LIMIT-EXCEEDED",
+            };
+            clyote_runtime::derived::note_refusal(code, Some(kind.name()));
             match kind {
                 LimitKind::Duration => diagnostic(
                     "CLY-TRANSFORM-STAGE-TIMEOUT",

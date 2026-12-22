@@ -6,7 +6,9 @@ format: parquet
 streams:
   - name: survey_memos
     path: gs://example-raw-bucket/herbarium/survey_memos/
-    primary_key: [survey_id, memo_id]
+    primary_key:
+      - survey_id
+      - memo_id
     columns:
       - name: survey_id
         type: string
@@ -28,7 +30,8 @@ streams:
         type: string
   - name: listed_memos
     path: gs://example-raw-bucket/raw/lists/listed_survey_memos/
-    primary_key: [memo_id]
+    primary_key:
+      - memo_id
     columns:
       - name: memo_id
         type: string

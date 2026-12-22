@@ -176,9 +176,123 @@ fn t49_a_transform_stage_is_added_and_is_the_stage_the_pipeline_loads() {
         text.contains("\ntransform:\n  pokemon-transform:\n"),
         "{text}"
     );
+    // The stream is written with overwrite, so the stage replaces its tables.
+    assert!(text.contains("\n      write_mode: overwrite\n"), "{text}");
+    let stage = &text[text.find("\ntransform:\n").unwrap()..];
+    assert!(
+        stage.find("\n    outputs:\n") < stage.find("\n    output:\n"),
+        "{stage}"
+    );
     let sql = bundle.0.join("pipelines/pokemon/sql/pokemon.sql");
     assert!(sql.is_file());
     // The Pipeline with the stage is a Pipeline `validate` accepts.
+    validates(&bundle);
+}
+
+/// The stages of `text` that replace their tables.
+fn replacing_stages(text: &str) -> usize {
+    text.split("\ntransform:\n")
+        .nth(1)
+        .map_or(0, |stages| stages.matches("write_mode: overwrite").count())
+}
+
+/// A stream that is appended keeps its rows, so a stage over it merges: the key is not written.
+#[test]
+fn a_stage_over_an_appended_stream_has_no_write_mode() {
+    let bundle = Bundle::new();
+    let appended = bundle.text().replace(
+        "sync_mode: full_refresh\n",
+        "sync_mode: full_refresh\n      write_mode: append\n",
+    );
+    assert!(appended.contains("write_mode: append"), "{appended}");
+    std::fs::write(bundle.pipeline(), appended).unwrap();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    let text = bundle.text();
+    assert_eq!(replacing_stages(&text), 0, "{text}");
+    assert!(!text.contains("\n    output:\n"), "{text}");
+    validates(&bundle);
+}
+
+/// The line that says so is printed with and without `--plan`.
+#[test]
+fn the_command_says_that_the_tables_are_replaced() {
+    let bundle = Bundle::new();
+    for extra in [&["--plan"][..], &[]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["create", "stage", "--kind", "transform", "--pipeline"])
+            .arg(bundle.pipeline())
+            .args(extra)
+            .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
+            .output()
+            .unwrap();
+        succeeded(&output);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("The stage's tables are replaced in each run."),
+            "{stdout}"
+        );
+    }
+}
+
+/// A `view` source is read as it is: a stage over it never replaces its tables.
+#[cfg(feature = "view")]
+#[test]
+fn a_stage_over_a_view_source_has_no_write_mode() {
+    let bundle = Bundle::new();
+    let manifest = bundle.0.join("manifests/origin/manifest.yaml");
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    std::fs::write(
+        &manifest,
+        "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: herbarium-memos\n  bucket: raw-bucket\n  format: parquet\nstreams:\n  - name: surveys\n",
+    )
+    .unwrap();
+    std::fs::write(
+        bundle.pipeline(),
+        "api_version: clyote/v1\nkind: pipeline\nid: pokemon\nsource:\n  manifest: origin\ndestination:\n  manifest: gcs\n  config:\n    bucket: derived-bucket\n    format: parquet\nstreams:\n  - name: surveys\n    sync_mode: incremental\ntransform:\n  first:\n    inputs:\n      - stream: surveys\n    outputs:\n      readings:\n        sql: sql/readings.sql\n        primary_key:\n          - leg_id\n        schema:\n          type: object\n          properties:\n            leg_id:\n              type: string\n          required:\n            - leg_id\n",
+    )
+    .unwrap();
+    let sql = bundle.0.join("pipelines/pokemon/sql/readings.sql");
+    std::fs::create_dir_all(sql.parent().unwrap()).unwrap();
+    std::fs::write(sql, "SELECT leg_id FROM surveys\n").unwrap();
+    // The view's own columns are not known offline, so the new stage reads the table of `first`.
+    succeeded(&bundle.add(&[
+        "--kind",
+        "transform",
+        "second",
+        "--stream",
+        "first:readings",
+    ]));
+    let text = bundle.text();
+    assert!(text.contains("\n  second:\n"), "{text}");
+    assert_eq!(replacing_stages(&text), 0, "{text}");
+}
+
+/// A stage reads the table another stage writes, and the file says which stage and which table.
+#[test]
+fn a_transform_stage_reads_the_table_of_another_stage() {
+    let bundle = Bundle::new();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    succeeded(&bundle.add(&[
+        "--kind",
+        "transform",
+        "second",
+        "--stream",
+        "pokemon",
+        "--stream",
+        "pokemon-transform:pokemon=first_pokemon",
+        "--transform-table",
+        "pokemon_two=pokemon",
+    ]));
+    let text = bundle.text();
+    assert!(
+        text.contains(
+            "\n      - stage: pokemon-transform\n        table: pokemon\n        as: first_pokemon\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("pokemon-transform--pokemon"), "{text}");
+    // The first stage reads the stream and replaces; the second reads a stage and does not.
+    assert_eq!(replacing_stages(&text), 1, "{text}");
     validates(&bundle);
 }
 
@@ -191,6 +305,96 @@ fn t49_an_enrich_stage_is_added_with_the_default_id_and_table() {
     assert!(text.contains("pokemon_enriched"), "{text}");
     assert!(text.contains("\n      max_tokens: 5000000\n"), "{text}");
     assert!(!text.contains("_clyote_enrich_"), "{text}");
+    validates(&bundle);
+}
+
+/// Raw, then transformed, then enriched: each stage is added by naming the table it reads, and a
+/// transform can read the table of a stage alone.
+#[test]
+fn a_stage_of_each_kind_reads_the_table_of_a_transform_stage() {
+    let bundle = Bundle::new();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    succeeded(&bundle.add(&[
+        "--kind",
+        "enrich",
+        "--stream",
+        "pokemon-transform:pokemon",
+        "--enrich-input",
+        "text:name",
+        "--enrich-model",
+        "my-project/us-central1/gemini-2.5-flash",
+        "--enrich-max-tokens",
+        "5000000",
+        "--enrich-key",
+        "name",
+    ]));
+    succeeded(&bundle.add(&[
+        "--kind",
+        "transform",
+        "second",
+        "--stream",
+        "pokemon-transform:pokemon",
+    ]));
+    let text = bundle.text();
+    assert!(
+        text.contains("\n    input:\n      stage: pokemon-transform\n      table: pokemon\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n      - stage: pokemon-transform\n        table: pokemon\n"),
+        "{text}"
+    );
+    assert!(text.contains("\n      pokemon_2:\n"), "{text}");
+    assert!(
+        bundle
+            .0
+            .join("pipelines/pokemon/sql/pokemon_2.sql")
+            .is_file()
+    );
+    validates(&bundle);
+
+    let before = bundle.files();
+    let output = bundle.add(&[
+        "--kind",
+        "enrich",
+        "third",
+        "--stream",
+        "pokemon-transform:nothing",
+        "--enrich-input",
+        "text:name",
+        "--enrich-model",
+        "p/l/n",
+        "--enrich-max-tokens",
+        "10",
+    ]);
+    assert_eq!(refusals(&output), ["CLY-STAGE-INPUT-INVALID"]);
+    assert!(
+        output_text(&output).contains("pokemon-transform:pokemon"),
+        "{}",
+        output_text(&output)
+    );
+    assert_eq!(bundle.files(), before);
+}
+
+/// A Pipeline with its keys at the top, as 0.2.0 wrote it, takes a stage of each kind too.
+#[test]
+fn a_stage_is_added_to_a_pipeline_with_its_keys_at_the_top() {
+    let bundle = Bundle::new();
+    let old = "api_version: clyote/v1\nkind: pipeline\nid: pokemon\nsource:\n  manifest: pokeapi\ndestination:\n  manifest: gcs\n  config:\n    bucket: example-bucket\n    format: parquet\nstreams:\n  - name: pokemon\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n";
+    std::fs::write(bundle.pipeline(), old).unwrap();
+    succeeded(&bundle.add(&["--kind", "transform"]));
+    succeeded(&bundle.add(&CLYOTE_ENRICH_FLAGS));
+    let text = bundle.text();
+    assert!(text.starts_with(old), "{text}");
+    assert!(
+        text[old.len()..].starts_with("\ntransform:\n  pokemon-transform:\n"),
+        "{text}"
+    );
+    assert!(text.contains("\n\nenrich:\n  pokemon-enrich:\n"), "{text}");
+    // The keys at the top say overwrite too; an enrich stage never takes the key.
+    let (transform, enrich) = text[old.len()..].split_once("\nenrich:\n").unwrap();
+    assert!(transform.contains("write_mode: overwrite"), "{transform}");
+    assert!(!enrich.contains("write_mode"), "{enrich}");
     validates(&bundle);
 }
 
@@ -208,7 +412,7 @@ fn t50_every_byte_outside_the_inserted_lines_is_kept() {
     );
     let inserted = &after[commented.len()..];
     assert!(
-        inserted.starts_with("transform:\n  pokemon-transform:\n"),
+        inserted.starts_with("\ntransform:\n  pokemon-transform:\n"),
         "{inserted}"
     );
     // A second stage lands inside the key that exists, and the bytes after it stay.

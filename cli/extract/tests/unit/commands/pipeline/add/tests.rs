@@ -119,6 +119,7 @@ fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
         stage: "pokemon-transform".to_owned(),
         files: files.iter().map(PathBuf::from).collect(),
         warning: None,
+        replaces_tables: false,
         planned: None,
     };
     let transform = next_step(&done(&["sql/pokemon.sql"]));

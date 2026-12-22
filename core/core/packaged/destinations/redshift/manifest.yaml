@@ -16,30 +16,64 @@ stability: experimental
 dual_source: false
 cdc_supported: false
 repair:
-  dedup: ["replace", "skip_existing", "when_changed"]
+  dedup:
+    - replace
+    - skip_existing
+    - when_changed
   commit: transaction
-write_modes: ["append", "overwrite"]
+write_modes:
+  - append
+  - overwrite
 formats: []
 schema_drift:
   typed_columns: true
-  additive: ["refuse"]
-  removal: ["refuse"]
-  widening: ["refuse"]
+  additive:
+    - refuse
+  removal:
+    - refuse
+  widening:
+    - refuse
 config_schema:
   type: object
   additionalProperties: false
-  required: ["region", "database", "s3_bucket", "iam_role_arn"]
+  required:
+    - region
+    - database
+    - s3_bucket
+    - iam_role_arn
   oneOf:
-    - {"required": ["cluster_identifier"]}
-    - {"required": ["workgroup_name"]}
+    - required:
+        - cluster_identifier
+    - required:
+        - workgroup_name
   properties:
-    region: {"type": "string", "minLength": 1}
-    database: {"type": "string", "minLength": 1}
-    target_schema: {"type": "string", "default": "public", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,126}$", "description": "The database schema of the stream tables and of the control table _clyote_control_objects."}
-    cluster_identifier: {"type": "string", "description": "Provisioned cluster. Excludes workgroup_name."}
-    workgroup_name: {"type": "string", "description": "Serverless workgroup. Excludes cluster_identifier."}
-    db_user: {"type": "string"}
-    secret_arn: {"type": "string"}
-    s3_bucket: {"type": "string", "minLength": 1, "description": "Bucket of the staged Parquet files."}
-    s3_prefix: {"type": "string"}
-    iam_role_arn: {"type": "string", "minLength": 1}
+    region:
+      type: string
+      minLength: 1
+    database:
+      type: string
+      minLength: 1
+    target_schema:
+      type: string
+      default: public
+      pattern: "^[A-Za-z_][A-Za-z0-9_]{0,126}$"
+      description: "The database schema of the stream tables and of the control table _clyote_control_objects."
+    cluster_identifier:
+      type: string
+      description: "Provisioned cluster. Excludes workgroup_name."
+    workgroup_name:
+      type: string
+      description: "Serverless workgroup. Excludes cluster_identifier."
+    db_user:
+      type: string
+    secret_arn:
+      type: string
+    s3_bucket:
+      type: string
+      minLength: 1
+      description: "Bucket of the staged Parquet files."
+    s3_prefix:
+      type: string
+    iam_role_arn:
+      type: string
+      minLength: 1

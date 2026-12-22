@@ -71,6 +71,7 @@ fn every_run_scoped_event_carries_run_id() {
             "conn",
             "pipeline.yaml",
             &clyote_core::more_pages::MorePages {
+                short_page: false,
                 stream: "memos".to_owned(),
                 evidence: "a next link".to_owned(),
             },

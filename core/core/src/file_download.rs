@@ -851,6 +851,7 @@ fn transport_failure(
             Attempt::Done(outcome(FileStatus::Failed, FileReason::Certificate))
         }
         ExecutionError::UnsafeRequest
+        | ExecutionError::EgressRefused(_)
         | ExecutionError::InsecureHttpRefused
         | ExecutionError::DownloadOriginRefused => {
             Attempt::Done(outcome(FileStatus::Skipped, FileReason::OriginRefused))

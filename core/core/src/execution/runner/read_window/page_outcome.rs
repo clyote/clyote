@@ -135,7 +135,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             self.report
                 .more_pages_by_stream
-                .insert(window.index, evidence);
+                .insert(window.index, (evidence, false));
         }
         if (matches!(self.mode, Mode::Check) && !parent) || (schema_sample && !collected.is_empty())
         {
@@ -220,7 +220,23 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .as_ref()
             .and_then(|reset| reset.limit)
             .is_some_and(|limit| *records_since_reset >= limit);
+        // Asked before the page is counted, with the size its request asked for.
+        let short = p.ends_short(page_state, page.items);
         if !p.next_page(page_state, &context, response, !reset_at_limit)? {
+            if short
+                && !parent
+                && !self.report.more_pages_by_stream.contains_key(&window.index)
+                && let Some(evidence) = crate::more_pages::short_page_evidence(
+                    page.headers,
+                    page.json,
+                    page_state.items_read(),
+                    stream.extraction.field_path(),
+                )
+            {
+                self.report
+                    .more_pages_by_stream
+                    .insert(window.index, (evidence, true));
+            }
             return Ok(PageFlow::Done);
         }
         if reset_at_limit {

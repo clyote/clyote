@@ -19,29 +19,69 @@ stability: experimental
 dual_source: false
 cdc_supported: false
 repair:
-  dedup: ["replace", "skip_existing", "when_changed"]
+  dedup:
+    - replace
+    - skip_existing
+    - when_changed
   commit: transaction
-write_modes: ["append", "overwrite"]
+write_modes:
+  - append
+  - overwrite
 formats: []
 schema_drift:
   typed_columns: true
-  additive: ["apply", "refuse"]
-  removal: ["keep", "refuse"]
-  widening: ["refuse"]
+  additive:
+    - apply
+    - refuse
+  removal:
+    - keep
+    - refuse
+  widening:
+    - refuse
 config_schema:
   type: object
   additionalProperties: false
-  required: ["account", "database"]
+  required:
+    - account
+    - database
   anyOf:
-    - {"required": ["user", "private_key_secret", "public_key_fingerprint"]}
-    - {"required": ["oauth_token_secret"]}
+    - required:
+        - user
+        - private_key_secret
+        - public_key_fingerprint
+    - required:
+        - oauth_token_secret
   properties:
-    account: {"type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(\\.[A-Za-z0-9][A-Za-z0-9_-]*){0,3}$", "description": "The account identifier, for example myorg-myaccount. Never a URL: requests go to https://<account>.snowflakecomputing.com and nowhere else."}
-    database: {"type": "string", "minLength": 1}
-    target_schema: {"type": "string", "minLength": 1, "default": "PUBLIC", "description": "The schema of the stream tables and of the control table clyote_control_objects."}
-    warehouse: {"type": "string"}
-    role: {"type": "string"}
-    user: {"type": "string", "description": "Key-pair authentication, with private_key_secret and public_key_fingerprint."}
-    private_key_secret: {"type": "string", "maxLength": 512, "description": "Secret field holding the private key; used with user.", "secret": true}
-    public_key_fingerprint: {"type": "string", "description": "Base64 SHA-256 fingerprint of the public key registered for the user."}
-    oauth_token_secret: {"type": "string", "maxLength": 512, "description": "Secret field holding an OAuth token; used instead of the key pair.", "secret": true}
+    account:
+      type: string
+      minLength: 1
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*(\\.[A-Za-z0-9][A-Za-z0-9_-]*){0,3}$"
+      description: "The account identifier, for example myorg-myaccount. Never a URL: requests go to https://<account>.snowflakecomputing.com and nowhere else."
+    database:
+      type: string
+      minLength: 1
+    target_schema:
+      type: string
+      minLength: 1
+      default: PUBLIC
+      description: "The schema of the stream tables and of the control table clyote_control_objects."
+    warehouse:
+      type: string
+    role:
+      type: string
+    user:
+      type: string
+      description: "Key-pair authentication, with private_key_secret and public_key_fingerprint."
+    private_key_secret:
+      type: string
+      maxLength: 512
+      description: "Secret field holding the private key; used with user."
+      secret: true
+    public_key_fingerprint:
+      type: string
+      description: "Base64 SHA-256 fingerprint of the public key registered for the user."
+    oauth_token_secret:
+      type: string
+      maxLength: 512
+      description: "Secret field holding an OAuth token; used instead of the key pair."
+      secret: true

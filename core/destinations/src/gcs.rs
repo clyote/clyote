@@ -38,7 +38,9 @@ impl DestinationRuntime for GcsRuntime {
         let mut objects = clyote_gcs::GcsObjectStore::new(
             destination.bucket.clone(),
             clyote_runtime::composition::gcs_client().map_err(RunFailure::Execution)?,
-        );
+        )
+        // Parts written at once (`write_parallelism`) each take a client of their own.
+        .with_writers(|| clyote_runtime::composition::gcs_client().ok());
         // Raw files land through the same bucket and prefix, one storage client per worker.
         if loaded.plan.lands_files() {
             objects = objects.with_file_sinks(std::sync::Arc::new(clyote_gcs::GcsFileSinks::new(

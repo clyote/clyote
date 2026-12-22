@@ -10,7 +10,7 @@ use std::{
 use clap::Subcommand;
 use clyote_core::{
     documents::read_document_value,
-    transform::{Tool, stages},
+    transform::{Tool, own_store, stages},
 };
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -281,8 +281,18 @@ fn folder_name(path: &Path) -> String {
         .to_owned()
 }
 
-/// Each pipeline or output a stage of `document` reads from another place, with the stage's id.
-fn read_elsewhere(document: &Value) -> Vec<(String, String)> {
+/// What a stage reads from another place.
+struct Elsewhere {
+    /// The stage that reads.
+    reader: String,
+    /// The Pipeline, or the output `<stage>--<table>`, it reads.
+    from: String,
+    /// `from` as a person reads it: `<table> of stage <stage>` for an input the file writes so.
+    shown: String,
+}
+
+/// Each pipeline or output a stage of `document` reads from another place.
+fn read_elsewhere(document: &Value) -> Vec<Elsewhere> {
     let mut found = Vec::new();
     for tool in Tool::ALL {
         for stage in stages(document, tool) {
@@ -294,8 +304,21 @@ fn read_elsewhere(document: &Value) -> Vec<(String, String)> {
                 .flatten()
                 .chain(stage.value.get("input"));
             for input in inputs {
-                if let Some(from) = input.get("pipeline").and_then(Value::as_str) {
-                    found.push((stage.id.to_owned(), from.to_owned()));
+                let text = |key: &str| input.get(key).and_then(Value::as_str);
+                let read = match (text("pipeline"), text("stage"), text("table")) {
+                    (Some(from), _, _) => Some((from.to_owned(), from.to_owned())),
+                    (None, Some(writer), Some(table)) => Some((
+                        format!("{writer}--{table}"),
+                        format!("{table} of stage {writer}"),
+                    )),
+                    _ => None,
+                };
+                if let Some((from, shown)) = read {
+                    found.push(Elsewhere {
+                        reader: stage.id.to_owned(),
+                        from,
+                        shown,
+                    });
                 }
             }
         }
@@ -382,14 +405,15 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
                     other.display()
                 ))
             })?;
-            if let Some((stage, from)) = read_elsewhere(&reader)
+            if let Some(found) = read_elsewhere(&reader)
                 .into_iter()
-                .find(|(_, from)| names.iter().any(|name| is_output_of(from, name)))
+                .find(|found| names.iter().any(|name| is_output_of(&found.from, name)))
             {
                 return Err(refused(format!(
-                    "stage {stage} of {} reads {from}, which this pipeline writes: remove that \
-                     stage first.",
-                    other.display()
+                    "stage {} of {} reads {}, which this pipeline writes: remove that stage first.",
+                    found.reader,
+                    other.display(),
+                    found.shown
                 )));
             }
         }
@@ -586,12 +610,14 @@ fn plan_stage(path: &Path, id: &str) -> Result<Removal, Refusal> {
             )));
         }
     };
-    if let Some((reader, from)) = read_elsewhere(&document)
+    if let Some(found) = read_elsewhere(&document)
         .into_iter()
-        .find(|(reader, from)| reader != id && is_output_of(from, id))
+        .find(|found| found.reader != id && is_output_of(&found.from, id))
     {
         return Err(refused(format!(
-            "stage {reader} reads {from}, which stage {id} writes: remove {reader} first."
+            "stage {reader} reads {}, which stage {id} writes: remove {reader} first.",
+            found.shown,
+            reader = found.reader
         )));
     }
 
@@ -632,9 +658,12 @@ fn plan_stage(path: &Path, id: &str) -> Result<Removal, Refusal> {
         kept,
         ..Removal::default()
     };
-    removal
-        .notes
-        .push("Tables the stage wrote at the destination are untouched.".to_owned());
+    // Removing the stage removes the only record of a destination it names, so the note says
+    // where that is.
+    removal.notes.push(match own_store(stage) {
+        Some(store) => format!("Tables the stage wrote to {store} are untouched."),
+        None => "Tables the stage wrote at the destination are untouched.".to_owned(),
+    });
     Ok(removal)
 }
 

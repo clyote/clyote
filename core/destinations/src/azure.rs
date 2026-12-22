@@ -57,10 +57,18 @@ impl DestinationRuntime for AzureBlobRuntime {
             serde_json::from_slice(&loaded.destination_bytes).map_err(|_| invalid())?;
         let config = AzureBlobConfig::parse(&document).map_err(|_| invalid())?;
         let secret = resolve_secret(&config, secrets, step::SECRET)?;
+        // Parts written at once (`write_parallelism`) each take a client of their own.
+        let writers = (config.clone(), secret.clone());
         let objects = ObjectStore::new(
             destination.bucket.clone(),
             client(&config, secret.as_deref(), step::CLIENT_DATA)?,
-        );
+        )
+        .with_writers(move || {
+            let (config, secret) = &writers;
+            config
+                .build_client(secret.as_deref(), clyote_http::current_egress_policy)
+                .ok()
+        });
         // The snapshot's manifests are written to, and read back from, the destination's own
         // container with the same client settings as the run. The store is opened before the
         // commit, so a client that cannot be built refuses the run and never leaves a committed

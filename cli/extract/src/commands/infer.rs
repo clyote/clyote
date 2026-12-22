@@ -17,6 +17,9 @@ enum InferCommand {
 }
 
 pub(crate) fn run(args: InferArgs) -> ExitCode {
-    let InferCommand::Schema(args) = args.command;
+    let InferCommand::Schema(mut args) = args.command;
+    if let Err(code) = args.subject.name_pipeline("infer schema") {
+        return code;
+    }
     manifest::finish(manifest::infer_schema::run(args).map(manifest::say_written))
 }

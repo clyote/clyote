@@ -23,12 +23,19 @@ pub(crate) fn mapper(
         .map(|policy| policy.output_schema(schema))
         .transpose()
         .map_err(|_| partition_failure())?;
-    mapping::Mapper::compile_with_metadata(effective_schema.as_ref().unwrap_or(schema), format)
+    let effective = effective_schema.as_ref().unwrap_or(schema);
+    mapping::Mapper::compile_with_metadata(effective, format)
         .map_err(|error| {
+            let mut at = error.path().replacen("/schema", path, 1);
+            if error.code() == "CLY-DESTINATION-MAPPING-UNSUPPORTED"
+                && let Some(name) = mapping::unsupported_property(effective, format)
+            {
+                at = format!("{at}/{}", crate::documents::pointer_segment(name));
+            }
             ValidationFailure(vec![diagnostic(
                 error.code(),
                 "destination",
-                error.path().replacen("/schema", path, 1),
+                at,
                 error.message(),
             )])
         })

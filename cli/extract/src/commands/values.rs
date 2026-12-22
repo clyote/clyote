@@ -41,7 +41,8 @@ impl Role {
 pub(crate) struct ValueDescription {
     /// The property name, dotted for a nested property.
     pub(crate) name: String,
-    /// The JSON pointer the diagnostics use for the value in the Pipeline.
+    /// The JSON pointer of the value in the Pipeline as `create pipeline` writes it, under
+    /// `extract`.
     pub(crate) path: String,
     pub(crate) kind: String,
     pub(crate) required: bool,
@@ -162,9 +163,9 @@ fn describe_leaf(
     role: Role,
 ) -> ValueDescription {
     let path = if secret {
-        format!("/{}/secrets/{}", role.as_str(), escape(dotted))
+        format!("/extract/{}/secrets/{}", role.as_str(), escape(dotted))
     } else {
-        let mut path = format!("/{}/config", role.as_str());
+        let mut path = format!("/extract/{}/config", role.as_str());
         for segment in segments {
             path.push('/');
             path.push_str(&escape(segment));

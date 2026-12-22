@@ -481,6 +481,12 @@ fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
     let stub_text = std::fs::read_to_string(&stub).unwrap();
     assert!(stub_text.contains("growth_topic_v1"), "{stub_text}");
     assert!(stub_text.contains("input.summary"), "{stub_text}");
+    assert!(
+        stub_text.contains("\n\nextract:\n  source:\n    manifest: ")
+            && stub_text.contains("\n  destination:\n")
+            && stub_text.contains("\n\nenrich:\n"),
+        "{stub_text}"
+    );
     let view = read_yaml(&manifest);
     assert_eq!(
         view["origin"]["pipeline_id"],

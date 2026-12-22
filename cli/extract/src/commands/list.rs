@@ -43,6 +43,7 @@ pub(crate) enum ListCommand {
         /// The most runs to list, newest first (1 to 100).
         #[arg(long, default_value_t = 10)]
         limit: u64,
+        /// Print the runs as JSON.
         #[arg(long)]
         json: bool,
     },

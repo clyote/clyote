@@ -146,3 +146,24 @@ fn planning_uses_the_json_functions_a_run_has() {
     let schema = plan_one("SELECT json_get_str(customer, 'a') AS a FROM orders").unwrap();
     assert_eq!(schema.field(0).data_type(), &DataType::Utf8);
 }
+
+#[test]
+fn the_tables_a_query_reads_are_named_without_its_common_table_expressions() {
+    let tables = |sql: &str| {
+        clyote_transform::table_references("out", sql)
+            .map(|tables| tables.into_iter().collect::<Vec<_>>())
+    };
+    assert_eq!(
+        tables(
+            "WITH recent AS (SELECT * FROM orders) \
+             SELECT * FROM recent r JOIN Customers c ON r.order_id = c.id"
+        )
+        .unwrap(),
+        ["customers", "orders"]
+    );
+    assert_eq!(tables("SELECT 1").unwrap(), Vec::<String>::new());
+    assert!(matches!(
+        tables("DELETE FROM orders"),
+        Err(PlanError::Syntax { .. })
+    ));
+}

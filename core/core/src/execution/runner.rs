@@ -834,6 +834,7 @@ impl ExecutionPlan {
                 && self.rotating_keys.is_empty()
                 // A continuing stream saves its pages through the run's one lease, in order.
                 && self.continuation.is_none()
+                && !self.partitions_first()
                 && self.parallel_streams_supported(indices, &cursor_states, now)
             {
                 indices
@@ -868,14 +869,7 @@ impl ExecutionPlan {
                     .copied()
                     .filter(|&index| {
                         let stream = self.execution_stream(index, &cursor_states, now);
-                        parallel_windows::eligible_stream(stream)
-                            && !(self.date_partitioning_of(index).is_some()
-                                && matches!(mode, Mode::Extract)
-                                && (!stream.transformations.is_empty()
-                                    || !matches!(
-                                        stream.schema_normalization,
-                                        super::plan::SchemaNormalization::None
-                                    )))
+                        self.windows_can_pool(index, stream, matches!(mode, Mode::Extract))
                     })
                     .collect::<Vec<_>>()
             } else {
@@ -1220,10 +1214,11 @@ impl ExecutionPlan {
             for (index, beyond) in &report.cursor_beyond_by_stream {
                 sink.cursor_beyond_ceiling(*index, *beyond);
             }
-            for (&index, evidence) in &report.more_pages_by_stream {
+            for (&index, (evidence, short_page)) in &report.more_pages_by_stream {
                 crate::more_pages::note(crate::more_pages::MorePages {
                     stream: self.streams[index].metric_stream.clone(),
                     evidence: evidence.clone(),
+                    short_page: *short_page,
                 });
             }
             for (index, classes) in &report.ignored_responses_by_stream {

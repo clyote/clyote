@@ -894,6 +894,14 @@ pub trait ObjectPort {
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn super::FileSinkProvider>> {
         None
     }
+
+    /// Another handle of this store, which a thread of its own may write immutable objects with
+    /// while the run's thread goes on. `None`, the default, keeps every write on the run's
+    /// thread: the answer of a store that supervises the run's lease or bounds a shared budget on
+    /// each call. A handle writes what this store writes, under the same rules.
+    fn fork_for_writer(&self) -> Option<Box<dyn ObjectPort + Send>> {
+        None
+    }
 }
 
 /// Write a part at the immutable name its commit pointer will reference.

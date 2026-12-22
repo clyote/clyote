@@ -24,6 +24,7 @@ mod help;
 mod maintenance;
 mod manifest;
 mod output;
+mod query;
 mod refusal;
 mod run;
 mod summary;
@@ -198,6 +199,13 @@ pub(crate) struct Tool {
     call: fn(&Server, &Arguments<'_>, &Value, &Admitted) -> Result<Reply, Stop>,
 }
 
+/// Whether a `run` call with these arguments may spend: `with_enrich`, or the enrich step, which
+/// is the same request for the enrich stages and nothing else.
+pub(crate) fn run_spends<'a>(argument: impl Fn(&str) -> Option<&'a Value>) -> bool {
+    argument("with_enrich") == Some(&Value::Bool(true))
+        || argument("step").and_then(Value::as_str) == Some("enrich")
+}
+
 impl Tool {
     pub(crate) fn class_for(&self, arguments: &Map<String, Value>) -> Class {
         let enabled = |name| arguments.get(name) == Some(&Value::Bool(true));
@@ -208,7 +216,7 @@ impl Tool {
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
             "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
-            "run" if enabled("with_enrich") => Class::Spends,
+            "run" if run_spends(|name| arguments.get(name)) => Class::Spends,
             "repair" if arguments.contains_key("abandon") => deletes("repair_abandon"),
             "repair" if catalog::replaces_rows(arguments) => catalog::REPAIR_REPLACE,
             // The command asks before every repair that writes.
@@ -425,14 +433,14 @@ impl<'a> Arguments<'a> {
         }
         // Without `confirm` the call is answered with the plan, which spends nothing.
         if tool.name == "run"
-            && arguments.get("with_enrich") == Some(&Value::Bool(true))
+            && run_spends(|name| arguments.get(name))
             && arguments.get("plan") != Some(&Value::Bool(true))
             && arguments.contains_key("confirm")
             && !arguments.contains_key("max_runs")
         {
             return Err(invalid(
                 "max_runs",
-                "Required with `with_enrich`: the number of runs that may spend is given, never assumed.".into(),
+                "Required with `with_enrich` or `step: enrich`: the number of runs that may spend is given, never assumed.".into(),
             ));
         }
         if tool.name == "ops_clean" && arguments.get("cache") == Some(&Value::Bool(true)) {
@@ -2294,6 +2302,11 @@ mod tests {
                 json!({"pipeline": "c", "with_enrich": true, "confirm": "c:enrich"}),
                 "max_runs",
             ),
+            (
+                "run",
+                json!({"pipeline": "c", "step": "enrich", "confirm": "c:enrich"}),
+                "max_runs",
+            ),
         ] {
             assert_eq!(
                 check(name, alone),
@@ -2318,13 +2331,21 @@ mod tests {
                 "run",
                 json!({"pipeline": "c", "with_enrich": true, "max_runs": 1}),
             ),
+            (
+                "run",
+                json!({"pipeline": "c", "step": "enrich", "plan": true}),
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "step": "enrich", "max_runs": 1}),
+            ),
         ] {
             assert_eq!(check(name, given), Ok(()), "{name}");
         }
     }
 
     /// One verb has one tool, so the class is that of the call: the form that writes nothing
-    /// reads, and only `with_enrich` spends.
+    /// reads, and only `with_enrich` and the enrich step spend.
     #[test]
     fn the_class_of_a_verb_follows_its_arguments() {
         let effect = |name: &str, value: Value| {
@@ -2335,6 +2356,10 @@ mod tests {
             ("run", json!({}), "writes_destination"),
             ("run", json!({"with_enrich": true}), "spends"),
             ("run", json!({"with_enrich": true, "plan": true}), "none"),
+            ("run", json!({"step": "enrich"}), "spends"),
+            ("run", json!({"step": "enrich", "plan": true}), "none"),
+            ("run", json!({"step": "extract"}), "writes_destination"),
+            ("run", json!({"step": "transform"}), "writes_destination"),
             ("run", json!({"plan": "true"}), "writes_destination"),
             ("repair", json!({"dedup": "skip_existing"}), "repair"),
             ("repair", json!({}), "repair_replace"),
@@ -2690,17 +2715,24 @@ mod tests {
 
         // What spends: without the typed confirmation, the command is told to only plan.
         let run = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
-        for confirm in [None, Some("orders"), Some("orders:enrich ")] {
-            let mut given = json!({"pipeline": "pipeline.yaml", "with_enrich": true});
-            if let Some(confirm) = confirm {
-                given["confirm"] = json!(confirm);
-                given["max_runs"] = json!(1);
+        // `with_enrich` and `step: enrich` ask the same thing, so both are confirmed alike.
+        for spending in [
+            json!({"pipeline": "pipeline.yaml", "with_enrich": true}),
+            json!({"pipeline": "pipeline.yaml", "step": "enrich"}),
+        ] {
+            for confirm in [None, Some("orders"), Some("orders:enrich ")] {
+                let mut given = spending.clone();
+                if let Some(confirm) = confirm {
+                    given["confirm"] = json!(confirm);
+                    given["max_runs"] = json!(1);
+                }
+                let (words, _) = started(run, given.as_object().unwrap());
+                let said: Vec<&str> = words.split_whitespace().collect();
+                assert!(said.contains(&"--with-enrich"), "{given}: {words}");
+                assert!(said.contains(&"--plan"), "{given}: {words}");
+                assert!(!said.contains(&"--yes"), "{given}: {words}");
+                assert!(!words.contains("--max-runs"), "{given}: {words}");
             }
-            let (words, _) = started(run, given.as_object().unwrap());
-            let said: Vec<&str> = words.split_whitespace().collect();
-            assert!(said.contains(&"--plan"), "{given}: {words}");
-            assert!(!said.contains(&"--yes"), "{given}: {words}");
-            assert!(!words.contains("--max-runs"), "{given}: {words}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -80,6 +80,7 @@ struct HistoryIndexArgs {
     /// Total deadline, including every archive read (1 to 86400 seconds).
     #[arg(long, default_value_t = 600)]
     timeout_seconds: u64,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }
@@ -94,6 +95,7 @@ struct HistoryAuditArgs {
     /// Total audit deadline, including every archive read (1 to 86400 seconds).
     #[arg(long, default_value_t = 60)]
     timeout_seconds: u64,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }

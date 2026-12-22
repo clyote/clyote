@@ -413,7 +413,7 @@ fn a_listed_private_host_still_needs_allow_hosts() {
     let refused_text = rendered(&refused);
     assert!(!refused.status.success(), "{refused_text}");
     assert!(
-        refused_text.contains("CLY-EXECUTION-UNSAFE-REQUEST"),
+        refused_text.contains("CLY-EXECUTION-EGRESS-REFUSED"),
         "{refused_text}"
     );
     // Named in allow_hosts as well, the same run reaches it.

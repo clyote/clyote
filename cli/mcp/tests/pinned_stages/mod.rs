@@ -203,9 +203,9 @@ fn a_pinned_pipeline_runs_its_stages_and_its_model_key_stays_inside() {
     let mut printed = Vec::new();
 
     // The extraction alone, pinned: the approved file runs, another digest does not.
-    let (ran, said) = by_hand(&work, &["--no-stages"], &wrong, false);
+    let (ran, said) = by_hand(&work, &["--step", "extract"], &wrong, false);
     assert!(!ran && said.contains(MISMATCH), "{said}");
-    let (ran, said) = by_hand(&work, &["--no-stages"], &approved, false);
+    let (ran, said) = by_hand(&work, &["--step", "extract"], &approved, false);
     assert!(ran, "{said}");
 
     // Each stage alone: another digest stops it before the model is called.
@@ -304,7 +304,7 @@ fn a_proposal_is_planned_before_it_is_paid_and_its_labels_are_asked_for_first() 
     let source = MockSource::start();
     let model = ChatStandIn::start();
     let approved = write_pipeline(&work, &source, &stages(&model.endpoint, CLASSIFICATION));
-    let (ran, said) = by_hand(&work, &["--no-stages"], &approved, false);
+    let (ran, said) = by_hand(&work, &["--step", "extract"], &approved, false);
     assert!(ran, "{said}");
 
     let mut session = server_for(&dir, &approved);

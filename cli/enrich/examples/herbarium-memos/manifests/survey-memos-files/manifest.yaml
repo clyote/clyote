@@ -4,7 +4,9 @@ format: parquet
 streams:
   - name: survey_memos
     path: gs://example-bucket/raw/herbarium/survey_memos/
-    primary_key: [surveyId, id]
+    primary_key:
+      - surveyId
+      - id
     columns:
       - name: surveyId
         type: string
@@ -24,7 +26,10 @@ streams:
         type: string
   - name: memo_skip
     path: gs://example-bucket/raw/skip_lists/analyzed_survey_memos/
-    primary_key: [pipeline, unit_id, survey_date]
+    primary_key:
+      - pipeline
+      - unit_id
+      - survey_date
     columns:
       - name: pipeline
         type: string

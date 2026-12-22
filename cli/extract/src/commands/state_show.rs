@@ -13,6 +13,7 @@ pub(crate) struct ShowStateArgs {
     /// Leave out the cursor values: show each cursor's kind, mode and partition count only.
     #[arg(long)]
     redact_cursors: bool,
+    /// Print the state as JSON.
     #[arg(long)]
     pub(crate) json: bool,
 }

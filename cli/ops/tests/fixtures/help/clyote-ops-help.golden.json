@@ -425,7 +425,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
       ],
       "conflicts": [
@@ -540,7 +541,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
       ],
       "conflicts": [
@@ -614,7 +616,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
       ],
       "conflicts": [
@@ -735,7 +738,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
       ],
       "conflicts": [
@@ -879,7 +883,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
       ],
       "conflicts": [
@@ -1028,7 +1033,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         }
       ],
       "conflicts": [

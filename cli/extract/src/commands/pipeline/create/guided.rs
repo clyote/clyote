@@ -121,7 +121,7 @@ pub(super) fn origin(
         ask_origin(args, prompter)?
     } else {
         return Err(missing(
-            "/source",
+            "/extract/source",
             "Give the source: --source ID, --from-openapi FILE|URL, or --url URL with --stream NAME.",
         ));
     };
@@ -143,7 +143,7 @@ pub(super) fn origin(
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
-            "/source",
+            "/extract/source",
             format!(
                 "{id} is a manifest this binary ships: read it with --source {id}, or choose another name."
             ),
@@ -317,7 +317,7 @@ fn draft_from_openapi(
                 openapi::Refusal::Document(message) => vec![Problem::new(
                     "CLY-MANIFEST-INVALID",
                     "source",
-                    "/source",
+                    "/extract/source",
                     format!("{location}: {message}"),
                 )],
                 openapi::Refusal::Flags(problems) => problems,
@@ -590,9 +590,9 @@ impl Scratch {
                 stream
             })
             .collect();
-        let pipeline = json!({"id": id, "source": source, "streams": streams});
+        let extract = json!({"source": source, "streams": streams});
         std::fs::create_dir_all(self.pipeline.parent().expect("a Pipeline has a folder"))
-            .and_then(|()| std::fs::write(&self.pipeline, render_pipeline(&pipeline)))
+            .and_then(|()| std::fs::write(&self.pipeline, render_pipeline(id, &extract)))
             .map_err(|_| "the draft Pipeline could not be staged".to_owned())
     }
 
@@ -716,7 +716,7 @@ fn look_at_the_api(
             )?),
             Err(fields) => {
                 return Err(missing(
-                    "/streams",
+                    "/extract/streams",
                     &format!(
                         "The response holds several lists ({}): give --records-path FIELD.",
                         fields.join(", ")
@@ -844,7 +844,7 @@ fn without_sample(
     Err(vec![Problem::new(
         "CLY-PIPELINE-SAMPLE-FAILED",
         "pipeline",
-        "/source",
+        "/extract/source",
         message,
     )])
 }

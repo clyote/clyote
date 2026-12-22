@@ -6021,3 +6021,17 @@ fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
         "clyote status orders.yaml"
     );
 }
+
+#[test]
+fn a_refused_host_is_named_under_the_failure_of_a_run() {
+    let line = refused_host_line("CLY-EXECUTION-EGRESS-REFUSED", Some("10.0.0.5")).expect("a line");
+    assert!(
+        line.contains("10.0.0.5") && line.contains("network.allow_hosts"),
+        "{line}"
+    );
+    assert_eq!(refused_host_line("CLY-SOURCE-HTTP", Some("10.0.0.5")), None);
+    assert_eq!(
+        refused_host_line("CLY-EXECUTION-EGRESS-REFUSED", None),
+        None
+    );
+}

@@ -454,6 +454,11 @@ pub enum ExecutionError {
     TemplateUnsupported,
     Configuration,
     UnsafeRequest,
+    /// The egress rules refused the host of a request: a private, loopback, link-local or local
+    /// name host that `network.allow_hosts` does not list, or a cloud metadata address. Nothing
+    /// was sent to it, and waiting cannot change that, so no retry path takes it. Holds the host
+    /// alone, never a credential, a path or a query.
+    EgressRefused(String),
     Collision,
     Budget,
     Deadline,
@@ -687,6 +692,14 @@ impl std::fmt::Display for FileLandingFault {
     }
 }
 impl ExecutionError {
+    /// The refusal of a request to `url` by the egress rules, with its host alone.
+    pub fn egress_refused(url: &url::Url) -> Self {
+        match url.host_str() {
+            Some(host) => Self::EgressRefused(host.chars().take(253).collect()),
+            None => Self::UnsafeRequest,
+        }
+    }
+
     /// The error a run reports when its sink refuses a page: `Sink`, except the dedup spill's own
     /// errors, which name what the operator must change.
     pub(crate) fn from_sink_page(error: Self) -> Self {
@@ -764,6 +777,7 @@ impl ExecutionError {
             Self::TemplateUnsupported => "CLY-EXECUTION-TEMPLATE-UNSUPPORTED",
             Self::Configuration => "CLY-EXECUTION-CONFIGURATION",
             Self::UnsafeRequest => "CLY-EXECUTION-UNSAFE-REQUEST",
+            Self::EgressRefused(_) => "CLY-EXECUTION-EGRESS-REFUSED",
             Self::Collision => "CLY-EXECUTION-COLLISION",
             Self::Budget => "CLY-RUN-BUDGET",
             Self::Deadline => "CLY-EXECUTION-DEADLINE",
@@ -890,6 +904,11 @@ impl std::fmt::Display for ExecutionError {
             Self::Mapping(error) => error.fmt(f),
             Self::SourceHttp(diagnostic) => write!(f, "{}: {diagnostic}", self.code()),
             Self::FileLanding(fault) => fault.fmt(f),
+            Self::EgressRefused(host) => write!(
+                f,
+                "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",
+                self.code()
+            ),
             Self::WithHttpContext { cause, diagnostic } => write!(f, "{cause}: {diagnostic}"),
             Self::WithOriginReadCause { primary, cause } => write!(f, "{primary}: {cause}"),
             Self::WithOriginDecodeCause { primary, cause } => write!(f, "{primary}: {cause}"),
@@ -971,7 +990,46 @@ pub fn retry_class(
         ) => "transient",
         Some("configuration_invalid" | CODE_OUTPUT_ROWS_INVALID) => "input",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
-        Some("CLY-EXECUTION-SECRET") => "config",
+        Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",
+        // The stage's refusals: a deadline or a cancellation may pass the next time; a limit or a
+        // destination setting stays until it is changed; the SQL and the rows stay until fixed.
+        // A replacement a stage refused reads the same committed rows again. An extraction's own
+        // empty overwrite is stored as `empty_overwrite_rejected` and is not listed: its source
+        // may answer with rows the next time.
+        Some(
+            "CLY-TRANSFORM-DEADLINE-EXCEEDED"
+            | "CLY-TRANSFORM-STAGE-TIMEOUT"
+            | "CLY-TRANSFORM-CANCELLED",
+        ) => "transient",
+        Some(
+            "CLY-TRANSFORM-LIMIT-EXCEEDED"
+            | "CLY-TRANSFORM-TARGET-MISSING"
+            | "CLY-TRANSFORM-FIELD-ID-INVALID"
+            | "CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE"
+            | "CLY-TRANSFORM-OUTPUT-PIPELINE-INVALID"
+            | "CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED",
+        ) => "config",
+        Some(
+            "CLY-TRANSFORM-INPUT-INVALID"
+            | "CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED"
+            | "CLY-TRANSFORM-SCHEMA-MISMATCH"
+            | "CLY-TRANSFORM-NON-FINITE-NUMBER"
+            | "CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED"
+            | "CLY-TRANSFORM-RESERVED-COLUMN"
+            | "CLY-TRANSFORM-REPLACE-INCOMPLETE"
+            | "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED",
+        ) => "input",
+        Some(code)
+            if [
+                "CLY-TRANSFORM-SQL-",
+                "CLY-TRANSFORM-PRIMARY-KEY-",
+                "CLY-TRANSFORM-ORDER-",
+            ]
+            .iter()
+            .any(|family| code.starts_with(family)) =>
+        {
+            "input"
+        }
         _ => "unknown",
     }
 }

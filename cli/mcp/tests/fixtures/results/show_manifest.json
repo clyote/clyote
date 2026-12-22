@@ -26,7 +26,7 @@
     "values": [
       {
         "name": "api_key",
-        "path": "/source/secrets/api_key",
+        "path": "/extract/source/secrets/api_key",
         "type": "string",
         "required": true,
         "secret": true,
@@ -37,7 +37,7 @@
       },
       {
         "name": "start_date",
-        "path": "/source/config/start_date",
+        "path": "/extract/source/config/start_date",
         "type": "string",
         "required": true,
         "secret": false,
@@ -50,7 +50,7 @@
       },
       {
         "name": "page_size",
-        "path": "/source/config/page_size",
+        "path": "/extract/source/config/page_size",
         "type": "integer",
         "required": false,
         "secret": false,

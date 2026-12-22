@@ -11,7 +11,10 @@ destination_type: clickhouse
 stability: experimental
 dual_source: false
 cdc_supported: false
-write_modes: ["append", "overwrite", "overwrite_deduped"]
+write_modes:
+  - append
+  - overwrite
+  - overwrite_deduped
 formats: []
 schema_drift:
   typed_columns: true
@@ -21,13 +24,39 @@ schema_drift:
 config_schema:
   type: object
   additionalProperties: false
-  required: ["url", "database", "user_secret", "password_secret"]
+  required:
+    - url
+    - database
+    - user_secret
+    - password_secret
   properties:
-    url: {"type": "string", "description": "https URL. Plain http only for a loopback host (127.0.0.1, ::1 or localhost) with allow_insecure_http_loopback."}
-    database: {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_]+$"}
-    user_secret: {"type": "string", "minLength": 1, "description": "Secret field holding the user name.", "secret": true}
-    password_secret: {"type": "string", "minLength": 1, "description": "Secret field holding the password.", "secret": true}
-    allow_insecure_http_loopback: {"type": "boolean", "default": false}
-    reject_empty_overwrite: {"type": "boolean", "default": true, "description": "Accepted only as true: an overwrite with no rows is always refused and the previous table is kept."}
-    use_json_type: {"type": "boolean", "default": false}
-    require_strict_lease: {"type": "boolean", "description": "Accepted only as false; true is refused."}
+    url:
+      type: string
+      description: "https URL. Plain http only for a loopback host (127.0.0.1, ::1 or localhost) with allow_insecure_http_loopback."
+    database:
+      type: string
+      maxLength: 128
+      pattern: "^[A-Za-z0-9_]+$"
+    user_secret:
+      type: string
+      minLength: 1
+      description: "Secret field holding the user name."
+      secret: true
+    password_secret:
+      type: string
+      minLength: 1
+      description: "Secret field holding the password."
+      secret: true
+    allow_insecure_http_loopback:
+      type: boolean
+      default: false
+    reject_empty_overwrite:
+      type: boolean
+      default: true
+      description: "Accepted only as true: an overwrite with no rows is always refused and the previous table is kept."
+    use_json_type:
+      type: boolean
+      default: false
+    require_strict_lease:
+      type: boolean
+      description: "Accepted only as false; true is refused."

@@ -758,12 +758,34 @@ fn a_csv_destination_runs_twice_through_the_binary() {
     assert_eq!(status["state"], "succeeded");
     assert_eq!(status["run_id"], second["run_id"]);
 
-    let reset = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["reset", "state", "--pipeline"])
-        .arg(&pipeline)
-        .args(["--stream", "items", "--yes"])
-        .output()
-        .unwrap();
+    let reset_state = |tail: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["reset", "state", "--pipeline"])
+            .arg(&pipeline)
+            .args(tail)
+            .output()
+            .unwrap()
+    };
+    // A stream the Pipeline does not have is refused before any write, by the plan too.
+    let before = pointer(&workspace.raw(), "raw-items");
+    for tail in [
+        ["--stream", "itms", "--yes"],
+        ["--stream", "itms", "--plan"],
+    ] {
+        let refused = reset_state(&tail);
+        assert_eq!(refused.status.code(), Some(2), "{}", rendered(&refused));
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(
+            stderr.contains("CLY-STATE-RESET-STREAM-UNKNOWN")
+                && stderr.contains("Known streams: items."),
+            "{stderr}"
+        );
+    }
+    let planned = reset_state(&["--stream", "items", "--plan"]);
+    assert!(planned.status.success(), "{}", rendered(&planned));
+    assert_eq!(before, pointer(&workspace.raw(), "raw-items"));
+
+    let reset = reset_state(&["--stream", "items", "--yes"]);
     assert!(reset.status.success(), "{}", rendered(&reset));
     assert!(String::from_utf8_lossy(&reset.stdout).contains("Cleared cursor checkpoint: yes."));
 }

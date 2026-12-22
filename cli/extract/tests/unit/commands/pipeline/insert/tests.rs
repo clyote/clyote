@@ -43,6 +43,7 @@ fn a_stage_is_appended_when_the_tool_key_is_absent_and_every_other_byte_stays() 
     assert_eq!(
         only_inserted(FILE, &after),
         [
+            "",
             "transform:",
             "  tickets-raw-transform:",
             "    inputs:",
@@ -59,7 +60,20 @@ fn a_file_without_a_final_newline_gets_one_before_the_stage() {
     let text = FILE.trim_end();
     let after = insert(text, "enrich", "a").unwrap();
     assert!(after.starts_with(text));
-    assert!(after[text.len()..].starts_with("\nenrich:\n"));
+    assert!(after[text.len()..].starts_with("\n\nenrich:\n"));
+}
+
+#[test]
+fn a_new_block_has_one_blank_line_before_it_in_both_forms_of_a_file() {
+    for text in [
+        "id: x\nstreams: []\n",
+        "id: x\nstreams: []\n\n",
+        "id: x\n\nextract:\n  streams:\n    - name: tickets\n",
+    ] {
+        let after = insert(text, "transform", "s").unwrap();
+        let expected = format!("{}\n\ntransform:\n  s:\n", text.trim_end());
+        assert!(after.starts_with(&expected), "{after}");
+    }
 }
 
 const WITH_BLOCK: &str = "id: x\ntransform:   # stages\n  first:\n    inputs: [{\"stream\":\"a\"}]\n\n    # keep\n    outputs: {}\n  # trailing comment\n\nstreams: []\nlimits: {}\n";
@@ -109,12 +123,12 @@ fn crlf_files_keep_their_line_endings() {
     let text = FILE.replace('\n', "\r\n");
     let after = insert(&text, "transform", "s").unwrap();
     assert!(after.starts_with(&text));
-    assert!(!after[text.len()..].contains("\n\n") && after[text.len()..].lines().count() == 7);
+    assert!(!after[text.len()..].contains("\n\n") && after[text.len()..].lines().count() == 8);
     assert!(after[text.len()..].replace("\r\n", "").find('\n').is_none());
 }
 
 /// A stage is written the way a person writes one: a block, commented, with every key of a mapping
-/// on its own line and a short list on the line of its key.
+/// and every item of a list on its own line.
 #[test]
 fn a_stage_is_block_yaml_with_its_comments() {
     let fields = vec![(
@@ -136,7 +150,7 @@ fn a_stage_is_block_yaml_with_its_comments() {
     let after = insert_stage("id: x\n", "transform", "s", &fields, &notes).unwrap();
     assert_eq!(
         after,
-        "id: x\ntransform:\n  s:\n    outputs:\n      tickets:\n        sql: sql/tickets.sql\n        # Keep those that identify a row.\n        primary_key: [id]\n        schema:\n          type: object\n          properties:\n            id:\n              type: integer\n            state:\n              type: [string, \"null\"]\n          required: [id, state]\n"
+        "id: x\n\ntransform:\n  s:\n    outputs:\n      tickets:\n        sql: sql/tickets.sql\n        # Keep those that identify a row.\n        primary_key:\n          - id\n        schema:\n          type: object\n          properties:\n            id:\n              type: integer\n            state:\n              type:\n                - string\n                - \"null\"\n          required:\n            - id\n            - state\n"
     );
     let read: Value = serde_saphyr::from_str(&after).unwrap();
     assert_eq!(read["transform"]["s"]["outputs"], fields[0].1);

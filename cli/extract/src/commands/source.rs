@@ -1,7 +1,7 @@
 //! The source manifests of a bundle and the ones this binary ships: `list manifests`,
 //! `show manifest` and `create manifest --from-registry`. The first two read files only and write
 //! nothing; the last writes one manifest.
-use super::source_index::Index;
+use super::source_index::{Index, MANIFEST_FILE};
 #[cfg(feature = "http")]
 use super::source_pull;
 use super::values::{Role, text_of, values_of};
@@ -65,11 +65,24 @@ pub(crate) fn shipped(id: &str) -> Option<&'static [u8]> {
         .map(|(_, _, bytes)| *bytes)
 }
 
+/// Whether `digest` is the manifest of a published version of `id`: a project made by an earlier
+/// release holds the version that release shipped.
+fn is_published(index: &Index, id: &str, digest: &str) -> bool {
+    index.versions(id).iter().any(|entry| {
+        entry
+            .files
+            .iter()
+            .any(|file| file.name == MANIFEST_FILE && file.sha256 == digest)
+    })
+}
+
 /// Every source manifest of the bundle and every shipped one, sorted by id. A local manifest under
-/// a shipped id is listed once, as local; it shadows the shipped one when its bytes differ.
+/// a shipped id is listed once, as local; it shadows the shipped one when its bytes are neither the
+/// shipped ones nor those of a published version.
 pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
     let mut found: Vec<SourceManifest> = Vec::new();
     let folder = dir.join("manifests");
+    let index = Index::embedded();
     if folder.is_dir() {
         let entries =
             std::fs::read_dir(&folder).map_err(|_| "the manifests folder could not be read")?;
@@ -84,8 +97,9 @@ pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
             let Ok(bytes) = std::fs::read(&file) else {
                 continue;
             };
-            let shadows_shipped =
-                shipped(&id).is_some_and(|shipped| sha256_hex(shipped) != sha256_hex(&bytes));
+            let digest = sha256_hex(&bytes);
+            let shadows_shipped = shipped(&id).is_some_and(|shipped| sha256_hex(shipped) != digest)
+                && !is_published(&index, &id, &digest);
             found.push(SourceManifest {
                 path: Some(format!("manifests/{id}/manifest.yaml")),
                 id,

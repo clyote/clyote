@@ -69,6 +69,7 @@ pub(crate) struct RepartitionArgs {
     /// Whole operation deadline in seconds.
     #[arg(long, default_value_t = 900)]
     timeout_seconds: u64,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }

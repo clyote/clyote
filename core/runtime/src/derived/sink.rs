@@ -157,6 +157,10 @@ impl CaptureSink {
                         "transform: {} at {}: {} ({bytes} bytes spooled, limit {max_bytes})",
                         refusal.code, refusal.path, refusal.message
                     );
+                    super::note_refusal(
+                        refusal.code,
+                        Some(clyote_core::product::env::DEDUP_SPILL_MAX_BYTES),
+                    );
                     self.refusal = Some(refusal);
                     note_failure(STAGE_COMPONENT, INPUT_BUFFER, &ExecutionError::Budget);
                     Err(ExecutionError::Budget)
@@ -178,6 +182,7 @@ impl CaptureSink {
                 "transform: {} at {}: {} ({held} bytes held, budget {})",
                 refusal.code, refusal.path, refusal.message, self.memory_limit
             );
+            super::note_refusal(refusal.code, Some("max_memory_bytes"));
             self.refusal = Some(refusal);
             note_failure(STAGE_COMPONENT, INPUT_BUFFER, &ExecutionError::Budget);
             return Err(ExecutionError::Budget);

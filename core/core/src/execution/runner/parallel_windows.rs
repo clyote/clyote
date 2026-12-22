@@ -27,7 +27,7 @@ use std::{
 type WindowTask = (usize, (Map<String, Value>, usize), Arc<Mutex<WorkerPorts>>);
 
 /// A stream may use the window pool once its runtime partition is known.
-pub(super) fn eligible_stream(stream: &execution::Stream) -> bool {
+fn eligible_stream(stream: &execution::Stream) -> bool {
     stream.partition.is_none()
         && stream.async_retriever.is_none()
         && !stream
@@ -37,6 +37,30 @@ pub(super) fn eligible_stream(stream: &execution::Stream) -> bool {
         && stream.cursor.as_ref().is_some_and(|cursor| {
             cursor.kind == CursorKind::Datetime && cursor.step.is_some() && !cursor.data_feed
         })
+}
+
+impl execution::ExecutionPlan {
+    /// Whether the windows of stream `index` may be read at once, as far as the plan can say: a
+    /// stepped datetime cursor whose windows are independent requests, no rotating key, and, for
+    /// an extraction, no daily partitions over records the stream changes. Under `parallel` a
+    /// stream that lands files reads its windows in turn: the number goes to its downloads.
+    pub(in crate::execution) fn windows_can_pool(
+        &self,
+        index: usize,
+        stream: &execution::Stream,
+        extracts: bool,
+    ) -> bool {
+        eligible_stream(stream)
+            && self.rotating_keys.is_empty()
+            && !(self.parallel_reads.is_some() && self.file_landing.of(index).is_some())
+            && !(extracts
+                && self.date_partitioning_of(index).is_some()
+                && (!stream.transformations.is_empty()
+                    || !matches!(
+                        stream.schema_normalization,
+                        execution::plan::SchemaNormalization::None
+                    )))
+    }
 }
 
 /// How long before the run's work deadline a window worker stops, so the windows already
@@ -89,6 +113,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && self.plan.rotating_keys.is_empty()
             && self.sample_max_records.is_none()
             && eligible_stream(window.stream)
+            && !(self.plan.parallel_reads.is_some()
+                && self.plan.file_landing.of(window.index).is_some())
             && window.partition.is_empty()
             && !self.window_workers.is_empty()
     }

@@ -6,7 +6,7 @@
 //! The checks that follow report against those merged values. This step names the document the
 //! author wrote and the path inside it, so no diagnostic of a load carries a merged name.
 use super::*;
-use crate::documents::pointer_segment;
+use crate::documents::{authored_pointer, pointer_segment};
 
 /// The stream names of a Pipeline document, in the order of its `streams` list.
 pub(super) struct Written {
@@ -14,6 +14,10 @@ pub(super) struct Written {
     /// For a Pipeline with blocks: the names written under `destination.secrets`. `None` for the
     /// three-document form, where each document keeps the fields it was written with.
     destination_secrets: Option<Vec<String>>,
+    /// The keys the file writes under `extract`, whose pointers name it.
+    under_extract: &'static [&'static str],
+    /// The pointer of the stage whose own `destination` was loaded as the Pipeline's.
+    stage: Option<String>,
 }
 
 impl Written {
@@ -34,6 +38,8 @@ impl Written {
         Self {
             streams,
             destination_secrets: None,
+            under_extract: &[],
+            stage: None,
         }
     }
 
@@ -43,12 +49,28 @@ impl Written {
         self
     }
 
+    /// The same, for a file that writes `keys` under `extract`.
+    pub(super) fn under_extract(mut self, keys: &'static [&'static str]) -> Self {
+        self.under_extract = keys;
+        self
+    }
+
+    /// The same, for a Pipeline that loads the `destination` of the stage at `stage`.
+    pub(super) fn in_stage(mut self, stage: Option<String>) -> Self {
+        self.stage = stage;
+        self
+    }
+
     /// `failure` with every diagnostic of a merged value moved to the document it was written in.
     pub(super) fn locate(&self, mut failure: ValidationFailure) -> ValidationFailure {
         for diagnostic in &mut failure.0 {
             self.locate_one(diagnostic);
         }
-        failure
+        // Before `extract`: a destination the stage writes is not one of the extraction's.
+        if let Some(stage) = &self.stage {
+            failure = in_stage(failure, stage);
+        }
+        authored(failure, self.under_extract)
     }
 
     fn locate_one(&self, diagnostic: &mut Diagnostic) {
@@ -147,6 +169,32 @@ impl Written {
             None => "/streams".to_owned(),
         }
     }
+}
+
+/// `failure` with each Pipeline pointer into `destination` where the stage at `stage` writes it.
+pub(super) fn in_stage(mut failure: ValidationFailure, stage: &str) -> ValidationFailure {
+    for diagnostic in &mut failure.0 {
+        if diagnostic.document == "pipeline"
+            && let Some(rest) = diagnostic.path.strip_prefix("/destination")
+            && (rest.is_empty() || rest.starts_with('/'))
+        {
+            diagnostic.path = format!("{stage}{}", diagnostic.path);
+        }
+    }
+    failure
+}
+
+/// `failure` with each Pipeline pointer into one of `keys`, the keys the file writes under
+/// `extract`, as the author wrote it.
+pub(super) fn authored(mut failure: ValidationFailure, keys: &[&str]) -> ValidationFailure {
+    for diagnostic in &mut failure.0 {
+        if diagnostic.document == "pipeline"
+            && let Some(path) = authored_pointer(&diagnostic.path, keys)
+        {
+            diagnostic.path = path;
+        }
+    }
+    failure
 }
 
 #[cfg(test)]

@@ -29,9 +29,43 @@ pub(crate) struct StreamInfo {
     pub(crate) primary_key: Vec<Vec<String>>,
 }
 
+/// One table a stage of the Pipeline writes, as another stage reads it.
+pub(crate) struct StageTable {
+    pub(crate) stage: String,
+    pub(crate) table: String,
+    /// The columns the stage declares for the table; absent when it declares none, as an enrich
+    /// stage may, whose columns are computed.
+    pub(crate) schema: Option<Value>,
+    pub(crate) primary_key: Vec<String>,
+}
+
+impl StageTable {
+    /// The table `--stream` names as `STAGE:TABLE`, or as `<stage>--<table>:TABLE`.
+    fn find<'a>(tables: &'a [Self], place: &str, table: &str) -> Option<&'a Self> {
+        tables.iter().find(|written| {
+            written.table == table
+                && (place == written.stage || place == format!("{}--{table}", written.stage))
+        })
+    }
+
+    /// Every table, as `--stream` names it, for a refusal.
+    fn listed(tables: &[Self]) -> String {
+        let listed: Vec<String> = tables
+            .iter()
+            .map(|written| format!("{}:{}", written.stage, written.table))
+            .collect();
+        if listed.is_empty() {
+            "none".to_owned()
+        } else {
+            listed.join(", ")
+        }
+    }
+}
+
 /// A stage the flags describe: its id, the value of each of its keys in the order to write them,
 /// the comments to write above keys, and the starter files it needs beside the Pipeline file (path
 /// relative to that file, content).
+#[derive(Clone)]
 pub(crate) struct Built {
     pub(crate) id: String,
     pub(crate) fields: Vec<(String, Value)>,

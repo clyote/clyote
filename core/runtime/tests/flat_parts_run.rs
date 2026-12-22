@@ -20,7 +20,7 @@ use sha2::Digest;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::Duration;
 
@@ -39,6 +39,10 @@ struct Bucket {
     /// The cut copies land just before the next copy is carried out.
     land_before_next_copy: Arc<AtomicBool>,
     raw_counts_after_copy: Arc<Mutex<Vec<usize>>>,
+    /// Handles given to threads that write parts.
+    forks: Arc<AtomicUsize>,
+    /// A part whose name ends like this is refused.
+    refuse_part: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl Bucket {
@@ -149,8 +153,17 @@ impl ObjectPort for Bucket {
         bytes: Vec<u8>,
         timeout: Duration,
     ) -> Result<u64, ExecutionError> {
+        let refused = *self.refuse_part.lock().unwrap();
+        if refused.is_some_and(|suffix| path.ends_with(suffix)) {
+            return Err(ExecutionError::Sink);
+        }
         self.create_immutable(path, bytes, timeout)
             .map_err(|_| ExecutionError::Sink)
+    }
+
+    fn fork_for_writer(&self) -> Option<Box<dyn ObjectPort + Send>> {
+        self.forks.fetch_add(1, Ordering::SeqCst);
+        Some(Box::new(self.clone()))
     }
 }
 
@@ -366,6 +379,19 @@ fn run(
     minute: u32,
     replies: Vec<(u16, Value)>,
 ) -> Result<clyote_core::commit::RunManifest, clyote_core::commit::RunFailure> {
+    let parts = clyote_formats::BatchLimits::run_default();
+    run_cutting(bucket, loaded, run_id, minute, replies, parts)
+}
+
+/// [`run`] with the size of the staged parts given.
+fn run_cutting(
+    bucket: &Bucket,
+    loaded: &clyote_core::ValidatedConfiguration,
+    run_id: &str,
+    minute: u32,
+    replies: Vec<(u16, Value)>,
+    parts: clyote_formats::BatchLimits,
+) -> Result<clyote_core::commit::RunManifest, clyote_core::commit::RunFailure> {
     let mut control = bucket.clone();
     clyote_runtime::object::run_staging_parts(
         loaded,
@@ -373,7 +399,7 @@ fn run(
         &format!("{run_id}-attempt"),
         "worker",
         &Limits::default(),
-        clyote_formats::BatchLimits::run_default(),
+        parts,
         bucket.clone(),
         &mut control,
         &mut Replies(replies.into()),
@@ -1636,5 +1662,81 @@ mod events {
         ids.dedup();
         assert_eq!(ids.len(), published.ids.len(), "no event id repeats");
         assert_eq!(bucket.under(RAW).len(), 1, "raw holds the newest view only");
+    }
+}
+
+/// One run of a new pipeline that cuts a part every two records and writes `writes` of them at
+/// once.
+fn run_writing(
+    bucket: &Bucket,
+    partitioned: bool,
+    writes: usize,
+) -> Result<clyote_core::commit::RunManifest, clyote_core::commit::RunFailure> {
+    let mut loaded = loaded_with("parallel-writes", "append", partitioned, false, false);
+    loaded.write_parallelism = writes;
+    let items = (0..12)
+        .map(|id| json!({"id": id, "updated_at": format!("2026-11-{}T08:00:00Z", 10 + id / 3)}))
+        .collect::<Vec<_>>();
+    let parts = clyote_formats::BatchLimits {
+        records: 2,
+        ..clyote_formats::BatchLimits::run_default()
+    };
+    let replies = vec![(200, json!({ "items": items }))];
+    run_cutting(bucket, &loaded, "run-1", 0, replies, parts)
+}
+
+#[test]
+fn writing_parts_at_once_commits_what_writing_them_in_turn_commits() {
+    for partitioned in [false, true] {
+        let committed = |writes| {
+            let bucket = Bucket::default();
+            let manifest = run_writing(&bucket, partitioned, writes).unwrap();
+            assert_eq!(manifest.status, TerminalStatus::Succeeded);
+            // The generation is the store's write counter, so it follows the order of the writes.
+            let objects = pointer_of(&bucket, "parallel-writes").streams["[null,\"items\"]"]
+                .objects
+                .iter()
+                .map(|object| {
+                    (
+                        object.path.clone(),
+                        object.sha256.clone(),
+                        object.bytes,
+                        object.records,
+                    )
+                })
+                .collect::<Vec<_>>();
+            (objects, bucket.forks.load(Ordering::SeqCst))
+        };
+        let (in_turn, no_forks) = committed(1);
+        let (at_once, forks) = committed(8);
+        assert!(in_turn.len() >= 6);
+        assert_eq!(at_once, in_turn);
+        assert_eq!(no_forks, 0);
+        assert!(forks > 0);
+    }
+}
+
+#[test]
+fn a_refused_part_commits_nothing_whether_written_in_turn_or_at_once() {
+    for writes in [1, 8] {
+        for refused in [
+            "part-00000.parquet",
+            "part-00003.parquet",
+            "part-00005.parquet",
+        ] {
+            let bucket = Bucket::default();
+            *bucket.refuse_part.lock().unwrap() = Some(refused);
+            if let Ok(manifest) = run_writing(&bucket, false, writes) {
+                assert_eq!(manifest.status, TerminalStatus::Failed);
+            }
+            assert!(
+                bucket
+                    .get("pipelines/parallel-writes/commit-pointer.json")
+                    .is_none_or(|stored| clyote_core::commit::parse_pointer_object(&stored)
+                        .unwrap()
+                        .streams
+                        .is_empty())
+            );
+        }
     }
 }

@@ -4,7 +4,7 @@
 //! `cli/mcp/tests/fixtures/results/`: `infer_schema` and `detect_pagination` (the loopback source
 //! answers them with a refusal or a manifest depending on its pages:
 //! `the_manifest_tools_return_what_the_commands_print` accepts both). `create_manifest` with
-//! `from_registry` reads the public repository and is checked by no test here.
+//! `from_registry` reads the public `clyote-sources` repository and is checked by no test here.
 
 use serde_json::json;
 

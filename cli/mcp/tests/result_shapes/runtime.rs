@@ -18,6 +18,7 @@ pub(super) const CHECKED: &[&str] = &[
     "explain",
     "list_streams",
     "sample",
+    "query",
     "check",
     "reset_state",
     "run",

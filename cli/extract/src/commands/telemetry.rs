@@ -166,8 +166,8 @@ pub(crate) fn emit_schema_undeclared(
     }
 }
 
-/// The structured event of a stream that does not paginate and whose response said there is
-/// more: the stream and what a person can do, never a response value beyond a record count.
+/// The structured event of a stream whose read ended although its response said there is more:
+/// the stream and what a person can do, never a response value beyond a record count.
 pub(crate) fn emit_more_pages(
     run_id: &str,
     pipeline_id: &str,

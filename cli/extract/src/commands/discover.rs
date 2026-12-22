@@ -11,6 +11,7 @@ pub(crate) struct DiscoverArgs {
     /// Pipeline document; it names its source and destination.
     #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
+    /// Print the streams as JSON.
     #[arg(long)]
     pub(crate) json: bool,
 }

@@ -112,7 +112,8 @@ pub fn stream_names(loaded: &ValidatedConfiguration) -> Option<BTreeMap<usize, S
 /// The synthetic pipeline of each output table: one stream named for the table, from the
 /// in-memory family, written with `append_deduped` to the pipeline's destination. The table's
 /// schema is the pipeline's `output.stream_schemas.<table>`, which the output run takes as its
-/// one `schema`.
+/// one `schema`. The outputs of a stage that replaces its tables are full refreshes, written
+/// `overwrite_deduped`.
 ///
 /// `content_identity` is true when the input rows carry no identity of their own (a `files`
 /// source): an output row's raw ID, and with it its event version, is then its content, so it is the
@@ -135,8 +136,14 @@ pub fn output_configurations(
                     "The pipeline ID joined with the output table name is not a valid pipeline ID: it is too long or holds a character a pipeline ID does not allow.",
                 ));
             }
-            let documents =
-                output_documents_for(&pipeline_id, &destination, output, outputs.len() > 1);
+            let replacement = loaded.plan.replacement();
+            let documents = documents_of(
+                &pipeline_id,
+                &destination,
+                output,
+                outputs.len() > 1,
+                replacement.is_some(),
+            );
             let mut output_loaded = clyote_core::load_pipeline_with_family(
                 &documents.pipeline,
                 Path::new("derived-pipeline.json"),
@@ -150,6 +157,9 @@ pub fn output_configurations(
                 .expect("outer plan resources stay valid for output plan");
             if content_identity {
                 output_loaded.plan.set_content_record_identity();
+            }
+            if let Some(replacement) = replacement {
+                output_loaded.plan.set_replacement(replacement);
             }
             Ok(OutputConfig {
                 table: output.table.clone(),
@@ -189,12 +199,25 @@ pub fn output_documents_for(
     output: &OutputSpec,
     several_outputs: bool,
 ) -> OutputDocuments {
+    documents_of(pipeline_id, destination, output, several_outputs, false)
+}
+
+fn documents_of(
+    pipeline_id: &str,
+    destination: &Value,
+    output: &OutputSpec,
+    several_outputs: bool,
+    replaces: bool,
+) -> OutputDocuments {
     let table = &output.table;
     let mut config =
         json!({"table": table, "primary_key": output.primary_key, "slot": pipeline_id});
     if let (Some(column), Some(kind)) = (&output.order_by, output.order_kind()) {
         config["order_by"] = json!(column);
         config["order_kind"] = json!(kind);
+    }
+    if replaces {
+        config["replace"] = json!(true);
     }
     let family = json!({
         "api_version": clyote_core::product::document::API_VERSION,
@@ -218,7 +241,20 @@ pub fn output_documents_for(
     owned.remove("stream_overrides");
     owned.insert("schema".to_owned(), output.schema.clone());
     // The retry safety of an output rests on this mode and the table's primary key.
-    owned.insert("write_mode".to_owned(), json!("append_deduped"));
+    let (write_mode, sync_mode) = if replaces {
+        // These shape how rows are merged into committed ones, and a replacement merges none.
+        for key in [
+            "compact_every_runs",
+            "incremental_merge",
+            "resume_full_refresh",
+        ] {
+            kept.remove(key);
+        }
+        ("overwrite_deduped", "full_refresh")
+    } else {
+        ("append_deduped", "incremental")
+    };
+    owned.insert("write_mode".to_owned(), json!(write_mode));
     if several_outputs
         && destination.get("table").and_then(Value::as_str) == Some("iceberg")
         && let Some(iceberg) = kept.get_mut("iceberg").and_then(Value::as_object_mut)
@@ -261,7 +297,7 @@ pub fn output_documents_for(
         ("destination".to_owned(), Value::Object(block)),
         (
             "streams".to_owned(),
-            json!([{"name": table, "sync_mode": "incremental"}]),
+            json!([{"name": table, "sync_mode": sync_mode}]),
         ),
         ("output".to_owned(), Value::Object(owned)),
     ]);

@@ -87,7 +87,7 @@ fn write(root: &Path, relative: &str, text: &str) {
 
 fn shipped_pokeapi() -> String {
     std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.1/manifest.yaml"),
     )
     .unwrap()
 }
@@ -106,7 +106,10 @@ fn bundle() -> Scratch {
 
 /// The `versions` of `pokeapi` that the index of this release lists.
 fn pokeapi_versions() -> Value {
-    json!([{"version": "0.1.0", "min_clyote": "0.2.0", "date": "2026-12-18", "supported": true}])
+    json!([
+        {"version": "0.1.0", "min_clyote": "0.2.0", "date": "2026-12-18", "supported": true},
+        {"version": "0.1.1", "min_clyote": "0.2.0", "date": "2026-12-22", "supported": true}
+    ])
 }
 
 fn json_of(output: &Output) -> Value {
@@ -121,7 +124,7 @@ fn u7_t16_source_list_text_and_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
-        "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\npokeapi\t0.1.0\tmanifest\tshipped\t-\t0.1.0\n"
+        "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\npokeapi\t0.1.1\tmanifest\tshipped\t-\t0.1.0,0.1.1\n"
     );
     let output = clyote(&empty.0, &["--json", "list", "manifests"]);
     assert_eq!(
@@ -129,7 +132,7 @@ fn u7_t16_source_list_text_and_json() {
         json!({
             "schema_version": 1,
             "sources": [
-                {"id": "pokeapi", "version": "0.1.0", "kind": "manifest", "origin": "shipped",
+                {"id": "pokeapi", "version": "0.1.1", "kind": "manifest", "origin": "shipped",
                  "path": null, "shadows_shipped": false, "versions": pokeapi_versions()}
             ]
         })
@@ -140,7 +143,7 @@ fn u7_t16_source_list_text_and_json() {
     assert_eq!(
         stdout(&output),
         "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n\
-         pokeapi\t0.1.0\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0\n\
+         pokeapi\t0.1.1\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0,0.1.1\n\
          tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\n"
     );
     let output = clyote(&bundle.0, &["--json", "list", "manifests"]);
@@ -149,7 +152,7 @@ fn u7_t16_source_list_text_and_json() {
         json!({
             "schema_version": 1,
             "sources": [
-                {"id": "pokeapi", "version": "0.1.0", "kind": "manifest", "origin": "local",
+                {"id": "pokeapi", "version": "0.1.1", "kind": "manifest", "origin": "local",
                  "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
                  "versions": pokeapi_versions()},
                 {"id": "tickets", "version": "0.2.0", "kind": "manifest", "origin": "local",
@@ -168,6 +171,23 @@ fn u7_t16_a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
         "manifests/pokeapi/manifest.yaml",
         &shipped_pokeapi(),
     );
+    let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+    assert_eq!(
+        json_of(&output)["sources"],
+        json!([{"id": "pokeapi", "version": "0.1.1", "kind": "manifest", "origin": "local",
+                "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
+                "versions": pokeapi_versions()}])
+    );
+}
+
+#[test]
+fn a_local_copy_of_an_earlier_published_version_does_not_shadow() {
+    let scratch = Scratch::new("earlier");
+    let earlier = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml"),
+    )
+    .unwrap();
+    write(&scratch.0, "manifests/pokeapi/manifest.yaml", &earlier);
     let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
     assert_eq!(
         json_of(&output)["sources"],
@@ -220,15 +240,15 @@ fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
                          "primary_key": ["id"], "cursor_field": "updated_at",
                          "schema_declared": true}],
             "values": [
-                {"name": "api_key", "path": "/source/secrets/api_key", "type": "string",
+                {"name": "api_key", "path": "/extract/source/secrets/api_key", "type": "string",
                  "required": true, "secret": true, "default": null, "rules": {},
                  "description": "API key sent in the X-Api-Key header.",
                  "flag": "--source-secret api_key=REFERENCE"},
-                {"name": "start_date", "path": "/source/config/start_date", "type": "string",
+                {"name": "start_date", "path": "/extract/source/config/start_date", "type": "string",
                  "required": true, "secret": false, "default": null, "rules": {"format": "date"},
                  "description": "First day to read.",
                  "flag": "--source-value start_date=VALUE"},
-                {"name": "page_size", "path": "/source/config/page_size", "type": "integer",
+                {"name": "page_size", "path": "/extract/source/config/page_size", "type": "integer",
                  "required": false, "secret": false, "default": 100,
                  "rules": {"minimum": 1, "maximum": 500}, "description": null,
                  "flag": "--source-value page_size=VALUE"}
@@ -357,7 +377,7 @@ fn u7_t16_destination_list_and_describe() {
     assert!(described["available"].is_boolean());
     let values = described["values"].as_array().unwrap();
     let path = values.iter().find(|value| value["name"] == "path").unwrap();
-    assert_eq!(path["path"], "/destination/config/path");
+    assert_eq!(path["path"], "/extract/destination/config/path");
     assert_eq!(path["required"], true);
     assert_eq!(path["flag"], "--destination-value path=VALUE");
     assert_eq!(path["type"], "string");
@@ -391,7 +411,10 @@ fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
         .find(|value| value["name"] == "password_secret")
         .unwrap();
     assert_eq!(password["secret"], true);
-    assert_eq!(password["path"], "/destination/secrets/password_secret");
+    assert_eq!(
+        password["path"],
+        "/extract/destination/secrets/password_secret"
+    );
     assert_eq!(
         password["flag"],
         "--destination-secret password_secret=REFERENCE"

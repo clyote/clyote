@@ -693,6 +693,9 @@ fn run_full_proof<S, F>(
             "fr-app-2",
             "--pipeline",
             conn_fr_append.to_str().unwrap(),
+            // This run writes its part on a thread of its own, with the store's own client.
+            "--parallel",
+            "8",
         ],
         envs,
     );

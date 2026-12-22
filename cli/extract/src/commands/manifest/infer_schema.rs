@@ -102,6 +102,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
                 before: &before,
                 after: &before,
                 header: "",
+                notes: &[],
             },
             &pipeline,
         );
@@ -223,6 +224,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
     }
 
     let mut summaries = Vec::new();
+    let mut guessed = Vec::new();
     let streams = manifest
         .get_mut("streams")
         .and_then(Value::as_array_mut)
@@ -233,6 +235,8 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
             continue;
         };
         let inferred = infer_stream_schema(records);
+        // Only the columns that were written: a declared schema keeps what it says.
+        guessed.extend(guesses(name, records));
         let prop_count = inferred
             .get("properties")
             .and_then(Value::as_object)
@@ -258,10 +262,14 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
             before: &before,
             after: &manifest,
             header: "",
+            notes: &guessed,
         },
         &pipeline,
     )?;
 
+    for said in &guessed {
+        eprintln!("{said}");
+    }
     for (name, record_count, prop_count, at_limit) in summaries {
         let more = if at_limit {
             "; the sample stopped at its limit, so the source may have more"
@@ -642,8 +650,10 @@ impl SchemaAcc {
         }
 
         if type_names.is_empty() {
+            // No value was seen: `string` is a guess a destination can write, which `"null"` alone
+            // is not. [`SchemaAcc::guessed`] names these columns.
             if self.nullable {
-                out.insert("type".to_owned(), Value::String("null".to_owned()));
+                out.insert("type".to_owned(), json!(["string", "null"]));
             }
             return Value::Object(out);
         }
@@ -695,6 +705,29 @@ impl SchemaAcc {
     }
 }
 
+impl SchemaAcc {
+    /// The columns every sampled value of which was null, `a.b` inside an object and `a[]` in a
+    /// list, below `path`.
+    fn guessed(&self, path: &str, found: &mut Vec<String>) {
+        if self.types.is_empty() && self.object_count == 0 && !self.saw_array {
+            if self.nullable && !path.is_empty() {
+                found.push(path.to_owned());
+            }
+            return;
+        }
+        if let Some(items) = &self.array_items {
+            items.guessed(&format!("{path}[]"), found);
+        }
+        for (name, (_, column)) in &self.properties {
+            if path.is_empty() {
+                column.guessed(name, found);
+            } else {
+                column.guessed(&format!("{path}.{name}"), found);
+            }
+        }
+    }
+}
+
 fn mark_nullable(schema: &mut Value) {
     let Some(obj) = schema.as_object_mut() else {
         return;
@@ -715,9 +748,32 @@ fn mark_nullable(schema: &mut Value) {
 }
 
 pub(crate) fn infer_stream_schema(records: &[Value]) -> Value {
+    accumulate(records).to_json_schema(true)
+}
+
+fn accumulate(records: &[Value]) -> SchemaAcc {
     let mut acc = SchemaAcc::default();
     for record in records {
         acc.observe(record, 0);
     }
-    acc.to_json_schema(true)
+    acc
 }
+
+/// The columns of `records` whose type is a guess, in the words of the command's output and of the
+/// comment in the manifest; `None` when there is none.
+fn guesses(stream: &str, records: &[Value]) -> Option<String> {
+    let mut columns = Vec::new();
+    accumulate(records).guessed("", &mut columns);
+    // A name is the source's text: one that would leave the comment line is not repeated.
+    columns.retain(|name| !name.chars().any(char::is_control));
+    (!columns.is_empty()).then(|| {
+        format!(
+            "Stream '{stream}': every sampled value of {} was null, so its type is a guess (string or null); change it where the API documents another.",
+            columns.join(", ")
+        )
+    })
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/manifest/infer_schema/tests.rs"]
+mod tests;

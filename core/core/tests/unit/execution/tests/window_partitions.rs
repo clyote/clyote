@@ -584,3 +584,68 @@ fn a_memory_limit_that_cannot_hold_every_workers_downloads_is_refused_before_a_r
     pooled.set_resources(roomy).unwrap();
     assert_eq!(pooled.resources(), roomy);
 }
+
+#[test]
+fn parallel_reads_the_partitions_of_one_stream_at_once_and_ends_as_a_run_in_turn_does() {
+    // The manifest reads one partition at a time; the run asks for four.
+    let mut serial = window_plan(1, None);
+    serial.set_request_concurrency(1);
+    let mut parallel = window_plan(1, None);
+    let concurrency = parallel.set_request_concurrency(4);
+    assert_eq!((concurrency.at_once, concurrency.hold), (4, None));
+
+    let (serial_http, parallel_http) =
+        (Children::new(Duration::ZERO), Children::new(Duration::ZERO));
+    let (one, one_sink) = run_window(&serial, &serial_http, &Limits::default(), BTreeMap::new());
+    let (four, four_sink) = run_window(
+        &parallel,
+        &parallel_http,
+        &Limits::default(),
+        BTreeMap::new(),
+    );
+
+    assert_eq!(serial_http.maximum.load(Ordering::Acquire), 1);
+    let at_once = parallel_http.maximum.load(Ordering::Acquire);
+    assert!((2..=4).contains(&at_once), "{at_once}");
+    assert_eq!(four_sink.ids, one_sink.ids);
+    assert_eq!(four_sink.checkpoints, one_sink.checkpoints);
+    let (one, four) = (one.unwrap(), four.unwrap());
+    assert_eq!(four.next_cursor_states, one.next_cursor_states);
+    assert_eq!(four.report.requests, one.report.requests);
+    assert_eq!(four.report.records, one.report.records);
+}
+
+#[test]
+fn parallel_one_reads_in_turn_a_stream_whose_manifest_reads_four_at_once() {
+    let mut plan = window_plan(4, None);
+    plan.set_request_concurrency(1);
+    let http = Children::new(Duration::ZERO);
+
+    let (result, sink) = run_window(&plan, &http, &Limits::default(), BTreeMap::new());
+
+    result.unwrap();
+    assert_eq!(http.maximum.load(Ordering::Acquire), 1);
+    assert_eq!(sink.ids, WHOLE_WINDOW);
+}
+
+#[test]
+fn parallel_downloads_no_more_files_at_once_than_the_memory_holds() {
+    let mut plan = window_plan(1, None);
+    plan.set_file_landing(crate::execution::FileLanding::new(
+        "pipeline",
+        BTreeMap::from([(1, child_files())]),
+    ));
+    plan.set_resources(four_mebibytes()).unwrap();
+
+    let concurrency = plan.set_request_concurrency(32);
+
+    assert_eq!(
+        concurrency.hold,
+        Some(crate::execution::ConcurrencyHold::Memory)
+    );
+    assert!(concurrency.at_once < 32);
+    assert!(
+        plan.file_reserve_bytes() + four_mebibytes().head_reserve()
+            <= four_mebibytes().memory_bytes
+    );
+}

@@ -84,6 +84,16 @@ fn holds_stages(document: &Value) -> bool {
         .any(|tool| !stages(document, tool).is_empty())
 }
 
+/// The `destination` blocks the stages of `document` name.
+pub(crate) fn stage_destinations(document: &Value) -> Vec<&Value> {
+    use clyote_core::transform::{Tool, stages};
+    Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(document, tool))
+        .filter_map(|entry| entry.value.get("destination"))
+        .collect()
+}
+
 /// Every string under one of [`FILE_KEYS`], and every string of a [`FILE_LIST_KEY`] list, anywhere
 /// in `value`.
 fn file_names<'a>(value: &'a Value, names: &mut Vec<(&'a str, &'a str)>) {
@@ -262,6 +272,12 @@ impl Workdir {
         }
     }
 
+    /// Whether the Pipeline at `pipeline` writes a stage.
+    pub(crate) fn has_stages(&self, pipeline: &Path) -> bool {
+        clyote_core::read_document_value(pipeline, "pipeline")
+            .is_ok_and(|document| holds_stages(&document))
+    }
+
     /// Follow what the Pipeline document at `pipeline` reads and refuse a path that leaves the
     /// working directory: the manifest its `source` block names, the files the blocks name, and,
     /// for a tool that writes, the `path` of the destination block. A tool that reads from the source
@@ -283,17 +299,6 @@ impl Workdir {
             Err(_) => return Ok(()),
         };
         let directory = pipeline.parent().unwrap_or(&self.root);
-        let link =
-            |document: &Value, field: &str, base: &Path| -> Result<Option<PathBuf>, Refusal> {
-                match document.get(field).and_then(Value::as_str) {
-                    Some(text) => {
-                        self.inside(base, text, argument)?;
-                        // The child resolves further links relative to the written path.
-                        Ok(Some(base.join(text)))
-                    }
-                    None => Ok(None),
-                }
-            };
         // `clyote validate`, `clyote run` and `clyote status` load each stage of the document, so
         // what a stage reads is judged for them too.
         let staged =
@@ -381,59 +386,87 @@ impl Workdir {
                 .filter(|value| value.is_object())
             {
                 let destination_type = blocks.destination_type.as_deref().unwrap_or_default();
-                let allowed: Option<&[&str]> = match usage {
-                    Use::Companion => Some(&COMPANION_DESTINATIONS),
-                    Use::Status => Some(&STATUS_DESTINATIONS),
-                    Use::Validate | Use::Read | Use::Write | Use::Destination => None,
-                };
-                if let Some(types) = allowed
-                    && !types.contains(&destination_type)
-                {
-                    return Err(Refusal::new(
-                        DESTINATION_TYPE_REFUSED,
-                        argument,
-                        format!(
-                            "The destination type is `{destination_type}`. This tool takes only a destination of type {}.",
-                            quoted(types)
-                        ),
-                    ));
-                }
-                if matches!(
+                self.destination(
+                    destination_block,
+                    destination_type,
+                    directory,
+                    argument,
                     usage,
-                    Use::Write | Use::Companion | Use::Destination | Use::Status
-                ) {
-                    // A `kafka`, `pubsub` or `sheets` destination may keep its control records
-                    // in a local directory, which a run writes.
-                    if let Some(control) = destination_block.pointer("/config/control")
-                        && control.get("type").and_then(Value::as_str) == Some("local")
-                        && let Some(path) = control.get("path").and_then(Value::as_str)
-                    {
-                        for base in [directory, self.root.as_path()] {
-                            let root = self.inside(base, path, argument)?;
-                            self.local_store(&root, argument)?;
-                        }
-                    }
-                    for section in ["config", "secrets"] {
-                        if let Some(map) = destination_block.get(section) {
-                            link(map, "path", directory)?;
-                            link(map, "path", &self.root)?;
-                            if destination_type == "local"
-                                && let Some(path) = map.get("path").and_then(Value::as_str)
-                            {
-                                let root = self.inside(directory, path, argument)?;
-                                self.local_store(&root, argument)?;
-                                self.local_store(
-                                    &self.inside(&self.root, path, argument)?,
-                                    argument,
-                                )?;
-                            }
-                        }
-                    }
-                }
+                )?;
             }
+        }
+        // A destination a stage names is written and read as the Pipeline's own is.
+        for block in stage_destinations(&document) {
+            let holder = serde_json::json!({ "destination": block });
+            let destination_type = clyote_core::resolve_pipeline_blocks(pipeline, &holder)
+                .and_then(|blocks| blocks.destination_type)
+                .unwrap_or_default();
+            self.destination(block, &destination_type, directory, argument, usage)?;
         }
         // A Pipeline without blocks is not a form `clyote` loads: it refuses the document with
         // its own diagnostic, so nothing of it is read or written.
+        Ok(())
+    }
+
+    /// Refuse the destination block `block`, of the type `destination_type`, when a tool of `usage`
+    /// does not take the type, or when a directory it names leaves the working directory.
+    fn destination(
+        &self,
+        block: &Value,
+        destination_type: &str,
+        directory: &Path,
+        argument: &str,
+        usage: Use,
+    ) -> Result<(), Refusal> {
+        let allowed: Option<&[&str]> = match usage {
+            Use::Companion => Some(&COMPANION_DESTINATIONS),
+            Use::Status => Some(&STATUS_DESTINATIONS),
+            Use::Validate | Use::Read | Use::Write | Use::Destination => None,
+        };
+        if let Some(types) = allowed
+            && !types.contains(&destination_type)
+        {
+            return Err(Refusal::new(
+                DESTINATION_TYPE_REFUSED,
+                argument,
+                format!(
+                    "The destination type is `{destination_type}`. This tool takes only a destination of type {}.",
+                    quoted(types)
+                ),
+            ));
+        }
+        if !matches!(
+            usage,
+            Use::Write | Use::Companion | Use::Destination | Use::Status
+        ) {
+            return Ok(());
+        }
+        // A `kafka`, `pubsub` or `sheets` destination may keep its control records in a local
+        // directory, which a run writes.
+        if let Some(control) = block.pointer("/config/control")
+            && control.get("type").and_then(Value::as_str) == Some("local")
+            && let Some(path) = control.get("path").and_then(Value::as_str)
+        {
+            for base in [directory, self.root.as_path()] {
+                let root = self.inside(base, path, argument)?;
+                self.local_store(&root, argument)?;
+            }
+        }
+        for section in ["config", "secrets"] {
+            if let Some(path) = block
+                .get(section)
+                .and_then(|map| map.get("path"))
+                .and_then(Value::as_str)
+            {
+                self.inside(directory, path, argument)?;
+                self.inside(&self.root, path, argument)?;
+                if destination_type == "local" {
+                    let root = self.inside(directory, path, argument)?;
+                    self.local_store(&root, argument)?;
+                    self.local_store(&self.inside(&self.root, path, argument)?, argument)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -1128,6 +1161,71 @@ mod tests {
         let pipeline = work.join("pipelines/p/pipeline.yaml");
         std::fs::write(&pipeline, pipeline_yaml).unwrap();
         pipeline
+    }
+
+    #[test]
+    fn a_destination_of_a_stage_is_confined_as_the_pipelines_own() {
+        let (dir, workdir) = sandbox("stage-destination");
+        let stage = |path: &str| {
+            format!(
+                "transform:\n  memos:\n    inputs: [{{stream: memo}}]\n    destination:\n      manifest: local\n      config:\n        path: {path}\n"
+            )
+        };
+        let inside = bundle(&dir, &stage("derived"), "", API, LOCAL);
+        for usage in [Use::Write, Use::Destination] {
+            assert_eq!(workdir.pipeline(&inside, "/c", usage), Ok(()));
+        }
+        let outside = bundle(&dir, &stage("../../outside/derived"), "", API, LOCAL);
+        for usage in [Use::Write, Use::Destination] {
+            assert_eq!(code(workdir.pipeline(&outside, "/c", usage)), PATH_OUTSIDE);
+        }
+    }
+
+    #[test]
+    fn a_pipeline_with_an_extract_block_is_refused_the_same_things() {
+        let (dir, workdir) = sandbox("block-extract");
+        let pipeline = |extraction: &str| {
+            write_block_bundle(
+                &dir,
+                &format!("api_version: clyote/v1\nkind: pipeline\nid: p\nextract:\n{extraction}"),
+            )
+        };
+        let source = "  source:\n    manifest: pokeapi\n";
+        let inside = "  destination:\n    manifest: local\n    config:\n      path: data\n";
+        let conn = pipeline(&format!("{source}{inside}"));
+        assert_eq!(workdir.pipeline(&conn, "/c", Use::Write), Ok(()));
+        let escapes = [
+            (
+                format!(
+                    "{source}  destination:\n    manifest: local\n    config:\n      path: ../../../outside/escape\n"
+                ),
+                Use::Write,
+            ),
+            (
+                format!(
+                    "{source}  destination:\n    manifest: local\n    secrets:\n      path: ../../../outside/escape\n"
+                ),
+                Use::Write,
+            ),
+            (
+                format!("  source:\n    manifest: ../../outside\n{inside}"),
+                Use::Validate,
+            ),
+            (
+                format!(
+                    "{source}    network:\n      extra_ca_file: ../../../outside/ca.pem\n{inside}"
+                ),
+                Use::Read,
+            ),
+        ];
+        for (extraction, usage) in escapes {
+            let conn = pipeline(&extraction);
+            assert_eq!(
+                code(workdir.pipeline(&conn, "/c", usage)),
+                PATH_OUTSIDE,
+                "{extraction}"
+            );
+        }
     }
 
     #[test]

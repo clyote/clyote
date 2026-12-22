@@ -365,6 +365,17 @@ fn validate_confines_the_pipelines_listed_in_a_serve_project() {
     assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
     assert_no_child_ran(&refused);
 
+    // A Pipeline with an enrich stage is judged as a companion's, as one with a transform is.
+    write(
+        &work,
+        "pipelines/enriched.yaml",
+        "api_version: clyote/v1\nkind: pipeline\nid: enriched\nsource:\n  manifest: probe\ndestination:\n  manifest: bigquery\n  config:\n    project: p\n    dataset: d\nenrich:\n  memos:\n    input: {stream: memo}\n",
+    );
+    write(&work, "serve.yaml", &project("pipelines/enriched.yaml"));
+    let refused = session.call("validate", arguments.clone());
+    assert_eq!(codes(&refused), ["CLY-MCP-DESTINATION-TYPE-REFUSED"]);
+    assert_no_child_ran(&refused);
+
     write(&work, "serve.yaml", &project("pipelines/pipeline.yaml"));
     let parsed = session.call("validate", arguments);
     let exit_code = parsed["structuredContent"]["exit_code"].as_i64();
@@ -404,6 +415,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "run",
     "status",
     "export",
+    "query",
     "repair",
     "reset_state",
     "ops_attachments_inventory",
@@ -829,6 +841,7 @@ fn the_texts_of_the_tools_use_the_glossary() {
             "create_manifest" => json!({"name": "orders-api"}),
             "diagnose_run" => json!({"code": "CLY-SYNC-MODE-INVALID"}),
             "draft_transform" => json!({"input": "orders", "schema": "id:int64"}),
+            "explore_data" => json!({"pipeline": "orders"}),
             other => panic!("the glossary test has no arguments for the prompt {other}"),
         };
         let got = session.request(
@@ -2633,7 +2646,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({
                 "pipeline": "pipelines/pipeline.yaml",
                 "max_runs": 1,
-                "no_stages": true,
+                "step": "extract",
                 "idempotency_key": "parser-check"
             }),
         ),
@@ -2762,6 +2775,10 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         (
             "export",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "stream": "items", "max_records": 1}),
+        ),
+        (
+            "query",
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "sql": "SELECT 1"}),
         ),
         (
             "ops_flat_parts",
@@ -4183,21 +4200,26 @@ fn every_documentation_entry_the_prompt_repeats_is_one_the_tool_accepts() {
 }
 
 #[test]
-fn the_server_announces_prompts_and_lists_three() {
+fn the_server_announces_prompts_and_lists_four() {
     let dir = scenario_dir("prompts-list");
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let mut session = Session::start(&dir, &[], &[]);
     let listed = session.request("prompts/list", json!({}));
     let prompts = listed["result"]["prompts"].as_array().expect("prompts");
-    assert_eq!(prompts.len(), 3, "{listed}");
+    assert_eq!(prompts.len(), 4, "{listed}");
     let names: Vec<&str> = prompts
         .iter()
         .map(|prompt| prompt["name"].as_str().unwrap())
         .collect();
     assert_eq!(
         names,
-        ["create_manifest", "diagnose_run", "draft_transform"]
+        [
+            "create_manifest",
+            "diagnose_run",
+            "draft_transform",
+            "explore_data"
+        ]
     );
     assert_eq!(prompts[0]["name"], "create_manifest");
     let arguments: Vec<(&str, bool)> = prompts[0]["arguments"]

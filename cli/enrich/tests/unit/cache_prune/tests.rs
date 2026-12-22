@@ -203,3 +203,54 @@ fn a_plan_writes_nothing() {
     assert_eq!(code, 0, "{stdout}{stderr}");
     assert_eq!(project.listing(), before);
 }
+
+#[test]
+fn the_store_a_stage_names_for_itself_is_one_of_the_pipelines() {
+    let project = Project::new("stage-store");
+    // A second stage of the first pipeline, which keeps its results in a directory of its own.
+    let stage = format!(
+        "enrich:
+  memo-kinds:
+    input: {{stream: survey_memos}}
+    destination:
+      manifest: local
+      config: {{path: {}, format: parquet}}
+    model:
+      provider: chat_completions
+      endpoint: http://127.0.0.1:8000/v1
+      name: local-model
+    budget: {{max_tokens: 1000}}
+    outputs:
+      memo_kinds:
+        primary_key: [memo_id]
+        operations:
+          kind:
+            kind: classification
+            from: input.text
+            taxonomy: {{name: memo-kinds, version: 1}}
+            labels: [{{id: animal, description: An animal.}}, {{id: plant, description: A plant.}}]
+            on_version_change: new_items_only
+        schema:
+          type: object
+          required: [memo_id, kind_taxonomy_version, _clyote_enrich_status]
+          properties:
+            memo_id: {{type: string}}
+            kind: {{type: [string, \"null\"]}}
+            kind_taxonomy_version: {{type: [string, \"null\"]}}
+            _clyote_enrich_status: {{type: string}}
+",
+        project.0.join("kinds-store").display()
+    );
+    let text = project.example_pipeline("derived");
+    std::fs::write(project.first(), text.replacen("enrich:\n", &stage, 1))
+        .expect("write the pipeline");
+    // Another pipeline of that directory shares the second stage's cache, not the extraction's.
+    let second = project.second(&project.example_pipeline("kinds-store"));
+
+    let (code, stdout, stderr) = project.prune(vec![project.first()]);
+    assert_eq!(code, 2, "{stdout}{stderr}");
+    assert!(stderr.contains("second.yaml"), "{stderr}");
+
+    let (code, stdout, stderr) = project.prune(vec![project.first(), second]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+}

@@ -76,6 +76,67 @@ pub(super) fn apply_manifest_schemas(
     ))
 }
 
+/// `failure` with the refusal of a column moved to where its author wrote it, when the schema the
+/// destination holds is the one [`apply_manifest_schemas`] took from the manifest: the column of
+/// the stream in `manifest`. `own` are the streams the Pipeline gave a schema of their own.
+pub(super) fn as_authored(
+    mut failure: ValidationFailure,
+    manifest: &Value,
+    pipeline: &Value,
+    own: &BTreeSet<String>,
+) -> ValidationFailure {
+    let selected: Vec<&str> = pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|stream| stream.get("name")?.as_str())
+        .collect();
+    for diagnostic in &mut failure.0 {
+        if diagnostic.document != "destination"
+            || diagnostic.code != "CLY-DESTINATION-MAPPING-UNSUPPORTED"
+        {
+            continue;
+        }
+        let (stream, below) = match diagnostic.path.strip_prefix("/stream_schemas/") {
+            Some(rest) => match rest.split_once('/') {
+                Some((stream, below)) => (Some(stream), below),
+                None => continue,
+            },
+            None => match diagnostic.path.strip_prefix("/schema/") {
+                Some(below) => (None, below),
+                None => continue,
+            },
+        };
+        let Some(column) = below.strip_prefix("properties/") else {
+            continue;
+        };
+        let names: Vec<&str> = selected
+            .iter()
+            .copied()
+            .filter(|name| !own.contains(*name))
+            .filter(|name| {
+                stream.is_none_or(|stream| crate::documents::pointer_segment(name) == stream)
+            })
+            .collect();
+        let declared = format!("/schema/properties/{column}");
+        let index = names.iter().find_map(|name| {
+            manifest
+                .get("streams")?
+                .as_array()?
+                .iter()
+                .position(|stream| {
+                    stream["name"].as_str() == Some(name) && stream.pointer(&declared).is_some()
+                })
+        });
+        if let Some(index) = index {
+            diagnostic.path = format!("/streams/{index}{declared}");
+            diagnostic.document = "source";
+        }
+    }
+    failure
+}
+
 /// The schema a manifest stream declares, when it is an object schema a destination can compile.
 fn manifest_schema(stream: &Value) -> Option<Value> {
     let loader = stream.get("schema_source")?;

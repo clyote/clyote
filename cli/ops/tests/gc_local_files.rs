@@ -183,6 +183,11 @@ impl Workspace {
     }
 
     fn gc(&self, args: &[&str]) -> Output {
+        self.gc_edited(args, |_| {})
+    }
+
+    /// [`Self::gc`] with the Pipeline the command reads changed by `edit`.
+    fn gc_edited(&self, args: &[&str], edit: impl FnOnce(&mut Value)) -> Output {
         // The same documents the commit above loaded, as the linked form the command takes.
         let documents = fixture_pipeline::PipelineFixture::new(
             &self.dir.join("source.yaml"),
@@ -190,6 +195,10 @@ impl Workspace {
             &self.dir.join("destination.yaml"),
         )
         .unwrap_or_else(|failure| panic!("the documents must convert: {failure:?}"));
+        let written = std::fs::read(&documents.pipeline).unwrap();
+        let mut pipeline: Value = serde_json::from_slice(&written).unwrap();
+        edit(&mut pipeline);
+        std::fs::write(&documents.pipeline, serde_json::to_vec(&pipeline).unwrap()).unwrap();
         Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
             .arg("clean")
             .arg("--pipeline")
@@ -372,6 +381,34 @@ fn a_young_orphan_survives_delete_until_the_floor_has_passed() {
     assert!(workspace.file("young.opus").exists());
     let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(names(&report(&output)["files"]["deleted"]), ["young.opus"]);
+}
+
+/// A table of a stage may hold the path of a file under a column of any name, after the extracted
+/// row that named it is gone.
+#[test]
+fn a_pipeline_with_a_stage_lists_its_orphans_and_removes_none() {
+    let workspace = story("parquet");
+    let output = workspace.gc_edited(&["--files", "--yes", "--json"], |pipeline| {
+        pipeline["transform"] = json!({"clean": {
+            "inputs": [{"stream": STREAM}],
+            "outputs": {"memo_clean": {
+                "sql": "clean.sql",
+                "primary_key": ["id"],
+                "schema": {
+                    "type": "object",
+                    "properties": {"id": {"type": "string"}},
+                    "required": ["id"]
+                }
+            }}
+        }});
+    });
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let files = &report(&output)["files"];
+    assert_eq!(names(&files["found"]), ["old.opus"]);
+    assert_eq!(names(&files["deleted"]), Vec::<String>::new());
+    assert!(workspace.file("old.opus").exists());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("this Pipeline has a stage"), "{said}");
 }
 
 #[test]

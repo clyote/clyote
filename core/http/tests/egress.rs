@@ -181,7 +181,15 @@ fn strict_client_refuses_private_targets_before_any_socket_opens() {
     ] {
         let started = Instant::now();
         let result = client.send(&get(url.clone()), 64, Duration::from_secs(5));
-        assert_eq!(result.err(), Some(ExecutionError::UnsafeRequest), "{url}");
+        let error = result.err().expect("refused");
+        assert!(
+            matches!(error, ExecutionError::EgressRefused(_)),
+            "{url}: {error}"
+        );
+        // The refusal names the host and the setting, and nothing else of the URL.
+        let said = error.to_string();
+        assert!(said.contains("network.allow_hosts"), "{said}");
+        assert!(!said.contains("meta-data"), "{said}");
         assert!(started.elapsed() < Duration::from_secs(1), "{url}");
     }
     match listener.accept() {

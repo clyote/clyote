@@ -65,8 +65,14 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
 #[test]
 fn a_name_with_a_line_break_or_a_quote_stays_a_name() {
     let name = "a\r\nDROP TABLE \"t\"".to_owned();
+    let odd = Input {
+        stream: "odd\nname".to_owned(),
+        stage: None,
+        pipeline: None,
+        relation: "odd\nname".to_owned(),
+    };
     let sql = starter_sql(
-        "odd\nname",
+        &odd,
         std::slice::from_ref(&name),
         std::slice::from_ref(&name),
     );
@@ -116,4 +122,84 @@ fn the_key_refusal_names_the_id_and_the_table_schema_is_only_about_the_table() {
     let schema = &built.fields[1].1["character"]["schema"];
     assert!(schema.get("$schema").is_none(), "{schema}");
     assert!(schema.get("additionalProperties").is_none(), "{schema}");
+}
+
+/// The table a stage of this file writes is read by its stage and its name, however the person
+/// spells it, and never written as `<stage>--<table>`.
+#[test]
+fn the_table_of_a_stage_is_written_as_stage_and_table() {
+    let stream = StreamInfo {
+        name: "pokemon".to_owned(),
+        schema: Some(json!({"type": "object", "properties": {"name": {"type": "string"}}})),
+        primary_key: vec![vec!["name".to_owned()]],
+    };
+    let flags = |input: &str| Flags {
+        inputs: vec!["pokemon".to_owned(), input.to_owned()],
+        stage_tables: vec![StageTable {
+            stage: "first".to_owned(),
+            table: "clean".to_owned(),
+            schema: None,
+            primary_key: Vec::new(),
+        }],
+        ..Flags::default()
+    };
+    let selected = ["pokemon".to_owned()];
+
+    for given in ["first:clean=cleaned", "first--clean:clean=cleaned"] {
+        let built = build(
+            "raw",
+            std::slice::from_ref(&stream),
+            &selected,
+            &flags(given),
+        )
+        .unwrap_or_else(|problem| panic!("{}", problem.message));
+        assert_eq!(
+            built.fields[0].1,
+            json!([{"stream": "pokemon"}, {"stage": "first", "table": "clean", "as": "cleaned"}]),
+            "{given}"
+        );
+    }
+    for wrong in ["first:other", "clean"] {
+        let Err(problem) = build(
+            "raw",
+            std::slice::from_ref(&stream),
+            &selected,
+            &flags(wrong),
+        ) else {
+            panic!("{wrong} is refused");
+        };
+        assert_eq!(problem.code, "CLY-STAGE-INPUT-INVALID", "{wrong}");
+    }
+}
+
+/// A stage that reads only the tables of stages starts from the first, with its declared columns
+/// and key, and names its output apart from the tables the file already writes.
+#[test]
+fn a_stage_of_stage_tables_alone_starts_from_the_first() {
+    let flags = Flags {
+        inputs: vec!["first:clean".to_owned()],
+        stage_tables: vec![StageTable {
+            stage: "first".to_owned(),
+            table: "clean".to_owned(),
+            schema: Some(json!({"type": "object", "properties": {"name": {"type": "string"}}})),
+            primary_key: vec!["name".to_owned()],
+        }],
+        ..Flags::default()
+    };
+
+    let built =
+        build("raw", &[], &[], &flags).unwrap_or_else(|problem| panic!("{}", problem.message));
+
+    assert_eq!(
+        built.fields[0].1,
+        json!([{"stage": "first", "table": "clean"}])
+    );
+    let output = &built.fields[1].1["clean_2"];
+    assert_eq!(output["sql"], "sql/clean_2.sql");
+    assert_eq!(output["primary_key"], json!(["name"]));
+    let sql = &built.files[0].1;
+    assert!(
+        sql.contains("table `clean` of stage `first`") && sql.ends_with("FROM clean\n"),
+        "{sql}"
+    );
 }

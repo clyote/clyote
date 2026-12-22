@@ -329,7 +329,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     )
     .unwrap();
     let mut document = yaml(&workspace.read(PIPELINE));
-    document["source"]["network"] = serde_json::json!({
+    document["extract"]["source"]["network"] = serde_json::json!({
         "allow_hosts": ["127.0.0.1"],
         "insecure_http_hosts": [format!("127.0.0.1:{}", server.port)],
     });

@@ -23,7 +23,7 @@ mod run_path {
         destinations::{self, DestinationRegistration, ObjectDestinationContract},
         execution::{
             CancellationPort, Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits,
-            NeverCancelled, ObjectPort,
+            NeverCancelled, ObjectPort, Replacement,
         },
     };
     use clyote_formats::{BatchLimits, ConfiguredRecordSink};
@@ -559,6 +559,13 @@ mod run_path {
 
     /// The origin publishes `rows` as its next view object.
     fn publish_origin(world: &World, run_id: &str, rows: Vec<Value>) {
+        publish_origin_written(world, run_id, rows, "append");
+    }
+
+    /// [`publish_origin`] with the origin's `write_mode`.
+    fn publish_origin_written(world: &World, run_id: &str, rows: Vec<Value>, write_mode: &str) {
+        let mut destination = origin_destination();
+        destination["write_mode"] = json!(write_mode);
         let dir = world.dir.join("origin");
         write_files(
             &dir,
@@ -570,7 +577,7 @@ mod run_path {
                         &json!({"id": world.origin_id(), "streams": [{"name": "pokemon", "sync_mode": "full_refresh"}]}),
                     ),
                 ),
-                ("destination.json", json_text(&origin_destination())),
+                ("destination.json", json_text(&destination)),
             ],
         );
         let origin = fixture_pipeline::load(
@@ -1097,6 +1104,121 @@ mod run_path {
         assert_eq!(third.status, TerminalStatus::Succeeded, "{third:?}");
         assert_eq!(seen.lock().unwrap().len(), runs, "no output run started");
         assert_eq!(origin_cursor(&world), cursor_after_second);
+    }
+
+    // ---- a stage that replaces its tables ------------------------------------------------------
+
+    /// The derived project loaded as `load_stage` loads a stage with `output.write_mode:
+    /// overwrite`: its runs replace the tables and read the origin from its start.
+    fn load_replacing(world: &World) -> clyote_core::ValidatedConfiguration {
+        let mut loaded = load_derived(world).expect("the block validates");
+        loaded
+            .plan
+            .set_replacement(Replacement { refuse_empty: true });
+        loaded.plan.read_from(Some(BTreeMap::new()));
+        loaded
+    }
+
+    fn type_ids(world: &World) -> Vec<i64> {
+        let mut ids: Vec<i64> = table_rows(world, "pokemon_primary_type")
+            .iter()
+            .filter_map(|row| row["pokemon_id"].as_i64())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    #[test]
+    fn a_replacing_stage_drops_the_rows_the_source_no_longer_has() {
+        let world = world("replace");
+        write_derived(&world, &stage_outputs(true), &primary_type_schema());
+        publish_origin_written(
+            &world,
+            "origin-1",
+            vec![bulbasaur(), ivysaur()],
+            "overwrite",
+        );
+        let loaded = load_replacing(&world);
+        let (seen, faults) = (invocations(), no_faults());
+
+        let first = run_derived(&world, &loaded, "derived-1", &seen, &faults);
+        assert_eq!(first.status, TerminalStatus::Succeeded, "{first:?}");
+        assert_eq!(type_ids(&world), [1, 2]);
+
+        publish_origin_written(&world, "origin-2", vec![ivysaur()], "overwrite");
+        run_derived(&world, &loaded, "derived-2", &seen, &faults);
+        assert_eq!(type_ids(&world), [2]);
+        assert_eq!(table_rows(&world, "pokemon_abilities").len(), 2);
+
+        // The first rows again: their earlier output runs must not count as this run's.
+        publish_origin_written(
+            &world,
+            "origin-3",
+            vec![bulbasaur(), ivysaur()],
+            "overwrite",
+        );
+        run_derived(&world, &loaded, "derived-3", &seen, &faults);
+        assert_eq!(type_ids(&world), [1, 2]);
+
+        // Nothing new at the origin: the run reads all of it again, so no row is lost.
+        run_derived(&world, &loaded, "derived-4", &seen, &faults);
+        assert_eq!(type_ids(&world), [1, 2]);
+    }
+
+    #[test]
+    fn a_replacement_without_one_of_its_inputs_writes_no_table() {
+        let world = world("replace-missing");
+        write_join_derived(&world);
+        write_files(
+            &world.dir,
+            &[(
+                "transform/pokemon_kinds.sql",
+                "SELECT \"id\" AS pokemon_id, \"name\" AS kind_name FROM pokemon".to_owned(),
+            )],
+        );
+        publish_origin_streams(
+            &world,
+            "origin-1",
+            &[("pokemon", vec![json!({"id": 1, "name": "bulbasaur"})])],
+        );
+        let loaded = load_replacing(&world);
+        let seen = invocations();
+
+        let failed = run_derived(&world, &loaded, "derived-1", &seen, &no_faults());
+
+        assert_eq!(failed.status, TerminalStatus::Failed, "{failed:?}");
+        assert!(seen.lock().unwrap().is_empty(), "no output run started");
+        assert!(table_rows(&world, "pokemon_kinds").is_empty());
+    }
+
+    #[test]
+    fn a_replacement_with_an_empty_output_changes_no_table() {
+        let world = world("replace-empty");
+        write_derived(&world, &stage_outputs(true), &primary_type_schema());
+        publish_origin_written(
+            &world,
+            "origin-1",
+            vec![bulbasaur(), ivysaur()],
+            "overwrite",
+        );
+        let loaded = load_replacing(&world);
+        let (seen, faults) = (invocations(), no_faults());
+        run_derived(&world, &loaded, "derived-1", &seen, &faults);
+
+        // The second output gives no row. The first, which runs before it, stays as it was.
+        write_files(
+            &world.dir,
+            &[(
+                "transform/pokemon_primary_type.sql",
+                format!("SELECT * FROM ({PRIMARY_TYPE_SQL}) WHERE pokemon_id < 0"),
+            )],
+        );
+        publish_origin_written(&world, "origin-2", vec![ivysaur()], "overwrite");
+        let failed = run_derived(&world, &load_replacing(&world), "derived-2", &seen, &faults);
+
+        assert_eq!(failed.status, TerminalStatus::Failed, "{failed:?}");
+        assert_eq!(table_rows(&world, "pokemon_abilities").len(), 4);
+        assert_eq!(type_ids(&world), [1, 2]);
     }
 
     // ---- b. a SQL error ------------------------------------------------------------------------
@@ -2710,6 +2832,32 @@ FROM pokemon"#;
         write_derived(&world, &stage_outputs(true), &primary_type_schema());
         use_gcs_destination(&world);
         world
+    }
+
+    #[test]
+    fn a_refused_stage_names_its_code_and_limit_and_says_a_repeat_fails_again() {
+        let world = transform_world("transform-refused-limit");
+        let path = world.dir.join("pipeline.json");
+        let mut pipeline: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        pipeline["limits"] = json!({"max_records": 3});
+        std::fs::write(&path, json_text(&pipeline)).unwrap();
+        // Two origin rows are within the limit; their product is over it.
+        let product = r#"SELECT a."id" AS pokemon_id, json_get_str(a._clyote_record_json, 'types', 0, 'type', 'name') AS primary_type, a._clyote_raw_id AS source_raw_id FROM pokemon a CROSS JOIN pokemon b"#;
+        write_files(
+            &world.dir,
+            &[("transform/pokemon_primary_type.sql", product.to_owned())],
+        );
+
+        let (code, console) = transform_run(&world, &transform_args(&world, Some("key-1"), true));
+
+        assert_eq!(code, 3, "{}", console.stderr);
+        let result = json_of(&console.stdout);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(result["code"], "CLY-TRANSFORM-LIMIT-EXCEEDED", "{result}");
+        assert_eq!(result["limit"], "limits.max_records", "{result}");
+        assert_eq!(result["retry_class"], "config", "{result}");
+        assert_eq!(result["retryable"], false, "{result}");
+        assert!(tables_written(&world).is_empty());
     }
 
     #[test]

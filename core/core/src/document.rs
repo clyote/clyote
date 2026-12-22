@@ -67,7 +67,32 @@ pub(crate) fn reject_unknown_fields(
     }
 }
 
+/// Parse the bytes of a document. A Pipeline's `extract` block is lifted to its top level (see
+/// [`crate::documents::lift_extract`]), so nothing that reads a Pipeline knows the block.
 pub(crate) fn parse_document(
+    bytes: &[u8],
+    document: &'static str,
+    path: &Path,
+) -> Result<Value, Diagnostic> {
+    if document == "pipeline" {
+        parse_pipeline(bytes, path).map(|(value, _)| value)
+    } else {
+        parse_as_written(bytes, document, path)
+    }
+}
+
+/// [`parse_document`] of a Pipeline, with whether it wrote an `extract` block: a diagnostic about
+/// a key of that block names the path under it.
+pub(crate) fn parse_pipeline(bytes: &[u8], path: &Path) -> Result<(Value, bool), Diagnostic> {
+    let mut value = parse_as_written(bytes, "pipeline", path)?;
+    let under_extract = crate::documents::lift_extract(&mut value)?;
+    if !under_extract {
+        crate::documents::refuse_parallel_at_top(&value)?;
+    }
+    Ok((value, under_extract))
+}
+
+fn parse_as_written(
     bytes: &[u8],
     document: &'static str,
     path: &Path,

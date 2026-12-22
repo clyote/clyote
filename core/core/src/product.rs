@@ -114,6 +114,8 @@ pub mod event {
     pub const RUN_RESOURCES: &str = "clyote_run_resources";
     /// A stream that does not paginate got a response that says there is more.
     pub const MORE_PAGES: &str = "clyote_more_pages";
+    /// `parallel` asked for more at once than the run reads or writes.
+    pub const PARALLEL_ADJUSTED: &str = "clyote_parallel_adjusted";
 }
 
 /// The names of HTTP headers and schema keywords the product defines.

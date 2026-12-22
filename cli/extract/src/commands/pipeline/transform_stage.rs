@@ -1,6 +1,7 @@
-//! The `transform` stage `create stage --kind transform` writes: the streams it reads, one output table
-//! for each with a starter SQL file, the primary key, and the table's schema.
-use super::{Built, Problem, StreamInfo, key_example};
+//! The `transform` stage `create stage --kind transform` writes: what it reads, one output table for
+//! each stream of the source, or for the first table of a stage when it reads no stream, with a
+//! starter SQL file, the primary key, and the table's schema.
+use super::{Built, Problem, StageTable, StreamInfo, key_example};
 use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -15,23 +16,39 @@ pub(super) struct Flags {
     pub(super) inputs: Vec<String>,
     pub(super) tables: Vec<String>,
     pub(super) keys: Vec<String>,
+    /// The tables the stages of this file write.
+    pub(super) stage_tables: Vec<StageTable>,
 }
 
 /// One input of the stage.
 struct Input {
+    /// The stream, or the table of `stage`.
     stream: String,
+    /// The stage of this file that writes the table the input reads.
+    stage: Option<String>,
     pipeline: Option<String>,
     relation: String,
 }
 
 impl Input {
-    /// The input as the stage writes it: `pipeline` and `as` only when they say something.
+    /// Whether the input is a stream of the Pipeline's own source.
+    fn own(&self) -> bool {
+        self.stage.is_none() && self.pipeline.is_none()
+    }
+
+    /// The input as the stage writes it: the table of a stage as `stage` and `table`, a stream as
+    /// `stream`, with `pipeline` when another Pipeline writes it; `as` only when it says something.
     fn value(&self) -> Value {
         let mut input = Map::new();
-        if let Some(pipeline) = &self.pipeline {
-            input.insert("pipeline".to_owned(), json!(pipeline));
+        if let Some(stage) = &self.stage {
+            input.insert("stage".to_owned(), json!(stage));
+            input.insert("table".to_owned(), json!(self.stream));
+        } else {
+            if let Some(pipeline) = &self.pipeline {
+                input.insert("pipeline".to_owned(), json!(pipeline));
+            }
+            input.insert("stream".to_owned(), json!(self.stream));
         }
-        input.insert("stream".to_owned(), json!(self.stream));
         if self.relation != self.stream {
             input.insert("as".to_owned(), json!(self.relation));
         }
@@ -114,7 +131,8 @@ fn table_schema(stream_schema: &Value) -> (Value, Vec<String>) {
     (schema, texts)
 }
 
-fn starter_sql(relation: &str, columns: &[String], texts: &[String]) -> String {
+fn starter_sql(input: &Input, columns: &[String], texts: &[String]) -> String {
+    let relation = input.relation.as_str();
     let list: Vec<String> = columns
         .iter()
         .map(|column| format!("  {}", quoted(column)))
@@ -139,12 +157,51 @@ fn starter_sql(relation: &str, columns: &[String], texts: &[String]) -> String {
     } else {
         quoted(relation)
     };
+    let (read, rows) = match &input.stage {
+        Some(stage) => (
+            format!(
+                "table `{}` of stage `{}`",
+                clean(&input.stream),
+                clean(stage)
+            ),
+            format!("`{shown}` holds the rows that stage committed."),
+        ),
+        None => (
+            format!("stream `{shown}`"),
+            format!("`{shown}` is the raw relation: the rows the raw pipeline committed."),
+        ),
+    };
     format!(
-        "-- Starter SQL of a transform stage for stream `{shown}`. Edit freely: rename, cast and filter columns.\n\
-         -- `{shown}` is the raw relation: the rows the raw pipeline committed.\n\
+        "-- Starter SQL of a transform stage for {read}. Edit freely: rename, cast and filter columns.\n\
+         -- {rows}\n\
          {note}SELECT\n{}\nFROM {from}\n",
         list.join(",\n")
     )
+}
+
+/// The table of a stage, read as a stream is: its declared columns and key.
+fn as_stream(written: &StageTable) -> StreamInfo {
+    StreamInfo {
+        name: written.table.clone(),
+        schema: written.schema.clone(),
+        primary_key: written
+            .primary_key
+            .iter()
+            .map(|column| vec![column.clone()])
+            .collect(),
+    }
+}
+
+/// `name`, or `name_2`, `name_3` and so on when a stage of the file writes a table of that name.
+fn unused_table(name: &str, tables: &[StageTable]) -> String {
+    let written = |wanted: &str| tables.iter().any(|table| table.table == wanted);
+    if !written(name) {
+        return name.to_owned();
+    }
+    (2..)
+        .map(|number| format!("{name}_{number}"))
+        .find(|numbered| !written(numbered))
+        .expect("a file holds finitely many tables")
 }
 
 /// `NAME=VALUE` as the pair, or a refusal naming the flag.
@@ -163,27 +220,50 @@ pub(super) fn build(
         .stage
         .clone()
         .unwrap_or_else(|| format!("{pipeline_id}-transform"));
-    // Each input: the stream, the Pipeline that committed it when it is another one, and the
-    // relation the SQL reads it as.
+    // Each input: the stream or table, the stage or other Pipeline that committed it when it is
+    // not this Pipeline's source, and the relation the SQL reads it as.
     let mut inputs: Vec<Input> = Vec::new();
     for text in &flags.inputs {
         let (place, relation) = match text.split_once('=') {
             Some((place, relation)) => (place, Some(relation)),
             None => (text.as_str(), None),
         };
-        let (pipeline, stream) = match place.split_once(':') {
-            Some((pipeline, stream)) => (Some(pipeline), stream),
+        let (named, stream) = match place.split_once(':') {
+            Some((named, stream)) => (Some(named), stream),
             None => (None, place),
         };
-        if pipeline.is_none() && !selected.iter().any(|name| name == stream) {
+        // A table of a stage of this file: `STAGE:TABLE`, or `<stage>--<table>:TABLE`.
+        let stage = named
+            .and_then(|named| StageTable::find(&flags.stage_tables, named, stream))
+            .map(|written| written.stage.clone());
+        if stage.is_none()
+            && let Some(named) = named
+            && flags
+                .stage_tables
+                .iter()
+                .any(|written| written.stage == named)
+        {
+            let tables = StageTable::listed(&flags.stage_tables);
             return Err(Problem::coded(
                 "CLY-STAGE-INPUT-INVALID",
-                format!("--stream {text:?} is not a stream this Pipeline selects"),
+                format!(
+                    "--stream {text:?}: the stage {named:?} writes no table {stream:?}; the tables of this file are {tables}"
+                ),
+            ));
+        }
+        if named.is_none() && !selected.iter().any(|name| name == stream) {
+            let tables = StageTable::listed(&flags.stage_tables);
+            return Err(Problem::coded(
+                "CLY-STAGE-INPUT-INVALID",
+                format!(
+                    "--stream {text:?} is not a stream this Pipeline selects, and a stage's table is read as STAGE:TABLE; the tables of this file are {tables}"
+                ),
             ));
         }
         inputs.push(Input {
             stream: stream.to_owned(),
-            pipeline: pipeline.map(str::to_owned),
+            pipeline: named.filter(|_| stage.is_none()).map(str::to_owned),
+            stage,
             relation: relation.unwrap_or(stream).to_owned(),
         });
     }
@@ -192,14 +272,15 @@ pub(super) fn build(
             .iter()
             .map(|stream| Input {
                 stream: stream.clone(),
+                stage: None,
                 pipeline: None,
                 relation: stream.clone(),
             })
             .collect();
     }
     // One table for each input of the Pipeline's own, named after its relation, unless
-    // --transform-table names them. A starter is written from the stream's declared columns, which
-    // only the Pipeline's own source gives.
+    // --transform-table names them. A starter is written from declared columns: those of a stream
+    // of the Pipeline's own source, or of a table of a stage of this file.
     let mut tables: Vec<(String, String)> = Vec::new();
     for entry in &flags.tables {
         let (table, relation) = pair("--transform-table", entry)?;
@@ -214,13 +295,23 @@ pub(super) fn build(
     if tables.is_empty() {
         tables = inputs
             .iter()
-            .filter(|input| input.pipeline.is_none())
+            .filter(|input| input.own())
             .map(|input| (input.relation.clone(), input.relation.clone()))
             .collect();
     }
+    // A stage that reads no stream starts from the first table of a stage it reads. Its output
+    // is named apart from the tables the file already writes, whose SQL files are there.
+    if tables.is_empty()
+        && let Some(input) = inputs.iter().find(|input| input.stage.is_some())
+    {
+        tables.push((
+            unused_table(&input.relation, &flags.stage_tables),
+            input.relation.clone(),
+        ));
+    }
     if tables.is_empty() {
         return Err(Problem::refused(
-            "the stage reads no stream of this Pipeline, so no starter table can be written: add one of its streams with --stream",
+            "the stage reads no stream of this Pipeline and no table of its stages, so no starter table can be written: add one with --stream",
         ));
     }
     let mut keys = Map::new();
@@ -258,12 +349,24 @@ pub(super) fn build(
                 "--transform-table {table}={relation}: {relation:?} is a stream of another Pipeline, whose columns this command does not read; name a stream of this Pipeline, and join the other in the SQL"
             )));
         }
-        let stream = streams
-            .iter()
-            .find(|stream| stream.name == input.stream)
-            .ok_or_else(|| {
-                Problem::refused(format!("the source offers no stream {:?}", input.stream))
-            })?;
+        let of_stage;
+        let stream = match &input.stage {
+            Some(stage) => {
+                of_stage = flags
+                    .stage_tables
+                    .iter()
+                    .find(|written| &written.stage == stage && written.table == input.stream)
+                    .map(as_stream)
+                    .expect("an input of a stage names one of its tables");
+                &of_stage
+            }
+            None => streams
+                .iter()
+                .find(|stream| stream.name == input.stream)
+                .ok_or_else(|| {
+                    Problem::refused(format!("the source offers no stream {:?}", input.stream))
+                })?,
+        };
         let schema = stream.schema.clone().unwrap_or(Value::Null);
         let columns = property_names(&schema);
         if columns.is_empty() {
@@ -295,7 +398,7 @@ pub(super) fn build(
             table.clone(),
             json!({"sql": sql, "primary_key": key, "schema": schema}),
         );
-        files.push((PathBuf::from(sql), starter_sql(relation, &columns, &texts)));
+        files.push((PathBuf::from(sql), starter_sql(input, &columns, &texts)));
     }
     Ok(Built {
         id,

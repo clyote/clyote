@@ -14,9 +14,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use clyote_runtime::pipeline_arg::{Places, config_root};
 use serde_json::Value;
 
-use crate::confine::{ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir};
+use crate::confine::{
+    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, stage_destinations,
+};
 use crate::tools::{Arguments, Kind, Server, Tool, pointer};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
@@ -328,11 +331,16 @@ fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> 
     if !policy.locations.is_empty() {
         let document = clyote_core::read_document_value(path, "pipeline")
             .map_err(|_| refuse("The destination of this Pipeline"))?;
-        let places = locations(&server.workdir, path, &document)
-            .ok_or_else(|| refuse("The destination of this Pipeline"))?;
-        let on_list = locations_allowed(&server.workdir, &policy.locations, &places);
-        if !on_list {
-            return Err(refuse("The destination of this Pipeline"));
+        // The Pipeline's destination, and each one a stage names: every one is written.
+        let named = stage_destinations(&document)
+            .into_iter()
+            .map(|block| serde_json::json!({ "destination": block }));
+        for holder in std::iter::once(document.clone()).chain(named) {
+            let places = locations(&server.workdir, path, &holder)
+                .ok_or_else(|| refuse("The destination of this Pipeline"))?;
+            if !locations_allowed(&server.workdir, &policy.locations, &places) {
+                return Err(refuse("The destination of this Pipeline"));
+            }
         }
     }
     Ok(())
@@ -747,13 +755,15 @@ fn serve_project(
         }
         let written = parent.join(text);
         // Clyote loads each entry using the path as written, so relative links use that parent.
-        let usage = if clyote_core::read_document_value(&resolved, "pipeline")
-            .is_ok_and(|document| document.get("transform").is_some())
-        {
-            Use::Companion
-        } else {
-            Use::Validate
-        };
+        // A Pipeline with a stage is served by a companion: a transform or an enrich stage.
+        let usage =
+            if clyote_core::read_document_value(&resolved, "pipeline").is_ok_and(|document| {
+                document.get("transform").is_some() || document.get("enrich").is_some()
+            }) {
+                Use::Companion
+            } else {
+                Use::Validate
+            };
         workdir.pipeline(&written, at, usage)?;
         allowed(server, &resolved, at)?;
         admitted.pins.push(Pinned::take(written.clone()));
@@ -824,12 +834,36 @@ fn is_file_spelling(workdir: &Workdir, text: &str) -> bool {
         || workdir.root().join(text).is_file()
 }
 
+/// The file the `pipeline` argument names: the file it spells, or, as the CLI takes it, the name of
+/// a Pipeline of the bundle. A name only picks a path: that path is then judged as any path the
+/// caller gives, with its links followed.
+fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, Refusal> {
+    if is_file_spelling(&server.workdir, text) {
+        return Ok(text.to_owned());
+    }
+    let places = Places {
+        project: server.workdir.root().to_path_buf(),
+        config: config_root(),
+    };
+    places
+        .pipelines()
+        .remove(text)
+        .and_then(|path| path.into_os_string().into_string().ok())
+        .ok_or_else(|| {
+            Refusal::new(
+                ARGUMENT_INVALID,
+                argument,
+                "No Pipeline has this name, and no file with it is in the working directory.",
+            )
+        })
+}
+
 /// The ways a call uses its Pipeline. A call about one stage reads and writes as its stage tool
 /// does; a run that may spend is judged as both.
 fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
     if arguments.text("stage").is_some() {
         vec![Use::Companion]
-    } else if (tool.name == "run" && arguments.value("with_enrich") == Some(&Value::Bool(true)))
+    } else if (tool.name == "run" && crate::tools::run_spends(|name| arguments.value(name)))
         // The cache of model answers is read and written by `clyote enrich`.
         || (tool.name == "ops_clean" && arguments.value("cache") == Some(&Value::Bool(true)))
     {
@@ -846,9 +880,8 @@ fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
     match tool.name {
         "run" => {
             stage
-                || ["plan", "with_enrich"]
-                    .iter()
-                    .any(|name| arguments.value(name) == Some(&Value::Bool(true)))
+                || arguments.value("plan") == Some(&Value::Bool(true))
+                || crate::tools::run_spends(|name| arguments.value(name))
         }
         "sample" | "status" => stage,
         // With and without `confirm`: the plan refuses the endpoint the call would.
@@ -1010,8 +1043,16 @@ pub(crate) fn admit(
                 admitted.paths.push((property.name, path));
             }
             Kind::Pipeline(usage) => {
-                let path = server.workdir.file(text, &argument)?;
-                let uses = uses(tool, arguments, usage);
+                let file = pipeline_file(server, text, &argument)?;
+                // Again on the file a name stands for.
+                not_the_audit_log(server, &file, &argument)?;
+                let path = server.workdir.file(&file, &argument)?;
+                let mut uses = uses(tool, arguments, usage);
+                // `query` loads each stage whose table its SQL names, as `export` with `stage`
+                // loads one, so a Pipeline with stages is judged as that call is.
+                if tool.name == "query" && server.workdir.has_stages(&path) {
+                    uses.push(Use::Companion);
+                }
                 for usage in &uses {
                     server
                         .workdir

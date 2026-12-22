@@ -278,6 +278,19 @@ pub fn check_sql(outputs: &[(&str, &str)], relations: &BTreeSet<&str>) -> Result
     Ok(())
 }
 
+/// The table names that one `SELECT` reads, as the engine resolves them: an unquoted name in lower
+/// case, a qualified name with its dots, and no common table expression. A caller that has to
+/// load its relations first asks this to load only those the SQL names.
+///
+/// The SQL follows the rules of [`check_sql`]: a statement that does not parse or is not one
+/// `SELECT` is [`PlanError::Syntax`]. `output` is the name that error carries.
+pub fn table_references(output: &str, sql: &str) -> Result<BTreeSet<String>, PlanError> {
+    Ok(check::references(output, sql)?
+        .into_iter()
+        .map(|reference| reference.to_string())
+        .collect())
+}
+
 /// Plans each `(output table name, SQL)` over empty relations that have the given Arrow schemas,
 /// and returns the schema of every output's result, in the engine's own types and nullability.
 ///

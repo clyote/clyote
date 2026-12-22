@@ -22,8 +22,47 @@ struct Planned<'a> {
     ceiling: Option<Ceiling>,
     /// The host the rows go to, when a run of the stage sends them out.
     host: Option<String>,
+    /// Where the stage writes, when it names a destination of its own.
+    destination: Option<Own<'a>>,
     /// What the kind counted over the rows committed now: its text, or its JSON object.
     estimate: Option<Result<String, i32>>,
+}
+
+/// The destination a stage names for itself, as the Pipeline writes it: its type, and the bucket
+/// or the path in it, with the word for which of the two it is.
+struct Own<'a> {
+    kind: &'a str,
+    place: Option<(&'static str, &'a str)>,
+}
+
+impl<'a> Own<'a> {
+    /// The `destination` of the stage `block`; `None` for a stage that writes where the Pipeline
+    /// does.
+    fn of(block: &'a Value) -> Option<Self> {
+        let destination = block.get("destination")?;
+        Some(Self {
+            kind: destination.get("manifest")?.as_str()?,
+            place: ["bucket", "path"].into_iter().find_map(|key| {
+                let value = destination.get("config")?.get(key)?.as_str()?;
+                Some((key, value))
+            }),
+        })
+    }
+
+    fn line(&self) -> String {
+        match self.place {
+            Some((key, value)) => format!("It writes to {}, {key} {value}.", self.kind),
+            None => format!("It writes to {}.", self.kind),
+        }
+    }
+
+    fn json(&self) -> Value {
+        let mut value = json!({"type": self.kind});
+        if let Some((key, place)) = self.place {
+            value[key] = json!(place);
+        }
+        value
+    }
 }
 
 pub(super) fn plan(
@@ -44,7 +83,7 @@ pub(super) fn plan(
         }
     };
     let mut planned = Vec::new();
-    let listed: Vec<&Step> = stages.listed(args).filter(|_| !args.no_stages).collect();
+    let listed: Vec<&Step> = stages.listed(args).collect();
     for step in listed {
         let program = match check(step, pipeline) {
             Ok(program) => program,
@@ -84,17 +123,38 @@ pub(super) fn plan(
             } else {
                 None
             },
+            destination: Own::of(block),
             estimate,
         });
     }
-    let extraction = (!stages.in_place && args.stage.is_none()).then_some(&document);
+    let extraction = stages.extracts(args).then_some(&document);
+    // What `parallel` still reads or writes one at a time, when the plan extracts.
+    let held = extraction.and_then(|_| {
+        let asked = crate::commands::parallel::asked(Some(pipeline), args.parallel)?;
+        let mut loaded = crate::commands::load_selected_pipeline(Some(pipeline)).ok()?;
+        crate::commands::parallel::apply(&mut loaded, asked)
+    });
+    let held = held.as_ref().map(|held| held.text.as_str());
+    let kept = crate::commands::validate::kept_rows_notice(&document, |id| {
+        planned.iter().any(|planned| planned.step.id == id)
+    });
     let id = document["id"].as_str().unwrap_or_default();
     if args.json {
-        console.out(&as_json(id, extraction, &planned).to_string());
+        let mut value = as_json(id, extraction, &planned);
+        if let Some(text) = held {
+            value["parallel_notice"] = json!(text);
+        }
+        if let Some(text) = kept {
+            value["kept_rows_notice"] = json!(text);
+        }
+        console.out(&value.to_string());
     } else {
         let shown = quoted(args.shown_pipeline.as_deref().unwrap_or(pipeline));
-        for line in as_text(id, &shown, extraction, &planned) {
+        for line in as_text(id, &shown, extraction, held, &planned) {
             console.out(&line);
+        }
+        if let Some(text) = kept {
+            console.out(&format!("Notice: {text}"));
         }
     }
     EXIT_SUCCESS
@@ -151,6 +211,9 @@ fn as_json(id: &str, extraction: Option<&Value>, planned: &[Planned<'_>]) -> Val
             if let Some(ceiling) = &planned.ceiling {
                 entry["ceiling"] = ceiling.json();
             }
+            if let Some(destination) = &planned.destination {
+                entry["destination"] = destination.json();
+            }
             match &planned.estimate {
                 Some(Ok(text)) => entry["estimate"] = super::answer(text.as_bytes()),
                 Some(Err(code)) => entry["estimate_exit_code"] = json!(code),
@@ -166,6 +229,7 @@ fn as_text(
     id: &str,
     shown: &str,
     extraction: Option<&Value>,
+    held: Option<&str>,
     planned: &[Planned<'_>],
 ) -> Vec<String> {
     let mut lines = vec![format!(
@@ -186,6 +250,9 @@ fn as_text(
             lines.push(format!("  {stream} ({sync_mode})"));
         }
     }
+    if let Some(held) = held {
+        lines.push(format!("Notice: {held}"));
+    }
     for planned in planned {
         let calls_a_model = planned.ceiling.is_some();
         let runs = match (planned.runs, calls_a_model) {
@@ -194,6 +261,9 @@ fn as_text(
             (false, _) => "runs only with --with-enrich".to_owned(),
         };
         lines.push(format!("{}: {runs}.", name(planned.step)));
+        if let Some(destination) = &planned.destination {
+            lines.push(format!("  {}", destination.line()));
+        }
         if let Some(host) = &planned.host {
             lines.push(format!("  Its rows go to {host}."));
         }
@@ -208,7 +278,7 @@ fn as_text(
                 lines.extend(text.lines().map(|line| format!("    {line}")));
             }
             Some(Err(_)) => lines.push(format!(
-                "  Its calls cannot be counted yet: see the message above, or run `{} run {shown} --no-stages` first.",
+                "  Its calls cannot be counted yet: see the message above, or run `{} run {shown} --step extract` first.",
                 clyote_core::product::binary::CLI
             )),
             None => {}

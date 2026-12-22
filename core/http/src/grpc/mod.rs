@@ -129,7 +129,7 @@ async fn addresses(plan: &Plan) -> Result<Vec<SocketAddr>, GrpcFailure> {
     let allowed = plan
         .egress
         .filter_resolved(&plan.host, found)
-        .map_err(|_| GrpcFailure::Host(ExecutionError::UnsafeRequest))?;
+        .map_err(|_| GrpcFailure::Host(ExecutionError::EgressRefused(plan.host.clone())))?;
     if allowed.is_empty() {
         return Err(GrpcFailure::Transient);
     }
@@ -242,7 +242,7 @@ pub(crate) fn open(
     policies
         .egress()
         .check_url(&url)
-        .map_err(|_| host(ExecutionError::UnsafeRequest))?;
+        .map_err(|_| host(ExecutionError::egress_refused(&url)))?;
     let tls = url.scheme() == "https";
     let (host_text, ip_literal) = match url.host() {
         Some(url::Host::Domain(name)) => (name.to_owned(), None),

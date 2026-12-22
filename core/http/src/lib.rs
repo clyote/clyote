@@ -109,7 +109,7 @@ impl HttpsClient {
         self.policies
             .egress()
             .check_url(&url)
-            .map_err(|_| ExecutionError::UnsafeRequest)?;
+            .map_err(|_| ExecutionError::egress_refused(&url))?;
         if timeout.is_zero() || max_bytes == 0 {
             return Err(ExecutionError::Budget);
         }
@@ -250,7 +250,7 @@ impl HttpPort for HttpsClient {
         self.policies
             .egress()
             .check_url(&url)
-            .map_err(|_| ExecutionError::UnsafeRequest)?;
+            .map_err(|_| ExecutionError::egress_refused(&url))?;
         if timeout.is_zero() {
             return Err(ExecutionError::Budget);
         }
@@ -269,7 +269,7 @@ impl HttpPort for HttpsClient {
             .policies
             .egress()
             .filter_resolved(host, resolved)
-            .map_err(|_| ExecutionError::UnsafeRequest)?;
+            .map_err(|_| ExecutionError::egress_refused(&url))?;
         let mut connected = None;
         for addr in allowed {
             let remaining = timeout
@@ -381,14 +381,17 @@ fn body_timed_out(error: &std::io::Error) -> bool {
     }
     error.kind() == std::io::ErrorKind::TimedOut
 }
-/// A request that got no answer. A destination refused at name resolution is `UnsafeRequest`,
+/// A request that got no answer. A destination refused at name resolution is `EgressRefused`,
 /// not a network fault, so it is not retried as one. A certificate the client does not accept
 /// is `HttpCertificate`: waiting cannot fix it, so it is not retried either.
 fn send_error(error: &reqwest::Error) -> ExecutionError {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(current) = source {
         if current.downcast_ref::<EgressRefused>().is_some() {
-            return ExecutionError::UnsafeRequest;
+            return error.url().map_or(
+                ExecutionError::UnsafeRequest,
+                ExecutionError::egress_refused,
+            );
         }
         if is_certificate_error(current) {
             return ExecutionError::HttpCertificate;

@@ -11,9 +11,10 @@
 //! Pipeline that links one by file name) is refused with `CLY-DOCUMENT-KIND-RETIRED`.
 use super::*;
 use crate::destinations::{DynClock, DynHttp, DynSecrets};
+use crate::document::parse_pipeline;
 use crate::documents::{
-    check_pipeline_blocks, destination_secret_names, merge_pipeline_blocks, retired_document_kind,
-    retired_form_diagnostic,
+    EXTRACT_FIELDS, check_destination_block, check_pipeline_blocks, destination_secret_names,
+    merge_pipeline_blocks, retired_document_kind, retired_form_diagnostic,
 };
 use crate::sources::SourceType;
 
@@ -63,8 +64,7 @@ pub fn load_pipeline_stream(
     let mut merged = read_pipeline(path, None)?;
     require_destination(&merged)?;
     let identity = Identity::of(&merged);
-    let written =
-        written::Written::of(&merged.pipeline).with_blocks(merged.destination_secrets.clone());
+    let written = written_of(&merged);
     narrow_to_stream(&mut merged, stream)?;
     load_merged(merged, selected_only, ports)
         .map(|loaded| identity.apply(loaded))
@@ -109,8 +109,7 @@ pub fn load_pipeline_for_source(
     let selected_only = scope == LoadScope::Selected;
     let merged = read_pipeline(path, None)?;
     let identity = Identity::of(&merged);
-    let written =
-        written::Written::of(&merged.pipeline).with_blocks(merged.destination_secrets.clone());
+    let written = written_of(&merged);
     let loaded = if merged.has_destination {
         load_merged(merged, selected_only, ports)
     } else {
@@ -141,11 +140,18 @@ fn load_read(
     let selected_only = scope == LoadScope::Selected;
     require_destination(&merged)?;
     let identity = Identity::of(&merged);
-    let written =
-        written::Written::of(&merged.pipeline).with_blocks(merged.destination_secrets.clone());
+    let written = written_of(&merged);
     load_merged(merged, selected_only, ports)
         .map(|loaded| identity.apply(loaded))
         .map_err(|failure| written.locate(failure))
+}
+
+/// Where the diagnostics of the merged values belong in the file.
+fn written_of(merged: &Merged) -> written::Written {
+    written::Written::of(&merged.pipeline)
+        .with_blocks(merged.destination_secrets.clone())
+        .under_extract(merged.under_extract)
+        .in_stage(merged.stage_destination.clone())
 }
 
 /// Loads the merged values. Its diagnostics name them, not the documents as written.
@@ -281,6 +287,7 @@ fn load_source_only(
         pipeline_dir: None,
         normalized_config: Value::Null,
         file_sha256: None,
+        write_parallelism: 1,
     })
 }
 
@@ -290,12 +297,24 @@ fn require_destination(merged: &Merged) -> Result<(), ValidationFailure> {
     if merged.has_destination {
         return Ok(());
     }
-    Err(ValidationFailure(vec![diagnostic(
+    let missing = ValidationFailure(vec![diagnostic(
         "CLY-PIPELINE-DESTINATION-REQUIRED",
         "pipeline",
         "/destination",
         "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote create pipeline --destination; list streams, sample and check need none.",
-    )]))
+    )]);
+    Err(written::authored(missing, merged.under_extract))
+}
+
+/// One read of a Pipeline file.
+#[derive(Clone)]
+struct PipelineFile {
+    /// The bytes as written.
+    bytes: Vec<u8>,
+    /// Their value, with the `extract` block lifted.
+    value: Value,
+    /// Whether they wrote the block.
+    under_extract: bool,
 }
 
 /// A Pipeline document with its blocks merged.
@@ -321,6 +340,11 @@ struct Merged {
     /// The names the Pipeline writes under `destination.secrets`: where a diagnostic of the
     /// merged destination belongs in the document as written.
     destination_secrets: Vec<String>,
+    /// The keys the file writes under `extract`, whose pointers name it; none for a file without
+    /// the block.
+    under_extract: &'static [&'static str],
+    /// The pointer of the stage read in place whose own `destination` is the one loaded.
+    stage_destination: Option<String>,
 }
 
 /// The document digests and adapter identity a load reports.
@@ -405,7 +429,7 @@ fn bundle_pipelines(path: &Path) -> Vec<(String, Value)> {
     files
         .into_iter()
         .filter_map(|file| {
-            let (_, value) = read_document(&file, "pipeline").ok()?;
+            let value = read_file(&file).ok()?.value;
             (value.get("kind").and_then(Value::as_str) == Some("pipeline")).then(|| {
                 let shown = file.strip_prefix(&bundle).unwrap_or(&file);
                 (shown.display().to_string(), value)
@@ -418,15 +442,33 @@ fn read_pipeline(
     path: &Path,
     stage: Option<(crate::transform::Tool, &str)>,
 ) -> Result<Merged, ValidationFailure> {
-    read_pipeline_from(path, read_document(path, "pipeline")?, stage)
+    read_pipeline_from(path, read_file(path)?, stage)
 }
 
-/// [`read_pipeline`] for the bytes and the value of one read of the file.
+/// The keys of `extract` a stage read in place takes from the file: its `output` and `limits` are
+/// the stage's own.
+const IN_PLACE_FIELDS: &[&str] = &[
+    "source",
+    "destination",
+    "streams",
+    "resources",
+    "commit_granularity",
+    "async_download_origins",
+    "source_identity",
+    "parallel",
+];
+
+/// [`read_pipeline`] for one read of the file.
 fn read_pipeline_from(
     path: &Path,
-    (pipeline_document, pipeline): (Vec<u8>, Value),
+    file: PipelineFile,
     stage: Option<(crate::transform::Tool, &str)>,
 ) -> Result<Merged, ValidationFailure> {
+    let PipelineFile {
+        bytes: pipeline_document,
+        value: pipeline,
+        under_extract,
+    } = file;
     if retired_document_kind(&pipeline).is_some() {
         return Err(ValidationFailure(vec![retired_form_diagnostic("/kind")]));
     }
@@ -444,21 +486,51 @@ fn read_pipeline_from(
     // The stages of a Pipeline are checked as written, and the extraction is read without them:
     // editing a stage must not change what identifies the extraction.
     let written = pipeline.clone();
-    let read = |extraction: Value| read_pipeline_blocks(path, &pipeline_document, extraction);
+    let (whole, in_place): (&'static [&str], &'static [&str]) = if under_extract {
+        (EXTRACT_FIELDS, IN_PLACE_FIELDS)
+    } else {
+        (&[], &[])
+    };
+    // A stage read in place that names a destination of its own loads it as the Pipeline's.
+    let own_destination = |tool: crate::transform::Tool, id: &str| {
+        crate::transform::stages(&written, tool)
+            .into_iter()
+            .any(|entry| entry.id == id && entry.value.get("destination").is_some())
+            .then(|| crate::transform::stage_pointer(tool, id))
+    };
+    let read = |extraction: Value, keys: &'static [&'static str], stage: Option<String>| {
+        read_pipeline_blocks(path, &pipeline_document, extraction)
+            .map(|mut merged| {
+                merged.under_extract = keys;
+                merged.stage_destination.clone_from(&stage);
+                merged
+            })
+            .map_err(|failure| {
+                let failure = match &stage {
+                    Some(stage) => written::in_stage(failure, stage),
+                    None => failure,
+                };
+                written::authored(failure, keys)
+            })
+    };
     let merged = match stage {
-        Some((tool, id)) => {
-            read(crate::transform::in_place(&written, tool, id).map_err(ValidationFailure)?)?
-        }
+        Some((tool, id)) => read(
+            crate::transform::in_place(&written, tool, id).map_err(ValidationFailure)?,
+            in_place,
+            own_destination(tool, id),
+        )?,
         None => {
             let mut extraction = pipeline;
             crate::transform::strip_stages(&mut extraction);
-            let merged = read(extraction)?;
+            let merged = read(extraction, whole, None)?;
             // A `view` or `files` source extracts nothing: its Pipeline is the companion of its
             // stages. It is read as its first stage, so that what is checked is something a tool
             // runs, and `clyote run` refuses it.
             match first_stage(&written).filter(|_| reads_in_place(&merged.source_type)) {
                 Some((tool, id)) => read(
                     crate::transform::in_place(&written, tool, &id).map_err(ValidationFailure)?,
+                    in_place,
+                    own_destination(tool, &id),
                 )?,
                 None => merged,
             }
@@ -466,6 +538,10 @@ fn read_pipeline_from(
     };
     let mut errors = Vec::new();
     crate::transform::check_stages(&written, Some(&merged.source_type), &mut errors);
+    let written_as =
+        serde_json::from_slice(&merged.destination_bytes).unwrap_or(serde_json::Value::Null);
+    crate::transform::check_replacements(&written, &merged.source_type, &written_as, &mut errors);
+    check_stage_destinations(&written, &mut errors);
     if first_stage(&written).is_some() {
         let view = (merged.source_type == "view")
             .then(|| parse_document(&merged.source_bytes, "source", &merged.source_path).ok())
@@ -575,6 +651,8 @@ fn merged_from_blocks(
         pipeline: merged.pipeline,
         pipeline_sha256: sha256(pipeline_document),
         destination_secrets: destination_secret_names(&pipeline),
+        under_extract: &[],
+        stage_destination: None,
     })
 }
 
@@ -614,8 +692,7 @@ pub fn load_pipeline_with_family(
         ids.destination,
     )?;
     require_destination(&merged)?;
-    let written =
-        written::Written::of(&merged.pipeline).with_blocks(merged.destination_secrets.clone());
+    let written = written_of(&merged);
     load_registered(merged).map_err(|failure| written.locate(failure))
 }
 
@@ -635,13 +712,13 @@ pub fn load_stage(
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     // The file is read once: the stages, what is loaded and the digest a pin is compared with are
     // those of the same bytes.
-    let document = read_document(path, "pipeline")?;
-    let file_sha256 = sha256(&document.0);
+    let document = read_file(path)?;
+    let file_sha256 = sha256(&document.bytes);
     let of_file = |mut loaded: ValidatedConfiguration| {
         loaded.file_sha256 = Some(file_sha256.clone());
         loaded
     };
-    let raw = document.1.clone();
+    let raw = document.value.clone();
     let read = |stage| read_pipeline_from(path, document.clone(), stage);
     let entries = crate::transform::stages(&raw, tool);
     crate::transform::note_stage(tool, None);
@@ -676,6 +753,15 @@ pub fn load_stage(
             .map_err(|failure| remap(failure.0));
     }
     let extraction = read(None)?;
+    // Of the companion's values only the destination is the file's own: the rest is rebuilt from
+    // the stage. It is the stage's when it names one, else the extraction's.
+    let own_block = entry.value.get("destination");
+    let own_pointer = own_block.map(|_| crate::transform::stage_pointer(tool, &id));
+    let under_extract: &[&str] = if document.under_extract {
+        &["destination"]
+    } else {
+        &[]
+    };
     let destination_path = extraction.destination_path.clone();
     let loaded = load_read(extraction, LoadScope::All, None)?;
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)
@@ -692,8 +778,40 @@ pub fn load_stage(
         &destination_path,
     )
     .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
-    let companion = crate::transform::companion(&merged, &destination, tool, &id).map_err(remap)?;
-    let destination_type = loaded.destination_type.clone();
+    let resolve = |block: &Value, pointer: &str| {
+        stage_destination(block, &destination_path)
+            .map_err(|failure| written::in_stage(failure, pointer))
+    };
+    // What the stage writes to: its own destination, else the extraction's.
+    let own = own_block
+        .zip(own_pointer.as_deref())
+        .map(|(block, pointer)| resolve(block, pointer))
+        .transpose()?;
+    // Each input is read from the store it was written to, which may be another stage's, under the
+    // prefix it was written with. The merged values hold no `output`, so both come from the file.
+    let origin = crate::transform::origin_of_stage(&raw, tool, &id);
+    let written_to = origin
+        .destination
+        .map(|(pointer, block)| resolve(block, &pointer))
+        .transpose()?;
+    let read_from = written_to.as_ref().unwrap_or(&destination);
+    let target = own.as_ref().unwrap_or(&destination);
+    let replacement = (tool == crate::transform::Tool::Transform
+        && crate::transform::replaces_tables(entry.value))
+    .then(|| crate::execution::Replacement {
+        refuse_empty: target
+            .get("reject_empty_overwrite")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+    });
+    let companion =
+        crate::transform::companion(&merged, read_from, origin.prefix, target, tool, &id)
+            .map_err(remap)?;
+    let destination_type = own
+        .as_ref()
+        .and_then(|own| own.get("type"))
+        .and_then(Value::as_str)
+        .map_or_else(|| loaded.destination_type.clone(), str::to_owned);
     let mut pipeline = companion.pipeline;
     pipeline["source"] = json!({"manifest": "clyote-view"});
     let mut config = companion
@@ -714,8 +832,98 @@ pub fn load_stage(
         &path.with_file_name("origin.yaml"),
         "view",
     )
-    .map(of_file)
-    .map_err(|failure| ValidationFailure(crate::transform::remap_all(tool, &id, failure.0)))
+    .map(|mut loaded| {
+        // A replacement is made of the whole of every input, so the run reads them from their
+        // start and not from where the last one stopped.
+        if let Some(replacement) = replacement {
+            loaded.plan.set_replacement(replacement);
+            loaded
+                .plan
+                .read_from(Some(std::collections::BTreeMap::new()));
+        }
+        of_file(loaded)
+    })
+    .map_err(|failure| {
+        let failure = ValidationFailure(crate::transform::remap_all(tool, &id, failure.0));
+        match &own_pointer {
+            Some(pointer) => written::in_stage(failure, pointer),
+            None => written::authored(failure, under_extract),
+        }
+    })
+}
+
+/// Checks the `destination` each stage names: the shape and values of a Pipeline's `destination`
+/// block, and a type a stage writes to.
+fn check_stage_destinations(pipeline: &Value, errors: &mut Vec<Diagnostic>) {
+    for tool in crate::transform::Tool::ALL {
+        for entry in crate::transform::stages(pipeline, tool) {
+            if entry.value.get("destination").is_none() {
+                continue;
+            }
+            let pointer = crate::transform::stage_pointer(tool, entry.id);
+            errors.extend(stage_destination_problems(entry.value).into_iter().map(
+                |mut problem| {
+                    problem.path = format!("{pointer}{}", problem.path);
+                    problem
+                },
+            ));
+        }
+    }
+}
+
+/// What is wrong with the `destination` of `stage`, at pointers below the stage.
+fn stage_destination_problems(stage: &Value) -> Vec<Diagnostic> {
+    let (id, found) = check_destination_block(stage);
+    let Some(id) = id.filter(|_| found.is_empty()) else {
+        return found;
+    };
+    let (manifest, connector) = match destination_manifest(&id) {
+        Ok(known) => known,
+        Err(unknown) => return vec![unknown],
+    };
+    if !crate::transform::writes_to(&connector) {
+        return vec![diagnostic(
+            "CLY-STAGE-DESTINATION-UNSUPPORTED",
+            "pipeline",
+            "/destination/manifest",
+            "A stage writes its outputs to an object store or a local destination: name gcs or local.",
+        )];
+    }
+    let Some(schema) = manifest.get("config_schema") else {
+        return Vec::new();
+    };
+    let empty = serde_json::Map::new();
+    let part = |key: &str| {
+        stage
+            .pointer(&format!("/destination/{key}"))
+            .and_then(Value::as_object)
+            .unwrap_or(&empty)
+    };
+    super::values::check_values(
+        &id,
+        schema,
+        super::values::ValueRole::Destination,
+        part("config"),
+        part("secrets"),
+    )
+}
+
+/// The merged values of the `destination` block of a stage, a relative setting of which is
+/// resolved against the folder of `document_path` as the extraction's is.
+fn stage_destination(block: &Value, document_path: &Path) -> Result<Value, ValidationFailure> {
+    let manifest = block
+        .get("manifest")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let (_, connector) =
+        destination_manifest(manifest).map_err(|unknown| ValidationFailure(vec![unknown]))?;
+    let pipeline = json!({"destination": block});
+    let bytes = canonical(&merge_pipeline_blocks(&pipeline, &connector).destination)?;
+    super::destination_settings::parse_destination(&bytes, document_path).map_err(|failure| {
+        written::Written::of(&Value::Null)
+            .with_blocks(destination_secret_names(&pipeline))
+            .locate(failure)
+    })
 }
 
 /// What a stage reads under one name, as far as its Pipeline says offline.
@@ -739,7 +947,7 @@ pub struct StageInput {
 /// cannot be read, whose load reports why.
 #[must_use]
 pub fn stage_inputs(path: &Path, tool: crate::transform::Tool, id: &str) -> Vec<StageInput> {
-    let Ok((_, raw)) = read_document(path, "pipeline") else {
+    let Ok(PipelineFile { value: raw, .. }) = read_file(path) else {
         return Vec::new();
     };
     let inputs = crate::transform::inputs_of(&raw, tool, id);
@@ -787,7 +995,7 @@ fn committed_schema(loaded: &ValidatedConfiguration, stream: &str) -> Option<Val
 /// The schema the rows of the output `named`, `<stage>--<table>` of `pipeline`, are written with,
 /// when the stage declares it.
 fn stage_output_schema(pipeline: &Value, named: &str) -> Option<Value> {
-    let (stage, table) = named.split_once("--")?;
+    let (stage, table) = named.rsplit_once("--")?;
     let schema = crate::transform::Tool::ALL
         .into_iter()
         .flat_map(|tool| crate::transform::stages(pipeline, tool))
@@ -1057,14 +1265,15 @@ fn validate_registered_configuration(
     }
 }
 
-fn read_document(
-    path: &Path,
-    document: &'static str,
-) -> Result<(Vec<u8>, Value), ValidationFailure> {
-    let bytes = read_config_file(path, document)?;
-    let value =
-        parse_document(&bytes, document, path).map_err(|error| ValidationFailure(vec![error]))?;
-    Ok((bytes, value))
+fn read_file(path: &Path) -> Result<PipelineFile, ValidationFailure> {
+    let bytes = read_config_file(path, "pipeline")?;
+    let (value, under_extract) =
+        parse_pipeline(&bytes, path).map_err(|error| ValidationFailure(vec![error]))?;
+    Ok(PipelineFile {
+        bytes,
+        value,
+        under_extract,
+    })
 }
 
 /// The merged document as JSON bytes for the loader. `serde_json` keeps every number

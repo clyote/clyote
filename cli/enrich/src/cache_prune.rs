@@ -6,6 +6,10 @@
 //! the entries whose digest none of them names. Only with `--delete` does it remove the unreferenced
 //! entries stored before the retention (`--retention-days`, 30 by default).
 //!
+//! The destination is that of the first pipeline's enrich stages. Stages may keep their results in
+//! several stores, a `destination` or `output.prefix` of their own: each is listed, and the plan
+//! adds them up.
+//!
 //! The cache is shared by every pipeline of a destination, and an entry of a pipeline nobody named
 //! looks unreferenced. So the prune first looks at the project's other pipelines and refuses when
 //! one of them has an enrich stage on the same destination, or cannot be read. Without `--delete`
@@ -71,11 +75,12 @@ pub fn cache(command: &CacheCommand) -> ExitCode {
     }
 }
 
-/// The digests of every analysis field the pipelines name, and the first of them, loaded.
-fn live_digests(args: &PruneArgs) -> Result<(BTreeSet<String>, validate::Valid), String> {
+/// The digests of every analysis field the pipelines name, and, of the enrich stages of the first
+/// pipeline, one loaded for each store they keep their results in.
+fn live_digests(args: &PruneArgs) -> Result<(BTreeSet<String>, Vec<validate::Valid>), String> {
     let mut live = BTreeSet::new();
-    let mut first = None;
-    for pipeline in &args.pipelines {
+    let mut stores: Vec<validate::Valid> = Vec::new();
+    for (index, pipeline) in args.pipelines.iter().enumerate() {
         let ids = clyote_runtime::load::stage_ids(Some(pipeline), Tool::Enrich);
         // Without a stage the check says that there is none.
         let wanted: Vec<Option<String>> = if ids.is_empty() {
@@ -105,12 +110,19 @@ fn live_digests(args: &PruneArgs) -> Result<(BTreeSet<String>, validate::Valid),
                     }
                 }
             }
-            first.get_or_insert(valid);
+            if index == 0
+                && !stores
+                    .iter()
+                    .any(|held| shelf(&held.loaded) == shelf(&valid.loaded))
+            {
+                stores.push(valid);
+            }
         }
     }
-    first
-        .map(|valid| (live, valid))
-        .ok_or_else(|| "no pipeline given".to_owned())
+    if stores.is_empty() {
+        return Err("no pipeline given".to_owned());
+    }
+    Ok((live, stores))
 }
 
 /// Where a stage keeps its paid results: the destination's type, its bucket or directory, and the
@@ -251,35 +263,24 @@ fn name_of(path: &Path) -> String {
     }
 }
 
-/// Runs the prune and returns its exit code: 0 with a plan (or a deletion), 2 when it cannot run.
-pub fn prune(args: &PruneArgs, console: &mut dyn Console) -> u8 {
-    prune_in(args, &Places::of_process(), console)
+/// What a prune found and did, added up over the stores.
+#[derive(Default)]
+struct Pruned {
+    entries: usize,
+    unreferenced: u64,
+    unreferenced_bytes: u64,
+    deletable: usize,
+    deleted: u64,
 }
 
-fn prune_in(args: &PruneArgs, places: &Places, console: &mut dyn Console) -> u8 {
-    let (live, valid) = match live_digests(args) {
-        Ok(found) => found,
-        Err(message) => {
-            console.err(&format!("error: {message}"));
-            notice::stopped(Stop::NOT_STARTED, None, Some("pipeline"));
-            return EXIT_NOT_STARTED;
-        }
-    };
-    let loaded = &valid.loaded;
-    notice::begin(&loaded.pipeline_id, None);
-    let others = other_pipelines(places, &args.pipelines);
-    if let Err(message) = unnamed_sharers(&others, &[shelf(loaded)]) {
-        if args.json {
-            console.err(&json!({"error": "refused", "message": message}).to_string());
-        } else {
-            console.err(&format!("error: {message}"));
-        }
-        notice::stopped(Stop::NOT_STARTED, None, Some("shared_cache"));
-        return EXIT_NOT_STARTED;
-    }
-    if args.check {
-        return EXIT_SUCCESS;
-    }
+/// Lists the field entries of the store of `loaded`, removes the deletable ones when `args` asks,
+/// and adds what it found to `total`. `Err` names the step that failed.
+fn prune_store(
+    args: &PruneArgs,
+    loaded: &ValidatedConfiguration,
+    live: &BTreeSet<String>,
+    total: &mut Pruned,
+) -> Result<(), &'static str> {
     let (bucket, prefix) = loaded
         .plan
         .destination()
@@ -291,23 +292,13 @@ fn prune_in(args: &PruneArgs, places: &Places, console: &mut dyn Console) -> u8 
     } else {
         ProcessStores::open_existing(loaded, &bucket, &prefix)
     };
-    let store = match opened {
-        Ok(store) => store.map(|store| ResultStore::for_process(store, &prefix)),
-        Err(_) => {
-            notice::stopped(Stop::NOT_STARTED, None, Some("destination"));
-            return EXIT_NOT_STARTED;
-        }
-    };
-    let listed = store
+    let store = opened
+        .map_err(|_| "destination")?
+        .map(|store| ResultStore::for_process(store, &prefix));
+    let paths = store
         .as_ref()
-        .map_or_else(|| Ok(Vec::new()), |store| store.list_objects(FIELD_CACHE));
-    let paths = match listed {
-        Ok(paths) => paths,
-        Err(_) => {
-            notice::stopped(Stop::NOT_STARTED, None, Some("list_cache"));
-            return EXIT_NOT_STARTED;
-        }
-    };
+        .map_or_else(|| Ok(Vec::new()), |store| store.list_objects(FIELD_CACHE))
+        .map_err(|_| "list_cache")?;
     let mut entries = Vec::with_capacity(paths.len());
     for (store, path) in store
         .iter()
@@ -337,28 +328,80 @@ fn prune_in(args: &PruneArgs, places: &Places, console: &mut dyn Console) -> u8 
             bytes: text.len() as u64,
         });
     }
-    let plan = clyote_enrich::prune_plan(&entries, &live, Utc::now(), args.retention_days);
-    let mut deleted = 0u64;
+    let plan = clyote_enrich::prune_plan(&entries, live, Utc::now(), args.retention_days);
     if let Some(store) = store.as_ref().filter(|_| args.delete) {
         for path in &plan.deletable {
             match store.delete_object(path) {
-                Ok(true) => deleted += 1,
+                Ok(true) => total.deleted += 1,
                 Ok(false) => {}
-                Err(_) => {
-                    notice::stopped(Stop::NOT_STARTED, None, Some("delete_cache"));
-                    return EXIT_NOT_STARTED;
-                }
+                Err(_) => return Err("delete_cache"),
             }
         }
     }
+    total.entries += entries.len();
+    total.unreferenced += plan.unreferenced;
+    total.unreferenced_bytes += plan.unreferenced_bytes;
+    total.deletable += plan.deletable.len();
+    Ok(())
+}
+
+/// Runs the prune and returns its exit code: 0 with a plan (or a deletion), 2 when it cannot run.
+pub fn prune(args: &PruneArgs, console: &mut dyn Console) -> u8 {
+    prune_in(args, &Places::of_process(), console)
+}
+
+/// Says why the pipelines given cannot be pruned for.
+fn not_started(console: &mut dyn Console, message: &str) -> u8 {
+    console.err(&format!("error: {message}"));
+    notice::stopped(Stop::NOT_STARTED, None, Some("pipeline"));
+    EXIT_NOT_STARTED
+}
+
+fn prune_in(args: &PruneArgs, places: &Places, console: &mut dyn Console) -> u8 {
+    let (live, stores) = match live_digests(args) {
+        Ok(found) => found,
+        Err(message) => return not_started(console, &message),
+    };
+    let Some(loaded) = stores.first().map(|valid| &valid.loaded) else {
+        return not_started(console, "no pipeline given");
+    };
+    notice::begin(&loaded.pipeline_id, None);
+    let others = other_pipelines(places, &args.pipelines);
+    let shelves: Vec<Shelf> = stores.iter().map(|valid| shelf(&valid.loaded)).collect();
+    if let Err(message) = unnamed_sharers(&others, &shelves) {
+        if args.json {
+            console.err(&json!({"error": "refused", "message": message}).to_string());
+        } else {
+            console.err(&format!("error: {message}"));
+        }
+        notice::stopped(Stop::NOT_STARTED, None, Some("shared_cache"));
+        return EXIT_NOT_STARTED;
+    }
+    if args.check {
+        return EXIT_SUCCESS;
+    }
+    let mut total = Pruned::default();
+    for valid in &stores {
+        if let Err(step) = prune_store(args, &valid.loaded, &live, &mut total) {
+            notice::stopped(Stop::NOT_STARTED, None, Some(step));
+            return EXIT_NOT_STARTED;
+        }
+    }
+    let Pruned {
+        entries,
+        unreferenced,
+        unreferenced_bytes,
+        deletable,
+        deleted,
+    } = total;
     let summary = json!({
         "pipeline": loaded.pipeline_id,
-        "entries": entries.len(),
+        "entries": entries,
         "live_digests": live.len(),
-        "unreferenced": plan.unreferenced,
-        "unreferenced_bytes": plan.unreferenced_bytes,
+        "unreferenced": unreferenced,
+        "unreferenced_bytes": unreferenced_bytes,
         "retention_days": args.retention_days,
-        "deletable": plan.deletable.len(),
+        "deletable": deletable,
         "deleted": deleted,
         "deleting": args.delete,
         "kept_pipelines": args.pipelines.iter().map(|path| name_of(path)).collect::<Vec<_>>(),
@@ -371,10 +414,10 @@ fn prune_in(args: &PruneArgs, places: &Places, console: &mut dyn Console) -> u8 
             "Cache of {}: {} field entries, {} unreferenced ({} bytes), {} stored more than {} days \
              ago{}.",
             loaded.pipeline_id,
-            entries.len(),
-            plan.unreferenced,
-            plan.unreferenced_bytes,
-            plan.deletable.len(),
+            entries,
+            unreferenced,
+            unreferenced_bytes,
+            deletable,
             args.retention_days,
             if args.delete {
                 format!(", {deleted} deleted")

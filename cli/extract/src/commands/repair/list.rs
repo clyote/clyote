@@ -20,6 +20,7 @@ use clyote_core::destinations::ControlAccess;
 pub(crate) struct ListArgs {
     #[command(flatten)]
     target: PipelineArgs,
+    /// Print the repairs as JSON.
     #[arg(long)]
     json: bool,
 }

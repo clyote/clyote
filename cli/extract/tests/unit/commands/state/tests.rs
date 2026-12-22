@@ -97,3 +97,33 @@ fn reset_report_says_when_no_identity_or_nothing_was_cleared() {
     assert_eq!(replayed.len(), 2);
     assert!(replayed[1].starts_with("Reset was already applied"));
 }
+
+#[test]
+fn a_stream_neither_selected_nor_in_the_pointer_is_refused_with_the_known_ones() {
+    let mut pointer = CommitPointer::default();
+    pointer.continuations.insert(
+        clyote_core::commit::stream_key_of_label("dropped"),
+        clyote_core::commit::ContinuationRef {
+            key: "a".repeat(64),
+            generation_id: "generation-1".into(),
+            attempts: Vec::new(),
+        },
+    );
+    let selected = [clyote_core::commit::stream_key_of_label("items")];
+    for known in ["items", "dropped"] {
+        assert_eq!(
+            unknown_stream(known, selected.clone(), &pointer),
+            None,
+            "{known}"
+        );
+    }
+    let refusal = unknown_stream("itms", selected, &pointer).expect("an unknown stream is refused");
+    assert!(
+        refusal.starts_with("CLY-STATE-RESET-STREAM-UNKNOWN: "),
+        "{refusal}"
+    );
+    assert!(
+        refusal.ends_with("Known streams: dropped, items."),
+        "{refusal}"
+    );
+}

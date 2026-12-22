@@ -11,4 +11,5 @@ config_schema:
 streams:
   - name: orders
     path: gs://example-bucket/exports/orders/
-    primary_key: [order_id]
+    primary_key:
+      - order_id

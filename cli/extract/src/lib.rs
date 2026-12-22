@@ -29,6 +29,7 @@ use commands::export::ExportArgs;
 use commands::help::HelpArgs;
 use commands::infer::InferArgs;
 use commands::list::ListArgs;
+use commands::query::QueryArgs;
 use commands::read::ReadArgs;
 use commands::remove::RemoveArgs;
 use commands::repair::RepairArgs;
@@ -46,7 +47,7 @@ pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
     ),
     ("Check", &["validate", "check", "sample"]),
     ("Run", &["run", "serve", "status"]),
-    ("Data", &["export", "repair", "reset"]),
+    ("Data", &["export", "query", "repair", "reset"]),
     ("Tools", &["enrich", "ops", "mcp"]),
     ("Help", &["explain", "completions", "help"]),
 ];
@@ -81,7 +82,7 @@ fn help_template() -> String {
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Extract data from APIs described by manifests and commit it to a destination",
+    about = "Extract data from APIs, transform it with SQL and enrich it with models",
     help_template = help_template()
 )]
 pub(crate) struct Cli {
@@ -203,6 +204,11 @@ enum Command {
         #[command(flatten)]
         args: ExportArgs,
     },
+    /// Ask committed tables a question in SQL, writing nothing.
+    ///
+    /// Experimental: one SELECT over the streams of the pipeline and the tables its stages
+    /// write. It reads all of each table it names, or refuses.
+    Query(QueryArgs),
     /// Extract a past period of a stream again.
     Repair(Box<RepairArgs>),
     /// Give up committed state, so that data is read again.
@@ -510,6 +516,14 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
+            path: &["query"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[Reach::Destination],
+            unavailable_feature: None,
+        },
+        Ann {
             path: &["repair"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesDestination,
@@ -641,6 +655,7 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     ),
     (&["status"], observed("clyote.status")),
     (&["export"], CommandTelemetry::Skipped),
+    (&["query"], CommandTelemetry::Skipped),
     (&["repair"], observed("clyote.repair")),
     (&["reset", "state"], observed("clyote.reset.state")),
     (&["enrich"], CommandTelemetry::Skipped),
@@ -907,6 +922,14 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Err(code) => code,
             }
         }
+        Command::Query(args) => commands::query::run(
+            args,
+            &commands::query::Globals {
+                json: cli.json,
+                log_level: cli.log_level.as_deref(),
+                quiet: cli.quiet,
+            },
+        ),
         Command::Serve {
             name,
             mut args,

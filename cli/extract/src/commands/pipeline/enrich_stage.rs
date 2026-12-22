@@ -1,8 +1,9 @@
 //! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
-//! column or a landed file of one stream, one output table, the model, and the token limit. The
-//! output declares no schema: the engine computes its columns from the operations.
+//! column or a landed file of one stream, or of the table of a stage, one output table, the model,
+//! and the token limit. The output declares no schema: the engine computes its columns from the
+//! operations.
 use super::create::quote;
-use super::{Built, Problem, StreamInfo, key_example};
+use super::{Built, Problem, StageTable, StreamInfo, key_example};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,8 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 pub(super) struct Flags {
     pub(super) stage: Option<String>,
+    /// The tables the stages of this file write.
+    pub(super) stage_tables: Vec<StageTable>,
     pub(super) stream: Option<String>,
     pub(super) input: Option<String>,
     pub(super) taxonomy: Option<String>,
@@ -117,32 +120,133 @@ fn text_example(columns: Option<&Map<String, Value>>) -> String {
         .map_or_else(|| "COLUMN".to_owned(), str::to_owned)
 }
 
+/// What the stage reads: a stream of the source, or the table of a stage of this file.
+struct Read<'a> {
+    /// The stream, or the table of `stage`.
+    name: &'a str,
+    stage: Option<&'a str>,
+    schema: Option<&'a Value>,
+    /// The columns of the primary key; empty when there is none that columns name.
+    primary_key: Vec<&'a str>,
+}
+
+impl<'a> Read<'a> {
+    fn stream(stream: &'a StreamInfo) -> Self {
+        let columns: Vec<&str> = stream
+            .primary_key
+            .iter()
+            .filter_map(|path| match path.as_slice() {
+                [column] => Some(column.as_str()),
+                _ => None,
+            })
+            .collect();
+        let whole = columns.len() == stream.primary_key.len();
+        Self {
+            name: &stream.name,
+            stage: None,
+            schema: stream.schema.as_ref(),
+            primary_key: if whole { columns } else { Vec::new() },
+        }
+    }
+
+    fn table(written: &'a StageTable) -> Self {
+        Self {
+            name: &written.table,
+            stage: Some(&written.stage),
+            schema: written.schema.as_ref(),
+            primary_key: written.primary_key.iter().map(String::as_str).collect(),
+        }
+    }
+
+    /// What it is, as a refusal names it.
+    fn named(&self) -> String {
+        match self.stage {
+            Some(stage) => format!("table {:?}", format!("{stage}:{}", self.name)),
+            None => format!("stream {:?}", self.name),
+        }
+    }
+}
+
+/// What `--stream` names, or the only stream the Pipeline selects.
+fn read_of<'a>(
+    streams: &'a [StreamInfo],
+    selected: &[String],
+    flags: &'a Flags,
+) -> Result<Read<'a>, Problem> {
+    let name = match (&flags.stream, selected) {
+        (Some(stream), _) if selected.contains(stream) => stream,
+        (Some(text), _) => {
+            let tables = || StageTable::listed(&flags.stage_tables);
+            let Some((place, table)) = text.split_once(':') else {
+                return Err(Problem::coded(
+                    "CLY-STAGE-INPUT-INVALID",
+                    format!(
+                        "--stream {text:?} is not a stream this Pipeline selects, and a stage's table is read as STAGE:TABLE; the tables of this file are {}",
+                        tables()
+                    ),
+                ));
+            };
+            if let Some(written) = StageTable::find(&flags.stage_tables, place, table) {
+                return Ok(Read::table(written));
+            }
+            let known = flags
+                .stage_tables
+                .iter()
+                .any(|written| written.stage == place);
+            return Err(if known {
+                Problem::coded(
+                    "CLY-STAGE-INPUT-INVALID",
+                    format!(
+                        "--stream {text:?}: the stage {place:?} writes no table {table:?}; the tables of this file are {}",
+                        tables()
+                    ),
+                )
+            } else {
+                Problem::coded(
+                    "CLY-STAGE-INPUT-ELSEWHERE",
+                    format!(
+                        "--stream {text:?}: no stage of this file is {place:?}; the tables of this file are {}. For another Pipeline's stream, write the stage's input by hand",
+                        tables()
+                    ),
+                )
+            });
+        }
+        (None, [only]) => only,
+        (None, _) => {
+            return Err(Problem::refused(
+                "the Pipeline selects several streams: name the one the stage reads with --stream",
+            ));
+        }
+    };
+    streams
+        .iter()
+        .find(|stream| &stream.name == name)
+        .map(Read::stream)
+        .ok_or_else(|| Problem::refused(format!("the source offers no stream {name:?}")))
+}
+
 /// The options the stage cannot be written without and `flags` does not give, all of them at once,
 /// with an example of the line that gives them.
-fn check_required(
-    streams: &[StreamInfo],
-    selected: &[String],
-    flags: &Flags,
-) -> Result<(), Problem> {
+fn check_required(read: Option<&Read>, selected: &[String], flags: &Flags) -> Result<(), Problem> {
     let chat = flags.provider.as_deref() == Some("chat_completions");
     let only = match selected {
         [only] => Some(only),
         _ => None,
     };
-    let stream = flags
-        .stream
-        .as_ref()
-        .or(only)
-        .and_then(|name| streams.iter().find(|stream| &stream.name == name));
-    let columns = stream
-        .and_then(|stream| stream.schema.as_ref())
+    let columns = read
+        .and_then(|read| read.schema)
         .and_then(|schema| schema["properties"].as_object());
     let text = text_example(columns);
     // Each missing option: how to write it, and what the example gives it.
     let mut missing: Vec<(&str, String)> = Vec::new();
     if flags.stream.is_none() && only.is_none() {
         let first = selected.first().map_or("NAME", String::as_str);
-        missing.push(("--stream NAME", format!("--stream {}", quote(first))));
+        let option = if flags.stage_tables.is_empty() {
+            "--stream NAME"
+        } else {
+            "--stream NAME, or STAGE:TABLE for the table of a stage"
+        };
+        missing.push((option, format!("--stream {}", quote(first))));
     }
     if flags.input.is_none() {
         missing.push((
@@ -172,16 +276,13 @@ fn check_required(
             "--enrich-max-tokens 1000000".to_owned(),
         ));
     }
-    let keyless = stream.is_some_and(|stream| {
-        stream.primary_key.is_empty() || stream.primary_key.iter().any(|path| path.len() != 1)
-    });
-    if flags.key.is_none() && keyless {
+    if flags.key.is_none() && read.is_some_and(|read| read.primary_key.is_empty()) {
         let key = columns.map_or_else(
             || "COLUMN".to_owned(),
             |columns| key_example(columns.keys()),
         );
         missing.push((
-            "--enrich-key COLUMN (the stream has no primary key)",
+            "--enrich-key COLUMN (what the stage reads has no primary key)",
             format!("--enrich-key {key}"),
         ));
     }
@@ -221,34 +322,10 @@ pub(super) fn build(
         .stage
         .clone()
         .unwrap_or_else(|| format!("{pipeline_id}-enrich"));
-    check_required(streams, selected, flags)?;
-    let stream_name = match (&flags.stream, selected) {
-        (Some(stream), _) if selected.contains(stream) => stream.clone(),
-        (Some(stream), _) if stream.contains(':') => {
-            return Err(Problem::coded(
-                "CLY-STAGE-INPUT-ELSEWHERE",
-                format!(
-                    "--stream {stream:?}: this command checks the column and the key against this Pipeline's own streams; for a stream of another Pipeline, write the stage's input by hand"
-                ),
-            ));
-        }
-        (Some(stream), _) => {
-            return Err(Problem::coded(
-                "CLY-STAGE-INPUT-INVALID",
-                format!("--stream {stream:?} is not a stream this Pipeline selects"),
-            ));
-        }
-        (None, [only]) => only.clone(),
-        (None, _) => {
-            return Err(Problem::refused(
-                "the Pipeline selects several streams: name the one the stage reads with --stream",
-            ));
-        }
-    };
-    let stream = streams
-        .iter()
-        .find(|stream| stream.name == stream_name)
-        .ok_or_else(|| Problem::refused(format!("the source offers no stream {stream_name:?}")))?;
+    let read = read_of(streams, selected, flags);
+    // Every missing option is named before a `--stream` that names nothing is refused.
+    check_required(read.as_ref().ok(), selected, flags)?;
+    let read = read?;
     let operation_name = flags
         .operation
         .clone()
@@ -256,7 +333,7 @@ pub(super) fn build(
     let table = flags
         .table
         .clone()
-        .unwrap_or_else(|| format!("{stream_name}_enriched"));
+        .unwrap_or_else(|| format!("{}_enriched", read.name));
     let mut classification = Map::new();
     let mut audio: Option<Value> = None;
     let input = flags.input.as_deref().ok_or_else(|| {
@@ -279,13 +356,16 @@ pub(super) fn build(
         }
         text if text.starts_with("text:") => {
             let column = &text["text:".len()..];
-            let declared = stream
+            let declared = read
                 .schema
-                .as_ref()
                 .and_then(|schema| schema["properties"].get(column));
-            if !declared.is_some_and(is_text) {
+            // A table that declares no schema has computed columns: the stage's own check
+            // judges the name.
+            let computed = read.stage.is_some() && read.schema.is_none();
+            if !computed && !declared.is_some_and(is_text) {
                 return Err(Problem::refused(format!(
-                    "--enrich-input {text:?}: the schema of stream {stream_name:?} does not declare {column:?} as a string"
+                    "--enrich-input {text:?}: the schema of {} does not declare {column:?} as a string",
+                    read.named()
                 )));
             }
             classification.insert("from".to_owned(), json!(format!("input.{column}")));
@@ -316,20 +396,13 @@ pub(super) fn build(
     let key = match &flags.key {
         Some(key) => json!(key.split(',').collect::<Vec<_>>()),
         None => {
-            let columns: Vec<String> = stream
-                .primary_key
-                .iter()
-                .filter_map(|path| match path.as_slice() {
-                    [column] => Some(column.clone()),
-                    _ => None,
-                })
-                .collect();
-            if columns.is_empty() || columns.len() != stream.primary_key.len() {
+            if read.primary_key.is_empty() {
                 return Err(Problem::refused(format!(
-                    "stream {stream_name:?} has no primary key: name the key with --enrich-key COLUMN"
+                    "{} has no primary key: name the key with --enrich-key COLUMN",
+                    read.named()
                 )));
             }
-            json!(columns)
+            json!(read.primary_key)
         }
     };
     let mut model = model_block(flags)?;
@@ -366,8 +439,15 @@ pub(super) fn build(
         "primary_key": key,
         "operations": {operation_name: Value::Object(classification)},
     });
-    let mut fields = vec![("input".to_owned(), json!({"stream": stream_name}))];
-    let mut notes = vec![("input", "The stream the stage reads.")];
+    let (from, note) = match read.stage {
+        Some(stage) => (
+            json!({"stage": stage, "table": read.name}),
+            "The table of a stage that this one reads.",
+        ),
+        None => (json!({"stream": read.name}), "The stream the stage reads."),
+    };
+    let mut fields = vec![("input".to_owned(), from)];
+    let mut notes = vec![("input", note)];
     if let Some(audio) = audio {
         fields.push(("audio".to_owned(), audio));
         notes.push(("audio", "The files the stage reads, by content type."));

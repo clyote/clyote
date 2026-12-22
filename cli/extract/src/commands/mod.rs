@@ -22,6 +22,7 @@ pub(crate) mod inspect;
 pub(crate) mod list;
 pub(crate) mod manifest;
 pub(crate) mod open;
+mod parallel;
 pub(crate) mod pipeline;
 pub(crate) mod reset;
 pub(crate) mod show;
@@ -31,6 +32,7 @@ pub(crate) use clyote_runtime::{limits, log, panic_hook, resources};
 #[cfg_attr(not(all(feature = "http", feature = "gcs")), allow(dead_code))]
 mod parent_snapshot;
 pub(crate) mod quality;
+pub(crate) mod query;
 pub(crate) mod read;
 mod read_sink;
 mod recording;

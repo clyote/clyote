@@ -5,7 +5,8 @@ destination_type: pubsub
 stability: experimental
 dual_source: false
 cdc_supported: false
-write_modes: ["append"]
+write_modes:
+  - append
 formats: []
 schema_drift:
   typed_columns: false
@@ -15,7 +16,9 @@ schema_drift:
 config_schema:
   type: object
   additionalProperties: false
-  required: ["project", "topic"]
+  required:
+    - project
+    - topic
   properties:
     project:
       type: string
@@ -50,7 +53,8 @@ config_schema:
       description: Optional record field whose string value is set as the Pub/Sub orderingKey.
     control:
       type: object
-      required: ["type"]
+      required:
+        - type
       additionalProperties: false
       properties:
         type:

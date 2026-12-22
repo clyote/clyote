@@ -13,7 +13,7 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 
 - A **manifest** (`manifests/<id>/manifest.yaml`) describes one API: the source of the data.
 - A **destination** says where the data goes: a local directory, object storage or a warehouse.
-- A **pipeline** (`pipelines/<name>/pipeline.yaml`) connects a source and a destination, selects the streams, and holds the stages. `clyote create pipeline NAME` writes it.
+- A **pipeline** (`pipelines/<name>/pipeline.yaml`) has one block for each step: `extract` (source, destination, streams, output), `transform` and `enrich`. `clyote create pipeline NAME` writes it.
 
 ## From API documentation to data
 
@@ -25,11 +25,11 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 6. Compare the record count with what the API documents. A count equal to one page usually means pagination is missing.
 7. `clyote check NAME` reaches the source and the destination. `clyote run NAME --plan` says what a run would do; `clyote run NAME` does it; `clyote status NAME` shows the result.
 
-A command takes the name of a pipeline, or the path of its YAML file. The tools take paths inside the working directory.
+A command takes the name of a pipeline, or the path of its YAML file. So does the `pipeline` argument of a tool, and the file must be inside the working directory; every other path argument is a path inside it.
 
 ## Transform and enrich, in the same pipeline
 
-`clyote create stage STAGE --pipeline NAME --kind transform` (or `enrich`) writes the block.
+`clyote create stage STAGE --pipeline NAME --kind transform` (or `enrich`) writes the block. With `--stream STAGE:TABLE` it reads the table another stage writes, as `stage` and `table` in its input.
 
 ```yaml
 transform:
@@ -39,7 +39,8 @@ transform:
     outputs:
       orders_clean:
         sql: sql/orders_clean.sql   # one SELECT over the input names
-        primary_key: [id]
+        primary_key:
+          - id
         schema:
           type: object
           properties:
@@ -57,7 +58,11 @@ enrich:
     # model and outputs: `create stage` writes them from --enrich-model and --enrich-input
 ```
 
-`run` also runs the transform stages. An enrich stage sends rows to a paid model: `clyote run NAME --plan` shows the most it may cost without calling the model, and it runs only with `--with-enrich`. The `run` tool with `with_enrich` answers with that plan until `confirm` carries the text it names: show the person the cost and the host first. `--stage STAGE` narrows `run`, `validate`, `sample`, `show` and `status` to one stage.
+`run` also runs the transform stages. An enrich stage sends rows to a paid model: `clyote run NAME --plan` shows the most it may cost without calling the model, and it runs only with `--with-enrich`. The `run` tool with `with_enrich`, or `step: enrich`, answers with that plan until `confirm` carries the text it names: show the person the cost and the host first. `--stage STAGE` narrows `run`, `validate`, `sample`, `show` and `status` to one stage. `clyote run NAME --step extract`, `--step transform` or `--step enrich --with-enrich` (`step` of the tool) runs one of the three steps alone, so each can be a job of its own.
+
+## Ask the data
+
+`clyote query NAME "SELECT status, count(*) AS n FROM orders GROUP BY status"` (experimental; the `query` tool) runs one SELECT over what is committed: each stream by its name, each table a stage writes by its table name. It reads every row and writes nothing. Use it for a count, a sum or a join: `export` and `sample` give a few rows, so never state a total from them. The `explore_data` prompt of the server starts from what a pipeline holds.
 
 ## When something fails
 

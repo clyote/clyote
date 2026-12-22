@@ -16,6 +16,7 @@ approved:
 labels:
   - id: permit_card
     description: Permit card limits, declines or fraud alerts.
-    examples: ["my permit card was declined at the gate"]
+    examples:
+      - "my permit card was declined at the gate"
   - id: opening_hours
     description: Questions about opening hours or changes to the schedule.

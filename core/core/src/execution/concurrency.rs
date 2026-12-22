@@ -12,7 +12,7 @@ use std::sync::{
 #[cfg(test)]
 use std::{collections::VecDeque, thread};
 
-pub(super) const MAX_RUN_CONCURRENCY: usize = 32;
+pub(crate) const MAX_RUN_CONCURRENCY: usize = 32;
 
 /// The run counters a reservation settles against: borrowed for a call that settles before it
 /// returns, shared for a streamed response that carries its grant while the body is read.
@@ -192,6 +192,18 @@ pub(crate) fn resolve_async_job_cap(
         return Err(ExecutionError::Configuration);
     }
     Ok(count)
+}
+
+/// The most streams a `ConcurrencyLevel` that resolved lets run at once: its `max_concurrency`,
+/// never above the Clyote cap.
+pub(crate) fn declared_maximum(value: &Value) -> usize {
+    value
+        .get("max_concurrency")
+        .and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok())
+        .map_or(MAX_RUN_CONCURRENCY, |number| {
+            number.clamp(1, MAX_RUN_CONCURRENCY)
+        })
 }
 
 /// Resolve the `ConcurrencyLevel` against non-secret pipeline config.

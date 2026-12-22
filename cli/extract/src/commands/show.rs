@@ -55,6 +55,7 @@ pub(crate) enum ShowCommand {
         /// The pipeline of the run, by name or file; not needed when there is only one.
         #[arg(long)]
         pipeline: Option<PathBuf>,
+        /// Print the run as JSON.
         #[arg(long)]
         json: bool,
     },

@@ -162,7 +162,7 @@ fn the_list_does_not_widen_which_hosts_the_egress_policy_lets_through() {
     let mut strict = client(EgressPolicy::strict(Vec::<String>::new()), &[&entry]);
     assert_eq!(
         send(&mut strict, &url).err(),
-        Some(ExecutionError::UnsafeRequest)
+        Some(ExecutionError::EgressRefused("127.0.0.1".to_owned()))
     );
     // Named in egress_allow_hosts too, it is reached.
     let mut allowed = client(EgressPolicy::strict(["127.0.0.1".to_owned()]), &[&entry]);

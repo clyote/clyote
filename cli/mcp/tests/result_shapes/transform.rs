@@ -1,6 +1,7 @@
-//! `validate`, `show_pipeline` and `run` of a transform stage: their real results against the
-//! output schemas the server lists, from a transform project over the local directory the bearer
-//! Pipeline of the stdio tests commits. The tools are claimed by `runtime`.
+//! `validate`, `show_pipeline` and `run` of a transform stage, and `query`, which runs as the
+//! transform program: their real results against the output schemas the server lists, from a
+//! transform project over the local directory the bearer Pipeline of the stdio tests commits.
+//! The tools are claimed by `runtime`.
 //!
 //! `sample` with `stage` is not here: it prints a text table, not a document.
 
@@ -35,6 +36,17 @@ fn the_results_of_a_transform_stage_match_their_output_schemas() {
     // directory, the table the transform project reads.
     let committed = session.call("run", json!({"pipeline": "pipelines/pipeline.yaml"}));
     assert_eq!(committed["isError"], false, "{committed}");
+    let counted = session.call(
+        "query",
+        json!({"pipeline": "pipelines/pipeline.yaml", "sql": "SELECT count(*) AS n FROM items"}),
+    );
+    let shapes = Shapes::of(&mut session);
+    shapes.assert_success(runtime::CHECKED, "query", &counted);
+    assert_eq!(
+        counted["structuredContent"]["records"],
+        json!([{"n": 25}]),
+        "{counted}"
+    );
     write_transform_project(
         &work,
         &work.join("pipelines/data"),
@@ -42,7 +54,6 @@ fn the_results_of_a_transform_stage_match_their_output_schemas() {
         "view",
         LOCAL_DESTINATION,
     );
-    let shapes = Shapes::of(&mut session);
     let stage = json!({"pipeline": "pipelines/transform-pipeline.yaml", "stage": "derived-items"});
 
     for tool in ["validate", "show_pipeline"] {

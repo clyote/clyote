@@ -782,6 +782,45 @@ mod tests {
         assert!(output.contains(crate::redact::MASK));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_pipeline_name_is_its_file_and_is_confined_as_one() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work/pipelines/inside")).unwrap();
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        for file in [
+            "work/pipelines/inside/pipeline.yaml",
+            "outside/pipeline.yaml",
+        ] {
+            std::fs::write(dir.join(file), "kind: pipeline\n").unwrap();
+        }
+        std::os::unix::fs::symlink(dir.join("outside"), dir.join("work/pipelines/leaves")).unwrap();
+        let mut server = server(false, &[]);
+        server.workdir = Workdir::open(&dir.join("work")).unwrap();
+        let mut lines = handshake();
+        for (id, name) in [(2, "inside"), (3, "leaves"), (4, "nobody-has-this-name")] {
+            lines.push(request(
+                id,
+                "tools/call",
+                json!({"name": "validate", "arguments": {"pipeline": name}}),
+            ));
+        }
+        let responses = exchange(&server, &lines);
+        let code = |id: u64| {
+            let response = responses
+                .iter()
+                .find(|response| response["id"] == id)
+                .expect("an answer");
+            response["result"]["structuredContent"]["diagnostics"][0]["code"].clone()
+        };
+        // The guard lets the name through: only the missing executable stops it.
+        assert_eq!(code(2), tools::CLYOTE_UNAVAILABLE);
+        assert_eq!(code(3), crate::confine::PATH_OUTSIDE);
+        assert_eq!(code(4), crate::confine::ARGUMENT_INVALID);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_missing_executable_is_a_tool_error_with_its_code() {
         let dir = std::env::temp_dir().join(format!("clyote-mcp-protocol-{}", std::process::id()));

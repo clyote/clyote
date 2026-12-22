@@ -216,6 +216,7 @@ pub(super) fn load_registered_source(
                     .unwrap_or_else(|| Path::new("."))
                     .to_path_buf(),
             ),
+            write_parallelism: 1,
         });
     }
     let destination_bytes = read_destination()?;
@@ -602,6 +603,7 @@ pub(super) fn load_registered_source(
                 .unwrap_or_else(|| Path::new("."))
                 .to_path_buf(),
         ),
+        write_parallelism: 1,
     })
 }
 

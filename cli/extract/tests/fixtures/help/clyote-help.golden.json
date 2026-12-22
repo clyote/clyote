@@ -554,7 +554,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "A stream the stage reads. For transform: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; repeatable, default every selected stream. For enrich: one STREAM, needed when the Pipeline selects several"
+          "help": "What the stage reads: STREAM, or STAGE:TABLE for a table another stage of this file writes. For transform: repeatable, also PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; default every selected stream. For enrich: one of them, needed when the Pipeline selects several streams"
         },
         {
           "long": "--transform-table",
@@ -942,7 +942,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the streams as JSON"
         }
       ],
       "conflicts": [
@@ -996,7 +997,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the runs as JSON"
         }
       ],
       "conflicts": [
@@ -1041,7 +1043,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the repairs as JSON"
         }
       ],
       "conflicts": [
@@ -1173,7 +1176,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the state as JSON"
         }
       ],
       "conflicts": [
@@ -1218,7 +1222,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the run as JSON"
         }
       ]
     },
@@ -1546,7 +1551,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the report as JSON"
         },
         {
           "long": "--record",
@@ -1635,7 +1641,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the report as JSON"
         },
         {
           "long": "--record",
@@ -1788,7 +1795,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result of the run as JSON"
         },
         {
           "long": "--memory-limit-bytes",
@@ -1808,11 +1816,27 @@
           "help": "Run again, up to this many runs in all (1 to 1000), while each succeeds leaving windows for the next (`windows_remaining`): a backfill continues in this process, each run committing what it read. Each run has its own deadline and limits"
         },
         {
-          "long": "--no-stages",
-          "value_type": "boolean",
+          "long": "--parallel",
+          "value_name": "N",
+          "value_type": "integer",
           "required": false,
           "repeatable": false,
-          "help": "Extract only: leave the Pipeline's transform and enrich stages as they are"
+          "help": "Make up to this many requests to the source at once, and write this many files at once (1 to 32), in place of the Pipeline's `extract.parallel`. 1 does one at a time",
+          "minimum": 1,
+          "maximum": 32
+        },
+        {
+          "long": "--step",
+          "value_name": "STEP",
+          "value_type": "string",
+          "possible_values": [
+            "extract",
+            "transform",
+            "enrich"
+          ],
+          "required": false,
+          "repeatable": false,
+          "help": "Run one step alone: the extraction, or every stage of one tool over what is committed. The enrich step calls a model, which costs money, and needs --with-enrich"
         },
         {
           "long": "--with-enrich",
@@ -1867,16 +1891,12 @@
           "--plan"
         ],
         [
-          "--no-stages",
-          "--stage"
-        ],
-        [
-          "--no-stages",
-          "--with-enrich"
-        ],
-        [
           "--pipeline",
           "name"
+        ],
+        [
+          "--stage",
+          "--step"
         ]
       ]
     },
@@ -2059,7 +2079,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the status as JSON"
         },
         {
           "long": "--stage",
@@ -2162,6 +2183,59 @@
         [
           "--pipeline",
           "name"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "query"
+      ],
+      "about": "Ask committed tables a question in SQL, writing nothing",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": true,
+          "repeatable": false,
+          "help": "Its name or its file"
+        },
+        {
+          "positional": "sql",
+          "value_name": "SQL",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "One SELECT over the committed tables"
+        },
+        {
+          "long": "--file",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Read the SELECT from this file"
+        },
+        {
+          "long": "--show",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "The most rows to print [default 50]. Every row is still read and counted"
+        }
+      ],
+      "conflicts": [
+        [
+          "--file",
+          "sql"
         ]
       ]
     },
@@ -2313,7 +2387,8 @@
           "long": "--json",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Print the result as JSON"
         },
         {
           "long": "--memory-limit-bytes",

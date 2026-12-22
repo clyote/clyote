@@ -5,7 +5,8 @@
 //! every stage shares (its id, its inputs, the placement of its outputs and each output's schema)
 //! and rebuilds, from the stage and the Pipeline that holds it, the Pipeline a companion
 //! reads: the id of the stage, a `clyote-view` source over the Pipeline's own committed rows,
-//! and the destination the Pipeline writes. That rebuilt value is what the separate companion
+//! and the destination the Pipeline writes. A stage may name a `destination` of its own, which it
+//! writes instead; it then reads each input from the store that input was written to. That rebuilt value is what the separate companion
 //! Pipeline a companion reads, so every key a companion derives its state from (the commit
 //! pointer, the output ids, the run keys, the ownership markers, the family digest) is computed
 //! from the same strings.
@@ -77,8 +78,8 @@ impl Tool {
     /// The stage keys the core reads and the tool's own block does not hold.
     fn envelope_keys(self) -> &'static [&'static str] {
         match self {
-            Self::Transform => &["inputs", "output", "limits"],
-            Self::Enrich => &["input", "output", "serve"],
+            Self::Transform => &["inputs", "output", "limits", "destination"],
+            Self::Enrich => &["input", "output", "serve", "destination"],
         }
     }
 }
@@ -199,7 +200,13 @@ pub(crate) struct Input {
     pub(crate) pipeline: Option<String>,
     /// The name the stage reads it under: `as`, else the stream's name.
     pub(crate) relation: String,
+    /// The stage the input names in `stage`, when it is written as `stage` and `table` rather
+    /// than by `pipeline` and `stream`: where its diagnostics point.
+    pub(crate) stage: Option<String>,
 }
+
+/// The three ways an input is written.
+const INPUT_FORMS: &str = "An input is written one of three ways: stream, for a stream extract reads; stage and table, for a table a stage of this file writes; or pipeline and stream, for another Pipeline of the bundle. A transform stage may add as.";
 
 /// The streams the stage `id` of `tool` reads, as `pipeline` writes them.
 pub(crate) fn inputs_of(pipeline: &Value, tool: Tool, id: &str) -> Vec<Input> {
@@ -247,6 +254,11 @@ fn at(tool: Tool, id: &str, rest: &str) -> String {
     format!("/{}/{}{rest}", tool.key(), pointer_segment(id))
 }
 
+/// The pointer of the stage `id` of `tool`.
+pub(crate) fn stage_pointer(tool: Tool, id: &str) -> String {
+    at(tool, id, "")
+}
+
 fn problem(code: &'static str, path: String, message: &'static str) -> Diagnostic {
     diagnostic(code, "pipeline", path, message)
 }
@@ -275,13 +287,23 @@ fn flatten(tool: Tool, id: &str, stage: &Value, errors: &mut Vec<Diagnostic>) ->
         None => {}
         Some(Value::Object(placement)) => {
             for (key, value) in placement {
-                if OUTPUT_PLACEMENT.contains(&key.as_str()) {
+                // Not a value of the companion's `output`: its input run always writes
+                // append_deduped, and the output runs are told by the plan.
+                if tool == Tool::Transform && key == "write_mode" {
+                    if value.as_str() != Some("overwrite") {
+                        errors.push(problem(
+                            "CLY-STAGE-OUTPUT-INVALID",
+                            at(tool, id, "/output/write_mode"),
+                            "output.write_mode of a transform stage is overwrite, which replaces its tables each run. Leave it out to keep them append_deduped.",
+                        ));
+                    }
+                } else if OUTPUT_PLACEMENT.contains(&key.as_str()) {
                     output.insert(key.clone(), value.clone());
                 } else {
                     errors.push(problem(
                         "CLY-STAGE-OUTPUT-INVALID",
                         at(tool, id, &format!("/output/{}", pointer_segment(key))),
-                        "A stage's output holds placement and a drift policy only: prefix, table_prefix, raw_path, date_partitioning, events and schema_drift. Its outputs are always written append_deduped.",
+                        "A stage's output holds placement and a drift policy: prefix, table_prefix, raw_path, date_partitioning, events, schema_drift. A transform stage also takes write_mode.",
                     ));
                 }
             }
@@ -289,7 +311,7 @@ fn flatten(tool: Tool, id: &str, stage: &Value, errors: &mut Vec<Diagnostic>) ->
         Some(_) => errors.push(problem(
             "CLY-STAGE-OUTPUT-INVALID",
             at(tool, id, "/output"),
-            "A stage's output holds placement and a drift policy only: prefix, table_prefix, raw_path, date_partitioning, events and schema_drift. Its outputs are always written append_deduped.",
+            "A stage's output holds placement and a drift policy: prefix, table_prefix, raw_path, date_partitioning, events, schema_drift. A transform stage also takes write_mode.",
         )),
     }
     let mut block = Map::new();
@@ -410,8 +432,8 @@ fn inputs(
         }
     };
     let allowed: &[&str] = match tool {
-        Tool::Transform => &["stream", "pipeline", "as"],
-        Tool::Enrich => &["stream", "pipeline"],
+        Tool::Transform => &["stream", "pipeline", "stage", "table", "as"],
+        Tool::Enrich => &["stream", "pipeline", "stage", "table"],
     };
     let mut found = Vec::new();
     let mut relations = BTreeSet::new();
@@ -432,33 +454,20 @@ fn inputs(
             errors.push(problem(
                 "CLY-STAGE-INPUT-INVALID",
                 format!("{here}/{}", pointer_segment(field)),
-                "An input holds stream, pipeline for a stream of another Pipeline, and, in a transform stage, as for the relation's name.",
+                INPUT_FORMS,
             ));
         }
         let text = |field: &str| fields.get(field).map(Value::as_str);
-        let Some(Some(stream)) = text("stream").map(|stream| stream.filter(|s| !s.is_empty()))
-        else {
-            errors.push(problem(
-                "CLY-STAGE-INPUT-INVALID",
-                format!("{here}/stream"),
-                "An input names a stream.",
-            ));
+        let written = if fields.contains_key("stage") || fields.contains_key("table") {
+            stage_table(fields, &here, errors)
+        } else {
+            stream_of(fields, &here, errors)
+        };
+        let Some((stream, pipeline, stage)) = written else {
             continue;
         };
-        let pipeline = match text("pipeline") {
-            None => None,
-            Some(Some(pipeline)) if valid_document_id(pipeline) => Some(pipeline),
-            Some(_) => {
-                errors.push(problem(
-                    "CLY-STAGE-INPUT-INVALID",
-                    format!("{here}/pipeline"),
-                    "pipeline names another Pipeline of the bundle, or an output <stage>--<table>, by its id.",
-                ));
-                None
-            }
-        };
         let relation = match text("as") {
-            None => stream,
+            None => stream.as_str(),
             Some(Some(name)) if is_relation_name(name) => name,
             Some(_) => {
                 errors.push(problem(
@@ -466,7 +475,7 @@ fn inputs(
                     format!("{here}/as"),
                     "as names the relation: a lower-case identifier of letters, digits and underscores.",
                 ));
-                stream
+                stream.as_str()
             }
         };
         if !relations.insert(relation.to_owned()) {
@@ -478,13 +487,170 @@ fn inputs(
         }
         if errors.len() == before {
             found.push(Input {
-                stream: stream.to_owned(),
-                pipeline: pipeline.map(str::to_owned),
                 relation: relation.to_owned(),
+                stream,
+                pipeline,
+                stage,
             });
         }
     }
     found
+}
+
+/// An input's stream, the Pipeline or output that committed it, and the stage it names.
+type Written = (String, Option<String>, Option<String>);
+
+/// An input written as `stage` and `table`: the table is the stream, committed by the output
+/// `<stage>--<table>`.
+fn stage_table(
+    fields: &Map<String, Value>,
+    here: &str,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Written> {
+    let mut refuse = |field: &str| {
+        errors.push(problem(
+            "CLY-STAGE-INPUT-INVALID",
+            format!("{here}{field}"),
+            INPUT_FORMS,
+        ));
+    };
+    if fields.contains_key("stream") || fields.contains_key("pipeline") {
+        refuse("");
+        return None;
+    }
+    let stage = fields
+        .get("stage")
+        .and_then(Value::as_str)
+        .filter(|id| valid_document_id(id));
+    let table = fields
+        .get("table")
+        .and_then(Value::as_str)
+        .filter(|table| !table.is_empty());
+    if stage.is_none() {
+        refuse("/stage");
+    }
+    if table.is_none() {
+        refuse("/table");
+    }
+    let (stage, table) = (stage?, table?);
+    Some((
+        table.to_owned(),
+        Some(format!("{stage}--{table}")),
+        Some(stage.to_owned()),
+    ))
+}
+
+/// An input written as `stream`, with `pipeline` when another Pipeline committed it.
+fn stream_of(
+    fields: &Map<String, Value>,
+    here: &str,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Written> {
+    let stream = fields
+        .get("stream")
+        .and_then(Value::as_str)
+        .filter(|stream| !stream.is_empty());
+    let Some(stream) = stream else {
+        errors.push(problem(
+            "CLY-STAGE-INPUT-INVALID",
+            format!("{here}/stream"),
+            INPUT_FORMS,
+        ));
+        return None;
+    };
+    let pipeline = match fields.get("pipeline").map(Value::as_str) {
+        None => None,
+        Some(Some(pipeline)) if valid_document_id(pipeline) => Some(pipeline.to_owned()),
+        Some(_) => {
+            errors.push(problem(
+                "CLY-STAGE-INPUT-INVALID",
+                format!("{here}/pipeline"),
+                "pipeline names another Pipeline of the bundle by its id.",
+            ));
+            None
+        }
+    };
+    Some((stream.to_owned(), pipeline, None))
+}
+
+/// The tables the stage `id` of this file writes, or `None` when it holds no such stage.
+fn tables_of<'a>(pipeline: &'a Value, id: &str) -> Option<Vec<&'a str>> {
+    Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(pipeline, tool))
+        .find(|entry| entry.id == id)
+        .map(|entry| {
+            entry
+                .value
+                .get("outputs")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(|(table, _)| table.as_str())
+                .collect()
+        })
+}
+
+/// The field of an input that says where another Pipeline or a stage committed it.
+fn elsewhere_field(input: &Input) -> &'static str {
+    if input.stage.is_some() {
+        "/stage"
+    } else {
+        "/pipeline"
+    }
+}
+
+/// Whether an input written as `stage` and `table` names a table a stage of `pipeline` writes;
+/// any other input is left to the checks of its own form.
+fn names_a_table(pipeline: &Value, input: &Input) -> bool {
+    input.stage.as_ref().is_none_or(|stage| {
+        tables_of(pipeline, stage).is_some_and(|tables| tables.contains(&input.stream.as_str()))
+    })
+}
+
+/// Refuses an input written as `stage` and `table` that names no table of this file's stages.
+fn check_stage_table(
+    pipeline: &Value,
+    tool: Tool,
+    id: &str,
+    index: usize,
+    input: &Input,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let Some(writer) = &input.stage else {
+        return;
+    };
+    let (field, message, generic) = match tables_of(pipeline, writer) {
+        None => {
+            let held: Vec<&str> = Tool::ALL
+                .into_iter()
+                .flat_map(|tool| stages(pipeline, tool))
+                .map(|entry| entry.id)
+                .collect();
+            (
+                "/stage",
+                format!(
+                    "stage names a stage of this file. Its stages: {}.",
+                    held.join(", ")
+                ),
+                "stage names a stage of this file.",
+            )
+        }
+        Some(tables) if !tables.contains(&input.stream.as_str()) => (
+            "/table",
+            format!(
+                "table names a table the stage writes in outputs. Stage {writer} writes: {}.",
+                tables.join(", ")
+            ),
+            "table names a table the stage writes in outputs.",
+        ),
+        Some(_) => return,
+    };
+    errors.push(problem(
+        "CLY-STAGE-INPUT-INVALID",
+        input_at(tool, id, index, field),
+        crate::diagnostics::dynamic_message(message, generic),
+    ));
 }
 
 /// The pointer of the input `index` of the stage `id`.
@@ -573,13 +739,14 @@ pub fn check(pipeline: &Value, source_type: Option<&str>, errors: &mut Vec<Diagn
                 ));
             }
             for (index, input) in flat.inputs.iter().enumerate() {
+                check_stage_table(pipeline, tool, id, index, input, errors);
                 if input.pipeline.is_some() {
                     // A source that is read as it is holds no committed view to read beside it.
                     if own_id_allowed {
                         errors.push(problem(
                             "CLY-STAGE-INPUT-ELSEWHERE",
-                            input_at(tool, id, index, "/pipeline"),
-                            "A stage over a view or files source reads that source as it is: it cannot also read another Pipeline.",
+                            input_at(tool, id, index, elsewhere_field(input)),
+                            "A stage over a view or files source reads that source as it is: it cannot also read another Pipeline or a stage's table.",
                         ));
                     }
                 } else if !own_streams.contains(&input.stream.as_str()) {
@@ -642,6 +809,64 @@ pub fn check(pipeline: &Value, source_type: Option<&str>, errors: &mut Vec<Diagn
     }
 }
 
+/// Whether the stage's tables are replaced each run: `output.write_mode: overwrite`, which a
+/// transform stage takes.
+pub fn replaces_tables(stage: &Value) -> bool {
+    stage.pointer("/output/write_mode").and_then(Value::as_str) == Some("overwrite")
+}
+
+/// A stage that replaces its tables reads only what one commit rewrites whole: streams of this
+/// Pipeline's own extraction written with overwrite. `destination` is the extraction's merged
+/// destination, `Null` when the Pipeline has none.
+pub fn check_replacements(
+    pipeline: &Value,
+    source_type: &str,
+    destination: &Value,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let own_streams = selected(pipeline);
+    let read_as_it_is = matches!(source_type, "view" | "files");
+    for entry in stages(pipeline, Tool::Transform) {
+        if !replaces_tables(entry.value) {
+            continue;
+        }
+        let whole = !read_as_it_is
+            && inputs_of(pipeline, Tool::Transform, entry.id)
+                .iter()
+                .all(|input| {
+                    input.pipeline.is_none()
+                        && own_streams.contains(&input.stream.as_str())
+                        && overwritten(destination, &input.stream)
+                });
+        if !whole {
+            errors.push(problem(
+                "CLY-STAGE-OUTPUT-INVALID",
+                at(Tool::Transform, entry.id, "/output/write_mode"),
+                "write_mode overwrite replaces the stage's tables, so each input must be a stream of this Pipeline's own extraction, itself written with overwrite.",
+            ));
+        }
+    }
+}
+
+/// Whether a run of the extraction rewrites `stream` whole.
+fn overwritten(destination: &Value, stream: &str) -> bool {
+    destination
+        .pointer(&format!(
+            "/stream_overrides/{}/write_mode",
+            pointer_segment(stream)
+        ))
+        .or_else(|| destination.get("write_mode"))
+        .and_then(Value::as_str)
+        .and_then(crate::execution::WriteMode::parse)
+        .is_some_and(|mode| {
+            matches!(
+                mode,
+                crate::execution::WriteMode::Overwrite
+                    | crate::execution::WriteMode::OverwriteDeduped
+            )
+        })
+}
+
 /// One stage in the order a run applies them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
@@ -653,7 +878,7 @@ pub struct Step {
 
 /// The stage of `pipeline` that writes `named`, an output `<stage>--<table>`.
 fn producer<'a>(pipeline: &'a Value, named: &str) -> Option<&'a str> {
-    let (stage, table) = named.split_once("--")?;
+    let (stage, table) = named.rsplit_once("--")?;
     Tool::ALL
         .into_iter()
         .flat_map(|tool| stages(pipeline, tool))
@@ -774,18 +999,28 @@ fn reads_same_store(
     named: &str,
     stream: &str,
 ) -> bool {
-    let same_place = |other: &Value, prefix: Option<&Value>| {
-        (std::ptr::eq(other, pipeline)
-            || (store_of(other).is_some() && store_of(other) == store_of(pipeline)))
-            && prefix == prefix_of(pipeline)
+    let same_place = |other: &Value, stage: Option<&Value>, prefix: Option<&Value>| {
+        let same_store = match stage.filter(|stage| stage.get("destination").is_some()) {
+            // A stage with a destination of its own: the same kind of store, and the same one.
+            Some(stage) => {
+                stage.pointer("/destination/manifest") == pipeline.pointer("/destination/manifest")
+                    && store_of(stage).is_some()
+                    && store_of(stage) == store_of(pipeline)
+            }
+            None => {
+                std::ptr::eq(other, pipeline)
+                    || (store_of(other).is_some() && store_of(other) == store_of(pipeline))
+            }
+        };
+        same_store && prefix == prefix_of(pipeline)
     };
     let files = || std::iter::once(pipeline).chain(siblings.iter().map(|(_, sibling)| sibling));
     let extraction = files().find(|file| file.get("id").and_then(Value::as_str) == Some(named));
     if let Some(file) = extraction {
-        return selected(file).contains(&stream) && same_place(file, prefix_of(file));
+        return selected(file).contains(&stream) && same_place(file, None, prefix_of(file));
     }
     // An output is a table of a stage: it is committed as the stream of its table's name.
-    let Some((stage, table)) = named.split_once("--") else {
+    let Some((stage, table)) = named.rsplit_once("--") else {
         return false;
     };
     table == stream
@@ -797,10 +1032,170 @@ fn reads_same_store(
                             .value
                             .pointer(&format!("/outputs/{}", pointer_segment(table)))
                             .is_some()
-                        && same_place(file, entry.value.pointer("/output/prefix"))
+                        && same_place(
+                            file,
+                            Some(entry.value),
+                            entry.value.pointer("/output/prefix"),
+                        )
                 })
             })
         })
+}
+
+/// Whether a stage of `pipeline` names a `destination` of its own.
+fn declares_destinations(pipeline: &Value) -> bool {
+    Tool::ALL.into_iter().any(|tool| {
+        stages(pipeline, tool)
+            .iter()
+            .any(|entry| entry.value.get("destination").is_some())
+    })
+}
+
+/// Where `stage`, one that names a destination of its own, keeps what it writes, as a person
+/// reads it: the manifest, the bucket or directory as written, and the stage's prefix. `None` for
+/// a stage that writes where the extraction does.
+pub fn own_store(stage: &Value) -> Option<String> {
+    let destination = stage.get("destination")?;
+    let mut shown = destination.get("manifest")?.as_str()?.to_owned();
+    if let Some(store) = ["bucket", "path"].iter().find_map(|key| {
+        destination
+            .get("config")
+            .and_then(|config| config.get(key))
+            .and_then(Value::as_str)
+    }) {
+        shown = format!("{shown} {store}");
+    }
+    match stage.pointer("/output/prefix").and_then(Value::as_str) {
+        Some(prefix) if !prefix.is_empty() => Some(format!("{shown} under {prefix}")),
+        _ => Some(shown),
+    }
+}
+
+/// The stage of this file that writes `input`; `None` for a stream of the extraction and for
+/// another Pipeline.
+fn writer_of<'a>(pipeline: &'a Value, input: &Input) -> Option<(Tool, Entry<'a>)> {
+    let id = producer(pipeline, input.pipeline.as_deref()?)?;
+    Tool::ALL.into_iter().find_map(|tool| {
+        stages(pipeline, tool)
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| (tool, entry))
+    })
+}
+
+/// Where the rows a stage reads are committed, as the file writes it.
+pub(crate) struct Origin<'a> {
+    /// The `destination` of the stage that writes them, with that stage's pointer, when it names
+    /// one; `None` for the extraction's.
+    pub(crate) destination: Option<(String, &'a Value)>,
+    /// The `output.prefix` they are written under.
+    pub(crate) prefix: Option<&'a Value>,
+}
+
+/// Where the stage `id` of `tool` reads its inputs: where the first is written, which is where all
+/// of them are (see [`check_bundle`]).
+pub(crate) fn origin_of_stage<'a>(pipeline: &'a Value, tool: Tool, id: &str) -> Origin<'a> {
+    let writer = inputs_of(pipeline, tool, id)
+        .first()
+        .and_then(|input| writer_of(pipeline, input));
+    match writer {
+        Some((tool, writer)) => Origin {
+            destination: writer
+                .value
+                .get("destination")
+                .map(|block| (at(tool, writer.id, ""), block)),
+            prefix: writer.value.pointer("/output/prefix"),
+        },
+        None => Origin {
+            destination: None,
+            prefix: prefix_of(pipeline),
+        },
+    }
+}
+
+/// What tells one store from another: the destination's manifest, its bucket or directory, the
+/// prefix and the format of the objects.
+#[derive(PartialEq)]
+struct Place<'a> {
+    manifest: Option<&'a Value>,
+    store: Option<&'a Value>,
+    prefix: Option<&'a Value>,
+    format: &'a str,
+}
+
+/// The place `writer`, a stage of `pipeline`, or else its extraction writes to.
+fn place_of<'a>(pipeline: &'a Value, writer: Option<Entry<'a>>) -> Place<'a> {
+    let destination = writer
+        .and_then(|writer| writer.value.get("destination"))
+        .or_else(|| pipeline.get("destination"));
+    let config = destination.and_then(|destination| destination.get("config"));
+    let value = |key: &str| config.and_then(|config| config.get(key));
+    Place {
+        manifest: destination.and_then(|destination| destination.get("manifest")),
+        store: value("bucket").or_else(|| value("path")),
+        prefix: match writer {
+            Some(writer) => writer.value.pointer("/output/prefix"),
+            None => prefix_of(pipeline),
+        },
+        format: value("format").and_then(Value::as_str).unwrap_or("parquet"),
+    }
+}
+
+/// An input as a message names it.
+fn input_name(pipeline: &Value, input: &Input) -> String {
+    match (writer_of(pipeline, input), &input.pipeline) {
+        (Some((_, writer)), _) => format!("{} of stage {}", input.stream, writer.id),
+        (None, Some(other)) => format!("{} of {other}", input.stream),
+        (None, None) => format!("{} of extract", input.stream),
+    }
+}
+
+/// Refuses a stage whose inputs are written to two stores: a stage reads all of them from one.
+fn check_one_store(
+    pipeline: &Value,
+    tool: Tool,
+    id: &str,
+    inputs: &[Input],
+    errors: &mut Vec<Diagnostic>,
+) {
+    // A stage or table this file does not have is refused by the stage's own check.
+    let mut read = inputs
+        .iter()
+        .enumerate()
+        .filter(|(_, input)| names_a_table(pipeline, input));
+    let Some((_, first)) = read.next() else {
+        return;
+    };
+    let place_read = |input: &Input| {
+        place_of(
+            pipeline,
+            writer_of(pipeline, input).map(|(_, writer)| writer),
+        )
+    };
+    let place = place_read(first);
+    for (index, input) in read {
+        if place_read(input) == place {
+            continue;
+        }
+        let field = if input.pipeline.is_some() {
+            elsewhere_field(input)
+        } else {
+            "/stream"
+        };
+        let message = format!(
+            "A stage reads its inputs from one store, and {} and {} are written to two. Give what writes them one destination and output.prefix, or read them in separate stages.",
+            input_name(pipeline, first),
+            input_name(pipeline, input)
+        );
+        errors.push(problem(
+            "CLY-STAGE-INPUT-ELSEWHERE",
+            input_at(tool, id, index, field),
+            crate::diagnostics::dynamic_message(
+                message,
+                "A stage reads its inputs from one store, and two of them are written to different stores.",
+            ),
+        ));
+    }
 }
 
 /// The checks of a Pipeline's stages against the other Pipeline files of its bundle.
@@ -862,22 +1257,40 @@ pub fn check_bundle(
             ));
         }
     }
+    // With destinations of their own, what one stage reads of another is judged by where each is
+    // written rather than by where the extraction writes.
+    let apart = declares_destinations(pipeline);
     for (tool, id, stage) in &mapped {
         let Some(map) = stage.as_object() else {
             continue;
         };
         // The shape of the inputs is reported by the stage's own check.
-        for (index, input) in inputs(*tool, id, map, &mut Vec::new()).iter().enumerate() {
+        let read = inputs(*tool, id, map, &mut Vec::new());
+        for (index, input) in read.iter().enumerate() {
             let Some(named) = &input.pipeline else {
                 continue;
             };
-            if !reads_same_store(pipeline, &siblings, named, &input.stream) {
+            if apart && writer_of(pipeline, input).is_some() {
+                continue;
+            }
+            // A stage or table this file does not have is refused by the stage's own check.
+            if names_a_table(pipeline, input)
+                && !reads_same_store(pipeline, &siblings, named, &input.stream)
+            {
+                let message = if input.stage.is_some() {
+                    "The input's table is written below another prefix than this Pipeline's extraction: give the stage that writes it the same output.prefix, or none when extract writes none."
+                } else {
+                    "An input of another Pipeline names a Pipeline of this bundle that selects the stream, or an output <stage>--<table>, written to this Pipeline's destination store and prefix."
+                };
                 errors.push(problem(
                     "CLY-STAGE-INPUT-ELSEWHERE",
-                    input_at(*tool, id, index, "/pipeline"),
-                    "An input of another Pipeline names a Pipeline of this bundle that selects the stream, or an output <stage>--<table>, written to this Pipeline's destination store and prefix.",
+                    input_at(*tool, id, index, elsewhere_field(input)),
+                    message,
                 ));
             }
+        }
+        if apart {
+            check_one_store(pipeline, *tool, id, &read, errors);
         }
     }
     let Some(origin) = origin else { return };
@@ -975,14 +1388,22 @@ pub fn remap_all(tool: Tool, id: &str, errors: Vec<Diagnostic>) -> Vec<Diagnosti
         .collect()
 }
 
-/// Destination types a companion writes today.
+/// Destination types a companion writes today, and so reads.
 const COMPANION_DESTINATIONS: &[&str] = &["gcs", "local"];
 
-/// Rebuilds the companion of the stage `id` of `tool` in `pipeline`, whose merged destination
-/// is `destination`: the values the extraction writes with. The Pipeline's own `output` carries
-/// the extraction's placement and does not apply to the stage.
+/// Whether a stage writes to a destination of the type `destination_type`.
+pub(crate) fn writes_to(destination_type: &str) -> bool {
+    COMPANION_DESTINATIONS.contains(&destination_type)
+}
+
+/// Rebuilds the companion of the stage `id` of `tool` in `pipeline`: a stage that writes to the
+/// merged destination `destination` and reads rows committed to the merged destination `origin`
+/// under `prefix`, both the extraction's unless a stage names its own. The Pipeline's own `output`
+/// carries the extraction's placement and does not apply to what the stage writes.
 pub fn companion(
     pipeline: &Value,
+    origin: &Value,
+    prefix: Option<&Value>,
     destination: &Value,
     tool: Tool,
     id: &str,
@@ -1004,11 +1425,19 @@ pub fn companion(
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if !COMPANION_DESTINATIONS.contains(&destination_type) {
+    if !writes_to(destination_type) {
         return Err(vec![problem(
             "CLY-STAGE-DESTINATION-UNSUPPORTED",
             at(tool, id, ""),
             "A stage writes its outputs to an object store or a local destination; this Pipeline's destination is another type.",
+        )]);
+    }
+    let origin_type = origin.get("type").and_then(Value::as_str);
+    if !origin_type.is_some_and(writes_to) {
+        return Err(vec![problem(
+            "CLY-STAGE-DESTINATION-UNSUPPORTED",
+            at(tool, id, ""),
+            "A stage reads its inputs from an object store or a local destination; they are written to another type.",
         )]);
     }
     let pipeline_id = pipeline
@@ -1018,16 +1447,21 @@ pub fn companion(
     let mut location = Map::new();
     location.insert("pipeline_id".to_owned(), json!(pipeline_id));
     for key in ["bucket", "path"] {
-        if let Some(value) = destination.get(key) {
+        if let Some(value) = origin.get(key) {
             location.insert(key.to_owned(), value.clone());
         }
     }
-    if let Some(prefix) = pipeline.pointer("/output/prefix") {
+    // A bucket is read under the prefix its rows were written with. A directory is its whole
+    // store, and an empty prefix is none.
+    if let Some(prefix) = prefix
+        && origin.get("bucket").is_some()
+        && prefix.as_str() != Some("")
+    {
         location.insert("prefix".to_owned(), prefix.clone());
     }
     location.insert(
         "format".to_owned(),
-        destination
+        origin
             .get("format")
             .cloned()
             .unwrap_or_else(|| json!("parquet")),
@@ -1084,7 +1518,8 @@ pub fn companion(
 
 /// The Pipeline value a companion reads when the Pipeline's source is a `view` or `files`
 /// source, which the stage reads as it is: the Pipeline with its id replaced by the stage's, its
-/// stream selection and `output` replaced by the stage's, and the stage's own block under the tool's key.
+/// stream selection and `output` replaced by the stage's, its `destination` by the stage's when the
+/// stage names one, and the stage's own block under the tool's key.
 pub fn in_place(pipeline: &Value, tool: Tool, id: &str) -> Result<Value, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let Some(entry) = stages(pipeline, tool)
@@ -1107,6 +1542,9 @@ pub fn in_place(pipeline: &Value, tool: Tool, id: &str) -> Result<Value, Vec<Dia
     output.insert("schema".to_owned(), json!({"type": "object"}));
     output.insert("write_mode".to_owned(), json!("append_deduped"));
     map.insert("output".to_owned(), Value::Object(output));
+    if let Some(destination) = entry.value.get("destination") {
+        map.insert("destination".to_owned(), destination.clone());
+    }
     // The streams the stage reads, as the Pipeline writes them: its inputs, and the streams an
     // `clyote enrich` stage reads a list of rows from (`skip.stream`, `only.stream`).
     if flat.inputs.iter().any(|input| input.pipeline.is_some()) {

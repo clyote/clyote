@@ -1,8 +1,8 @@
 //! The textual insertion of a stage into a Pipeline file.
 //!
-//! `create stage` never reformats the file: it inserts the stage's lines, at the end of the file
-//! when the tool's key is absent, or after the last line of the key's block when the key holds
-//! other stages. Comments, order and every other byte stay. A tool key written in flow style cannot
+//! `create stage` never reformats the file: it inserts the stage's lines, at the end of the file,
+//! after a blank line, when the tool's key is absent, or after the last line of the key's block
+//! when the key holds other stages. Comments, order and every other byte stay. A tool key written in flow style cannot
 //! be extended line by line, so it is refused.
 use super::yaml::{Note, stage_lines};
 use serde_json::Value;
@@ -39,8 +39,14 @@ pub(super) fn insert_stage(
     let at = lines.iter().position(|line| line.starts_with(&key));
     let Some(at) = at else {
         let mut out = text.to_owned();
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push_str(newline);
+        if !out.is_empty() {
+            if !out.ends_with('\n') {
+                out.push_str(newline);
+            }
+            // One blank line sets the new block apart.
+            if !out.ends_with(&newline.repeat(2)) {
+                out.push_str(newline);
+            }
         }
         out.push_str(&format!("{tool}:{newline}"));
         for line in stage_lines(STEP, id, fields, notes) {

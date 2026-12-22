@@ -38,6 +38,7 @@ mod orc_read;
 mod pages;
 mod parquet_concat;
 mod parquet_encoding;
+mod part_writers;
 mod parts;
 mod repartition;
 mod repartition_bounds;
@@ -478,6 +479,25 @@ impl<O: ObjectPort> ConfiguredRecordSink<O> {
             Self::Deduplicating(_) | Self::Mixed(_) => return Err(ExecutionError::Configuration),
         }
         Ok(())
+    }
+
+    /// Write up to `writes` finished parts at once, each on a thread with a handle of the object
+    /// store of its own (`write_parallelism`); 1, the default, writes in turn. The parts, their
+    /// names, their order and their count are the same at every number, and the parts being
+    /// written count in the buffer limit. A store that forks no handle writes in turn. So does a
+    /// deduplicating sink, whose merge writes under the run's lease, and a sink that both appends
+    /// and deduplicates, whose two halves share one buffer.
+    #[must_use]
+    pub fn with_write_parallelism(mut self, writes: usize) -> Self {
+        match &mut self {
+            Self::Avro(sink) => sink.set_write_parallelism(writes),
+            Self::Parquet(sink) => sink.set_write_parallelism(writes),
+            Self::Csv(sink) => sink.set_write_parallelism(writes),
+            Self::Orc(sink) => sink.set_write_parallelism(writes),
+            Self::Jsonl(sink) => sink.set_write_parallelism(writes),
+            Self::Deduplicating(_) | Self::Mixed(_) => {}
+        }
+        self
     }
 
     /// Override the aggregate retained-buffer admission limit (1 byte to 256 MiB).

@@ -1,6 +1,6 @@
 //! The block YAML `create pipeline` and `create stage` write. One writer serves both, so a file
-//! reads the same whichever command wrote its lines. A mapping with entries is written one key to
-//! a line, never as `{key: value}`.
+//! reads the same whichever command wrote its lines. A mapping or a list with entries is written
+//! one key or item to a line, never as `{key: value}` or `[item]`.
 
 use serde_json::Value;
 
@@ -23,7 +23,9 @@ const PIPELINE_ORDER: [&str; 11] = [
 ];
 
 /// The same for the keys inside a stage.
-const STAGE_ORDER: [&str; 21] = [
+const STAGE_ORDER: [&str; 23] = [
+    "stage",
+    "table",
     "pipeline",
     "stream",
     "as",
@@ -47,15 +49,10 @@ const STAGE_ORDER: [&str; 21] = [
     "required",
 ];
 
-/// The longest list kept on the line of its key.
-const ONE_LINE: usize = 80;
-
 struct Layout<'a> {
     order: &'a [&'a str],
     /// The spaces of one level.
     step: usize,
-    /// Whether a short list of plain values stays on one line.
-    compact: bool,
     notes: &'a [Note],
 }
 
@@ -64,7 +61,6 @@ pub(super) fn pipeline_lines(fields: &Value, out: &mut String) {
     let layout = Layout {
         order: &PIPELINE_ORDER,
         step: 2,
-        compact: false,
         notes: &[],
     };
     block_yaml(fields, &layout, 0, "", out);
@@ -81,7 +77,6 @@ pub(super) fn stage_lines(
     let layout = Layout {
         order: &STAGE_ORDER,
         step: indent.len(),
-        compact: true,
         notes,
     };
     let mut body = String::new();
@@ -155,27 +150,10 @@ fn entry(
         out.push(' ');
         out.push_str(&scalar_yaml(value));
         out.push('\n');
-    } else if let Some(line) = one_line(value, layout) {
-        out.push(' ');
-        out.push_str(&line);
-        out.push('\n');
     } else {
         out.push('\n');
         block_yaml(value, layout, indent + layout.step, &here, out);
     }
-}
-
-/// A short list of plain values as it stands on the line of its key, when the layout keeps it
-/// there.
-fn one_line(value: &Value, layout: &Layout<'_>) -> Option<String> {
-    let Value::Array(items) = value else {
-        return None;
-    };
-    if !layout.compact || items.iter().any(holds_entries) {
-        return None;
-    }
-    let items: Vec<String> = items.iter().map(scalar_yaml).collect();
-    Some(format!("[{}]", items.join(", "))).filter(|line| line.len() <= ONE_LINE)
 }
 
 fn rank(order: &[&str], key: &str) -> usize {
@@ -193,7 +171,8 @@ fn holds_entries(value: &Value) -> bool {
     }
 }
 
-/// A value on one line: a string as `scalar_text`, anything else as JSON, which YAML reads.
+/// A value on one line, a scalar or an empty mapping or list: a string as `scalar_text`, anything
+/// else as JSON, which YAML reads.
 fn scalar_yaml(value: &Value) -> String {
     match value {
         Value::String(text) => scalar_text(text),
@@ -201,8 +180,7 @@ fn scalar_yaml(value: &Value) -> String {
     }
 }
 
-/// A string without quotes when YAML can only read it back as that string, quoted otherwise. No
-/// plain string holds a character that means something inside `[]`.
+/// A string without quotes when YAML can only read it back as that string, quoted otherwise.
 fn scalar_text(text: &str) -> String {
     let plain = text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '/')
         && !text.ends_with(':')

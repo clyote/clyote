@@ -5,7 +5,8 @@
 # holds the config object alone.
 config:
   table: orders
-  primary_key: [order_id]
+  primary_key:
+    - order_id
   slot: orders-output
   order_by: updated_at
   order_kind: date-time

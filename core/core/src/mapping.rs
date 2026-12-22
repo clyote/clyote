@@ -1170,6 +1170,33 @@ pub(crate) fn allows_null(root: &Value, schema: &Value) -> bool {
     }
 }
 
+/// The first property of `schema` that `format` cannot write, for the path of the refusal that
+/// [`Mapper::compile`] gives without naming it.
+pub(crate) fn unsupported_property<'a>(schema: &'a Value, format: &str) -> Option<&'a str> {
+    schema
+        .get("properties")?
+        .as_object()?
+        .iter()
+        .find(|(name, property)| {
+            let json_encoded = requires_json_encoding(schema, property);
+            let kind = if json_encoded {
+                Some("string".to_owned())
+            } else {
+                resolve_scalar_type(schema, property)
+            };
+            match kind.as_deref() {
+                Some(kind @ ("boolean" | "integer" | "number" | "string")) => {
+                    format == "avro" && !avro_identifier(name)
+                        || resolve_format(schema, property) == Some("decimal")
+                            && decimal_format(property, kind, &mut Value::Object(Map::new()))
+                                .is_err()
+                }
+                _ => true,
+            }
+        })
+        .map(|(name, _)| name.as_str())
+}
+
 fn avro_identifier(name: &str) -> bool {
     let mut characters = name.chars();
     characters

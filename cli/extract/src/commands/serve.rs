@@ -293,7 +293,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         )
         .with_failure_backoff(interval::failure_backoff_from_env())
     });
-    let maintenance = match maintenance_pass(&loaded) {
+    let maintenance = match maintenance_pass(&loaded, args.pipeline.as_deref()) {
         Ok(maintenance) => maintenance,
         Err(message) => {
             eprintln!("{message}");
@@ -456,14 +456,16 @@ type ConfiguredMaintenance = (
 /// The maintenance tick of the loaded pipeline and what it runs, when its `maintenance` block is
 /// enabled. A destination the pass does not cover refuses to start the service rather than
 /// silently never collecting.
+#[cfg_attr(not(feature = "gcs"), allow(unused_variables))]
 fn maintenance_pass(
     loaded: &clyote_core::ValidatedConfiguration,
+    pipeline: Option<&Path>,
 ) -> Result<Option<ConfiguredMaintenance>, &'static str> {
     let Some(config) = loaded.plan.maintenance_config() else {
         return Ok(None);
     };
     #[cfg(feature = "gcs")]
-    let pass = maintenance::gcs::GcsMaintenance::for_loaded(loaded)
+    let pass = maintenance::gcs::GcsMaintenance::for_loaded(loaded, pipeline)
         .map(|pass| Arc::new(pass) as Arc<dyn maintenance::MaintenancePass>);
     #[cfg(not(feature = "gcs"))]
     let pass: Option<Arc<dyn maintenance::MaintenancePass>> = None;

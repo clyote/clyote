@@ -128,7 +128,18 @@ fn compile(document: &Value, pipeline: &Value) -> Result<SourceDocumentPlan, Dia
     let object = document
         .as_object()
         .ok_or_else(|| invalid("", "Source document must be an object."))?;
-    reject_unknown(object, &["sheets"], "")?;
+    reject_unknown(object, &["api_version", "kind", "sheets"], "")?;
+    if let Some(api_version) = object.get("api_version")
+        && api_version.as_str() != Some(clyote_core::product::document::API_VERSION)
+    {
+        return Err(invalid(
+            "/api_version",
+            "Source api_version must be clyote/v1.",
+        ));
+    }
+    if object.get("kind").and_then(Value::as_str) != Some(SOURCE_TYPE) {
+        return Err(invalid("/kind", "Source kind must be sheets."));
+    }
     let sheets = object
         .get("sheets")
         .and_then(Value::as_array)

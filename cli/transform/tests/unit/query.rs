@@ -1,0 +1,192 @@
+//! `clyote query`: which table a name stands for, which columns are printed, and the refusals.
+use std::collections::BTreeSet;
+
+use clyote_core::transform::Tool;
+use clyote_transform::{LimitKind, TransformError};
+
+use super::{Place, QueryArgs, Table, chosen, execute, printed_columns, refusal_of};
+
+fn stream(name: &str) -> Table {
+    Table {
+        name: name.to_owned(),
+        place: Place::Stream {
+            key: clyote_core::commit::stream_key(None, name),
+        },
+    }
+}
+
+fn staged(tool: Tool, id: &str, name: &str) -> Table {
+    Table {
+        name: name.to_owned(),
+        place: Place::Stage {
+            tool,
+            id: id.to_owned(),
+        },
+    }
+}
+
+fn named(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+#[test]
+fn only_the_tables_the_sql_names_are_chosen() {
+    let tables = [
+        stream("orders"),
+        stream("customers"),
+        staged(Tool::Transform, "clean", "orders_clean"),
+    ];
+    let found = chosen(&tables, &named(&["orders", "orders_clean"])).expect("both are tables");
+    assert_eq!(
+        found.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["orders", "orders_clean"]
+    );
+}
+
+#[test]
+fn a_shared_name_is_refused_only_when_the_sql_uses_it() {
+    let tables = [
+        stream("orders"),
+        stream("customers"),
+        staged(Tool::Transform, "clean", "orders"),
+    ];
+    assert!(chosen(&tables, &named(&["customers"])).is_ok());
+    let refused = chosen(&tables, &named(&["orders"])).expect_err("two tables are `orders`");
+    assert_eq!(refused.code, "CLY-QUERY-TABLE-AMBIGUOUS");
+    assert!(
+        refused.message.contains("the stream orders"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        refused
+            .message
+            .contains("the table orders of the transform stage clean"),
+        "{}",
+        refused.message
+    );
+}
+
+#[test]
+fn an_unknown_name_and_a_name_sql_cannot_use_are_refused() {
+    let tables = [stream("orders"), stream("Line-Items")];
+    let refused = chosen(&tables, &named(&["refunds"])).expect_err("no such table");
+    assert_eq!(refused.code, "CLY-QUERY-TABLE-UNKNOWN");
+    assert!(refused.message.contains("orders"), "{}", refused.message);
+    assert!(!refused.ran);
+    let refused = chosen(&tables, &named(&["line-items"])).expect_err("not an identifier");
+    assert_eq!(refused.code, "CLY-QUERY-TABLE-UNKNOWN");
+    assert!(refused.message.contains("`as`"), "{}", refused.message);
+}
+
+#[test]
+fn a_table_never_committed_names_the_command_that_commits_it() {
+    assert_eq!(stream("orders").command("shop"), "`clyote run shop`");
+    assert_eq!(
+        staged(Tool::Transform, "clean", "t").command("shop"),
+        "`clyote run shop --stage clean`"
+    );
+    assert!(
+        staged(Tool::Enrich, "notes", "t")
+            .command("shop")
+            .starts_with("`clyote run shop --stage notes --with-enrich`")
+    );
+}
+
+#[test]
+fn a_column_the_writer_adds_is_printed_only_when_named_or_alone_in_json() {
+    let names: Vec<String> = ["id", "_clyote_raw_id", "_clyote_enrich_status"]
+        .map(str::to_owned)
+        .to_vec();
+    assert_eq!(printed_columns(&names, "SELECT * FROM t", true), [0, 2]);
+    assert_eq!(printed_columns(&names, "SELECT * FROM t", false), [0, 1, 2]);
+    assert_eq!(
+        printed_columns(&names, "SELECT id, _clyote_raw_id FROM t", true),
+        [0, 1, 2]
+    );
+    // Two tables of a join both carry it: left out, so that the names stay apart.
+    let joined: Vec<String> = ["id", "_clyote_raw_id", "name", "_clyote_raw_id"]
+        .map(str::to_owned)
+        .to_vec();
+    assert_eq!(
+        printed_columns(&joined, "SELECT * FROM a, b", false),
+        [0, 2]
+    );
+}
+
+#[test]
+fn a_passed_limit_and_a_passed_deadline_have_their_codes() {
+    let limit = |kind| {
+        refusal_of(TransformError::LimitExceeded {
+            kind,
+            max: 10,
+            actual: None,
+            output: None,
+        })
+    };
+    assert_eq!(
+        limit(LimitKind::MemoryBytes).code,
+        "CLY-QUERY-LIMIT-EXCEEDED"
+    );
+    assert_eq!(limit(LimitKind::InputRows).code, "CLY-QUERY-LIMIT-EXCEEDED");
+    assert_eq!(limit(LimitKind::Duration).code, "CLY-QUERY-TIMEOUT");
+    assert!(limit(LimitKind::MemoryBytes).ran);
+}
+
+/// What a command wrote.
+#[derive(Default)]
+struct Written {
+    out: String,
+    err: String,
+}
+
+impl clyote_runtime::result::Console for Written {
+    fn out(&mut self, line: &str) {
+        self.out.push_str(line);
+        self.out.push('\n');
+    }
+
+    fn err(&mut self, line: &str) {
+        self.err.push_str(line);
+        self.err.push('\n');
+    }
+
+    fn err_raw(&mut self, text: &str) {
+        self.err.push_str(text);
+    }
+}
+
+#[test]
+fn a_postgres_source_is_refused_by_name() {
+    let dir = std::env::temp_dir().join(format!("clyote-query-postgres-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("pipelines")).expect("a directory");
+    std::fs::create_dir_all(dir.join("manifests/postgres")).expect("a directory");
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../sources/postgres/manifest.yaml");
+    std::fs::copy(shipped, dir.join("manifests/postgres/manifest.yaml"))
+        .expect("the shipped manifest");
+    let pipeline = dir.join("pipelines/orders.yaml");
+    std::fs::write(
+        &pipeline,
+        "api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n  manifest: postgres\ndestination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n  - name: orders\n    sync_mode: full_refresh\n",
+    )
+    .expect("a Pipeline");
+    let args = QueryArgs {
+        pipeline: Some(pipeline),
+        sql: Some("SELECT * FROM orders".to_owned()),
+        ..QueryArgs::default()
+    };
+    let mut written = Written::default();
+
+    let code = execute(&args, &mut written);
+
+    assert_eq!(code, 2, "{}", written.err);
+    assert!(written.out.is_empty(), "{}", written.out);
+    assert!(
+        written.err.contains("CLY-QUERY-SOURCE-UNSUPPORTED"),
+        "{}",
+        written.err
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

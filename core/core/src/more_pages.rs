@@ -168,6 +168,20 @@ impl Signs {
 
     /// What says that `read` records are not all of them, in the words of the warning.
     pub fn evidence(&self, read: usize) -> Option<String> {
+        if let Some(stated) = self.stated(read) {
+            return Some(stated);
+        }
+        let pages = self.pages.as_ref()?;
+        let page = self
+            .echo(&["page", "currentpage", "pagenumber", "number"])
+            .map_or(1, |page| page.value);
+        (pages.value > 1 && page < pages.value)
+            .then(|| format!("`{}` is {}", pages.named(), pages.value))
+    }
+
+    /// The same, of what the response states by itself: a total above `read`, or a next page. A
+    /// count of pages is left out, which only says something beside the number of this page.
+    fn stated(&self, read: usize) -> Option<String> {
         if let Some(total) = self
             .total
             .as_ref()
@@ -185,15 +199,7 @@ impl Signs {
             .map(Found::named)
             .or_else(|| self.token.as_ref().map(Found::named))
             .or_else(|| self.more.as_ref().map(Found::named));
-        if let Some(named) = named {
-            return Some(format!("`{named}` in the response"));
-        }
-        let pages = self.pages.as_ref()?;
-        let page = self
-            .echo(&["page", "currentpage", "pagenumber", "number"])
-            .map_or(1, |page| page.value);
-        (pages.value > 1 && page < pages.value)
-            .then(|| format!("`{}` is {}", pages.named(), pages.value))
+        named.map(|named| format!("`{named}` in the response"))
     }
 }
 
@@ -418,18 +424,28 @@ pub fn next_address(request: &str, next: &str) -> Option<NextAddress> {
     })
 }
 
-/// One stream that was read once and whose response said there is more.
+/// One stream whose read ended although its last response said there is more: a stream that does
+/// not paginate, read once, or a counted pagination that ended on a short page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MorePages {
     pub stream: String,
     /// What in the response said so.
     pub evidence: String,
+    /// The stream paginates, and a page shorter than its `page_size` ended the read.
+    pub short_page: bool,
 }
 
 impl MorePages {
     /// What a person is told. `subject` is what `detect pagination` is given for this Pipeline:
     /// the manifest it reads, by position, with the options that find it.
     pub fn message(&self, subject: &str) -> String {
+        if self.short_page {
+            return format!(
+                "The read of stream `{stream}` ended on a page shorter than its `page_size`, but the response says there is more ({evidence}), so records can be missing. Set `page_size` in the pagination of the stream to a size the API answers with, or remove it and `limit_param`: the read then ends at the first empty page.",
+                stream = self.stream,
+                evidence = self.evidence,
+            );
+        }
         format!(
             "The response of stream `{stream}` shows more pages ({evidence}) and the manifest does not paginate it, so only the first page was read. Run `{cli} detect pagination {subject} --stream {stream}`.",
             stream = self.stream,
@@ -467,18 +483,30 @@ pub(crate) fn evidence(
     if items == 0 {
         return None;
     }
+    next_header(headers).or_else(|| signs(body, records?).evidence(items))
+}
+
+/// What in the short page that ended a counted read says that there are more, after `read` items
+/// in all. See [`evidence`] for `records`.
+pub(crate) fn short_page_evidence(
+    headers: &BTreeMap<String, String>,
+    body: &Value,
+    read: usize,
+    records: Option<&[String]>,
+) -> Option<String> {
+    next_header(headers).or_else(|| signs(body, records?).stated(read))
+}
+
+fn next_header(headers: &BTreeMap<String, String>) -> Option<String> {
     let next_relation = |link: &String| {
         link.split(';')
             .skip(1)
             .any(|part| part.trim().starts_with("rel=\"next\"") || part.trim() == "rel=next")
     };
-    if headers
+    headers
         .iter()
         .any(|(name, link)| name.eq_ignore_ascii_case("link") && next_relation(link))
-    {
-        return Some("a `Link` header with rel=next".to_owned());
-    }
-    signs(body, records?).evidence(items)
+        .then(|| "a `Link` header with rel=next".to_owned())
 }
 
 #[cfg(test)]

@@ -27,6 +27,7 @@ use uuid::Uuid;
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::cloud_execution::{attach_cloud_run_execution, cloud_run_execution_reference};
 use clyote_runtime::composition;
+use clyote_runtime::derived::{Refusal, take_refusal};
 use clyote_runtime::exit::{EXIT_SUCCESS, failed_exit_code, run_failure_exit_code};
 pub use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::invocation::{
@@ -576,6 +577,7 @@ where
         );
         // A note left by an earlier run of this process is not this run's.
         let _ = clyote_core::sources::failure::take_failure();
+        let _ = take_refusal();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let destination = StoreDestination {
@@ -619,6 +621,7 @@ where
             )
         })();
         let step_failure = clyote_core::sources::failure::take_failure();
+        let refusal = take_refusal();
         let (terminal_state, error_code) = clyote_core::commit::run_outcome_state(&result);
         crate::telemetry::run_finished(
             &loaded.pipeline_id,
@@ -671,6 +674,7 @@ where
                             false,
                             reused,
                             display_idempotency_key,
+                            None,
                         );
                     }
                     continue;
@@ -683,6 +687,7 @@ where
                         object_manifest_uri,
                     );
                     value["runs"] = serde_json::json!(runs);
+                    mark_refusal(&mut value, &manifest, reused, refusal.as_ref());
                     console.out(&value.to_string());
                 } else {
                     print_transform_result(
@@ -691,6 +696,7 @@ where
                         json,
                         reused,
                         display_idempotency_key,
+                        refusal.as_ref(),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -709,7 +715,11 @@ where
                     json,
                     Some(&run_id),
                     display_idempotency_key,
-                    failure.safe_code(),
+                    // The refusal of the stage says more than the closed word of the failure.
+                    refusal
+                        .as_ref()
+                        .filter(|_| failure.safe_code() == "execution_failed")
+                        .map_or(failure.safe_code(), |refusal| refusal.code.as_str()),
                     None,
                     failure.history_diagnostic(),
                 );
@@ -803,6 +813,7 @@ fn print_transform_result(
     json: bool,
     reused: bool,
     idempotency_key: Option<&str>,
+    refusal: Option<&Refusal>,
 ) {
     result::print_run_result_with(
         console,
@@ -813,8 +824,23 @@ fn print_transform_result(
         false,
         object_manifest_uri,
         object_output_lines,
-        |_| {},
+        |value| mark_refusal(value, manifest, reused, refusal),
     );
+}
+
+/// The result of a run that this process saw fail at a refusal of its stage names that refusal.
+fn mark_refusal(
+    value: &mut serde_json::Value,
+    manifest: &RunManifest,
+    reused: bool,
+    refusal: Option<&Refusal>,
+) {
+    if let Some(refusal) = refusal
+        && !reused
+        && manifest.status == TerminalStatus::Failed
+    {
+        refusal.mark(value);
+    }
 }
 
 #[cfg(test)]

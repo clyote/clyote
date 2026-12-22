@@ -80,6 +80,7 @@ pub(crate) struct RepairArgs {
     /// End the repair ID instead: its committed windows stay, its range is released.
     #[arg(long, value_name = "ID", conflicts_with_all = ["stream", "from", "to", "step"])]
     abandon: Option<String>,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
     #[command(flatten)]

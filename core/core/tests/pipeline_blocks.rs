@@ -550,3 +550,162 @@ fn a_declared_schema_that_contradicts_the_manifest_is_refused_by_validate() {
     let (_staged, pipeline) = stage("schema-narrower", &narrower);
     load(&pipeline).unwrap();
 }
+
+/// `blocks`, the extraction's keys as the older form writes them, under `extract`.
+fn under_extract(blocks: &str) -> String {
+    let nested: String = blocks.lines().map(|line| format!("  {line}\n")).collect();
+    format!("extract:\n{nested}")
+}
+
+/// [`pipeline`] with the extraction's keys under `extract`.
+fn extract_pipeline(source: &str, destination: &str) -> String {
+    format!(
+        "{HEAD}{}",
+        under_extract(&format!("{source}{destination}{TAIL}"))
+    )
+}
+
+const CLEAN_STAGE: &str = "transform:\n  clean:\n    inputs:\n      - stream: pokemon\n    outputs:\n      pokemon_clean:\n        sql: clean.sql\n        primary_key: [name]\n        schema:\n          type: object\n          properties:\n            name: {type: string}\n          required: [name]\n";
+
+/// Everything that identifies a load, which the digest of the file as written is not part of.
+fn assert_same_load(older: &ValidatedConfiguration, nested: &ValidatedConfiguration) {
+    assert_eq!(older.pipeline_id, nested.pipeline_id);
+    assert_eq!(older.source_bytes, nested.source_bytes);
+    assert_eq!(older.pipeline_bytes, nested.pipeline_bytes);
+    assert_eq!(older.destination_bytes, nested.destination_bytes);
+    assert_eq!(older.output_identity, nested.output_identity);
+    assert_eq!(
+        older.report.pipeline_semantic_sha256,
+        nested.report.pipeline_semantic_sha256
+    );
+    assert_eq!(
+        older.report.destination_semantic_sha256,
+        nested.report.destination_semantic_sha256
+    );
+    assert_eq!(
+        older.report.cursor_definition_sha256,
+        nested.report.cursor_definition_sha256
+    );
+    assert_eq!(
+        older.plan.selected_stream_keys(),
+        nested.plan.selected_stream_keys()
+    );
+}
+
+/// The `extract` block changes where the keys are written and nothing a run is identified by.
+#[test]
+fn a_pipeline_with_an_extract_block_loads_as_the_older_form_does() {
+    common::register_objects();
+    let staged = Staged::new("extract-same");
+    let older = staged.write(
+        "older.yaml",
+        &format!("{}{CLEAN_STAGE}", pipeline(SOURCE, DESTINATION)),
+    );
+    let nested = staged.write(
+        "nested.yaml",
+        &format!("{}{CLEAN_STAGE}", extract_pipeline(SOURCE, DESTINATION)),
+    );
+
+    let (first, second) = (load(&older).unwrap(), load(&nested).unwrap());
+    assert_same_load(&first, &second);
+    assert_eq!(second.report.pipeline_sha256, sha256_of(&nested));
+
+    // What a reader of the file is given holds no `extract`.
+    let value = clyote_core::read_document_value(&nested, "pipeline").unwrap();
+    assert!(value.get("extract").is_none());
+    assert_eq!(value["source"]["manifest"], "pokeapi");
+}
+
+#[test]
+fn an_extract_block_that_is_written_wrong_is_refused() {
+    common::register_objects();
+    for (tag, text, code, at) in [
+        (
+            "extract-twice",
+            format!("{}{TAIL}", extract_pipeline(SOURCE, DESTINATION)),
+            "CLY-DOCUMENT-EXTRACT-REPEATED",
+            "/streams",
+        ),
+        (
+            "extract-unknown",
+            format!("{}  id: other\n", extract_pipeline(SOURCE, DESTINATION)),
+            "CLY-DOCUMENT-UNKNOWN-FIELD",
+            "/extract/id",
+        ),
+        (
+            "extract-list",
+            format!("{HEAD}extract: [source]\n"),
+            "CLY-DOCUMENT-EXTRACT-INVALID",
+            "/extract",
+        ),
+    ] {
+        let (_staged, path) = stage(tag, &text);
+        assert_reports(load(&path), code, "pipeline", at);
+    }
+}
+
+#[test]
+fn a_diagnostic_about_a_key_of_extract_names_the_path_as_written() {
+    common::register_objects();
+    let destination = format!("{DESTINATION}    write_mode: append\n");
+    let (_staged, path) = stage("extract-misplaced", &extract_pipeline(SOURCE, &destination));
+    assert_reports(
+        load(&path),
+        "CLY-DOCUMENT-FIELD-MISPLACED",
+        "pipeline",
+        "/extract/destination/config/write_mode",
+    );
+
+    let (_staged, path) = stage("extract-no-destination", &extract_pipeline(SOURCE, ""));
+    assert_reports(
+        load(&path),
+        "CLY-PIPELINE-DESTINATION-REQUIRED",
+        "pipeline",
+        "/extract/destination",
+    );
+}
+
+/// `parallel` says how fast a run goes: the same Pipeline with and without it loads to the same
+/// extraction, so no id, state, cursor definition or digest of what it commits changes.
+#[test]
+fn parallel_under_extract_changes_nothing_a_run_is_identified_by() {
+    common::register_objects();
+    let staged = Staged::new("parallel-same");
+    let plain = staged.write("plain.yaml", &extract_pipeline(SOURCE, DESTINATION));
+    let parallel = staged.write(
+        "parallel.yaml",
+        &format!("{}  parallel: 4\n", extract_pipeline(SOURCE, DESTINATION)),
+    );
+
+    let plain = load(&plain).unwrap();
+    let parallel = load(&parallel).unwrap();
+
+    assert_same_load(&plain, &parallel);
+    assert_eq!(plain.report.source_sha256, parallel.report.source_sha256);
+    assert_eq!(parallel.write_parallelism, 1, "only a run raises it");
+}
+
+#[test]
+fn a_parallel_value_out_of_range_is_refused_at_its_path() {
+    common::register_objects();
+    for (tag, value) in [
+        ("parallel-none", "0"),
+        ("parallel-many", "33"),
+        ("parallel-map", "{extract: 2}"),
+    ] {
+        let (_staged, pipeline) = stage(
+            tag,
+            &format!(
+                "{}  parallel: {value}\n",
+                extract_pipeline(SOURCE, DESTINATION)
+            ),
+        );
+
+        assert_reports(
+            load(&pipeline),
+            "CLY-PARALLEL-INVALID",
+            "pipeline",
+            "/extract/parallel",
+        );
+    }
+}

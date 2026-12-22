@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use clyote_core::commit::SourceSyncMode;
+use clyote_core::execution::{Replacement, WriteMode};
 use clyote_core::transform::Tool;
 use clyote_core::{ValidatedConfiguration, load_stage};
 use clyote_runtime::derived::{Block, output};
@@ -171,6 +173,30 @@ fn the_stage_is_named_by_its_key_and_an_unknown_stage_is_refused() {
     assert_eq!(error.0[0].code, "CLY-STAGE-NOT-FOUND");
 }
 
+/// `text`, a Pipeline with one `transform` key in the older form, with the extraction's keys
+/// under `extract`.
+fn nested_under_extract(text: &str) -> String {
+    let (head, rest) = text.split_once("source:\n").unwrap();
+    let (extraction, stages) = rest.split_once("transform:\n").unwrap();
+    let nested: String = format!("source:\n{extraction}")
+        .lines()
+        .map(|line| format!("  {line}\n"))
+        .collect();
+    format!("{head}extract:\n{nested}transform:\n{stages}")
+}
+
+#[test]
+fn a_stage_of_a_pipeline_with_an_extract_block_names_the_same_state() {
+    let (_a, older) = stage_bundle("extract-older", "");
+    let (_b, nested) = stage_bundle("extract-nested", "");
+    let text = std::fs::read_to_string(&nested).unwrap();
+    std::fs::write(&nested, nested_under_extract(&text)).unwrap();
+    let (first, second) = (load(&older, None), load(&nested, None));
+    assert_eq!(identity(&first), identity(&second));
+    assert!(first.pipeline_bytes == second.pipeline_bytes);
+    assert!(first.destination_bytes == second.destination_bytes);
+}
+
 #[test]
 fn editing_a_stage_does_not_change_what_identifies_the_extraction() {
     // The extraction is the Pipeline without its stages: the loaded identity of `clyote run`.
@@ -305,5 +331,235 @@ fn a_stage_output_carries_the_drift_policy_of_its_tables() {
     assert!(
         format!("{refused}").contains("CLY-SCHEMA-DRIFT-POLICY"),
         "{refused}"
+    );
+}
+
+/// A second stage that reads the table of the first, with `from` as the lines of its input.
+fn reading_the_first(from: &str) -> String {
+    format!(
+        r#"  second:
+    inputs:
+      - {from}
+        as: first
+    outputs:
+      again:
+        sql: sql/pokemon.sql
+        primary_key: [name, url]
+        schema:
+          type: object
+          required: [name, url]
+          properties:
+            name: {{type: string}}
+            url: {{type: string, format: uri}}
+"#
+    )
+}
+
+/// `stage` and `table` load as the output id `<stage>--<table>`, which 0.2.0 wrote, loads.
+#[test]
+fn an_input_of_a_stage_is_written_either_way() {
+    let (_a, older) = stage_bundle(
+        "input-older",
+        &reading_the_first("pipeline: pokemon-transform--pokemon\n        stream: pokemon"),
+    );
+    let (_b, by_stage) = stage_bundle(
+        "input-stage",
+        &reading_the_first("stage: pokemon-transform\n        table: pokemon"),
+    );
+    let older = load(&older, Some("second"));
+    let by_stage = load(&by_stage, Some("second"));
+    assert!(older.pipeline_bytes == by_stage.pipeline_bytes);
+    assert!(older.source_bytes == by_stage.source_bytes);
+    assert!(older.destination_bytes == by_stage.destination_bytes);
+    assert_eq!(
+        older.report.cursor_definition_sha256,
+        by_stage.report.cursor_definition_sha256
+    );
+    assert_eq!(
+        older.report.source_semantic_sha256,
+        by_stage.report.source_semantic_sha256
+    );
+}
+
+/// Gives the stage `pokemon-transform` the destination `block` of its own.
+fn give_destination(pipeline: &Path, block: &str) {
+    let text = std::fs::read_to_string(pipeline).unwrap();
+    let marker = "    inputs: [{stream: pokemon}]\n";
+    assert!(text.contains(marker));
+    std::fs::write(
+        pipeline,
+        text.replacen(marker, &format!("{marker}    destination: {block}\n"), 1),
+    )
+    .unwrap();
+}
+
+/// Writes the extraction of `pipeline` under `extraction`, and the stage `pokemon-transform` under
+/// `stage`.
+fn under_prefixes(pipeline: &Path, extraction: &str, stage: &str) {
+    let text = std::fs::read_to_string(pipeline).unwrap();
+    let marker = "    inputs: [{stream: pokemon}]\n";
+    let output = "  write_mode: append\n";
+    assert!(text.contains(marker) && text.contains(output));
+    let text = text
+        .replacen(output, &format!("{output}  prefix: {extraction}\n"), 1)
+        .replacen(
+            marker,
+            &format!("{marker}    output: {{prefix: {stage}}}\n"),
+            1,
+        );
+    std::fs::write(pipeline, text).unwrap();
+}
+
+/// The `origin` of the view a loaded stage reads.
+fn origin(loaded: &ValidatedConfiguration) -> Value {
+    loaded.plan.source_adapter_plan().expect("a view plan")["origin"].clone()
+}
+
+#[test]
+fn a_stage_reads_a_bucket_under_the_prefix_its_rows_were_written_with() {
+    let (_scratch, pipeline) = stage_bundle(
+        "bucket-prefix",
+        &reading_the_first("stage: pokemon-transform\n        table: pokemon"),
+    );
+    under_prefixes(&pipeline, "herbarium", "herbarium");
+    let first = load(&pipeline, Some("pokemon-transform"));
+    assert_eq!(origin(&first)["prefix"], "herbarium");
+    assert_eq!(output::destination_value(&first)["prefix"], "herbarium");
+    // The second stage reads the table under the first one's prefix, and writes under its own,
+    // which is none.
+    let second = load(&pipeline, Some("second"));
+    assert_eq!(origin(&second)["prefix"], "herbarium");
+    let written = output::destination_value(&second);
+    assert_eq!(
+        written.get("prefix").and_then(Value::as_str).unwrap_or(""),
+        ""
+    );
+}
+
+#[test]
+fn a_stage_with_a_destination_writes_under_its_own_prefix_and_is_read_there() {
+    let (_scratch, pipeline) = stage_bundle(
+        "own-prefix",
+        &reading_the_first("stage: pokemon-transform\n        table: pokemon"),
+    );
+    under_prefixes(&pipeline, "herbarium", "derived");
+    give_destination(
+        &pipeline,
+        "{manifest: gcs, config: {bucket: derived-bucket, format: parquet}}",
+    );
+    let first = load(&pipeline, Some("pokemon-transform"));
+    assert_eq!(origin(&first)["bucket"], "example-bucket");
+    assert_eq!(origin(&first)["prefix"], "herbarium");
+    assert_eq!(output::destination_value(&first)["prefix"], "derived");
+    let second = load(&pipeline, Some("second"));
+    assert_eq!(origin(&second)["bucket"], "derived-bucket");
+    assert_eq!(origin(&second)["prefix"], "derived");
+}
+
+const DERIVED: &str = "{manifest: local, config: {path: derived, format: parquet}}";
+
+#[test]
+fn a_stage_with_a_destination_reads_the_extraction_and_writes_its_own() {
+    let (_scratch, pipeline) = stage_bundle("own-destination", "");
+    let shared = load(&pipeline, None);
+    give_destination(&pipeline, DERIVED);
+    let loaded = load(&pipeline, None);
+    assert_eq!(loaded.pipeline_id, "pokemon-transform");
+    assert_eq!(loaded.destination_type, "local");
+    // It reads the view of the extraction, as without the key.
+    assert!(loaded.source_bytes == shared.source_bytes);
+    let destination = output::destination_value(&loaded);
+    let directory = Path::new(destination["path"].as_str().expect("a directory"));
+    assert!(directory.is_absolute() && directory.ends_with("derived"));
+}
+
+#[test]
+fn a_stage_reads_another_stage_from_the_destination_that_stage_writes() {
+    let (_scratch, pipeline) = stage_bundle(
+        "chain-destination",
+        &reading_the_first("stage: pokemon-transform\n        table: pokemon"),
+    );
+    give_destination(&pipeline, DERIVED);
+    let second = load(&pipeline, Some("second"));
+    let plan = second.plan.source_adapter_plan().expect("a view plan");
+    let origin = Path::new(plan["origin"]["path"].as_str().expect("a directory"));
+    assert!(origin.ends_with("derived"), "{}", origin.display());
+    // The second stage names none, so it writes where the extraction does.
+    assert_eq!(second.destination_type, "gcs");
+}
+
+#[test]
+fn a_destination_of_a_stage_is_refused_where_the_stage_writes_it() {
+    let at = "/transform/pokemon-transform/destination";
+    for (block, code, field) in [
+        (
+            "{manifest: postgres}",
+            "CLY-STAGE-DESTINATION-UNSUPPORTED",
+            "/manifest",
+        ),
+        (
+            "{manifest: local, config: {path: derived, format: parquet, write_mode: append}}",
+            "CLY-DOCUMENT-FIELD-MISPLACED",
+            "/config/write_mode",
+        ),
+        (
+            "{manifest: local, config: {path: ../escape, format: parquet}}",
+            "CLY-DESTINATION-PATH-INVALID",
+            "/config/path",
+        ),
+    ] {
+        let (_scratch, pipeline) = stage_bundle("refused-destination", "");
+        give_destination(&pipeline, block);
+        clyote_transform_cli::command::register();
+        let error = load_stage(&pipeline, Tool::Transform, None)
+            .err()
+            .expect("refused");
+        assert_eq!(
+            (error.0[0].code, error.0[0].path.as_str()),
+            (code, format!("{at}{field}").as_str()),
+            "{block}"
+        );
+    }
+}
+
+#[test]
+fn a_stage_that_replaces_its_tables_reads_every_input_whole_and_rewrites_them() {
+    let (_scratch, pipeline) = stage_bundle("replace", "");
+    let merging = load(&pipeline, Some("pokemon-transform"));
+    assert_eq!(merging.plan.replacement(), None);
+
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    let marker = "    inputs: [{stream: pokemon}]\n";
+    let stage_only = text.replacen(
+        marker,
+        &format!("{marker}    output: {{write_mode: overwrite}}\n"),
+        1,
+    );
+    // The extraction appends, so a replacement would keep only what its last run added.
+    std::fs::write(&pipeline, &stage_only).unwrap();
+    clyote_transform_cli::command::register();
+    let refused = load_stage(&pipeline, Tool::Transform, Some("pokemon-transform"))
+        .err()
+        .expect("an appended input is refused");
+    assert_eq!(refused.0[0].code, "CLY-STAGE-OUTPUT-INVALID");
+
+    let both = stage_only.replacen("  write_mode: append\n", "  write_mode: overwrite\n", 1);
+    std::fs::write(&pipeline, both).unwrap();
+    let loaded = load(&pipeline, Some("pokemon-transform"));
+    assert_eq!(
+        loaded.plan.replacement(),
+        Some(Replacement { refuse_empty: true })
+    );
+    let plan = plan_of(&loaded).unwrap().expect("the block is there");
+    let outputs =
+        output::output_configurations(Block::TRANSFORM, &loaded, &plan.outputs, false).unwrap();
+    let written = &outputs[0].loaded.plan;
+    assert_eq!(
+        written.destination().map(|config| config.write_mode),
+        Some(WriteMode::OverwriteDeduped)
+    );
+    assert_eq!(
+        written.selected_stream_descriptors()[0].source_mode,
+        SourceSyncMode::FullRefresh
     );
 }

@@ -334,7 +334,12 @@ fn schema_fields_match_the_loader_constants() {
     let pipeline = schema_file("pipeline");
     assert_eq!(
         names(&pipeline["properties"]),
-        PIPELINE_DOCUMENT_FIELDS.iter().copied().collect(),
+        PIPELINE_DOCUMENT_FIELDS
+            .iter()
+            .copied()
+            // A file writes it under `extract` only, so it is no top-level property.
+            .filter(|field| *field != "parallel")
+            .collect(),
         "Pipeline top-level fields"
     );
     assert_eq!(

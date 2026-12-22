@@ -267,6 +267,7 @@ pub(super) fn finalize_validated_configuration(
         pipeline_dir: None,
         normalized_config: super::normalized::redacted_config(source, pipeline),
         file_sha256: None,
+        write_parallelism: 1,
     })
 }
 

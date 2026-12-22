@@ -399,5 +399,8 @@ fn a_name_refused_at_resolution_is_unsafe_not_a_network_fault() {
         .client(&clyote_core::execution::HttpTransportOptions::default())
         .unwrap();
     let error = client.get("https://localhost:1/").send().unwrap_err();
-    assert_eq!(send_error(&error), ExecutionError::UnsafeRequest);
+    assert_eq!(
+        send_error(&error),
+        ExecutionError::EgressRefused("localhost".to_owned())
+    );
 }

@@ -22,6 +22,7 @@ pub(crate) struct ExecutionArgs {
     /// Pipeline document; it names its source and destination.
     #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
+    /// Print the report as JSON.
     #[arg(long)]
     pub(crate) json: bool,
     /// Write the requests and answers of this run to a new folder, without a credential in them.

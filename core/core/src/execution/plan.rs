@@ -267,6 +267,12 @@ pub struct ExecutionPlan {
     pub(super) destination_write_modes: Vec<crate::commit::WriteMode>,
     /// Resolved `concurrency_level`; the executor enforces this pool.
     pub(super) concurrency_level: usize,
+    /// The most `concurrency_level` may be raised to (`set_request_concurrency`): the manifest's
+    /// declared maximum, else the Clyote cap.
+    pub(super) concurrency_maximum: usize,
+    /// Set by `set_request_concurrency`: `parallel` asked for this many requests at once, which
+    /// stands in place of each stream's `partitions.concurrency`. `None` without it.
+    pub(super) parallel_reads: Option<usize>,
     /// The secret keys an OAuth `token_rotation` rotates (AD-7): the run needs the
     /// secret write port and reads its streams in order.
     pub(super) rotating_keys: BTreeSet<String>,
@@ -286,6 +292,8 @@ pub struct ExecutionPlan {
     /// Where this run reads its streams from in place of the committed cursors (`read_from`), by
     /// source index.
     pub(super) resume_from: Option<BTreeMap<usize, Value>>,
+    /// Set when this run is part of a stage that replaces its tables.
+    pub(super) replacement: Option<Replacement>,
     /// The `secrets` key that holds the client certificate and its private key. The run
     /// installs the resolved bundle on its transport before the first request.
     pub(super) client_certificate: Option<String>,
@@ -311,6 +319,14 @@ pub struct ExecutionPlan {
     pub(super) schema_validation: super::SchemaValidationSlot,
     /// The sessions of the streams read as streams, kept from run to run.
     pub(super) streaming: super::streaming_read::StreamingSessions,
+}
+
+/// The runs of a transform stage with `output.write_mode: overwrite`: each output table is
+/// replaced by what the stage's SQL gives in the run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Replacement {
+    /// The destination's `reject_empty_overwrite`: an output with no row refuses the whole run.
+    pub refuse_empty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -466,6 +482,8 @@ impl ExecutionPlan {
             stream_outputs: BTreeMap::new(),
             destination_write_modes,
             concurrency_level: 1,
+            concurrency_maximum: 1,
+            parallel_reads: None,
             rotating_keys: BTreeSet::new(),
             stream_group_indices: vec![None; source_document_plan.streams.len()],
             budget: None,
@@ -482,7 +500,18 @@ impl ExecutionPlan {
             quality: Default::default(),
             schema_validation: Default::default(),
             resume_from: None,
+            replacement: None,
         })
+    }
+
+    /// Whether this run is part of a stage that replaces its tables.
+    pub fn replacement(&self) -> Option<Replacement> {
+        self.replacement
+    }
+
+    /// Say that this run is part of a stage that replaces its tables.
+    pub fn set_replacement(&mut self, replacement: Replacement) {
+        self.replacement = Some(replacement);
     }
 
     /// What a run of this plan may retain at once and how its batches are cut.
@@ -565,6 +594,15 @@ impl ExecutionPlan {
             .and_then(|stream| stream.auth.clone())
             .ok_or(super::ExecutionError::Configuration)?;
         super::auth::FileCredential::inherit(auth)
+    }
+
+    /// Whether the run's reservation for files leaves room for its head reserve.
+    pub(super) fn files_fit_memory(&self) -> bool {
+        self.resources.memory_bytes
+            >= self
+                .file_landing
+                .reserve_bytes()
+                .saturating_add(self.resources.head_reserve())
     }
 
     /// The most memory the run's files hold at once (zero when no stream lands files).

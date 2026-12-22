@@ -31,6 +31,7 @@ pub(crate) struct FlatPartsArgs {
     /// With --prune or --compact: delete without asking. Needed without a terminal.
     #[arg(long)]
     yes: bool,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }

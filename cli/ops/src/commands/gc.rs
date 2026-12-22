@@ -63,11 +63,61 @@ fn gc_backend(args: GcArgs) -> Result<ExitCode, Exit> {
             clyote_runtime::load::operator_configuration_code(&failure),
         )
     })?;
+    // Read before the collection, which takes the arguments; said after what it found.
+    let left = stages_left(args.pipeline.as_deref());
+    let files = args.files.then(|| files_note(args.pipeline.as_deref()));
+    let collected = collect(args, &loaded)?;
+    if let Some(left) = left {
+        eprintln!("{left}");
+    }
+    if let Some(files) = files {
+        eprintln!("{files}");
+    }
+    Ok(collected)
+}
+
+#[cfg(any(feature = "gcs", feature = "local"))]
+fn collect(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<ExitCode, Exit> {
     #[cfg(feature = "local")]
     if loaded.destination_type == clyote_local::LOCAL_DESTINATION_TYPE {
-        return local::gc_local(&args, &loaded);
+        return local::gc_local(&args, loaded);
     }
-    gc_gcs(args, &loaded)
+    gc_gcs(args, loaded)
+}
+
+/// Whether a collection of `--files` removes the landed files of the Pipeline at `pipeline`, or
+/// only lists them: see [`clyote_core::transform::may_hold_stages`].
+pub(super) fn removes_files(pipeline: Option<&std::path::Path>) -> bool {
+    !clyote_core::transform::may_hold_stages(pipeline)
+}
+
+/// What a collection of `--files` says about the files it cannot tell are unused.
+#[cfg(any(feature = "gcs", feature = "local"))]
+fn files_note(pipeline: Option<&std::path::Path>) -> &'static str {
+    if removes_files(pipeline) {
+        "A landed file that only a table of another Pipeline names counts as unreferenced."
+    } else {
+        "Landed files are listed and never removed: this Pipeline has a stage, and a table of a stage may name a file that no extracted row names any more."
+    }
+}
+
+/// The line that names the stages of the Pipeline at `pipeline` with a destination of their own:
+/// the collection reaches the Pipeline's destination only. `None` without such a stage.
+#[cfg(any(feature = "gcs", feature = "local"))]
+fn stages_left(pipeline: Option<&std::path::Path>) -> Option<String> {
+    use clyote_core::transform::{Tool, own_store, stages};
+    let document = clyote_core::read_document_value(pipeline?, "pipeline").ok()?;
+    let left: Vec<String> = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(&document, tool))
+        .filter_map(|stage| Some(format!("{} ({})", stage.id, own_store(stage.value)?)))
+        .collect();
+    (!left.is_empty()).then(|| {
+        format!(
+            "Not cleaned: the destinations that stages name for themselves: {}.",
+            left.join(", ")
+        )
+    })
 }
 
 #[cfg(all(feature = "local", not(feature = "gcs")))]
@@ -288,7 +338,7 @@ fn collect_files(
     let raw_path = loaded.raw_path();
     let options = clyote_gcs::files_gc::FilesGcOptions {
         min_age: Duration::from_secs(args.min_age_hours * 3600),
-        delete: args.delete,
+        delete: args.delete && removes_files(args.pipeline.as_deref()),
         timeout: Duration::from_secs(args.timeout_seconds),
         max_listed_objects: args.max_objects,
         cancellation: Some(&crate::cancellation::HistoryCancellation),
@@ -315,3 +365,7 @@ fn collect_files(
 
 #[cfg(feature = "local")]
 mod local;
+
+#[cfg(all(test, any(feature = "gcs", feature = "local")))]
+#[path = "../../tests/unit/commands/gc_stages_tests.rs"]
+mod tests;

@@ -620,7 +620,7 @@ fn read_instructions(reader: &mut Reader, value: Option<&Value>, at: &str) -> Op
         _ => {
             reader.invalid(
                 &at,
-                "inline text of at most 4096 bytes, or {file: relative path to a .md or .txt file}",
+                "inline text of at most 4096 bytes, or `file` with the relative path of a .md or .txt file",
             );
             None
         }

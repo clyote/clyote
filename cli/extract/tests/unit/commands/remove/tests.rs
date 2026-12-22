@@ -58,6 +58,25 @@ fn the_only_stage_takes_its_key_with_it() {
     assert_eq!(remove_stage(&text, "enrich", "label").unwrap(), PLAIN);
 }
 
+/// The note names the store a stage wrote to, which removing the stage forgets.
+#[test]
+fn a_stage_with_a_destination_says_where_its_tables_stay() {
+    let folder = TestDir::new();
+    let text = format!(
+        "{PLAIN}transform:\n  one:\n    inputs: [{{stream: orders}}]\n    destination:\n      manifest: gcs\n      config:\n        bucket: derived-bucket\n    output:\n      prefix: derived\n  two:\n    inputs: [{{stream: orders}}]\n"
+    );
+    let path = folder.write("pipeline.yaml", &text);
+    let note = |id: &str| plan_stage(&path, id).unwrap().notes;
+    assert_eq!(
+        note("one"),
+        ["Tables the stage wrote to gcs derived-bucket under derived are untouched."]
+    );
+    assert_eq!(
+        note("two"),
+        ["Tables the stage wrote at the destination are untouched."]
+    );
+}
+
 #[test]
 fn a_stage_written_in_flow_style_is_left_to_the_person() {
     let text = format!("{PLAIN}transform: {{one: {{}}}}\n");

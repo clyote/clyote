@@ -53,6 +53,7 @@ pub mod native_manifest;
 pub mod object_failure;
 pub mod output_contract;
 mod overlay;
+pub mod parallel;
 mod partial;
 pub mod partition_retry;
 pub mod postgres_contract;

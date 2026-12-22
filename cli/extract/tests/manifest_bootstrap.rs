@@ -842,6 +842,215 @@ fn detect_pagination_page_increment() {
     assert_validate_passes(&out_manifest, &conn, &dest);
 }
 
+/// Three rows, then a short page of two, then three more: eight in all, which `total` says.
+fn uneven_pages(url: &str) -> serde_json::Value {
+    let rows: &[u32] = if url.contains("page=4") {
+        &[]
+    } else if url.contains("page=3") {
+        &[6, 7, 8]
+    } else if url.contains("page=2") {
+        &[4, 5]
+    } else {
+        &[1, 2, 3]
+    };
+    let data: Vec<_> = rows
+        .iter()
+        .map(|id| serde_json::json!({ "id": id }))
+        .collect();
+    serde_json::json!({ "data": data, "total": 8 })
+}
+
+/// The records `sample --all` prints, and what it says besides.
+fn sample_all(source: &Path, pipeline: &Path) -> (usize, String) {
+    let out = clyote(&[
+        "sample",
+        "--all",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        pipeline.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{said}");
+    let rows = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| line.starts_with("{\"record\""))
+        .count();
+    (rows, said)
+}
+
+#[test]
+fn a_detected_pagination_reads_past_a_short_page_in_the_middle() {
+    let server = MockServer::start(|req| (200, vec![], uneven_pages(req.url()).to_string()));
+    let dir = temp_dir("detect-uneven");
+    let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let out_manifest = dir.join("out.yaml");
+    let out = clyote(&[
+        "detect",
+        "pagination",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        conn.to_str().unwrap(),
+        "--stream",
+        "items",
+        "--out",
+        out_manifest.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&out_manifest).unwrap()).unwrap();
+    // The three rows of the first page are not a page size: none is sent and none is repeated.
+    assert_eq!(
+        doc["streams"][0]["pagination"],
+        serde_json::json!({"type": "page_number", "page_param": "page", "start_page": 1,
+                           "inject_into": "request_parameter"})
+    );
+    let (rows, said) = sample_all(&out_manifest, &conn);
+    assert_eq!(rows, 8, "{said}");
+    assert!(!said.contains("records can be missing"), "{said}");
+}
+
+#[test]
+fn a_short_page_that_ends_a_read_with_more_stated_is_warned_about() {
+    let server = MockServer::start(|req| (200, vec![], uneven_pages(req.url()).to_string()));
+    let dir = temp_dir("short-page");
+    let paginator = serde_json::json!({
+        "type": "page_number", "page_param": "page", "start_page": 1, "page_size": 3
+    });
+    let (source, conn, dest) =
+        write_source_and_pipeline(&dir, &server.addr, "GET", "items", Some(paginator));
+    let (rows, said) = sample_all(&source, &conn);
+    assert_eq!(rows, 5, "{said}");
+    assert!(said.contains("records can be missing"), "{said}");
+    assert!(said.contains("`total` is 8 and 5 were read"), "{said}");
+
+    if !cfg!(feature = "localfs") {
+        return;
+    }
+    // A destination that takes the columns of the stream's schema, which has to name one.
+    let text = std::fs::read_to_string(&source).unwrap();
+    let mut manifest: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
+    manifest["streams"][0]["schema"] =
+        serde_json::json!({"type": "object", "properties": {"id": {"type": "integer"}}});
+    std::fs::write(&source, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    let local = serde_json::json!({
+        "type": "local", "path": dir.join("out").to_string_lossy(), "format": "jsonl",
+        "write_mode": "overwrite"
+    });
+    std::fs::write(&dest, serde_saphyr::to_string(&local).unwrap()).unwrap();
+    let out = clyote(&[
+        "run",
+        "--json",
+        "--source",
+        source.to_str().unwrap(),
+        "--pipeline",
+        conn.to_str().unwrap(),
+        "--destination",
+        dest.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let warning = result["warnings"][0].as_str().unwrap_or_default();
+    assert!(warning.contains("records can be missing"), "{result}");
+}
+
+/// A column that is null in every sampled row, as an API gives for what has not happened yet:
+/// `infer schema` writes a type a destination takes and says it is a guess, and a manifest that
+/// says `null` is refused at the column, where it is written.
+// The destination of the composed Pipeline is a local directory.
+#[cfg(feature = "localfs")]
+#[test]
+fn an_always_null_column_is_guessed_and_a_null_type_is_refused_at_its_column() {
+    let server = MockServer::start(|_| {
+        let body = serde_json::json!({"data": [{ "id": 1, "closed_at": null }]});
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("null-column");
+    let (source, conn, dest) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    // The destination takes the columns of the manifest: it declares none of its own.
+    let local = serde_json::json!({
+        "type": "local", "path": dir.join("out").to_string_lossy(), "format": "parquet",
+        "write_mode": "overwrite"
+    });
+    std::fs::write(&dest, serde_saphyr::to_string(&local).unwrap()).unwrap();
+    let run = |command: &[&str], manifest: &Path| {
+        let mut args: Vec<String> = command.iter().map(|part| (*part).to_owned()).collect();
+        for (flag, file) in [("--source", manifest), ("--pipeline", conn.as_path())] {
+            args.extend([flag.to_owned(), file.display().to_string()]);
+        }
+        if command[0] == "validate" {
+            args.extend(["--destination".to_owned(), dest.display().to_string()]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        clyote(&args).output().unwrap()
+    };
+
+    let written = dir.join("inferred.yaml");
+    let inferred = run(
+        &[
+            "infer",
+            "schema",
+            "--force",
+            "--out",
+            written.to_str().unwrap(),
+        ],
+        &source,
+    );
+    let said = String::from_utf8_lossy(&inferred.stderr);
+    assert!(inferred.status.success(), "{said}");
+    assert!(
+        said.contains("every sampled value of closed_at was null"),
+        "{said}"
+    );
+    let text = std::fs::read_to_string(&written).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with('#') && line.contains("closed_at")),
+        "{text}"
+    );
+    let validated = run(&["validate"], &written);
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+
+    let mut manifest: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
+    manifest["streams"][0]["schema"]["properties"]["closed_at"] =
+        serde_json::json!({"type": "null"});
+    std::fs::write(&written, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    let refused = run(&["validate"], &written);
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(!refused.status.success(), "{said}");
+    assert!(
+        said.contains("CLY-DESTINATION-MAPPING-UNSUPPORTED"),
+        "{said}"
+    );
+    assert!(
+        said.contains("/streams/0/schema/properties/closed_at"),
+        "{said}"
+    );
+}
+
 #[test]
 fn detect_pagination_unknown_envelope_writes_gap_without_guessing() {
     let server = MockServer::start(|_| {
@@ -1003,4 +1212,57 @@ fn a_stream_without_records_path_gets_it_from_infer_and_detect() {
             assert!(properties.get("products").is_none(), "{properties}");
         }
     }
+}
+
+#[test]
+fn detect_pagination_takes_the_name_of_a_pipeline() {
+    let server = MockServer::start(|req| (200, vec![], uneven_pages(req.url()).to_string()));
+    let dir = temp_dir("detect-by-name");
+    let (source, _, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let manifest = dir.join("manifests/items-source/manifest.yaml");
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    std::fs::rename(&source, &manifest).unwrap();
+    let pipeline = dir.join("pipelines/items/pipeline.yaml");
+    std::fs::create_dir_all(pipeline.parent().unwrap()).unwrap();
+    std::fs::write(
+        &pipeline,
+        format!(
+            "api_version: clyote/v1\nkind: pipeline\nid: items\nsource:\n  manifest: items-source\ndestination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1\"]\nstreams:\n  - name: items\n    sync_mode: full_refresh\n",
+            dir.join("data").display()
+        ),
+    )
+    .unwrap();
+    let detect = |from: &Path, tail: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["detect", "pagination"])
+            .args(tail)
+            .current_dir(from)
+            .env("CLYOTE_CONFIG_DIR", dir.join("config"))
+            .output()
+            .unwrap()
+    };
+    let elsewhere = temp_dir("detect-by-name-elsewhere");
+    let bundle = dir.to_str().unwrap();
+    for (from, tail) in [
+        (dir.as_path(), vec!["--pipeline", "items"]),
+        (
+            elsewhere.as_path(),
+            vec!["--pipeline", "items", "--dir", bundle],
+        ),
+    ] {
+        let out = detect(from, &[tail.as_slice(), &["--out", "found.yaml"]].concat());
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(from.join("found.yaml").is_file());
+    }
+    let unknown = detect(&dir, &["--pipeline", "nothing"]);
+    assert_eq!(unknown.status.code(), Some(64));
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("no pipeline named `nothing`"),
+        "{}",
+        String::from_utf8_lossy(&unknown.stderr)
+    );
 }

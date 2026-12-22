@@ -6,7 +6,7 @@
 //! classification over it, from the same text. It writes its own table, `<operation>_v<N>`, keyed
 //! by the input's primary key and the taxonomy version, so the main table is never rewritten: a
 //! `clyote-transform` model picks the newest version per key. Two documents are written, create-only: the
-//! Pipeline, beside the pipeline it backfills, with the same destination block, and the view
+//! Pipeline, beside the pipeline it backfills, with the destination block the stage writes to, and the view
 //! manifest its source block names, in the `manifests` directory of the bundle.
 //!
 //! The stub is built as a value and checked with the engine's own parser, so what is written is a
@@ -181,27 +181,28 @@ pub(crate) fn stub(
         }),
     );
     let stage = Value::Object(stage);
-    let mut entries = vec![
+    let head = YamlNode::Map(vec![
         (
             "api_version".to_owned(),
             YamlNode::text(clyote_core::product::document::API_VERSION),
         ),
         ("kind".to_owned(), YamlNode::text("pipeline")),
         ("id".to_owned(), YamlNode::text(&id)),
-        (
-            "source".to_owned(),
-            YamlNode::Map(vec![("manifest".to_owned(), YamlNode::text(&id))]),
-        ),
-    ];
-    // The stub writes where the pipeline writes: it repeats the destination block.
+    ]);
+    let mut extract = vec![(
+        "source".to_owned(),
+        YamlNode::Map(vec![("manifest".to_owned(), YamlNode::text(&id))]),
+    )];
+    // The stub writes where the stage writes: it repeats that destination block.
     if let Some(destination) = destination {
-        entries.push(("destination".to_owned(), YamlNode::of(destination)));
+        extract.push(("destination".to_owned(), YamlNode::of(destination)));
     }
-    entries.push(("streams".to_owned(), YamlNode::of(&streams)));
-    entries.push((
+    extract.push(("streams".to_owned(), YamlNode::of(&streams)));
+    let extract = YamlNode::Map(vec![("extract".to_owned(), YamlNode::Map(extract))]);
+    let enrich = YamlNode::Map(vec![(
         "enrich".to_owned(),
         YamlNode::Map(vec![(id.clone(), YamlNode::of(&stage))]),
-    ));
+    )]);
     let mut header = format!(
         "# One-shot backfill written by `clyote enrich taxonomy approve` for {}@{}.\n# It reclassifies the rows of {} with the approved taxonomy and writes them to the table {table},\n# keyed by the input key and the taxonomy version. The main table is not rewritten.\n# Run it once: clyote run {id}.yaml --with-enrich --idempotency-key reclassify-{}-v{}\n",
         taxonomy.name, taxonomy.version, stream, operation.name, taxonomy.version
@@ -212,9 +213,17 @@ pub(crate) fn stub(
         ));
     }
     if destination.is_none() {
-        header.push_str("# TODO: add the `destination` block (the pipeline has none).\n");
+        header.push_str(
+            "# TODO: add the `destination` block under `extract` (the pipeline has none).\n",
+        );
     }
-    let pipeline_text = format!("{header}{}", YamlNode::Map(entries).emit());
+    // A blank line sets `extract` and `enrich` apart.
+    let pipeline_text = format!(
+        "{header}{}\n{}\n{}",
+        head.emit(),
+        extract.emit(),
+        enrich.emit()
+    );
 
     let output_pipeline = format!("{}--{stream}", valid.loaded.pipeline_id);
     let view = YamlNode::Map(vec![

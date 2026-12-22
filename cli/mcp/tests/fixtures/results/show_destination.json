@@ -40,7 +40,7 @@
     "values": [
       {
         "name": "format",
-        "path": "/destination/config/format",
+        "path": "/extract/destination/config/format",
         "type": "string",
         "required": true,
         "secret": false,
@@ -59,7 +59,7 @@
       },
       {
         "name": "path",
-        "path": "/destination/config/path",
+        "path": "/extract/destination/config/path",
         "type": "string",
         "required": true,
         "secret": false,
@@ -73,7 +73,7 @@
       },
       {
         "name": "compression",
-        "path": "/destination/config/compression",
+        "path": "/extract/destination/config/compression",
         "type": "string",
         "required": false,
         "secret": false,

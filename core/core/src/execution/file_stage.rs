@@ -154,13 +154,10 @@ impl StreamFiles {
         usize::try_from(self.config.upload_chunk_bytes).unwrap_or(usize::MAX)
     }
 
-    /// The memory this stream's downloads hold at once.
-    fn reserve_bytes(&self) -> usize {
+    /// The memory `downloads` files of this stream hold while they download at once.
+    fn reserve_bytes(&self, downloads: usize) -> usize {
         let chunk = usize::try_from(self.config.upload_chunk_bytes).unwrap_or(usize::MAX);
-        let each = chunk.saturating_add(FILE_BUFFER_SLACK_BYTES);
-        usize::try_from(self.config.concurrency)
-            .unwrap_or(usize::MAX)
-            .saturating_mul(each)
+        downloads.saturating_mul(chunk.saturating_add(FILE_BUFFER_SLACK_BYTES))
     }
 }
 
@@ -174,6 +171,9 @@ pub(crate) struct FileLanding {
     /// (`partitions.concurrency`), each landing the files of its own pages. A stream that is not
     /// in the map has one.
     pools: BTreeMap<usize, usize>,
+    /// Set by `parallel`: the files downloaded at once by every worker together, in place of each
+    /// stream's `files.concurrency`.
+    downloads: Option<usize>,
 }
 
 impl FileLanding {
@@ -182,12 +182,35 @@ impl FileLanding {
             raw_path: raw_path.to_owned(),
             streams,
             pools: BTreeMap::new(),
+            downloads: None,
         }
     }
 
     /// The source indices of the streams that land files.
     pub(crate) fn indices(&self) -> Vec<usize> {
         self.streams.keys().copied().collect()
+    }
+
+    /// The files downloaded at once, when `parallel` set the number.
+    pub(super) fn downloads(&self) -> Option<usize> {
+        self.downloads
+    }
+
+    /// Download this many files at once, over every worker together.
+    pub(super) fn set_downloads(&mut self, downloads: Option<usize>) {
+        self.downloads = downloads;
+    }
+
+    /// How many files one worker of stream `index` downloads at once: the stream's
+    /// `files.concurrency`, or its share of the number `parallel` set.
+    fn downloads_per_worker(&self, index: usize, stream: &StreamFiles) -> usize {
+        match self.downloads {
+            Some(total) => {
+                let workers = self.pools.get(&index).copied().unwrap_or(1).max(1);
+                (total / workers).max(1)
+            }
+            None => usize::try_from(stream.config.concurrency).unwrap_or(usize::MAX),
+        }
     }
 
     /// Set how many workers land each stream's files at once.
@@ -221,7 +244,9 @@ impl FileLanding {
             .iter()
             .map(|(index, stream)| {
                 let workers = self.pools.get(index).copied().unwrap_or(1).max(1);
-                stream.reserve_bytes().saturating_mul(workers)
+                stream
+                    .reserve_bytes(self.downloads_per_worker(*index, stream))
+                    .saturating_mul(workers)
             })
             .max()
             .unwrap_or(0)
@@ -942,8 +967,9 @@ fn run_jobs(
     control: Control<'_>,
     pass: Pass<'_>,
 ) -> Result<()> {
-    let workers = usize::try_from(stream.config.concurrency)
-        .unwrap_or(1)
+    let workers = page
+        .landing
+        .downloads_per_worker(stream_index, stream)
         .min(pass.order.len())
         .max(1);
     let forks = (0..workers)
