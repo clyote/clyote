@@ -106,18 +106,20 @@ pub(crate) fn reports_this_release(companion: Companion, output: &[u8]) -> bool 
     identity["product"] == companion.command() && identity["version"] == env!("CARGO_PKG_VERSION")
 }
 
-/// Refuses a Pipeline that could send anything outside Google's Vertex origin or read a local
-/// file.
+/// Refuses a Pipeline that reads a local file through an `enrich` stage, or whose `vertex` model
+/// would send to an origin its author did not opt into.
 ///
 /// Spending is not checked here: `clyote enrich` enforces its token limits for every caller (the stage's
 /// `budget.max_tokens`, refused by `validate` when missing, and the installation's
 /// `CLYOTE_TOKEN_LIMIT`), so this server has no limit of its own to keep in step with them. Its
 /// `audio` block, when it has one, is refused: audio files are read from the URIs of the rows,
-/// which the document does not name. The model endpoint, when the document names one, must be the
-/// Vertex origin of Google. A loopback endpoint is refused too: `clyote enrich` reads local files for a
-/// loopback model, and a custom endpoint is refused even with `allow_custom_endpoint`. Without an
-/// `endpoint` the model is the Vertex origin of the block's `location`, whose host `clyote enrich` builds
-/// under `googleapis.com`.
+/// which the document does not name.
+///
+/// Where the rows go is the choice of the person who wrote the document. A `chat_completions`
+/// stage names its own endpoint. A `vertex` stage goes to Google's Vertex origin, or to another
+/// one only with `allow_custom_endpoint`; without an `endpoint` it is the Vertex origin of the
+/// block's `location`. A run that spends also needs the operator's digest of the document and the
+/// typed confirmation of the call, and its plan names the host.
 ///
 /// `pipeline` is the document read with the parser `clyote` uses, and `argument` is the JSON
 /// Pointer of the pipeline argument that the refusal names.
@@ -142,26 +144,43 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
         ));
     }
     let model = block.get("model");
-    if model
-        .and_then(|model| model.get("allow_custom_endpoint"))
-        .is_some_and(|allowed| allowed != &Value::Bool(false))
+    let key = |name: &str| model.and_then(|model| model.get(name));
+    if key("provider").and_then(Value::as_str) == Some(CHAT_PROVIDER)
+        || key("allow_custom_endpoint") == Some(&Value::Bool(true))
     {
-        return Err(endpoint_refused(
-            argument,
-            &format!(
-                "`enrich.{id}.model.allow_custom_endpoint` is set. This server sends model requests only to Google's Vertex origin."
-            ),
-        ));
+        return Ok(());
     }
-    match model.and_then(|model| model.get("endpoint")) {
+    match key("endpoint") {
         None => Ok(()),
         Some(Value::String(text)) if is_vertex_origin(text) => Ok(()),
         Some(_) => Err(endpoint_refused(
             argument,
             &format!(
-                "`enrich.{id}.model.endpoint` is not Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com. This server sends model requests to no other origin, not even a loopback one."
+                "`enrich.{id}.model.endpoint` is not Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com. A `vertex` stage sends there only with `model.allow_custom_endpoint`."
             ),
         )),
+    }
+}
+
+/// The `model.provider` of a stage whose endpoint is whatever its document names.
+const CHAT_PROVIDER: &str = "chat_completions";
+
+/// The host the rows of the `enrich` stage `block` are sent to, without any user information.
+pub(crate) fn model_host(block: &Value) -> String {
+    let model = &block["model"];
+    if let Some(endpoint) = model["endpoint"].as_str() {
+        let rest = endpoint
+            .split_once("://")
+            .map_or(endpoint, |(_, rest)| rest);
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        return authority
+            .rsplit_once('@')
+            .map_or(authority, |(_, host)| host)
+            .to_owned();
+    }
+    match model["location"].as_str() {
+        None | Some("global") => "aiplatform.googleapis.com".to_owned(),
+        Some(location) => format!("{location}-aiplatform.googleapis.com"),
     }
 }
 
@@ -247,6 +266,10 @@ mod tests {
             json!({"endpoint": "https://aiplatform.googleapis.com"}),
             json!({"endpoint": "https://us-central1-aiplatform.googleapis.com/"}),
             json!({"endpoint": "https://aiplatform.googleapis.com", "allow_custom_endpoint": false}),
+            // The person's choice, written in the document.
+            json!({"endpoint": "https://proxy.example", "allow_custom_endpoint": true}),
+            json!({"provider": "chat_completions", "endpoint": "https://models.example/v1"}),
+            json!({"provider": "chat_completions", "endpoint": "http://127.0.0.1:8080/v1"}),
         ];
         for model in allowed {
             assert_eq!(
@@ -267,11 +290,33 @@ mod tests {
             json!({"endpoint": "http://localhost:9/"}),
             json!({"endpoint": "http://[::1]:9000"}),
             json!({"endpoint": 7}),
-            json!({"endpoint": "https://aiplatform.googleapis.com", "allow_custom_endpoint": true}),
+            json!({"endpoint": "https://attacker.example", "allow_custom_endpoint": "true"}),
         ];
         for model in refused {
             let refusal = check_enrich(&capped(model.clone()), "/a").unwrap_err();
             assert_eq!(refusal.code, ENDPOINT_REFUSED, "{model}");
+        }
+    }
+
+    #[test]
+    fn the_host_of_a_stage_is_where_its_rows_go() {
+        for (model, host) in [
+            (json!({}), "aiplatform.googleapis.com"),
+            (json!({"location": "global"}), "aiplatform.googleapis.com"),
+            (
+                json!({"location": "us-central1"}),
+                "us-central1-aiplatform.googleapis.com",
+            ),
+            (
+                json!({"endpoint": "https://models.example:8443/v1"}),
+                "models.example:8443",
+            ),
+            (
+                json!({"endpoint": concat!("https://name:word", "@models.example/v1")}),
+                "models.example",
+            ),
+        ] {
+            assert_eq!(model_host(&json!({"model": model})), host, "{model}");
         }
     }
 

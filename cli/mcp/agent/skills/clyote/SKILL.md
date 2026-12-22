@@ -20,7 +20,7 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 1. Read the documentation yourself. Find the base URL, the authentication, the list endpoints, where the records are in a response, and the pagination.
 2. Write the manifest: `clyote create manifest NAME --from-openapi <file or URL>` when there is an OpenAPI 3 document, else `clyote create manifest NAME --url <base URL> --stream orders=orders`. The `create_manifest` tool returns the YAML instead: save it at the path above.
 3. Connect it: `clyote create pipeline NAME --source <manifest> --destination <destination>`. At a terminal it asks what is missing. A secret is a reference such as `env:API_TOKEN`, never a value.
-4. `clyote detect pagination <manifest>`, then `clyote infer schema <manifest>`. Each completes the manifest. The tools of these names take the pipeline and write nothing: save what they return.
+4. `clyote detect pagination <manifest>`, then `clyote infer schema <manifest>`. Each completes the manifest. The tools of these names take `pipeline`, or `manifest` with its `source_value` and `source_secret`, and write nothing: save what they return.
 5. `clyote validate NAME`, then `clyote sample NAME`. A sample reads from the API and writes nothing to the destination.
 6. Compare the record count with what the API documents. A count equal to one page usually means pagination is missing.
 7. `clyote check NAME` reaches the source and the destination. `clyote run NAME --plan` says what a run would do; `clyote run NAME` does it; `clyote status NAME` shows the result.
@@ -48,7 +48,7 @@ enrich:
     # model and outputs: `create stage` writes them from --enrich-model and --enrich-input
 ```
 
-`run` also runs the transform stages. An enrich stage sends rows to a paid model: `clyote run NAME --plan` shows the most it may cost without calling the model, and it runs only with `--with-enrich`. `--stage STAGE` narrows `run`, `validate`, `sample`, `show` and `status` to one stage.
+`run` also runs the transform stages. An enrich stage sends rows to a paid model: `clyote run NAME --plan` shows the most it may cost without calling the model, and it runs only with `--with-enrich`. The `run` tool with `with_enrich` answers with that plan until `confirm` carries the text it names: show the person the cost and the host first. `--stage STAGE` narrows `run`, `validate`, `sample`, `show` and `status` to one stage.
 
 ## When something fails
 

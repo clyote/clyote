@@ -1578,7 +1578,7 @@ fn the_companion_tools_refuse_a_wrong_argument_before_anything_runs() {
         ),
         (
             "run",
-            json!({"pipeline": "c.yaml", "with_enrich": true}),
+            json!({"pipeline": "c.yaml", "with_enrich": true, "confirm": "c:enrich"}),
             "/arguments/max_runs",
         ),
         (
@@ -1748,22 +1748,22 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
             "CLY-MCP-AUDIO-REFUSED",
         ),
         (
-            "a custom endpoint that is allowed to be custom",
+            "a chat endpoint the operator did not approve",
             enrich_document(&enrich_stage(
                 "derived-items",
                 &format!(
-                    "{CAP}    model:\n      endpoint: https://aiplatform.googleapis.com\n      allow_custom_endpoint: true\n"
+                    "{CAP}    model:\n      provider: chat_completions\n      endpoint: https://models.example/v1\n"
                 ),
                 "",
             )),
-            "CLY-MCP-ENDPOINT-REFUSED",
+            "CLY-MCP-ARGUMENT-INVALID",
         ),
     ];
     for (case, document, code) in enrich_cases {
         write(&work, "pipelines/enrich-pipeline.yaml", &document);
         let result = session.call(
             "run",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "with_enrich": true, "max_runs": 1}),
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "with_enrich": true, "confirm": "derived-items:enrich", "max_runs": 1}),
         );
         assert_eq!(codes(&result), [code], "{case}");
     }
@@ -1794,7 +1794,7 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
     );
     let reached = session.call(
         "run",
-        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "derived-items", "with_enrich": true, "max_runs": 3, "backfill": "summary"}),
+        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "derived-items", "with_enrich": true, "confirm": "derived-items:enrich", "max_runs": 3, "backfill": "summary"}),
     );
     assert_eq!(reached["structuredContent"]["exit_code"], 1, "{reached}");
     session.finish();
@@ -2222,7 +2222,7 @@ fn run_of_an_enrich_stage_returns_its_configuration_refusal_before_any_model_cal
     );
     let ran = session.call(
         "run",
-        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "derived-items", "with_enrich": true, "max_runs": 1}),
+        json!({"pipeline": "pipelines/enrich-pipeline.yaml", "stage": "derived-items", "with_enrich": true, "confirm": "derived-items:enrich", "max_runs": 1}),
     );
     assert_eq!(ran["isError"], true, "{ran}");
     assert_eq!(ran["structuredContent"]["exit_code"], 2, "{ran}");
@@ -2432,6 +2432,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 "pipeline": "pipelines/enrich-pipeline.yaml",
                 "stage": "probe-enrich",
                 "with_enrich": true,
+                "confirm": "probe-enrich:enrich",
                 "max_runs": 1,
                 "idempotency_key": "parser-check",
                 "backfill": "summary"
@@ -3617,7 +3618,7 @@ fn a_refusal_by_a_token_limit_reaches_the_client_as_a_structured_result() {
         );
         let reply = session.call(
             "run",
-            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "with_enrich": true, "max_runs": 2}),
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "with_enrich": true, "confirm": "derived-items:enrich", "max_runs": 2}),
         );
         if code == 0 {
             assert_eq!(

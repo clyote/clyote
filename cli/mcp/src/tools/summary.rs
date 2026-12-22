@@ -6,7 +6,7 @@ use super::Reply;
 use crate::report::output_codes;
 
 /// The keys that lead the text of a result, in this order.
-pub(crate) const LEADING: [&str; 4] = ["status", "rows", "cause", "next"];
+pub(crate) const LEADING: [&str; 5] = ["status", "rows", "cause", "stages", "next"];
 
 /// The argument that keeps the digests and estimates of a result.
 pub(super) const DETAILS: &str = "details";
@@ -30,7 +30,9 @@ pub(super) fn summarize(
         prune(output);
     }
     let timed_out = body.get("timed_out") == Some(&Value::Bool(true));
-    let status = if !reply.is_error {
+    let status = if !reply.is_error && body.contains_key("confirm_required") {
+        "confirm_required"
+    } else if !reply.is_error {
         "ok"
     } else if timed_out {
         "timed_out"
@@ -44,6 +46,7 @@ pub(super) fn summarize(
         .is_error
         .then(|| cause(&reply.body, arguments))
         .flatten();
+    let stages = (name == "run").then(|| stages(&reply.body)).flatten();
     let next = next(name, status, effects_allowed, arguments, &reply.body);
     let Some(body) = reply.body.as_object_mut() else {
         return;
@@ -55,9 +58,47 @@ pub(super) fn summarize(
     if let Some(cause) = cause {
         body.insert("cause".to_owned(), cause);
     }
+    if let Some(stages) = stages {
+        body.insert("stages".to_owned(), stages);
+    }
     if let Some(next) = next {
         body.insert("next".to_owned(), Value::from(next));
     }
+}
+
+/// What the agent decides on of each stage of a run or of its plan: its status or ceiling, the
+/// code of a failure, the host its rows go to and the command that continues it.
+fn stages(body: &Value) -> Option<Value> {
+    let listed: Vec<Value> = body["output"]["stages"]
+        .as_array()?
+        .iter()
+        .map(|entry| {
+            let mut stage = Map::new();
+            for (key, from) in [
+                ("stage", "stage"),
+                ("status", "status"),
+                ("code", "code"),
+                ("code", "error_code"),
+                ("runs", "runs"),
+                ("ceiling", "ceiling"),
+                ("sends_rows_to", "sends_rows_to"),
+                ("command", "command"),
+            ] {
+                if let Some(value) = entry.get(from).filter(|value| !value.is_null()) {
+                    stage.entry(key).or_insert_with(|| value.clone());
+                }
+            }
+            Value::Object(stage)
+        })
+        .collect();
+    (!listed.is_empty()).then(|| Value::from(listed))
+}
+
+/// Whether a stage of the run in `body` has the status `status`.
+fn any_stage(body: &Value, status: &str) -> bool {
+    body["output"]["stages"]
+        .as_array()
+        .is_some_and(|stages| stages.iter().any(|stage| stage["status"] == status))
 }
 
 /// Take the digests and memory estimates out of a command's output.
@@ -161,10 +202,16 @@ fn next(
     body: &Value,
 ) -> Option<&'static str> {
     let asked = |argument| arguments.get(argument) == Some(&Value::Bool(true));
-    let planned = asked("plan");
+    let planned = asked("plan") || status == "confirm_required";
     let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
     Some(match (status, name) {
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
+        ("confirm_required", _) => {
+            "Nothing ran. Tell the person the ceiling and the host in `stages`; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+        }
+        ("failed", "run") if any_stage(body, "failed") => {
+            "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
+        }
         ("failed", _) => "Fix the cause, then call this tool again.",
         ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
         ("ok", "create_manifest") => {
@@ -189,6 +236,9 @@ fn next(
         }
         ("ok", "run") if body["output"]["windows_remaining"] == true => {
             "Call run again for the windows that remain."
+        }
+        ("ok", "run") if any_stage(body, "pending") => {
+            "The enrich stages did not run: they cost money. Call run with `with_enrich` and no `confirm` to see the most they may cost."
         }
         _ => return None,
     })
@@ -218,6 +268,46 @@ mod tests {
         assert!(short["output"]["outputs"][0].get("sha256").is_none());
         let long = summarized("run", json!({"details": true}), body.clone(), false);
         assert_eq!(long["output"], body["output"]);
+    }
+
+    #[test]
+    fn a_run_leads_with_its_stages_and_what_continues_them() {
+        let body = json!({"exit_code": 1, "output": {
+            "code": "CLY-RUN-STAGE-FAILED",
+            "stages": [
+                {"stage": "a", "tool": "transform", "status": "failed", "error_code": "X",
+                 "command": "clyote run p.yaml --stage a"},
+                {"stage": "b", "tool": "enrich", "status": "pending",
+                 "command": "clyote run p.yaml --stage b --plan"},
+            ],
+        }});
+        let result = summarized("run", json!({"pipeline": "p.yaml"}), body, true);
+        assert_eq!(
+            result["stages"],
+            json!([
+                {"stage": "a", "status": "failed", "code": "X",
+                 "command": "clyote run p.yaml --stage a"},
+                {"stage": "b", "status": "pending", "command": "clyote run p.yaml --stage b --plan"},
+            ])
+        );
+        assert!(
+            result["next"].as_str().unwrap().contains("`stage`"),
+            "{result}"
+        );
+
+        let plan = json!({"exit_code": 0, "ran": false, "confirm_required": "p:enrich", "output": {
+            "plan": true,
+            "stages": [{"stage": "b", "tool": "enrich", "runs": true,
+                        "ceiling": {"max_tokens": 10, "max_usd": 1.0},
+                        "sends_rows_to": "models.example"}],
+        }});
+        let result = summarized("run", json!({"with_enrich": true}), plan, false);
+        assert_eq!(result["status"], "confirm_required");
+        assert_eq!(result["stages"][0]["sends_rows_to"], "models.example");
+        assert!(
+            result["next"].as_str().unwrap().starts_with("Nothing ran."),
+            "{result}"
+        );
     }
 
     #[test]

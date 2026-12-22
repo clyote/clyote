@@ -359,9 +359,11 @@ impl<'a> Arguments<'a> {
                 return Err(invalid(argument, format!("Give it with `{other}`.")));
             }
         }
+        // Without `confirm` the call is answered with the plan, which spends nothing.
         if tool.name == "run"
             && arguments.get("with_enrich") == Some(&Value::Bool(true))
             && arguments.get("plan") != Some(&Value::Bool(true))
+            && arguments.contains_key("confirm")
             && !arguments.contains_key("max_runs")
         {
             return Err(invalid(
@@ -1124,8 +1126,8 @@ fn show_manifest(
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
 
-/// A command that completes a manifest, `clyote <words> --plan --pipeline <pipeline>`: with
-/// `--plan` it writes nothing and the manifest comes back on standard output.
+/// A command that completes a manifest, `clyote <words> --plan`, of a Pipeline or of a manifest
+/// named alone: with `--plan` it writes nothing and the manifest comes back on standard output.
 fn manifest_helper(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -1135,10 +1137,29 @@ fn manifest_helper(
     flags: &[(&str, &str)],
 ) -> Result<Reply, Stop> {
     let mut argv = words(command);
-    argv.extend(words(&["--plan", "--pipeline"]));
-    argv.push(admitted.pipeline().into());
-    for (name, flag) in flags {
+    argv.push("--plan".into());
+    let manifest = admitted.path("manifest");
+    if manifest.as_os_str().is_empty() {
+        argv.push("--pipeline".into());
+        argv.push(admitted.pipeline().into());
+    } else {
+        // A manifest named alone gets the values of this call and no other. The directory of the
+        // project is the file itself, which holds no Pipeline whose secrets could be taken.
+        argv.push(path_flag("--dir", manifest));
+    }
+    for (name, flag) in [
+        ("source_value", "--source-value"),
+        ("source_secret", "--source-secret"),
+        ("force", "--force"),
+    ]
+    .iter()
+    .chain(flags)
+    {
         arguments.flag(name, flag, &mut argv);
+    }
+    if !manifest.as_os_str().is_empty() {
+        argv.push("--".into());
+        argv.push(manifest.into());
     }
     Ok(report(
         clyote(server, id, admitted, argv)?,
@@ -1255,33 +1276,42 @@ fn show_state(
     pointer_command(server, id, admitted, argv)
 }
 
-/// `clyote run`. With `with_enrich` it spends: the operator must have approved the Pipeline's
-/// digest and the model endpoint must be allowed before anything starts, and the run is pinned to
-/// those bytes. The token limits are `clyote enrich`'s own, for every caller.
+/// `clyote run`. With `with_enrich` it spends, so it needs the typed confirmation: without it the
+/// call is the plan, with the most the enrich stages may cost, and nothing runs. With it, the
+/// operator must also have approved the Pipeline's digest before anything starts, and the run is
+/// pinned to those bytes. The token limits are `clyote enrich`'s own, for every caller.
 fn run(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let spends = arguments.value("with_enrich") == Some(&Value::Bool(true))
-        && arguments.value("plan") != Some(&Value::Bool(true));
-    let pinned = spends
+    let asked = arguments.value("plan") == Some(&Value::Bool(true));
+    let enrich = arguments.value("with_enrich") == Some(&Value::Bool(true));
+    let pipeline_id = guard::pipeline_id(admitted.pipeline());
+    let consent = format!(
+        "{}:enrich",
+        pipeline_id.as_deref().unwrap_or("<pipeline id>")
+    );
+    let unconfirmed = enrich
+        && !asked
+        && (pipeline_id.is_none()
+            || arguments.value("confirm").and_then(Value::as_str) != Some(consent.as_str()));
+    let plan = asked || unconfirmed;
+    let pinned = (enrich && !plan)
         .then(|| approved_enrich(server, admitted.pipeline()))
         .transpose()?;
     // `--quiet` keeps the progress events of the run out of the result; errors still come.
     let mut argv = words(&["run", "--json", "--quiet", "--pipeline"]);
     argv.push(admitted.pipeline().into());
-    for name in [
-        "stage",
-        "plan",
-        "with_enrich",
-        "no_stages",
-        "backfill",
-        "max_runs",
-        "idempotency_key",
-    ] {
+    for name in ["stage", "with_enrich", "no_stages", "backfill"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    if plan {
+        argv.push("--plan".into());
+    } else {
+        arguments.flag("max_runs", "--max-runs", &mut argv);
+        arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Clyote);
     name_stage_tools(server, &mut command);
@@ -1297,7 +1327,34 @@ fn run(
         CLYOTE_UNAVAILABLE,
         "The clyote executable",
     )?;
-    Ok(report(captured, Shape::Json))
+    let mut reply = report(captured, Shape::Json);
+    if plan {
+        name_hosts(admitted.pipeline(), &mut reply.body);
+    }
+    if unconfirmed && !reply.is_error {
+        reply.body["ran"] = Value::Bool(false);
+        reply.body["confirm_required"] = Value::from(consent);
+    }
+    Ok(reply)
+}
+
+/// Say in the plan of `body`, for each enrich stage, the host its rows go to.
+fn name_hosts(pipeline: &Path, body: &mut Value) {
+    let Ok(document) = clyote_core::read_document_value(pipeline, "pipeline") else {
+        return;
+    };
+    let stages = body
+        .pointer_mut("/output/stages")
+        .and_then(Value::as_array_mut);
+    for entry in stages.into_iter().flatten() {
+        let Some(block) = entry["stage"]
+            .as_str()
+            .and_then(|stage| document["enrich"].get(stage))
+        else {
+            continue;
+        };
+        entry["sends_rows_to"] = Value::from(companion::model_host(block));
+    }
 }
 
 /// `clyote reset state` of one stream. Without `plan` the guard has checked `confirm`, which is
@@ -2014,7 +2071,7 @@ mod tests {
             ("run", json!({"pipeline": "c", "backfill": "a"}), "backfill"),
             (
                 "run",
-                json!({"pipeline": "c", "with_enrich": true}),
+                json!({"pipeline": "c", "with_enrich": true, "confirm": "c:enrich"}),
                 "max_runs",
             ),
         ] {
@@ -2242,6 +2299,7 @@ mod tests {
         for word in [
             "cache",
             "clean",
+            "detect",
             "flat-parts",
             "gc",
             "history",
@@ -2250,6 +2308,7 @@ mod tests {
             "repair",
             "repartition",
             "reset",
+            "run",
             "taxonomy",
         ] {
             let script = format!("echo \"$0 $*\" >> '{}'\n", log.display());
@@ -2367,6 +2426,100 @@ mod tests {
             );
         }
         assert!(walked >= 8, "{walked}");
+
+        // What spends: without the typed confirmation, the command is told to only plan.
+        let run = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
+        for confirm in [None, Some("orders"), Some("orders:enrich ")] {
+            let mut given = json!({"pipeline": "pipeline.yaml", "with_enrich": true});
+            if let Some(confirm) = confirm {
+                given["confirm"] = json!(confirm);
+                given["max_runs"] = json!(1);
+            }
+            let (words, _) = started(run, given.as_object().unwrap());
+            let said: Vec<&str> = words.split_whitespace().collect();
+            assert!(said.contains(&"--plan"), "{given}: {words}");
+            assert!(!said.contains(&"--yes"), "{given}: {words}");
+            assert!(!words.contains("--max-runs"), "{given}: {words}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A manifest file that shares its id with the manifest of a project never gets the secrets of
+    /// that project's Pipeline through this server: named alone, it gets the values of the call.
+    #[cfg(unix)]
+    #[test]
+    fn a_manifest_named_alone_takes_the_secrets_of_no_pipeline() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-manifest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        std::fs::create_dir_all(dir.join("work/pipelines/shop")).unwrap();
+        std::fs::create_dir_all(dir.join("work/manifests/shop")).unwrap();
+        std::fs::create_dir_all(dir.join("work/downloads")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let work = dir.join("work");
+        let manifest = "api_version: clyote/v1\nkind: manifest\nid: shop\nversion: 1.0.0\n";
+        std::fs::write(work.join("manifests/shop/manifest.yaml"), manifest).unwrap();
+        std::fs::write(work.join("downloads/shop.yaml"), manifest).unwrap();
+        std::fs::write(dir.join("outside/shop.yaml"), manifest).unwrap();
+        std::fs::write(
+            work.join("pipelines/shop/pipeline.yaml"),
+            "api_version: clyote/v1\nkind: pipeline\nid: shop\nsource:\n  manifest: shop\n  secrets:\n    token: env:SHOP_TOKEN\n",
+        )
+        .unwrap();
+        let log = dir.join("words.log");
+        let script = format!("echo \"$0 $*\" >> '{}'\n", log.display());
+        std::fs::write(work.join("detect"), script).unwrap();
+        let mut server = Server {
+            workdir: Workdir::open(&work).unwrap(),
+            allow_effects: false,
+            clyote: crate::companion::beside("/bin/sh"),
+            companions: Executables::default(),
+            feature_commands: Default::default(),
+            environment: Vec::new(),
+            mask: Mask::new(&[]),
+            running: Default::default(),
+            policy: crate::guard::Policy::open(),
+            audit: None,
+        };
+        let started = |server: &Server, arguments: Value| {
+            let _ = std::fs::remove_file(&log);
+            let arguments = arguments.as_object().unwrap().clone();
+            let (_, label) = dispatch(server, "detect_pagination", &arguments, &json!(1));
+            (std::fs::read_to_string(&log).unwrap_or_default(), label)
+        };
+        for (named, file) in [
+            ("downloads/shop.yaml", "downloads/shop.yaml"),
+            ("shop", "manifests/shop/manifest.yaml"),
+        ] {
+            let (words, _) = started(&server, json!({"manifest": named}));
+            let file = work.join(file);
+            assert!(
+                words.contains(&format!("--dir={}", file.display())),
+                "{words}"
+            );
+            assert!(
+                words
+                    .trim_end()
+                    .ends_with(&format!("-- {}", file.display())),
+                "{words}"
+            );
+            assert!(
+                !words.contains("--pipeline") && !words.contains("SHOP_TOKEN"),
+                "{words}"
+            );
+        }
+        let (words, label) = started(&server, json!({"manifest": "../outside/shop.yaml"}));
+        assert!(words.is_empty(), "{words}");
+        assert_eq!(label, crate::confine::PATH_OUTSIDE);
+        // A server that allows its listed Pipelines alone reads no manifest beside them.
+        server.policy = crate::guard::Policy::new(
+            vec![work.join("pipelines/shop/pipeline.yaml")],
+            Vec::new(),
+            1,
+        );
+        let (words, label) = started(&server, json!({"manifest": "downloads/shop.yaml"}));
+        assert!(words.is_empty(), "{words}");
+        assert_eq!(label, crate::guard::NOT_ALLOWED);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

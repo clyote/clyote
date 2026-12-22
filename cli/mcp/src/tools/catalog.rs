@@ -11,6 +11,24 @@ const PIPELINE: &str =
 /// What `confirm` is, for every tool that deletes or resets.
 const CONFIRM: &str =
     "Pipeline id, effect and stream joined by `:`, such as `orders:state_reset:items`.";
+/// What `confirm` is for a `run` whose enrich stages spend.
+const ENRICH_CONFIRM: &str = "`<pipeline id>:enrich`, after the person saw the cost. Without it `with_enrich` answers with the plan and nothing runs.";
+/// A manifest a command reads without a Pipeline, and what it reads the API with.
+const MANIFEST_ALONE: Property = optional(
+    "manifest",
+    Kind::NameOrFile,
+    "Manifest id or file, in place of `pipeline`: only the values of this call are used.",
+);
+const SOURCE_VALUE: Property = optional(
+    "source_value",
+    Kind::TextList { secrets: false },
+    "With `manifest`: non-secret values of the source, `NAME=VALUE`.",
+);
+const SOURCE_SECRET: Property = optional(
+    "source_secret",
+    Kind::TextList { secrets: true },
+    "With `manifest`: secrets of the source as references, `NAME=env:VARIABLE`.",
+);
 /// What `confirm` is for `ops_migrate`, which names no stream and needs none for a dry run.
 const MIGRATE_CONFIRM: &str = "`<pipeline id>:migrate`. Required unless `dry_run` is true.";
 
@@ -517,18 +535,30 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "detect_pagination",
         title: "Detect pagination",
-        description: "`clyote detect pagination`: probe one stream with at most three GET requests and return the manifest YAML with the pagination found. Writes no file.",
+        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML with the pagination found. Writes no file. Give `pipeline` or `manifest`.",
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &[],
+        one_of: &["pipeline", "manifest"],
         properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
-            required("stream", Kind::Text, "The stream to probe."),
+            optional("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
+            MANIFEST_ALONE,
+            SOURCE_VALUE,
+            SOURCE_SECRET,
+            optional(
+                "stream",
+                Kind::Text,
+                "Probe only this stream. Default: every stream.",
+            ),
             optional(
                 "max_requests",
                 Kind::Integer { min: 1, max: 3 },
-                "GET requests allowed. Default 2.",
+                "GET requests allowed for each stream. Default 2.",
+            ),
+            optional(
+                "force",
+                Kind::Boolean,
+                "Replace pagination a stream already has. Default: leave it.",
             ),
         ],
         call: detect_pagination,
@@ -536,17 +566,20 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "infer_schema",
         title: "Infer stream schemas",
-        description: "`clyote infer schema`: sample the source and return the manifest YAML with the schema of each stream. Writes no file.",
+        description: "`clyote infer schema`: sample the source and return the manifest YAML with the schema of each stream. Writes no file. Give `pipeline` or `manifest`.",
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &[],
+        one_of: &["pipeline", "manifest"],
         properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
+            optional("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
+            MANIFEST_ALONE,
+            SOURCE_VALUE,
+            SOURCE_SECRET,
             optional(
                 "stream",
                 Kind::Text,
-                "Infer only this stream. Default: every selected stream.",
+                "Infer only this stream. Default: every stream.",
             ),
             optional(
                 "max_pages",
@@ -557,6 +590,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "max_records",
                 Kind::Integer { min: 1, max: 5000 },
                 "Records to sample in all. Default 500.",
+            ),
+            optional(
+                "force",
+                Kind::Boolean,
+                "Replace a schema a stream already has. Default: leave it.",
             ),
         ],
         call: infer_schema,
@@ -660,9 +698,10 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "with_enrich",
                 Kind::Boolean,
-                "Also run the enrich stages: spends money. Needs `max_runs`, and the pipeline's SHA-256 approved in CLYOTE_ENRICH_MCP_PIPELINE_SHA256: Vertex origin, no `audio`.",
+                "Also run the enrich stages: spends money. Needs `confirm`, `max_runs`, and the pipeline's SHA-256 approved in CLYOTE_ENRICH_MCP_PIPELINE_SHA256. No `audio` block.",
             ),
             optional("no_stages", Kind::Boolean, "Extract only."),
+            optional("confirm", Kind::Confirm, ENRICH_CONFIRM),
             BACKFILL,
             optional(
                 "max_runs",

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 
-use crate::confine::{ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, Use, Workdir};
+use crate::confine::{ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir};
 use crate::tools::{Arguments, Kind, Server, Tool, pointer};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
@@ -315,6 +315,68 @@ fn allowed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> 
     Ok(())
 }
 
+/// The manifest a call names without a Pipeline: an id under `manifests/`, or a file. The command
+/// is given the file, and no project directory, so it can take the values and secrets of no
+/// Pipeline: only those of the call. A server started with `--allow-pipeline` refuses it, since
+/// only its listed Pipelines say what may be read.
+fn manifest_alone(
+    server: &Server,
+    text: &str,
+    argument: &str,
+    admitted: &mut Admitted,
+) -> Result<(), Refusal> {
+    if !server.policy.pipelines.is_empty() {
+        return Err(Refusal::new(
+            NOT_ALLOWED,
+            argument,
+            "This server allows the Pipelines it was started with: give `pipeline`, not `manifest`.",
+        ));
+    }
+    let file = if is_file_spelling(&server.workdir, text) {
+        text.to_owned()
+    } else if clyote_core::valid_document_id(text) {
+        format!("manifests/{text}/manifest.yaml")
+    } else {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            argument,
+            "Give the id of a manifest under manifests/, or its file.",
+        ));
+    };
+    not_the_audit_log(server, &file, argument)?;
+    let path = server.workdir.file(&file, argument)?;
+    let kind = clyote_core::read_document_value(&path, "source")
+        .ok()
+        .and_then(|document| {
+            document
+                .get("kind")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+    if kind.is_some_and(|kind| kind != "manifest") {
+        return Err(Refusal::new(
+            SOURCE_TYPE_REFUSED,
+            argument,
+            "This server reads only from a source of type `api`.",
+        ));
+    }
+    admitted.pins.push(Pinned::take(path.clone()));
+    admitted.paths.push(("manifest", path));
+    Ok(())
+}
+
+/// The id of the Pipeline at `pipeline`, the first word of every `confirm`.
+pub(crate) fn pipeline_id(pipeline: &Path) -> Option<String> {
+    clyote_core::read_document_value(pipeline, "pipeline")
+        .ok()
+        .and_then(|document| {
+            document
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+}
+
 /// The `confirm` a call must carry: the Pipeline's id, the effect, and the stream when the tool
 /// has one, joined by `:`. Anything else, a boolean among it, is refused.
 pub(crate) fn confirmed(
@@ -323,14 +385,7 @@ pub(crate) fn confirmed(
     effect: &str,
     scope: Option<&str>,
 ) -> Result<(), Refusal> {
-    let id = clyote_core::read_document_value(pipeline, "pipeline")
-        .ok()
-        .and_then(|document| {
-            document
-                .get("id")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
+    let id = pipeline_id(pipeline);
     let mut expected = format!("{}:{effect}", id.as_deref().unwrap_or_default());
     if let Some(scope) = scope {
         expected.push(':');
@@ -719,7 +774,12 @@ fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
 fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
     let stage = arguments.text("stage").is_some();
     match tool.name {
-        "run" => stage || arguments.value("plan") == Some(&Value::Bool(true)),
+        "run" => {
+            stage
+                || ["plan", "with_enrich"]
+                    .iter()
+                    .any(|name| arguments.value(name) == Some(&Value::Bool(true)))
+        }
         "sample" | "status" => stage,
         _ => false,
     }
@@ -749,6 +809,9 @@ pub(crate) fn admit(
             not_the_audit_log(server, text, &argument)?;
         }
         match property.kind {
+            Kind::NameOrFile if property.name == "manifest" => {
+                manifest_alone(server, text, &argument, &mut admitted)?;
+            }
             Kind::NameOrFile => {
                 if is_file_spelling(&server.workdir, text) {
                     not_the_audit_log(server, text, &argument)?;
