@@ -460,7 +460,7 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
         if outcome.streams.len() > 1
             && let Some(stream) = outcome.streams.get(&index)
         {
-            lines.push(format!("Stream {stream}:"));
+            lines.push(format!("Stream {}:", table::clean(stream)));
         }
         let (columns, rows) = table::of_records(&records);
         lines.extend(table::boxed(&columns, &rows, width));

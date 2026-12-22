@@ -725,7 +725,7 @@ fn person_run_lines(value: &serde_json::Value) -> Vec<String> {
     for stream in value["streams"].as_array().map_or(&[][..], Vec::as_slice) {
         lines.push(format!(
             "Stream {}: last progress {}",
-            stream["stream"].as_str().unwrap_or_default(),
+            table::clean(stream["stream"].as_str().unwrap_or_default()),
             stream["last_progress_at"].as_str().map_or_else(
                 || "not known".to_owned(),
                 |_| to_the_second(&stream["last_progress_at"])

@@ -19,6 +19,22 @@ fn records_give_one_column_for_each_key_and_an_empty_cell_for_a_missing_one() {
 }
 
 #[test]
+fn a_key_or_a_value_of_a_source_sends_no_escape_sequence_to_the_terminal() {
+    let record = json!({"na\u{1b}[31mme": "a\u{9b}2Jb"});
+    let (columns, rows) = of_records(&[&record]);
+    assert_eq!(columns, strings(&["na [31mme"]));
+    assert_eq!(rows, [strings(&["a 2Jb"])]);
+
+    let raw = vec![strings(&["na\u{1b}me"])];
+    for lines in [boxed(&raw[0], &raw, 40), aligned(&raw)] {
+        assert!(
+            lines.iter().all(|line| !line.contains('\u{1b}')),
+            "{lines:?}"
+        );
+    }
+}
+
+#[test]
 fn a_table_fits_the_width_and_marks_what_it_cut() {
     let columns = strings(&["name", "url"]);
     let rows = vec![strings(&[

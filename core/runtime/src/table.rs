@@ -57,17 +57,23 @@ pub fn of_records(records: &[&Value]) -> (Vec<String>, Vec<Vec<String>>) {
         .iter()
         .map(|record| columns.iter().map(|key| cell(&record[key])).collect())
         .collect();
-    (columns, rows)
+    (cleaned(&columns), rows)
 }
 
 /// A value as one line of a cell: text as it is, nothing for `null`, anything else as JSON.
 #[must_use]
 pub fn cell(value: &Value) -> String {
-    let text = match value {
+    match value {
         Value::Null => String::new(),
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    };
+        Value::String(text) => clean(text),
+        other => clean(&other.to_string()),
+    }
+}
+
+/// `text` with a space for each control character: a name or a value that came from a source
+/// sends no escape sequence to a terminal.
+#[must_use]
+pub fn clean(text: &str) -> String {
     text.chars()
         .map(|character| {
             if character.is_control() {
@@ -83,8 +89,8 @@ pub fn cell(value: &Value) -> String {
 /// that cannot fit are left out, which the last column says.
 #[must_use]
 pub fn boxed(columns: &[String], rows: &[Vec<String>], width: usize) -> Vec<String> {
-    let mut columns = columns.to_vec();
-    let mut rows = rows.to_vec();
+    let mut columns = cleaned(columns);
+    let mut rows: Vec<Vec<String>> = rows.iter().map(|row| cleaned(row)).collect();
     // Each column takes its cells, two spaces and a border; one border closes the line.
     let fit = (width.saturating_sub(1) / (NARROWEST + 3)).max(1);
     if columns.len() > fit {
@@ -139,6 +145,7 @@ pub fn boxed(columns: &[String], rows: &[Vec<String>], width: usize) -> Vec<Stri
 /// The rows as aligned columns, two spaces apart. No cell is cut: a path or a name stays whole.
 #[must_use]
 pub fn aligned(rows: &[Vec<String>]) -> Vec<String> {
+    let rows: Vec<Vec<String>> = rows.iter().map(|row| cleaned(row)).collect();
     let columns = rows.iter().map(Vec::len).max().unwrap_or_default();
     let widths: Vec<usize> = (0..columns)
         .map(|at| {
@@ -172,6 +179,10 @@ pub fn listing(header: &[&str], rows: Vec<Vec<String>>, terminal: bool) -> Vec<S
     } else {
         all.iter().map(|row: &Vec<String>| row.join("\t")).collect()
     }
+}
+
+fn cleaned(cells: &[String]) -> Vec<String> {
+    cells.iter().map(|cell| clean(cell)).collect()
 }
 
 fn cut(cell: &str, width: usize) -> String {

@@ -784,7 +784,7 @@ fn export_to_directory<S: CommitControlPort>(
         for report in &stream_reports {
             println!(
                 "Stream {}: {} part(s), {} bytes, {} record(s) -> {}",
-                report["stream"].as_str().unwrap_or_default(),
+                clyote_runtime::table::clean(report["stream"].as_str().unwrap_or_default()),
                 report["parts"],
                 report["bytes"],
                 report["records"],

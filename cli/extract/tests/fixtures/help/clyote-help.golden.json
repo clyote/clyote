@@ -2470,7 +2470,7 @@
       "path": [
         "mcp"
       ],
-      "about": "Serve Clyote to an AI agent over MCP; `mcp install` adds it to AI clients",
+      "about": "Serve AI agents over MCP; `mcp install` adds it to AI clients",
       "takes_documents": [],
       "effect": "none",
       "arguments": [

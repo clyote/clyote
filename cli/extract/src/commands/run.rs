@@ -252,8 +252,19 @@ pub(super) struct Summary {
 impl Summary {
     /// Whether `export` can show what the run wrote: it reads a local directory and Cloud Storage.
     pub(super) fn readable(&self) -> bool {
-        matches!(self.destination.0.as_str(), "local" | "gcs") && !self.rows.is_empty()
+        !self.rows.is_empty() && exports(&self.destination.0)
     }
+}
+
+/// Whether `export` reads what a destination of type `kind` holds.
+fn exports(kind: &str) -> bool {
+    [
+        #[cfg(feature = "localfs")]
+        clyote_local::LOCAL_DESTINATION_TYPE,
+        #[cfg(feature = "gcs")]
+        clyote_gcs::GCS_DESTINATION_TYPE,
+    ]
+    .contains(&kind)
 }
 
 impl Tail {
@@ -772,7 +783,10 @@ fn summary_lines(
 ) -> Vec<String> {
     let mut lines: Vec<String> = rows
         .iter()
-        .map(|(stream, count)| format!("  {stream}: {}", view::counted(*count, "row")))
+        .map(|(stream, count)| {
+            let stream = clyote_runtime::table::clean(stream);
+            format!("  {stream}: {}", view::counted(*count, "row"))
+        })
         .collect();
     let destination = if place.is_empty() {
         kind.to_owned()

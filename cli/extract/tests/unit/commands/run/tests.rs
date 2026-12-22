@@ -5973,6 +5973,7 @@ fn a_run_ends_with_its_rows_time_destination_and_next_command() {
     );
 }
 
+#[cfg(feature = "localfs")]
 #[test]
 fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
     let path = std::path::Path::new("orders.yaml");

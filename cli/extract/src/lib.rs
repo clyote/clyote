@@ -236,7 +236,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Serve Clyote to an AI agent over MCP; `mcp install` adds it to AI clients.
+    /// Serve AI agents over MCP; `mcp install` adds it to AI clients.
     Mcp {
         /// Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
         #[arg(

@@ -161,7 +161,7 @@ fn state_lines(value: &serde_json::Value) -> Vec<String> {
     for stream in streams {
         lines.push(format!(
             "Stream {}",
-            stream["stream"].as_str().unwrap_or_default()
+            clyote_runtime::table::clean(stream["stream"].as_str().unwrap_or_default())
         ));
         match stream["last_commit"].as_object() {
             Some(commit) => lines.push(format!(

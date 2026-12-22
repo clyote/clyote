@@ -105,6 +105,7 @@ pub fn mismatch_sentences<'a>(
         .into_iter()
         .filter(|(_, _, mismatching)| *mismatching > 0)
         .map(|(stream, examined, mismatching)| {
+            let stream = crate::table::clean(stream);
             format!(
                 "Warning: {stream}: {mismatching} of {examined} records did not match the stream's schema."
             )
@@ -161,7 +162,7 @@ pub fn line_of(event: &Value) -> Option<String> {
         let count = |key: &str| event[key].as_u64().unwrap_or_default();
         let stream = text("stream").map_or_else(
             || format!("stream {}", count("stream_index")),
-            str::to_owned,
+            crate::table::clean,
         );
         return Some(format!(
             "  {stream}: {}, {}, {} s",

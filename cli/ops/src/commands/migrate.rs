@@ -516,16 +516,17 @@ fn versionless_tables(
 }
 
 fn table_line(table: &clyote_core::destinations::TableRename, dry_run: bool) -> String {
+    let stream = clyote_runtime::table::clean(&table.stream);
     if table.missing {
         return format!(
             "Stream {}: table {} does not exist yet.",
-            table.stream, table.table
+            stream, table.table
         );
     }
     if table.renamed.is_empty() {
         return format!(
             "Stream {}: table {} already has the current column names.",
-            table.stream, table.table
+            stream, table.table
         );
     }
     let names = table
@@ -534,10 +535,11 @@ fn table_line(table: &clyote_core::destinations::TableRename, dry_run: bool) -> 
         .map(|(from, to)| format!("{from} to {to}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let names = clyote_runtime::table::clean(&names);
     let verb = if dry_run { "would rename" } else { "renamed" };
     format!(
         "Stream {}: {verb} {names} in table {}.",
-        table.stream, table.table
+        stream, table.table
     )
 }
 
@@ -933,21 +935,22 @@ fn objects(
 }
 
 fn object_line(stream: &commit::StreamMigration, dry_run: bool) -> String {
+    let name = clyote_runtime::table::clean(&stream.stream);
     if stream.already_current {
         return format!(
             "Stream {}: already at the current version ({} parts, {} records).",
-            stream.stream, stream.parts, stream.records
+            name, stream.parts, stream.records
         );
     }
     if dry_run {
         return format!(
             "Stream {}: would rewrite {} parts ({} records, {} bytes).",
-            stream.stream, stream.parts, stream.records, stream.bytes
+            name, stream.parts, stream.records, stream.bytes
         );
     }
     let mut line = format!(
         "Stream {}: rewrote {} parts ({} records), deleted {} superseded parts.",
-        stream.stream, stream.parts_rewritten, stream.records, stream.parts_deleted
+        name, stream.parts_rewritten, stream.records, stream.parts_deleted
     );
     if stream.parts_kept > 0 {
         line.push_str(&format!(
