@@ -147,7 +147,8 @@ fn source_pull() -> Value {
             },
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
-            "unchanged": {"type": "boolean", "description": "The bundle already held these bytes: nothing was written."}
+            "unchanged": {"type": "boolean", "description": "The bundle already held these bytes: nothing was written."},
+            "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
         &[
             "schema_version",
@@ -246,8 +247,10 @@ fn pipeline_create() -> Value {
         json!({
             "schema_version": counter(),
             "pipeline": {"type": "string", "description": "The path of the new Pipeline document, relative to the bundle."},
-            "files": {"type": "array", "items": {"type": "string"}, "description": "The files written, relative to the bundle."},
-            "equivalent_command": {"type": ["string", "null"], "description": "The command line that gives the same result, when values were asked for."}
+            "files": {"type": "array", "items": {"type": "string"}, "description": "The files written, relative to the bundle; with `plan`, the ones that would be."},
+            "equivalent_command": {"type": ["string", "null"], "description": "The command line that gives the same result, when values were asked for."},
+            "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
+            "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."}
         }),
         &["schema_version", "pipeline", "files", "equivalent_command"],
     )

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-915 codes in 108 families.
+914 codes in 108 families.
 
 ## adapter
 
@@ -783,7 +783,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-STREAM-UNSUPPORTED` | A selected stream fails a validation pass or does not compile, so Clyote does not run it. The other streams of the manifest still run. | Select only streams the manifest does not mark ignored. `clyote validate` lists the ignored streams with the cause and the diagnostic code each one fails with. |
 | `CLY-MANIFEST-STREAMS-INVALID` | Source document must define between 1 and 10000 streams. | Declare between 1 and 10000 streams in the source document. |
 | `CLY-MANIFEST-UNSUPPORTED` | The manifest requests behavior the compiler cannot preserve. | Use a supported manifest strategy or setting. |
-| `CLY-MANIFEST-VALIDATE-IO` | The manifest or sample input file could not be read. | Check that the file path exists and is readable. |
 | `CLY-MANIFEST-WRITE-FAILED` | The updated manifest could not be written to the output path. | Check that the output path directory exists and is writable. |
 
 ## mapping

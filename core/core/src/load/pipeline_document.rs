@@ -908,8 +908,10 @@ fn existing_source_manifest(resolved: Option<PathBuf>) -> Result<PathBuf, Diagno
             "A Pipeline document lives in a folder named pipelines, beside the manifests folder that holds its manifest.",
         ));
     };
-    let regular = std::fs::metadata(&manifest).is_ok_and(|metadata| metadata.is_file());
-    if !regular || std::fs::File::open(&manifest).is_err() {
+    let readable = crate::candidate::held(&manifest).is_some()
+        || std::fs::metadata(&manifest).is_ok_and(|metadata| metadata.is_file())
+            && std::fs::File::open(&manifest).is_ok();
+    if !readable {
         return Err(diagnostic(
             "CLY-MANIFEST-NOT-FOUND",
             "pipeline",

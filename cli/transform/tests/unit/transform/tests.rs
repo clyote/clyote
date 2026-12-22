@@ -697,3 +697,24 @@ fn a_cancelled_flag_stops_the_stage_with_the_cancelled_stop() {
     );
     assert!(matches!(stopped, Err(super::Stop::Cancelled)));
 }
+
+#[test]
+fn a_held_sql_file_is_read_inside_the_pipeline_folder_only() {
+    let folder = std::env::temp_dir().join(format!("clyote-held-sql-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("pipeline")).unwrap();
+    let inside = folder.join("pipeline/sql/items.sql");
+    let outside = folder.join("items.sql");
+    let _held = clyote_core::candidate::hold([
+        (inside.clone(), b"select 1".to_vec()),
+        (outside.clone(), b"select 2".to_vec()),
+    ]);
+
+    let dir = folder.join("pipeline");
+    assert_eq!(
+        super::run::read_sql(&dir, &inside).as_deref(),
+        Some("select 1")
+    );
+    assert_eq!(super::run::read_sql(&dir, &outside), None);
+    assert!(!dir.join("sql").exists());
+    std::fs::remove_dir_all(&folder).unwrap();
+}

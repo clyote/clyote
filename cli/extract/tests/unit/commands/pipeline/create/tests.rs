@@ -408,6 +408,57 @@ fn a_plan_says_what_would_be_written_and_writes_nothing() {
     assert!(!bundle.0.join("product.lock").exists());
 }
 
+/// Every file and folder below `folder`, with the bytes of each file.
+#[cfg(all(unix, feature = "localfs"))]
+fn listing(folder: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(listing(&path));
+            found.insert(path, Vec::new());
+        } else {
+            let bytes = std::fs::read(&path).unwrap();
+            found.insert(path, bytes);
+        }
+    }
+    found
+}
+
+/// Sets the mode of `folder` and of every folder below it.
+#[cfg(all(unix, feature = "localfs"))]
+fn set_folder_mode(folder: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            set_folder_mode(&path, mode);
+        }
+    }
+}
+
+#[cfg(all(unix, feature = "localfs"))]
+#[test]
+fn a_plan_works_on_a_bundle_that_cannot_be_written() {
+    let bundle = Bundle::new();
+    let args = bundle.args(&[
+        "--source-secret",
+        "api_key=env:TICKETS_API_KEY",
+        "--source-value",
+        "start_date=2026-01-01",
+        "--plan",
+    ]);
+    let before = listing(&bundle.0);
+    set_folder_mode(&bundle.0, 0o555);
+
+    let done = create(args, &mut Script::new(&[]), false).map_err(|p| p[0].text());
+    set_folder_mode(&bundle.0, 0o755);
+
+    assert!(done.unwrap().planned.is_some());
+    assert_eq!(listing(&bundle.0), before);
+}
+
 #[cfg(all(feature = "http", feature = "localfs"))]
 #[test]
 fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {

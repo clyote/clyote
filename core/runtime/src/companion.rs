@@ -18,8 +18,9 @@
 //! [`forward`] hands the process to another executable for `clyote transform`, `enrich`, `ops` and
 //! `mcp`, when this one does not run the surface itself.
 use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitCode, Output, Stdio};
 use std::sync::OnceLock;
 
 use clyote_core::product::binary;
@@ -373,7 +374,7 @@ pub fn validate_quietly(tool: &Tool, args: &[OsString]) -> ToolValidation {
 pub fn validate_program(located: &Located, args: &[OsString]) -> ToolValidation {
     let mut command = located.command();
     command.arg("validate").args(args);
-    match command.output() {
+    match output_with_candidate(&mut command) {
         Ok(output) if output.status.success() => ToolValidation::Passed,
         Ok(output) => {
             let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -390,6 +391,40 @@ pub fn validate_program(located: &Located, args: &[OsString]) -> ToolValidation 
             located.path.display()
         )),
     }
+}
+
+/// Run `command` to its end, its output captured, with the documents this process holds (see
+/// [`clyote_core::candidate`]) on its standard input.
+pub fn output_with_candidate(command: &mut Command) -> std::io::Result<Output> {
+    let Some(documents) = clyote_core::candidate::to_input()? else {
+        return command.output();
+    };
+    let mut child = command
+        .env(clyote_core::product::env::CANDIDATE_ON_STDIN, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // The child reads all of it before it works. One that ends early leaves the rest unread, and
+    // its own output says why.
+    if let Some(mut input) = child.stdin.take() {
+        let _ = input.write_all(&documents);
+    }
+    child.wait_with_output()
+}
+
+/// In a child: holds the documents its parent holds, when it says it does. `Err` is the exit code
+/// of a child that could not take them, so that it never checks the files on disk in their place.
+pub fn receive_candidate() -> Result<Option<clyote_core::candidate::Held>, ExitCode> {
+    if std::env::var_os(clyote_core::product::env::CANDIDATE_ON_STDIN).is_none() {
+        return Ok(None);
+    }
+    clyote_core::candidate::receive(std::io::stdin().lock())
+        .map(Some)
+        .map_err(|error| {
+            eprintln!("error: the documents to check were not received: {error}");
+            ExitCode::from(crate::exit::EXIT_NOT_STARTED)
+        })
 }
 
 fn file_name(tool: &Tool) -> String {

@@ -1,4 +1,5 @@
-//! Stage the complete tree, reject collisions, and roll back failed installation.
+//! Reject collisions, install the complete tree, and roll back a failed installation.
+//! [`Stage`] is the scratch folder a manifest is drafted in.
 use super::Files;
 use std::{
     fs,
@@ -19,15 +20,6 @@ impl Stage {
         let path = parent.join(format!(".clyote-init-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).map_err(|_| "could not create validation directory")?;
         Ok(Self(path))
-    }
-    pub(super) fn write(&self, files: &Files) -> Result<(), String> {
-        for (relative, bytes) in files {
-            let path = self.0.join(relative);
-            fs::create_dir_all(path.parent().unwrap())
-                .map_err(|_| "could not stage output directory")?;
-            fs::write(path, bytes).map_err(|_| "could not stage output file")?;
-        }
-        Ok(())
     }
 }
 impl Drop for Stage {

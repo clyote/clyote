@@ -30,7 +30,6 @@ CLY-MANIFEST-SERIALIZE-FAILED	manifest	clyote-cli	The updated manifest could not
 CLY-MANIFEST-STREAM-AMBIGUOUS	manifest	clyote-cli	The stream name is declared in several namespaces of the manifest.	Name the stream as NAMESPACE/NAME.
 CLY-MANIFEST-STREAM-DECLARED	manifest	clyote-cli	detect pagination or infer schema was given --stream for a stream that already declares what it would write, so nothing was written.	Give --force to replace what the stream declares, or leave --stream out to complete the others.
 CLY-MANIFEST-STREAM-NOT-FOUND	manifest	clyote-cli	The requested stream name was not found in the manifest.	Pass a stream name that exists in the manifest streams list.
-CLY-MANIFEST-VALIDATE-IO	manifest	clyote-cli	The manifest or sample input file could not be read.	Check that the file path exists and is readable.
 CLY-MANIFEST-WRITE-FAILED	manifest	clyote-cli	The updated manifest could not be written to the output path.	Check that the output path directory exists and is writable.
 CLY-PIPELINE-ADD-FLOW-STYLE	pipeline	clyote-cli	create stage found the tool's stages written in flow style, which it does not extend line by line.	Add the stage by hand, or rewrite the tool's stages as a block.
 CLY-PIPELINE-ADD-REFUSED	pipeline	clyote-cli	create stage refused its flags or the result: nothing was written.	Read the message, fix the flag, and run the command again.

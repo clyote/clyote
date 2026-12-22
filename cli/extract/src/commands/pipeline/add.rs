@@ -1,9 +1,9 @@
 //! `clyote create stage`: one stage of `clyote transform` or `clyote enrich` added to a Pipeline file that exists.
 //!
-//! The file is never reformatted: the stage's lines are inserted, the result is written to a temporary
-//! file beside the Pipeline, checked as `validate` checks it (the Pipeline itself, then the tool's
-//! own offline check as a child), and only then does it replace the file. Every refusal happens
-//! before the Pipeline file is touched.
+//! The file is never reformatted: the stage's lines are inserted and the result is checked as
+//! `validate` checks it (the Pipeline itself, then the tool's own offline check as a child) while it
+//! is held in memory. Only a stage that passes, without `--plan`, is written: the starter files,
+//! then the Pipeline through a temporary file beside it. A refusal and a plan write nothing.
 use super::insert::insert_stage;
 use super::{Built, Problem, StreamInfo, enrich_stage, print_problems, transform_stage};
 use crate::commands::companion::{self, ToolValidation};
@@ -164,8 +164,8 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
     }
 }
 
-/// Removes what a failed run or a plan staged: the temporary Pipeline, the starter files it wrote
-/// and the folders it made for them.
+/// Removes what a failed write left: the temporary Pipeline, the starter files and the folders made
+/// for them.
 struct Cleanup(Vec<PathBuf>);
 
 impl Drop for Cleanup {
@@ -295,28 +295,27 @@ fn io_problem(action: &str, path: &Path, error: &std::io::Error) -> Problem {
     Problem::refused(format!("cannot {action} {}: {error}", path.display()))
 }
 
-/// The tool's own offline check of the stage, as a child on the temporary Pipeline file.
-fn child_args(temporary: &Path, stage: &str) -> Vec<OsString> {
+/// The tool's own offline check of the stage, as a child on the Pipeline held with it.
+fn child_args(pipeline: &Path, stage: &str) -> Vec<OsString> {
     vec![
         "--pipeline".into(),
-        temporary.into(),
+        pipeline.into(),
         "--stage".into(),
         stage.into(),
     ]
 }
 
 /// The output schema `clyote enrich` computes for the stage's table, or why it could not be read.
-fn computed_schema(temporary: &Path, stage: &str, table: &str) -> Result<Option<Value>, Problem> {
+fn computed_schema(pipeline: &Path, stage: &str, table: &str) -> Result<Option<Value>, Problem> {
     let Ok(enrich) = companion::installed(&companion::ENRICH) else {
         return Ok(None);
     };
     let mut command = enrich.command();
     command
         .arg("validate")
-        .args(child_args(temporary, stage))
+        .args(child_args(pipeline, stage))
         .args(["--print-schema", table]);
-    let output = command
-        .output()
+    let output = companion::output_with_candidate(&mut command)
         .map_err(|error| Problem::refused(format!("could not start enrich: {error}")))?;
     if !output.status.success() {
         let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -392,41 +391,34 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         }
     }
 
-    let mut cleanup = Cleanup(Vec::new());
-    let temporary = directory.join(format!(
-        ".{}.add-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("pipeline.yaml"),
-        std::process::id()
-    ));
-    cleanup.0.push(temporary.clone());
-    let mut written: Vec<PathBuf> = Vec::new();
-    for (relative, content) in &first.files {
-        let target = directory.join(relative);
-        if let Some(parent) = target.parent() {
-            if !parent.exists() {
-                cleanup.0.push(parent.to_path_buf());
-            }
-            std::fs::create_dir_all(parent)
-                .map_err(|error| vec![io_problem("create", parent, &error)])?;
-        }
-        std::fs::write(&target, content)
-            .map_err(|error| vec![io_problem("write", &target, &error)])?;
-        cleanup.0.push(target);
-        written.push(relative.clone());
-    }
+    // The starter files and the new Pipeline are held at their paths while they are checked.
+    let starters = clyote_core::candidate::hold(
+        first
+            .files
+            .iter()
+            .map(|(relative, content)| (directory.join(relative), content.clone().into_bytes())),
+    );
+    let written: Vec<PathBuf> = first
+        .files
+        .iter()
+        .map(|(relative, _)| relative.clone())
+        .collect();
+    let files = first.files.clone();
     let insert = |built: &Built| {
         insert_stage(&text, tool.key(), &built.id, &built.fields)
             .map_err(|refused| vec![Problem::coded(refused.code, refused.message)])
+    };
+    let hold_pipeline = |inserted: &str| {
+        clyote_core::candidate::hold([(path.to_path_buf(), inserted.as_bytes().to_vec())])
     };
     let mut inserted = insert(&first)?;
     let mut warning = None;
     let mut built = first;
     if let Some(table) = built.table.clone() {
-        std::fs::write(&temporary, &inserted)
-            .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
-        match computed_schema(&temporary, &built.id, &table).map_err(|problem| vec![problem])? {
+        let held = hold_pipeline(&inserted);
+        let schema = computed_schema(path, &built.id, &table).map_err(|problem| vec![problem])?;
+        drop(held);
+        match schema {
             Some(schema) => {
                 built = build(
                     args,
@@ -445,17 +437,16 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             }
         }
     }
-    std::fs::write(&temporary, &inserted)
-        .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
 
-    clyote_core::load_pipeline(&temporary, clyote_core::LoadScope::All, None)
+    let held = hold_pipeline(&inserted);
+    clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
     let companion_tool = if tool == Tool::Transform {
         &companion::TRANSFORM
     } else {
         &companion::ENRICH
     };
-    match companion::validate_quietly(companion_tool, &child_args(&temporary, &built.id)) {
+    match companion::validate_quietly(companion_tool, &child_args(path, &built.id)) {
         ToolValidation::Passed => {}
         ToolValidation::Skipped(reason) => {
             let skipped = format!(
@@ -474,24 +465,59 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             ))]);
         }
     }
-    if args.plan {
-        // Dropping `cleanup` removes the temporary Pipeline and the starter files.
-        return Ok(Done {
-            pipeline: path.to_path_buf(),
-            stage: built.id,
-            files: written,
-            warning,
-            planned: Some(inserted_lines(&text, &inserted)),
-        });
-    }
-    std::fs::rename(&temporary, path).map_err(|error| vec![io_problem("replace", path, &error)])?;
-    // The files and the new Pipeline stay: nothing is removed from here on.
-    cleanup.0.clear();
+    drop((held, starters));
+    let planned = if args.plan {
+        Some(inserted_lines(&text, &inserted))
+    } else {
+        write(path, &directory, &files, &inserted)?;
+        None
+    };
     Ok(Done {
         pipeline: path.to_path_buf(),
         stage: built.id,
         files: written,
         warning,
-        planned: None,
+        planned,
     })
 }
+
+/// Writes the starter files, then replaces the Pipeline with `inserted`.
+fn write(
+    path: &Path,
+    directory: &Path,
+    files: &[(PathBuf, String)],
+    inserted: &str,
+) -> Result<(), Vec<Problem>> {
+    let mut cleanup = Cleanup(Vec::new());
+    let temporary = directory.join(format!(
+        ".{}.add-{}",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("pipeline.yaml"),
+        std::process::id()
+    ));
+    cleanup.0.push(temporary.clone());
+    for (relative, content) in files {
+        let target = directory.join(relative);
+        if let Some(parent) = target.parent() {
+            if !parent.exists() {
+                cleanup.0.push(parent.to_path_buf());
+            }
+            std::fs::create_dir_all(parent)
+                .map_err(|error| vec![io_problem("create", parent, &error)])?;
+        }
+        std::fs::write(&target, content)
+            .map_err(|error| vec![io_problem("write", &target, &error)])?;
+        cleanup.0.push(target);
+    }
+    std::fs::write(&temporary, inserted)
+        .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
+    std::fs::rename(&temporary, path).map_err(|error| vec![io_problem("replace", path, &error)])?;
+    // The files and the new Pipeline stay: nothing is removed from here on.
+    cleanup.0.clear();
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/pipeline/add/tests.rs"]
+mod tests;

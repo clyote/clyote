@@ -38,38 +38,29 @@ pub(super) fn pipeline_manifest(pipeline: &Path) -> Result<(std::path::PathBuf, 
 }
 
 /// Validate a serialized source manifest offline against the merged pipeline before writing or
-/// printing.
-pub(super) fn validate_manifest_offline(yaml_text: &str, pipeline: &Value) -> Result<(), String> {
-    let temp_dir =
-        std::env::temp_dir().join(format!("clyote-manifest-val-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&temp_dir).map_err(|_| {
-        "CLY-MANIFEST-VALIDATE-IO: unable to prepare offline validation directory.".to_owned()
-    })?;
-    let temp_manifest = temp_dir.join("manifest.yaml");
-    let write_res = std::fs::write(&temp_manifest, yaml_text.as_bytes());
-    let validation_res = if write_res.is_ok() {
-        let mut http = OfflineHttpPort;
-        let mut secrets = OfflineSecretPort;
-        let mut clock = clyote_core::execution::SystemClock::default();
-        let limits = Limits::default();
-        clyote_core::load_source_read_with_ports(
-            &temp_manifest,
-            pipeline.clone(),
-            &mut http,
-            &mut secrets,
-            &mut clock,
-            &limits,
-        )
-        .map(|_| ())
-        .map_err(|failure| format!("CLY-MANIFEST-INVALID: {failure}"))
-    } else {
-        Err(
-            "CLY-MANIFEST-VALIDATE-IO: unable to write temporary manifest for validation."
-                .to_owned(),
-        )
-    };
-    let _ = std::fs::remove_dir_all(&temp_dir);
-    validation_res
+/// printing. The text is held at the path of the manifest it came from, so that the files it names
+/// are found beside it, and nothing is written.
+pub(super) fn validate_manifest_offline(
+    source_path: &Path,
+    yaml_text: &str,
+    pipeline: &Value,
+) -> Result<(), String> {
+    let _held =
+        clyote_core::candidate::hold([(source_path.to_path_buf(), yaml_text.as_bytes().to_vec())]);
+    let mut http = OfflineHttpPort;
+    let mut secrets = OfflineSecretPort;
+    let mut clock = clyote_core::execution::SystemClock::default();
+    let limits = Limits::default();
+    clyote_core::load_source_read_with_ports(
+        source_path,
+        pipeline.clone(),
+        &mut http,
+        &mut secrets,
+        &mut clock,
+        &limits,
+    )
+    .map(|_| ())
+    .map_err(|failure| format!("CLY-MANIFEST-INVALID: {failure}"))
 }
 
 /// Write the updated manifest atomically in place (`write_in_place`), to `output`, or to stdout.
@@ -129,7 +120,7 @@ pub(super) fn write_completed(
         .map_err(|_| format!("{} could not be read again.", source_path.display()))?;
     let written = edit::rewrite(source_path, &text, before, after, in_place)?;
     if before != after {
-        validate_manifest_offline(&written, selected)?;
+        validate_manifest_offline(source_path, &written, selected)?;
     }
     let json = serde_json::from_str::<Value>(&written).is_ok();
     let written = if in_place || json {
@@ -387,3 +378,7 @@ impl clyote_core::execution::SecretPort for OfflineSecretPort {
         Err(ExecutionError::Configuration)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/manifest/tests.rs"]
+mod tests;

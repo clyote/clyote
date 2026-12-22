@@ -3,9 +3,10 @@
 //! (`guided`), and it writes the source's manifest first when the source is an OpenAPI document or
 //! the address of an API.
 //!
-//! Every refusal happens before a file is written: the files are staged in a scratch directory, the
-//! Pipeline is loaded from there as `validate` loads it, and only then are they installed.
-use super::install::{self, Stage};
+//! Every refusal happens before a file is written: the Pipeline is loaded as `validate` loads it
+//! while the files are held in memory at their paths, and only then are they installed. With
+//! `--plan` nothing is written.
+use super::install;
 use super::interactive::{Prompter, Terminal, ask_with_attempts};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems};
@@ -743,13 +744,13 @@ fn create(
         return Err(problems);
     }
 
-    // The staged tree: the manifest, the Pipeline, and the files a first Pipeline brings.
-    let stage = Stage::new(&args.dir).map_err(refused)?;
+    // The manifest, the Pipeline and the files a first Pipeline brings are checked while they are
+    // held at their paths: nothing is written before `publish`, and `--plan` writes nothing.
+    install::check_path(&args.dir, Path::new("")).map_err(refused)?;
     let manifest_relative = PathBuf::from(format!("manifests/{}/manifest.yaml", source_side.id));
-    let staged_manifest = stage.0.join(&manifest_relative);
-    std::fs::create_dir_all(staged_manifest.parent().expect("a manifest has a folder"))
-        .and_then(|()| std::fs::write(&staged_manifest, &manifest.bytes))
-        .map_err(|_| refused("the manifest could not be staged"))?;
+    let manifest_path = args.dir.join(&manifest_relative);
+    let held_manifest =
+        clyote_core::candidate::hold([(manifest_path.clone(), manifest.bytes.clone())]);
 
     // The streams of an HTTP manifest come from the manifest, read with the defaults the schema
     // gives so its templates render; the file itself repeats only the values the flags gave. A
@@ -763,7 +764,7 @@ fn create(
             &source_block.config,
         );
         let loaded = clyote_core::load_source_execution(
-            &staged_manifest,
+            &manifest_path,
             json!({
                 "id": id,
                 "streams": [],
@@ -905,9 +906,14 @@ fn create(
     );
     files.insert(PathBuf::from("README.md"), README.as_bytes().to_vec());
     install::preflight(&args.dir, &files, &[id.as_str()], args.force).map_err(refused)?;
-    stage.write(&files).map_err(refused)?;
-    crate::commands::load_pipeline_for_source(Some(&stage.0.join(&pipeline_relative)))
+    let held = clyote_core::candidate::hold(
+        files
+            .iter()
+            .map(|(relative, bytes)| (args.dir.join(relative), bytes.clone())),
+    );
+    crate::commands::load_pipeline_for_source(Some(&args.dir.join(&pipeline_relative)))
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
+    drop((held, held_manifest));
     let mut written: Vec<String> = files
         .iter()
         .filter(|(relative, bytes)| {

@@ -287,7 +287,7 @@ fn read_block(
     // that before the loader checks it as the extraction it is, whose refusals name nothing the person
     // asked this tool about.
     if let Some(document) = pipeline
-        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|path| clyote_core::candidate::read(path).ok())
         .and_then(|bytes| clyote_core::transform::pipeline_document(&bytes))
         && clyote_core::transform::stages(&document, clyote_core::transform::Tool::Enrich)
             .is_empty()

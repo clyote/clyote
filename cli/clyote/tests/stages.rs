@@ -675,3 +675,40 @@ fn a_stage_started_twice_at_once_commits_once_and_the_other_start_is_busy() {
     });
     assert_eq!(generate_calls(&slow), 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let bundle = Bundle::new("planned", "SELECT id, name FROM items", "string", "");
+    let pipeline = bundle.dir.join("pipelines/items");
+    let folders = [pipeline.clone(), pipeline.join("sql")];
+    let set_mode = |mode| {
+        for folder in &folders {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).expect("mode");
+        }
+    };
+    let before = std::fs::read(pipeline.join("pipeline.yaml")).expect("the Pipeline");
+    set_mode(0o555);
+
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "--json",
+        "create",
+        "stage",
+        "second",
+        "--kind",
+        "transform",
+        "--plan",
+    ]);
+    set_mode(0o755);
+
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let report: Value = serde_json::from_str(&stdout).expect("a report");
+    // No warning: the tool itself checked the stage, from what it was handed.
+    assert_eq!(report["warning"], Value::Null, "{report}");
+    assert_eq!(
+        std::fs::read(pipeline.join("pipeline.yaml")).expect("the Pipeline"),
+        before
+    );
+    assert_eq!(std::fs::read_dir(&pipeline).expect("the folder").count(), 2);
+}

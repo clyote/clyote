@@ -234,9 +234,8 @@ impl Tool {
     /// without `--allow-effects` offers such a tool with that argument required to be true.
     fn read_form(&self) -> Option<&'static str> {
         match self.name {
-            "create_stage" | "run" | "repair" | "reset_state" | "ops_iceberg" | "ops_migrate" => {
-                Some("plan")
-            }
+            "create_pipeline" | "create_manifest" | "create_stage" | "run" | "repair"
+            | "reset_state" | "ops_iceberg" | "ops_migrate" => Some("plan"),
             _ => None,
         }
     }
@@ -1072,6 +1071,7 @@ fn create_pipeline(
         "mode",
         "write_mode",
         "force",
+        "plan",
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
@@ -1081,8 +1081,11 @@ fn create_pipeline(
         argv.push(name.into());
     }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Probe);
-    for variable in ["TMPDIR", "TMP", "TEMP"] {
-        command.env(variable, admitted.path("dir"));
+    // A plan writes nothing in the bundle, its scratch files included.
+    if arguments.value("plan") != Some(&Value::Bool(true)) {
+        for variable in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(variable, admitted.path("dir"));
+        }
     }
     let captured = spawn(
         server,
@@ -1111,6 +1114,7 @@ fn create_manifest(
         argv.extend(words(&["--json", "--from-registry"]));
         argv.push(path_flag("--dir", admitted.path("dir")));
         arguments.flag("force", "--force", &mut argv);
+        arguments.flag("plan", "--plan", &mut argv);
     } else {
         // `--plan` prints the manifest and writes nothing: the agent saves it.
         argv.extend(words(&["--plan", "--report-json"]));
@@ -2252,6 +2256,13 @@ mod tests {
                 json!({"from_registry": true}),
                 "writes_files",
             ),
+            (
+                "create_manifest",
+                json!({"from_registry": true, "plan": true}),
+                "none",
+            ),
+            ("create_pipeline", json!({}), "writes_files"),
+            ("create_pipeline", json!({"plan": true}), "none"),
         ] {
             assert_eq!(
                 effect(name, arguments.clone()),
