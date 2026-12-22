@@ -484,18 +484,23 @@ mod tests {
             assert!(tool["annotations"]["destructiveHint"] != true, "{tool}");
         }
         assert!(named(&default, "validate").is_some());
-        for writing in ["create_pipeline", "enrich_taxonomy_approve"] {
-            assert!(named(&default, writing).is_none(), "{writing}");
-        }
+        assert!(named(&default, "enrich_taxonomy_approve").is_none());
         // A tool that writes and has a form that does not is offered in that form only.
-        for name in ["create_stage", "run", "repair", "reset_state"] {
+        for name in [
+            "create_pipeline",
+            "create_stage",
+            "run",
+            "repair",
+            "reset_state",
+        ] {
             let tool = named(&default, name).expect("the read form of a tool");
             assert_eq!(tool["inputSchema"]["properties"]["plan"]["const"], true);
             let required = tool["inputSchema"]["required"].as_array().unwrap();
             assert!(required.contains(&json!("plan")), "{tool}");
         }
         let allowed = listed(true);
-        assert_eq!(allowed.len(), default.len() + 4);
+        // The tools that write and have no form that does not.
+        assert_eq!(allowed.len(), default.len() + 3);
         let writes: Vec<&str> = allowed
             .iter()
             .filter(|tool| tool["annotations"]["readOnlyHint"] == false)

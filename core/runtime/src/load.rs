@@ -93,7 +93,7 @@ pub fn stage_ids(pipeline: Option<&Path>, tool: clyote_core::transform::Tool) ->
     let Ok(path) = required_pipeline(pipeline) else {
         return Vec::new();
     };
-    let Some(document) = std::fs::read(path)
+    let Some(document) = clyote_core::candidate::read(path)
         .ok()
         .and_then(|bytes| clyote_core::transform::pipeline_document(&bytes))
     else {

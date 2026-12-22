@@ -195,3 +195,22 @@ fn companion_command_strips_serve_token_variables() {
         assert!(removed.iter().any(|r| r == name), "{name} is inherited");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_child_takes_the_held_documents_on_its_input() {
+    let scratch = Scratch::new("candidate");
+    let held = clyote_core::candidate::hold([(scratch.0.join("pipeline.yaml"), b"id: a".to_vec())]);
+    let script = format!(
+        "echo \"${}\"; cat",
+        clyote_core::product::env::CANDIDATE_ON_STDIN
+    );
+
+    let output = output_with_candidate(Command::new("sh").args(["-c", &script])).unwrap();
+    drop(held);
+
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with("1\n[["), "{text}");
+    assert!(text.contains("pipeline.yaml"), "{text}");
+    assert!(!scratch.0.join("pipeline.yaml").exists());
+}

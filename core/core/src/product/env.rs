@@ -87,6 +87,11 @@ pub const TRACEPARENT: &str = "CLYOTE_TRACEPARENT";
 /// The W3C `tracestate` of the parent's span.
 pub const TRACESTATE: &str = "CLYOTE_TRACESTATE";
 
+// --- Documents held before they are written, passed from a parent process to a child. ---
+
+/// `1` when the parent writes the documents it holds on the child's standard input.
+pub const CANDIDATE_ON_STDIN: &str = "CLYOTE_CANDIDATE_ON_STDIN";
+
 // --- The serve service. ---
 
 /// The bearer token of `clyote serve`.
@@ -159,6 +164,7 @@ pub const ALL: &[&str] = &[
     TOKEN_LEDGER,
     TRACEPARENT,
     TRACESTATE,
+    CANDIDATE_ON_STDIN,
     SERVE_AUTH_TOKEN,
     SERVE_AUTH_TOKEN_SHA256,
     SERVE_AUTH_PREVIOUS_TOKEN,

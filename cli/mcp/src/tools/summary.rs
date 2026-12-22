@@ -237,6 +237,12 @@ fn next(
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
         }
         ("failed", _) => "Fix the cause, then call this tool again.",
+        ("ok", "create_manifest") if asked("from_registry") && planned && effects_allowed => {
+            "Nothing was written. Call again without `plan` to download the manifest."
+        }
+        ("ok", "create_manifest") if asked("from_registry") && planned => {
+            "Nothing was written. The person downloads it with create manifest --from-registry."
+        }
         ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
         ("ok", "create_manifest") => {
             "Save `manifest` as manifests/<name>/manifest.yaml, then call create_pipeline."
@@ -249,6 +255,12 @@ fn next(
         }
         ("ok", "create_stage") if planned => {
             "Nothing was written. `content` holds the lines: the person, or your file tools, add them."
+        }
+        ("ok", "create_pipeline") if planned && effects_allowed => {
+            "Nothing was written. Call again without `plan` to create the pipeline."
+        }
+        ("ok", "create_pipeline") if planned => {
+            "Nothing was written. `content` holds the Pipeline: the person creates it with create pipeline."
         }
         ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
         ("ok", "validate") => "Call sample.",
@@ -375,6 +387,22 @@ mod tests {
                 .starts_with("Nothing was written."),
             "{planned}"
         );
+        for (name, arguments) in [
+            ("create_pipeline", json!({"plan": true})),
+            (
+                "create_manifest",
+                json!({"plan": true, "from_registry": true}),
+            ),
+        ] {
+            let planned = summarized(name, arguments, body.clone(), false);
+            assert!(
+                planned["next"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Nothing was written."),
+                "{planned}"
+            );
+        }
         let added = summarized("create_stage", json!({}), body, false);
         assert_eq!(added["next"], "Call validate, then sample.");
     }

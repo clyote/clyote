@@ -4041,7 +4041,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "diagnostic",
-        42,
+        40,
         "a message that quotes a diagnostic code, or the prefix of the codes (`clyote_core::product::diagnostic`); a whole code is a literal that the registry names and `diagnostic_registry` checks, so it is not counted",
     ),
     (
@@ -4076,7 +4076,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        246,
+        245,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4746,6 +4746,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "serve_contract",
     "adapters",
     "attachments",
+    "candidate",
     "commit",
     "date_partitioning",
     "dedup",
@@ -4944,6 +4945,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::ValidationFailure",
     "clyote_core::adapters",
     "clyote_core::attachments",
+    "clyote_core::candidate",
     "clyote_core::commit",
     "clyote_core::date_partitioning",
     "clyote_core::dedup",

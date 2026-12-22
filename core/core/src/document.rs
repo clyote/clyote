@@ -195,22 +195,28 @@ pub(crate) fn read_config_file(
     document: &'static str,
 ) -> Result<Vec<u8>, ValidationFailure> {
     let failure = |code, message| ValidationFailure(vec![diagnostic(code, document, "", message)]);
-    let mut file = std::fs::File::open(path)
-        .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
-    if file
-        .metadata()
-        .is_ok_and(|metadata| metadata.len() > MAX_CONFIG_BYTES as u64)
-    {
-        return Err(failure(
-            "CLY-DOCUMENT-TOO-LARGE",
-            "Document exceeds the 16 MiB validation limit.",
-        ));
-    }
-    let mut bytes = Vec::new();
-    file.by_ref()
-        .take((MAX_CONFIG_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
+    let bytes = match crate::candidate::held(path) {
+        Some(held) => held,
+        None => {
+            let mut file = std::fs::File::open(path)
+                .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
+            if file
+                .metadata()
+                .is_ok_and(|metadata| metadata.len() > MAX_CONFIG_BYTES as u64)
+            {
+                return Err(failure(
+                    "CLY-DOCUMENT-TOO-LARGE",
+                    "Document exceeds the 16 MiB validation limit.",
+                ));
+            }
+            let mut bytes = Vec::new();
+            file.by_ref()
+                .take((MAX_CONFIG_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| failure("CLY-FILE-READ", "Document file could not be read."))?;
+            bytes
+        }
+    };
     if bytes.len() > MAX_CONFIG_BYTES {
         return Err(failure(
             "CLY-DOCUMENT-TOO-LARGE",
