@@ -333,6 +333,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
             .args(["migrate", "--json", "--pipeline"])
             .arg(&self.pipeline)
             .args(extra)
+            .args((!extra.contains(&"--plan")).then_some("--yes"))
             .stdin(Stdio::null())
             .env_remove("CLYOTE_CONTROL_BUCKET")
             .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT")
@@ -790,7 +791,7 @@ impl<S: ProofStore + 'static> Proof<'_, S> {
         );
 
         // A dry run reports the plan and writes nothing.
-        let plan = self.migrate(&["--dry-run"]);
+        let plan = self.migrate(&["--plan"]);
         assert_eq!(plan["status"], "planned", "{plan}");
         assert_eq!(plan["from_version"], 2, "{plan}");
         assert_eq!(plan["to_version"], 3, "{plan}");

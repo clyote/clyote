@@ -532,16 +532,17 @@ destination recorded as version 2 is refused by runs, repairs and the companions
 
 ```sh
 # Report what would change; writes nothing
-clyote ops migrate --pipeline pipeline.yaml --dry-run
+clyote ops migrate --pipeline pipeline.yaml --plan
 
-# Migrate, and print the report as one JSON object
-clyote ops migrate --pipeline pipeline.yaml --json
+# Migrate without being asked, and print the report as one JSON object
+clyote ops migrate --pipeline pipeline.yaml --yes --json
 ```
 
 | Flag | Contract |
 |---|---|
 | `--pipeline PATH` | Required. Path to the Pipeline document. A stage the document declares (`transform` for `clyote transform`, `enrich` for `clyote enrich`) is migrated with it: the stage's own pipeline `<stage>` and the output pipeline `<stage>--<table>` of each of its output tables. Give the file that declares the stage; there is no flag for a stage. |
-| `--dry-run` | Open the destination for reading, report what each stream would get, and write nothing: no part, no pointer, no version record, no rename. |
+| `--plan` | Open the destination for reading, report what each stream would get, and write nothing: no part, no pointer, no version record, no rename. |
+| `--yes` | Migrate without asking. Without it the command asks at a terminal, and without a terminal it exits `64`. |
 | `--timeout-seconds N` | Deadline of each storage call, from `1` to `604800` (default: `3600`). |
 | `--json` | Print the report as one JSON object: `status`, `from_version`, `to_version`, `mode`, `steps` (one entry per version step with its streams, and `parts_settled`, the number of superseded parts of an earlier attempt that the step deleted, only when it is more than zero) and `steps_remaining` for the Pipeline's own destination, and `stages`, a list with one object of the same fields for each pipeline of each stage, with `tool` (`transform` or `enrich`), `stage`, `table` (`null` for the stage's own pipeline) and `pipeline_id`. A stage whose destination type no stage writes to has `status` `skipped` and its `code`. The list is empty when the document declares no stage. |
 
@@ -550,7 +551,7 @@ column renamed under a new commit, publishing the pointer atomically, recording 
 deleting the old parts last. Tables (DuckDB, PostgreSQL, MySQL, SQL Server, BigQuery, Snowflake,
 Redshift, ClickHouse, Databricks) are migrated with `ALTER TABLE … RENAME COLUMN`, and a Google Sheets
 tab by renaming its header cell. The command is idempotent and resumable:
-run it again after a crash and it finishes what is left. `status` is `migrated`, `planned` (dry run),
+run it again after a crash and it finishes what is left. `status` is `migrated`, `planned` (`--plan`),
 `current` (nothing to do) or `new` (the destination holds nothing and is created as the current
 version). See [Existing data](output-contract.md#existing-data) for each destination type and for
 the destinations that are refused with `CLY-CONTRACT-MIGRATION-UNSUPPORTED`.

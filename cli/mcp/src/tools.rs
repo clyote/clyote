@@ -968,6 +968,29 @@ fn ops_gc(
     )?))
 }
 
+/// `clyote ops migrate`. A dry run is `--plan`; the change itself is agreed to with `--yes`, which
+/// the call reaches only after its typed `confirm`.
+fn ops_migrate(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let mut argv = words(&["migrate", "--json"]);
+    argv.push(path_flag("--pipeline", admitted.path("pipeline")));
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    let plan = arguments.value("dry_run") == Some(&Value::Bool(true));
+    argv.push(if plan { "--plan" } else { "--yes" }.into());
+    Ok(command_report(companion_run(
+        server,
+        id,
+        admitted,
+        Companion::Ops,
+        argv,
+        None,
+    )?))
+}
+
 /// `clyote ops repartition --plan`, which saves the plan in the file the tool names.
 fn ops_repartition_plan(
     server: &Server,

@@ -991,29 +991,29 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
-    command_tool!(
-        "ops_migrate",
-        "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
-        Class::Deletes {
+    Tool {
+        name: "ops_migrate",
+        title: "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
+        description: "Move the data of a Pipeline's destination to the current output contract version, in place, one version at a time (`clyote ops migrate`). This rewrites committed data. `confirm` is required, as `<pipeline id>:migrate`, unless `dry_run` is true: a dry run reports what would be rewritten or renamed, and writes, renames and deletes nothing. The server stops a call after 900 seconds; the command finishes a migration that stopped halfway when it runs again.",
+        class: Class::Deletes {
             effect: "migrate",
-            scope: None
+            scope: None,
         },
-        true,
-        Some(Companion::Ops),
-        ["migrate"],
-        [
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             optional(
                 "dry_run",
                 Kind::Boolean,
-                "Report what would be rewritten or renamed, and write, rename and delete nothing. A dry run needs no `confirm`."
+                "Report what would be rewritten or renamed, and write, rename and delete nothing. A dry run needs no `confirm`.",
             ),
             TIMEOUT,
             optional("confirm", Kind::Confirm, MIGRATE_CONFIRM),
         ],
-        [],
-        ["--json"]
-    ),
+        call: ops_migrate,
+    },
     Tool {
         name: "ops_repartition_plan",
         title: "Write a plan for reorganizing committed parts.",

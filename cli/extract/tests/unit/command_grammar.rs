@@ -285,3 +285,31 @@ fn each_old_name_answers_with_a_command_that_exists() {
         );
     }
 }
+
+#[test]
+fn plan_is_the_only_option_that_writes_nothing() {
+    let tree = tree();
+    for entry in &tree {
+        for argument in &entry.arguments {
+            assert_ne!(
+                argument["long"].as_str(),
+                Some("--dry-run"),
+                "{}",
+                entry.path()
+            );
+        }
+    }
+    for (command, old, new) in clyote_runtime::renamed::RENAMED_OPTIONS {
+        let entry = tree
+            .iter()
+            .find(|entry| entry.path() == *command)
+            .unwrap_or_else(|| panic!("no command `{command}`"));
+        let has = |long: &str| {
+            entry
+                .arguments
+                .iter()
+                .any(|argument| argument["long"].as_str() == Some(long))
+        };
+        assert!(has(new) && !has(old), "`{command} {old}`");
+    }
+}

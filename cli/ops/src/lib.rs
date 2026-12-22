@@ -65,7 +65,7 @@ enum Command {
     History(HistoryArgs),
     /// Expire old snapshot references of the Iceberg tables a destination publishes.
     Iceberg(IcebergArgs),
-    /// Move a destination's data to the current output contract version, in place; --dry-run writes nothing.
+    /// Move a destination's data to the current output contract version, in place; --plan writes nothing.
     Migrate(MigrateArgs),
     /// Rewrite a committed object stream from a saved plan, without reading the source.
     Repartition(RepartitionArgs),

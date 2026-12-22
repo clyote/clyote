@@ -415,7 +415,8 @@ that tells them apart and is not checked.
 `clyote ops migrate --pipeline <file>` moves a destination to the current version in place. When
 the document declares stages (`transform`, `enrich`), the same command moves them too: see
 [Stages](#stages). One
-command does it for every destination type that can be migrated. `--dry-run` reports what it would
+command does it for every destination type that can be migrated. It asks first at a terminal and
+takes `--yes` elsewhere. `--plan` reports what it would
 do and writes nothing, and `--json` prints the same report as one JSON object.
 
 * **Object stores** (local, GCS, S3, Azure Blob, in Parquet, Avro, CSV, ORC or JSON Lines; S3 and Azure Blob write Parquet, Avro or JSON Lines). Each committed part

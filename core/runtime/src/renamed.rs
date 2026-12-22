@@ -1,5 +1,5 @@
-//! The commands that have another name since 0.3.0. An old name is a usage error that says the new
-//! one; nothing runs under it. This module leaves with 0.4.0.
+//! The commands and options that have another name since 0.3.0. An old name is a usage error that
+//! says the new one; nothing runs under it. This module leaves with 0.4.0.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -55,6 +55,9 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("attachments", "ops attachments"),
 ];
 
+/// Every old option of a command, by the command's words: the option and its name now.
+pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[("ops migrate", "--dry-run", "--plan")];
+
 /// The most words an old name has.
 const LONGEST: usize = 3;
 
@@ -93,6 +96,23 @@ pub fn find(args: &[OsString]) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// The old option `args` give their command, as typed with the command's words, and both as they
+/// are named now.
+#[must_use]
+pub fn find_option(args: &[OsString]) -> Option<(String, String)> {
+    let words = leading_words(args).join(" ");
+    RENAMED_OPTIONS.iter().find_map(|(command, old, new)| {
+        let of_command = words
+            .strip_prefix(command)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+        let given = args
+            .iter()
+            .take_while(|argument| *argument != "--")
+            .any(|argument| argument == old);
+        (of_command && given).then(|| (format!("{command} {old}"), format!("{command} {new}")))
+    })
+}
+
 /// The command that prints the arguments of the command `path`. The text help of another surface's
 /// command is that surface's own, so it is asked there.
 fn help_of(path: &[&str]) -> String {
@@ -109,7 +129,9 @@ fn help_of(path: &[&str]) -> String {
 /// program name first, name no old command.
 #[must_use]
 pub fn refusal(args: &[OsString]) -> Option<ExitCode> {
-    let (old, new) = find(args)?;
+    let (old, new) = find(args)
+        .map(|(old, new)| (old.to_owned(), new.to_owned()))
+        .or_else(|| find_option(args))?;
     let message = format!("`{old}` is now `{new}`");
     let path: Vec<&str> = new
         .split_whitespace()

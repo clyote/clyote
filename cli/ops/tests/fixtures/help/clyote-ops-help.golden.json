@@ -532,7 +532,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Clean the result cache of the analysis fields instead: the entries that neither this pipeline nor a `--keep` one references. Name every pipeline that shares the destination"
+          "help": "Clean the result cache of the analysis fields instead: the entries that neither this pipeline nor a `--keep` one references. Name every pipeline that shares the destination; a project pipeline that shares it and is not named refuses the command"
         },
         {
           "long": "--keep",
@@ -548,7 +548,7 @@
           "value_type": "integer",
           "required": false,
           "repeatable": false,
-          "help": "With --cache: days an unreferenced entry is kept before it may be removed (30 by default)"
+          "help": "With --cache: an unreferenced entry is removed only when it was stored more than this many days ago (30 by default)"
         },
         {
           "long": "--json",
@@ -769,7 +769,7 @@
       "path": [
         "migrate"
       ],
-      "about": "Move a destination's data to the current output contract version, in place; --dry-run writes nothing",
+      "about": "Move a destination's data to the current output contract version, in place; --plan writes nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -787,11 +787,18 @@
           "help": "The Pipeline whose destination is migrated"
         },
         {
-          "long": "--dry-run",
+          "long": "--plan",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Report what would be rewritten or renamed, and write, rename and delete nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Migrate without asking. Needed without a terminal"
         },
         {
           "long": "--timeout-seconds",
@@ -808,6 +815,12 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {

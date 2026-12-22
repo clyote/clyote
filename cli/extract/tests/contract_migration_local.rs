@@ -331,6 +331,8 @@ fn migrate_pipeline(
         .args(["migrate", "--json", "--pipeline"])
         .arg(pipeline)
         .args(extra)
+        // No test has a terminal to agree at.
+        .args((!extra.contains(&"--plan")).then_some("--yes"))
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .current_dir(&workspace.0)
         .output()
@@ -635,7 +637,7 @@ fn a_version_2_destination_is_refused_migrated_and_then_written_by_a_run() {
 
     // 3. A dry run reports the plan and writes nothing.
     let ops = ops_binary();
-    let planned = migrate(&workspace, &ops, &["--dry-run"]);
+    let planned = migrate(&workspace, &ops, &["--plan"]);
     assert_eq!(planned.status.code(), Some(0), "{}", rendered(&planned));
     let plan = json_of(&planned);
     assert_eq!(plan["status"], "planned", "{plan}");
@@ -1073,7 +1075,7 @@ fn a_transform_stage_over_a_migrated_origin_reads_only_new_records_and_its_outpu
     migrated_with(&migrate(&workspace, &ops, &[]), "migrated");
     let derived_file = workspace.0.join("derived-pipeline.yaml");
     let planned = migrated_with(
-        &migrate_pipeline(&workspace, &ops, &derived_file, &["--dry-run"]),
+        &migrate_pipeline(&workspace, &ops, &derived_file, &["--plan"]),
         "planned",
     );
     assert_eq!(
@@ -1230,7 +1232,7 @@ fn a_destination_of_a_newer_contract_version_is_refused_by_a_run_a_stage_and_the
     refused(&clyote_run(&workspace, "raw-2"));
     refused(&transform_run(&workspace, &transform, "derived-2"));
     let ops = ops_binary();
-    for extra in [&[][..], &["--dry-run"][..]] {
+    for extra in [&[][..], &["--plan"][..]] {
         let output = migrate(&workspace, &ops, extra);
         refused(&output);
         assert_eq!(output.status.code(), Some(2), "{}", rendered(&output));
