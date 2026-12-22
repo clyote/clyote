@@ -422,3 +422,27 @@ fn a_run_that_may_not_read_incrementally_reads_a_snapshot() {
     run.result.expect("snapshot");
     assert_eq!(run.seen, vec![SNAPSHOT_SQL.to_owned()]);
 }
+
+#[test]
+fn a_dynamic_stream_reads_by_the_kind_of_cursor_it_names() {
+    let entry = json!({"name":"orders","sync_mode":"incremental","cursor_field":"updated_at","cursor_kind":"datetime"});
+    let compile =
+        |pipeline: Value, cdc| compile_dynamic_document(&pipeline, "project", "dataset", cdc);
+    let plan = compile(json!({"streams":[entry]}), false).unwrap();
+    assert_eq!(
+        plan.streams[0].cursor_kind,
+        Some(SourceCursorKind::Datetime)
+    );
+    assert_eq!(plan.adapter_plan["queries"][0]["cursor_kind"], "datetime");
+    // Change capture reads the log, whatever the stream says about a column.
+    let captured = compile(json!({"streams":[entry]}), true).unwrap();
+    assert_eq!(
+        captured.streams[0].cursor_kind,
+        Some(SourceCursorKind::SyncToken)
+    );
+    let alone = json!({"streams":[{"name":"orders","cursor_kind":"datetime"}]});
+    assert_eq!(
+        compile(alone, false).unwrap_err().code,
+        "CLY-BIGQUERY-CURSOR-KIND-INVALID"
+    );
+}

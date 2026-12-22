@@ -115,7 +115,7 @@ for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary
 done
 # cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a
 # cursor and Change Tracking) and `export` reads the result back.
-for test in mssql_reads_whole_tables mssql_reads_by_cursor mssql_captures_changes; do
+for test in mssql_reads_whole_tables mssql_reads_by_cursor mssql_reads_by_date mssql_captures_changes; do
   check source "database_sources::mssql::$test" -p clyote --no-default-features --features ops,gcs,localfs,secrets,mssql --test integration
 done
 # The operator commands on a SQL Server destination, through the destination contract.

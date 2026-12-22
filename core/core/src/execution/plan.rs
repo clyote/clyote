@@ -1088,8 +1088,10 @@ impl ExecutionPlan {
                         primary_key_paths: stream.primary_key.clone(),
                         // A sync token is an opaque position, not a typed value that a deduplicated
                         // write can rank rows by, so a stream that keeps one has no dedup cursor.
+                        // Nor has a table read oldest first, where the row read last wins.
                         cursor_field: stream.cursor_field.clone().filter(|_| {
                             stream.cursor_kind != Some(crate::sources::SourceCursorKind::SyncToken)
+                                && !crate::sources::reads_oldest_first(self.source_type())
                         }),
                     }
                 })

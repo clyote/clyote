@@ -59,6 +59,267 @@ fn the_streams_a_manifest_declares_are_offered_in_the_modes_of_its_type() {
     assert!(named("mysql").is_empty());
 }
 
+/// A terminal that answers each question with the next of these.
+struct Answers(Vec<&'static str>, Vec<String>);
+
+impl Prompter for Answers {
+    fn ask(&mut self, question: &str) -> Option<String> {
+        self.1.push(question.to_owned());
+        (!self.0.is_empty()).then(|| self.0.remove(0).to_owned())
+    }
+    fn tell(&mut self, _: &str) {}
+}
+
+fn catalog() -> Value {
+    json!({"streams": [
+        {"name": "orders", "namespace": "shop", "primary_key": [["id"]], "json_schema": {"properties": {
+            "id": {"type": "integer"},
+            "note": {"type": ["string", "null"]},
+            "paid_on": {"type": "string", "format": "date"},
+            "updated_at": {"type": ["string", "null"], "format": "date-time"}
+        }}},
+        {"name": "logs", "namespace": "shop", "primary_key": [], "json_schema": {"properties": {
+            "at": {"type": "string", "format": "date-time"}
+        }}}
+    ]})
+}
+
+fn tables(names: &[&str]) -> Vec<Chosen> {
+    names
+        .iter()
+        .map(|name| Chosen {
+            stream: Offered {
+                name: (*name).to_owned(),
+                namespace: Some("shop".to_owned()),
+                modes: vec!["full_refresh".to_owned(), "incremental".to_owned()],
+            },
+            mode: "full_refresh".to_owned(),
+        })
+        .collect()
+}
+
+/// The streams a plan writes for `names`, read by `cursors`; `read` is whether the source had to
+/// be read for it.
+struct Planned {
+    result: Result<Vec<Value>, String>,
+    /// The key columns the output schema declares.
+    keys: Value,
+    cursors: Vec<String>,
+    read: bool,
+}
+
+fn planned(
+    kind: &str,
+    names: &[&str],
+    cursors: &[&str],
+    deduped: bool,
+    answers: &mut Answers,
+) -> Planned {
+    let mut chosen = tables(names);
+    let mut cursors: Vec<String> = cursors.iter().map(|text| (*text).to_owned()).collect();
+    let mut read = false;
+    let mut keys = Value::Null;
+    let reads = Reads {
+        kind,
+        changes: false,
+        declared: false,
+        requests: &[],
+        mode: None,
+        deduped,
+        ask_columns: !answers.0.is_empty(),
+    };
+    let result = plan_reads(
+        &reads,
+        &mut chosen,
+        &mut cursors,
+        || {
+            read = true;
+            Ok(catalog())
+        },
+        answers,
+    )
+    .map(|planned| {
+        keys = Value::Object(planned.key_columns.clone());
+        chosen
+            .iter()
+            .zip(&planned.tables)
+            .map(|(item, table)| {
+                let mut stream = json!({"name": item.stream.name, "sync_mode": item.mode});
+                table.write(&mut stream);
+                stream
+            })
+            .collect()
+    })
+    .map_err(|problems| problems[0].text());
+    Planned {
+        result,
+        keys,
+        cursors,
+        read,
+    }
+}
+
+fn silent() -> Answers {
+    Answers(Vec::new(), Vec::new())
+}
+
+#[test]
+fn a_cursor_takes_its_kind_from_the_column_of_the_source() {
+    for (kind, name) in [("mysql", "shop.orders"), ("postgres", "orders")] {
+        let cursor = format!("{name}=updated_at");
+        let plan = planned(kind, &["orders"], &[&cursor], false, &mut silent());
+        assert!(plan.read);
+        assert_eq!(
+            plan.result.unwrap(),
+            [
+                json!({"name": "orders", "sync_mode": "incremental", "cursor_field": "updated_at", "cursor_kind": "datetime"})
+            ]
+        );
+    }
+    let plan = planned("mssql", &["orders"], &["orders=id"], false, &mut silent());
+    assert_eq!(
+        plan.result.unwrap(),
+        [json!({"name": "orders", "sync_mode": "incremental", "cursor_field": "id"})]
+    );
+}
+
+#[test]
+fn a_cursor_that_says_its_kind_reads_nothing_of_the_source() {
+    let plan = planned(
+        "mysql",
+        &["orders"],
+        &["orders=updated_at:datetime"],
+        false,
+        &mut silent(),
+    );
+    assert!(!plan.read);
+    assert_eq!(plan.result.unwrap()[0]["cursor_kind"], "datetime");
+}
+
+#[test]
+fn a_deduplicating_write_takes_the_key_of_the_table_or_says_what_is_missing() {
+    let plan = planned(
+        "postgres",
+        &["orders"],
+        &["orders=updated_at:datetime"],
+        true,
+        &mut silent(),
+    );
+    assert!(plan.read);
+    assert_eq!(plan.result.unwrap()[0]["primary_key"], json!(["id"]));
+    // The write finds the key among typed columns only.
+    assert_eq!(plan.keys, json!({"id": {"type": ["integer", "null"]}}));
+    // Whole tables need it too.
+    let plan = planned("mysql", &["orders"], &[], true, &mut silent());
+    assert_eq!(
+        plan.result.unwrap(),
+        [json!({"name": "orders", "sync_mode": "full_refresh", "primary_key": ["id"]})]
+    );
+    let plan = planned("postgres", &["logs"], &["logs=at"], true, &mut silent());
+    let refused = plan.result.unwrap_err();
+    assert!(
+        refused.contains("shop/logs has no primary key"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_key_column_has_one_type_that_keeps_it_exact() {
+    let table = |name: &str, key: Value, kind: &str| {
+        json!({"name": name, "namespace": "shop", "primary_key": key,
+            "json_schema": {"properties": {"id": {"type": kind}}}})
+    };
+    let keys = |first: &str, second: Value, kind: &str| {
+        let catalog = json!({"streams": [
+            table("orders", json!([["id"]]), first),
+            table("logs", second, kind),
+        ]});
+        let chosen = tables(&["orders", "logs"]);
+        let mut planned = [TableRead::default(), TableRead::default()];
+        key_columns(&catalog, &chosen, &mut planned)
+    };
+    assert!(keys("string", json!([["id"]]), "string").is_ok());
+    let refused = keys("integer", json!([["id"]]), "string").unwrap_err();
+    assert!(refused.contains("create a Pipeline for each"), "{refused}");
+    let refused = keys("number", json!([["id"]]), "number").unwrap_err();
+    assert!(refused.contains("is not an integer or a text"), "{refused}");
+}
+
+#[test]
+fn a_cursor_that_cannot_be_is_refused() {
+    for (kind, names, cursor, said) in [
+        (
+            "mysql",
+            &["orders"][..],
+            "orders=note",
+            "no integer, date or timestamp column note",
+        ),
+        (
+            "mysql",
+            &["orders"][..],
+            "other=id",
+            "names none of the selected tables",
+        ),
+        ("mysql", &["orders"][..], "orders", "expects NAME=COLUMN"),
+        (
+            "duckdb",
+            &["orders"][..],
+            "orders=updated_at",
+            "integer column only",
+        ),
+        ("files", &["orders"][..], "orders=id", "reads none"),
+        (
+            "mysql",
+            &["orders", "logs"][..],
+            "orders=id",
+            "--cursor shop/logs=COLUMN",
+        ),
+    ] {
+        // The table without a cursor is asked as incremental.
+        let mut chosen = tables(names);
+        for item in chosen.iter_mut().skip(1) {
+            item.mode = "incremental".to_owned();
+        }
+        let reads = Reads {
+            kind,
+            changes: false,
+            declared: false,
+            requests: &[],
+            mode: None,
+            deduped: false,
+            ask_columns: false,
+        };
+        let problems = plan_reads(
+            &reads,
+            &mut chosen,
+            &mut vec![cursor.to_owned()],
+            || Ok(catalog()),
+            &mut silent(),
+        )
+        .expect_err(cursor);
+        let text = problems[0].text();
+        assert!(text.contains(said), "{kind} {cursor}: {text}");
+    }
+}
+
+#[test]
+fn the_column_of_each_table_is_asked_and_kept_for_the_command() {
+    let mut answers = Answers(vec!["", "at"], Vec::new());
+    let plan = planned("mysql", &["orders", "logs"], &[], false, &mut answers);
+    let streams = plan.result.unwrap();
+    assert_eq!(streams[0]["cursor_field"], "updated_at");
+    assert_eq!(streams[1]["cursor_field"], "at");
+    assert_eq!(
+        plan.cursors,
+        ["shop/orders=updated_at:datetime", "shop/logs=at:datetime"]
+    );
+    assert!(
+        answers.1[0].contains("one of id, paid_on, updated_at [updated_at]"),
+        "{}",
+        answers.1[0]
+    );
+}
+
 #[cfg(all(feature = "mysql", feature = "localfs"))]
 mod written {
     use super::super::super::{CreateArgs, create, summary};
@@ -77,7 +338,7 @@ mod written {
     impl Prompter for Changes {
         fn ask(&mut self, question: &str) -> Option<String> {
             self.0 += 1;
-            assert!(question.contains("only what changed"), "{question}");
+            assert!(question.contains("only new or updated rows"), "{question}");
             Some("changes".to_owned())
         }
         fn tell(&mut self, _: &str) {}
@@ -151,6 +412,27 @@ mod written {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn a_date_cursor_given_with_its_kind_is_written_without_reading_the_source() {
+        let (pipeline, said) = shop(
+            &["--cursor", "shop.orders=updated_at:datetime", "--yes"],
+            &mut Changes(0),
+            false,
+        );
+        for line in [
+            "sync_mode: incremental\n",
+            "cursor_field: updated_at\n",
+            "cursor_kind: datetime\n",
+            "write_mode: append\n",
+        ] {
+            assert!(pipeline.contains(line), "{line}: {pipeline}");
+        }
+        assert!(
+            said.contains("Write mode append: each run adds the new and updated rows"),
+            "{said}"
+        );
     }
 
     #[test]

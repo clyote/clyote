@@ -74,6 +74,7 @@ impl std::fmt::Display for StepFailure {
 thread_local! {
     static NOTED: RefCell<Option<StepFailure>> = const { RefCell::new(None) };
     static REFUSED_HOST: RefCell<Option<String>> = const { RefCell::new(None) };
+    static REFUSED_SOURCE: RefCell<Option<String>> = const { RefCell::new(None) };
     static CURRENT_STEP: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
     /// What the file workers of the page that stopped the run said, until the failure is noted.
     static LANDING: std::cell::Cell<(Option<&'static str>, u32)> = const { std::cell::Cell::new((None, 0)) };
@@ -220,6 +221,9 @@ pub fn note_failure(component: &'static str, step: &'static str, error: &Executi
     if let ExecutionError::EgressRefused(host) = error.primary_error() {
         REFUSED_HOST.with(|refused| *refused.borrow_mut() = Some(host.clone()));
     }
+    if let ExecutionError::SourceRefused(refusal) = error.primary_error() {
+        REFUSED_SOURCE.with(|refused| *refused.borrow_mut() = Some(refusal.line()));
+    }
     let (reason, file_key, workers) = match error.primary_error() {
         ExecutionError::FileLanding(fault) => (
             Some(fault.reason).filter(|reason| is_safe_token(reason)),
@@ -246,6 +250,12 @@ pub fn note_failure(component: &'static str, step: &'static str, error: &Executi
 /// of a run names it, since the failure's code alone does not say which host it was.
 pub fn take_refused_host() -> Option<String> {
     REFUSED_HOST.with(|refused| refused.borrow_mut().take())
+}
+
+/// The line of a database source's refusal noted on this thread, taken: the terminal line of a
+/// run gives the table, the column and what to do, which the failure's code alone does not.
+pub fn take_refused_source() -> Option<String> {
+    REFUSED_SOURCE.with(|refused| refused.borrow_mut().take())
 }
 
 /// Notes that `component` stopped at `step` with commit `error`, unless the run already noted a

@@ -166,6 +166,8 @@ CLY-MSSQL-SSL-MODE-INVALID	mssql	clyote-mssql	The SQL Server source pipeline spe
 CLY-MSSQL-STREAM-DUPLICATE	mssql	clyote-mssql	Two SQL Server source streams share one name.	Give each source stream a unique name.
 CLY-MSSQL-STREAM-INVALID	mssql	clyote-mssql	A SQL Server source stream has a missing, mistyped, or unknown field.	Give each stream a valid name and only allowed fields.
 CLY-MSSQL-STREAMS-INVALID	mssql	clyote-mssql	The SQL Server source must declare between 1 and 256 streams.	Declare between 1 and 256 streams in the source document.
+CLY-MYSQL-CDC-PRIVILEGE	mysql	clyote-mysql	The MySQL user of a source with change capture lacks a privilege that capture needs.	Grant the privilege the message names to the user of source.secrets, then run check again.
+CLY-MYSQL-CDC-SETTINGS	mysql	clyote-mysql	The MySQL server does not write its binary log as change capture needs it.	Change the server setting the message names, or read the tables with replication_method standard.
 CLY-MYSQL-CONFIG-INVALID	mysql	clyote-mysql	The MySQL source pipeline has a missing or invalid config object.	Provide host, database, and username in source.config.
 CLY-MYSQL-CURSOR-INVALID	mysql	clyote-mysql	A MySQL source stream cursor_field is not a safe SQL column identifier.	Set cursor_field to a valid column name.
 CLY-MYSQL-CURSOR-KIND-INVALID	mysql	clyote-mysql	A MySQL source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field.	Use cursor_kind: incrementing or datetime together with cursor_field.

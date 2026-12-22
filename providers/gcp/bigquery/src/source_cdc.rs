@@ -94,6 +94,16 @@ pub(crate) fn compile_dynamic_document(
                 ));
             }
         };
+        // Change capture reads the log, whatever cursor the stream names for a table read.
+        let by_time = !cdc_enabled
+            && clyote_core::execution::entry_cursor_is_datetime(entry).ok_or_else(|| {
+                clyote_core::diagnostic(
+                    "CLY-BIGQUERY-CURSOR-KIND-INVALID",
+                    "pipeline",
+                    format!("{path}/cursor_kind"),
+                    "cursor_kind must be `datetime` or `incrementing`, beside a cursor_field.",
+                )
+            })?;
         let (cursor_field, cursor_kind, supported_sync_modes) = if cdc_enabled {
             (
                 Some(CDC_CURSOR_COLUMN.to_owned()),
@@ -111,7 +121,11 @@ pub(crate) fn compile_dynamic_document(
             }
             (
                 Some(cf.to_owned()),
-                Some(SourceCursorKind::Incrementing),
+                Some(if by_time {
+                    SourceCursorKind::Datetime
+                } else {
+                    SourceCursorKind::Incrementing
+                }),
                 vec![SyncMode::FullRefresh, SyncMode::Incremental],
             )
         } else {
@@ -137,7 +151,13 @@ pub(crate) fn compile_dynamic_document(
             "dataset": dataset,
             "table": table,
             "cursor_field": cursor_field,
-            "cursor_kind": if cdc_enabled { "sync_token" } else { "incrementing" },
+            "cursor_kind": if cdc_enabled {
+                "sync_token"
+            } else if by_time {
+                "datetime"
+            } else {
+                "incrementing"
+            },
             "json_schema": null,
         }));
     }

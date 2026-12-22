@@ -9,9 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use base64::Engine;
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::execution::{ExecutionError, ExecutionOutcome, Mode, SyncMode};
+use clyote_core::execution::{
+    CursorColumn, DateCursor, ExecutionError, ExecutionOutcome, Mode, SyncMode,
+    check_cursor_column, check_cursor_nulls, parse_cursor_time,
+};
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
@@ -36,6 +39,10 @@ pub fn register_source() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for MysqlSource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn reads_oldest_first(&self) -> bool {
+        true
     }
 
     fn specification(&self) -> Option<Value> {
@@ -690,6 +697,16 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if count.unwrap_or(0) == 0 {
                 return Err(ExecutionError::Response);
             }
+            if !cdc_enabled
+                && selected.source_mode == SourceSyncMode::Incremental
+                && let Some(field) = query.get("cursor_field").and_then(Value::as_str)
+            {
+                let datetime = query["cursor_kind"].as_str() == Some("datetime");
+                let column = cursor_column(&runtime, &mut conn, database, table, field)?;
+                let shown = format!("{database}.{table}");
+                check_cursor_column(datetime, column.class, &shown, field)?;
+            }
+            outcome.report.checked_streams += 1;
         }
         if cdc_enabled {
             let checked = check_cdc(&runtime, &mut conn, &context.selected_streams, &plan);
@@ -801,6 +818,28 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         };
 
         let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
+        let shown = format!("{database}.{table}");
+        let mut date_column = false;
+        if incremental {
+            let field = cursor_field.ok_or(ExecutionError::Configuration)?;
+            let column = cursor_column(&runtime, &mut conn, database, table, field)?;
+            check_cursor_column(
+                cursor_kind == CursorKind::Datetime,
+                column.class,
+                &shown,
+                field,
+            )?;
+            if column.nullable {
+                let rows: Option<u64> = runtime
+                    .block_on(conn.query_first(format!(
+                        "SELECT COUNT(*) FROM {table_sql} WHERE {} IS NULL",
+                        sql::quote(field)
+                    )))
+                    .map_err(|_| ExecutionError::Http)?;
+                check_cursor_nulls(rows.unwrap_or(0), &shown, field)?;
+            }
+            date_column = column.date;
+        }
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list =
@@ -814,16 +853,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     ),
                     vec![MysqlValue::Int(*n)],
                 ),
+                // The committed instant is taken again: rows that share it may have been
+                // written since, and the ones delivered are dropped.
                 Some(CursorValue::Datetime(dt)) => (
                     format!(
-                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} > ? ORDER BY {cursor_col} ASC"
+                        "SELECT {select_list} FROM {table_sql} WHERE {cursor_col} >= ? ORDER BY {cursor_col} ASC"
                     ),
-                    vec![MysqlValue::Bytes(
-                        dt.naive_utc()
-                            .format("%Y-%m-%d %H:%M:%S%.6f")
-                            .to_string()
-                            .into_bytes(),
-                    )],
+                    vec![MysqlValue::Bytes(time_bound(*dt, date_column).into_bytes())],
                 ),
                 None => (
                     format!("SELECT {select_list} FROM {table_sql} ORDER BY {cursor_col} ASC"),
@@ -841,6 +877,18 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
         let mut batch_bytes = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
+        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
+            let committed = match &committed_cursor {
+                Some(CursorValue::Datetime(value)) => Some(*value),
+                _ => None,
+            };
+            let delivered = context
+                .lease_supervisor
+                .as_deref_mut()
+                .map(|lease| lease.take_cursor_boundary(selected.source_index))
+                .unwrap_or_default();
+            DateCursor::resume(committed, delivered)
+        });
 
         for row in rows {
             if records_used >= context.limits.records {
@@ -859,26 +907,33 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             }
 
             if incremental && let Some(field) = cursor_field {
-                let value = match cursor_kind {
-                    CursorKind::Incrementing => record
-                        .get(field)
-                        .and_then(Value::as_i64)
-                        .map(CursorValue::Integer),
-                    CursorKind::Datetime => record
-                        .get(field)
-                        .and_then(Value::as_str)
-                        .and_then(parse_datetime)
-                        .map(CursorValue::Datetime),
+                let value = record.get(field).ok_or(ExecutionError::Response)?;
+                // A row written since the count of NULL rows, or a zero date.
+                if value.is_null() {
+                    check_cursor_nulls(1, &shown, field)?;
                 }
-                .ok_or(ExecutionError::Response)?;
-                if committed_cursor
-                    .as_ref()
-                    .is_some_and(|lower| !value.follows(lower))
-                {
-                    let _ = runtime.block_on(conn.disconnect());
-                    return Err(ExecutionError::Response);
+                if let Some(dates) = dates.as_mut() {
+                    let at = value
+                        .as_str()
+                        .and_then(parse_cursor_time)
+                        .ok_or(ExecutionError::Response)?;
+                    if !dates.admit(at, &record)? {
+                        continue;
+                    }
+                } else {
+                    let value = value
+                        .as_i64()
+                        .map(CursorValue::Integer)
+                        .ok_or(ExecutionError::Response)?;
+                    if committed_cursor
+                        .as_ref()
+                        .is_some_and(|lower| !value.follows(lower))
+                    {
+                        let _ = runtime.block_on(conn.disconnect());
+                        return Err(ExecutionError::Response);
+                    }
+                    max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
                 }
-                max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
             }
 
             if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
@@ -931,20 +986,77 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             pages_used += 1;
         }
 
-        if incremental && let Some(cursor_value) = max_cursor {
-            let (kind, value) = match cursor_value {
-                CursorValue::Integer(n) => (CursorStateKind::Incrementing, json!(n)),
-                CursorValue::Datetime(dt) => (
-                    CursorStateKind::Datetime,
-                    json!(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
-                ),
-            };
-            outcome.set_cursor_candidate(selected.source_index, kind, value)?;
+        if let Some(dates) = dates {
+            dates.finish(selected.source_index, &mut outcome)?;
+        } else if incremental && let Some(CursorValue::Integer(n)) = max_cursor {
+            outcome.set_cursor_candidate(
+                selected.source_index,
+                CursorStateKind::Incrementing,
+                json!(n),
+            )?;
         }
     }
 
     let _ = runtime.block_on(conn.disconnect());
     Ok(outcome)
+}
+
+/// What the cursor column of a table is, as `information_schema` says.
+struct CursorColumnFacts {
+    class: CursorColumn,
+    nullable: bool,
+    /// A `DATE`, whose bound is written without a time.
+    date: bool,
+}
+
+fn cursor_column_class(data_type: &str) -> CursorColumn {
+    match data_type.to_ascii_lowercase().as_str() {
+        "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "year" => {
+            CursorColumn::Integer
+        }
+        "date" | "datetime" | "timestamp" => CursorColumn::Time,
+        _ => CursorColumn::Other,
+    }
+}
+
+/// The text a date or time bound is compared as. The session reads and writes UTC.
+fn time_bound(at: DateTime<Utc>, date: bool) -> String {
+    let format = if date {
+        "%Y-%m-%d"
+    } else {
+        "%Y-%m-%d %H:%M:%S%.6f"
+    };
+    at.naive_utc().format(format).to_string()
+}
+
+fn cursor_column(
+    runtime: &tokio::runtime::Runtime,
+    conn: &mut Conn,
+    database: &str,
+    table: &str,
+    field: &str,
+) -> Result<CursorColumnFacts, ExecutionError> {
+    let found: Option<(String, String, String)> = runtime
+        .block_on(conn.exec_first(
+            "SELECT column_name, data_type, is_nullable \
+             FROM information_schema.columns \
+             WHERE table_schema = ? AND table_name = ? AND column_name = ?",
+            (database, table, field),
+        ))
+        .map_err(|_| ExecutionError::Http)?;
+    // MySQL matches a column name whatever its case; a record carries the server's spelling.
+    Ok(match found {
+        Some((name, data_type, nullable)) if name == field => CursorColumnFacts {
+            class: cursor_column_class(&data_type),
+            nullable: nullable.eq_ignore_ascii_case("YES"),
+            date: data_type.eq_ignore_ascii_case("date"),
+        },
+        _ => CursorColumnFacts {
+            class: CursorColumn::Other,
+            nullable: false,
+            date: false,
+        },
+    })
 }
 
 fn discover_table_schema(
@@ -1130,8 +1242,9 @@ fn mysql_value_to_json(val: &MysqlValue, col: &mysql_async::Column) -> Value {
     }
 }
 
-/// The checks of a binlog capture that run before any read: row images, the privilege of the
-/// global read lock the snapshot takes, and the storage engine of every selected table.
+/// The checks of a binlog capture that run before any read: row images, the privileges of the
+/// global read lock the snapshot takes and of the binary log, and the storage engine of every
+/// selected table.
 fn check_cdc(
     runtime: &tokio::runtime::Runtime,
     conn: &mut Conn,
@@ -1141,6 +1254,7 @@ fn check_cdc(
     let mut session = crate::cdc::ConnSession { runtime, conn };
     crate::cdc::require_full_row_images(&mut session)?;
     crate::cdc::require_snapshot_privilege(&mut session)?;
+    crate::cdc::require_replication_privileges(&mut session)?;
     for stream in selected {
         let query = plan
             .get(stream.source_index)
@@ -1503,5 +1617,21 @@ mod tests {
                 .unwrap();
             c.disconnect().await.unwrap();
         });
+    }
+
+    #[test]
+    fn a_cursor_column_is_typed_and_bound_by_what_the_server_says_it_is() {
+        for data_type in ["tinyint", "int", "bigint", "year"] {
+            assert_eq!(cursor_column_class(data_type), CursorColumn::Integer);
+        }
+        for data_type in ["date", "datetime", "TIMESTAMP"] {
+            assert_eq!(cursor_column_class(data_type), CursorColumn::Time);
+        }
+        for data_type in ["time", "varchar", "decimal", ""] {
+            assert_eq!(cursor_column_class(data_type), CursorColumn::Other);
+        }
+        let at = parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
+        assert_eq!(time_bound(at, false), "2026-12-22 10:00:00.123456");
+        assert_eq!(time_bound(at, true), "2026-12-22");
     }
 }

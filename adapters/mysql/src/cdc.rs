@@ -16,7 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
+use clyote_core::execution::{
+    DiscoveredStream, ExecutionError, ExecutionOutcome, SourceRefusal, SyncMode,
+};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
@@ -114,6 +116,16 @@ pub(crate) fn compile_dynamic_document(
                 ));
             }
         };
+        // Change capture reads the log, whatever cursor the stream names for a table read.
+        let by_time = !cdc_enabled
+            && clyote_core::execution::entry_cursor_is_datetime(entry).ok_or_else(|| {
+                clyote_core::diagnostic(
+                    "CLY-MYSQL-CURSOR-KIND-INVALID",
+                    "pipeline",
+                    format!("{path}/cursor_kind"),
+                    "cursor_kind must be `datetime` or `incrementing`, beside a cursor_field.",
+                )
+            })?;
         let (cursor_field, cursor_kind, supported_sync_modes) = if cdc_enabled {
             (
                 Some(CDC_CURSOR_COLUMN.to_owned()),
@@ -131,7 +143,11 @@ pub(crate) fn compile_dynamic_document(
             }
             (
                 Some(cf.to_owned()),
-                Some(SourceCursorKind::Incrementing),
+                Some(if by_time {
+                    SourceCursorKind::Datetime
+                } else {
+                    SourceCursorKind::Incrementing
+                }),
                 vec![SyncMode::FullRefresh, SyncMode::Incremental],
             )
         } else {
@@ -167,7 +183,13 @@ pub(crate) fn compile_dynamic_document(
             "database": db,
             "table": table,
             "cursor_field": cursor_field,
-            "cursor_kind": if cdc_enabled { "sync_token" } else { "incrementing" },
+            "cursor_kind": if cdc_enabled {
+                "sync_token"
+            } else if by_time {
+                "datetime"
+            } else {
+                "incrementing"
+            },
             "json_schema": null,
         }));
     }
@@ -388,11 +410,20 @@ const START_SNAPSHOT_SQL: &str = "START TRANSACTION WITH CONSISTENT SNAPSHOT";
 const BINLOG_STATUS_SQL: &str = "SHOW BINARY LOG STATUS";
 const PRE_8_4_BINLOG_STATUS_SQL: &str = "SHOW MASTER STATUS";
 
+/// A server setting does not let change capture read the binary log.
+const SETTINGS_CODE: &str = "CLY-MYSQL-CDC-SETTINGS";
+/// The account lacks a privilege that change capture needs.
+const PRIVILEGE_CODE: &str = "CLY-MYSQL-CDC-PRIVILEGE";
+
+fn refused(code: &'static str, detail: String) -> ExecutionError {
+    ExecutionError::SourceRefused(SourceRefusal { code, detail })
+}
+
 /// Refuse binlog capture unless the server writes full row images and full JSON values.
 ///
 /// A minimal or no-blob row image leaves columns out of an event, and partial JSON updates
 /// replace a JSON value with a diff. Neither can be told apart from a real null once it is a
-/// record, so capture is refused as a configuration error before any read. A server that has no
+/// record, so capture is refused before any read, naming the settings. A server that has no
 /// `binlog_row_value_options` setting cannot write partial JSON updates and passes.
 pub(crate) fn require_full_row_images(
     session: &mut dyn CaptureSession,
@@ -409,17 +440,32 @@ pub(crate) fn require_full_row_images(
             .get(name)
             .is_some_and(|value| value.trim().eq_ignore_ascii_case(expected))
     };
-    let full_json = settings
+    let now = |name: &str| match settings.get(name) {
+        Some(value) if !value.trim().is_empty() => value.trim().to_string(),
+        _ => "not set".to_string(),
+    };
+    let mut wrong = Vec::new();
+    if !(is("log_bin", "ON") || is("log_bin", "1")) {
+        wrong.push(format!("log_bin must be ON and is {}.", now("log_bin")));
+    }
+    for (name, expected) in [("binlog_format", "ROW"), ("binlog_row_image", "FULL")] {
+        if !is(name, expected) {
+            wrong.push(format!("{name} must be {expected} and is {}.", now(name)));
+        }
+    }
+    if settings
         .get("binlog_row_value_options")
-        .is_none_or(|value| value.trim().is_empty());
-    if (is("log_bin", "ON") || is("log_bin", "1"))
-        && is("binlog_format", "ROW")
-        && is("binlog_row_image", "FULL")
-        && full_json
+        .is_some_and(|value| !value.trim().is_empty())
     {
+        wrong.push(format!(
+            "binlog_row_value_options must be empty and is {}.",
+            now("binlog_row_value_options")
+        ));
+    }
+    if wrong.is_empty() {
         Ok(())
     } else {
-        Err(ExecutionError::Configuration)
+        Err(refused(SETTINGS_CODE, wrong.join(" ")))
     }
 }
 
@@ -464,29 +510,76 @@ pub(crate) fn require_snapshot_engine(
 pub(crate) fn require_snapshot_privilege(
     session: &mut dyn CaptureSession,
 ) -> Result<(), ExecutionError> {
-    let mut holds_role = false;
+    let grants = global_grants(session)?;
+    if grants.hold(&["RELOAD", "FLUSH_TABLES"]) {
+        Ok(())
+    } else {
+        Err(refused(
+            PRIVILEGE_CODE,
+            "The first read of a table needs RELOAD on *.*.".to_string(),
+        ))
+    }
+}
+
+/// Refuse an account that cannot read the binary log: its position needs `REPLICATION CLIENT`
+/// (`BINLOG MONITOR` on MariaDB, or `SUPER`), and its events need `REPLICATION SLAVE`.
+pub(crate) fn require_replication_privileges(
+    session: &mut dyn CaptureSession,
+) -> Result<(), ExecutionError> {
+    let grants = global_grants(session)?;
+    let mut missing = Vec::new();
+    if !grants.hold(&["REPLICATION SLAVE", "REPLICATION REPLICA"]) {
+        missing.push("REPLICATION SLAVE");
+    }
+    if !grants.hold(&["REPLICATION CLIENT", "BINLOG MONITOR", "SUPER"]) {
+        missing.push("REPLICATION CLIENT");
+    }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(refused(
+            PRIVILEGE_CODE,
+            format!("Capture needs {} on *.*.", missing.join(" and ")),
+        ))
+    }
+}
+
+/// The privileges the account holds on `*.*`, and whether it holds a role, which is not expanded.
+struct GlobalGrants {
+    privileges: Vec<String>,
+    holds_role: bool,
+}
+
+impl GlobalGrants {
+    /// Whether one of `names` may be held: granted, or possibly through a role.
+    fn hold(&self, names: &[&str]) -> bool {
+        self.holds_role
+            || self.privileges.iter().any(|granted| {
+                granted.contains("ALL PRIVILEGES")
+                    || names.iter().any(|name| granted.contains(name))
+            })
+    }
+}
+
+fn global_grants(session: &mut dyn CaptureSession) -> Result<GlobalGrants, ExecutionError> {
+    let mut found = GlobalGrants {
+        privileges: Vec::new(),
+        holds_role: false,
+    };
     for row in session.text_rows(GRANTS_SQL)? {
         let Some(grant) = row.into_iter().next().flatten() else {
             continue;
         };
         let upper = grant.to_ascii_uppercase();
         let Some((privileges, _)) = upper.split_once(" ON ") else {
-            holds_role = holds_role || upper.starts_with("GRANT ");
+            found.holds_role = found.holds_role || upper.starts_with("GRANT ");
             continue;
         };
-        if upper.contains(" ON *.* ")
-            && (privileges.contains("ALL PRIVILEGES")
-                || privileges.contains("RELOAD")
-                || privileges.contains("FLUSH_TABLES"))
-        {
-            return Ok(());
+        if upper.contains(" ON *.* ") {
+            found.privileges.push(privileges.to_string());
         }
     }
-    if holds_role {
-        Ok(())
-    } else {
-        Err(ExecutionError::Configuration)
-    }
+    Ok(found)
 }
 
 fn read_binlog_status(session: &mut dyn CaptureSession) -> Result<BinlogCoord, ExecutionError> {
@@ -1204,13 +1297,51 @@ mod tests {
                 ..FakeSession::default()
             })
         };
-        check(vec!["GRANT SELECT, REPLICATION CLIENT ON *.* TO `u`@`%`"]).unwrap_err();
+        assert!(refused_with(
+            check(vec!["GRANT SELECT, REPLICATION CLIENT ON *.* TO `u`@`%`"]),
+            PRIVILEGE_CODE
+        ));
         check(vec!["GRANT ALL PRIVILEGES ON `app`.* TO `u`@`%`"]).unwrap_err();
         check(vec!["GRANT SELECT, RELOAD ON *.* TO `u`@`%`"]).unwrap();
         check(vec!["GRANT SELECT, FLUSH_TABLES ON *.* TO `u`@`%`"]).unwrap();
         check(vec!["GRANT ALL PRIVILEGES ON *.* TO `u`@`%`"]).unwrap();
         // A role is not expanded, so the check cannot refuse on it.
         check(vec!["GRANT `reader`@`%` TO `u`@`%`"]).unwrap();
+    }
+
+    fn refused_with(result: Result<(), ExecutionError>, code: &str) -> bool {
+        matches!(result, Err(ExecutionError::SourceRefused(refusal)) if refusal.code == code)
+    }
+
+    #[test]
+    fn the_check_refuses_an_account_that_cannot_read_the_binary_log() {
+        let check = |grants: Vec<&'static str>| {
+            require_replication_privileges(&mut FakeSession {
+                grants,
+                ..FakeSession::default()
+            })
+        };
+        let Err(ExecutionError::SourceRefused(refusal)) =
+            check(vec!["GRANT SELECT, RELOAD ON *.* TO `u`@`%`"])
+        else {
+            panic!("no replication privilege passed");
+        };
+        assert_eq!(refusal.code, PRIVILEGE_CODE);
+        assert_eq!(
+            refusal.detail,
+            "Capture needs REPLICATION SLAVE and REPLICATION CLIENT on *.*."
+        );
+        assert!(refused_with(
+            check(vec!["GRANT REPLICATION SLAVE ON *.* TO `u`@`%`"]),
+            PRIVILEGE_CODE
+        ));
+        check(vec![
+            "GRANT RELOAD, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO `u`@`%`",
+        ])
+        .unwrap();
+        check(vec!["GRANT REPLICATION SLAVE, SUPER ON *.* TO `u`@`%`"]).unwrap();
+        check(vec!["GRANT ALL PRIVILEGES ON *.* TO `u`@`%`"]).unwrap();
+        check(vec!["GRANT `capture`@`%` TO `u`@`%`"]).unwrap();
     }
 
     #[test]
@@ -1279,17 +1410,24 @@ mod tests {
                     entry.1 = value;
                 }
             }
+            let Err(ExecutionError::SourceRefused(refusal)) = settings_check(&settings) else {
+                panic!("{name}={value} must be refused");
+            };
+            assert_eq!(refusal.code, SETTINGS_CODE, "{name}={value}");
             assert!(
-                matches!(
-                    settings_check(&settings),
-                    Err(ExecutionError::Configuration)
-                ),
-                "{name}={value} must be refused"
+                refusal.detail.starts_with(&format!("{name} must be ")),
+                "{}",
+                refusal.detail
+            );
+            assert!(
+                refusal.detail.ends_with(&format!(" and is {value}.")),
+                "{}",
+                refusal.detail
             );
         }
-        assert!(matches!(
+        assert!(refused_with(
             settings_check(&[("log_bin", "ON"), ("binlog_format", "ROW")]),
-            Err(ExecutionError::Configuration)
+            SETTINGS_CODE
         ));
     }
 
@@ -1648,5 +1786,28 @@ mod tests {
                 .unwrap();
             c.disconnect().await.unwrap();
         });
+    }
+
+    #[test]
+    fn a_dynamic_stream_reads_by_the_kind_of_cursor_it_names() {
+        let entry = json!({"name":"orders","sync_mode":"incremental","cursor_field":"updated_at","cursor_kind":"datetime"});
+        let compile = |pipeline: Value, cdc| compile_dynamic_document(&pipeline, "shop", cdc);
+        let plan = compile(json!({"streams":[entry]}), false).unwrap();
+        assert_eq!(
+            plan.streams[0].cursor_kind,
+            Some(SourceCursorKind::Datetime)
+        );
+        assert_eq!(plan.adapter_plan["queries"][0]["cursor_kind"], "datetime");
+        // Change capture reads the log, whatever the stream says about a column.
+        let captured = compile(json!({"streams":[entry]}), true).unwrap();
+        assert_eq!(
+            captured.streams[0].cursor_kind,
+            Some(SourceCursorKind::SyncToken)
+        );
+        let alone = json!({"streams":[{"name":"orders","cursor_kind":"datetime"}]});
+        assert_eq!(
+            compile(alone, false).unwrap_err().code,
+            "CLY-MYSQL-CURSOR-KIND-INVALID"
+        );
     }
 }

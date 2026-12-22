@@ -91,6 +91,9 @@ pub(crate) struct CreateArgs {
     /// The sync mode of a selected stream that names none. Default full_refresh; incremental for files and with replication_method=cdc.
     #[arg(long, value_parser = ["full_refresh", "incremental"])]
     mode: Option<String>,
+    /// Read a database table by a column, only new or updated rows: NAME=COLUMN, with `:datetime` or `:incrementing` when the source cannot be read now. Repeatable.
+    #[arg(long = "cursor", value_name = "NAME=COLUMN")]
+    cursor: Vec<String>,
     /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
@@ -126,6 +129,8 @@ struct Done {
     suggested: Vec<String>,
     /// The source reads only what changed: each change is a row.
     changes: bool,
+    /// A table is read by a column: each run takes its new and updated rows.
+    by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
     /// With `--plan`: the Pipeline document that was not written.
@@ -196,6 +201,7 @@ fn chosen_lines(done: &Done) -> String {
         let effect = match mode.as_str() {
             "overwrite" => ": each run replaces the rows",
             "append" if done.changes => ": each change is a row",
+            "append" if done.by_column => ": each run adds the new and updated rows",
             "append" => ": each run adds rows",
             _ => "",
         };
@@ -863,16 +869,28 @@ fn create(
     if !problems.is_empty() {
         return Err(problems);
     }
-    // Whole tables or only changes: asked where the type reads both and no flag chose.
+    // Whole tables, new or updated rows, or changes: asked where no flag chose.
+    let mut ask_columns = false;
     if asking
         && !source_block.config.contains_key("replication_method")
-        && database::offers_changes(&source_side.schema)
-        && database::ask_changes(prompter)?
+        && args.cursor.is_empty()
+        && database::reads_tables(kind)
+        && database::declared_streams(kind, &document).is_empty()
     {
-        source_block
-            .config
-            .insert("replication_method".to_owned(), json!("cdc"));
-        asked = true;
+        let offered = database::offers_changes(&source_side.schema);
+        match database::ask_reading(prompter, offered)? {
+            database::Reading::Tables => {}
+            database::Reading::New => {
+                ask_columns = true;
+                asked = true;
+            }
+            database::Reading::Changes => {
+                source_block
+                    .config
+                    .insert("replication_method".to_owned(), json!("cdc"));
+                asked = true;
+            }
+        }
     }
     let changes = database::reads_changes(&source_block.config);
 
@@ -941,7 +959,7 @@ fn create(
         } else {
             "full_refresh"
         });
-    let chosen = if args.stream.is_empty() {
+    let mut chosen = if args.stream.is_empty() {
         choose_all(&offered, default_mode)
     } else {
         choose_named(&offered, &args.stream, default_mode).map_err(|message| {
@@ -953,19 +971,22 @@ fn create(
             )]
         })?
     };
-    // A table read by a cursor names the column in the Pipeline, which no flag gives.
-    if !changes
-        && database::reads_tables(kind)
-        && database::declared_streams(kind, &document).is_empty()
-        && chosen.iter().any(|item| item.mode == "incremental")
-    {
-        return Err(vec![Problem::new(
-            "CLY-PIPELINE-STREAM-INVALID",
-            "pipeline",
-            "/extract/streams",
-            "An incremental table is read by a cursor_field: create it as full_refresh, then set sync_mode: incremental and cursor_field in the Pipeline; or read only changes with --source-value replication_method=cdc.",
-        )]);
-    }
+    let reads = database::Reads {
+        kind,
+        changes,
+        declared: !database::declared_streams(kind, &document).is_empty(),
+        requests: &args.stream,
+        mode: args.mode.as_deref(),
+        deduped: (args.write_mode.as_deref()).is_some_and(|mode| mode.ends_with("_deduped")),
+        ask_columns,
+    };
+    let read_plan = database::plan_reads(
+        &reads,
+        &mut chosen,
+        &mut args.cursor,
+        || database::read_catalog(&source_side.id, &manifest.bytes, &source_block),
+        prompter,
+    )?;
     // A full refresh reads everything again: appending it would add every row once more each run.
     let write_mode = args.write_mode.clone().unwrap_or_else(|| {
         let full_refresh = chosen.iter().all(|item| item.mode == "full_refresh");
@@ -979,7 +1000,8 @@ fn create(
     // stream the manifest gives no schema is written as an open object, which the Pipeline has to say.
     let streams: Vec<Value> = chosen
         .iter()
-        .map(|item: &Chosen| {
+        .zip(&read_plan.tables)
+        .map(|(item, read): (&Chosen, _)| {
             let mut stream = json!({"name": item.stream.name, "sync_mode": item.mode});
             if let Some(namespace) = &item.stream.namespace {
                 stream["namespace"] = json!(namespace);
@@ -993,6 +1015,7 @@ fn create(
             if !built_in && declared.is_none_or(|found| found.json_schema.is_none()) {
                 stream["schema"] = json!({"type": "object"});
             }
+            read.write(&mut stream);
             stream
         })
         .collect();
@@ -1019,6 +1042,9 @@ fn create(
     }
     if built_in && extract.get("output").is_some() {
         extract["output"]["schema"] = json!({"type": "object"});
+        if !read_plan.key_columns.is_empty() {
+            extract["output"]["schema"]["properties"] = Value::Object(read_plan.key_columns);
+        }
     }
     let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
@@ -1132,6 +1158,7 @@ fn create(
         write_mode: destination_side.as_ref().map(|_| write_mode),
         suggested,
         changes,
+        by_column: !args.cursor.is_empty(),
         notes,
         planned,
     })
@@ -1352,6 +1379,9 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     }
     if let Some(mode) = &args.mode {
         parts.push(format!("--mode {mode}"));
+    }
+    for cursor in &args.cursor {
+        parts.push(format!("--cursor {}", quote(cursor)));
     }
     if let Some(mode) = &args.write_mode {
         parts.push(format!("--write-mode {mode}"));

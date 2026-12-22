@@ -88,9 +88,12 @@ neither is compatible with `ssl_mode: disable`. The database user should have re
 The adapter supports full refresh and two cursor kinds. An integer
 incrementing cursor (`cursor_kind: incrementing`, the default) reads an
 `int2`, `int4` or `int8` column. A datetime cursor (`cursor_kind: datetime`)
-reads a `timestamp` or `timestamptz` column; the committed state is an RFC
-3339 UTC string, and the page predicate uses the column's own type. A
-datetime stream declares it next to the cursor:
+reads a `date`, `timestamp` or `timestamptz` column; the committed state is an
+RFC 3339 UTC string, and the bound is sent with the column's own type. How ties,
+time zones and NULL are treated is in
+[database cursor columns](README.md#cursor-columns-of-database-sources). A
+stream of the manifest declares it next to the cursor (without `streams` in the
+manifest, the same two lines go in the stream of the Pipeline):
 
 ```yaml
 streams:
@@ -110,7 +113,8 @@ streams:
           type: string
           format: date-time
 ```
- Each query streams rows into batches of at most 512 records and
+
+Each query streams rows into batches of at most 512 records and
 enforces the run's response-byte limit per serialized record together with the
 shared total-byte, record, page, and deadline limits. PostgreSQL computes the
 serialized row size, and oversized row contents are rejected before transfer to
@@ -203,17 +207,16 @@ unsupported type changes reject. Concurrent DDL is not a supported migration
 protocol. Timestamp payloads retain server formatting and timezone behavior;
 JSON timestamp strings receive no implicit timezone conversion.
 
-## Integer cursor boundaries and resource limits
+## Cursor boundaries and resource limits
 
-An incremental cursor must be an int2/int4/int8 column with non-null values. Its
-values must increase across new source changes. Resumed reads use `cursor >
-committed_cursor`; comparisons support the entire signed 64-bit state range,
-also for smaller integer columns. Imported decimal-string states retain the
-same int64 bounds. Existing ties above a boundary are read together, but a
-record arriving later at or below the committed boundary is excluded. Updates
-must advance the cursor, deletes are not detected, and neither a timestamp
-tie policy nor CDC is implied. A full-refresh snapshot does not advance an
-incremental cursor.
+A cursor column must not hold NULL. Resumed reads use `cursor > committed_cursor`
+for an integer column and `cursor >= committed_cursor` for a date or time column,
+where the rows already delivered at that instant are left out
+([database cursor columns](README.md#cursor-columns-of-database-sources)). Integer
+comparisons support the entire signed 64-bit state range, also for smaller integer
+columns, and imported decimal-string states retain the same int64 bounds. Updates
+must move the cursor forward, deletes are not detected, and a cursor is not change
+capture. A full-refresh snapshot does not advance an incremental cursor.
 
 The response-byte limit caps each server-encoded record and the sum of encoded
 record bytes in a batch. The total-byte budget spans all selected streams.

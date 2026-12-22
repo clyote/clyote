@@ -173,7 +173,17 @@ clyote create pipeline pokemon --source pokeapi --destination local
 ```
 
 A database is read the same way. Name each table with `--stream SCHEMA.TABLE`; at a terminal the command
-lists the tables of the database and asks which, and whether to read whole tables or only what changed.
+lists the tables of the database and asks which, and then whether to read whole tables, only new or
+updated rows, or changes from the log. For new or updated rows it asks the column of each table and offers
+the ones with a fitting type; `--cursor NAME=COLUMN` gives the same answer without a prompt:
+
+```sh
+clyote create pipeline shop --source mysql \
+  --source-value host=db.example.com --source-value database=shop --source-value username=reader \
+  --source-secret password=env:SHOP_DB_PASSWORD --stream shop.orders \
+  --cursor shop.orders=updated_at --write-mode append_deduped --destination local --yes
+```
+
 With `replication_method=cdc` the Pipeline is `sync_mode: incremental` and `write_mode: append`, so each
 change is a row:
 
@@ -221,7 +231,8 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
 | `--all` | Select every static stream. This is also the default when no `--stream` is given. |
-| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. A database table read by a cursor names `cursor_field` in the Pipeline, which no flag gives. |
+| `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
+| `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the key columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. |
 | `--dir PATH` | The bundle directory; defaults to the current directory. No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |

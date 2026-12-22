@@ -211,6 +211,14 @@
           "help": "The sync mode of a selected stream that names none. Default full_refresh; incremental for files and with replication_method=cdc"
         },
         {
+          "long": "--cursor",
+          "value_name": "NAME=COLUMN",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "Read a database table by a column, only new or updated rows: NAME=COLUMN, with `:datetime` or `:incrementing` when the source cannot be read now. Repeatable"
+        },
+        {
           "long": "--write-mode",
           "value_name": "WRITE_MODE",
           "value_type": "string",

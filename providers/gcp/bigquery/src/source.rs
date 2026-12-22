@@ -7,9 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, Mode, SyncMode,
+    CursorColumn, DateCursor, ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, Mode,
+    SyncMode, check_cursor_column, check_cursor_nulls, parse_cursor_time,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
@@ -36,6 +38,10 @@ pub fn register_source() -> Result<bool, sources::RegistrationError> {
 impl SourceAdapter for BigQuerySource {
     fn source_type(&self) -> &'static str {
         SOURCE_TYPE
+    }
+
+    fn reads_oldest_first(&self) -> bool {
+        true
     }
 
     fn specification(&self) -> Option<Value> {
@@ -830,7 +836,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .get(s.source_index)
                 .ok_or(ExecutionError::Configuration)?;
             let url = table_url(&api_root, query)?;
-            let _ = send_json(
+            let metadata = send_json(
                 &mut context,
                 HttpMethod::Get,
                 url,
@@ -838,6 +844,26 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 None,
                 &mut requests_used,
             )?;
+            // Change capture names its own cursor, which is no column of the table.
+            if s.source_mode == SourceSyncMode::Incremental
+                && context
+                    .config
+                    .get("replication_method")
+                    .and_then(Value::as_str)
+                    != Some("cdc")
+                && let Some(field) = query["cursor_field"].as_str()
+            {
+                check_cursor_column(
+                    query["cursor_kind"].as_str() == Some("datetime"),
+                    cursor_column(&metadata, field).class(),
+                    &format!(
+                        "{}.{}",
+                        query["dataset"].as_str().unwrap_or_default(),
+                        query["table"].as_str().unwrap_or_default()
+                    ),
+                    field,
+                )?;
+            }
         }
         outcome.report.requests = requests_used;
         return Ok(outcome);
@@ -956,6 +982,59 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             None
         };
 
+        let shown = format!("{dataset}.{table}");
+        let mut column_type = String::new();
+        if incremental {
+            let field = cursor_field.ok_or(ExecutionError::Configuration)?;
+            let metadata = send_json(
+                &mut context,
+                HttpMethod::Get,
+                table_url(&api_root, query)?,
+                &token,
+                None,
+                &mut requests_used,
+            )?;
+            let column = cursor_column(&metadata, field);
+            check_cursor_column(
+                cursor_kind == CursorKind::Datetime,
+                column.class(),
+                &shown,
+                field,
+            )?;
+            if column.nullable {
+                let mut counted = json!({
+                    "query": format!(
+                        "SELECT COUNT(*) FROM `{project}.{dataset}.{table}` WHERE `{field}` IS NULL"
+                    ),
+                    "useLegacySql": false,
+                });
+                if let Some(location) = &location {
+                    counted["location"] = Value::String(location.clone());
+                }
+                let mut rows_held = None;
+                run_query_job(
+                    &mut context,
+                    &api_root,
+                    project,
+                    &token,
+                    location.as_deref(),
+                    max_results,
+                    counted,
+                    &mut requests_used,
+                    |_, _, rows| {
+                        if let Some(row) = rows.first() {
+                            rows_held = row["f"][0]["v"]
+                                .as_str()
+                                .and_then(|count| count.parse::<u64>().ok());
+                        }
+                        Ok(())
+                    },
+                )?;
+                check_cursor_nulls(rows_held.ok_or(ExecutionError::Response)?, &shown, field)?;
+            }
+            column_type = column.type_name;
+        }
+
         let mut body = build_query_request(
             project,
             dataset,
@@ -963,11 +1042,24 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             cursor_field,
             incremental,
             committed_cursor.as_ref(),
+            &column_type,
             max_results,
             location.as_deref(),
             clyote_core::sources::columns::from_plan(query)?.as_deref(),
         )?;
         let mut max_cursor: Option<CursorValue> = None;
+        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
+            let committed = match &committed_cursor {
+                Some(CursorValue::Datetime(value)) => Some(*value),
+                _ => None,
+            };
+            let delivered = context
+                .lease_supervisor
+                .as_deref_mut()
+                .map(|lease| lease.take_cursor_boundary(selected.source_index))
+                .unwrap_or_default();
+            DateCursor::resume(committed, delivered)
+        });
         let sink_index = selected.source_index;
         run_query_job(
             &mut context,
@@ -995,28 +1087,35 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                         return Err(ExecutionError::Budget);
                     }
                     if incremental && let Some(field) = cursor_field {
-                        let value = match cursor_kind {
-                            CursorKind::Incrementing => record
-                                .get(field)
-                                .and_then(Value::as_i64)
-                                .map(CursorValue::Integer),
-                            CursorKind::Datetime => record
-                                .get(field)
-                                .and_then(Value::as_str)
-                                .and_then(parse_datetime)
-                                .map(CursorValue::Datetime),
+                        let value = record.get(field).ok_or(ExecutionError::Response)?;
+                        // A row written between the count of NULL rows and this read.
+                        if value.is_null() {
+                            check_cursor_nulls(1, &shown, field)?;
                         }
-                        .ok_or(ExecutionError::Response)?;
-                        if committed_cursor
-                            .as_ref()
-                            .is_some_and(|lower| !value.follows(lower))
-                        {
-                            return Err(ExecutionError::Response);
+                        if let Some(dates) = dates.as_mut() {
+                            let at = value
+                                .as_str()
+                                .and_then(parse_cursor_time)
+                                .ok_or(ExecutionError::Response)?;
+                            if !dates.admit(at, &record)? {
+                                continue;
+                            }
+                        } else {
+                            let value = value
+                                .as_i64()
+                                .map(CursorValue::Integer)
+                                .ok_or(ExecutionError::Response)?;
+                            if committed_cursor
+                                .as_ref()
+                                .is_some_and(|lower| !value.follows(lower))
+                            {
+                                return Err(ExecutionError::Response);
+                            }
+                            max_cursor = Some(match max_cursor.take() {
+                                Some(prev) => prev.max(value),
+                                None => value,
+                            });
                         }
-                        max_cursor = Some(match max_cursor.take() {
-                            Some(prev) => prev.max(value),
-                            None => value,
-                        });
                     }
                     records_used += 1;
                     total_bytes += record_bytes;
@@ -1031,15 +1130,14 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             },
         )?;
 
-        if incremental && let Some(cursor_value) = max_cursor {
-            let (kind, value) = match cursor_value {
-                CursorValue::Integer(n) => (CursorStateKind::Incrementing, json!(n)),
-                CursorValue::Datetime(dt) => (
-                    CursorStateKind::Datetime,
-                    json!(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
-                ),
-            };
-            outcome.set_cursor_candidate(selected.source_index, kind, value)?;
+        if let Some(dates) = dates {
+            dates.finish(selected.source_index, &mut outcome)?;
+        } else if incremental && let Some(CursorValue::Integer(n)) = max_cursor {
+            outcome.set_cursor_candidate(
+                selected.source_index,
+                CursorStateKind::Incrementing,
+                json!(n),
+            )?;
         }
     }
 
@@ -1062,6 +1160,53 @@ fn table_url(api_root: &str, query: &Value) -> Result<String, ExecutionError> {
     ))
 }
 
+/// What the cursor column of a table is, as its metadata says.
+struct CursorColumnFacts {
+    /// Empty when the table has no such column, or it repeats.
+    type_name: String,
+    nullable: bool,
+}
+
+impl CursorColumnFacts {
+    fn class(&self) -> CursorColumn {
+        match self.type_name.as_str() {
+            "INTEGER" | "INT64" => CursorColumn::Integer,
+            "TIMESTAMP" | "DATETIME" | "DATE" => CursorColumn::Time,
+            _ => CursorColumn::Other,
+        }
+    }
+}
+
+fn cursor_column(table: &Value, field: &str) -> CursorColumnFacts {
+    let found = table["schema"]["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|column| column["name"].as_str() == Some(field));
+    let mode = found.and_then(|column| column["mode"].as_str());
+    CursorColumnFacts {
+        type_name: found
+            .filter(|_| mode != Some("REPEATED"))
+            .and_then(|column| column["type"].as_str())
+            .unwrap_or_default()
+            .to_ascii_uppercase(),
+        nullable: found.is_some() && mode != Some("REQUIRED"),
+    }
+}
+
+/// The type and text of a date or time bound: those of the column, so that it is compared as it
+/// is and a partition on it still prunes.
+fn time_parameter(column_type: &str, at: DateTime<Utc>) -> (&'static str, String) {
+    match column_type {
+        "DATE" => ("DATE", at.format("%Y-%m-%d").to_string()),
+        "DATETIME" => (
+            "DATETIME",
+            at.naive_utc().format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
+        ),
+        _ => ("TIMESTAMP", at.to_rfc3339_opts(SecondsFormat::Micros, true)),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_query_request(
     project: &str,
@@ -1070,6 +1215,7 @@ fn build_query_request(
     cursor_field: Option<&str>,
     incremental: bool,
     committed_cursor: Option<&CursorValue>,
+    column_type: &str,
     max_results: u64,
     location: Option<&str>,
     columns: Option<&[String]>,
@@ -1090,16 +1236,21 @@ fn build_query_request(
                     "parameterValue": { "value": n.to_string() }
                 }])),
             ),
-            Some(CursorValue::Datetime(dt)) => (
-                format!(
-                    "SELECT {select_list} FROM {fq_table} WHERE `{cursor}` > @cursor ORDER BY `{cursor}` ASC"
-                ),
-                Some(json!([{
-                    "name": "cursor",
-                    "parameterType": { "type": "TIMESTAMP" },
-                    "parameterValue": { "value": dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true) }
-                }])),
-            ),
+            // The committed instant is taken again: rows that share it may have been written
+            // since, and the ones delivered are dropped.
+            Some(CursorValue::Datetime(dt)) => {
+                let (kind, value) = time_parameter(column_type, *dt);
+                (
+                    format!(
+                        "SELECT {select_list} FROM {fq_table} WHERE `{cursor}` >= @cursor ORDER BY `{cursor}` ASC"
+                    ),
+                    Some(json!([{
+                        "name": "cursor",
+                        "parameterType": { "type": kind },
+                        "parameterValue": { "value": value }
+                    }])),
+                )
+            }
             None => (
                 format!("SELECT {select_list} FROM {fq_table} ORDER BY `{cursor}` ASC"),
                 None,
@@ -1126,7 +1277,6 @@ fn build_query_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Utc};
     use clyote_core::execution::{
         Clock, HttpPort, HttpResponse, Limits, RecordSink, SecretPort, SecretValue,
         SelectedStreamDescriptor,
@@ -1341,6 +1491,37 @@ mod tests {
         assert_eq!(
             outcome.secret_pins,
             BTreeMap::from([("access_token".to_owned(), "v1".to_owned())])
+        );
+    }
+
+    #[test]
+    fn a_date_bound_has_the_type_of_its_column() {
+        let table = json!({"schema":{"fields":[
+            {"name":"id","type":"INTEGER","mode":"REQUIRED"},
+            {"name":"updated_at","type":"TIMESTAMP","mode":"NULLABLE"},
+            {"name":"days","type":"DATE","mode":"REPEATED"}
+        ]}});
+        let id = cursor_column(&table, "id");
+        assert_eq!(id.class(), CursorColumn::Integer);
+        assert!(!id.nullable);
+        let updated = cursor_column(&table, "updated_at");
+        assert_eq!(updated.class(), CursorColumn::Time);
+        assert!(updated.nullable);
+        assert_eq!(cursor_column(&table, "days").class(), CursorColumn::Other);
+        assert_eq!(cursor_column(&table, "absent").class(), CursorColumn::Other);
+
+        let at = parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
+        assert_eq!(
+            time_parameter("TIMESTAMP", at),
+            ("TIMESTAMP", "2026-12-22T10:00:00.123456Z".to_owned())
+        );
+        assert_eq!(
+            time_parameter("DATETIME", at),
+            ("DATETIME", "2026-12-22 10:00:00.123456".to_owned())
+        );
+        assert_eq!(
+            time_parameter("DATE", at),
+            ("DATE", "2026-12-22".to_owned())
         );
     }
 }

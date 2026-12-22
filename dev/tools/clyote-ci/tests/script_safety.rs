@@ -17,14 +17,17 @@ const IAM_LABEL: &str = "575b67c1b18fd342117b05a03acfda11";
 /// credentials.
 const POSTGRES_SOURCE_RUNS: usize = 6;
 /// The cargo runs of the PostgreSQL script: the six source checks, the 37 destination checks of
-/// the adapter, the 2 end-to-end checks of the binary and the 2 stage checks (a Transform and an
-/// Enrich stage writing a table), each one exact ignored test. The logical-replication check runs
-/// only when `CLYOTE_TEST_PG_CDC_PORT` names a second server, which these tests do not set.
-const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 37 + 2 + 2;
+/// the adapter, the 2 end-to-end checks of the binary, the 3 reads of the server as a source by
+/// the binary (whole tables, an integer cursor, a date cursor) and the 2 stage checks (a Transform
+/// and an Enrich stage writing a table), each one exact ignored test. The logical-replication
+/// checks run only when `CLYOTE_TEST_PG_CDC_PORT` names a second server, which these tests do not
+/// set.
+const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 37 + 2 + 3 + 2;
 /// The cargo runs of the MySQL script: 6 adapter checks (the two source tests included), 39
-/// destination checks, the 2 end-to-end checks of the binary and the 3 operator checks (`serve`,
-/// `status`, `history`), each one exact ignored test.
-const MYSQL_CARGO_RUNS: usize = 6 + 39 + 2 + 3;
+/// destination checks, the 2 end-to-end checks of the binary, the 4 reads of the server as a
+/// source by the binary (whole tables, an integer cursor, a date cursor, the binlog) and the 3
+/// operator checks (`serve`, `status`, `history`), each one exact ignored test.
+const MYSQL_CARGO_RUNS: usize = 6 + 39 + 2 + 4 + 3;
 struct Fixture {
     temp: Temp,
     kind: String,

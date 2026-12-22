@@ -885,6 +885,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-MYSQL-CDC-PRIVILEGE` | The MySQL user of a source with change capture lacks a privilege that capture needs. | Grant the privilege the message names to the user of source.secrets, then run check again. |
+| `CLY-MYSQL-CDC-SETTINGS` | The MySQL server does not write its binary log as change capture needs it. | Change the server setting the message names, or read the tables with replication_method standard. |
 | `CLY-MYSQL-CONFIG-INVALID` | The MySQL source pipeline has a missing or invalid config object. | Provide host, database, and username in source.config. |
 | `CLY-MYSQL-CURSOR-INVALID` | A MySQL source stream cursor_field is not a safe SQL column identifier. | Set cursor_field to a valid column name. |
 | `CLY-MYSQL-CURSOR-KIND-INVALID` | A MySQL source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
@@ -1289,6 +1291,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-BUDGET-GROUP-INVALID` | budget_group is not a lowercase name of at most 64 bytes: a letter, then letters, digits, hyphens or underscores. | Write budget_group as a name such as example-api-main. |
 | `CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET` | The source names a budget_group but its manifest declares no api_budget, so there is no window to share. | Remove budget_group, or use a manifest that declares an api_budget. |
 | `CLY-SOURCE-CONFIG-INVALID` | A source-declared configuration validation failed. | Fix the config value the message names so that it satisfies the config_schema of the manifest. |
+| `CLY-SOURCE-CURSOR-NEEDS-DATETIME` | The cursor column of an incremental database stream holds dates or times, and the stream does not say cursor_kind: datetime. | Add the line cursor_kind: datetime beside cursor_field in the stream of the Pipeline. |
+| `CLY-SOURCE-CURSOR-NEEDS-INCREMENTING` | The cursor column of an incremental database stream holds integers, and the stream says cursor_kind: datetime. | Remove the line cursor_kind: datetime from the stream of the Pipeline. |
+| `CLY-SOURCE-CURSOR-NULL` | The cursor column of an incremental database stream holds NULL, and a cursor never reads such a row, so nothing was read. | Read the table whole (remove cursor_field and cursor_kind, or set sync_mode: full_refresh), or read a view that fills the column, such as COALESCE(updated_at, created_at) AS updated_at, or fill the column in the database. |
+| `CLY-SOURCE-CURSOR-TYPE-UNSUPPORTED` | The cursor column of an incremental database stream does not exist, or its type cannot be a cursor. | Name an integer, date or timestamp column of the table as cursor_field, or read the table whole. |
 | `CLY-SOURCE-DEDUPLICATION-REQUIRED` | A source that can deliver a record again needs each selected stream written with a deduplicating mode keyed only on its record column. | Set write_mode to append_deduped for the stream, with the record column as its only primary key. |
 | `CLY-SOURCE-HTTP` | A source HTTP request failed; the message gives its status, failure category, retry action and attempts. | Read the status, category and attempts in the message: fix the credentials on a 401 or 403, or run again later on a 429 or a 5xx. |
 | `CLY-SOURCE-IDENTITY-INVALID` | source_identity must be 1 to 128 ASCII letters, digits, dots, hyphens, underscores, or single slashes, and never a reference to a secret. | Set source_identity to a non-secret operator label of 1 to 128 allowed characters, or omit it. |

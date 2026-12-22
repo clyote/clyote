@@ -208,7 +208,12 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "stream",
                 Kind::TextList { secrets: false },
-                "Streams to select. Defaults to all static streams.",
+                "Streams; default all static ones.",
+            ),
+            optional(
+                "cursor",
+                Kind::TextList { secrets: false },
+                "`STREAM=COLUMN:datetime|incrementing`.",
             ),
             optional(
                 "mode",

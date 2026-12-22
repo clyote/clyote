@@ -1,6 +1,6 @@
 # MySQL source
 
-The `mysql` source type reads tables of a MySQL database. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads the binlog instead.
+The `mysql` source type reads tables of a MySQL database. A stream with a `cursor_field` can run `incremental`; with `replication_method: cdc` it reads the binlog instead. How the cursor column is read: [database cursor columns](README.md#cursor-columns-of-database-sources).
 
 - [Change capture](../change-capture.md): what MySQL needs for the binlog and what it refuses.
 - [MySQL destination](../destinations/mysql.md): the destination that takes change records.

@@ -37,12 +37,13 @@ pub enum CursorKind {
 }
 
 impl CursorKind {
-    /// The parameter type for the exclusive lower bound of a native incremental query.
+    /// The parameter type for the lower bound of a native incremental query.
     pub fn sql_parameter_type(self, column_type: &str) -> Option<&'static str> {
         match (self, column_type) {
             (Self::Incrementing, "int2" | "int4" | "int8") => Some("bigint"),
             (Self::Datetime, "timestamp") => Some("timestamp"),
             (Self::Datetime, "timestamptz") => Some("timestamptz"),
+            (Self::Datetime, "date") => Some("date"),
             _ => None,
         }
     }
@@ -174,7 +175,11 @@ mod tests {
             CursorKind::Datetime.sql_parameter_type("timestamptz"),
             Some("timestamptz")
         );
-        assert_eq!(CursorKind::Datetime.sql_parameter_type("date"), None);
+        assert_eq!(
+            CursorKind::Datetime.sql_parameter_type("date"),
+            Some("date")
+        );
+        assert_eq!(CursorKind::Datetime.sql_parameter_type("time"), None);
         assert_eq!(CursorKind::Incrementing.sql_parameter_type("numeric"), None);
     }
 

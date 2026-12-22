@@ -543,6 +543,7 @@ pub(super) fn extract(
         // A note left by an earlier run of this process is not this run's.
         let _ = clyote_core::sources::failure::take_failure();
         let _ = clyote_core::sources::failure::take_refused_host();
+        let _ = clyote_core::sources::failure::take_refused_source();
         let _ = clyote_core::schema_drift::take_applied();
         let _ = clyote_core::schema_drift::take_refused();
         let _ = clyote_core::schema_drift::take_undeclared();
@@ -576,6 +577,7 @@ pub(super) fn extract(
         })();
         let step_failure = clyote_core::sources::failure::take_failure();
         let refused_host = clyote_core::sources::failure::take_refused_host();
+        let refused_source = clyote_core::sources::failure::take_refused_source();
         // What the schema drift check decided for this run: a refusal is printed with the field
         // and the types it names, and an applied change goes into the run's status output.
         let drift_applied = clyote_core::schema_drift::take_applied();
@@ -649,6 +651,12 @@ pub(super) fn extract(
             console.err(&failure.to_string());
             if let Some(line) = refused_host_line(&failure.code, refused_host.as_deref()) {
                 console.err(&line);
+            }
+            if let Some(line) = refused_source
+                .as_deref()
+                .filter(|line| line.starts_with(&failure.code))
+            {
+                console.err(line);
             }
         }
         let committed_attempt_id = committed_attempt(&result);
