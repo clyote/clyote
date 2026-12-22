@@ -102,7 +102,13 @@ fn four_words_hand_over_to_four_executables_and_no_other_word_does() {
 fn the_install_hint_of_each_forwarded_tool_names_the_override_and_fits_one_line() {
     for (_, tool) in FORWARDED {
         assert!(tool.install.contains(tool.bin_env), "{}", tool.install);
-        assert!(tool.install.contains(tool.command), "{}", tool.install);
+        // `transform` is no command word, so its hint names the build feature, not a command.
+        let names = if tool.name == TRANSFORM.name {
+            "the feature `transform`"
+        } else {
+            tool.command
+        };
+        assert!(tool.install.contains(names), "{}", tool.install);
         assert!(!tool.install.contains("PATH"), "{}", tool.install);
         assert!(tool.install.chars().count() <= 160, "{}", tool.install);
     }
@@ -227,10 +233,12 @@ fn a_sibling_of_another_release_or_product_is_refused_before_it_runs() {
             skewed.contains(&format!("reported {} 0.0.1-other", tool.command)),
             "{skewed}"
         );
-        assert!(
-            skewed.contains(&format!("Expected {} {version}", tool.command)),
-            "{skewed}"
-        );
+        let expected = if tool.name == TRANSFORM.name {
+            format!("Expected the transform stage of release {version}")
+        } else {
+            format!("Expected {} {version}", tool.command)
+        };
+        assert!(skewed.contains(&expected), "{skewed}");
         assert!(skewed.contains(tool.bin_env), "{skewed}");
 
         scratch.sibling("install", tool.name, "clyote-other", version);

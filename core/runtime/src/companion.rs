@@ -106,7 +106,7 @@ pub const TRANSFORM: Tool = Tool {
     command: clyote_core::product::command::TRANSFORM,
     probe: Probe::Json,
     subcommands: &["run", "serve", "develop", "validate", "completions", "help"],
-    install: "Use a `clyote` built with the feature `transform`, which the default build holds.",
+    install: "Use a `clyote` built with the feature `transform`, which the default build holds, and unset CLYOTE_TRANSFORM_BIN if it is set.",
 };
 
 /// `clyote enrich`, the enrichment companion.

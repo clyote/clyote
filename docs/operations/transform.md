@@ -360,7 +360,7 @@ Where such a build looks for a `clyote-transform` executable to run a stage, in 
 `PATH` is not searched. Before it starts an executable, `clyote` runs `--version --json` on it and requires the same product and
 version as its own: another release exits `2` with `CLY-COMPANION-INCOMPATIBLE`, and the executable does not run. When none is found,
 the command exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it searched and what to do:
-"Use a `clyote` built with the feature `transform`, which the default build holds."
+"Use a `clyote` built with the feature `transform`, which the default build holds, and unset CLYOTE_TRANSFORM_BIN if it is set."
 (`core/runtime/src/companion.rs`). The release image holds the transform stages.
 
 ## Transform stages in a serve project
