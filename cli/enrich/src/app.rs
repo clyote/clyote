@@ -287,8 +287,11 @@ fn dispatch(cli: Cli) -> ExitCode {
             print_schema,
         } => {
             let quiet = args.json || cli.quiet;
-            match name.apply(&mut args.pipeline, "enrich validate", quiet) {
-                Ok(()) => match print_schema {
+            match clyote_runtime::companion::receive_candidate().and_then(|candidate| {
+                name.apply(&mut args.pipeline, "enrich validate", quiet)
+                    .map(|()| candidate)
+            }) {
+                Ok(_candidate) => match print_schema {
                     Some(table) => crate::validate::print_schema(&args, &table),
                     None => validate(&args),
                 },

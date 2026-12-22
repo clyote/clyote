@@ -116,6 +116,18 @@ const TYPED_CONFIRM: Property = required("confirm", Kind::Confirm, CONFIRM);
 
 const OPTIONAL_CONFIRM: Property = optional("confirm", Kind::Confirm, CONFIRM);
 const OPERATION: Property = optional("operation", Kind::Text, "Classification operation name.");
+/// `--plan` of a command that writes files.
+const WRITE_PLAN: Property = optional(
+    "plan",
+    Kind::Boolean,
+    "Say what would be written, and write nothing.",
+);
+/// `plan` of a tool whose command always runs with `--plan`.
+const ALWAYS_PLAN: Property = optional(
+    "plan",
+    Kind::Boolean,
+    "No effect: this tool writes no file.",
+);
 
 mod repair;
 use repair::{LIST_REPAIRS, REPAIR};
@@ -208,6 +220,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Output write mode.",
             ),
             optional("force", Kind::Boolean, "Replace existing generated files."),
+            WRITE_PLAN,
         ],
         call: create_pipeline,
     },
@@ -293,6 +306,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "With `from_registry`: replace the bundle's manifest when it differs. Stored cursors are kept.",
             ),
             DIR,
+            WRITE_PLAN,
         ],
         call: create_manifest,
     },
@@ -415,11 +429,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Text,
                 "Model prices for reporting, `INPUT_TEXT,INPUT_AUDIO,OUTPUT`, USD per million tokens.",
             ),
-            optional(
-                "plan",
-                Kind::Boolean,
-                "Say what would be written, and write nothing.",
-            ),
+            WRITE_PLAN,
         ],
         call: create_stage,
     },
@@ -591,6 +601,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Boolean,
                 "Replace pagination a stream already has. Default: leave it.",
             ),
+            ALWAYS_PLAN,
         ],
         call: detect_pagination,
     },
@@ -627,6 +638,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Boolean,
                 "Replace a schema a stream already has. Default: leave it.",
             ),
+            ALWAYS_PLAN,
         ],
         call: infer_schema,
     },
