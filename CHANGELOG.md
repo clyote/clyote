@@ -36,7 +36,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - **`validate`, `sample`, `show pipeline` and `status` cover the stages.** `validate` plans the SQL of a transform stage against the columns of its input.
 - **`clyote mcp install` and `clyote mcp remove`** (experimental) register the MCP server in an AI client, with a skill, a subagent and a plugin marketplace for clients that take them. The other entries and comments of the client's file stay, the previous entry is put back when the client's command fails, and a file the client could not read is refused.
 - **Enrich provider `chat_completions`** (experimental): any endpoint that answers the common chat-completions request, a local model included. Its address is part of the cache identity. An answer without `usage` is charged as the estimated input plus the maximum output.
-- **`pagination.start_cursor`,** and `--param` and `--header` on `create manifest`.
+- **`pagination.start_cursor`,** and `--param` and `--header` on `create manifest`. With `--from-openapi` its options say what differs from the document: the address, the login, headers, one stream, where the records are and the primary key.
 - **A warning when the source has pages the run did not read,** from `run`, `sample` and `check`, which names `detect pagination`. With `--json` it is in `warnings`.
 - **`export --stage`** reads the tables a transform or enrich stage wrote. `export` says on standard error when it leaves rows out, how many, and which streams it did not reach.
 - **A mistyped command names the one it meant.**
@@ -53,7 +53,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - Without `model.pricing` the cost of an enrich stage is said to be unknown, not zero; JSON adds `cost_unknown`.
 - `--backfill` takes classifications beside analysis fields. It writes the rows again and pays only for results that are not cached; a name it cannot fill is refused (`ENR-BACKFILL-NAME`).
 - A refusal names the field, with the closest name when one is misspelled.
-- MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed. A stage that another run holds is `busy`, not failed. The status tools read a local destination inside the working directory, and `export` returns a bounded list of rows with the total.
+- MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed, and so does `enrich_taxonomy_propose`. A stage that another run holds is `busy`, not failed. The status tools read a local destination inside the working directory, and `export` returns a bounded list of rows with the total.
 - Enrich column types are checked before any model call, and the `schema` of an enrich output is optional. A row that does not fit ends the run with `ENR-OUTPUT-INVALID`, which is not retryable and names the column and both types. Results already paid for stay in the cache.
 - An address that holds a credential is refused before any request.
 - The default build reads and writes S3, Azure Blob Storage, BigQuery, MySQL and SQL Server, and writes PostgreSQL.
@@ -66,6 +66,8 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 ### Fixed
 
 - `create stage --kind enrich` failed in 0.2.0.
+- A stage run with the Pipeline's digest pinned (`CLYOTE_PIPELINE_CONFIG_SHA256`, or `sha256` in a `serve` project) was always refused. This stopped every enrich run through MCP.
+- An enrich stage could not name the key of its model endpoint: `api_key_secret` was refused as an inline secret. It takes a reference such as `env:MODEL_KEY`, and a key that cannot be read stops the run before the first call.
 - Rows that waited for a taxonomy were never classified. The first run after the approval now classifies them, a stage in which nothing can run yet reads and writes nothing, and a stage that reads it waits too. [Upgrading](docs/operations/upgrading.md#enrich-stages-that-waited-for-labels) says what to do with rows 0.2 wrote.
 - A manifest without pagination loaded only the first page and said nothing when the API kept its paging fields inside another object.
 - `sample --show` showed no rows.
