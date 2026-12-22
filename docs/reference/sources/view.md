@@ -128,8 +128,8 @@ fails with one of these codes, and the cursor does not advance.
   another schema version, so the run does not start from it and reads nothing. Reset the stream:
 
   ```sh
-  clyote state reset --pipeline <pipeline-file> \
-    --stream-key <stream-key> --confirm <stream-key>
+  clyote reset state --pipeline <pipeline-file> \
+    --stream <stream-key> --confirm <stream-key>
   ```
 
   The next run reads the whole origin view again, from its first object. Rows the destination

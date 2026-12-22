@@ -267,15 +267,20 @@ fn dry_run_reaches_a_listed_host_over_plain_http() {
 #[test]
 fn every_command_that_sends_requests_prints_the_warning_to_stderr_only() {
     let workspace = Workspace::new("warn-all");
-    for command in ["read", "check", "discover", "sample"] {
-        // The server is not joined: `discover` may send nothing, and the warning must not
+    for (command, words) in [
+        ("sample --all", &["sample", "--all"][..]),
+        ("check", &["check", "--only=source"][..]),
+        ("list streams", &["list", "streams"][..]),
+        ("sample", &["sample"][..]),
+    ] {
+        // The server is not joined: `list streams` may send nothing, and the warning must not
         // depend on a request.
         let (port, _server) = plain_server(1);
         let url = format!("http://127.0.0.1:{port}/");
         let listed = format!("network:\n  insecure_http_hosts: [\"127.0.0.1:{port}\"]\n");
         let output = clyote(
             &workspace,
-            &[command],
+            words,
             &source(&url, false),
             &pipeline(&listed, false),
         );
@@ -296,8 +301,8 @@ fn every_command_that_sends_requests_prints_the_warning_to_stderr_only() {
             !stdout.contains("plain HTTP") && !stdout.contains("Insecure host"),
             "{command} polluted stdout:\n{stdout}"
         );
-        // Every stdout line of `read` and `discover` stays one JSON document.
-        if command == "read" || command == "discover" {
+        // Every stdout line of `sample --all` and `list streams` stays one JSON document.
+        if command == "sample --all" || command == "list streams" {
             for line in stdout.lines() {
                 serde_json::from_str::<serde_json::Value>(line)
                     .unwrap_or_else(|_| panic!("{command}: not JSON: {line}"));

@@ -403,7 +403,7 @@ In a `--max-runs` chain later runs reuse the configuration, so their `clyote.loa
 | `clyote.publish` | `clyote.run` | post-commit publication when selected | none |
 | `clyote.streaming.batch` | `clyote.run` | collect one streaming batch | none |
 | `clyote.<command path>` (the [command table](#clyote-commands) lists each name) | none | one `clyote` command that has no span of its own | `outcome` (`succeeded`, `failed`, `cancelled`), and `code` when it failed |
-| `clyote.source.pull` | none | one `clyote source pull` command | `outcome` (`succeeded`, `failed`) |
+| `clyote.source.pull` | none | one `clyote create manifest --from-registry` command | `outcome` (`succeeded`, `failed`) |
 | `clyote.repair.window` | `clyote.repair.run` | read a repair window and commit its progress when due | none |
 | `clyote.repair.partition` | `clyote.repair.run` | read one partition of one window of a repair of a stream with partitions (Status is Error when the read fails) | none |
 | `clyote.repair.merge` | `clyote.repair.run` | merge one window of an `append_deduped` repair into the committed view on an object store (Status is Error when the read or the merge fails) | none |
@@ -518,7 +518,7 @@ Meter `clyote`.
 | `clyote.schema.field_changes` | counter | `{field}` | `pipeline_id`, `change_type` (`nulled`, `coerced`), `reason_type` (`type_mismatch`): the values the mapper wrote as null because their JSON type is not the column's (`nulled`), and the values `schema_normalization: default` converted to the column's type (`coerced`). |
 | `clyote.cdc.records` | counter | `{record}` | `pipeline_id`, `operation` (`read`, `insert`, `update`, `delete`, `truncate`) |
 | `clyote.cdc.lag` | histogram | `s` | `pipeline_id`, `operation` (`insert`, `update`, `delete`, `truncate` when a position timestamp is available) |
-| `clyote.start_failures` | counter | `{failure}` | `class` (`validation`, `configuration`, `arguments`, `secrets`, `webhook`, `resources`, `environment`, `other`); a refused `source pull` counts here too, as `arguments`, `environment` (network, answer, hash or a manifest this binary cannot load), `resources` (write) or `other` |
+| `clyote.start_failures` | counter | `{failure}` | `class` (`validation`, `configuration`, `arguments`, `secrets`, `webhook`, `resources`, `environment`, `other`); a refused `create manifest --from-registry` counts here too, as `arguments`, `environment` (network, answer, hash or a manifest this binary cannot load), `resources` (write) or `other` |
 | `clyote.partition_states.evicted` | counter | `{state}` | `pipeline_id`, `reason` (`unresolved`, `oldest`) |
 | `clyote.cursor.beyond_ceiling.records` | counter | `{record}` | `pipeline_id`, `action` (`clamp`, `drop`, `fail`) |
 | `clyote.run.soft_stop` | counter | `{stream}` | `pipeline_id` (one per stream that stopped opening request windows at the run's soft stop; see [Soft stop](#soft-stop)) |
@@ -755,8 +755,8 @@ log, and carry no row, no key and no object name.
   `clyote.repair.replace.failures` adds one under the same `step`, and the span
   `clyote.repair.replace` ends with Status Error.
 - A deferred event means the swap landed and the delete did not: the superseded objects stay in the
-  repair's record (`pipelines/<id>/repair-superseded.json`) until the next `repair run` of the
-  pipeline or `repair abandon` deletes them. The counter adds one under `step` `delete`.
+  repair's record (`pipelines/<id>/repair-superseded.json`) until the next `repair` of the
+  pipeline or `repair --abandon` deletes them. The counter adds one under `step` `delete`.
 - A kept event means the source read of the window succeeded and returned no rows: the period was kept as it is, nothing was deleted, and the counter `clyote.repair.replace.kept` adds one. The span `clyote.repair.replace` ends with Status Ok. A repair never empties a period because the source answered with nothing.
 - A settled event is the completion of that delete, after the commit or at the start of a later run.
   `clyote.repair.objects_deleted` adds `deleted`, and `clyote.repair.rows_removed` adds the rows of the
@@ -806,7 +806,7 @@ when a stream could have moved, in one event and one counter. The run still exit
   of the clock counts as caught up.
 - `clyote status` lists, for each stream, the run that last committed it and when that run finished
   (`streams[].last_progress_at`). A stream whose time stays old while runs succeed moves nothing.
-- A run that commits stores its assessment in its run record as `run_progress`; `clyote inspect --file`,
+- A run that commits stores its assessment in its run record as `run_progress`; `clyote show manifest`,
   `clyote status --run` and a stored outcome returned for the same key show it. An idle run stores no
   record, and a record written before the field has none: that is unknown, never `progress: false`. The
   event, the counter and the span attributes above are written by the run itself, so they cover the runs
@@ -1361,34 +1361,33 @@ jq -R -c 'fromjson? | select(.event == "clyote_destination_cleanup_failed") | {c
 
 ### `clyote` commands
 
-One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as `clyote source pull`; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
+One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as `clyote create manifest --from-registry`; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
 
 - the span `clyote.<command path>`, with the path as Clap resolves it, `.` between the words and `_` for `-` (`clyote sample` is `clyote.sample`); its Status is Error when the command fails, and `outcome` (and `code` for a failure) are attributes;
 - one `clyote.commands` count with `operation`, `outcome` and, for a failure, `code` (see the metrics table below);
 - the `clyote_command_finished` event with the same `operation`, `outcome` and `code`;
-- for a command that ends with exit code 2 (refused before it started), one `clyote.start_failures` count by class: `validation` for `clyote validate`, `other` for the rest. A command that already counts its own refusal by a more exact class (for example `repair run`) is not counted a second time.
+- for a command that ends with exit code 2 (refused before it started), one `clyote.start_failures` count by class: `validation` for `clyote validate`, `other` for the rest. A command that already counts its own refusal by a more exact class (for example `repair`) is not counted a second time.
 
 The commands that reach a network or a destination run inside the span, so the structured events they write carry its `trace_id` and `span_id`.
 
 | Span (`operation`) | Command |
 |---|---|
-| `clyote.destination.list`, `clyote.destination.describe`, `clyote.destination.check` | `clyote destination list`, `describe`, `check` |
-| `clyote.source.list`, `clyote.source.describe` | `clyote source list`, `describe` |
-| `clyote.pipeline.list`, `clyote.pipeline.create`, `clyote.pipeline.add` | `clyote pipeline list`, `create`, `add` |
-| `clyote.manifest.create`, `clyote.manifest.import`, `clyote.manifest.infer_schema`, `clyote.manifest.detect_pagination` | `clyote manifest create`, `import`, `infer-schema`, `detect-pagination` |
-| `clyote.inspect`, `clyote.discover`, `clyote.sample`, `clyote.check`, `clyote.read`, `clyote.status`, `clyote.validate` | the command of that name (`sample` is `dry_run`) |
-| `clyote.repair.plan`, `clyote.repair.run`, `clyote.repair.list`, `clyote.repair.abandon` | `clyote repair plan`, `run`, `list`, `abandon` |
-| `clyote.state.show`, `clyote.state.reset` | `clyote state show`, `reset` |
-| `clyote.iceberg.maintain` | `clyote iceberg maintain` |
+| `clyote.create.pipeline`, `clyote.create.manifest`, `clyote.create.stage` | `clyote create pipeline`, `create manifest`, `create stage` |
+| `clyote.list.pipelines`, `clyote.list.manifests`, `clyote.list.destinations`, `clyote.list.streams`, `clyote.list.runs`, `clyote.list.repairs` | `clyote list` of the same thing |
+| `clyote.show.pipeline`, `clyote.show.manifest`, `clyote.show.destination`, `clyote.show.state`, `clyote.show.run` | `clyote show` of the same thing |
+| `clyote.detect.pagination`, `clyote.infer.schema` | `clyote detect pagination`, `clyote infer schema` |
+| `clyote.validate`, `clyote.check`, `clyote.sample`, `clyote.status` | the command of that name |
+| `clyote.repair` | `clyote repair`, with `--plan` and `--abandon` too |
+| `clyote.reset.state` | `clyote reset state` |
 | `clyote.serve.token_digest` | `clyote serve token-digest` |
 
-Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), `clyote source pull` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the executable, which reports under its own service name. The hidden stubs of commands that moved (`history`, `gc`, `repartition`, `attachments`) only refuse and are not spans. `read`, `sample`, `check` and `discover` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers; no new name. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
+Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), `clyote create manifest --from-registry` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote export`, `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. An old command name only refuses and is not a span. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers; no new name. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
 
 ### Source pull events
 
-`clyote source pull` writes one `clyote_source_pull_failed` event (severity `ERROR`) when it fails, to the log and to the log export when one is set. Its fields are `code` (one of the `CLY-SOURCE-PULL-*` codes of the [diagnostics](../reference/diagnostics.md#source)), `source_id` and `source_version` (what was asked for; `null` when the argument did not parse). It carries no address, path or text of the server. A pull that works writes no event.
+`clyote create manifest --from-registry` writes one `clyote_source_pull_failed` event (severity `ERROR`) when it fails, to the log and to the log export when one is set. Its fields are `code` (one of the `CLY-SOURCE-PULL-*` codes of the [diagnostics](../reference/diagnostics.md#source)), `source_id` and `source_version` (what was asked for; `null` when the argument did not parse). It carries no address, path or text of the server. A pull that works writes no event.
 
-The command starts the OpenTelemetry providers like `run`, `check`, `read` and `serve` (the same `ProcessTelemetry`), so a pull is also one span `clyote.source.pull` with its `outcome`, one `clyote.commands` count and, when it fails, one `clyote.start_failures` count by class. The `code` label of the `clyote.commands` count and the event carry the same code, so a dashboard can join the two.
+The command starts the OpenTelemetry providers like `run`, `check`, `sample` and `serve` (the same `ProcessTelemetry`), so a pull is also one span `clyote.source.pull` with its `outcome`, one `clyote.commands` count and, when it fails, one `clyote.start_failures` count by class. The `code` label of the `clyote.commands` count and the event carry the same code, so a dashboard can join the two.
 
 ## Companion signals
 
@@ -1396,7 +1395,7 @@ The command starts the OpenTelemetry providers like `run`, `check`, `read` and `
 | --- | --- | --- |
 | `clyote transform` | `transform.run`, `transform.serve`, `transform.develop`, `transform.sample`, `transform.validate`, `transform.describe` | `outcome`, and `code` for a failure of `develop`, `sample`, `validate` or `describe` |
 | `clyote enrich` | `enrich.run`, `enrich.plan`, `enrich.eval`, `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `outcome`, and `code` for a failure of every command but `run`, `plan` and `eval` |
-| `clyote ops` | `clyote-ops.gc`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
+| `clyote ops` | `clyote-ops.gc`, `clyote-ops.repartition`, `clyote-ops.export`, `clyote-ops.history`, `clyote-ops.migrate`, `clyote-ops.iceberg`, `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts`, and the child span `clyote.migrate` | `outcome`, and `code` for a failure of `attachments` and `flat-parts`; `clyote.migrate` is a child span of `clyote-ops.migrate` (see below) |
 | `clyote mcp` | `clyote-mcp.tool.call` | `tool.name` (registered name or `unknown`), `tool.effect` (registered effect or `unknown`), `outcome`, `refusal.code` (see below) |
 
 | Meter | Name | Type | Unit | Attributes |
@@ -1484,7 +1483,7 @@ Each companion binary starts the shared OpenTelemetry providers once (`ProcessTe
 |---|---|---|---|---|
 | `clyote transform` (prefix `transform`) | `transform.develop`, `transform.sample`, `transform.validate`, `transform.describe` | `develop`, `sample`, `validate`, `describe` | `transform.run` (`run`), `transform.serve` (`serve`) | `completions`, `help` |
 | `clyote enrich` (prefix `enrich`) | `enrich.status`, `enrich.validate`, `enrich.describe`, `enrich.cache.prune`, `enrich.ledger.release`, `enrich.taxonomy.propose`, `enrich.taxonomy.approve`, `enrich.taxonomy.drift` | `status`, `validate`, `describe`, `cache prune`, `ledger release`, `taxonomy propose`, `taxonomy approve`, `taxonomy drift` | `enrich.run` (`run`), `enrich.plan` (`plan`), `enrich.eval` (`eval`) | `completions`, `help` |
-| `clyote ops` (prefix `clyote-ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.gc` (`gc`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition plan` and `repartition apply`) | `completions`, `help` |
+| `clyote ops` (prefix `clyote ops`) | `clyote-ops.attachments.inventory`, `clyote-ops.attachments.sync`, `clyote-ops.flat_parts` | `attachments inventory`, `attachments sync`, `flat-parts` | `clyote-ops.export` (`export`), `clyote-ops.gc` (`gc`), `clyote-ops.history` (`history audit` and `history index`), `clyote-ops.iceberg` (`iceberg`), `clyote-ops.migrate` (`migrate`), `clyote-ops.repartition` (`repartition plan` and `repartition apply`) | `completions`, `help` |
 
 `clyote enrich eval` (`enrich.eval`) is a command with its own span and count, like `run` and `plan`. The span of a command that reaches a store or a model is the parent of the structured events it writes, so they carry its `trace_id` and `span_id`.
 

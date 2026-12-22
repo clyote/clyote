@@ -38,7 +38,7 @@
         "stable",
         "experimental"
       ],
-      "description": "Whether the destination type may change without notice. experimental: the type has no proof against a real service or an emulator in this repository's tests (only stand-ins such as recording transports), or its behaviour is still moving; clyote destination list shows it and clyote validate prints a notice for a pipeline that uses it. stable: the type has such a proof. Stability is one fact and the evidence behind it, stated on the destination's page, is another."
+      "description": "Whether the destination type may change without notice. experimental: the type has no proof against a real service or an emulator in this repository's tests (only stand-ins such as recording transports), or its behaviour is still moving; clyote list destinations shows it and clyote validate prints a notice for a pipeline that uses it. stable: the type has such a proof. Stability is one fact and the evidence behind it, stated on the destination's page, is another."
     },
     "status": {
       "const": "unavailable",

@@ -75,7 +75,7 @@ grant access to an operator using different credentials.
 [Run status and required read access](../operations/run-status-and-logs.md)
 
 ```sh
-clyote status --pipeline PIPELINE_FILE --run-id RUN_ID --json
+clyote show run RUN_ID --pipeline PIPELINE_FILE --json
 ```
 
 Once the run succeeds, enable the timer and check the next firing:

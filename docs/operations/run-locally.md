@@ -12,12 +12,12 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote pipeline create` writes the block from flags, so the commands below produce the document shown after them. Run them from the repository root with `clyote` on the `PATH`: the `clyote` of a release archive, or the default build (`cargo build --release --locked -p clyote`, which leaves it in `target/release`). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below call `clyote ops` and `clyote transform`, which the same `clyote` holds.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them from the repository root with `clyote` on the `PATH`: the `clyote` of a release archive, or the default build (`cargo build --release --locked -p clyote`, which leaves it in `target/release`). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below call `clyote ops` and `clyote transform`, which the same `clyote` holds.
 
 ```sh
 # 1. A bundle for this guide, and one Pipeline that reads the PokeAPI manifest shipped inside the binary.
 mkdir -p target/local-guide && cd target/local-guide
-clyote pipeline create --pipeline pokeapi-raw --source pokeapi \
+clyote create pipeline --pipeline pokeapi-raw --source pokeapi \
   --destination local --destination-value path=data/raw --destination-value format=parquet \
   --write-mode append --yes
 
@@ -62,25 +62,25 @@ A rerun with the same `--idempotency-key` returns the stored outcome (`"reused":
 
 ## Export committed data
 
-Because a local store keeps objects under hashed names with a 20-byte header, use `clyote ops export` to inspect or extract committed rows without modifying the store. It is part of the `clyote` executable (`clyote ops export` is the same command), run from the same bundle:
+Because a local store keeps objects under hashed names with a 20-byte header, use `clyote export` to inspect or extract committed rows without modifying the store. It is part of the `clyote` executable (`clyote export` is the same command), run from the same bundle:
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
-clyote ops export --pipeline pipelines/pokeapi-raw/pipeline.yaml --jsonl --max-records 5
+clyote export --pipeline pipelines/pokeapi-raw/pipeline.yaml --jsonl --max-records 5
 
 # Copy each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file, one folder per stream
-clyote ops export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exported
+clyote export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exported
 ```
 
 `--stream <name>` limits either mode to one committed stream (an unknown stream exits 64 and lists the streams that exist). `--out` verifies each part's generation, size, and SHA-256 digest, strips the store header, refuses to overwrite an existing file, and prints a summary of streams, parts, bytes, and committed records. Use an output directory outside the store. `--jsonl` writes only JSON Lines to standard output in a stable order. A pipeline with no commit yet exits 1 (`pipeline_not_found`), which is what both commands print before step 3 has run.
 
 ## Derived: `clyote transform` reads that directory and writes more tables
 
-A `clyote transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run --stage ID` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote pipeline add` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when `clyote transform` is not found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote transform` beside it.
+A `clyote transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run --stage ID` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when `clyote transform` is not found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote transform` beside it.
 
 ```sh
 # 4. Add a clyote transform stage to the Pipeline. The default is one output table for the one selected stream.
-clyote pipeline add --pipeline pipelines/pokeapi-raw/pipeline.yaml --with transform
+clyote create stage --pipeline pipelines/pokeapi-raw/pipeline.yaml --kind transform
 ```
 
 The lines it adds to `pipeline.yaml` are:
@@ -264,9 +264,9 @@ The argument is written out in the [crate documentation](../../adapters/local/sr
   missing or behind its objects, and a damaged object file, instead of guessing.
 - **A store, not a tree.** Objects are kept under hashed file names so that any object name is a safe file name on
   every file system. The `file://` URIs name objects; they are not paths to open in other tools. Read the data with
-  `clyote ops export` or with `clyote transform`.
+  `clyote export` or with `clyote transform`.
 - **Throughput.** Each write syncs the file and the directory, so a local run is bound by the speed of `fsync`, not
   of the network.
 - **Not supported for a local destination:** Iceberg tables, domain events and `clyote ops repartition`. `clyote status`,
-  `clyote state reset` and `clyote ops gc` work on it; the [destination page](../reference/destinations/local.md) lists
+  `clyote reset state` and `clyote ops gc` work on it; the [destination page](../reference/destinations/local.md) lists
   the operations. Staged objects of an interrupted run stay in the directory until `clyote ops gc --delete` removes them.

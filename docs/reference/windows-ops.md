@@ -74,7 +74,7 @@ inspection commands if the destination sets a prefix.
 $pipeline = 'PIPELINE_FILE'
 $runId = '00000000-0000-0000-0000-000000000001'
 
-& $clyote status --pipeline $pipeline --run-id $runId --json
+& $clyote show run $runId --pipeline $pipeline --json
 & $clyote ops history audit --pipeline $pipeline --json
 & $clyote ops gc --pipeline $raw --json
 ```
@@ -88,7 +88,7 @@ feature. For dynamically linked executables, copy the matching Windows x86_64
 Pipeline document to `--pipeline`:
 
 ```powershell
-& $clyote status --pipeline $pipeline --run-id $runId --json
+& $clyote show run $runId --pipeline $pipeline --json
 & $clyote ops history audit --pipeline $pipeline --json
 ```
 

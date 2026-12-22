@@ -125,7 +125,7 @@ fn the_run_block_has_the_commands_the_tests_run() {
         .filter(|line| line.starts_with("clyote "))
         .map(|line| line.split_whitespace().nth(1).unwrap())
         .collect();
-    assert_eq!(commands, ["pipeline", "validate", "sample", "run"]);
+    assert_eq!(commands, ["create", "validate", "sample", "run"]);
     let network = script
         .find(FIRST_NETWORK_STEP)
         .expect("step 3 opens the commands that send requests");

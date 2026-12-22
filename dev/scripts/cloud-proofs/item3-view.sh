@@ -99,8 +99,8 @@ cloud_proof_check "step 2 derived gains exactly the newest origin object's rows"
 
 echo "proof: step 3 replay after a state reset (M3 dedup)" >&2
 set +e
-"$CLOUD_PROOF_BIN" state reset --pipeline "$DERIVED_PIPELINE" \
-    --stream-key "$CLOUD_PROOF_STREAM_KEY" --confirm-stream "$CLOUD_PROOF_STREAM_KEY" >"$OUT/reset.stdout" 2>"$OUT/reset.stderr"
+"$CLOUD_PROOF_BIN" reset state --pipeline "$DERIVED_PIPELINE" \
+    --stream "$CLOUD_PROOF_STREAM_KEY" --yes >"$OUT/reset.stdout" 2>"$OUT/reset.stderr"
 reset_status=$?
 set -e
 cloud_proof_check "step 3 state reset succeeds" "$([[ $reset_status -eq 0 ]] && echo 0 || echo 1)" "exit=$reset_status"

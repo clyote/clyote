@@ -211,7 +211,7 @@ columns are found before a run; see [`clyote transform`](../../operations/transf
 
 **Adding or changing `columns` on a stream that has a cursor.** The cursor is bound to the files document, as
 it is for every source: any change to the document, `columns` included, makes the next run refuse to start
-from that cursor, before it reads an object. Reset the stream with `clyote state reset`; the next run reads
+from that cursor, before it reads an object. Reset the stream with `clyote reset state`; the next run reads
 every object under the prefix again under the new declaration, and the deduplicated outputs converge. Putting
 the document back as it was lets the cursor work again. Declare `columns` before the first run to avoid it.
 
@@ -313,4 +313,4 @@ event's ID is stable across reruns and changes when the row changes.
 - `CLY-FILES-SCHEME-UNSUPPORTED`, `CLY-FILES-PATH-INVALID`, `CLY-FILES-PATH-CREDENTIALS`,
   `CLY-FILES-STORE-CONFIG-INVALID`: found when the document is loaded; no store is opened.
 - `CLY-EXECUTION-SOURCE-CURSOR-INVALID`: the committed token or a record it names is missing or altered.
-  Reset the stream with `clyote state reset`; the next run reads every object under the prefix again.
+  Reset the stream with `clyote reset state`; the next run reads every object under the prefix again.

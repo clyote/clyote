@@ -205,7 +205,7 @@ name, not a column (the rows carry `_clyote_partition_date`). The rows keep the 
 plain columns. Only objects already published are read: a commit whose publication has not run yet is read by a
 later run.
 
-`clyote pipeline create` writes the raw Pipeline only. Write the Pipeline with its `transform` stage
+`clyote create pipeline` writes the raw Pipeline only. Write the Pipeline with its `transform` stage
 by hand, next to the raw one, with `source.manifest` naming the view or files manifest above, and check it with
 `clyote validate`.
 
@@ -255,7 +255,7 @@ transform:
 `clyote run`, `clyote validate`, `clyote sample`, `clyote status`, `clyote show pipeline` and `clyote serve --rules` take `--stage ID`,
 which narrows them to one stage. A name that is no stage is refused (`CLY-STAGE-NOT-FOUND`). `clyote validate`
 checks every stage, with the tool's own offline check as a child for each when the tool is installed.
-`clyote pipeline add --pipeline FILE --with transform` adds a stage to a Pipeline file that exists: it inserts the
+`clyote create stage --pipeline FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
 fails. In a serve project, an entry with `stage: <stage id>` runs that stage.
 
@@ -631,7 +631,7 @@ What `clyote run` accepts:
 
 `dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote` and `clyote ops` never list `clyote transform`,
 `clyote-transform-cli` or `datafusion`, default `clyote-transform-cli` and `clyote-runtime --features gcs` never list `clyote-http`, and
-with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote-transform`, `clyote-transform-cli` or `datafusion`).
+with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote transform`, `clyote-transform-cli` or `datafusion`).
 The engine and the stage were run against real GCS with PokeAPI data, and every output was compared with an
 independent oracle. The live proof of 2026-11-18 found zero differences in any output (DataFusion against the Python oracle and against the DuckDB twin). Its full record is in the archived `datafusion-live-proof.md`.
 

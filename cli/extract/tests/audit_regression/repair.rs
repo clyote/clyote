@@ -40,9 +40,19 @@ fn with_january_missing(name: &str, backend: Backend) -> Scenario {
     scenario
 }
 
-fn repair(scenario: &Scenario, command: &str, args: &[&str]) -> Outcome {
-    let mut all = vec!["repair", command, "--pipeline", "pipeline.yaml", "--json"];
+/// Runs a repair operation on `pipeline.yaml` with `--json`: `plan` and `run` take the arguments of
+/// `repair`, `list` is `list repairs`, and `abandon` takes the id of the repair.
+fn repair(scenario: &Scenario, operation: &str, args: &[&str]) -> Outcome {
+    let words: &[&str] = match operation {
+        "plan" => &["repair", "--plan"],
+        "run" => &["repair"],
+        "list" => &["list", "repairs"],
+        "abandon" => &["repair", "--abandon"],
+        other => panic!("no command for the repair operation {other}"),
+    };
+    let mut all = words.to_vec();
     all.extend_from_slice(args);
+    all.extend(["--pipeline", "pipeline.yaml", "--json"]);
     scenario.exec(&[], &all)
 }
 
@@ -468,18 +478,10 @@ fn the_commands_are_explicit_and_have_no_default_path() {
     for args in [
         &["repair"][..],
         &["repair", "--pipeline", "pipeline.yaml"][..],
-        // `run` takes the range and the step; only a left-out `--dedup` is resolved for it.
+        // Without `--plan` the range and the step are given; only a left-out `--dedup` is resolved.
+        &["repair", "--pipeline", "pipeline.yaml", "--stream", "items"][..],
         &[
             "repair",
-            "run",
-            "--pipeline",
-            "pipeline.yaml",
-            "--stream",
-            "items",
-        ][..],
-        &[
-            "repair",
-            "run",
             "--pipeline",
             "pipeline.yaml",
             "--stream",
@@ -491,8 +493,10 @@ fn the_commands_are_explicit_and_have_no_default_path() {
             "--dedup",
             "replace",
         ][..],
-        &["repair", "run", "--dry-run", "--pipeline", "pipeline.yaml"][..],
+        &["repair", "--dry-run", "--pipeline", "pipeline.yaml"][..],
         &["repair", "abandon", "--pipeline", "pipeline.yaml"][..],
+        &["repair", "--abandon", "--pipeline", "pipeline.yaml"][..],
+        // A word is the name of a pipeline, which `--pipeline` already gives.
         &["repair", "backfill", "--pipeline", "pipeline.yaml"][..],
     ] {
         let outcome = scenario.exec(&[], args);

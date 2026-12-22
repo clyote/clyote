@@ -494,7 +494,7 @@ Proof date: 2026-11-20.
 - Setup. A multi-bucket BigLake catalog (`gcloud beta biglake iceberg catalogs create clyote_e2e_iceberg
   --catalog-type=biglake --default-location=gs://example-bucket/warehouse`) and a namespace of the same name, in a
   development project (`example-project` here) and a regional bucket in `us-central1`. The pipeline is
-  the PokeAPI pipeline that `clyote pipeline create --source pokeapi` generates, with `write_mode: append`, and the destination
+  the PokeAPI pipeline that `clyote create pipeline --source pokeapi` generates, with `write_mode: append`, and the destination
   of the configuration above with `warehouse: bl://projects/example-project/catalogs/clyote_e2e_iceberg` and table
   `pokemon_append`. The binary is `clyote` built with `--features iceberg`. Underscores, not hyphens, in the catalog,
   namespace and table names keep the BigQuery name valid.
@@ -585,7 +585,7 @@ See [Build features](../operations/build-features.md).
 
 Maintenance:
 
-- `clyote iceberg maintain` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It keeps the newest 20
+- `clyote ops iceberg` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It keeps the newest 20
   snapshots by sequence number (`--retain-snapshots`, at least 1) and every snapshot a ref names: `main`, other
   branches and tags. The count is the number of newest snapshots, so `main` counts among them when it is one of the
   newest, and it is kept in addition to them when a rollback moved it back. A snapshot a ref names counts once. The

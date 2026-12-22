@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `gc`: no. `repartition`: no. |
 | Required settings | `host`, `warehouse_id`, `catalog`, `target_schema`, `staging_bucket`, `staging_prefix` |
 | Against a live service | Tested against recorded statements only. Never run against a Databricks workspace. |
 

@@ -17,6 +17,6 @@ Reads the source and discards every record. Use it to test a manifest or to meas
 | Schema drift | No. The destination keeps no typed columns to change. |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: no. `state reset`: no. `gc`: no. `repartition`: no. |
+| Operations | `status`: no. `reset state`: no. `gc`: no. `repartition`: no. |
 | Required settings | none |
 | Against a live service | Runs anywhere; it discards every record. |

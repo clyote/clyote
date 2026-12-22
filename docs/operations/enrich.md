@@ -50,7 +50,7 @@ enrich:
             from: input.body
             taxonomy: {file: taxonomies/tickets-raw-enrich-topic.yaml}
             propose: {sample_size: 300, max_labels: 20, seed: 0}
-        schema: {type: object}   # the complete schema is what `pipeline add` writes
+        schema: {type: object}   # the complete schema is what `create stage` writes
 ```
 
 `clyote run` leaves enrich stages out unless it is given `--with-enrich`, because they call a model: see
@@ -78,7 +78,7 @@ The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over su
 
 `clyote run --with-enrich`, `clyote validate`, `clyote run --plan` and the `clyote enrich taxonomy` commands take `--stage ID`, needed when the
 Pipeline holds more than one `clyote enrich` stage (`CLY-STAGE-REQUIRED`) and refused when it names none
-(`CLY-STAGE-NOT-FOUND`). `clyote pipeline add --pipeline FILE --with enrich` adds a stage from flags: the stream,
+(`CLY-STAGE-NOT-FOUND`). `clyote create stage --pipeline FILE --kind enrich` adds a stage from flags: the stream,
 what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYPE_PREFIX`), the taxonomy or the default
 one to propose and approve, the model and `--enrich-max-tokens`. `clyote enrich taxonomy approve` still writes its backfill as
 three files beside the Pipeline, described below, for a Pipeline in either form.
@@ -325,7 +325,7 @@ enrich:
             kind: summary
             from: input.body
             model: gemini-2.5-flash         # the task that writes free text
-        schema: {type: object}   # the complete schema is what `pipeline add` writes
+        schema: {type: object}   # the complete schema is what `create stage` writes
 ```
 
 Pick the model for each task from your own labelled sample, not from its name. A reasonable order of work is: a classification must meet the recall you need on the rare labels of a sample you labelled; a summary must pass a person's check that it states nothing the text does not. Choose the cheapest pin that passes each check. `clyote enrich` does not choose or switch models on its own: the model of an operation changes only when the document changes.

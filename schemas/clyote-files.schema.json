@@ -74,7 +74,7 @@
             "items": {"type": "string", "minLength": 1, "maxLength": 256}
           },
           "columns": {
-            "description": "Optional: the columns the stream reads, as a projection. The relation the SQL reads is exactly these columns, in this order; other columns of the objects are ignored. Every object must hold each declared column with a compatible Parquet type, or the run stops with CLY-FILES-SCHEMA-MISMATCH. Without columns the stream reads the objects' own columns. clyote validate plans the SQL over them. Adding or changing columns on a stream that has a cursor is refused as a changed source document until the stream is reset with clyote state reset.",
+            "description": "Optional: the columns the stream reads, as a projection. The relation the SQL reads is exactly these columns, in this order; other columns of the objects are ignored. Every object must hold each declared column with a compatible Parquet type, or the run stops with CLY-FILES-SCHEMA-MISMATCH. Without columns the stream reads the objects' own columns. clyote validate plans the SQL over them. Adding or changing columns on a stream that has a cursor is refused as a changed source document until the stream is reset with clyote reset state.",
             "type": "array",
             "minItems": 1,
             "maxItems": 1024,

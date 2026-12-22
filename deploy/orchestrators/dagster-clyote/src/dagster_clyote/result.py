@@ -76,7 +76,7 @@ def next_idempotency_key(base: str, attempt: int) -> str:
 
 
 def run_id(pipeline_id: str, key: str, run: int = 1) -> str:
-    """The run id of `key` for `pipeline_id`, so a caller can ask `clyote status --run-id`.
+    """The run id of `key` for `pipeline_id`, so a caller can ask `clyote show run <run-id>`.
 
     A UUIDv5 in the URL namespace over `clyote:pipeline:{pipeline_id}:invocation:{key}`. The
     `run`th run (from 1) of a `--max-runs` chain uses the key `<key>:<run>`; the first uses `key`.
