@@ -368,15 +368,15 @@ fn every_missing_required_value_is_named_with_its_flag() {
         "--source",
         "tickets",
         "--destination",
-        "local",
+        "gcs",
         "--yes",
     ]);
     let text = refused(&output);
     for expected in [
         "--source-secret api_key=REFERENCE",
         "--source-value start_date=VALUE",
-        "--destination-value path=VALUE",
-        "--destination-value format=VALUE",
+        "--destination-value bucket=VALUE",
+        "--destination-value format=VALUE, one of avro, parquet, csv, orc or jsonl",
     ] {
         assert!(text.contains(expected), "{expected} missing from: {text}");
     }
@@ -388,7 +388,7 @@ fn every_missing_required_value_is_named_with_its_flag() {
         "--source",
         "tickets",
         "--destination",
-        "local",
+        "gcs",
         "--json",
         "--yes",
     ]);
