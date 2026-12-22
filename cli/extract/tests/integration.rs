@@ -76,6 +76,8 @@ mod native_manifest_e2e;
 mod clyote_view_dedup;
 #[path = "otlp.rs"]
 mod otlp_tests;
+#[path = "packaging.rs"]
+mod packaging;
 #[path = "pipeline_add.rs"]
 mod pipeline_add;
 #[path = "pipeline_alone.rs"]

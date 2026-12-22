@@ -1,16 +1,16 @@
-# `clyote transform`
+# `clyote-transform`
 
-`clyote transform` turns named Arrow batches and one SQL query per output table into Arrow batches. It is the
+`clyote-transform` turns named Arrow batches and one SQL query per output table into Arrow batches. It is the
 conversion step between a raw table of raw JSON and typed derived tables. The name is final.
 
-`clyote transform` is a library, not a service. It reads no file, writes no file, opens no network connection,
+`clyote-transform` is a library, not a service. It reads no file, writes no file, opens no network connection,
 and talks to no catalog or message bus. It has no workspace dependency and no `clap` or `parquet`
 dependency: third-party crates only.
 
-`publish = false`. The `clyote transform` binary, in `cli/transform`, is the one crate that calls the library:
+The `clyote-transform-cli` package, in `cli/transform`, is the one crate that calls the library:
 `clyote run` applies a pipeline's `transform` block to what Clyote committed to GCS, and
 `clyote sample --stage` runs one SQL file over a local Parquet file. The `clyote` binary does not depend on
-this crate. See [`clyote transform` operations](../../docs/operations/transform.md).
+this crate. See [transform operations](../../docs/operations/transform.md).
 
 ## Interface
 
@@ -161,3 +161,5 @@ cargo clippy -p clyote-transform-cli --all-targets -- -D warnings
 The tests use synthetic data only. The golden table `cli/transform/tests/golden/survey_readings.txt` is
 checked by the `clyote sample --stage` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
 Regenerate it only after a reviewed change, with `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1`.
+
+This crate is a part of [Clyote](https://github.com/clyote/clyote-cli) and has no stability promise: its interface changes between releases without notice.

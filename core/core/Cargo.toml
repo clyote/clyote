@@ -1,11 +1,12 @@
 [package]
 name = "clyote-core"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 autotests = false
 rust-version.workspace = true
+description = "Core of Clyote: offline configuration validation, the native interpreter and the commit protocol."
 
 [dependencies]
 opentelemetry = { version = "0.33.0", default-features = false, features = ["trace", "metrics"], optional = true }

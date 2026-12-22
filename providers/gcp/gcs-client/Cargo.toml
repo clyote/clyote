@@ -1,17 +1,17 @@
 [package]
 name = "clyote-gcs-client"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
 description = "The Cloud Storage client port and its Google SDK implementation, shared by the GCS destination and the secret rotation guard."
 
 [dependencies]
-clyote-core = { path = "../../../core/core" }
-clyote-gcp-auth = { path = "../gcp-auth" }
-clyote-object-store = { path = "../../../core/object-store" }
+clyote-core = { path = "../../../core/core", version = "=0.2.0" }
+clyote-gcp-auth = { path = "../gcp-auth", version = "=0.2.0" }
+clyote-object-store = { path = "../../../core/object-store", version = "=0.2.0" }
 google-cloud-gax.workspace = true
 google-cloud-auth.workspace = true
 google-cloud-storage = "1.19.0"

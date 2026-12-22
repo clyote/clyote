@@ -15,8 +15,11 @@ const VERIFY_STEP: &str = "Check the tag against Cargo.toml and CHANGELOG.md";
 const JOBS: &[&str] = &[
     "verify",
     "require-gate",
+    "promote",
     "memory-gate",
     "build",
+    "macos",
+    "assemble",
     "publish",
     "release",
 ];
@@ -45,6 +48,19 @@ fn jobs(workflow: &Value) -> &serde_json::Map<String, Value> {
 
 fn steps(job: &Value) -> &[Value] {
     job["steps"].as_array().map_or(&[][..], Vec::as_slice)
+}
+
+/// The scripts the workflow hands its publication steps to.
+const RELEASE_SCRIPTS: &[&str] = &[
+    "dev/scripts/push-release-images.sh",
+    "dev/scripts/rehearse-release-images.sh",
+    "dev/scripts/find-dry-run.sh",
+    "dev/scripts/release-manifest.sh",
+];
+
+fn script_text(path: &str) -> String {
+    fs::read_to_string(workspace_root().join(path))
+        .unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
 /// Every `run:` script of every job, joined with newlines.
@@ -139,10 +155,75 @@ fn jobs_form_the_needs_chain() {
     assert_eq!(found, expected);
     assert!(needs(&jobs["verify"]).is_empty());
     assert_eq!(needs(&jobs["require-gate"]), ["verify"]);
-    assert_eq!(needs(&jobs["memory-gate"]), ["verify", "require-gate"]);
-    assert_eq!(needs(&jobs["build"]), ["verify", "memory-gate"]);
-    assert_eq!(needs(&jobs["publish"]), ["verify", "build"]);
+    assert_eq!(needs(&jobs["promote"]), ["verify", "require-gate"]);
+    // The memory gate and the builds start together: only publication waits for both.
+    for job in ["memory-gate", "build", "macos"] {
+        assert_eq!(
+            needs(&jobs[job]),
+            ["verify", "require-gate", "promote"],
+            "{job}"
+        );
+        assert_eq!(
+            jobs[job]["if"].as_str(),
+            Some("needs.promote.outputs.run_id == ''"),
+            "{job} is skipped when a dry run is promoted"
+        );
+    }
+    assert_eq!(
+        needs(&jobs["assemble"]),
+        ["verify", "promote", "memory-gate", "build", "macos"]
+    );
+    assert_eq!(
+        needs(&jobs["publish"]),
+        [
+            "verify",
+            "require-gate",
+            "promote",
+            "memory-gate",
+            "build",
+            "macos",
+            "assemble"
+        ]
+    );
+    let condition = jobs["publish"]["if"].as_str().unwrap();
+    for needle in [
+        "!cancelled() && !failure()",
+        "needs.require-gate.result == 'success'",
+        "needs.promote.outputs.run_id != '' || needs.assemble.result == 'success'",
+    ] {
+        assert!(condition.contains(needle), "publish: {condition}");
+    }
     assert_eq!(needs(&jobs["release"]), ["verify", "publish"]);
+    assert!(
+        jobs["release"]["if"]
+            .as_str()
+            .is_some_and(|text| text.contains("needs.publish.result == 'success'"))
+    );
+}
+
+/// A tag publishes files it did not build only after it has checked who attested them, for which
+/// commit, and every digest.
+#[test]
+fn publication_checks_the_attestation_and_the_digests_before_anything_is_pushed() {
+    let workflow = workflow();
+    let steps = steps(&jobs(&workflow)["publish"]);
+    let position = |needle: &str| {
+        steps
+            .iter()
+            .position(|step| step["run"].as_str().is_some_and(|run| run.contains(needle)))
+            .unwrap_or_else(|| panic!("publish runs nothing with {needle:?}"))
+    };
+    let check = position("gh attestation verify");
+    let run = steps[check]["run"].as_str().unwrap();
+    for needle in [
+        "--signer-workflow \"$GITHUB_REPOSITORY/.github/workflows/release.yml\"",
+        "--source-digest \"$GITHUB_SHA\"",
+        "dev/scripts/release-manifest.sh check dist",
+    ] {
+        assert!(run.contains(needle), "{needle}");
+    }
+    assert!(check < position("docker login"), "checked before the login");
+    assert!(position("docker login") < position("push-release-images.sh"));
 }
 
 #[test]
@@ -231,10 +312,14 @@ fn the_gate_check_reads_the_commit_checks_with_a_read_only_token() {
 #[test]
 fn write_permissions_are_granted_only_where_needed() {
     let workflow = workflow();
-    assert_eq!(jobs_granting(&workflow, "packages"), ["build", "publish"]);
-    assert_eq!(jobs_granting(&workflow, "id-token"), ["publish"]);
+    assert_eq!(jobs_granting(&workflow, "packages"), ["publish"]);
+    assert_eq!(
+        jobs_granting(&workflow, "id-token"),
+        ["assemble", "publish"]
+    );
+    assert_eq!(jobs_granting(&workflow, "attestations"), ["assemble"]);
     assert_eq!(jobs_granting(&workflow, "contents"), ["release"]);
-    for other in ["actions", "attestations", "deployments", "pull-requests"] {
+    for other in ["actions", "deployments", "pull-requests"] {
         assert!(
             jobs_granting(&workflow, other).is_empty(),
             "{other}: write is not needed"
@@ -250,7 +335,6 @@ fn the_run_scripts_carry_the_release_steps() {
         "--sbom=true",
         "--provenance=mode=max",
         "--target runtime",
-        "imagetools create",
         "cosign sign --yes",
         "cosign verify",
         "--certificate-oidc-issuer",
@@ -262,8 +346,27 @@ fn the_run_scripts_carry_the_release_steps() {
         "tar -czf \"$archive\" -C package \"$binary\" LICENSE NOTICE THIRD_PARTY_NOTICES",
         "published/LICENSE published/NOTICE published/THIRD_PARTY_NOTICES",
         "published/*.tar.gz published/*.tar.gz.sha256",
+        "published/install.sh published/clyote.rb",
+        "-darwin-arm64.tar.gz",
+        "dev/scripts/check-glibc-floor.sh",
+        "dev/scripts/push-release-images.sh",
     ] {
         assert!(text.contains(needle), "no run script contains {needle:?}");
+    }
+    let push = script_text("dev/scripts/push-release-images.sh");
+    for needle in [
+        "skopeo copy --all --preserve-digests",
+        "imagetools create",
+        ".SBOM",
+    ] {
+        assert!(push.contains(needle), "{needle}");
+    }
+    assert!(
+        script_text("dev/scripts/rehearse-release-images.sh").contains("push-release-images.sh"),
+        "a dry run rehearses with the script a tag runs"
+    );
+    for path in RELEASE_SCRIPTS {
+        assert!(workspace_root().join(path).is_file(), "{path}");
     }
 }
 
@@ -284,8 +387,8 @@ fn every_release_build_names_the_existing_product_dockerfile() {
         assert!(workspace_root().join(file.unwrap()).is_file());
         count += 1;
     }
-    // One image per platform, since one `clyote` holds every command.
-    assert_eq!(count, 1);
+    // Once into the local image store for the checks, once into the archive with its attestations.
+    assert_eq!(count, 2);
 }
 
 #[test]
@@ -483,6 +586,7 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
         "NOTICE".into(),
         "deploy/build-binaries.sh".into(),
         "deploy/release-binaries.txt".into(),
+        "deploy/dependency-skeleton.py".into(),
         "deploy/third-party-notices.py".into(),
         "docs/compatibility/THIRD_PARTY_NOTICES.md".into(),
         // cli/extract/build.rs: the manifest allowlist, the manifests it names, the index of the
@@ -528,12 +632,10 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
         .filter(|line| line.contains("include_str!("))
     {
         let literal = line.split('"').nth(1).expect("an include_str! path");
-        needed.push(
-            literal
-                .strip_prefix("../../../")
-                .unwrap_or_else(|| panic!("unexpected include path {literal}"))
-                .to_owned(),
-        );
+        let page = literal
+            .strip_prefix("../packaged/")
+            .unwrap_or_else(|| panic!("unexpected include path {literal}"));
+        needed.push(format!("cli/mcp/packaged/{page}"));
         pages += 1;
     }
     assert!(
@@ -584,30 +686,26 @@ fn no_floating_tag_is_pushed() {
     let text = all_run_text(&workflow);
     assert!(!workflow_text().contains(":latest"), "no :latest anywhere");
     assert!(!text.contains("--tag latest"));
+    // No build pushes: the images leave as archives and `publish` pushes them.
+    assert!(!text.contains("--push"), "no build pushes to a registry");
     let joined = text.replace("\\\n", " ");
-    // `--push` appears only in the publishing branch of the build, which a tag push selects.
-    let pushes: Vec<&str> = joined.lines().filter(|l| l.contains("--push")).collect();
-    assert_eq!(pushes.len(), 1, "one image, one push: {pushes:?}");
-    for line in pushes {
-        assert!(
-            line.trim_start().starts_with("output=(--sbom=true"),
-            "{line}"
-        );
-    }
     let builds: Vec<&str> = joined
         .lines()
         .filter(|l| l.contains("docker buildx build"))
         .collect();
-    assert_eq!(builds.len(), 1);
+    // One image, built into the local store to be checked and again as the archive that is published.
+    assert_eq!(builds.len(), 2);
     for line in builds {
         assert!(
             line.contains("--tag \"$IMAGE:$VERSION-$ARCH\""),
             "a build without a version tag: {line}"
         );
     }
-    for line in joined.lines().filter(|l| l.contains("imagetools create")) {
+    let push = script_text("dev/scripts/push-release-images.sh");
+    assert!(push.contains("reference=\"$image:$version-$arch\""));
+    for line in push.lines().filter(|l| l.contains("imagetools create")) {
         assert!(
-            line.contains("--tag \"$IMAGE:$VERSION\""),
+            line.contains("--tag \"$image:$version\""),
             "imagetools create without a version tag: {line}"
         );
     }
@@ -1172,32 +1270,10 @@ fn a_manual_run_is_a_dry_run_that_publishes_nothing() {
             "{job} must run only for a tag push, found {condition:?}"
         );
     }
-    // The build job decides once whether it publishes, and the same flag guards the login.
-    let build = &jobs["build"];
-    let flag = build["env"]["PUBLISH"].as_str().expect("PUBLISH");
-    assert!(
-        flag.contains("github.event_name == 'push'") && flag.contains("github.ref_type == 'tag'")
-    );
-    for step in steps(build) {
-        let run = step["run"].as_str().unwrap_or_default();
-        if run.contains("docker login") {
-            assert_eq!(
-                step["if"].as_str(),
-                Some("env.PUBLISH == 'true'"),
-                "login is for a tag push only"
-            );
-        }
-        if run.contains("--push") {
-            assert!(run.contains("if [ \"$PUBLISH\" = true ]; then"));
-            assert!(
-                run.contains("else\n  output=(--load)"),
-                "a dry run keeps the image local"
-            );
-        }
-    }
-    // The dry run still keeps the archives and sizes as workflow artifacts.
-    let uploads: Vec<&str> = steps(build)
+    // The dry run still keeps the archives, the images and the sizes as workflow artifacts.
+    let uploads: Vec<&str> = ["build", "macos", "assemble"]
         .iter()
+        .flat_map(|job| steps(&jobs[*job]))
         .filter(|step| {
             step["uses"]
                 .as_str()
@@ -1205,11 +1281,16 @@ fn a_manual_run_is_a_dry_run_that_publishes_nothing() {
         })
         .filter_map(|step| step["with"]["name"].as_str())
         .collect();
-    assert!(
-        uploads.contains(&"release-packages-${{ matrix.arch }}"),
-        "{uploads:?}"
-    );
-    // Nothing outside `publish` and `release` signs or creates a release.
+    for name in [
+        "release-packages-${{ matrix.arch }}",
+        "release-images-${{ matrix.arch }}",
+        "release-packages-darwin-arm64",
+        "release-manifest-${{ needs.verify.outputs.tag }}",
+    ] {
+        assert!(uploads.contains(&name), "{name}: {uploads:?}");
+    }
+    // Nothing outside `publish` and `release` logs in, pushes, signs an image or creates a release.
+    // `assemble` attests the files of its own run and does nothing else that leaves the runner.
     for (name, job) in jobs {
         if name == "publish" || name == "release" {
             continue;
@@ -1219,10 +1300,100 @@ fn a_manual_run_is_a_dry_run_that_publishes_nothing() {
             .filter_map(|step| step["run"].as_str())
             .collect::<Vec<_>>()
             .join("\n");
+        for publishing in [
+            "docker login",
+            "cosign",
+            "gh release",
+            "imagetools create",
+            "skopeo",
+            "--push",
+        ] {
+            assert!(!text.contains(publishing), "{name}: {publishing}");
+        }
+    }
+}
+
+// ---- the search for a dry run to promote, run with a fake `gh` ----
+
+/// Runs `dev/scripts/find-dry-run.sh` with a `gh` that answers with `runs` for the list of runs
+/// and with `artifacts` for the artifacts of any run; returns its output line.
+fn run_find_dry_run(case: &str, ref_type: &str, runs: &str, artifacts: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!(
+        "clyote-release-promote-{}-{case}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("bin")).unwrap();
+    fs::write(dir.join("runs"), runs).unwrap();
+    fs::write(dir.join("artifacts"), artifacts).unwrap();
+    let gh = dir.join("bin/gh");
+    fs::write(
+        &gh,
+        "#!/bin/sh\ncase \"$*\" in\n  *artifacts*) cat \"$FAKE_DIR/artifacts\" ;;\n  *) cat \"$FAKE_DIR/runs\" ;;\nesac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let output = Command::new("bash")
+        .arg(workspace_root().join("dev/scripts/find-dry-run.sh"))
+        .env("PATH", path)
+        .env("FAKE_DIR", &dir)
+        .env("RELEASE_TAG", "v1.2.3")
+        .env("GITHUB_EVENT_NAME", "push")
+        .env("GITHUB_REF_TYPE", ref_type)
+        .env("GITHUB_REPOSITORY", "example/clyote")
+        .env("GITHUB_SHA", "0123456789abcdef0123456789abcdef01234567")
+        .output()
+        .expect("bash runs");
+    assert!(
+        output.status.success(),
+        "{case}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn a_dry_run_is_promoted_only_when_it_holds_every_artifact_of_the_tag() {
+    let every = "release-manifest-v1.2.3\nrelease-packages-amd64\nrelease-packages-arm64\nrelease-packages-darwin-arm64\nrelease-images-amd64\nrelease-images-arm64\nbinary-size-amd64\nbinary-size-arm64\nmemory-gate\n";
+    assert_eq!(run_find_dry_run("all", "tag", "42\n", every), "run_id=42");
+    assert_eq!(run_find_dry_run("no-run", "tag", "", every), "run_id=");
+    for (case, artifacts) in [
+        // Another version: a candidate tag cannot take the files of the final version.
+        (
+            "other-version",
+            every.replace("manifest-v1.2.3", "manifest-v1.2.3-rc.1"),
+        ),
+        ("expired", every.replace("release-images-arm64\n", "")),
+    ] {
+        assert_eq!(
+            run_find_dry_run(case, "tag", "42\n", &artifacts),
+            "run_id=",
+            "{case}"
+        );
+    }
+    assert_eq!(
+        run_find_dry_run("branch", "branch", "42\n", every),
+        "run_id="
+    );
+    // Every artifact the search wants is one the workflow uploads.
+    let script = script_text("dev/scripts/find-dry-run.sh");
+    let workflow = workflow_text();
+    for name in [
+        "release-packages-darwin-arm64",
+        "release-manifest-",
+        "memory-gate",
+    ] {
+        assert!(script.contains(name), "{name}");
         assert!(
-            !text.contains("cosign")
-                && !text.contains("gh release")
-                && !text.contains("imagetools create"),
+            workflow.contains(name)
+                || script_text(".github/workflows/memory-gate.yml").contains(name),
             "{name}"
         );
     }

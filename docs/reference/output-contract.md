@@ -376,14 +376,14 @@ lossless JSON, is now `_clyote_record_json`. Nothing else changed, so a version 
 the same values under one old name.
 
 A destination that holds data of version 2 is refused, not continued. A run, a repair, a
-`clyote enrich` run and a `clyote transform` run against it stop before they write anything, with
-`CLY-CONTRACT-MIGRATION-REQUIRED`. A `clyote transform` or `clyote enrich` run checks its stage and
+`clyote enrich` run and a transform run against it stop before they write anything, with
+`CLY-CONTRACT-MIGRATION-REQUIRED`. A transform or enrich run checks its stage and
 every output pipeline `<stage>--<table>` first, before it reads the origin, runs a query or calls a
 model, so no output commits and no model call is paid for before the refusal. Clyote never writes version 3 rows into a version 2 folder or
 table. A destination that holds nothing and records no version is new, and is created as version 3.
 
 A destination that holds data of a version above the current one, written by a newer release, is
-refused as well, by a run, a repair, a `clyote transform` or `clyote enrich` run and `clyote ops
+refused as well, by a run, a repair, a transform or enrich run and `clyote ops
 migrate`, with `CLY-CONTRACT-VERSION-NEWER`. Nothing is written and nothing is migrated: upgrade
 this binary and its companions to the release that wrote the destination. Releases 0.1.8 and 0.1.9
 refuse the same data as `control_state_invalid`, which carries no such hint. A run that ends with
@@ -391,7 +391,7 @@ this code counts as `other` in the `error_class` label of `clyote.runs`, as
 `CLY-CONTRACT-MIGRATION-REQUIRED` does.
 
 A destination that a 0.1.x release wrote under the product's former name is refused too, with
-`CLY-CONTRACT-FORMER-NAME-STORE`, by a run, a repair, a `clyote transform` or `clyote enrich` run, a
+`CLY-CONTRACT-FORMER-NAME-STORE`, by a run, a repair, a transform or enrich run, a
 view read and `clyote ops migrate`. Clyote does not read, continue or migrate it, and never starts a
 second store beside it: read it with a 0.1.x binary, or write to a new location. Nothing is written
 for the refusal. The check runs only when the destination holds no control state of this release for
@@ -477,7 +477,7 @@ do and writes nothing, and `--json` prints the same report as one JSON object.
 
 #### Stages
 
-A `clyote transform` or `clyote enrich` stage has a pipeline of its own, named by the stage id, and writes
+A transform or enrich stage has a pipeline of its own, named by the stage id, and writes
 each output table through the pipeline `<stage>--<table>`. Release 0.1.7 left each of them in an
 object store or table like any other pipeline: the stage's pipeline holds the commit that advanced
 the origin cursor and no rows, and an output holds its rows with the control columns, so the retired
@@ -500,7 +500,7 @@ keeps, for each part it replaces, a small immutable record of where the part wen
 generation, digest, size, rows), the part that took its place, the stream and the output identity
 before and after. It is written before the pointer is published and is kept for good, and every
 reader that meets a part that is gone asks there before it concludes the part was lost: the rebuild
-of a run's manifest (a retried run id, `clyote ops status`, a view stage's output keys), the proof
+of a run's manifest (a retried run id, `clyote status`, a view stage's output keys), the proof
 that a repartition's inputs came from the runs that wrote them, and the cursor of a pipeline that
 reads the view, which therefore does not read the whole view again after the migration (a cursor
 the migration cannot translate, because a part has no record, reads it again as a compacted view
@@ -545,7 +545,7 @@ before any statement changes it, until it is migrated.
 Run no writer of release 0.1.7 or earlier against a destination of version 3, and stop every such
 writer before you migrate. Those releases never read the version record, so they cannot tell the
 two versions apart; they write version 2 into what is now version 3. A release from 0.1.8 on refuses
-a destination of a newer version, `control_state_invalid`, from `clyote run`, `clyote transform`,
+a destination of a newer version, `control_state_invalid`, from `clyote run`, a transform stage,
 `clyote enrich` and `clyote ops migrate`, and writes nothing there.
 
 What release 0.1.7 does on a destination of version 3, read from its source for each destination
@@ -554,7 +554,7 @@ type (a run it does not refuse still writes, and nothing marks the result):
 | Destination | Append and append deduplicated | Overwrite and overwrite deduplicated |
 | --- | --- | --- |
 | Local, Cloud Storage, S3, Azure Blob (every format) | Refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` before the source is read, after the run took the lease: it leaves a failed run record and a schema document, no part and no change to the view. Right after a migration, and until the first run commits, it can fail earlier, while it recovers the newest run record, which names parts the migration replaced. | Not checked. The view is replaced by a view of version 2 (`part-NNNNN` files, `_clyote_data_json`) while the version record still says 3. The migrated parts stay in the store, and `clyote ops migrate` does not repair it, because it moves a destination by its recorded version. |
-| `clyote transform`, `clyote enrich` outputs | Refused as above, after the origin was read. | |
+| Transform and enrich outputs | Refused as above, after the origin was read. | |
 | PostgreSQL, MySQL, SQL Server, Redshift, ClickHouse | Refused (identity or column layout). | PostgreSQL, MySQL, SQL Server, Redshift refuse the missing column; ClickHouse replaces the table with one of version 2. |
 | BigQuery | Refused (table schema) after staging. | Refused (table schema). |
 | Snowflake, Databricks | Refused after staging. | The old column is added and the table is rewritten under the old identity. |
@@ -584,7 +584,7 @@ rather than evolved, and `clyote ops migrate` does not move an Iceberg-published
 
 ## Transform and enrich outputs
 
-The output tables of a [`clyote transform`](../operations/transform.md) stage and of a
+The output tables of a [transform](../operations/transform.md) stage and of a
 [`clyote enrich`](../operations/enrich.md) stage are written by a nested run of the pipeline
 `<stage>--<table>`, through the same commit protocol and the same object writers as an extractor
 destination. This is what the contract guarantees for them today, and the test that holds each part.

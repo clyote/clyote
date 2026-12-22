@@ -475,7 +475,7 @@ fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
     assert!(
         text.contains("transform")
             && text.contains("commands: run, validate")
-            && text.contains("run `clyote transform help`"),
+            && !text.contains("clyote transform"),
         "{text}"
     );
     assert!(

@@ -1,4 +1,4 @@
-//! Shared runtime plumbing and post-commit publication for the `clyote` and `clyote transform` binaries.
+//! Shared runtime plumbing and post-commit publication for the `clyote` and `clyote-transform` binaries.
 //!
 //! Both tools execute runs against Clyote's commit protocol, enforce identical limits and resource
 //! envelopes, emit the same structured stderr events, and publish post-commit outputs (flat parts

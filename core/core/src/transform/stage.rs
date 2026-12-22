@@ -1,4 +1,4 @@
-//! Stages: the `clyote transform` and `enrich` keys of a Pipeline as maps from a stage id to a stage (unit
+//! Stages: the `clyote-transform` and `enrich` keys of a Pipeline as maps from a stage id to a stage (unit
 //! Pipeline stage definitions).
 //!
 //! A stage names the streams it reads, and holds the tool's own keys. The core checks the part
@@ -66,7 +66,7 @@ impl Tool {
         }
     }
 
-    /// The key of the streams the stage reads: a list for `clyote transform`, one object for `clyote enrich`.
+    /// The key of the streams the stage reads: a list for `clyote-transform`, one object for `clyote enrich`.
     const fn input_key(self) -> &'static str {
         match self {
             Self::Transform => "inputs",
@@ -357,7 +357,7 @@ fn is_relation_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// The streams a stage reads: `inputs` for `clyote transform`, `input` for `clyote enrich`.
+/// The streams a stage reads: `inputs` for `clyote-transform`, `input` for `clyote enrich`.
 fn inputs(
     tool: Tool,
     id: &str,
@@ -370,7 +370,7 @@ fn inputs(
         errors.push(problem(
             "CLY-STAGE-INPUT-REQUIRED",
             path,
-            "A stage names the streams it reads: `clyote transform` in inputs, `clyote enrich` in input. The loader never fills them from streams.",
+            "A stage names the streams it reads: a transform stage in inputs, an enrich stage in input. The loader never fills them from streams.",
         ));
         return Vec::new();
     };
@@ -385,7 +385,7 @@ fn inputs(
             errors.push(problem(
                 "CLY-STAGE-INPUT-INVALID",
                 path,
-                "inputs of a `clyote transform` stage is a non-empty list, and input of a `clyote enrich` stage one mapping, each naming a stream.",
+                "inputs of a transform stage is a non-empty list, and input of an enrich stage one mapping, each naming a stream.",
             ));
             return Vec::new();
         }
@@ -413,7 +413,7 @@ fn inputs(
             errors.push(problem(
                 "CLY-STAGE-INPUT-INVALID",
                 format!("{here}/{}", pointer_segment(field)),
-                "An input holds stream, pipeline for a stream of another Pipeline, and, in a `clyote transform` stage, as for the relation's name.",
+                "An input holds stream, pipeline for a stream of another Pipeline, and, in a transform stage, as for the relation's name.",
             ));
         }
         let text = |field: &str| fields.get(field).map(Value::as_str);

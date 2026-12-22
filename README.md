@@ -57,7 +57,7 @@ Steps 1 and 2 work offline. Steps 3 and 4 contact `pokeapi.co`. Each run replace
 mkdir -p target/quickstart && cd target/quickstart
 
 # 1. Create a pipeline from the bundled PokeAPI manifest.
-clyote create pipeline --pipeline pokeapi-local --source pokeapi \
+clyote create pipeline pokeapi-local --source pokeapi \
   --destination local --destination-value path=data --destination-value format=parquet \
   --write-mode overwrite --yes
 
@@ -145,7 +145,7 @@ The small channel (Clyote) carries raw data, `clyote-transform` is the floodgate
 - [`clyote-ops`](docs/reference/cli.md) exports data and maintains the store.
 - [`clyote-mcp`](docs/operations/mcp.md) serves Clyote to an AI agent over MCP, in read-only mode unless you start it with `--allow-effects`.
 
-All four are part of the `clyote` executable: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file, and a build can leave any of the four out ([how](docs/reference/cli.md#commands-of-the-other-surfaces)).
+All four are part of the `clyote` executable: `clyote run` (transform stages), `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...`. The names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file, and a build can leave any of the four out ([how](docs/reference/cli.md#commands-of-the-other-surfaces)).
 
 ## Documentation and feedback
 

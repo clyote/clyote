@@ -1,5 +1,5 @@
 //! Companion command surfaces: where the code that runs `clyote ops`, `clyote mcp`,
-//! `clyote transform`, `clyote enrich` or `clyote` is, and its verification (design P4).
+//! `clyote-transform`, `clyote enrich` or `clyote` is, and its verification (design P4).
 //!
 //! The `clyote` executable holds every surface its Cargo features compile in, and declares them with
 //! [`declare_own_surfaces`]. A caller resolves a surface in this order:
@@ -15,7 +15,7 @@
 //! the executable for its product and package version and requires the same ones: `--version --json`
 //! for the transform and enrich surfaces, `--version` (`<name> <version>`) for the others.
 //!
-//! [`forward`] hands the process to another executable for `clyote transform`, `enrich`, `ops` and
+//! [`forward`] hands the process to another executable for `clyote-transform`, `enrich`, `ops` and
 //! `mcp`, when this one does not run the surface itself.
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
@@ -29,7 +29,7 @@ pub mod forward;
 
 /// Diagnostic code for an executable that fails the identity check of [`verify`].
 pub const INCOMPATIBLE: &str = "CLY-COMPANION-INCOMPATIBLE";
-/// Diagnostic code for a `clyote transform`, `enrich`, `ops` or `mcp` that found no executable.
+/// Diagnostic code for a `clyote-transform`, `enrich`, `ops` or `mcp` that found no executable.
 pub const NOT_FOUND: &str = "CLY-COMPANION-NOT-FOUND";
 /// Diagnostic code for an executable that was found and verified but could not be started.
 pub const START_FAILED: &str = "CLY-COMPANION-START-FAILED";
@@ -99,14 +99,15 @@ pub const MCP: Tool = Tool {
     install: "Use a `clyote` built with `mcp` (the default), or set CLYOTE_MCP_BIN to a `clyote mcp` of the same release.",
 };
 
-/// `clyote transform`, the transform companion.
+/// The `clyote-transform` executable, which runs the transform stages. No command of `clyote` is its
+/// own: `run`, `sample`, `validate` and `serve` start it.
 pub const TRANSFORM: Tool = Tool {
     bin_env: clyote_core::product::env::TRANSFORM_BIN,
     name: clyote_core::product::binary::TRANSFORM,
     command: clyote_core::product::command::TRANSFORM,
     probe: Probe::Json,
     subcommands: &["run", "serve", "develop", "validate", "completions", "help"],
-    install: "Use a `clyote` built with `transform` (the default), or set CLYOTE_TRANSFORM_BIN to a `clyote transform` of the same release.",
+    install: "Use a `clyote` built with the feature `transform`, which the default build holds, and unset CLYOTE_TRANSFORM_BIN if it is set.",
 };
 
 /// `clyote enrich`, the enrichment companion.
@@ -126,6 +127,19 @@ pub const ENRICH: Tool = Tool {
     ],
     install: "Use a `clyote` built with `enrich` (the default), or set CLYOTE_ENRICH_BIN to a `clyote enrich` of the same release.",
 };
+
+impl Tool {
+    /// What a message calls the tool: the words a person types for it and, for the transform
+    /// stages, which have no command of their own, what they are.
+    #[must_use]
+    pub fn shown(&self) -> String {
+        if self.name == binary::TRANSFORM {
+            "the transform stage".to_owned()
+        } else {
+            format!("`{}`", self.command)
+        }
+    }
+}
 
 /// The surfaces this executable holds, by their names; unset in a single-surface binary.
 static OWN_SURFACES: OnceLock<&'static [&'static str]> = OnceLock::new();
@@ -215,10 +229,10 @@ pub fn locate(
         let named = PathBuf::from(&value);
         if !named.is_absolute() {
             return Err(format!(
-                "{} is {}, which is not an absolute path. Set it to the absolute path of an executable that runs `{}`, or unset it.\n",
+                "{} is {}, which is not an absolute path. Set it to the absolute path of an executable that runs {}, or unset it.\n",
                 tool.bin_env,
                 named.display(),
-                tool.command
+                tool.shown()
             ));
         }
         if !is_executable(&named) {
@@ -263,8 +277,10 @@ pub fn locate(
         |path| path.display().to_string(),
     );
     Err(format!(
-        "an executable for `{}` was not found. Searched, in order:\n  1. {}: not set\n  2. beside caller: {beside_text}\n{}\n",
-        tool.command, tool.bin_env, tool.install
+        "an executable for {} was not found. Searched, in order:\n  1. {}: not set\n  2. beside caller: {beside_text}\n{}\n",
+        tool.shown(),
+        tool.bin_env,
+        tool.install
     ))
 }
 
@@ -335,10 +351,14 @@ pub fn verify(tool: &Tool, located: &Located) -> Result<String, String> {
         Ok(output) => format!("version probe exited with {}", output.status),
         Err(error) => format!("version probe failed: {error}"),
     };
+    let expected = if tool.name == binary::TRANSFORM {
+        format!("{} of release {version}", tool.shown())
+    } else {
+        format!("{} {version}", tool.command)
+    };
     Err(format!(
-        "{INCOMPATIBLE}: {} {reason}. Expected {} {version}. {}",
+        "{INCOMPATIBLE}: {} {reason}. Expected {expected}. {}",
         located.path.display(),
-        tool.command,
         tool.install
     ))
 }

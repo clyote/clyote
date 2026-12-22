@@ -9,7 +9,7 @@ These schemas describe the documents you write, so an editor can validate and co
 - `enrich.schema.json`: the `enrich` key of a Pipeline document: a map of named stages (`enrich: {<stage id>: ...}`). A stage names the stream it reads in `input`, writes its own tables under `outputs`, and keeps its own limits; `clyote-pipeline.schema.json` names the file with a `$ref` to the file next to it. `clyote validate` is authoritative for it.
 - `transform-stage.schema.json`: the `transform` key of a Pipeline document: a map of named stages, each with `inputs`, `output` (placement and `schema_drift`), `limits` and `outputs.<table>.{sql,primary_key,order_by,schema}`. `clyote validate` is authoritative for it.
 - `enrich-taxonomy.schema.json`: a taxonomy document (`kind: taxonomy`, `api_version: enrich/v1`), the versioned label set of a classification.
-- `clyote-serve.schema.json`: a serve project (`kind: serve`), the Pipeline documents one `clyote serve --serve-project` hosts and the limits of the process. `clyote validate --serve-project` is authoritative for it.
+- `clyote-serve.schema.json`: a serve project (`kind: serve`), the Pipeline documents one `clyote serve --serve-project` hosts and the limits of the process. `clyote validate <file>` is authoritative for it.
 - `clyote-files.schema.json`: the document of a `files` source (`kind: files`, `api_version: clyote/v1`), which the `source.manifest` of a Pipeline names; see [files source](../docs/reference/sources/files.md).
 
 ## Editor setup

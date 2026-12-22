@@ -1,8 +1,8 @@
-//! `clyote transform validate`: the offline check of a transform pipeline and its SQL.
+//! `clyote-transform validate`: the offline check of a transform pipeline and its SQL.
 //!
-//! The binary tests run the real `clyote transform` over a project on disk and read its exit code, its
+//! The binary tests run the real `clyote-transform` over a project on disk and read its exit code, its
 //! standard output and its standard error. The in-process tests register counting store openers
-//! before `clyote transform validate` loads anything, and assert that no opener, and so no store, request or
+//! before `clyote-transform validate` loads anything, and assert that no opener, and so no store, request or
 //! lease, is touched.
 
 use std::path::{Path, PathBuf};
@@ -129,7 +129,7 @@ impl Project {
         }
     }
 
-    /// `clyote transform validate --pipeline composed-pipeline.json [--json]`.
+    /// `clyote-transform validate --pipeline composed-pipeline.json [--json]`.
     fn validate(&self, json: bool) -> Output {
         let _ = self.pipeline_file();
         let mut args = vec!["validate", "--pipeline", "composed-pipeline.json"];
@@ -537,7 +537,7 @@ fn a_pipeline_without_a_transform_block_fails_and_names_clyote_run() {
             .unwrap()
             .contains("`clyote run`")
     );
-    // The same diagnostic `clyote transform run` gives.
+    // The same diagnostic `clyote-transform run` gives.
     let run = transform(
         &["run", "--pipeline", "composed-pipeline.json"],
         &project.dir,
@@ -819,7 +819,7 @@ fn an_iceberg_declaration_that_does_not_validate_fails() {
 /// How many times a store opener ran.
 static OPENED: AtomicUsize = AtomicUsize::new(0);
 
-/// Registers store openers that count their calls and fail, before `clyote transform validate` registers its
+/// Registers store openers that count their calls and fail, before `clyote-transform validate` registers its
 /// own: a registration of a family is idempotent and the first wins.
 fn counting_openers() {
     static ONCE: Once = Once::new();
@@ -871,7 +871,7 @@ fn validation_opens_no_store_for_either_source_valid_or_not() {
 
 #[test]
 fn the_check_takes_no_lease_because_it_has_no_control_store_to_take_one_in() {
-    // A lease lives in a destination's control store, which `clyote transform run` opens through its
+    // A lease lives in a destination's control store, which `clyote-transform run` opens through its
     // `Stores`. `validate` has no such argument, and a missing bucket proves it reaches none.
     counting_openers();
     let project = Project::new("no-lease", Kind::Files);

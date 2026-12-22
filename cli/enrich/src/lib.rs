@@ -4,7 +4,7 @@
 //! `clyote enrich validate` is the offline check of a pipeline with an `enrich` stage. `clyote enrich plan` reads the
 //! pipeline's input and prints what a run would call and cost, with nothing paid and nothing
 //! written. `clyote enrich run` enriches the input rows and commits each output table through the shared
-//! derived-output runner of `clyote-runtime`, the path `clyote transform run` takes for its tables. The Vertex
+//! derived-output runner of `clyote-runtime`, the path `clyote-transform run` takes for its tables. The Vertex
 //! adapter for the `clyote_enrich::Model` port is [`vertex`]; the result cache and the taxonomy locks live in
 //! the destination's store ([`store`]).
 //!

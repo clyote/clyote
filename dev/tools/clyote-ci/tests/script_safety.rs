@@ -852,7 +852,7 @@ fn a_named_group_states_the_proofs_first_and_runs_only_its_own_checks() {
     let f = Fixture::new("features");
     let r = f
         .command("check-features.sh")
-        .arg("enrich-runtime-core")
+        .arg("runtime-core")
         .output()
         .unwrap();
     code(&r, 0);
@@ -881,10 +881,7 @@ fn a_named_group_states_the_proofs_first_and_runs_only_its_own_checks() {
             .iter()
             .any(|a| a == "clyote-core")
     }));
-    assert!(contains_text(
-        &r,
-        "feature matrix passed: enrich-runtime-core"
-    ));
+    assert!(contains_text(&r, "feature matrix passed: runtime-core"));
 }
 
 /// Whether the standard error of an output holds `needle`.

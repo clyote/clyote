@@ -1,16 +1,16 @@
 [package]
 name = "clyote-secret-manager"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 description = "Google Secret Manager access with version pins, the secret reference syntax and the credential rotation guard."
 
 [dependencies]
-clyote-core = { path = "../../../core/core" }
-clyote-gcp-auth = { path = "../gcp-auth" }
-clyote-gcs-client = { path = "../gcs-client" }
+clyote-core = { path = "../../../core/core", version = "=0.2.0" }
+clyote-gcp-auth = { path = "../gcp-auth", version = "=0.2.0" }
+clyote-gcs-client = { path = "../gcs-client", version = "=0.2.0" }
 google-cloud-secretmanager-v1.workspace = true
 google-cloud-gax.workspace = true
 tokio.workspace = true

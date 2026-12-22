@@ -1,6 +1,6 @@
 //! `clyote list pipelines`, `clyote create pipeline` and `clyote create stage`: read the
 //! Pipeline files of a bundle, write one Pipeline from flags and from what each manifest's
-//! `config_schema` says must be filled, and add one stage of a companion tool (`clyote transform` or `clyote enrich`) to a
+//! `config_schema` says must be filled, and add one stage of a companion tool (`clyote-transform` or `clyote enrich`) to a
 //! Pipeline file that exists, checked against the schemas before the file is touched.
 pub(crate) mod add;
 pub(crate) mod create;

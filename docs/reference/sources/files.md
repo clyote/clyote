@@ -19,7 +19,7 @@ rows need no Clyote control column. Both executables read it. `clyote run`, `rea
 `validate` read it in a build with the `files` feature (`gs://` also needs `gcs`, `s3://` needs `s3` and
 `az://` needs `azure`; see [Object stores](#object-stores)), and write the rows to the Pipeline's destination
 as they do for any source. `clyote run` reads it for a pipeline with a `transform` stage; see
-[`clyote transform`](../../operations/transform.md). The crate is `adapters/files`.
+[transform](../../operations/transform.md). The crate is `adapters/files`.
 
 ## The files document
 
@@ -207,7 +207,7 @@ Declaring `columns` is checked offline: a name that is empty or unusable is refu
 The stream's stored column schema (the digest in the cursor's token, below) is the declared projection, and an
 idle run types its empty relation with the declared columns even when it never read an object. `clyote validate`
 plans the SQL over empty tables with these columns, so an unknown column, a type error and the key and order
-columns are found before a run; see [`clyote transform`](../../operations/transform.md#what-the-sql-is-planned-against).
+columns are found before a run; see [the transform page](../../operations/transform.md#what-the-sql-is-planned-against).
 
 **Adding or changing `columns` on a stream that has a cursor.** The cursor is bound to the files document, as
 it is for every source: any change to the document, `columns` included, makes the next run refuse to start
@@ -297,7 +297,7 @@ object.
 
 ## Identity of output rows
 
-Input rows carry no Clyote control column, and none is required. Output tables written by `clyote transform` carry
+Input rows carry no Clyote control column, and none is required. Output tables written by a transform stage carry
 Clyote's control columns as every output does. For a `files` source, an output row's `_clyote_raw_id`
 is a UUID derived from the output pipeline, the table and the row's content, not from the run and the
 row's position, so the same row has the same raw ID in every run that writes it, whatever window it

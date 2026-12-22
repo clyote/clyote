@@ -1,4 +1,4 @@
-//! Signal-driven cooperative cancellation shared by `clyote run` and `clyote transform run`.
+//! Signal-driven cooperative cancellation shared by `clyote run` and `clyote-transform run`.
 //!
 //! Ctrl-C on Windows, or SIGINT, SIGTERM, or SIGHUP on Unix, sets the atomic flag so
 //! running stages and workers can stop cooperatively at the next checkpoint or page boundary.

@@ -2,10 +2,10 @@
 //! directory sections) as they are written, on the default build, offline.
 //!
 //! The guide teaches one bundle, `target/local-guide`, with one Pipeline, `pokeapi-raw`, that has
-//! a `local` destination block, and then a `clyote transform` stage added to it. The test runs the `sh` blocks
+//! a `local` destination block, and then a `transform` stage added to it. The test runs the `sh` blocks
 //! that need no network in a scratch directory with `sh -e`, and checks that each YAML and SQL block
 //! the guide shows is the file the command wrote. The blocks that send requests (`clyote run`) or
-//! need another executable (`clyote transform run`, `clyote export`, which `cli/ops/tests/run_locally_guide.rs`
+//! need another executable (`clyote-transform run`, `clyote export`, which `cli/ops/tests/run_locally_guide.rs`
 //! runs) are not run here, and the ignored test runs the one that contacts `pokeapi.co`:
 //!
 //! ```sh
@@ -26,7 +26,7 @@ const DESTINATION: &str = "\n## The destination block\n";
 const RAW: &str = "\n## Raw: Clyote writes a directory\n";
 const EXPORT: &str = "\n## Export committed data\n";
 const DERIVED: &str =
-    "\n## Derived: `clyote transform` reads that directory and writes more tables\n";
+    "\n## Derived: a transform stage reads that directory and writes more tables\n";
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -96,7 +96,7 @@ impl Scratch {
             .arg(&path)
             .current_dir(directory)
             .env("PATH", search)
-            // No `clyote transform` is installed for this test: the check of a new stage is skipped.
+            // No `clyote-transform` is installed for this test: the check of a new stage is skipped.
             .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
             .output()
             .unwrap()

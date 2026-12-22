@@ -1,6 +1,6 @@
 //! Shared CLI help tree walker, drift checker, text help renderer, and completions extractor.
 //!
-//! Every binary (`clyote`, `clyote ops`, `clyote transform`, `clyote enrich`, `clyote mcp`) walks its real Clap
+//! Every binary (`clyote`, `clyote ops`, `clyote-transform`, `clyote enrich`, `clyote mcp`) walks its real Clap
 //! `Command` through this module so `help`, `help --json`, `completions`, and MCP tool generation
 //! read one source of truth.
 use std::any::TypeId;

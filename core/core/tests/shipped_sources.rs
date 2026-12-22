@@ -134,7 +134,7 @@ fn is_family_document(name: &str, doc: &serde_json::Value) -> bool {
         "mssql" => doc["kind"] == "mssql",
         // The BigQuery source family (`--features bigquery`).
         "bigquery" => doc["kind"] == "bigquery",
-        // The files source family, which clyote transform and clyote enrich register (adapters/files).
+        // The files source family, which clyote-transform and clyote enrich register (adapters/files).
         "files" => doc["kind"] == "files",
         // The view source family (`--features view`, adapters/clyote-view).
         "view" => doc["kind"] == "clyote-view",

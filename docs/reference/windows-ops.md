@@ -1,7 +1,7 @@
 # Windows operator commands
 
 These examples use PowerShell and a native Windows x86_64 `clyote.exe`, which holds
-`clyote transform`, `clyote enrich` and `clyote ops`. Set the paths to your binary
+the transform stages, `clyote enrich` and `clyote ops`. Set the paths to your binary
 and pipeline documents. The call operator `&` runs an executable stored in a
 variable, including when its path contains spaces. Native Windows builds and
 these commands have not yet been verified by the platform CI; use the supported

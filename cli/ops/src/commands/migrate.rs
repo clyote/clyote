@@ -7,7 +7,7 @@
 //! running the command again. With `--plan` nothing is written, renamed or deleted; otherwise the
 //! person is asked, or `--yes` given.
 //!
-//! The Pipeline file may also declare stages (`transform` for `clyote transform`, `enrich` for
+//! The Pipeline file may also declare stages (`transform` for `clyote-transform`, `enrich` for
 //! `clyote enrich`). A stage keeps its state in a pipeline of its own, `<stage>`, and writes each
 //! output table through the pipeline `<stage>--<table>`, so the command migrates those too (see
 //! [`super::migrate_stages`]): each is moved exactly as the Pipeline's own destination is, and a

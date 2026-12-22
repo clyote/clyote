@@ -27,12 +27,14 @@ const WORKFLOW_DIR: &str = ".github/workflows";
 const RUNNERS: &[&str] = &["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15"];
 
 /// Permissions that may ever be `write`.
-const WRITABLE: &[&str] = &["id-token", "packages", "contents"];
+const WRITABLE: &[&str] = &["id-token", "packages", "contents", "attestations"];
 
 /// `write` grants allowed: `(workflow file, job id, permission)`. Only the release workflow
-/// needs them: the image push, the keyless signature and the GitHub release.
+/// needs them: the attestation of the built files, the image push, the keyless signature and the
+/// GitHub release.
 const WRITE_ALLOWED: &[(&str, &str, &str)] = &[
-    ("release.yml", "build", "packages"),
+    ("release.yml", "assemble", "id-token"),
+    ("release.yml", "assemble", "attestations"),
     ("release.yml", "publish", "packages"),
     ("release.yml", "publish", "id-token"),
     ("release.yml", "release", "contents"),
@@ -440,6 +442,17 @@ fn a_manual_trigger_never_reaches_a_publishing_job_without_a_tag_guard() {
                 .iter()
                 .any(|permission| job["permissions"][*permission].as_str() == Some("write"));
             if !publishes {
+                continue;
+            }
+            // `assemble` signs the statement that this run built its files, on a dry run too: a later
+            // tag checks it. It holds no permission that writes a package or a release, and
+            // `release_workflow.rs` holds that it runs no publishing command.
+            if name == "release.yml" && job_id == "assemble" {
+                assert!(
+                    job["permissions"]["contents"].as_str() == Some("read")
+                        && job["permissions"]["packages"].is_null(),
+                    "assemble may only attest"
+                );
                 continue;
             }
             checked += 1;
@@ -900,12 +913,17 @@ fn the_workflows_and_the_contributing_guide_call_the_same_gate_script() {
             .flat_map(|(_, document)| run_scripts(document))
             .any(|run| run.lines().any(|line| line.trim() == call))
     };
-    for step in ["fmt", "clippy", "test"] {
+    for step in ["fmt", "clippy"] {
         assert!(
             calls("gate.yml", step),
             "gate.yml does not run `{SCRIPT} {step}`"
         );
     }
+    // The test step runs in parts: one job of a matrix for each `test-<part>` step of the script.
+    assert!(
+        calls("gate.yml", "\"test-$GATE_PART\""),
+        "gate.yml does not run `{SCRIPT} \"test-$GATE_PART\"`"
+    );
     assert!(
         calls("supply-chain.yml", "deny"),
         "supply-chain.yml does not run `{SCRIPT} deny`"
@@ -926,6 +944,20 @@ fn the_workflows_and_the_contributing_guide_call_the_same_gate_script() {
         "CONTRIBUTING.md does not tell the reader to run {SCRIPT}"
     );
     let script = fs::read_to_string(workspace_root().join(SCRIPT)).unwrap();
+    let parts: Vec<String> =
+        workflow_document("gate.yml")["jobs"]["gate-test"]["strategy"]["matrix"]["part"]
+            .as_array()
+            .expect("gate-test has a matrix of parts")
+            .iter()
+            .map(|part| part.as_str().expect("a part name").to_owned())
+            .collect();
+    assert_eq!(parts, ["unit", "migration", "integration"]);
+    for part in &parts {
+        assert!(
+            script.contains(&format!("step_test-{part}() {{")),
+            "{SCRIPT} has no test-{part} step"
+        );
+    }
     for step in ["fmt", "clippy", "test", "deny"] {
         assert!(
             script.contains(&format!("step_{step}() {{")),
@@ -1183,7 +1215,7 @@ fn the_release_gate_check_names_jobs_of_the_gate_workflow() {
 #[test]
 fn every_job_that_runs_the_core_tests_fetches_the_published_index_base() {
     const RUNS_THE_CORE_TESTS: [&str; 3] = [
-        "dev/scripts/gate.sh test",
+        "dev/scripts/gate.sh \"test-",
         "dev/scripts/check-features.sh",
         "dev/scripts/sweep-package-tests.sh",
     ];
@@ -1219,5 +1251,88 @@ fn every_job_that_runs_the_core_tests_fetches_the_published_index_base() {
     assert!(
         checked >= 3,
         "expected the gate, the feature groups and the sweep shards, found {checked} jobs"
+    );
+}
+
+/// The release reads one check named `gate`. That job needs every part of the gate and fails
+/// unless each passed, also when a part failed or was skipped.
+#[test]
+fn the_gate_check_fails_unless_every_part_passed() {
+    let gate = workflow_document("gate.yml");
+    let job = &gate["jobs"]["gate"];
+    assert!(
+        job.get("name").is_none(),
+        "a job name would change the check name `gate`"
+    );
+    assert!(
+        job.get("strategy").is_none(),
+        "the required check is one job"
+    );
+    let needs: Vec<&str> = job["needs"]
+        .as_array()
+        .expect("gate needs a list")
+        .iter()
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    assert_eq!(needs, ["gate-lint", "gate-test", "gate-tools"]);
+    assert!(
+        job["if"]
+            .as_str()
+            .is_some_and(|text| text.contains("always()")),
+        "the check must report when a part failed"
+    );
+    let steps = job["steps"].to_string();
+    let script = run_scripts(&gate).join("\n");
+    for part in needs {
+        assert!(
+            steps.contains(&format!("needs.{part}.result")),
+            "the check reads the result of {part}"
+        );
+    }
+    assert!(script.contains("exit 1"), "{script}");
+    assert_eq!(
+        gate["jobs"]["gate-test"]["strategy"]["fail-fast"],
+        Value::Bool(false),
+        "one failed part must not hide the others"
+    );
+}
+
+/// The dependency caches are written by `main` only, so no build reads what a pull request wrote,
+/// and the builds that are published restore no cache at all.
+#[test]
+fn caches_are_written_on_main_only_and_the_release_uses_none() {
+    let mut saves = 0;
+    for (name, document) in workflow_documents() {
+        for job in document["jobs"].as_object().expect("jobs").values() {
+            for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
+                let Some(action) = step["uses"].as_str() else {
+                    continue;
+                };
+                if !action.starts_with("actions/cache") {
+                    continue;
+                }
+                assert!(
+                    name != "release.yml" && name != "memory-gate.yml",
+                    "{name} builds what is published: it uses no cache"
+                );
+                assert!(
+                    !action.starts_with("actions/cache@"),
+                    "{name}: actions/cache saves on every branch; restore and save apart"
+                );
+                if action.starts_with("actions/cache/save@") {
+                    saves += 1;
+                    assert!(
+                        step["if"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("github.ref == 'refs/heads/main'")),
+                        "{name}: a cache is saved on main only"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        saves >= 2,
+        "the gate and the macOS platform test save a cache"
     );
 }

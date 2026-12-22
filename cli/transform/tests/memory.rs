@@ -1,4 +1,4 @@
-//! Peak heap of `clyote transform run`, end to end, as its input grows.
+//! Peak heap of `clyote-transform run`, end to end, as its input grows.
 //!
 //! This binary installs a counting global allocator that wraps `std::alloc::System` and tracks live
 //! and peak heap bytes, as `engine/transform/tests/memory.rs` does for the engine alone and
@@ -9,7 +9,7 @@
 //! The workload is the one the audit measured: an origin view of rows of about 365 bytes, written
 //! by the real object writer to a local directory, and a pipeline with two outputs, one
 //! projection that keeps every row and one aggregation into 50 groups, written with
-//! `append_deduped` to a second local directory. The measured call is `clyote transform run --pipeline`
+//! `append_deduped` to a second local directory. The measured call is `clyote-transform run --pipeline`
 //! with no other flag and no environment variable: the command's own entry, its own stores, its
 //! default limits. Both directories are on disk, so the heap holds no object of either.
 //!
@@ -467,7 +467,7 @@ struct Cli {
     run: RunArgs,
 }
 
-/// `clyote transform run --pipeline <file>`, with no other flag, through the command's own entry and
+/// `clyote-transform run --pipeline <file>`, with no other flag, through the command's own entry and
 /// stores. Returns the exit code, what the command printed, and the peak heap above the baseline.
 fn transform_run(pipeline: &Path) -> (u8, String, usize) {
     use clap::Parser;
@@ -566,10 +566,10 @@ fn print_the_peak_at_several_sizes() {
     }
 }
 
-/// Not a test: writes the workload to a directory, for measuring the `clyote transform` binary itself under
+/// Not a test: writes the workload to a directory, for measuring the `clyote-transform` binary itself under
 /// `/usr/bin/time -l` or a cgroup. `CLYOTE_TRANSFORM_MEMORY_FIXTURE_DIR` names an absolute directory, which
 /// is replaced, and `CLYOTE_TRANSFORM_MEMORY_FIXTURE_ROWS` the rows of the origin. Then run
-/// `clyote transform run --pipeline <dir>/project/pipeline.json`.
+/// `clyote-transform run --pipeline <dir>/project/pipeline.json`.
 #[test]
 #[ignore = "writes a fixture for measuring the binary; needs CLYOTE_TRANSFORM_MEMORY_FIXTURE_DIR and CLYOTE_TRANSFORM_MEMORY_FIXTURE_ROWS"]
 fn write_the_workload_for_measuring_the_binary() {

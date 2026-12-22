@@ -1,12 +1,12 @@
 # Clyote CLI reference
 
-`clyote` is one executable that holds extract and load, `clyote transform`, `clyote enrich`, the operator commands
-and the MCP server. The last four are `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and
+`clyote` is one executable that holds extract and load, the transform stages, `clyote enrich`, the operator commands
+and the MCP server. Transform stages run under `clyote run`; the other three are `clyote enrich ...`, `clyote ops ...` and
 `clyote mcp ...`: the word after `clyote` is the only spelling, and there is no other executable. See [Commands of the other surfaces](#commands-of-the-other-surfaces).
 
 ## Exit codes
 
-`clyote`, `clyote transform`, `clyote enrich`, and `clyote ops` use the same process exit codes.
+`clyote`, its transform stages, `clyote enrich` and `clyote ops` use the same process exit codes.
 
 | Code | Meaning |
 |---|---|
@@ -98,7 +98,7 @@ The other commands take only a pipeline; given another kind they say which kind 
 
 The word after `clyote` selects the surface; the process then is that command, with its own help, exit
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
-An option written before the word (`clyote --json transform ...`) is read by `clyote`, not passed on, and exits 64.
+An option written before the word (`clyote --json ops ...`) is read by `clyote`, not passed on, and exits 64.
 
 `clyote --help` lists the commands under Describe, Check, Run, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
@@ -124,7 +124,7 @@ and every tool of the MCP server) resolve it in the same order, so in the defaul
 
 `clyote explain <code>` prints what a diagnostic code means and what to do about it: the code, its
 meaning, and `Action:` with the next step. It works offline and takes every code that
-[diagnostics](diagnostics.md) lists, whichever of the four binaries (`clyote`, `clyote transform`,
+[diagnostics](diagnostics.md) lists, whichever of the four binaries (`clyote`, `clyote-transform`,
 `clyote enrich` and `clyote ops`) prints it. It has no `--json`. A code that is not registered exits 2
 with `Unknown diagnostic code`.
 
@@ -590,7 +590,7 @@ The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage 
 `attachments`, and `flat-parts`. A command that deletes or rewrites asks first at a terminal and needs `--yes`
 elsewhere.
 
-With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote transform` and `clyote enrich` except `help` and
+With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote-transform` and `clyote enrich` except `help` and
 `completions` is one span, one count and one `clyote_command_finished` event, once: a command that failed carries its exit code by
 name as `code`. See [observability](../operations/observability.md#companion-commands) for each span name.
 
@@ -639,7 +639,7 @@ clyote ops migrate --pipeline pipeline.yaml --yes --json
 
 | Flag | Contract |
 |---|---|
-| `--pipeline PATH` | Required. Path to the Pipeline document. A stage the document declares (`transform` for `clyote transform`, `enrich` for `clyote enrich`) is migrated with it: the stage's own pipeline `<stage>` and the output pipeline `<stage>--<table>` of each of its output tables. Give the file that declares the stage; there is no flag for a stage. |
+| `--pipeline PATH` | Required. Path to the Pipeline document. A stage the document declares (`transform` or `enrich`) is migrated with it: the stage's own pipeline `<stage>` and the output pipeline `<stage>--<table>` of each of its output tables. Give the file that declares the stage; there is no flag for a stage. |
 | `--plan` | Open the destination for reading, report what each stream would get, and write nothing: no part, no pointer, no version record, no rename. |
 | `--yes` | Migrate without asking. Without it the command asks at a terminal, and without a terminal it exits `64`. |
 | `--timeout-seconds N` | Deadline of each storage call, from `1` to `604800` (default: `3600`). |

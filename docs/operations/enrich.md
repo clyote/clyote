@@ -22,7 +22,7 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 
 A run takes the flags of `clyote run` and has its exit codes. The result of the stage adds `provider_calls`, `cache_hits`,
 `cost_usd`, `skipped`, `items`, `input_tokens` and `output_tokens`. The default build of `clyote` holds the stage; a build
-without the `enrich` feature runs a `clyote enrich` executable found as [`clyote transform`](transform.md#where-the-stage-runs-from)
+without the `enrich` feature runs a `clyote enrich` executable found [as the one of a transform stage is](transform.md#where-the-stage-runs-from)
 is found: a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release with `CLY-COMPANION-INCOMPATIBLE`.
 
 ## Stages in the Pipeline
@@ -62,14 +62,14 @@ The stage reads the committed view of its Pipeline (its own `id`, destination st
 store and prefix (`{pipeline: <id>, stream: <name>}`). It writes its own tables through the output pipelines
 `<stage>--<table>`, never the table of the stream it reads. The stage id names its state, its spend records and its
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
-The rules of stage ids, inputs and placement are the ones of [`clyote transform` stages](transform.md#stages-in-the-pipeline).
+The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
 
 **Upgrading from 0.1.7.** The stage's pipeline and each output pipeline `<stage>--<table>` hold data of output contract
 version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate --pipeline <file>`, given the
 document that declares the stage, has moved them (see [Stages](../reference/output-contract.md#stages)). The run
 checks every output pipeline before its first model call, so a refusal costs no token and commits nothing.
 
-A stage can read the output of a `clyote transform` stage: name the output id `<transform stage>--<table>` as the
+A stage can read the output of a `transform` stage: name the output id `<transform stage>--<table>` as the
 pipeline and the table as the stream, `input: {pipeline: <transform stage>--<table>, stream: <table>}`. The check of
 the bundle accepts that input when the transform stage writes to this Pipeline's store and prefix, and refuses an output no stage
 writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHERE`; the
@@ -147,7 +147,7 @@ changed is refused with `ENR-TAXONOMY-EDITED-WITHOUT-VERSION` (exit code 2).
 
 With `mode: batch` the model is asked in Vertex batch prediction jobs (`batchPredictionJobs`, REST, the same
 Application Default Credentials and hardened client as `generateContent`): cheaper, and the answers come later. The
-contract does not change. Rows, columns, events and what `clyote transform` reads are the same as in online mode, because the
+contract does not change. Rows, columns, events and what a `transform` stage reads are the same as in online mode, because the
 result cache sits between the jobs and the rows. A window commits only when every call of it is answered, and the
 rows are built from the cache exactly as an online run builds them. Only `_clyote_enrich_mode` (`batch`), the price and the
 latency differ.
@@ -421,7 +421,7 @@ empty. Without `allow_input` nothing changes.
 - An entry that names a column allows the whole column, nested paths included. List a path to allow part of a JSON column.
 
 **Masking before enrich.** `allow_input` removes fields; it does not rewrite values. To mask the text itself (an email address,
-a number, a name) before it leaves, add a [`clyote transform` stage](transform.md#stages-in-the-pipeline) that reads the table and writes
+a number, a name) before it leaves, add a [`transform` stage](transform.md#stages-in-the-pipeline) that reads the table and writes
 the masked table, and point the `clyote enrich` stage at that output:
 
 ```yaml
@@ -451,8 +451,8 @@ FROM tickets
 
 The masking is the SQL's, and a pattern misses what it does not describe: review the output table before a run, and keep
 `allow_input` to the columns the masked table holds. The two stages are separate commits, so the `clyote enrich` stage reads only
-what the `clyote transform` stage committed. This recipe is documentation: no test runs `clyote enrich` over rows that
-`clyote transform` committed (see [Stages in the Pipeline](#stages-in-the-pipeline)).
+what the `transform` stage committed. This recipe is documentation: no test runs `clyote enrich` over rows that
+a `transform` stage committed (see [Stages in the Pipeline](#stages-in-the-pipeline)).
 
 ## Evaluating models on a labelled set
 

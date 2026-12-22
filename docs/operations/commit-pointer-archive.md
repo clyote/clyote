@@ -70,7 +70,7 @@ stopped before proving the requested history; `cancelled`, `storage_failed` and
 ## Read-only integrity audit and recovery
 
 Run a complete archive-chain check without claiming, recovering, materializing a
-manifest or writing any control object. The check is `clyote ops history audit`, an operator command: `clyote history` without `ops` is refused, and the message names the command to use:
+manifest or writing any control object. The check is `clyote ops history audit`, an operator command:
 
 ```sh
 clyote ops history audit --pipeline <pipeline-file> --json

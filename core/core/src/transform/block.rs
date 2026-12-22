@@ -34,7 +34,7 @@ pub struct TransformBlock {
     pub outputs: Vec<TransformOutput>,
 }
 
-/// Parses `block` (the value of `clyote transform`) against its Pipeline document. Each stream name
+/// Parses `block` (the value of `clyote-transform`) against its Pipeline document. Each stream name
 /// becomes the name of the relation its SQL reads, so it must be a relation name too. A primary key
 /// column must be a property of the output's destination schema, `output.stream_schemas.<table>`,
 /// when that schema declares properties.

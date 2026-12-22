@@ -237,7 +237,7 @@ fn streaming_peak(rows: usize) -> usize {
     peak_since(baseline)
 }
 
-/// The finding: `clyote transform` held its whole input and each whole output, so its memory grew with the
+/// The finding: `clyote-transform` held its whole input and each whole output, so its memory grew with the
 /// number of rows. A streaming run reads and hands over a few batches at a time, so four times the
 /// rows must not take more than `STREAMING_PEAK_RATIO` times the heap.
 #[test]

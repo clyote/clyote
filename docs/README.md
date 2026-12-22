@@ -4,12 +4,13 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Run
 
-- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `clyote transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.0/manifest.yaml) is the manifest it uses.
+- [Install](operations/install.md): `install.sh`, the systems it covers and what to do on the others.
+- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.0/manifest.yaml) is the manifest it uses.
 - [Extract and transform example](examples/pokeapi-transform/README.md): a whole bundle that needs no account: the PokeAPI source, a local directory and a `transform` stage.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
 - [Create a connector from documentation](operations/connector-from-documentation.md)
 - [Run status and Cloud Run logs](operations/run-status-and-logs.md)
-- [`clyote transform`](operations/transform.md) and [`clyote enrich`](operations/enrich.md): the companion tools that read what Clyote committed.
+- [Transform](operations/transform.md) and [enrich](operations/enrich.md) stages: they read what Clyote committed.
 - [Windows operator commands](reference/windows-ops.md) for native PowerShell.
 
 ## Deploy
@@ -89,7 +90,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 ## Architecture Decision Records
 
 - [ADR-11-20-34](decisions/ADR-11-20-34-packaging-and-protocol.md): manifest scope, output evidence and multi-arch packaging
-- [ADR-24-6](decisions/ADR-24-6-transform-sql-engine.md): Apache DataFusion as `clyote transform`'s SQL engine (**Accepted**)
+- [ADR-24-6](decisions/ADR-24-6-transform-sql-engine.md): Apache DataFusion as the SQL engine of transform stages (**Accepted**)
 - [ADR-34](decisions/ADR-34-platform-tiers.md): platform tiers
 - [ADR-36](decisions/ADR-36-native-compiler-and-layout.md): native manifest compiler seam and sources layout (**Accepted**)
 - [ADR-44-49](decisions/ADR-44-49-workspace-and-packaging.md): workspace and packaging (**Accepted**)

@@ -1,9 +1,9 @@
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
 //! A serve project that hosts a raw pipeline and the transform stage written in it, chained with
-//! `after`, as a user runs it: the real `clyote` and `clyote transform` binaries, a fake API on loopback and local
-//! destinations, no cloud. The stage entry runs `clyote transform run --stage` as a child; it runs once after each raw run that committed new rows, never after an idle
+//! `after`, as a user runs it: the real `clyote` and `clyote-transform` binaries, a fake API on loopback and local
+//! destinations, no cloud. The stage entry runs `clyote-transform run --stage` as a child; it runs once after each raw run that committed new rows, never after an idle
 //! or a reused one. A failing derived child leaves the raw pipeline healthy, and SIGTERM reaches
-//! the child, which records its run cancelled. A fake `clyote transform` shows the child's share of the
+//! the child, which records its run cancelled. A fake `clyote-transform` shows the child's share of the
 //! process memory.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -258,7 +258,7 @@ fn project(workspace: &Workspace, limits: &str) -> PathBuf {
 
 const LIMITS: &str = "{max_concurrent_runs: 2, shutdown_seconds: 5}";
 
-/// The `clyote transform` binary of the same build profile, built with its default features into a
+/// The `clyote-transform` binary of the same build profile, built with its default features into a
 /// directory of its own (`support/companion_binary.rs` says why). `clyote-transform-cli` cannot
 /// be a dependency of this package, so the test builds the binary the way a user would.
 fn transform_binary() -> PathBuf {
@@ -494,7 +494,7 @@ fn the_derived_pipeline_runs_after_each_committed_raw_run_and_never_after_an_idl
     let path = project(&workspace, LIMITS);
     let transform = transform_binary();
 
-    // Offline, with the real clyote transform validate as a child.
+    // Offline, with the real clyote-transform validate as a child.
     let output = clyote(&transform)
         .args(["validate", "--json"])
         .arg(&path)
@@ -551,7 +551,7 @@ fn the_derived_pipeline_runs_after_each_committed_raw_run_and_never_after_an_idl
     assert_eq!(derived["started"], 2, "{summary}");
     assert_eq!(derived["succeeded"], 2, "{summary}");
     assert_eq!(summary["pipelines"]["raw-items"]["succeeded"], 4);
-    // The clyote transform child exits 0 each time, and its structured events reach the service log.
+    // The clyote-transform child exits 0 each time, and its structured events reach the service log.
     let exits: Vec<&Value> = events
         .iter()
         .filter(|event| event["event"] == "clyote_serve_transform_exited")
@@ -579,7 +579,7 @@ fn the_derived_pipeline_runs_after_each_committed_raw_run_and_never_after_an_idl
     assert_eq!(names, [(1, "alpha-renamed"), (2, "beta"), (3, "gamma")]);
 }
 
-/// With a collector, each lifecycle event of the derived pipeline reaches it once: the `clyote transform`
+/// With a collector, each lifecycle event of the derived pipeline reaches it once: the `clyote-transform`
 /// child exports it, and the service that relays the child's line does not export it again.
 #[cfg(feature = "otel-otlp")]
 #[test]
@@ -654,7 +654,7 @@ fn a_failing_derived_child_leaves_the_raw_pipeline_healthy() {
     );
 }
 
-/// A fake `clyote transform` that passes `validate` and, for `run`, records its arguments and its instance
+/// A fake `clyote-transform` that passes `validate` and, for `run`, records its arguments and its instance
 /// memory, then waits; SIGTERM makes it record the stop and answer a cancelled run with exit 4.
 fn fake_transform(workspace: &Workspace) -> PathBuf {
     let dir = workspace.0.join("fake");
@@ -695,7 +695,7 @@ fn sigterm_cancels_the_transform_child_which_holds_one_run_share_of_the_memory()
     let api = Api::start("updated_at");
     raw_pipeline(&workspace, &api);
     derived_pipeline(&workspace, "SELECT id, name, updated_at FROM items");
-    // 1 GiB for two runs: each run, the clyote transform child included, gets 512 MiB.
+    // 1 GiB for two runs: each run, the clyote-transform child included, gets 512 MiB.
     let path = project(
         &workspace,
         "{max_concurrent_runs: 2, memory_bytes: 1073741824, shutdown_seconds: 5}",

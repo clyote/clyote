@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Emulator-tested. Never run against the Azure service. |
 | Stability | Stable |
-| Cargo feature | `azure` |
+| Cargo feature | `azure` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. Same as `gcs`: by the primary key, in the Clyote process. |
@@ -142,7 +142,7 @@ The Cloud Storage destination's other features do not work for `azure_blob` in t
 - **Domain events** (`output.events`): not published. The `events` feature requires `gcs`.
 - **Raw file landing** (`layout: flat_parts`, `raw_path`): not available. The destination accepts
   no files. `layout` and `empty_part` are Cloud Storage fields and are not accepted here.
-- **`clyote status`, `clyote state` and `clyote serve`**: they read run records from a GCS bucket
+- **`clyote status`, `clyote show state` and `clyote serve`**: they read run records from a GCS bucket
   only. They do not read Azure Blob Storage records.
 - **Collection** (`clyote ops clean`): it handles the `gcs` destination only. It does not collect
   `azure_blob` objects.

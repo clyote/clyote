@@ -122,7 +122,7 @@ pub mod header {
     pub const SERVE_TOKEN: &str = "X-Clyote-Token";
     /// The same header, in the lower case an HTTP library requires of a static name.
     pub const SERVE_TOKEN_LOWER: &str = "x-clyote-token";
-    /// The header that carries the serve token of `clyote transform serve`, unless the operator
+    /// The header that carries the serve token of `clyote-transform serve`, unless the operator
     /// names another.
     pub const TRANSFORM_SERVE_TOKEN: &str = "X-Clyote-Transform-Token";
     /// The header a caller of `clyote serve` sets to make a request safe to repeat.

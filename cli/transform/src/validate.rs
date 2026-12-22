@@ -1,15 +1,15 @@
-//! `clyote transform validate`: check a transform pipeline offline, before anything is deployed.
+//! `clyote-transform validate`: check a transform pipeline offline, before anything is deployed.
 //!
-//! The command takes the same documents as `clyote transform run` and does what `clyote transform run` does at its
+//! The command takes the same documents as `clyote-transform run` and does what `clyote-transform run` does at its
 //! start, then more, and stops before any effect: it opens no store, sends no request and takes no
 //! lease. In order:
 //!
-//! 1. The source, pipeline and destination documents load as `clyote transform run` loads them
+//! 1. The source, pipeline and destination documents load as `clyote-transform run` loads them
 //!    ([`crate::command::load_documents_offline`]), so the same registrations and the same
 //!    diagnostics apply, Iceberg table rules and `events` declarations included.
 //! 2. The pipeline passes [`crate::command::check_pipeline`]: it has a `transform` block, its
 //!    destination is one the tool runs, and its SQL files, table schemas and `order_by` columns read.
-//! 3. Every output's SQL is checked by the `clyote transform` library over what the pipeline declares of the
+//! 3. Every output's SQL is checked by the `clyote-transform` library over what the pipeline declares of the
 //!    input (see [`input_schemas`]): the `columns` of a `files` stream, or a complete schema in the
 //!    destination. With a complete declaration, the SQL is *planned* over empty
 //!    tables of that schema: an unknown column, an unknown function or a type error fails here, with
@@ -49,17 +49,17 @@ pub const ORDER_TYPE_INVALID: &str = "CLY-TRANSFORM-ORDER-TYPE-INVALID";
 /// The warning that the input columns are not declared, so the SQL was checked for syntax only.
 pub const INPUT_UNDECLARED: &str = "CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED";
 
-/// The diagnostic code of a relation the SQL reads that is not an input stream, as `clyote transform run`
+/// The diagnostic code of a relation the SQL reads that is not an input stream, as `clyote-transform run`
 /// reports it.
 const INPUT_INVALID: &str = "CLY-TRANSFORM-INPUT-INVALID";
-/// The diagnostic code of a planner failure that is not the SQL, as `clyote transform run` reports it.
+/// The diagnostic code of a planner failure that is not the SQL, as `clyote-transform run` reports it.
 const ENGINE_FAILED: &str = "CLY-TRANSFORM-ENGINE-FAILED";
 /// The longest `detail` text, in bytes.
 const MAX_DETAIL_BYTES: usize = 512;
 /// The most output columns a `detail` text lists.
 const MAX_LISTED_COLUMNS: usize = 24;
 
-/// The flags of `clyote transform validate`: the document flags of `clyote transform run`, and `--json`.
+/// The flags of `clyote-transform validate`: the document flags of `clyote-transform run`, and `--json`.
 #[derive(clap::Args, Clone, Default)]
 pub struct ValidateArgs {
     /// Pipeline document that holds the `transform` block. It names its source and
@@ -621,7 +621,7 @@ pub fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
     }
 }
 
-/// The process entry of `clyote transform validate`.
+/// The process entry of `clyote-transform validate`.
 pub fn validate(args: &ValidateArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

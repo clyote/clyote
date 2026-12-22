@@ -1,5 +1,5 @@
-//! The `clyote transform` command line: its arguments, its help annotations, its telemetry table and its
-//! dispatch. The `clyote transform` executable and `clyote transform` both call [`run`].
+//! The `clyote-transform` command line: its arguments, its help annotations, its telemetry table and its
+//! dispatch. The `clyote-transform` executable and `clyote-transform` both call [`run`].
 
 #[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]
@@ -93,7 +93,7 @@ enum Command {
     },
 }
 
-/// Effect and document annotations for every visible leaf command of `clyote transform`.
+/// Effect and document annotations for every visible leaf command of `clyote-transform`.
 const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect};
     &[
@@ -121,7 +121,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
 #[cfg(test)]
 const INTERNAL: &[&str] = &["run", "serve", "develop", "sample", "validate", "describe"];
 
-/// The telemetry of every leaf command of `clyote transform`, by its path, beside
+/// The telemetry of every leaf command of `clyote-transform`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `transform.` and its path with dots and
 /// `_` for `-`; `run` and `serve` keep the spans of their own, and `completions` and `help` only
 /// print. The table test checks that every visible leaf has exactly one entry.
@@ -142,7 +142,7 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["help"], CommandTelemetry::Skipped),
 ];
 
-/// Run `clyote transform` with `args`, the program name first. It is the whole of a process: it installs
+/// Run `clyote-transform` with `args`, the program name first. It is the whole of a process: it installs
 /// the panic hook, settles the log level and starts the telemetry, each of which a process has once.
 pub fn run(args: Vec<OsString>) -> ExitCode {
     // Before any other effect, so a panic anywhere writes its `clyote_panic` line.

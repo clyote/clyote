@@ -7,7 +7,7 @@
 //! `budget_group`, its `output` and the settings of its destination. A destination or a source type
 //! that this build does not compile in is refused with a `NOT-COMPILED` code, and the block then
 //! counts as checked against the JSON Schema only (`core/core/tests/documentation_blocks.rs`).
-//! A Pipeline with a `clyote transform` or an `enrich` block belongs to the companion tests.
+//! A Pipeline with a `clyote-transform` or an `enrich` block belongs to the companion tests.
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
 
 use serde_json::{Value, json};

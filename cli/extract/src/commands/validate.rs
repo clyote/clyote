@@ -323,7 +323,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
 }
 
 /// The exit of a valid Pipeline: when it holds stages, the companion tool of each checks its
-/// stage as a child (`clyote transform validate --stage`, `clyote enrich validate --stage`). A tool that is not
+/// stage as a child (`clyote-transform validate --stage`, `clyote enrich validate --stage`). A tool that is not
 /// that is not there is a refusal, as `clyote run` refuses it. With `--json` the line of a valid
 /// stage goes to standard error, so that standard output stays the one JSON document of the report.
 fn stages_exit(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> ExitCode {
@@ -395,7 +395,7 @@ fn check_stages(path: &Path, json: bool, except: &[String], only: Option<&str>) 
 
 /// `clyote validate <serve project>`: the serve project and every Pipeline document it lists,
 /// offline, with the resource options at their defaults. An entry with a transform stage is
-/// checked by `clyote transform validate` as a child, or skipped with a warning when `clyote transform` is not installed.
+/// checked by `clyote-transform validate` as a child, or skipped with a warning when `clyote-transform` is not installed.
 pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
     let resources = super::resources::ResourceArgs::default();
     let load = |pipeline: &Path| load_pipeline(Some(pipeline));
@@ -457,7 +457,7 @@ pub(crate) fn validate_serve_project(path: &Path, json: bool) -> ExitCode {
             .map(|group| format!(", budget_group {group}"))
             .unwrap_or_default();
         let runner = if entry.is_transform() {
-            ", runs clyote transform"
+            ", runs a transform stage"
         } else {
             ""
         };

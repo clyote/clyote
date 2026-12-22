@@ -47,7 +47,7 @@ Scenarios (each recorded in `OUTPUT_DIR/evidence.json`; `complete: true` only if
 | Scenario | Proves |
 | --- | --- |
 | `gcs-publish-and-reuse` | a published run is reused for the same `--idempotency-key`; no new source request |
-| `gcs-status-after-publication` | `clyote status` reads the published run |
+| `gcs-status-after-publication` | `clyote show run` reads the published run |
 | `gcs-concurrent-conflict` | a second run on a pipeline with an active run is refused (`pipeline_active`) |
 | `bigquery-publish-and-reuse` | rows land once; reuse adds none |
 | `bigquery-foreign-table-refused` | after removing the `clyote-pipeline` label, a run fails with `CLY-BIGQUERY-TABLE-NOT-OWNED` and rows are unchanged |
@@ -112,4 +112,4 @@ Official runner references: [managed Linux/ARM labels](https://docs.github.com/e
 
 The feature gate checks the cloud-free `local` tree. Source wiring and fake-Cargo checks are not an observed feature-matrix pass; the actual expanded matrix result must be retained after release. Ordinary nonignored partition-routing targets run through the unfiltered workspace job once they are registered; an ignored stand-in/provider qualification still requires its own explicit entrypoint, supplied by a maintainer.
 
-The `gate` job runs the output-format target `cargo test --locked -p clyote-formats --test date_partition_routing` separately, retaining its generated objects and log under `target/ci/date-partition-routing`. Both that target and historical `date_partitioning` fixtures remain ordinary nonignored workspace tests. This separates routing through actual formats from contract-only evidence; it establishes no external-reader partition-pruning or provider guarantee.
+The `gate-tools` job runs the output-format target `cargo test --locked -p clyote-formats --test date_partition_routing` separately, retaining its generated objects and log under `target/ci/date-partition-routing`. Both that target and historical `date_partitioning` fixtures remain ordinary nonignored workspace tests. This separates routing through actual formats from contract-only evidence; it establishes no external-reader partition-pruning or provider guarantee.

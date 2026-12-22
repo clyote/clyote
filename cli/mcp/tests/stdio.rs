@@ -1456,7 +1456,7 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
     assert!(stderr.contains("working directory"), "{stderr}");
 }
 
-/// The `clyote transform` or `clyote enrich` executable of the build profile of this test, built when it is not current.
+/// The `clyote-transform` or `clyote enrich` executable of the build profile of this test, built when it is not current.
 /// The server offers a companion tool only when its executable is beside the server or given with
 /// its option, so a test of a real companion names this file.
 fn companion_binary(product: &str) -> PathBuf {
@@ -1529,11 +1529,11 @@ fn write(dir: &Path, file: &str, text: &str) {
 /// A manifest `probe` of one stream, which no test reads over the network.
 const PROBE_MANIFEST: &str = "api_version: clyote/v1\nkind: manifest\nid: probe\nversion: 0.1.0\nbase_url: https://example.invalid\nstreams:\n  - name: items\n    path: /items\n    records_path: [items]\n    schema: {type: object}\n";
 
-/// A destination block of the local directory `out`, which the `clyote transform` and `clyote enrich` tests write.
+/// A destination block of the local directory `out`, which the `clyote-transform` and `clyote enrich` tests write.
 const LOCAL_DESTINATION: &str =
     "destination:\n  manifest: local\n  config:\n    path: out\n    format: parquet\n";
 
-/// The documents of a `clyote transform` pipeline in `work`: `transform-pipeline.yaml` reads a view Source
+/// The documents of a `clyote-transform` pipeline in `work`: `transform-pipeline.yaml` reads a view Source
 /// (the manifest `transform-origin`, of the kind that `source_type` names) over the committed view that `origin` holds (the
 /// `fase1-bearer` pipeline), writes the Destination `destination`, and runs the SQL file `sql`.
 /// A Pipeline on a source of type `api` writes no stage: a Pipeline that holds a stage reads its own
@@ -1576,7 +1576,7 @@ fn write_transform_project(
     );
 }
 
-/// A Pipeline of `clyote enrich` over the view of the `clyote transform` project, with the `enrich` key `block`.
+/// A Pipeline of `clyote enrich` over the view of the `clyote-transform` project, with the `enrich` key `block`.
 fn enrich_document(block: &str) -> String {
     format!(
         "api_version: clyote/v1\nkind: pipeline\nid: derived-items\nsource:\n  manifest: transform-origin\n{LOCAL_DESTINATION}streams:\n  - name: items\n    sync_mode: incremental\n{block}"
@@ -1748,7 +1748,7 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
         );
         assert_eq!(codes(&result), [code], "{case}");
     }
-    // The `clyote transform` project itself is valid again for the `clyote enrich` cases, which share its documents.
+    // The `clyote-transform` project itself is valid again for the `clyote enrich` cases, which share its documents.
     write_transform_project(
         &work,
         &inside,
@@ -1943,7 +1943,7 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
     let (_, log) = session.finish();
     let log = String::from_utf8_lossy(&log);
     assert!(
-        log.contains("clyote transform not found; clyote enrich not found"),
+        log.contains("transform stage not found; clyote enrich not found"),
         "{log}"
     );
 }
@@ -2141,9 +2141,9 @@ fn status_reads_a_pipeline_only_when_its_destination_is_gcs_or_bigquery() {
     session.finish();
 }
 
-/// `clyote transform run` of a Pipeline whose view source reads the committed output of the bearer
+/// `clyote-transform run` of a Pipeline whose view source reads the committed output of the bearer
 /// pipeline in a local directory, which the server ran first; the output lands in the working
-/// directory. The real `clyote transform` executable runs here.
+/// directory. The real `clyote-transform` executable runs here.
 #[test]
 fn run_of_a_transform_stage_reads_the_committed_view_of_a_local_pipeline_into_the_working_directory()
  {
@@ -2190,7 +2190,7 @@ fn run_of_a_transform_stage_reads_the_committed_view_of_a_local_pipeline_into_th
                 .as_str()?
                 .strip_prefix("transform output item_count: committed by run ")
         })
-        .expect("`clyote transform` reported the committed table run");
+        .expect("the transform stage reported the committed table run");
     let key = clyote_core::commit::run_manifest_path("derived-items--item_count", table_run);
     let digest = clyote_core::digest::sha256_hex(&key);
     let stored = std::fs::read(work.join("pipelines/out/objects").join(digest)).unwrap();
@@ -2202,7 +2202,7 @@ fn run_of_a_transform_stage_reads_the_committed_view_of_a_local_pipeline_into_th
     session.finish();
 }
 
-/// The SQL file of an output is written by the client, so the real `clyote transform` runs it as hostile input:
+/// The SQL file of an output is written by the client, so the real `clyote-transform` runs it as hostile input:
 /// a statement that reads a local file, writes one or defines a table over an address is refused
 /// by the engine, and the tool hands back the failure without a byte of the file read or written.
 #[test]

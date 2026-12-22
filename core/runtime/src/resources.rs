@@ -336,7 +336,7 @@ impl ResourceArgs {
         plan.set_resources(self.limits(runs)?)
     }
 
-    /// The flags that give a `clyote run` or `clyote transform run` child its share of a process running
+    /// The flags that give a `clyote run` or `clyote-transform run` child its share of a process running
     /// `runs` of them. Only `--memory-limit-bytes` is forwarded; batching resources come from the
     /// Pipeline document.
     pub fn child_args(&self, runs: u32) -> Vec<String> {

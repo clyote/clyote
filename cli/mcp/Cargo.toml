@@ -1,9 +1,9 @@
 [package]
 name = "clyote-mcp"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
 description = "Model Context Protocol server over stdio: the read and validation commands of clyote as tools for an AI agent."
@@ -22,8 +22,8 @@ otel = ["clyote-runtime/otel"]
 otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
 
 [dependencies]
-clyote-core = { path = "../../core/core" }
-clyote-runtime = { path = "../../core/runtime", default-features = false }
+clyote-core = { path = "../../core/core", version = "=0.2.0" }
+clyote-runtime = { path = "../../core/runtime", version = "=0.2.0", default-features = false }
 clap.workspace = true
 serde_json.workspace = true
 # The encoded forms of a secret value that a result is searched for.

@@ -3,9 +3,9 @@ name = "clyote-transform"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
-publish = false
 description = "Turns named Arrow batches and one SQL query per output table into Arrow batches. The library reads no file and opens no connection."
 
 # DataFusion 52.5.0 is the newest DataFusion that uses Arrow 57 (see the engine spike report,

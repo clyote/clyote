@@ -135,7 +135,7 @@ fn destination_types() -> Vec<String> {
     catalog_ids().into_iter().map(str::to_owned).collect()
 }
 
-/// A directory of `sources/` is a source type, except `derived` (the family a clyote transform or clyote enrich
+/// A directory of `sources/` is a source type, except `derived` (the family a clyote-transform or clyote enrich
 /// pipeline reads through) and `pokeapi` (a shipped example manifest of the `api` type).
 fn source_types() -> Vec<String> {
     let mut types: Vec<String> = std::fs::read_dir(root().join("sources"))
@@ -513,7 +513,7 @@ fn gate_jobs_proving_repair(id: &str) -> Vec<String> {
                 }
                 // The DuckDB cells are not ignored: the workspace test of the Gate runs them.
                 "duckdb" => {
-                    text.contains("dev/scripts/gate.sh test")
+                    text.contains("dev/scripts/gate.sh \"test-$GATE_PART\"")
                         && gate_script.contains("clyote-extract/duckdb")
                 }
                 _ => false,

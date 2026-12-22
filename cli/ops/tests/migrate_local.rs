@@ -139,7 +139,7 @@ impl Workspace {
         assert!(matches!(written, CasResult::Written { .. }));
     }
 
-    /// The Pipeline file with a `clyote transform` stage over the stream, whose one output table is
+    /// The Pipeline file with a `transform` stage over the stream, whose one output table is
     /// written by the output pipeline `memo-counts--memo_summary`.
     fn with_stage() -> Self {
         let workspace = Self::new();
@@ -588,7 +588,7 @@ streams:
       timeouts: {first_byte_seconds: 10, idle_seconds: 10, file_seconds: 60}
 ";
 
-/// The stage of the Pipeline file: `clyote transform` over the stream, with one output table. Its SQL
+/// The stage of the Pipeline file: `clyote-transform` over the stream, with one output table. Its SQL
 /// file is not read by the migration: the file names the ids, and the ids name the state.
 const STAGE_BLOCK: &str = "transform:
   memo-counts:

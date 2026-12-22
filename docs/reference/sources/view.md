@@ -43,7 +43,7 @@ streams:
   fail). It goes with `bucket` only; a local origin's `path` is its whole store. The origin's `layout`,
   `raw_path` and the streams' `raw_name` do not matter here: the view reads the committed objects the pointer
   names, by the origin's own stream names (the manifest's, not the `raw_name` folders). See
-  [pointing an origin at a deployed pipeline](../../operations/transform.md#pointing-clyote-transform-at-a-deployed-clyote-pipeline).
+  [pointing an origin at a deployed pipeline](../../operations/transform.md#pointing-a-transform-stage-at-a-deployed-clyote-pipeline).
 - `origin.path` is the other way to name the origin: the absolute directory of an origin that wrote to a `type: local`
   destination (see [Run locally](../../operations/run-locally.md)). Name exactly one of `bucket` and `path`; both, or
   neither, is `CLY-VIEW-ORIGIN-INVALID` at `/origin`. A path must be absolute, with no empty, `.` or `..` segment
@@ -129,7 +129,7 @@ fails with one of these codes, and the cursor does not advance.
 
   ```sh
   clyote reset state --pipeline <pipeline-file> \
-    --stream <stream-key> --confirm <stream-key>
+    --stream <stream-key> --yes
   ```
 
   The next run reads the whole origin view again, from its first object. Rows the destination
@@ -171,8 +171,8 @@ written, and the origin cursor advances after every output has committed. A stre
 empty relation, and a join sees only the unconsumed increment of each side, by design.
 
 To transform Parquet that no Clyote pipeline committed, use a [files source](files.md) instead; it
-has no origin commit to rely on, and [`clyote transform`](../../operations/transform.md#which-source-to-use) compares the two.
+has no origin commit to rely on, and [the transform page](../../operations/transform.md#which-source-to-use) compares the two.
 
 `clyote run` runs the stage over the source, after the origin pipeline this source reads has committed, and
 `clyote run` runs it alone. See
-[`clyote transform`](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).
+[Transform](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).

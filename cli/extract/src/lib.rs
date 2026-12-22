@@ -745,7 +745,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         return code;
     }
     let args = clyote_runtime::cli::named(args, clyote_core::product::binary::CLI);
-    // `clyote transform|enrich|ops|mcp ...` becomes another executable of the same release, before
+    // `clyote-transform|enrich|ops|mcp ...` becomes another executable of the same release, before
     // anything is parsed, logged or exported: that executable does all of that itself. The `clyote`
     // binary comes here only for a word it does not run itself: a surface it leaves out, or one
     // `CLYOTE_<TOOL>_BIN` names another executable for.

@@ -1,4 +1,4 @@
-//! The `clyote transform` stage `create stage --kind transform` writes: the streams it reads, one output table
+//! The `transform` stage `create stage --kind transform` writes: the streams it reads, one output table
 //! for each with a starter SQL file, the primary key, and the table's schema.
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 /// The most characters of a table name a starter SQL file is written for.
 const MAX_TABLE_NAME: usize = 64;
 
-/// The flags of the `clyote transform` stage.
+/// The flags of the `transform` stage.
 #[derive(Default)]
 pub(super) struct Flags {
     pub(super) stage: Option<String>,
@@ -189,7 +189,7 @@ pub(super) fn build(
     for (table, relation) in &tables {
         if !valid_table(table) {
             return Err(Problem::refused(format!(
-                "{table:?} cannot name a `clyote transform` table: use lower-case letters, digits and '_' (at most {MAX_TABLE_NAME} characters, not starting with a digit)"
+                "{table:?} cannot name a table of a transform stage: use lower-case letters, digits and '_' (at most {MAX_TABLE_NAME} characters, not starting with a digit)"
             )));
         }
         let input = inputs
@@ -211,7 +211,7 @@ pub(super) fn build(
         let columns = property_names(&schema);
         if columns.is_empty() {
             return Err(Problem::refused(format!(
-                "stream {relation:?} declares no columns, so there is nothing to select for its `clyote transform` table"
+                "stream {relation:?} declares no columns, so there is nothing to select for its table in the transform stage"
             )));
         }
         let key = match keys.get(table) {

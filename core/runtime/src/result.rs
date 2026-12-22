@@ -1,5 +1,5 @@
 //! Structured run lifecycle/resource log events, console output, JSON run results, and error
-//! formatting shared by `clyote run` and `clyote transform run`.
+//! formatting shared by `clyote run` and `clyote-transform run`.
 use clyote_core::commit::{HistoryReadDiagnostic, RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::RunOutputs;
 use clyote_core::digest::sha256_hex;

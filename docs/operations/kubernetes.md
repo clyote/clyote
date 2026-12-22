@@ -19,7 +19,7 @@ Shared hardening and volume layout across the pod specs (the pinned image refere
 - **Image reference**: In `ghcr.io/clyote/clyote:<version>@sha256:<image-digest>`, replace `<version>` and `<image-digest>` with the exact version tag and digest from the release asset `image-digest.txt`. The release workflow never pushes `:latest`.
 - **Unprivileged UID/GID `65532`**: Matches `useradd --uid 65532 --gid 65532 clyote` in [`deploy/Dockerfile`](../../deploy/Dockerfile), with `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, and `seccompProfile.type: RuntimeDefault`.
 - **Writable `/tmp` (`emptyDir`)**: Even with a read-only root filesystem, `clyote` uses `std::env::temp_dir()` (`/tmp`) in three places:
-  1. Deduplication merge spill (`append_deduped`, `overwrite_deduped`) and `clyote transform`/`clyote enrich` spool files (`core/runtime/src/resources.rs`).
+  1. Deduplication merge spill (`append_deduped`, `overwrite_deduped`) and the spool files of transform and enrich stages (`core/runtime/src/resources.rs`).
   2. Bounded private configuration snapshots when loading `gs://` pipeline bundles (`cli/extract/src/commands/config_snapshot.rs`).
   3. Binary stream spools (`providers/gcp/gcs/src/binary_transfer.rs`).
   Both templates mount an `emptyDir` at `/tmp`. Set `emptyDir.sizeLimit` to at least the deduplication spill cap for your container memory limit: by default that cap is a quarter of `limits.memory` up to 1 GiB (`core/runtime/src/resources.rs`), and `CLYOTE_DEDUP_SPILL_MAX_BYTES` bounds it explicitly (while `CLYOTE_DEDUP_SPILL_DIR` overrides the directory). With `limits.memory: 512Mi` (128 MiB default spill cap), `sizeLimit: 256Mi` leaves headroom for snapshots and binary spools.

@@ -171,7 +171,7 @@ dropped or removed. For such a pipeline, until a real provider measurement says 
 for **about 6,000 runs of history per pipeline (about 50 segments)** as the point to act, half of
 the pessimistic ceiling. Watch
 `segments_verified` from `clyote ops history audit --json` (one fresh-claim walk equals that count
-plus the pointer read) and the elapsed time it reports. It is an operator command: `clyote history` without `ops` is refused, and the message names the command to use. Over the envelope, do not raise the
+plus the pointer read) and the elapsed time it reports. It is an operator command, under `ops`. Over the envelope, do not raise the
 claim timeout; build the index with `clyote ops history index` (it is not bounded by the claim
 budget: one walk under its own `--timeout-seconds`, 600 by default). Per-pipeline history that
 has exceeded the ceiling without an index fails every claim closed, so it is an outage, not a

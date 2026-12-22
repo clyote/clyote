@@ -3,9 +3,9 @@ name = "clyote-enrich-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 autotests = false
-publish = false
 description = "The clyote-enrich binary: `clyote-enrich validate` checks a pipeline's enrich stage, its taxonomy and prompt files and its output table schemas offline."
 
 [lib]
@@ -37,20 +37,20 @@ duckdb = ["clyote-destinations/duckdb"]
 postgres-destination = ["clyote-destinations/postgres-destination"]
 
 [dependencies]
-clyote-enrich-engine = { path = "../../engine/enrich" }
-clyote-core = { path = "../../core/core" }
-clyote-destinations = { path = "../../core/destinations", default-features = false, features = ["gcs", "localfs", "view", "files"] }
-clyote-runtime = { path = "../../core/runtime", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
-clyote-formats = { path = "../../core/formats" }
+clyote-enrich-engine = { path = "../../engine/enrich", version = "=0.2.0" }
+clyote-core = { path = "../../core/core", version = "=0.2.0" }
+clyote-destinations = { path = "../../core/destinations", version = "=0.2.0", default-features = false, features = ["gcs", "localfs", "view", "files"] }
+clyote-runtime = { path = "../../core/runtime", version = "=0.2.0", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
+clyote-formats = { path = "../../core/formats", version = "=0.2.0" }
 # No default features: the Iceberg table rules validate offline; no REST or BigLake client.
-clyote-iceberg = { path = "../../adapters/iceberg", default-features = false }
-clyote-files = { path = "../../adapters/files" }
-clyote-local = { path = "../../adapters/local" }
+clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.2.0", default-features = false }
+clyote-files = { path = "../../adapters/files", version = "=0.2.0" }
+clyote-local = { path = "../../adapters/local", version = "=0.2.0" }
 # No default features: `bigquery`, `pubsub` and `biglake` pull in `clyote-http` and are gated.
-clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client" }
-clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth" }
-clyote-http = { path = "../../core/http" }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.2.0", default-features = false }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.2.0" }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.2.0" }
+clyote-http = { path = "../../core/http", version = "=0.2.0" }
 reqwest.workspace = true
 clap.workspace = true
 serde.workspace = true

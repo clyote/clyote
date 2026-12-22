@@ -8,6 +8,7 @@ version = "0.2.0"
 edition = "2024"
 # Licence: Apache-2.0, the LICENSE file at the repository root.
 license = "Apache-2.0"
+repository = "https://github.com/clyote/clyote-cli"
 rust-version = "1.98.1"
 
 [workspace.dependencies]

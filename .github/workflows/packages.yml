@@ -1,0 +1,43 @@
+name: Packages
+# `cargo package` for `clyote` and every crate it needs, so that a release can be published to
+# crates.io: each crate has to build from its own tarball. Nothing is published.
+on:
+  push:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - '**/Cargo.toml'
+      - '**/build.rs'
+      - '**/packaged/**'
+      - dev/scripts/check-packages.py
+      - dev/scripts/publish-crates.py
+      - .github/workflows/packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_JOBS: '2'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_DEV_STRIP: symbols
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Free disk space
+        env:
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: dev/scripts/free-ci-disk.sh
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Package every crate of the clyote command
+        run: dev/scripts/check-packages.py

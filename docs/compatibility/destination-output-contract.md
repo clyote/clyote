@@ -6,7 +6,7 @@ The row control-column contract is defined on one page: [Output contract](../ref
 
 Clyote sources are `kind: manifest` documents. Destinations are Clyote-owned adapters configured in YAML.
 
-Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate opt-in adapter (`--features bigquery`) implementing append, overwrite, and key-based deduplication with transactional DML.
+Clyote's GCS destination writes Clyote-managed logical tables directly as Avro, Parquet, CSV, ORC, or JSON Lines objects without requiring a catalog; optional Iceberg catalog publication is available via `--features iceberg` (see [Iceberg destination](iceberg-destination.md)). BigQuery is a separate adapter (the `bigquery` feature, in the `clyote` executable by default) implementing append, overwrite, and key-based deduplication with transactional DML.
 
 ## Sync-mode matrix
 
@@ -206,7 +206,7 @@ command before it touches storage, and it carries the diagnostic code named in t
 | File landing reference reader | yes | yes | yes | yes | yes |
 | `clyote export` | yes | yes | yes | yes | yes |
 | `clyote ops attachments` | yes | yes | yes | yes | yes |
-| Readers through `clyote-view` (the origins of Clyote, `clyote transform` and `clyote enrich`) | yes | yes | yes | yes | yes |
+| Readers through `clyote-view` (the origins of Clyote, transform and enrich stages) | yes | yes | yes | yes | yes |
 | Events | yes | yes | yes | yes | yes |
 
 `clyote sample --all` reads a source, not a destination, so no format applies to it. The refusal tests are in

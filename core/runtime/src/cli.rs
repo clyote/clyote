@@ -2,7 +2,7 @@
 //! flag with its replacement, settling the log level, answering `--version --json`, starting the
 //! process telemetry and wrapping the command a table observes.
 //!
-//! `clyote`, `clyote ops`, `clyote transform` and `clyote enrich` call these functions in this
+//! `clyote`, `clyote ops`, `clyote-transform` and `clyote enrich` call these functions in this
 //! order, and keep in `run` only what differs between them: their `Cli`, their help annotations,
 //! their command telemetry table and their dispatch. The order is part of the contract: a usage
 //! refusal and an invalid level end the process with exit code 2 before any other effect.
@@ -54,7 +54,7 @@ pub const RUNTIME_LOG: LogEnvironment = LogEnvironment {
     level: env::LOG_LEVEL,
     quiet: env::QUIET,
 };
-/// The variables of `clyote transform`.
+/// The variables of `clyote-transform`.
 pub const TRANSFORM_LOG: LogEnvironment = LogEnvironment {
     level: env::TRANSFORM_LOG_LEVEL,
     quiet: env::TRANSFORM_QUIET,

@@ -3,7 +3,7 @@
 //! The command surface is chosen before anything reads the arguments, by the first argument alone:
 //! the name the program is run under selects nothing.
 //!
-//! 1. `clyote transform|enrich|ops|mcp ...` runs that surface in this process, unless
+//! 1. `clyote-transform|enrich|ops|mcp ...` runs that surface in this process, unless
 //!    `CLYOTE_<TOOL>_BIN` names another executable for it.
 //! 2. Otherwise extract and load. It also hands over a word whose surface this build leaves out, or
 //!    that a variable overrides, to the executable the companion lookup finds.

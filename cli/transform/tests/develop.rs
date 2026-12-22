@@ -1,7 +1,7 @@
-//! The `clyote transform develop` command: the golden table, the Parquet output and the input errors.
+//! The `clyote-transform develop` command: the golden table, the Parquet output and the input errors.
 //! Set `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1` to rewrite `tests/golden/survey_readings.txt` after a reviewed change.
 
-// The synthetic raw fixture of the `clyote transform` library tests.
+// The synthetic raw fixture of the `clyote-transform` library tests.
 #[path = "../../../engine/transform/tests/common/mod.rs"]
 mod common;
 

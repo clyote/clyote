@@ -1,4 +1,4 @@
-//! Integration tests for `clyote transform help`, `help <path>`, `help --json`, golden snapshot,
+//! Integration tests for `clyote-transform help`, `help <path>`, `help --json`, golden snapshot,
 //! and usage refusals naming the help path.
 use std::process::{Command, Output};
 

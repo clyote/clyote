@@ -120,7 +120,7 @@ fn collect_code(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
 const PRODUCT_PREFIXES: [&str; 3] = ["CLYOTE_", "CLYOTE_TRANSFORM_", "CLYOTE_ENRICH_"];
 
 /// Literals with a product prefix that are not environment variables: the value names clap shows
-/// for the arguments `clyote transform` and `clyote enrich` pass on, and the prefix itself
+/// for the arguments `clyote-transform` and `clyote enrich` pass on, and the prefix itself
 /// (`clyote_core::product::env::PREFIX`).
 const NOT_VARIABLES: [&str; 3] = ["CLYOTE_TRANSFORM_ARGS", "CLYOTE_ENRICH_ARGS", "CLYOTE_"];
 
@@ -271,7 +271,7 @@ fn the_image_holds_one_executable_and_ops_is_an_argument_of_it() {
         "the Dockerfile must declare the CLYOTE_FEATURES build argument"
     );
     assert!(dockerfile.contains("deploy/build-binaries.sh /out/bin"));
-    assert!(dockerfile.contains("COPY --from=builder /out/bin/ /usr/local/bin/"));
+    assert!(dockerfile.contains("COPY --from=compiled /out/bin/ /usr/local/bin/"));
     let stage = dockerfile_stage(&dockerfile, "runtime");
     assert!(
         stage.contains("ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/clyote\"]"),

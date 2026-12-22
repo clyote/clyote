@@ -8,7 +8,7 @@ Loads staged files into BigQuery tables with load jobs and one transaction scrip
 |---|---|
 | Evidence | Tested. A live proof ran through an operator-run smoke script. |
 | Stability | Stable |
-| Cargo feature | `bigquery` |
+| Cargo feature | `bigquery` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key, in BigQuery, in one transaction script. An incremental run replaces only the rows of the keys it read, so the table holds one row per key only if it already did. |

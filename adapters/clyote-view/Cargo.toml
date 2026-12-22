@@ -1,16 +1,18 @@
 [package]
 name = "clyote-view"
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 # The `clyote-view` source family: reads the committed views another pipeline wrote.
 # Only the composition root that compiles it in (the `view` feature) depends on it.
+description = "The clyote-view source of Clyote: reads the committed views another pipeline wrote."
+
 [dependencies]
-clyote-core = { path = "../../core/core" }
-clyote-formats = { path = "../../core/formats" }
+clyote-core = { path = "../../core/core", version = "=0.2.0" }
+clyote-formats = { path = "../../core/formats", version = "=0.2.0" }
 serde_json.workspace = true
 
 [lints]

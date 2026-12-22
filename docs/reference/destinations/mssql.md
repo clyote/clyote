@@ -6,7 +6,7 @@
 |---|---|
 | Evidence | Tested against the SQL Server 2019 engine (Azure SQL Edge). |
 | Stability | Stable |
-| Cargo feature | `mssql` |
+| Cargo feature | `mssql` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append`, `append_deduped` |
 | Deduplication | Yes. By the primary key, in the database, with a `MERGE` under `HOLDLOCK` and `TABLOCKX`. A larger typed cursor wins when one is declared. |

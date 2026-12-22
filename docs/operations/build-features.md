@@ -1,7 +1,7 @@
 # Build features: build only the adapters a deployment uses
 
 The `clyote` binary puts each optional adapter behind a Cargo feature. A default
-build (`cargo build -p clyote`) enables HTTP, the GCS and local directory destinations, Secret Manager and the OTLP exporter. BigQuery, PostgreSQL,
+build (`cargo build -p clyote`) enables HTTP, the stable destinations (Cloud Storage, local directory, S3, Azure Blob, BigQuery, PostgreSQL, MySQL and SQL Server), Secret Manager and the OTLP exporter. The PostgreSQL source,
 Iceberg and DuckDB are opt-in; DuckDB also requires native libduckdb 1.5.6.
 A deployment that uses only some adapters can leave the rest out. That gives a
 smaller image, less to load at Cloud Run cold start, quicker builds, and no linked
@@ -21,7 +21,7 @@ and, by default, every other command surface, each behind a feature:
 
 | Feature | Holds | Left out when off |
 |---|---|---|
-| `transform` | `clyote transform` | `clyote transform` and its SQL engine |
+| `transform` | The transform stages | The transform stages and their SQL engine |
 | `enrich` | `clyote enrich` | `clyote enrich` and its model adapter |
 | `ops` | `clyote ops` | The operator commands |
 | `mcp` | `clyote mcp` | The MCP server |
@@ -84,8 +84,8 @@ host (Linux/macOS/Windows, amd64/arm64), verifies GitHub's SHA-256, extracts
 it under `target/libduckdb` and prints the `LIBRARY_PATH` and
 `LD_LIBRARY_PATH` exports to use for the build and test run.
 
-The default is `default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp"]` (`cli/clyote/Cargo.toml`): every command surface, the HTTP source, two destinations, the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote ops` registers any. Add `bigquery`, `postgres` or `iceberg`
-to a build that needs them, for example `--features http,gcs,bigquery,postgres,iceberg`.
+The default is `default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp", "s3", "azure", "bigquery", "postgres-destination", "mysql", "mssql"]` (`cli/clyote/Cargo.toml`): every command surface, the HTTP source, the stable destinations (Cloud Storage, local directory, S3, Azure Blob, BigQuery, PostgreSQL, MySQL, SQL Server), the cloud secret backend, which a bucket pipeline commonly needs for `sm:` references, and the OTLP exporter. The `clyote-extract` library keeps the smaller default of the first line of the table. For a build without Secret Manager, use `--no-default-features` and omit `secrets` and features that enable it, including `gcp`, `bigquery` and `sheets`. Clyote ships no manifest overlays, and neither `clyote` nor `clyote ops` registers any. Add `postgres` (the source) or `iceberg`
+to a build that needs them, for example `--features full,http,gcs,localfs,secrets,otel-otlp,postgres,iceberg`.
 
 The dedup spill of `append_deduped` and `overwrite_deduped` is not a Cargo feature: every
 build with `gcs` carries it. It uses the system's temporary directory unless the runtime variable
@@ -104,7 +104,7 @@ when you have no reason to pick features one by one.
 | Profile | For | Command |
 |---|---|---|
 | `small` | A small host: extract and load alone, the HTTP source and the local directory destination, no Google Cloud crate, no DuckDB | `cargo build --locked -p clyote --no-default-features --features http,localfs` |
-| `default` | The release archives: HTTP, the GCS and local directory destinations, Secret Manager and the OTLP exporter | `cargo build --locked -p clyote` |
+| `default` | The release archives: HTTP, the stable destinations, Secret Manager and the OTLP exporter | `cargo build --locked -p clyote` |
 | `sql` | One SQL destination, PostgreSQL, with the HTTP source | `cargo build --locked -p clyote --no-default-features --features http,postgres-destination` |
 | `everything` | Every feature of the package, the experimental destinations included; needs libduckdb 1.5.6 | `cargo build --locked -p clyote --all-features` |
 
@@ -136,10 +136,10 @@ to the evidence. No experimental destination is in the `default` profile; `every
 
 `clyote run` runs a Pipeline's `transform` stages as children of the transform surface (see
 [`clyote run` runs the stages](transform.md#clyote-run-runs-the-stages)). A `clyote` built without `transform`, with no
-`clyote transform` to find, refuses such a Pipeline in `validate` and `run`, before any request or store access
+`clyote-transform` to find, refuses such a Pipeline in `validate` and `run`, before any request or store access
 (`CLY-COMPANION-NOT-FOUND`). `clyote run --stage ID` runs one stage alone.
 `dev/scripts/check-transform-tree.sh` proves that neither `clyote-extract` nor a `clyote` built without
-`transform` lists `clyote transform`, `clyote-transform-cli` or `datafusion`.
+`transform` lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
 
 ## Source concurrency is not a Cargo feature
 
@@ -325,7 +325,7 @@ that was declared not compiled is rejected. The code and message are built in
 - `local` (default): local directory cleanup through `ops clean --files`.
 - `http` (with `gcs`, on Unix): the HTTPS source fetch that `attachments sync` needs.
 - `duckdb`: the local DuckDB control store that `history audit --pipeline` reads and `history index --pipeline` writes for DuckDB Pipelines. A build without this feature refuses a DuckDB Pipeline with `CLY-TYPE-NOT-COMPILED`.
-- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `history` reads its control store and `migrate` moves it to the current output contract version. `clyote ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`; the default build (`gcs,local,otel-otlp`) migrates only the local directory and GCS. Build the image with the features of the destination types you run, for example `CLYOTE_FEATURES=full,http,gcs,localfs,secrets,otel-otlp,bigquery,snowflake`.
+- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `history` reads its control store and `migrate` moves it to the current output contract version. `clyote ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`; the default build has the types its feature list names. Build the image with the features of the destination types you run, for example `CLYOTE_FEATURES=full,http,gcs,localfs,secrets,otel-otlp,bigquery,snowflake`.
 
 ```sh
 cargo build --locked --release -p clyote
@@ -346,7 +346,7 @@ Published archives (`.tar.gz`, compressed), as listed on the [release page](http
 | Binary | Linux `amd64` bytes | Linux `arm64` bytes |
 | --- | ---: | ---: |
 | `clyote` | 21,832,452 | 20,175,461 |
-| `clyote transform` | 59,749,018 | 55,968,077 |
+| `clyote-transform` | 59,749,018 | 55,968,077 |
 | `clyote enrich` | 24,193,186 | 22,219,691 |
 | `clyote ops` | 20,952,405 | 19,341,280 |
 | `clyote mcp` | 3,759,057 | 3,475,714 |
@@ -530,7 +530,7 @@ The full profiles are chosen so that every test that a feature gate turns on or 
 | `clyote-iceberg` | the default features; `--all-features` | `rest_catalog`, `rest_live`, `bearer_hardening` and `iceberg_live` each need `rest`, `publish`, `sigv4` or `biglake`. |
 | `clyote-postgres` | the default features; `--all-features` | `destination_db` needs the `destination` feature. |
 | `clyote-pubsub` | the default features; `--all-features` | It has no test gated on its `otel` feature; its all-features run builds it with `otel`. |
-| The Google Cloud crates, `clyote-sheets`, `clyote transform`, `clyote-enrich-engine` | once | They have no feature that gates a test. |
+| The Google Cloud crates, `clyote-sheets`, `clyote-transform`, `clyote-enrich-engine` | once | They have no feature that gates a test. |
 
 Every other feature set of the matrix (about 51 of about 74, by reading the script) is type-checked and linted
 only. That includes the `local` and `sql` profiles, every other combination of `http`, `gcs` and `bigquery`, the
@@ -557,21 +557,25 @@ each a build, a test run and a lint, so about 222 cargo calls (74 builds, 74 tes
 profiles (33 builds, 33 test runs, 33 lints) and 51 type-checks (51 lints), so about 150 cargo calls (33, 33, 84).
 Of the 44 `clyote` sets, 5 are built and tested and 39 are type-checked. The groups `profiles`, `databases`,
 `adapters` and `single-adapters` run mostly `clyote` and lose most of their build and test time; `every-feature`
-is unchanged; `transform` and `enrich-runtime-core` gain three and two `--all-features` full runs of packages that
+is unchanged; the transform, enrich, runtime and core groups gain `--all-features` full runs of packages that
 link DuckDB and the destination crates. No run of the changed script has been timed.
 
 ### Feature groups
 
 | Group | Checks |
 |---|---|
-| `profiles` | The cloud-free `local` profile, then every combination of `http`, `gcs` and `bigquery`, then the tested profiles `small` (`http,localfs`) and `default` of [Tested profiles](#tested-profiles). Full: `gcs`, `small`, `default`; the rest type-checked. |
+| `profiles` | The cloud-free `local` profile, then every combination of `http`, `gcs` and `bigquery`. Full: `gcs`; the rest type-checked. |
+| `tested-profiles` | The tested profiles `small` (`http,localfs`) and `default` of [Tested profiles](#tested-profiles), both full. |
 | `cloud-crates` | The `view`, `events`, telemetry, Sheets and `protobuf` builds of `clyote`; each Google Cloud crate and `clyote-iceberg`; the `s3` build with `iceberg-rest`; the dependency-tree proofs that a build lists only the Google Cloud crates it names, among them that `s3` with `iceberg-rest` lists none. Full: `http,otel` of `clyote`, the crates (default and, for those with features, all features); the other `clyote` sets are type-checked. |
 | `databases` | The PostgreSQL and MySQL builds of `clyote` (source, IAM, destination); `clyote-postgres`; `clyote-mysql`. Full: `clyote-postgres` and `clyote-mysql` (default and all features); the `clyote` sets are type-checked. |
 | `adapters` | The all-adapters build, the `gcp` and DuckDB builds of `clyote`, and `clyote-duckdb`. Full: `clyote-duckdb` (default and all features); the `clyote` sets are type-checked. |
 | `every-feature` | `clyote --all-features` (full). |
 | `single-adapters` | One build each of `clickhouse`, `snowflake`, `redshift`, `pubsub`, `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone. All type-checked: the group has no full profile and stays so that its name and the workflow stay as they are. |
-| `transform` | `clyote transform`, `clyote-transform-cli` (alone, with `events`, with `iceberg-rest`, with `iceberg`, with `events` and `iceberg`) and `dev/scripts/check-transform-tree.sh`. Full: `clyote transform`, and `clyote-transform-cli` with the defaults and with all features. |
-| `enrich-runtime-core` | `clyote-runtime`, `clyote-enrich-engine`, `clyote-enrich-cli` and `clyote-core` (also with `protobuf`). Full: each with its defaults and, where it has features, with all features; the sets in between are type-checked. |
+| `transform` | `clyote-transform`, `clyote-transform-cli` with the defaults (both full) and `dev/scripts/check-transform-tree.sh`. |
+| `transform-features` | `clyote-transform-cli` with `events`, `iceberg-rest`, `iceberg`, and `events` with `iceberg` (type-checked), and with all features (full). |
+| `enrich` | `clyote-enrich-engine` and `clyote-enrich-cli` (also with `events`). Full: the defaults and all features. |
+| `runtime-core` | `clyote-runtime` and `clyote-core` (also with `protobuf`). Full: each with its defaults and with all features; the sets in between are type-checked. |
+| `product-binary` | The `clyote` executable with every surface and the slim build without them (full), each surface alone and every feature at once (type-checked). |
 
 Every group first states the two proofs that stop the script (the post-quantum preference of each
 shipped binary and the cloud-free `local` tree), so a group job does not depend on another. A test of
@@ -590,12 +594,15 @@ Its log gives the start of each section up to `clyote --all-features`, which sta
 the run began. From those sections the measured work is: `profiles` about 25 minutes (the cold
 `local` build alone took 7), `cloud-crates` about 20, the `clyote` builds of `databases` about 12 and
 those of `adapters` about 21. The log used for this page ends at `--all-features`, so there is no
-measurement of `every-feature`, `single-adapters`, `transform`, `enrich-runtime-core`, nor of the
+measurement of `every-feature`, `single-adapters`, the transform and enrich groups, nor of the
 crates `clyote-postgres`, `clyote-mysql` and `clyote-duckdb`; the remaining time of the run was about
 100 minutes for all of them together. The 60-minute limit is an estimate from that total and from
 the fact that each group job starts with an empty build cache and so pays the cold build once. It has
 not been observed on a split run. After the first split run, read the duration of each group job and
 re-split any group that is near the limit.
+
+The split run of 2026-12-21 (Gate run 50887952264) took 36 minutes for the `transform` group, 26 for
+`profiles` and 26 for the group of enrich, runtime and core, so each of the three is now two groups.
 
 Tests that need an adapter compile only with its feature. The missing-feature tests
 (`cli/extract/tests/features.rs` and the `cfg(not(feature = ...))` tests in

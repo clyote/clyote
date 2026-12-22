@@ -193,20 +193,18 @@ port=$(<"$work/port")
 export CLYOTE_TEST_CA_CERT="$work/ca.pem"
 
 "$ci_bin" smoke-documents "$work" "$port" "$bucket" "$gcs_prefix" "$project" "$dataset" "$location" "$table_prefix"
-sed -i.bak "s/OWNER/$owner/" "$work"/pipeline-*.json && rm -f "$work"/*.bak
+sed -i.bak "s/OWNER/$owner/" "$work"/pipelines/*/pipeline.yaml && rm -f "$work"/pipelines/*/*.bak
+pipeline_file() { echo "$work/pipelines/$1/pipeline.yaml"; } # gcs | bq | iam
 
-"$bin" validate --source "$work/source.json" --pipeline "$work/pipeline-gcs.json" \
-  --destination "$work/destination-gcs.json" >/dev/null 2>&1 || { record preflight failed "GCS documents do not validate"; exit 1; }
-"$bin" validate --source "$work/source.json" --pipeline "$work/pipeline-bq.json" \
-  --destination "$work/destination-bq.json" >/dev/null 2>&1 || { record preflight failed "BigQuery documents do not validate"; exit 1; }
+"$bin" validate "$(pipeline_file gcs)" >/dev/null 2>&1 || { record preflight failed "GCS pipeline does not validate"; exit 1; }
+"$bin" validate "$(pipeline_file bq)" >/dev/null 2>&1 || { record preflight failed "BigQuery pipeline does not validate"; exit 1; }
 
 requests() { wc -l <"$work/requests.log" | tr -d ' '; }
 cli_run() { # name suffix key [extra env assignments...] ; sets rc, output file $work/NAME.json
   local name=$1 suffix=$2 key=$3
   shift 3
   set +e
-  env "$@" CLYOTE_CONTROL_BUCKET="$bucket" "$bin" run --source "$work/source.json" \
-    --pipeline "$work/pipeline-$suffix.json" --destination "$work/destination-${suffix/iam/bq}.json" \
+  env "$@" CLYOTE_CONTROL_BUCKET="$bucket" "$bin" run "$(pipeline_file "$suffix")" \
     --idempotency-key "$key-$run" --json >"$work/$name.json" 2>"$work/$name.err"
   rc=$?
   set -e
@@ -231,9 +229,9 @@ fi
 # 1b. The published run is readable from the commit pointer, read-only.
 run_id=$(json_get "$work/g1.json" run_id)
 if [[ -n $run_id ]] &&
-  "$bin" status --run-id "$run_id" --pipeline "$work/pipeline-gcs.json" --json >"$work/status.json" 2>"$work/status.err" &&
+  "$bin" show run "$run_id" --pipeline "$(pipeline_file gcs)" --json >"$work/status.json" 2>"$work/status.err" &&
   [[ $(json_get "$work/status.json" state) == succeeded ]]; then
-  record gcs-status-after-publication passed "status reports the published run as succeeded"
+  record gcs-status-after-publication passed "\`show run\` reports the published run as succeeded"
 else
   record gcs-status-after-publication failed "run_id='$run_id' state='$(json_get "$work/status.json" state)'"
 fi

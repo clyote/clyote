@@ -1,4 +1,4 @@
-//! T41 (clyote transform half): `clyote transform describe` over a bundle of one stage, golden text and `--json`.
+//! T41 (clyote-transform half): `clyote-transform describe` over a bundle of one stage, golden text and `--json`.
 //!
 //! The bundle is a transform of the `pokemon` pipeline: a Pipeline whose source block names a
 //! view manifest, beside the SQL file of its one output.
@@ -120,7 +120,7 @@ fn a_stage_that_is_not_in_the_pipeline_is_refused() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /transform\n  stage `nope`; the pipeline's stage is `pokemon-transform`\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
+        "CLY-STAGE-NOT-FOUND [pipeline] --stage names a stage the pipeline does not hold. at /transform\n  stage `nope`; the pipeline's stage is `pokemon-transform`\n  Action: Name a stage the pipeline holds, or leave --stage out when it holds one; clyote show pipeline prints the stage ids.\nRun `clyote explain CLY-STAGE-NOT-FOUND` for what this code means.\n"
     );
 }
 

@@ -1,18 +1,20 @@
 name: Release
 # Pushing a version tag (vX.Y.Z, or vX.Y.Z-rc.N for a candidate) verifies the tag against Cargo.toml
-# and CHANGELOG.md, requires that the Gate workflow concluded success for the tagged commit, runs the
-# hosted cgroup memory gate, builds the production image on native amd64
-# and arm64 runners, publishes one multi-architecture image with an SBOM and provenance attestation,
-# signs it keylessly with cosign, and creates a GitHub release; a release candidate becomes a
-# pre-release. Only version tags are ever pushed: there is no latest tag and no other floating tag.
-# A manual run (workflow_dispatch) is always a dry run: it verifies, runs the memory gate, builds both
-# images for both architectures into the runner's local image store, packages the archives and keeps
-# them as workflow artifacts. It never logs in to the registry, pushes, signs or creates a release.
+# and CHANGELOG.md, requires that the Gate workflow concluded success for the tagged commit, and then
+# publishes one multi-architecture image with an SBOM and provenance attestation, signs it keylessly
+# with cosign, and creates a GitHub release with the Linux and macOS archives, install.sh and the
+# Homebrew formula; a release candidate becomes a pre-release. Only version tags are ever pushed: there
+# is no latest tag and no other floating tag.
+# A manual run (workflow_dispatch) is always a dry run: it verifies, runs the hosted cgroup memory gate
+# and builds every image and archive at the same time, keeps them as workflow artifacts, rehearses the
+# publication against a registry on the runner and attests the digest list of the artifacts. It never
+# logs in to the registry, pushes there, signs an image or creates a release.
+# A tag publishes the artifacts of a successful dry run of the same commit when they exist, after it
+# has checked the attestation and every digest, and then builds nothing. Without one it runs the memory
+# gate and the builds itself. No build of this workflow reads a cache that another run wrote.
 # Tag filters are glob patterns, not regular expressions: `+` repeats the character before it and `.`
 # is literal (GitHub Docs, "Workflow syntax", filter pattern cheat sheet).
-# See docs/operations/release.md (NFR-9, NFR-10). The workflow has run on GitHub as a dry run and as a
-# tag push (the release candidates, v0.1.0 and v0.1.1 were published with it). The maintainer steps
-# are in that page.
+# See docs/operations/release.md (NFR-9, NFR-10). The maintainer steps are in that page.
 on:
   push:
     tags:
@@ -136,16 +138,37 @@ jobs:
             exit 1
           fi
           echo "the Gate checks passed for commit $GITHUB_SHA"
-  memory-gate:
+  promote:
+    # A tag only: a successful dry run of this commit whose artifacts still exist is what gets
+    # published. Prints nothing to publish from on a manual run.
     needs: [verify, require-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.find.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Find a dry run of this commit to publish
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+        run: dev/scripts/find-dry-run.sh >> "$GITHUB_OUTPUT"
+  memory-gate:
+    needs: [verify, require-gate, promote]
+    if: needs.promote.outputs.run_id == ''
     uses: ./.github/workflows/memory-gate.yml
     permissions:
       contents: read
   build:
-    needs: [verify, memory-gate]
+    # Runs beside the memory gate, not after it: only `publish` waits for both.
+    needs: [verify, require-gate, promote]
+    if: needs.promote.outputs.run_id == ''
     permissions:
       contents: read
-      packages: write
     strategy:
       fail-fast: true
       matrix:
@@ -159,34 +182,34 @@ jobs:
     env:
       ARCH: ${{ matrix.arch }}
       RELEASE_TAG: ${{ needs.verify.outputs.tag }}
-      # Only a tag push publishes. A manual run is a dry run that keeps every image local.
-      PUBLISH: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Log in to the registry
-        if: env.PUBLISH == 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: echo "$GITHUB_TOKEN" | docker login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin
       - name: Create a BuildKit builder that can attach attestations
         # The default docker driver cannot store an SBOM or provenance. The builder image is pulled by tag.
         run: docker buildx create --name release --driver docker-container --bootstrap --use
-      - name: Build the image for this architecture (push on a tag)
+      - name: Build the image for this architecture
+        # Built twice in one builder: once into the local image store, where the checks below run it,
+        # and once as an OCI archive with its SBOM and provenance, which is what a tag publishes. The
+        # second build takes every layer from the first one's cache.
         run: |
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
           IMAGE="$REGISTRY/${IMAGE_REPOSITORY}"
-          if [ "$PUBLISH" = true ]; then
-            output=(--sbom=true --provenance=mode=max --push)
-          else
-            output=(--load)
-          fi
+          labels=(
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.version=$VERSION"
+            --label "org.opencontainers.image.revision=$GITHUB_SHA"
+          )
           docker buildx build --file deploy/Dockerfile --target runtime --platform "linux/$ARCH" \
-            "${output[@]}" \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.version=$VERSION" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE:$VERSION-$ARCH" .
+            --load "${labels[@]}" --tag "$IMAGE:$VERSION-$ARCH" .
+          mkdir -p images
+          docker buildx build --file deploy/Dockerfile --target runtime --platform "linux/$ARCH" \
+            --sbom=true --provenance=mode=max --output "type=oci,dest=images/clyote-image-$ARCH.tar" \
+            "${labels[@]}" --tag "$IMAGE:$VERSION-$ARCH" .
+          tar -xOf "images/clyote-image-$ARCH.tar" index.json \
+            | jq -er '.manifests | if length == 1 then .[0].digest else error("one manifest expected") end' \
+            > "images/clyote-image-$ARCH.digest"
+          cat "images/clyote-image-$ARCH.digest"
       - name: Read the size of the shipped binary
         run: |
           set -euo pipefail
@@ -216,6 +239,8 @@ jobs:
             case "$package_name" in ''|'#'*) continue ;; esac
             docker cp "$container:/usr/local/bin/$binary" "package/$binary"
             dev/scripts/check-default-binary-vocabulary.sh "package/$binary"
+            # install.sh and the formula say which C library the executables need.
+            dev/scripts/check-glibc-floor.sh "package/$binary"
             archive="assets/$binary-$VERSION-linux-$ARCH.tar.gz"
             tar -czf "$archive" -C package "$binary" LICENSE NOTICE THIRD_PARTY_NOTICES
             for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do
@@ -230,16 +255,104 @@ jobs:
           name: release-packages-${{ matrix.arch }}
           path: assets/
           if-no-files-found: error
+      - name: Keep the image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-images-${{ matrix.arch }}
+          path: images/
+          compression-level: 0
+          if-no-files-found: error
       - name: Keep the binary size
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: binary-size-${{ matrix.arch }}
           path: binary-size-${{ matrix.arch }}.txt
           if-no-files-found: error
+  macos:
+    # The darwin-arm64 archive, built on the macOS runner with the script that builds the image.
+    needs: [verify, require-gate, promote]
+    if: needs.promote.outputs.run_id == ''
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build the shipped binaries
+        run: deploy/build-binaries.sh "$RUNNER_TEMP/bin"
+      - name: Package the macOS binaries and notices
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          export COPYFILE_DISABLE=1
+          mkdir -p package assets
+          cp LICENSE NOTICE package/
+          python3 deploy/third-party-notices.py > package/THIRD_PARTY_NOTICES
+          while read -r package_name binary _; do
+            case "$package_name" in ''|'#'*) continue ;; esac
+            cp "$RUNNER_TEMP/bin/$binary" "package/$binary"
+            dev/scripts/check-default-binary-vocabulary.sh "package/$binary"
+            "package/$binary" --version
+            archive="assets/$binary-$VERSION-darwin-arm64.tar.gz"
+            tar -czf "$archive" -C package "$binary" LICENSE NOTICE THIRD_PARTY_NOTICES
+            (cd assets && shasum -a 256 "${archive#assets/}" > "${archive#assets/}.sha256")
+          done < deploy/release-binaries.txt
+      - name: Install from this archive and record what macOS does with a downloaded file
+        run: dev/scripts/check-macos-download.sh assets "${RELEASE_TAG#v}"
+      - name: Install the formula of this archive with Homebrew
+        run: dev/scripts/check-homebrew-install.sh assets "${RELEASE_TAG#v}"
+      - name: Keep the macOS package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-packages-darwin-arm64
+          path: assets/
+          if-no-files-found: error
+  assemble:
+    # Lists every artifact with its digest, rehearses the publication against a registry on this
+    # runner and attests the list: what a later tag of this commit checks before it publishes these
+    # files. It publishes nothing and runs on a dry run and on a tag that built its own files.
+    needs: [verify, promote, memory-gate, build, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Collect the artifacts of this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: '{release-packages-*,release-images-*,binary-size-*,memory-gate}'
+          path: dist
+      - name: Rehearse the publication against a registry on this runner
+        run: dev/scripts/rehearse-release-images.sh dist "${RELEASE_TAG#v}"
+      - name: List every artifact with its digest
+        run: dev/scripts/release-manifest.sh write dist release-manifest.sha256
+      - name: Attest the digest list and the archives
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-manifest.sha256
+            dist/release-packages-*/*.tar.gz
+      - name: Keep the digest list
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-manifest-${{ needs.verify.outputs.tag }}
+          path: release-manifest.sha256
+          if-no-files-found: error
   publish:
-    needs: [verify, build]
-    # Never on a manual dry run.
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [verify, require-gate, promote, memory-gate, build, macos, assemble]
+    # Never on a manual dry run. The files come from an earlier dry run of this commit or from the jobs
+    # of this run, so the jobs that did not run are skipped and none may have failed.
+    if: >-
+      !cancelled() && !failure() && github.event_name == 'push' && github.ref_type == 'tag'
+      && needs.require-gate.result == 'success'
+      && (needs.promote.outputs.run_id != '' || needs.assemble.result == 'success')
     # The environment `release` is set up in the repository settings; it may require a reviewer.
     environment: release
     runs-on: ubuntu-24.04
@@ -248,24 +361,34 @@ jobs:
       RELEASE_TAG: ${{ needs.verify.outputs.tag }}
     permissions:
       contents: read
+      actions: read
       packages: write
       id-token: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Collect the artifacts to publish
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: '{release-packages-*,release-images-*,binary-size-*,memory-gate,release-manifest-*}'
+          path: dist
+          run-id: ${{ needs.promote.outputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Check the attestation and every digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          list="dist/release-manifest-$RELEASE_TAG/release-manifest.sha256"
+          gh attestation verify "$list" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          dev/scripts/release-manifest.sh check dist "$list"
       - name: Log in to the registry
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: echo "$GITHUB_TOKEN" | docker login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin
       - name: Publish one multi-architecture image
-        run: |
-          set -euo pipefail
-          VERSION="${RELEASE_TAG#v}"
-          IMAGE="$REGISTRY/${IMAGE_REPOSITORY}"
-          docker buildx imagetools create --tag "$IMAGE:$VERSION" \
-            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
-          DIGEST=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest.Digest}}' | tr -d '"')
-          printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'
-          echo "$IMAGE@$DIGEST" > image-digest.txt
-          cat image-digest.txt
+        run: dev/scripts/push-release-images.sh dist "$REGISTRY/${IMAGE_REPOSITORY}" "${RELEASE_TAG#v}" published
       - name: Install cosign
         run: |
           set -euo pipefail
@@ -275,30 +398,29 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/bin:$PATH"
-          REF=$(cat image-digest.txt)
+          REF=$(cat published/image-digest.txt)
           cosign sign --yes "$REF"
           cosign verify "$REF" \
             --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/v" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
-      - name: Extract the SBOM of each platform
+      - name: Put the checked files in one directory for the release
         run: |
           set -euo pipefail
-          VERSION="${RELEASE_TAG#v}"
-          REF=$(cat image-digest.txt)
-          docker buildx imagetools inspect "$REF" --format '{{ json .SBOM }}' > "sbom-$VERSION.spdx.json"
-          test -s "sbom-$VERSION.spdx.json"
-          jq -e 'length > 0' "sbom-$VERSION.spdx.json" >/dev/null
-      - name: Keep the digest and the SBOM
+          cp dist/release-packages-*/* published/
+          mkdir -p published/sizes published/memory-gate
+          cp dist/binary-size-*/*.txt published/sizes/
+          cp -r dist/memory-gate/. published/memory-gate/
+      - name: Keep the files of the release
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: release-publish
-          path: |
-            image-digest.txt
-            sbom-*.spdx.json
+          name: release-verified
+          path: published/
           if-no-files-found: error
   release:
     needs: [verify, publish]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: >-
+      !cancelled() && !failure() && github.event_name == 'push' && github.ref_type == 'tag'
+      && needs.publish.result == 'success'
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -310,34 +432,29 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Download the gate evidence
+      - name: Download the checked files
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: memory-gate
-          path: memory-gate
-      - name: Download the binary sizes
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: binary-size-*
-          merge-multiple: true
-          path: sizes
-      - name: Download the release notes, the digest and the SBOM
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: release-*
-          merge-multiple: true
+          name: release-verified
           path: published
+      - name: Download the release notes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-notes
+          path: notes
       - name: Render the release numbers
         run: |
           set -euo pipefail
           # memory-report reads the size of each --binary path with fs::metadata. The build job kept
           # only the size, so an empty file of exactly that size stands in for the binary here.
+          mkdir -p sizes
           for arch in amd64 arm64; do
+            cp "published/sizes/binary-size-$arch.txt" sizes/
             truncate -s "$(cat "sizes/binary-size-$arch.txt")" "sizes/clyote-$arch"
           done
           evidence=()
           for limit in 512 1024; do
-            summary=$(find memory-gate -path "*evidence-$limit/summary.json" | head -n 1)
+            summary=$(find published/memory-gate -path "*evidence-$limit/summary.json" | head -n 1)
             test -n "$summary" || { echo "no gate summary for $limit MiB" >&2; exit 1; }
             evidence+=(--evidence "$summary")
           done
@@ -347,6 +464,13 @@ jobs:
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             > "release-numbers-$RELEASE_TAG.md"
           test -s "release-numbers-$RELEASE_TAG.md"
+      - name: Write install.sh and the Homebrew formula for this release
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          dev/scripts/stamp-install-script.sh "$VERSION" > install.sh.release
+          mv install.sh.release published/install.sh
+          dev/scripts/homebrew-formula.sh "$VERSION" published > published/clyote.rb
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -354,7 +478,7 @@ jobs:
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
           {
-            cat published/release-notes.md
+            cat notes/release-notes.md
             printf '\n## Image\n\n`%s`\n\n' "$(cat published/image-digest.txt)"
             cat "release-numbers-$RELEASE_TAG.md"
           } > release-body.md
@@ -371,4 +495,5 @@ jobs:
             published/image-digest.txt \
             published/LICENSE published/NOTICE published/THIRD_PARTY_NOTICES \
             published/*.tar.gz published/*.tar.gz.sha256 \
+            published/install.sh published/clyote.rb \
             schemas/*.json

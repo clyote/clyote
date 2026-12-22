@@ -1,6 +1,6 @@
-//! `clyote transform develop`: develop `clyote transform` SQL against a local Parquet file. One Parquet file in, one SQL
+//! `clyote-transform develop`: develop `clyote-transform` SQL against a local Parquet file. One Parquet file in, one SQL
 //! file, a printed table or a Parquet file out. It reads no pipeline and touches no cloud
-//! storage: `clyote transform run` is the production command.
+//! storage: `clyote-transform run` is the production command.
 
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS};
 use std::collections::BTreeMap;

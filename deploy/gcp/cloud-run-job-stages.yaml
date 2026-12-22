@@ -12,9 +12,8 @@
 # so a run started again is a new run. `maxRetries: 0` keeps Cloud Run from retrying a failed task. To name a
 # run, pass the key in `args` when you start the execution (the override is not shown here and not run).
 #
-# `clyote transform` and `clyote enrich` take `--pipeline` as a file path, not a `gs://` address (the
-# `gs://` form of cloud-run-job.yaml belongs to `clyote run`; checked in the argument types, not run).
-# The Pipeline documents here are therefore files inside the image: build a derived image that copies the
+# The Pipeline documents here are files inside the image, named by path (the `gs://` form of
+# cloud-run-job.yaml has not been tried with stages): build a derived image that copies the
 # bundle to /etc/clyote/config (see "What the released image does not give an AWS deployment" in
 # docs/operations/aws-scheduling.md for the same step), and replace the paths below with its paths.
 # Enrich calls Vertex AI with Application Default Credentials: the service account below needs the
