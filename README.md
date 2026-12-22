@@ -34,7 +34,7 @@ On Linux (glibc 2.34 or later) and macOS with Apple silicon:
 curl -fsSL https://github.com/clyote/clyote-cli/releases/latest/download/install.sh | sh
 ```
 
-The script checks the download against its SHA-256, puts one executable in `~/.local/bin` and changes nothing else. With Homebrew: `brew install clyote/tap/clyote`.
+The script checks the download against its SHA-256, puts one executable in `~/.local/bin`, with a small record of what it installed (`.clyote-install`), and changes nothing else. With Homebrew: `brew install clyote/tap/clyote`.
 
 <details>
 <summary>Other ways: archive, container image, from source</summary>
@@ -90,12 +90,13 @@ transform:
     outputs:
       species:
         sql: sql/species.sql
-        primary_key: [id]
+        primary_key: [name]
         schema:
           type: object
+          required: [name]
           properties:
-            id: {type: integer}
             name: {type: string}
+            url: {type: string}
 ```
 
 | Command | What it does with that file |
@@ -103,7 +104,7 @@ transform:
 | `clyote validate` | Checks it offline |
 | `clyote run` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages over what it committed |
 | `clyote run --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages: each row goes to a model, which costs money. `clyote run --plan` says the most it can cost first. Experimental |
-| `clyote serve` | Keeps running and starts the pipeline on its `schedule`, or when a request asks |
+| `clyote serve` | Keeps running and starts the pipeline when a request asks. With a [serve project](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service), starts each pipeline on its `schedule` |
 | `clyote status` | Shows the last runs, stage by stage |
 
 ## Write a manifest
