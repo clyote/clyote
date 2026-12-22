@@ -68,7 +68,7 @@
           "maxLength": 2048,
           "minLength": 2
         },
-        "description": "Absolute path of the directory that holds the data and the control state.",
+        "description": "Directory that holds the data and the control state; a relative path is inside the Pipeline's folder.",
         "flag": "--destination-value path=VALUE"
       },
       {

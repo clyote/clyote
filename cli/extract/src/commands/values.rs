@@ -51,6 +51,10 @@ pub(crate) struct ValueDescription {
     pub(crate) rules: Map<String, Value>,
     pub(crate) description: Option<String>,
     pub(crate) flag: String,
+    /// The schema's `title`: a few words a question adds to the name.
+    pub(crate) title: Option<String>,
+    /// The first of the schema's `examples`: what `create pipeline` suggests for a destination.
+    pub(crate) suggestion: Option<Value>,
 }
 
 impl ValueDescription {
@@ -204,6 +208,15 @@ fn describe_leaf(
             .and_then(Value::as_str)
             .map(str::to_owned),
         flag,
+        title: schema
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        suggestion: schema
+            .get("examples")
+            .and_then(|examples| examples.get(0))
+            .filter(|_| !secret)
+            .cloned(),
     }
 }
 

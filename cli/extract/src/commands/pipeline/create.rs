@@ -119,6 +119,8 @@ struct Done {
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
+    /// The values taken from what the destination suggests, without a question.
+    suggested: Vec<String>,
     /// With `--plan`: the Pipeline document that was not written.
     planned: Option<String>,
 }
@@ -173,8 +175,20 @@ fn plan_summary(done: &Done, document: &str) -> String {
         .map(|file| format!("  {file}\n"))
         .collect();
     format!(
-        "Nothing was written. Without --plan this writes{place}:\n{files}\n{}:\n{document}",
+        "Nothing was written. Without --plan this writes{place}:\n{files}{}\n{}:\n{document}",
+        suggested_line(done),
         done.pipeline
+    )
+}
+
+/// The line that says which values were the destination's suggestion; empty when none was.
+fn suggested_line(done: &Done) -> String {
+    if done.suggested.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Taken from what the destination suggests: {}\n",
+        done.suggested.join(", ")
     )
 }
 
@@ -197,8 +211,9 @@ fn summary(done: &Done) -> String {
     } else {
         format!(" in {}", done.dir.display())
     };
+    let suggested = suggested_line(done);
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\nNext{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{suggested}Next{place}, after a look at the values and secret references:\n  {CLI} sample {name}\n"
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run {name}\n"));
@@ -430,17 +445,49 @@ fn check_block(
 }
 
 fn missing_problem(manifest_id: &str, value: &ValueDescription) -> Problem {
+    let allowed = choices(value).map_or_else(String::new, |found| format!(", one of {found}"));
     let mut problem = Problem::new(
         "CLY-VALUE-REQUIRED",
         "pipeline",
         value.path.clone(),
         format!(
-            "{} is required by the manifest {manifest_id}: give {}.",
+            "{} is required by the manifest {manifest_id}: give {}{allowed}.",
             value.name, value.flag
         ),
     );
     problem.value = Some(value.to_json());
     problem
+}
+
+/// What a destination suggests for a value it cannot do without.
+fn suggestion(role: Role, value: &ValueDescription) -> Option<&Value> {
+    value
+        .suggestion
+        .as_ref()
+        .filter(|_| role == Role::Destination && value.required && !value.secret)
+}
+
+/// The values `enum` allows, as one says them: `a, b or c`.
+fn choices(value: &ValueDescription) -> Option<String> {
+    let allowed: Vec<String> = value
+        .rules
+        .get("enum")?
+        .as_array()?
+        .iter()
+        .map(plain)
+        .collect();
+    match allowed.split_last() {
+        Some((last, [])) => Some(last.clone()),
+        Some((last, rest)) => Some(format!("{} or {last}", rest.join(", "))),
+        None => None,
+    }
+}
+
+/// A value without the quotes of a string.
+fn plain(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 /// Ask for one value; a secret is asked as a reference.
@@ -449,27 +496,38 @@ fn ask_value(
     role: Role,
     value: &ValueDescription,
 ) -> Result<Option<Value>, String> {
+    let choices = choices(value);
     let what = if value.secret {
         "reference to the secret (env:NAME or projects/P/secrets/S/versions/V)"
     } else {
-        value.kind.as_str()
+        choices.as_deref().unwrap_or(&value.kind)
     };
     let need = if value.required {
         "required"
     } else {
         "optional, empty skips"
     };
-    let question = format!("{} {} ({what}; {need}):", role.as_str(), value.name);
+    let title = value
+        .title
+        .as_ref()
+        .map_or_else(String::new, |title| format!(", {title}"));
+    let suggested = suggestion(role, value);
+    let shown = suggested.map_or_else(String::new, |found| format!(" [{}]", plain(found)));
+    let question = format!(
+        "{} {}{title} ({what}; {need}){shown}:",
+        role.as_str(),
+        value.name
+    );
     let eof = format!(
         "input ended before {} was answered; give {}",
         value.name, value.flag
     );
     ask_with_attempts(prompter, &question, &eof, |answer| {
         if answer.is_empty() {
-            return if value.required {
-                Err(format!("{} is required", value.name))
-            } else {
-                Ok(None)
+            return match suggested {
+                Some(found) => Ok(Some(found.clone())),
+                None if value.required => Err(format!("{} is required", value.name)),
+                None => Ok(None),
             };
         }
         if value.secret {
@@ -479,9 +537,12 @@ fn ask_value(
                 Err("a secret is a reference, never the secret itself".to_owned())
             };
         }
-        typed(&value.kind, answer)
-            .map(Some)
-            .map_err(|expected| format!("expected {expected}"))
+        let given =
+            typed(&value.kind, answer).map_err(|expected| format!("expected {expected}"))?;
+        match value.rules.get("enum").and_then(Value::as_array) {
+            Some(allowed) if !allowed.contains(&given) => Err(format!("expected {what}")),
+            _ => Ok(Some(given)),
+        }
     })
 }
 
@@ -699,6 +760,8 @@ fn create(
             .as_ref()
             .map(|side| (Role::Destination, side)),
     );
+    // What a destination suggested and nobody was there to confirm.
+    let mut suggested = Vec::new();
     for (role, side) in pending {
         let block = match role {
             Role::Source => &mut source_block,
@@ -719,6 +782,18 @@ fn create(
                 if let Some(given) = ask_value(prompter, role, value).map_err(refused)? {
                     block.put(value, given);
                     asked = true;
+                }
+            }
+        } else if !asking {
+            for value in wanted {
+                if let Some(found) = suggestion(role, value) {
+                    block.put(value, found.clone());
+                    suggested.push(format!(
+                        "{} {} = {}",
+                        role.as_str(),
+                        value.name,
+                        plain(found)
+                    ));
                 }
             }
         }
@@ -940,6 +1015,7 @@ fn create(
         pipeline: pipeline_relative,
         files: written,
         equivalent,
+        suggested,
         planned,
     })
 }

@@ -161,6 +161,15 @@ shows the count and the field names of a sample (the values only if you ask, as 
 data). It writes the files only at the end, so a failure or an interrupt leaves none behind, and it says
 which file is the source and which one connects it.
 
+At a terminal a question shows the values a setting allows and, in brackets, the one the destination
+suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
+that has a suggestion takes it, and the output says so. For `local` these are `format: parquet` and
+`path: data`, a folder beside the Pipeline file, so this is a whole command:
+
+```sh
+clyote create pipeline pokemon --source pokeapi --destination local
+```
+
 Every question has a flag, so the same runs without a terminal. Over a manifest that exists it is
 entirely offline:
 
@@ -194,13 +203,6 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--auth`, `--auth-header`, `--auth-param`, `--header NAME=VALUE` | With `--url`: as for `create manifest`. |
 | `--records-path FIELD[.FIELD]` | With `--url`: where the records are in a response, when it is not found. |
 | `--destination <id>` | An id `list destinations` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
-
-`--source`, `--from-openapi` and `--url` exclude each other. Without a terminal, or with `--yes`, one of
-them and the name are required. A manifest that already has the Pipeline's name is not written over
-without `--force`: at a terminal the command asks to use it. When the sample cannot be read, the command
-asks before it writes without one; without a terminal it exits 2 with `CLY-PIPELINE-SAMPLE-FAILED` and
-writes nothing. A URL that holds a credential (user information, or a key, token or signature in its
-query) is refused before any request and is not printed; a credential goes through `--auth`.
 | `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
@@ -212,6 +214,13 @@ query) is refused before any request and is not printed; a credential goes throu
 | `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |
 | `--yes` | Never ask. A missing required value is an error. |
 | `--plan` | Check everything, print the files that would be written and the Pipeline, and write nothing. |
+
+`--source`, `--from-openapi` and `--url` exclude each other. Without a terminal, or with `--yes`, one of
+them and the name are required. A manifest that already has the Pipeline's name is not written over
+without `--force`: at a terminal the command asks to use it. When the sample cannot be read, the command
+asks before it writes without one; without a terminal it exits 2 with `CLY-PIPELINE-SAMPLE-FAILED` and
+writes nothing. A URL that holds a credential (user information, or a key, token or signature in its
+query) is refused before any request and is not printed; a credential goes through `--auth`.
 
 What the command checks, before any file is written:
 
