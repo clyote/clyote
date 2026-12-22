@@ -143,7 +143,7 @@ def test_the_repair_job_runs_repair_run(fake) -> None:
     )
     assert result.success
     argv = json.loads(log.read_text().splitlines()[0])
-    assert argv[:2] == ["repair", "run"]
+    assert argv[:2] == ["repair", "--pipeline"]
     assert "--idempotency-key" not in argv
 
 

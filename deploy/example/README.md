@@ -8,7 +8,7 @@ Build the image from the repository root, which stays the build context:
 docker build --file deploy/Dockerfile --tag clyote:local .
 ```
 
-Generate a pipelines repository with one PokeAPI pipeline in a scratch directory, then validate it inside the image. `clyote pipeline create` writes the Pipeline document and the manifest from `sources/pokeapi/0.1.0/manifest.yaml`.
+Generate a pipelines repository with one PokeAPI pipeline in a scratch directory, then validate it inside the image. `clyote create pipeline` writes the Pipeline document and the manifest from `sources/pokeapi/0.1.0/manifest.yaml`.
 
 The image runs as UID and GID 65532 (`deploy/Dockerfile`), and `mktemp -d` makes a directory that only its owner can write, so the container needs your user to write into the scratch directory: run it with `--user "$(id -u):$(id -g)"`. Without it, the first command is expected to fail with a permission error on `/work`.
 
@@ -29,6 +29,6 @@ cargo run --locked -p clyote -- validate --pipeline "$work/pipelines-repo/pipeli
 
 An earlier version of this page reported that the native pair printed a valid configuration with one selected stream; this release did not repeat it.
 
-The generated Pipeline holds a source block and a destination block. The destination block holds the placeholder bucket `example-bucket`. Replace it before any real run. See [`clyote pipeline create`](../../docs/reference/cli.md#clyote-pipeline-create) for every flag.
+The generated Pipeline holds a source block and a destination block. The destination block holds the placeholder bucket `example-bucket`. Replace it before any real run. See [`clyote create pipeline`](../../docs/reference/cli.md#clyote-create-pipeline) for every flag.
 
 Cloud infrastructure, identities and schedules are not part of this repository. The [deployment contract](../../docs/operations/deployment-contract.md) states what a deployment must set and what the runtime reads.

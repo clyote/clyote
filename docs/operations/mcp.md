@@ -135,7 +135,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote enrich help` | `enrich_help` |
 | `clyote ops attachments inventory` | `ops_attachments_inventory` |
 | `clyote ops attachments sync` | `ops_attachments_sync` |
-| `clyote ops export` | `ops_export` |
+| `clyote export` | `ops_export` |
 | `clyote ops flat-parts` | `ops_flat_parts` |
 | `clyote ops gc` | `ops_gc` |
 | `clyote ops history audit` | `ops_history_audit` |
@@ -240,7 +240,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `repair_abandon` | `repair_id`, `previous_status`, the counts the repair held and what the cleanup deleted. | recorded result |
 | `manifest_import` | No `output`: `manifest` (YAML text) and `report` (`status`, `id`, `gaps`). | real result and a recorded one |
 | `manifest_create` | No `output`: `manifest` (YAML text) and `report` (`status`, `id`, `streams`, `auth`, `secrets`). | real result and a recorded one |
-| `source_describe` | `id`, `version`, `kind`, `origin`, `streams` and `values` (each with the `pipeline create` flag that gives it). | real result and a recorded one |
+| `source_describe` | `id`, `version`, `kind`, `origin`, `streams` and `values` (each with the `create pipeline` flag that gives it). | real result and a recorded one |
 | `manifest_infer_schema` | No `output`: `manifest`, the YAML text. | recorded result |
 | `manifest_detect_pagination` | No `output`: `manifest`, the YAML text. | recorded result |
 | `source_list` | `sources`: each with `id`, `version`, `kind`, `origin`, `path`, `shadows_shipped`, `versions`. | real result and a recorded one |

@@ -1,4 +1,4 @@
-# Example Dagster job that repairs a named range of one stream with `clyote repair run`.
+# Example Dagster job that repairs a named range of one stream with `clyote repair`.
 # This is an example only and has not been run in CI or against a Dagster deployment.
 #
 # Why a job and not a partitioned asset: `clyote run` reads from the committed cursor to now, so a
@@ -17,7 +17,7 @@
 #
 # Keys and retries: a repair has no idempotency key. The same pipeline, stream, `from`, `to` and
 # `dedup` name the same repair, so running the command again CONTINUES it from the windows already
-# committed. A retry is safe, and a refusal (exit 2) is not retried. Run `clyote repair plan` first
+# committed. A retry is safe, and a refusal (exit 2) is not retried. Run `clyote repair --plan` first
 # and copy its `run_arguments` into the run config.
 #
 # Statements about Dagster here are unverified (written from memory, not checked against a pinned
@@ -52,7 +52,6 @@ def clyote_repair_run(context: OpExecutionContext, config: RepairConfig) -> None
     cmd = [
         config.clyote_bin,
         "repair",
-        "run",
         "--pipeline",
         config.pipeline_path,
         "--stream",
