@@ -2,7 +2,7 @@
 //! `cli/transform/src/describe.rs` (`describe_value`).
 use serde_json::{Value, json};
 
-use super::{counter, object};
+use super::object;
 
 fn string() -> Value {
     json!({"type": "string"})

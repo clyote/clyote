@@ -7,7 +7,6 @@
 //! - a stage in `show pipeline --stage`: `describe.rs` (`stage_value`), `cost.rs` and `limits.rs`.
 use serde_json::{Value, json};
 
-use super::repair::props;
 use super::{Success, counter, document, object};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
