@@ -20,26 +20,24 @@ const DOCUMENTATION_INVALID: &str = "CLY-MANIFEST-CREATE-DOCUMENTATION-INVALID";
 const REQUEST_INVALID: &str = "CLY-MANIFEST-CREATE-REQUEST-INVALID";
 const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 
-#[derive(clap::Args)]
+#[derive(clap::Args, Default)]
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
     /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
     #[arg(id = "name", value_name = "NAME")]
     pub(crate) id: Option<String>,
-    /// The base URL of the API, `https://` only, without user information, query or fragment.
-    #[arg(
-        long = "url",
-        value_name = "URL",
-        default_value = "",
-        hide_default_value = true
-    )]
-    pub(crate) base_url: String,
+    /// The base URL of the API, `https://` only, without user information, query or fragment. With
+    /// --from-openapi it replaces the servers of the document.
+    #[arg(long = "url", value_name = "URL")]
+    pub(crate) base_url: Option<String>,
     /// One stream, NAME=PATH: its name and its request path relative to the base URL, which may
-    /// end in a query (`orders=orders?status=open`). Repeatable; at least one.
+    /// end in a query (`orders=orders?status=open`). Repeatable; at least one. With
+    /// --from-openapi, NAME alone: only that stream of the document is written.
     #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
     /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without
-    /// it the response is read as the records.
+    /// it the response is read as the records, or as the document says. With --from-openapi, one
+    /// stream must be written.
     #[arg(long = "records-path", value_name = "NAME=FIELD[.FIELD...]")]
     pub(crate) records_path: Vec<String>,
     /// A query parameter every stream sends, KEY=VALUE, as written. Repeatable.
@@ -49,13 +47,14 @@ pub(crate) struct CreateArgs {
     #[arg(long = "header", value_name = "NAME=VALUE")]
     pub(crate) header: Vec<String>,
     /// The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key.
-    /// Repeatable.
+    /// Repeatable. With --from-openapi, one stream must be written.
     #[arg(long = "primary-key", value_name = "NAME=FIELD[,FIELD...]")]
     pub(crate) primary_key: Vec<String>,
-    /// How the API authenticates a request. Every credential becomes a `config_schema` entry marked
-    /// secret; the value is given as a reference to `clyote create pipeline`.
-    #[arg(long, default_value = "none", value_parser = ["none", "bearer", "api_key", "basic"])]
-    pub(crate) auth: String,
+    /// How the API authenticates a request: none unless given, or with --from-openapi what the
+    /// document declares. Every credential becomes a `config_schema` entry marked secret; the value
+    /// is given as a reference to `clyote create pipeline`.
+    #[arg(long, value_parser = ["none", "bearer", "api_key", "basic"])]
+    pub(crate) auth: Option<String>,
     /// With `--auth api_key`: the header that carries the key.
     #[arg(long = "auth-header", value_name = "HEADER")]
     pub(crate) auth_header: Option<String>,
@@ -165,21 +164,58 @@ pub(crate) fn planned(target: &Path, force: bool) -> String {
     }
 }
 
+/// The refusals as `create manifest` prints them: one line each, or with `--report-json` one JSON
+/// array.
+pub(super) fn render(problems: &[Problem], report_json: bool) -> String {
+    if report_json {
+        let all: Vec<Value> = problems.iter().map(Problem::to_json).collect();
+        Value::Array(all).to_string()
+    } else {
+        problems
+            .iter()
+            .map(Problem::text)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// What the flags say over a manifest derived from a document. Each rule is the one of a manifest
+/// written from flags alone.
+pub(super) struct Given {
+    pub(super) base_url: Option<String>,
+    /// The `auth` block and its `config_schema`, when an authentication flag is given.
+    pub(super) auth: Option<(Value, Value)>,
+    pub(super) headers: Map<String, Value>,
+    pub(super) params: Map<String, Value>,
+    pub(super) description: Option<String>,
+}
+
+pub(super) fn given(args: &CreateArgs, problems: &mut Vec<Problem>) -> Given {
+    let base_url = args.base_url.as_deref().and_then(|url| {
+        clyote_core::authoring::base_url(url)
+            .map_err(|message| {
+                problems.push(refusal(BASE_URL_INVALID, "/base_url", message));
+            })
+            .ok()
+    });
+    let asked = args.auth.is_some() || args.auth_header.is_some() || args.auth_param.is_some();
+    let auth = if asked {
+        auth(args).map_err(|found| problems.extend(found)).ok()
+    } else {
+        None
+    };
+    Given {
+        base_url,
+        auth,
+        headers: headers(&args.header, problems),
+        params: params(0, "", &args.param, problems),
+        description: description(&args.documentation, problems),
+    }
+}
+
 pub(crate) fn run(args: CreateArgs, dir: &Path, plan: bool) -> Result<(), String> {
     let report_json = args.report_json;
-    let render = |problems: Vec<Problem>| {
-        if report_json {
-            let all: Vec<Value> = problems.iter().map(Problem::to_json).collect();
-            Value::Array(all).to_string()
-        } else {
-            problems
-                .iter()
-                .map(Problem::text)
-                .collect::<Vec<_>>()
-                .join("\n")
-        }
-    };
-    let manifest = build(&args).map_err(&render)?;
+    let manifest = build(&args).map_err(|problems| render(&problems, report_json))?;
     let yaml = super::serialize_yaml_clean(&manifest)?;
     if clyote_core::parse_config_yaml(yaml.as_bytes())
         .as_ref()
@@ -195,7 +231,7 @@ pub(crate) fn run(args: CreateArgs, dir: &Path, plan: bool) -> Result<(), String
     let target = target(dir, args.out.as_deref(), id);
     deliver(&target, &yaml, args.force, plan).map_err(|undelivered| {
         match undelivered.problem(&target) {
-            Ok(problem) => render(vec![problem]),
+            Ok(problem) => render(&[problem], report_json),
             Err(message) => message,
         }
     })?;
@@ -242,7 +278,8 @@ pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
             "A manifest id is a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters.",
         ));
     }
-    let base_url = match clyote_core::authoring::base_url(&args.base_url) {
+    let given_url = args.base_url.as_deref().unwrap_or_default();
+    let base_url = match clyote_core::authoring::base_url(given_url) {
         Ok(url) => url,
         Err(message) => {
             problems.push(refusal(BASE_URL_INVALID, "/base_url", message));
@@ -387,11 +424,31 @@ fn streams(args: &CreateArgs, base_url: &str, problems: &mut Vec<Problem>) -> Ve
         }
         streams.push(stream);
     }
+    keys(args, &mut streams, &at, &unknown_stream, problems);
+    streams
+        .into_iter()
+        .map(|mut stream| {
+            // A schema `infer schema` replaces; `{type: object}` accepts every record.
+            stream.insert("schema".into(), json!({"type": "object"}));
+            Value::Object(stream)
+        })
+        .collect()
+}
+
+/// `--records-path` and `--primary-key`, each on the stream it names. `at` finds a stream by its
+/// name, and `unknown` is the refusal of a flag that names another.
+pub(super) fn keys(
+    args: &CreateArgs,
+    streams: &mut [Map<String, Value>],
+    at: &BTreeMap<String, usize>,
+    unknown: &dyn Fn(&str, &str) -> Problem,
+    problems: &mut Vec<Problem>,
+) {
     for text in &args.records_path {
         match pair("--records-path", "NAME=FIELD[.FIELD...]", text) {
             Ok((name, fields)) => {
                 let Some(&index) = at.get(name) else {
-                    problems.push(unknown_stream("--records-path", name));
+                    problems.push(unknown("--records-path", name));
                     continue;
                 };
                 let fields: Vec<&str> = fields.split('.').collect();
@@ -418,7 +475,7 @@ fn streams(args: &CreateArgs, base_url: &str, problems: &mut Vec<Problem>) -> Ve
         match pair("--primary-key", "NAME=FIELD[,FIELD...]", text) {
             Ok((name, fields)) => {
                 let Some(&index) = at.get(name) else {
-                    problems.push(unknown_stream("--primary-key", name));
+                    problems.push(unknown("--primary-key", name));
                     continue;
                 };
                 let fields: Vec<&str> = fields.split(',').collect();
@@ -443,14 +500,6 @@ fn streams(args: &CreateArgs, base_url: &str, problems: &mut Vec<Problem>) -> Ve
             Err(message) => problems.push(refusal(STREAM_INVALID, "/streams", message)),
         }
     }
-    streams
-        .into_iter()
-        .map(|mut stream| {
-            // A schema `infer schema` replaces; `{type: object}` accepts every record.
-            stream.insert("schema".into(), json!({"type": "object"}));
-            Value::Object(stream)
-        })
-        .collect()
 }
 
 /// The query parameters of one stream: those its path ends in, then those `--param` gives.
@@ -551,6 +600,11 @@ fn literal(text: &str) -> bool {
     !text.contains("{{") && !text.contains("{%") && !text.chars().any(char::is_control)
 }
 
+/// A refusal of a stream flag.
+pub(super) fn stream_refusal(path: impl Into<String>, message: impl Into<String>) -> Problem {
+    refusal(STREAM_INVALID, path, message)
+}
+
 fn unknown_stream(flag: &str, name: &str) -> Problem {
     refusal(
         STREAM_INVALID,
@@ -582,7 +636,8 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
             )
         })
     };
-    match args.auth.as_str() {
+    let kind = args.auth.as_deref().unwrap_or("none");
+    match kind {
         "none" | "bearer" | "basic" => {
             let problems: Vec<Problem> = [
                 unused("--auth-header", "/auth/header", &args.auth_header),
@@ -594,7 +649,7 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
             if !problems.is_empty() {
                 return Err(problems);
             }
-            Ok(match args.auth.as_str() {
+            Ok(match kind {
                 "bearer" => (
                     json!({"type": "bearer", "token": "{{ config.api_token }}"}),
                     schema(vec![("api_token", secret("The bearer token."))]),

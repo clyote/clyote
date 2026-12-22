@@ -178,7 +178,7 @@ pub(super) fn build(
         if pipeline.is_none() && !selected.iter().any(|name| name == stream) {
             return Err(Problem::coded(
                 "CLY-STAGE-INPUT-INVALID",
-                format!("--transform-input {text:?} is not a stream this Pipeline selects"),
+                format!("--stream {text:?} is not a stream this Pipeline selects"),
             ));
         }
         inputs.push(Input {
@@ -220,7 +220,7 @@ pub(super) fn build(
     }
     if tables.is_empty() {
         return Err(Problem::refused(
-            "the stage reads no stream of this Pipeline, so no starter table can be written: add one of its streams with --transform-input",
+            "the stage reads no stream of this Pipeline, so no starter table can be written: add one of its streams with --stream",
         ));
     }
     let mut keys = Map::new();

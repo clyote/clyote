@@ -112,3 +112,35 @@ fn the_example_names_an_id_as_the_key_and_prose_as_the_text() {
         );
     }
 }
+
+/// The names of streams and columns come from the source, so an example that a person pastes
+/// quotes them for the shell.
+#[test]
+fn the_example_quotes_the_names_the_source_gave() {
+    let text = json!({"type": "string"});
+    let stream = |name: &str| StreamInfo {
+        name: name.to_owned(),
+        schema: Some(json!({"type": "object", "properties": {
+            "first name; rm": text, "user's id": text,
+        }})),
+        primary_key: Vec::new(),
+    };
+    let example = |streams: &[StreamInfo], selected: &[String]| {
+        let Err(problem) = check_required(streams, selected, &Flags::default()) else {
+            panic!("every option is missing");
+        };
+        let (_, example) = problem.message.split_once("add: ").expect("an example");
+        example.to_owned()
+    };
+
+    let one = example(&[stream("list")], &["list".to_owned()]);
+    assert!(
+        one.starts_with("--enrich-input 'text:first name; rm' "),
+        "{one}"
+    );
+    assert!(one.ends_with(r"--enrich-key 'user'\''s id'"), "{one}");
+
+    let selected = ["my list".to_owned(), "other".to_owned()];
+    let several = example(&[stream("my list"), stream("other")], &selected);
+    assert!(several.starts_with("--stream 'my list' "), "{several}");
+}

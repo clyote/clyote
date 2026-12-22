@@ -138,3 +138,48 @@ fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
         "/srv/x/pipeline.yaml"
     );
 }
+
+/// `--stream` chooses what a stage reads, for both kinds, and an option of the other kind is
+/// refused by its own name.
+#[test]
+fn stream_chooses_what_a_transform_stage_reads() {
+    let bundle = Bundle::new();
+    let refusal = |args: AddArgs| match add(&args, &bundle.pipeline()) {
+        Ok(done) => panic!("added stage {}", done.stage),
+        Err(problems) => problems[0].message.clone(),
+    };
+
+    let done = add(
+        &arguments(&["--stream", "pokemon", "--plan"]),
+        &bundle.pipeline(),
+    )
+    .unwrap_or_else(|problems| panic!("{}", problems[0].message));
+    let lines = done.planned.expect("a plan");
+    assert!(lines.contains("stream: pokemon"), "{lines}");
+
+    let message = refusal(arguments(&["--stream", "nope"]));
+    assert!(message.starts_with("--stream \"nope\""), "{message}");
+
+    let message = refusal(arguments(&["--enrich-input", "file"]));
+    assert_eq!(
+        message,
+        "--kind transform does not take --enrich-input: it is an option of --kind enrich"
+    );
+
+    let enrich = |extra: &[&str]| {
+        let argv = ["stage", "--kind", "enrich"].iter().chain(extra);
+        Wrapper::parse_from(argv).args
+    };
+    let message = refusal(enrich(&[
+        "--transform-table",
+        "a=pokemon",
+        "--transform-key",
+        "a=id",
+    ]));
+    assert_eq!(
+        message,
+        "--kind enrich does not take --transform-table, --transform-key: they are options of --kind transform"
+    );
+    let message = refusal(enrich(&["--stream", "a", "--stream", "b"]));
+    assert!(message.contains("give --stream once"), "{message}");
+}

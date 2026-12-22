@@ -28,15 +28,22 @@ pub(crate) enum CreateCommand {
 pub(crate) struct ManifestArgs {
     #[command(flatten)]
     pub(crate) flags: manifest::create::CreateArgs,
-    /// An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it.
+    /// An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the
+    /// other flags say what differs.
     #[arg(
         long = "from-openapi",
         value_name = "FILE|URL",
-        conflicts_with_all = ["base_url", "stream", "from_registry"]
+        conflicts_with = "from_registry"
     )]
     from_openapi: Option<String>,
     /// Download the published manifest NAME, or NAME@VERSION, into the bundle.
-    #[arg(long = "from-registry", conflicts_with_all = ["base_url", "stream", "out"])]
+    #[arg(
+        long = "from-registry",
+        conflicts_with_all = [
+            "base_url", "stream", "records_path", "param", "header", "primary_key", "auth",
+            "auth_header", "auth_param", "documentation", "out", "report_json",
+        ]
+    )]
     pub(crate) from_registry: bool,
     /// The bundle: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".", conflicts_with = "out")]
@@ -107,12 +114,9 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
                 input: fetched
                     .as_ref()
                     .map_or_else(|| PathBuf::from(&location), |found| found.file.clone()),
-                id: flags.id,
                 dir,
-                out: flags.out,
-                force: flags.force,
                 plan,
-                report_json: flags.report_json,
+                flags,
             })
         }
         None => manifest::create::run(flags, &dir, plan),

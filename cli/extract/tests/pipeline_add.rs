@@ -345,7 +345,7 @@ fn t51_each_refusal_comes_before_any_write() {
             "CLY-STAGE-INPUT-ELSEWHERE",
         ),
         (
-            vec!["--kind", "transform", "--transform-input", "nope"],
+            vec!["--kind", "transform", "--stream", "nope"],
             "CLY-STAGE-INPUT-INVALID",
         ),
         (
@@ -357,9 +357,9 @@ fn t51_each_refusal_comes_before_any_write() {
             vec![
                 "--kind",
                 "transform",
-                "--transform-input",
+                "--stream",
                 "pokemon",
-                "--transform-input",
+                "--stream",
                 "battles:moves=battle_moves",
             ],
             "CLY-STAGE-INPUT-ELSEWHERE",

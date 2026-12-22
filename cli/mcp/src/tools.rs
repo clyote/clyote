@@ -1466,7 +1466,7 @@ fn create_stage(
     for name in STAGE_OPTIONS {
         // The stream a stage reads is `--stream` for both kinds of stage.
         let flag = match *name {
-            "enrich_stream" => "--stream".to_owned(),
+            "enrich_stream" | "transform_input" => "--stream".to_owned(),
             other => format!("--{}", other.replace('_', "-")),
         };
         arguments.flag(name, &flag, &mut argv);
