@@ -694,7 +694,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     (database, table),
                 ))
                 .map_err(|_| ExecutionError::Http)?;
-            if count.unwrap_or(0) == 0 {
+            // Change capture says which table it is and what to do, in `check_cdc`.
+            if count.unwrap_or(0) == 0 && !cdc_enabled {
                 return Err(ExecutionError::Response);
             }
             if !cdc_enabled

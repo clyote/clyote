@@ -424,6 +424,9 @@ const PRE_8_4_BINLOG_STATUS_SQL: &str = "SHOW MASTER STATUS";
 const SETTINGS_CODE: &str = "CLY-MYSQL-CDC-SETTINGS";
 /// The account lacks a privilege that change capture needs.
 const PRIVILEGE_CODE: &str = "CLY-MYSQL-CDC-PRIVILEGE";
+/// A stream names a table the server does not have.
+const TABLE_MISSING_CODE: &str = "CLY-MYSQL-CDC-TABLE-MISSING";
+const FOLDS_NAMES_SQL: &str = "SELECT @@lower_case_table_names";
 
 fn refused(code: &'static str, detail: String) -> ExecutionError {
     ExecutionError::SourceRefused(SourceRefusal { code, detail })
@@ -715,20 +718,62 @@ pub(crate) fn stream_table(
     Ok((database, table, columns))
 }
 
-/// What the table of a stream needs before anything is read. A stream that is not incremental
-/// takes a snapshot, which the server converts, and reads no log.
+/// What the table of a stream needs before anything is read, and its database and name as the
+/// server stores them: the log names them so, while a server that folds case answers to any
+/// spelling. A table the server does not have is refused, not read as one without changes. A
+/// stream that is not incremental takes a snapshot, which the server converts, and reads no log.
 pub(crate) fn require_captured_table(
     session: &mut dyn CaptureSession,
     database: &str,
     table: &str,
     listed: Option<&[String]>,
     incremental: bool,
-) -> Result<(), ExecutionError> {
+) -> Result<(String, String), ExecutionError> {
+    let found: Vec<(String, String)> = session
+        .text_rows(&format!(
+            "SELECT table_schema, table_name FROM information_schema.tables \
+             WHERE table_schema = {} AND table_name = {}",
+            text_literal(database),
+            text_literal(table)
+        ))?
+        .into_iter()
+        .filter_map(|row| {
+            let mut cells = row.into_iter();
+            Some((cells.next()??, cells.next()??))
+        })
+        .collect();
+    let stored = found
+        .iter()
+        .find(|(schema, name)| schema == database && name == table)
+        .or_else(|| found.first())
+        .cloned()
+        .ok_or_else(|| {
+            refused(
+                TABLE_MISSING_CODE,
+                format!("Table {database}.{table} is not on the server."),
+            )
+        })?;
     if incremental {
         let columns = load_column_metadata(session, database, table)?;
         charset::require_decodable(&format!("{database}.{table}"), &columns, listed)?;
     }
-    Ok(())
+    Ok(stored)
+}
+
+/// Whether the server compares table names without their letter case.
+fn folds_table_names(session: &mut dyn CaptureSession) -> Result<bool, ExecutionError> {
+    let rows = session.text_rows(FOLDS_NAMES_SQL)?;
+    let setting = rows.first().and_then(|row| row.first()).cloned().flatten();
+    Ok(setting.ok_or(ExecutionError::Response)? != "0")
+}
+
+/// Whether an event of the log is of the table `stored` names.
+fn is_table(stored: &(String, String), folds: bool, database: &str, table: &str) -> bool {
+    if folds {
+        stored.0.eq_ignore_ascii_case(database) && stored.1.eq_ignore_ascii_case(table)
+    } else {
+        stored.0 == database && stored.1 == table
+    }
 }
 
 /// What the run has delivered, counted against its limits.
@@ -807,18 +852,20 @@ pub(crate) fn execute_cdc(
     let selected_streams = context.selected_streams.clone();
 
     // Every stream is looked at before any is read, so a refusal comes before any data.
+    let folds = folds_table_names(&mut ConnSession { runtime, conn })?;
+    let mut stored_names = Vec::with_capacity(selected_streams.len());
     for selected in &selected_streams {
         let (database, table, listed) = stream_table(plan, selected.source_index)?;
-        require_captured_table(
+        stored_names.push(require_captured_table(
             &mut ConnSession { runtime, conn },
             database,
             table,
             listed.as_deref(),
             selected.source_mode == SourceSyncMode::Incremental,
-        )?;
+        )?);
     }
 
-    for selected in selected_streams {
+    for (selected, stored) in selected_streams.into_iter().zip(stored_names) {
         // The columns the pipeline lists for the stream. The snapshot selects only them; a binlog
         // row image carries every column, so only they are decoded from it.
         let (database, table, selected_columns) = stream_table(plan, selected.source_index)?;
@@ -896,7 +943,7 @@ pub(crate) fn execute_cdc(
                     cdc_log::require_no_rows(&re, &log.place())?;
                     continue;
                 };
-                if tme.database_name() != database || tme.table_name() != table {
+                if !is_table(&stored, folds, &tme.database_name(), &tme.table_name()) {
                     continue;
                 }
                 let op = match &re {
@@ -1288,6 +1335,9 @@ mod tests {
         fail_on: Option<&'static str>,
         /// Name, declared type and character set; none means the one column `id int`.
         columns: Vec<(&'static str, &'static str, Option<&'static str>)>,
+        /// The names of the tables of `app` the server answers with.
+        tables: Vec<&'static str>,
+        folds: Option<&'static str>,
     }
 
     impl FakeSession {
@@ -1340,6 +1390,12 @@ mod tests {
                             .is_empty()
                             .then(|| vec![Some("id".to_owned()), Some("int".to_owned()), None]),
                     )
+                    .collect(),
+                FOLDS_NAMES_SQL => vec![vec![Some(self.folds.unwrap_or("0").to_owned())]],
+                names if names.starts_with("SELECT table_schema, table_name FROM") => self
+                    .tables
+                    .iter()
+                    .map(|name| vec![Some("app".to_owned()), Some((*name).to_owned())])
                     .collect(),
                 "SHOW BINARY LOG STATUS" | "SHOW MASTER STATUS" => {
                     vec![vec![
@@ -1711,9 +1767,10 @@ mod tests {
         let check = |incremental: bool| {
             let mut session = FakeSession {
                 columns: vec![("id", "int", None), ("title", "varchar(20)", Some("sjis"))],
+                tables: vec!["orders"],
                 ..FakeSession::default()
             };
-            require_captured_table(&mut session, "app", "orders", None, incremental)
+            require_captured_table(&mut session, "app", "orders", None, incremental).map(|_| ())
         };
         assert!(refused_with(check(true), charset::CHARSET_CODE));
         // A snapshot is converted by the server.
@@ -1756,6 +1813,41 @@ mod tests {
             binlog_value_to_json(BinlogValue::Jsonb(broken), "json"),
             Err("is a JSON document that could not be read")
         );
+    }
+
+    #[test]
+    fn a_table_is_known_by_the_name_the_server_stores() {
+        // A server that folds case answers to the spelling of the stream with its own.
+        let mut session = FakeSession {
+            tables: vec!["orders"],
+            folds: Some("1"),
+            ..FakeSession::default()
+        };
+        let stored = require_captured_table(&mut session, "app", "Orders", None, false).unwrap();
+        assert_eq!(stored, ("app".to_owned(), "orders".to_owned()));
+        let folds = folds_table_names(&mut session).unwrap();
+        assert!(folds);
+        assert!(is_table(&stored, folds, "app", "orders"));
+        // Stored as written and logged in lower case (lower_case_table_names 2).
+        let written = ("app".to_owned(), "Orders".to_owned());
+        assert!(is_table(&written, true, "app", "orders"));
+        assert!(!is_table(&written, false, "app", "orders"));
+        assert!(!is_table(&stored, true, "app", "orders_old"));
+    }
+
+    #[test]
+    fn a_table_the_server_does_not_have_is_refused_before_any_read() {
+        for incremental in [false, true] {
+            let mut session = FakeSession::default();
+            let Err(ExecutionError::SourceRefused(refusal)) =
+                require_captured_table(&mut session, "app", "gone", None, incremental)
+            else {
+                panic!("a missing table was read");
+            };
+            assert_eq!(refusal.code, TABLE_MISSING_CODE);
+            assert_eq!(refusal.detail, "Table app.gone is not on the server.");
+            assert_eq!(session.statements.len(), 1, "nothing else was asked");
+        }
     }
 
     #[test]
