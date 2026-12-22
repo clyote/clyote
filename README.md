@@ -89,15 +89,15 @@ For your own API, run `clyote create pipeline <name>` with no options: it asks w
 Extraction, transformation and enrichment live in the same pipeline file. The source lands as it came, and each stage reads tables that are already there and writes new ones beside them:
 
 ```text
-pokeapi ──> pokemon ──> clean ──> species ──> describe ──> species_described
- source      as it       SQL       clean        model         with answers
-             came
+PokeAPI ──> pokeapi-raw ──> pokeapi-transform ──> pokeapi-enrich
+            pokemon         pokemon_clean         pokemon_enriched
+            as it came      SQL                   a model's answers
 ```
 
 ```yaml
 api_version: clyote/v1
 kind: pipeline
-id: pokeapi-local
+id: pokeapi-raw
 source: {manifest: pokeapi}                # which API: the name of its manifest
 destination:                               # which type of storage, and its settings
   manifest: local                          # or gcs; `clyote list destinations` shows the types
@@ -106,11 +106,11 @@ streams: [{name: pokemon, sync_mode: full_refresh}]
 output: {write_mode: overwrite}
 
 transform:
-  clean:
+  pokeapi-transform:
     inputs: [{stream: pokemon}]            # the rows as they came
     outputs:
-      species:
-        sql: sql/species.sql               # SELECT name, url FROM pokemon LIMIT 40
+      pokemon_clean:
+        sql: sql/pokemon_clean.sql         # SELECT name, url FROM pokemon LIMIT 40
         primary_key: [name]
         schema:
           type: object
@@ -120,22 +120,22 @@ transform:
             url: {type: string}
 
 enrich:
-  describe:
-    input: {pipeline: clean--species, stream: species}   # what `clean` wrote
-    # input: {stream: pokemon}             # or straight from the rows as they came
+  pokeapi-enrich:
+    # What pokeapi-transform wrote. For the rows as they came: input: {stream: pokemon}
+    input: {pipeline: pokeapi-transform--pokemon_clean, stream: pokemon_clean}
     model:
       provider: chat_completions
       endpoint: http://127.0.0.1:8080/v1   # the model server you run or pay for
       name: local-model
     budget: {max_tokens: 2000000}          # the stage stops here
     outputs:
-      species_described:
+      pokemon_enriched:
         primary_key: [name]
         operations:
           summary: {kind: summary, from: input.name}
 ```
 
-Every table stays in the destination of the pipeline. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `--stage clean` or `--stage describe` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
+Every table stays in the destination of the pipeline. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `--stage pokeapi-transform` or `--stage pokeapi-enrich` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
 
 | Command | What it does with that file |
 |---|---|
