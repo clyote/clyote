@@ -22,7 +22,7 @@ pub(crate) fn replaces_rows(arguments: &Map<String, Value>) -> bool {
 pub(super) const REPAIR: Tool = Tool {
     name: "repair",
     title: "",
-    description: "`clyote repair`: extract a past period of one stream again, behind the live cursor, and commit it window by window with its own state; the live cursor never moves. This writes: ask the person first, then give `confirm`. With `plan`, resolve the range, windows, deduplication and counts, write nothing and return the `run_arguments`. With `abandon`, end one repair. See `docs/reference/repair.md`.",
+    description: "`clyote repair`: extract a past period of one stream again and commit it window by window; the live cursor never moves. This writes: ask the person first, then give `confirm`. With `plan`, write nothing and return the range, windows, counts and `run_arguments`. With `abandon`, end one repair. See `docs/reference/repair.md`.",
     class: Class::Writes("writes_destination"),
     network: true,
     companion: None,
@@ -62,7 +62,7 @@ pub(super) const REPAIR: Tool = Tool {
         optional(
             "client_side_range",
             Kind::Boolean,
-            "For an API that takes no window start or end: read each partition to the present in one window and keep only the rows of the range.",
+            "For an API with no window bounds: read to the present and keep only the range.",
         ),
         optional(
             "plan",
@@ -82,7 +82,7 @@ pub(super) const REPAIR: Tool = Tool {
         optional(
             "max_runs",
             Kind::Integer { min: 1, max: 1000 },
-            "Runs in all, up to 1000, while each succeeds and windows remain. Default 1.",
+            "Runs in all while each succeeds and windows remain. Default 1.",
         ),
         optional(
             "abandon",

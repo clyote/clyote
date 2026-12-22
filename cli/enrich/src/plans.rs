@@ -616,6 +616,8 @@ mod tests {
     /// `schema`), and `output.stream_schemas` holds the schema of each table.
     fn rebuilt(text: &str) -> Value {
         let mut pipeline: Value = serde_saphyr::from_str(text).unwrap();
+        // The `extract` block at the top, as the loader hands the document to the engine.
+        clyote_core::documents::lift_extract(&mut pipeline).expect("the extract block");
         let id = pipeline["enrich"]
             .as_object()
             .unwrap()

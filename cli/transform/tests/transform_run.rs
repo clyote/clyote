@@ -1165,6 +1165,49 @@ mod run_path {
         assert_eq!(type_ids(&world), [1, 2]);
     }
 
+    /// A stage changed from `append_deduped` to `overwrite` and back, one output with `order_by`:
+    /// the cursor the merging run committed does not stop the replacement, and the replacement that
+    /// drops it does not stop the next merge.
+    #[test]
+    fn a_stage_changes_between_merging_and_replacing_with_a_committed_cursor() {
+        let world = world("replace-switch");
+        let mut outputs = stage_outputs(true);
+        outputs["pokemon_primary_type"]["order_by"] = json!("pokemon_id");
+        write_derived(&world, &outputs, &primary_type_schema());
+        publish_origin(&world, "origin-1", vec![bulbasaur(), ivysaur()]);
+        let (seen, faults) = (invocations(), no_faults());
+
+        let merging = load_derived(&world).expect("the block validates");
+        let first = run_derived(&world, &merging, "derived-1", &seen, &faults);
+        assert_eq!(first.status, TerminalStatus::Succeeded, "{first:?}");
+        assert_eq!(type_ids(&world), [1, 2]);
+
+        // The query no longer gives the first row, which the merged table holds.
+        write_files(
+            &world.dir,
+            &[(
+                "transform/pokemon_primary_type.sql",
+                format!("SELECT * FROM ({PRIMARY_TYPE_SQL}) WHERE pokemon_id > 1"),
+            )],
+        );
+        let second = run_derived(&world, &load_replacing(&world), "derived-2", &seen, &faults);
+        assert_eq!(second.status, TerminalStatus::Succeeded, "{second:?}");
+        assert_eq!(type_ids(&world), [2]);
+
+        write_files(
+            &world.dir,
+            &[(
+                "transform/pokemon_primary_type.sql",
+                PRIMARY_TYPE_SQL.to_owned(),
+            )],
+        );
+        publish_origin(&world, "origin-2", vec![venusaur()]);
+        let merging = load_derived(&world).expect("the block validates");
+        let third = run_derived(&world, &merging, "derived-3", &seen, &faults);
+        assert_eq!(third.status, TerminalStatus::Succeeded, "{third:?}");
+        assert_eq!(type_ids(&world), [2, 3]);
+    }
+
     #[test]
     fn a_replacement_without_one_of_its_inputs_writes_no_table() {
         let world = world("replace-missing");
@@ -2839,7 +2882,8 @@ FROM pokemon"#;
         let world = transform_world("transform-refused-limit");
         let path = world.dir.join("pipeline.json");
         let mut pipeline: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        pipeline["limits"] = json!({"max_records": 3});
+        // The stage's own limits: the Pipeline's top-level ones bound the extraction only.
+        pipeline["transform"][world.derived_id()]["limits"] = json!({"max_records": 3});
         std::fs::write(&path, json_text(&pipeline)).unwrap();
         // Two origin rows are within the limit; their product is over it.
         let product = r#"SELECT a."id" AS pokemon_id, json_get_str(a._clyote_record_json, 'types', 0, 'type', 'name') AS primary_type, a._clyote_raw_id AS source_raw_id FROM pokemon a CROSS JOIN pokemon b"#;

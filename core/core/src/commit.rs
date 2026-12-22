@@ -221,7 +221,7 @@ pub use pointer::{
 };
 pub use port::{
     CasResult, CommitControlPort, CommitError, ListedObject, ListingFailure, MAX_OBJECT_BYTES,
-    MAX_OBJECT_RECORDS, UntilDeadline, VersionedObject,
+    MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, UntilDeadline, VersionedObject,
 };
 pub use publish::{
     CommitReceipt, commit_full_refresh, commit_incremental, commit_selected_streams,

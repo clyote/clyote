@@ -139,7 +139,7 @@ impl PartWriters {
         };
         let held = part.data.capacity();
         let spawned = std::thread::Builder::new()
-            .name("clyote-write".to_owned())
+            .name(format!("{}-write", clyote_core::product::NAME))
             .spawn(move || {
                 let result = part.write(writer.as_mut(), timeout);
                 (writer, result)

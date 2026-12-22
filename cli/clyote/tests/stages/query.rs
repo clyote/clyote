@@ -48,13 +48,11 @@ fn a_query_answers_from_every_committed_row_and_writes_nothing() {
     let (code, stderr) = refused(&bundle, "SELECT count(*) AS n FROM items");
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.contains("CLY-QUERY-TABLE-NOT-COMMITTED"), "{stderr}");
-    assert!(
-        stderr.contains("`clyote run pipelines/items/pipeline.yaml`"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("`clyote run items`"), "{stderr}");
 
-    let (code, run, stderr) = bundle.run("key-1", &[]);
-    assert_eq!(code, Some(0), "{run} {stderr}");
+    // The command as the message prints it.
+    let (code, stdout, stderr) = bundle.typed(&["run", "items"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
     let before = files(&bundle.dir);
 
     assert_eq!(

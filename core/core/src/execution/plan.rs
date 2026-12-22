@@ -7,6 +7,7 @@ use super::pagination::Pagination;
 use super::request::{BodyValue, QueryParameter};
 use super::retry::Rule;
 use super::{ExecutionError, ExecutionOutcome, HttpMethod, Result};
+use crate::transform::Replacement;
 use crate::{expression::Template, mapping::Mapper, secrets::SecretRef};
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
@@ -319,14 +320,6 @@ pub struct ExecutionPlan {
     pub(super) schema_validation: super::SchemaValidationSlot,
     /// The sessions of the streams read as streams, kept from run to run.
     pub(super) streaming: super::streaming_read::StreamingSessions,
-}
-
-/// The runs of a transform stage with `output.write_mode: overwrite`: each output table is
-/// replaced by what the stage's SQL gives in the run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Replacement {
-    /// The destination's `reject_empty_overwrite`: an output with no row refuses the whole run.
-    pub refuse_empty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

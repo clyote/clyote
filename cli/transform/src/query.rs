@@ -17,14 +17,16 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use clyote_core::commit::{
-    CommitControlPort, CommitError, DataVersion, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, ObjectRef,
+    CommitControlPort, CommitError, DataVersion, MAX_OBJECT_BYTES, MAX_OBJECT_DECODE_MEMORY_BYTES,
+    MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
 use clyote_core::execution::{DestinationFormat, SecretBackend};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
+use clyote_core::product::command::{CLI, OPS};
 use clyote_core::transform::Tool;
 use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
-use clyote_runtime::derived::convert::batches_to_rows;
+use clyote_runtime::derived::convert::{batches_to_rows, committed_batches, empty_batch};
 use clyote_runtime::exit::{EXIT_RUN_FAILED, EXIT_SUCCESS, operator_commit_error};
 use clyote_runtime::result::{Console, Process, print_run_error, start_failed};
 use clyote_runtime::{limits, load, pipeline_arg, resources, table};
@@ -40,8 +42,6 @@ const SHOWN_ROWS: usize = 50;
 const MAX_SQL_BYTES: u64 = 1 << 20;
 /// The wait for one read of a destination.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
-/// What decoding one committed object may retain, as for the input of a stage.
-const DECODE_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
 /// Rows in one batch handed to the engine.
 const BATCH_ROWS: usize = 2_048;
 /// The name the engine gives the one output of a query.
@@ -135,16 +135,16 @@ impl Table {
     /// The command that commits the table, of the Pipeline `pipeline` names.
     fn command(&self, pipeline: &str) -> String {
         match &self.place {
-            Place::Stream { .. } => format!("`clyote run {pipeline}`"),
+            Place::Stream { .. } => format!("`{CLI} run {pipeline}`"),
             Place::Stage {
                 tool: Tool::Transform,
                 id,
-            } => format!("`clyote run {pipeline} --stage {id}`"),
+            } => format!("`{CLI} run {pipeline} --stage {id}`"),
             Place::Stage {
                 tool: Tool::Enrich,
                 id,
             } => format!(
-                "`clyote run {pipeline} --stage {id} --with-enrich`, which calls a model and costs money"
+                "`{CLI} run {pipeline} --stage {id} --with-enrich`, which calls a model and costs money"
             ),
         }
     }
@@ -182,13 +182,11 @@ impl CommittedTable {
                 )
             })?;
         let mut batches = Vec::new();
-        let rows = clyote_formats::decode_committed_batches(
-            self.format,
-            bytes,
+        let rows = committed_batches(
             &self.document,
             &self.identity,
-            MAX_OBJECT_BYTES,
-            MAX_OBJECT_RECORDS,
+            self.format,
+            bytes,
             self.memory_bytes,
             BATCH_ROWS,
             |batch| {
@@ -556,7 +554,7 @@ fn committed(
         return Err(Refusal::before(
             clyote_core::commit::MIGRATION_REQUIRED,
             format!(
-                "{} holds data of an earlier output contract: `clyote ops migrate` moves it.",
+                "{} holds data of an earlier output contract: `{OPS} migrate` moves it.",
                 table.label()
             ),
         ));
@@ -593,17 +591,19 @@ fn committed(
         .destination()
         .map(|destination| destination.format)
         .ok_or_else(undecodable)?;
-    let schema = clyote_formats::committed_records_batch(format, &document, &view.identity, &[])
+    let schema = empty_batch(&document, &view.identity, format)
         .map_err(|_| undecodable())?
         .schema();
-    let memory_bytes = resources::transform_memory_bytes().min(DECODE_MEMORY_BYTES);
+    let memory_bytes = usize::try_from(resources::transform_memory_bytes())
+        .unwrap_or(usize::MAX)
+        .min(MAX_OBJECT_DECODE_MEMORY_BYTES);
     Ok(CommittedTable {
         identity: view.identity.clone(),
         objects: objects.into(),
         document: Arc::new(document),
         format,
         schema,
-        memory_bytes: usize::try_from(memory_bytes).unwrap_or(usize::MAX),
+        memory_bytes,
         store: Arc::new(Mutex::new(store)),
     })
 }

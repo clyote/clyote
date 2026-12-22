@@ -33,14 +33,13 @@ fn local_example(name: &str) -> PathBuf {
     copy(&example(), &root);
     let file = root.join("pipelines/herbarium-memos-enriched.yaml");
     let text = std::fs::read_to_string(&file).expect("read the pipeline");
-    let object_store =
-        "  manifest: gcs\n  config:\n    bucket: example-derived-bucket\n    format: parquet\n";
+    let object_store = "    manifest: gcs\n    config:\n      bucket: example-derived-bucket\n      format: parquet\n";
     assert!(
         text.contains(object_store),
         "the example's destination changed"
     );
     let local = format!(
-        "  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+        "    manifest: local\n    config:\n      path: {}\n      format: parquet\n",
         root.join("derived").display()
     );
     std::fs::write(&file, text.replace(object_store, &local)).expect("write the pipeline");

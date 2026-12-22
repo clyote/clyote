@@ -53,19 +53,29 @@ const DATED: &str = "
 impl Bundle {
     /// The source answers its two rows once, then nothing: a later run finds nothing new.
     fn new(name: &str, sql: &str, name_type: &str, enrich_schema: &str) -> Self {
+        let rows = json!([
+            {"id": 1, "name": "bulbasaur", "updated_at": "2026-06-01T00:00:00Z"},
+            {"id": 2, "name": "ivysaur", "updated_at": "2026-06-02T00:00:00Z"},
+        ]);
+        Self::answering(name, sql, name_type, enrich_schema, vec![rows])
+    }
+
+    /// [`Bundle::new`] over a source that answers its requests with `answers` in turn, then with
+    /// no row.
+    fn answering(
+        name: &str,
+        sql: &str,
+        name_type: &str,
+        enrich_schema: &str,
+        answers: Vec<Value>,
+    ) -> Self {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("stages-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let asked = AtomicUsize::new(0);
         let source = FakeVertex::start_with(Box::new(move |_, _| {
-            Reply::json(if asked.fetch_add(1, Ordering::SeqCst) == 0 {
-                json!([
-                    {"id": 1, "name": "bulbasaur", "updated_at": "2026-06-01T00:00:00Z"},
-                    {"id": 2, "name": "ivysaur", "updated_at": "2026-06-02T00:00:00Z"},
-                ])
-            } else {
-                json!([])
-            })
+            let turn = asked.fetch_add(1, Ordering::SeqCst);
+            Reply::json(answers.get(turn).cloned().unwrap_or_else(|| json!([])))
         }));
         let (model, _) = responder::start(Script::default());
         let write = |relative: &str, text: String| {
@@ -236,6 +246,75 @@ fn statuses(result: &Value) -> Vec<(&str, &str)> {
             )
         })
         .collect()
+}
+
+/// A stage changed to `output.write_mode: overwrite` over tables it merged before, then run again
+/// with a row gone from its input: the row is gone from the stage's table.
+#[test]
+fn a_stage_that_replaces_its_table_drops_the_row_its_input_lost() {
+    let row = |id: u64, name: &str| json!({"id": id, "name": name, "updated_at": format!("2026-06-0{id}T00:00:00Z")});
+    let both = json!([row(1, "bulbasaur"), row(2, "ivysaur")]);
+    let bundle = Bundle::answering(
+        "replaced",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+        vec![both.clone(), both, json!([row(2, "ivysaur")])],
+    );
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let edit = |text: String, old: &str, new: &str| {
+        assert!(text.contains(old), "no `{old}` in {text}");
+        text.replace(old, new)
+    };
+    let text = std::fs::read_to_string(&path).expect("the pipeline");
+    let (merging, _) = text.split_once("\nenrich:\n").expect("an enrich block");
+    let merging = format!("{merging}\n");
+    std::fs::write(&path, &merging).expect("write");
+    let ids = || {
+        let (code, stdout, stderr) = bundle.typed(&[
+            "query",
+            "pipelines/items/pipeline.yaml",
+            "SELECT id FROM species ORDER BY id",
+        ]);
+        assert_eq!(code, Some(0), "{stdout} {stderr}");
+        let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+        answer["records"].clone()
+    };
+
+    let (code, result, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(ids(), json!([{"id": 1}, {"id": 2}]));
+
+    // The extraction and the stage now replace their tables; the stage has a committed cursor.
+    let replacing = edit(merging, "write_mode: append", "write_mode: overwrite");
+    let replacing = edit(
+        replacing,
+        "sync_mode: incremental",
+        "sync_mode: full_refresh",
+    );
+    let replacing = edit(
+        replacing,
+        "    inputs: [{stream: items}]\n",
+        "    output:\n      write_mode: overwrite\n    inputs: [{stream: items}]\n",
+    );
+    std::fs::write(&path, replacing).expect("write");
+    let (code, result, stderr) = bundle.run("key-2", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        statuses(&result),
+        [("species-stage", "succeeded")],
+        "{result}"
+    );
+    assert_eq!(ids(), json!([{"id": 1}, {"id": 2}]));
+
+    let (code, result, stderr) = bundle.run("key-3", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        statuses(&result),
+        [("species-stage", "succeeded")],
+        "{result}"
+    );
+    assert_eq!(ids(), json!([{"id": 2}]));
 }
 
 #[test]
@@ -486,13 +565,11 @@ fn a_plan_says_where_a_stage_with_a_destination_of_its_own_writes() {
     let text = std::fs::read_to_string(&pipeline).expect("read");
     let own = bundle.dir.join("derived").display().to_string();
     let block = format!(
-        "    destination:\n      manifest: local\n      config:\n        path: {own}\n    inputs: [{{stream: items}}]\n"
+        "    destination:\n      manifest: local\n      config:\n        path: {own}\n        format: parquet\n    inputs: [{{stream: items}}]\n"
     );
-    std::fs::write(
-        &pipeline,
-        text.replace("    inputs: [{stream: items}]\n", &block),
-    )
-    .expect("write");
+    let inputs = "    inputs: [{stream: items}]\n";
+    assert!(text.contains(inputs), "{text}");
+    std::fs::write(&pipeline, text.replace(inputs, &block)).expect("write");
 
     let (code, stdout, stderr) = bundle.clyote(&["run", "--plan", "--json"]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
@@ -664,12 +741,23 @@ fn a_plan_says_that_a_deduplicated_write_goes_one_part_at_a_time() {
             .to_owned()
     };
     assert!(!notice().contains(clause), "{}", notice());
-    let text = std::fs::read_to_string(&pipeline).expect("read");
-    std::fs::write(
+    // A deduplicated write ranks rows by the cursor, so its column is a typed one.
+    let manifest = bundle.dir.join("manifests/items-api/manifest.yaml");
+    let replace = |path: &std::path::Path, old: &str, new: &str| {
+        let text = std::fs::read_to_string(path).expect("read");
+        assert!(text.contains(old), "no `{old}` in {text}");
+        std::fs::write(path, text.replace(old, new)).expect("write");
+    };
+    replace(
+        &manifest,
+        "updated_at: {type: string}",
+        "updated_at: {type: string, format: date-time}",
+    );
+    replace(
         &pipeline,
-        text.replace("write_mode: append", "write_mode: append_deduped"),
-    )
-    .expect("write");
+        "write_mode: append",
+        "write_mode: append_deduped",
+    );
     assert!(notice().contains(clause), "{}", notice());
     assert!(bundle.source.seen().is_empty());
 }
@@ -949,5 +1037,5 @@ fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
     assert_eq!(std::fs::read_dir(&pipeline).expect("the folder").count(), 2);
 }
 
-#[path = "stages_query.rs"]
+#[path = "stages/query.rs"]
 mod query;

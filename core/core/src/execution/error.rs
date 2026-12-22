@@ -1017,19 +1017,21 @@ pub fn retry_class(
             | "CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED"
             | "CLY-TRANSFORM-RESERVED-COLUMN"
             | "CLY-TRANSFORM-REPLACE-INCOMPLETE"
-            | "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED",
+            | "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED"
+            // What an output's SQL, primary key or order column is refused for.
+            | "CLY-TRANSFORM-SQL-INVALID"
+            | "CLY-TRANSFORM-SQL-PATH-INVALID"
+            | "CLY-TRANSFORM-SQL-PLAN"
+            | "CLY-TRANSFORM-SQL-SYNTAX"
+            | "CLY-TRANSFORM-SQL-UNREADABLE"
+            | "CLY-TRANSFORM-PRIMARY-KEY-INVALID"
+            | "CLY-TRANSFORM-PRIMARY-KEY-NOT-IN-OUTPUT"
+            | "CLY-TRANSFORM-PRIMARY-KEY-NULL"
+            | "CLY-TRANSFORM-PRIMARY-KEY-REQUIRED"
+            | "CLY-TRANSFORM-ORDER-INVALID"
+            | "CLY-TRANSFORM-ORDER-NOT-IN-OUTPUT"
+            | "CLY-TRANSFORM-ORDER-TYPE-INVALID",
         ) => "input",
-        Some(code)
-            if [
-                "CLY-TRANSFORM-SQL-",
-                "CLY-TRANSFORM-PRIMARY-KEY-",
-                "CLY-TRANSFORM-ORDER-",
-            ]
-            .iter()
-            .any(|family| code.starts_with(family)) =>
-        {
-            "input"
-        }
         _ => "unknown",
     }
 }

@@ -143,6 +143,9 @@ fn open_stream_state(
     Ok((loaded.pipeline_id.clone(), control))
 }
 
+/// The code of the refusal of a stream there is nothing to reset for.
+const STREAM_UNKNOWN: &str = "CLY-STATE-RESET-STREAM-UNKNOWN";
+
 /// The refusal of a stream there is nothing to reset for, naming the streams there is. A stream
 /// the Pipeline no longer selects stays known for as long as the pointer holds state for it.
 fn unknown_stream(
@@ -164,7 +167,7 @@ fn unknown_stream(
         .collect::<Vec<_>>()
         .join(", ");
     Some(format!(
-        "CLY-STATE-RESET-STREAM-UNKNOWN: the pipeline does not select stream `{label}` and holds \
+        "{STREAM_UNKNOWN}: the pipeline does not select stream `{label}` and holds \
          no state for it, so nothing was reset. Known streams: {listed}."
     ))
 }

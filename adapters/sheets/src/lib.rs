@@ -134,7 +134,7 @@ fn compile(document: &Value, pipeline: &Value) -> Result<SourceDocumentPlan, Dia
     {
         return Err(invalid(
             "/api_version",
-            "Source api_version must be clyote/v1.",
+            clyote_core::product::document::SOURCE_API_VERSION_REQUIRED,
         ));
     }
     if object.get("kind").and_then(Value::as_str) != Some(SOURCE_TYPE) {

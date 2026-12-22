@@ -22,9 +22,9 @@ mod stage;
 /// The checked block, for the composition root's run path.
 pub use block::{MAX_OUTPUTS, TransformBlock, TransformOutput, order_column_is_typed, parse};
 pub use stage::{
-    Companion, Entry, Step, Tool, check as check_stages, check_bundle, check_replacements,
-    companion, in_place, note_stage, own_store, remap_all, replaces_tables, retarget, run_order,
-    select, shown_in, stages, strip_stages, unlabelled,
+    Companion, Entry, Replacement, Step, Tool, check as check_stages, check_bundle,
+    check_replacements, companion, in_place, note_stage, own_store, remap_all, replaces_tables,
+    retarget, run_order, select, shown_in, stages, strip_stages, unlabelled,
 };
 /// Stages: the `clyote-transform` and `enrich` keys as maps from a stage id to a stage.
 pub(crate) use stage::{inputs_of, origin_of_stage, stage_pointer, writes_to};

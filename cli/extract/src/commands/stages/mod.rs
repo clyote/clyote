@@ -773,7 +773,9 @@ fn apply<'a>(
             "Run this stage again alone:".to_owned()
         } else {
             let explain = failure
-                .filter(|code| code.starts_with("CLY-") || code.starts_with("ENR-"))
+                .filter(|code| {
+                    clyote_core::product::diagnostic::has_prefix(code) || code.starts_with("ENR-")
+                })
                 .map_or_else(
                     || "Fix what it reports".to_owned(),
                     |code| format!("`{CLI} explain {code}` says what to change"),

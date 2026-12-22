@@ -112,14 +112,14 @@ fn with_usage_where(
     }
     let pipeline = dir.join("pipelines/herbarium-memos-enriched.yaml");
     let text = std::fs::read_to_string(&pipeline).expect("read the pipeline");
-    let example_destination = "destination:\n  manifest: gcs\n  config:\n    bucket: example-derived-bucket\n    format: parquet\n";
+    let example_destination = "  destination:\n    manifest: gcs\n    config:\n      bucket: example-derived-bucket\n      format: parquet\n";
     assert!(text.contains(example_destination), "{text}");
     std::fs::write(
         &pipeline,
         text.replace(
             example_destination,
             &format!(
-                "destination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+                "  destination:\n    manifest: local\n    config:\n      path: {}\n      format: parquet\n",
                 store.display()
             ),
         ),

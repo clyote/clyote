@@ -114,10 +114,11 @@ impl ExampleProject {
         self.0.join("pipelines/herbarium-memos-enriched.yaml")
     }
 
-    fn append_pipeline(&self, extra: &str) {
-        let mut text = std::fs::read_to_string(self.pipeline()).expect("read pipeline");
-        text.push('\n');
-        text.push_str(extra);
+    /// Writes `extra`, lines indented by two spaces, as keys of the `extract` block.
+    fn add_to_extract(&self, extra: &str) {
+        let text = std::fs::read_to_string(self.pipeline()).expect("read pipeline");
+        assert!(text.contains("\nextract:\n"), "{text}");
+        let text = text.replacen("\nextract:\n", &format!("\nextract:\n{extra}"), 1);
         std::fs::write(self.pipeline(), text).expect("write pipeline");
     }
 
@@ -144,7 +145,7 @@ impl Drop for ExampleProject {
 #[test]
 fn enrich_uses_pipeline_resources_and_refuses_pipeline_memory_limit_bytes() {
     let mem_project = ExampleProject::new("conn-mem");
-    mem_project.append_pipeline("resources:\n  memory_limit_bytes: 134217728\n");
+    mem_project.add_to_extract("  resources:\n    memory_limit_bytes: 134217728\n");
     let out_mem = mem_project.run_enrich(&["validate"]);
     let combined_mem = format!(
         "{}{}",
@@ -160,7 +161,8 @@ fn enrich_uses_pipeline_resources_and_refuses_pipeline_memory_limit_bytes() {
     // Oversized batch_bytes + record_bytes in Pipeline resources is rejected against
     // `--memory-limit-bytes`, proving `clyote enrich run` reads Pipeline `resources`.
     let res_project = ExampleProject::new("conn-res");
-    res_project.append_pipeline("resources:\n  batch_bytes: 67108864\n  record_bytes: 67108864\n");
+    res_project
+        .add_to_extract("  resources:\n    batch_bytes: 67108864\n    record_bytes: 67108864\n");
     let out_res = res_project.run_enrich(&["run", "--memory-limit-bytes", "134217728", "--json"]);
     let combined_res = format!(
         "{}{}",

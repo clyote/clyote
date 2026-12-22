@@ -798,7 +798,7 @@ pub fn load_stage(
     let target = own.as_ref().unwrap_or(&destination);
     let replacement = (tool == crate::transform::Tool::Transform
         && crate::transform::replaces_tables(entry.value))
-    .then(|| crate::execution::Replacement {
+    .then(|| crate::transform::Replacement {
         refuse_empty: target
             .get("reject_empty_overwrite")
             .and_then(Value::as_bool)

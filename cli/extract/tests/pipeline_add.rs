@@ -234,16 +234,17 @@ fn the_command_says_that_the_tables_are_replaced() {
     }
 }
 
-/// A `view` source is read as it is: a stage over it never replaces its tables.
-#[cfg(feature = "view")]
+/// A `files` or `view` source is read as it is: a stage over it never replaces its tables. A `view`
+/// declares no columns and such a stage reads no stage's table, so the new stage is over files.
+#[cfg(feature = "files")]
 #[test]
-fn a_stage_over_a_view_source_has_no_write_mode() {
+fn a_stage_over_a_source_read_as_it_is_has_no_write_mode() {
     let bundle = Bundle::new();
     let manifest = bundle.0.join("manifests/origin/manifest.yaml");
     std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
     std::fs::write(
         &manifest,
-        "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: herbarium-memos\n  bucket: raw-bucket\n  format: parquet\nstreams:\n  - name: surveys\n",
+        "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: surveys\n    path: gs://raw-bucket/surveys/\n    primary_key:\n      - leg_id\n    columns:\n      - name: leg_id\n        type: string\n        nullable: false\n",
     )
     .unwrap();
     std::fs::write(
@@ -254,14 +255,7 @@ fn a_stage_over_a_view_source_has_no_write_mode() {
     let sql = bundle.0.join("pipelines/pokemon/sql/readings.sql");
     std::fs::create_dir_all(sql.parent().unwrap()).unwrap();
     std::fs::write(sql, "SELECT leg_id FROM surveys\n").unwrap();
-    // The view's own columns are not known offline, so the new stage reads the table of `first`.
-    succeeded(&bundle.add(&[
-        "--kind",
-        "transform",
-        "second",
-        "--stream",
-        "first:readings",
-    ]));
+    succeeded(&bundle.add(&["--kind", "transform", "second", "--stream", "surveys"]));
     let text = bundle.text();
     assert!(text.contains("\n  second:\n"), "{text}");
     assert_eq!(replacing_stages(&text), 0, "{text}");

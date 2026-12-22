@@ -135,6 +135,32 @@ impl Drop for MockServer {
     }
 }
 
+/// `value` as YAML. `serde_json` keeps numbers as they were written here
+/// (`arbitrary_precision`), and another serializer given one writes a map instead of a number.
+fn to_yaml(value: &serde_json::Value) -> String {
+    serde_saphyr::to_string(&PlainNumbers(value)).unwrap()
+}
+
+struct PlainNumbers<'a>(&'a serde_json::Value);
+
+impl serde::Serialize for PlainNumbers<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde_json::Value;
+        match self.0 {
+            Value::Number(number) => match (number.as_u64(), number.as_i64()) {
+                (Some(whole), _) => serializer.serialize_u64(whole),
+                (None, Some(negative)) => serializer.serialize_i64(negative),
+                (None, None) => serializer.serialize_f64(number.as_f64().expect("a number")),
+            },
+            Value::Array(items) => serializer.collect_seq(items.iter().map(PlainNumbers)),
+            Value::Object(map) => {
+                serializer.collect_map(map.iter().map(|(key, value)| (key, PlainNumbers(value))))
+            }
+            other => serde::Serialize::serialize(other, serializer),
+        }
+    }
+}
+
 /// A native manifest of one `items` stream that `method` requests at `stream_path` under
 /// `base_url`, with `paging_rule` when there is one, and a Pipeline that selects the stream and
 /// lets plain HTTP reach the loopback test server. The third path is a local destination.
@@ -174,7 +200,7 @@ fn write_source_and_pipeline(
         "check": {"stream_names": ["items"]},
         "streams": [stream]
     });
-    let source_yaml = serde_saphyr::to_string(&source_doc).unwrap();
+    let source_yaml = to_yaml(&source_doc);
 
     let conn_doc = serde_json::json!({
         "id": "demo-conn",
@@ -184,7 +210,7 @@ fn write_source_and_pipeline(
             "sync_mode": "full_refresh"
         }]
     });
-    let conn_yaml = serde_saphyr::to_string(&conn_doc).unwrap();
+    let conn_yaml = to_yaml(&conn_doc);
 
     let dest_doc = serde_json::json!({
         "type": "local",
@@ -197,7 +223,7 @@ fn write_source_and_pipeline(
             "additionalProperties": true
         }
     });
-    let dest_yaml = serde_saphyr::to_string(&dest_doc).unwrap();
+    let dest_yaml = to_yaml(&dest_doc);
 
     std::fs::write(&source_path, source_yaml).unwrap();
     std::fs::write(&conn_path, conn_yaml).unwrap();
@@ -347,7 +373,7 @@ fn write_two_namespaces(dir: &Path, base_url: &str, selected: &[&str]) -> (PathB
             stream("north"), stream("south")
         ]
     });
-    std::fs::write(&source, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&source, to_yaml(&manifest)).unwrap();
     let select = |namespace: &str| {
         serde_json::json!({
             "name": "items", "namespace": namespace, "raw_name": format!("items_{namespace}"),
@@ -360,7 +386,7 @@ fn write_two_namespaces(dir: &Path, base_url: &str, selected: &[&str]) -> (PathB
         "network": {"insecure_http_hosts": ["127.0.0.1"]},
         "streams": selected.iter().map(|namespace| select(namespace)).collect::<Vec<_>>()
     });
-    std::fs::write(&conn, serde_saphyr::to_string(&pipeline).unwrap()).unwrap();
+    std::fs::write(&conn, to_yaml(&pipeline)).unwrap();
     (source, conn)
 }
 
@@ -862,16 +888,26 @@ fn uneven_pages(url: &str) -> serde_json::Value {
 
 /// The records `sample --all` prints, and what it says besides.
 fn sample_all(source: &Path, pipeline: &Path) -> (usize, String) {
-    let out = clyote(&[
+    let mut command = clyote(&[
         "sample",
         "--all",
         "--source",
         source.to_str().unwrap(),
         "--pipeline",
         pipeline.to_str().unwrap(),
-    ])
-    .output()
-    .unwrap();
+    ]);
+    // `sample` writes nothing. A build with neither destination the stand-in can name reads the
+    // Pipeline without one.
+    if !cfg!(any(feature = "localfs", feature = "gcs")) {
+        let (_, composed) = document_args::last_documents().expect("the composed Pipeline");
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&composed).unwrap()).unwrap();
+        let blocks = document.as_object_mut().expect("a Pipeline is a mapping");
+        assert!(blocks.remove("destination").is_some());
+        blocks.remove("output");
+        std::fs::write(&composed, serde_json::to_vec_pretty(&document).unwrap()).unwrap();
+    }
+    let out = command.output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{said}");
     let rows = String::from_utf8_lossy(&out.stdout)
@@ -941,12 +977,12 @@ fn a_short_page_that_ends_a_read_with_more_stated_is_warned_about() {
     let mut manifest: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
     manifest["streams"][0]["schema"] =
         serde_json::json!({"type": "object", "properties": {"id": {"type": "integer"}}});
-    std::fs::write(&source, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&source, to_yaml(&manifest)).unwrap();
     let local = serde_json::json!({
         "type": "local", "path": dir.join("out").to_string_lossy(), "format": "jsonl",
         "write_mode": "overwrite"
     });
-    std::fs::write(&dest, serde_saphyr::to_string(&local).unwrap()).unwrap();
+    std::fs::write(&dest, to_yaml(&local)).unwrap();
     let out = clyote(&[
         "run",
         "--json",
@@ -987,7 +1023,7 @@ fn an_always_null_column_is_guessed_and_a_null_type_is_refused_at_its_column() {
         "type": "local", "path": dir.join("out").to_string_lossy(), "format": "parquet",
         "write_mode": "overwrite"
     });
-    std::fs::write(&dest, serde_saphyr::to_string(&local).unwrap()).unwrap();
+    std::fs::write(&dest, to_yaml(&local)).unwrap();
     let run = |command: &[&str], manifest: &Path| {
         let mut args: Vec<String> = command.iter().map(|part| (*part).to_owned()).collect();
         for (flag, file) in [("--source", manifest), ("--pipeline", conn.as_path())] {
@@ -1033,7 +1069,7 @@ fn an_always_null_column_is_guessed_and_a_null_type_is_refused_at_its_column() {
     let mut manifest: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
     manifest["streams"][0]["schema"]["properties"]["closed_at"] =
         serde_json::json!({"type": "null"});
-    std::fs::write(&written, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&written, to_yaml(&manifest)).unwrap();
     let refused = run(&["validate"], &written);
     let said = format!(
         "{}{}",
@@ -1178,7 +1214,7 @@ fn a_stream_without_records_path_gets_it_from_infer_and_detect() {
         serde_saphyr::from_str(&std::fs::read_to_string(&source).unwrap()).unwrap();
     let stream = manifest["streams"][0].as_object_mut().unwrap();
     stream.remove("records_path");
-    std::fs::write(&source, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&source, to_yaml(&manifest)).unwrap();
 
     for command in [["infer", "schema"], ["detect", "pagination"]] {
         let written = dir.join(format!("{}.yaml", command[0]));
@@ -1227,7 +1263,7 @@ fn detect_pagination_takes_the_name_of_a_pipeline() {
     std::fs::write(
         &pipeline,
         format!(
-            "api_version: clyote/v1\nkind: pipeline\nid: items\nsource:\n  manifest: items-source\ndestination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1\"]\nstreams:\n  - name: items\n    sync_mode: full_refresh\n",
+            "api_version: clyote/v1\nkind: pipeline\nid: items\nsource:\n  manifest: items-source\n  network:\n    insecure_http_hosts: [\"127.0.0.1\"]\ndestination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\nstreams:\n  - name: items\n    sync_mode: full_refresh\n",
             dir.join("data").display()
         ),
     )

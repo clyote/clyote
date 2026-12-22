@@ -12,7 +12,7 @@ use std::sync::{
 #[cfg(test)]
 use std::{collections::VecDeque, thread};
 
-pub(crate) const MAX_RUN_CONCURRENCY: usize = 32;
+pub(crate) const MAX_RUN_CONCURRENCY: usize = crate::parallel::MAX_PARALLEL;
 
 /// The run counters a reservation settles against: borrowed for a call that settles before it
 /// returns, shared for a streamed response that carries its grant while the body is read.

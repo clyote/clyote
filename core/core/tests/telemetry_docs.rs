@@ -124,7 +124,10 @@ const DOCUMENTED_ONLY: &[(&str, &str)] = &[];
 
 /// Event names whose literal the patterns of [`events_of`] do not see (name, file that holds the
 /// literal). Add one when an event reaches the emitter through a helper no pattern knows.
-const HELPER_EVENTS: &[(&str, &str)] = &[("clyote_more_pages", "core/core/src/product.rs")];
+const HELPER_EVENTS: &[(&str, &str)] = &[
+    ("clyote_more_pages", "core/core/src/product.rs"),
+    ("clyote_parallel_adjusted", "core/core/src/product.rs"),
+];
 
 /// `clyote_` strings that are not events: a table, a column, a header, a slot, a key (name, what).
 const NOT_EVENTS: &[(&str, &str)] = &[

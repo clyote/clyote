@@ -136,6 +136,7 @@ mod tests;
 pub use crate::dedup::DeduplicationInput;
 pub use crate::file_download::check_download_request;
 pub use crate::secret_paths::valid_secret_reference;
+pub use crate::transform::Replacement;
 pub use auth::validate_pin;
 pub use auth::{SigV4Credentials, SigV4Error, SigV4Scope, sigv4_headers};
 pub use bounded_json::{BoundedJsonSizeError, bounded_json_size};
@@ -170,7 +171,7 @@ pub use memory::{
 pub use pagination::PageSnapshot;
 pub use plan::{
     Compression, DestinationConfig, DestinationFormat, DiscoveredStream, ExecutionPlan,
-    Replacement, SelectedStreamDescriptor, StreamDestinationOverride, SyncMode, WriteMode,
+    SelectedStreamDescriptor, StreamDestinationOverride, SyncMode, WriteMode,
 };
 mod grpc_port;
 pub use grpc_port::{GrpcCall, GrpcFailure, GrpcKeepAlive, GrpcMessages, GrpcPoll, GrpcSchema};

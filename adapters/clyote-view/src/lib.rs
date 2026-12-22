@@ -31,8 +31,9 @@ use std::time::Duration;
 
 use clyote_core::Diagnostic;
 use clyote_core::commit::{
-    CommitControlPort, CommitError, CursorStateKind, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS,
-    ObjectRef, ViewCursor, read_schema_document, read_view_increment, valid_segment,
+    CommitControlPort, CommitError, CursorStateKind, MAX_OBJECT_BYTES,
+    MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef, ViewCursor,
+    read_schema_document, read_view_increment, valid_segment,
 };
 use clyote_core::execution::{
     Clock, DestinationFormat, ExecutionError, ExecutionOutcome, LeaseSupervisor, Limits, SyncMode,
@@ -54,9 +55,6 @@ const API_VERSION: &str = clyote_core::product::document::API_VERSION;
 /// stream's primary key.
 pub use clyote_core::mapping::CLYOTE_RAW_ID_COLUMN as RAW_ID_COLUMN;
 const MAX_STREAMS: usize = 256;
-/// Ceiling on the retained-memory estimate for decoding one origin object. The run's memory share
-/// lowers it.
-const DECODE_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// Rows in one Arrow batch handed to a sink that takes typed pages. A batch of this size keeps
 /// each column's buffer small: with 8,192 rows the buffers of one batch were megabytes, allocated
@@ -84,8 +82,8 @@ impl DecodeBudget {
             max_bytes: limits.total_bytes.min(MAX_OBJECT_BYTES),
             max_records: limits.records.min(MAX_OBJECT_RECORDS),
             memory_bytes: memory_limit
-                .unwrap_or(DECODE_MEMORY_BYTES)
-                .min(DECODE_MEMORY_BYTES),
+                .unwrap_or(MAX_OBJECT_DECODE_MEMORY_BYTES)
+                .min(MAX_OBJECT_DECODE_MEMORY_BYTES),
         }
     }
 }

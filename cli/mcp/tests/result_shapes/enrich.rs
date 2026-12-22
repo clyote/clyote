@@ -49,14 +49,13 @@ fn the_results_of_the_reads_of_an_enrich_stage_match_their_output_schemas() {
     // its destination to a local directory instead.
     let file = work.join(PIPELINE);
     let text = std::fs::read_to_string(&file).expect("read the pipeline");
-    let object_store =
-        "  manifest: gcs\n  config:\n    bucket: example-derived-bucket\n    format: parquet\n";
+    let object_store = "    manifest: gcs\n    config:\n      bucket: example-derived-bucket\n      format: parquet\n";
     assert!(
         text.contains(object_store),
         "the destination of the example changed"
     );
     let local = format!(
-        "  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+        "    manifest: local\n    config:\n      path: {}\n      format: parquet\n",
         work.join("derived").display()
     );
     // The server judges each file a companion pipeline names from the pipeline's directory and

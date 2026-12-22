@@ -209,7 +209,10 @@ fn a_valid_pipeline_prints_a_summary_without_json() {
 fn describe_prints_the_complete_table_schema_and_skips_the_schema_check() {
     let project = Project::new("describe-schema");
     // A stage whose table schema would fail the check still describes the schema to copy.
-    project.edit("          required: [survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]\n", "          required: [survey_id]\n");
+    project.edit(
+        "          required:\n            - survey_id\n            - memo_id\n            - _clyote_enrich_status\n            - visit_reason_taxonomy_version\n            - growth_topic_taxonomy_version\n",
+        "          required: [survey_id]\n",
+    );
     assert_eq!(project.validate_json().status.code(), Some(2));
     let output = project.enrich(&["describe", "--json", "--table", "memo_enrichment"]);
     let description = succeeded(&output);
@@ -260,8 +263,8 @@ fn a_failure_prints_the_diagnostics_as_text_without_json() {
 fn a_classification_that_lacks_its_taxonomy_version_column_fails() {
     let project = Project::new("required");
     project.edit(
-        "required: [survey_id, memo_id, _clyote_enrich_status, visit_reason_taxonomy_version, growth_topic_taxonomy_version]",
-        "required: [survey_id, memo_id, _clyote_enrich_status, growth_topic_taxonomy_version]",
+        "            - visit_reason_taxonomy_version\n            - growth_topic_taxonomy_version\n",
+        "            - growth_topic_taxonomy_version\n",
     );
     let findings = failure(&project.validate_json());
     assert_eq!(codes(&findings), ["ENR-REQUIRED-COLUMN-MISSING"]);

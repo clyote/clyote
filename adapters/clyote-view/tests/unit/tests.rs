@@ -729,7 +729,7 @@ fn the_decode_budget_of_an_object_follows_the_run_limits_and_its_memory_share() 
         DecodeBudget {
             max_bytes: 100,
             max_records: 10,
-            memory_bytes: DECODE_MEMORY_BYTES,
+            memory_bytes: MAX_OBJECT_DECODE_MEMORY_BYTES,
         }
     );
     assert_eq!(
@@ -739,7 +739,7 @@ fn the_decode_budget_of_an_object_follows_the_run_limits_and_its_memory_share() 
     );
     assert_eq!(
         DecodeBudget::for_object(&Limits::default(), Some(usize::MAX)).memory_bytes,
-        DECODE_MEMORY_BYTES,
+        MAX_OBJECT_DECODE_MEMORY_BYTES,
         "the family's ceiling still caps a larger share"
     );
     let generous = Limits {

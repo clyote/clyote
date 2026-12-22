@@ -900,10 +900,11 @@ fn changing_a_grpc_position_field_warns_and_does_not_stop_the_stream() {
 
     let path = bundle.root.join("manifests/grpc-feed/manifest.yaml");
     let manifest = std::fs::read_to_string(&path).unwrap();
-    assert!(manifest.contains("field: [seq]"), "{manifest}");
+    let position = "field:\n          - seq\n";
+    assert!(manifest.contains(position), "{manifest}");
     std::fs::write(
         &path,
-        manifest.replace("field: [seq]", "field: [readings, '0', value]"),
+        manifest.replace(position, "field: [readings, '0', value]\n"),
     )
     .unwrap();
     // A changed cursor is not drift and never stops the stream: the run warns, and goes on from

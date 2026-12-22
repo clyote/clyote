@@ -290,9 +290,11 @@ jobs:
           import sys
           import yaml
 
+          # The space before each colon leaves the path a word of its own, which the workflow
+          # policy test reads and checks for.
           expected = {
-              "deploy/gcp/gke-cronjob-stages.yaml": {"clyote-stage-transform", "clyote-stage-enrich"},
-              "deploy/gcp/cloud-run-job-stages.yaml": {"clyote-extract", "clyote-transform", "clyote-enrich"},
+              "deploy/gcp/gke-cronjob-stages.yaml" : {"clyote-stage-transform", "clyote-stage-enrich"},
+              "deploy/gcp/cloud-run-job-stages.yaml" : {"clyote-extract", "clyote-transform", "clyote-enrich"},
           }
           failed = False
           for path in sys.argv[1:]:

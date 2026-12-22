@@ -9,7 +9,7 @@ use serde_json::Value;
 pub const FIELD: &str = "parallel";
 
 /// The most that may run at once: the cap of the concurrency of one run.
-pub const MAX_PARALLEL: usize = crate::execution::concurrency::MAX_RUN_CONCURRENCY;
+pub const MAX_PARALLEL: usize = 32;
 
 /// The number the Pipeline `document` asks for, its `extract` block lifted. `None` when it names
 /// none, and for a value that validation refuses.

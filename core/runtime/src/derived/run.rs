@@ -49,7 +49,6 @@ use clyote_core::execution::{
 };
 use clyote_core::sources::failure::note_failure;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use super::Block;
 use crate::budget::AfterRunBudget;
@@ -396,9 +395,7 @@ fn replacement_window(
             "An input has no committed rows to read, so replacing the tables would drop its part of them. No table was changed; run the extraction first.",
         )));
     }
-    captured.window = hex::encode(Sha256::digest(
-        format!("{}\n{run_id}", captured.window).as_bytes(),
-    ));
+    captured.window = clyote_core::digest::sha256_hex(format!("{}\n{run_id}", captured.window));
     Ok(())
 }
 
@@ -761,7 +758,7 @@ fn finish_steps<C: CommitControlPort + 'static>(
                 if let Some(code) = manifest
                     .safe_error_code
                     .as_deref()
-                    .filter(|code| code.starts_with("CLY-"))
+                    .filter(|code| clyote_core::product::diagnostic::has_prefix(code))
                 {
                     super::note_refusal(code, None);
                 }
@@ -789,7 +786,7 @@ fn finish_steps<C: CommitControlPort + 'static>(
                     if failure.safe_code() == clyote_core::raw_names::RAW_FOLDER_OWNED {
                         raw_folder_owned(&output.table)
                     } else {
-                        if failure.safe_code().starts_with("CLY-") {
+                        if clyote_core::product::diagnostic::has_prefix(failure.safe_code()) {
                             super::note_refusal(failure.safe_code(), None);
                         }
                         ExecutionError::Sink

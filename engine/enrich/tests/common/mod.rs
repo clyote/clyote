@@ -14,7 +14,21 @@ pub fn yaml_file(relative: &str) -> Value {
     let path = example_dir().join(relative);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    serde_saphyr::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    let value =
+        serde_saphyr::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    lift_extract(value)
+}
+
+/// A Pipeline document with the keys of its `extract` block at the top, as the loader hands it to
+/// the engine. The loader's own lift is in `clyote-core`, which this crate does not depend on.
+fn lift_extract(mut document: Value) -> Value {
+    if document["kind"] == "pipeline"
+        && let Some(map) = document.as_object_mut()
+        && let Some(Value::Object(block)) = map.remove("extract")
+    {
+        map.extend(block);
+    }
+    document
 }
 
 /// The id of the stage the example Pipeline document holds.
