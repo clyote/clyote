@@ -107,12 +107,42 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         );
     }
 
-    let mut http = crate::commands::source_client(clyote_core::read_pipeline_transport(
-        pipeline_file.as_deref(),
-    ))
-    .map_err(|error| error.to_string())?;
+    let transport = clyote_core::read_pipeline_transport(pipeline_file.as_deref());
+    let mut http = crate::commands::source_client(transport).map_err(|error| error.to_string())?;
     let mut secrets = crate::commands::composition::secrets().map_err(|error| error.to_string())?;
     let mut clock = clyote_core::execution::SystemClock::default();
+
+    // A stream that does not say where its records are is read once to find them: without that the
+    // schema would be the one of the whole response.
+    for (namespace, name, position) in &wanted {
+        let client = crate::commands::source_client(clyote_core::read_pipeline_transport(
+            pipeline_file.as_deref(),
+        ))
+        .map_err(|error| error.to_string())?;
+        let body = first_response(
+            &source,
+            &manifest,
+            &pipeline,
+            (namespace.as_deref(), name, *position),
+            client,
+        );
+        if let Some(body) = body
+            && let Some(said) =
+                super::records::complete_records_path(&mut manifest, *position, name, &body)
+        {
+            eprintln!("{said}");
+        }
+    }
+    // The sample is read as the completed manifest reads.
+    let completed = if manifest == before {
+        None
+    } else {
+        let yaml = super::serialize_yaml_clean(&manifest)?;
+        Some(clyote_core::candidate::hold([(
+            source.clone(),
+            yaml.into_bytes(),
+        )]))
+    };
 
     // Each selected stream is sampled on its own: one read of all of them would spend the pages
     // of the sample on the first.
@@ -157,6 +187,8 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         }
         records_out.extend(records);
     }
+
+    drop(completed);
 
     // Records are grouped by the stream's full key, its namespace and its name: two streams of one
     // name in different namespaces have schemas of their own.
@@ -241,6 +273,58 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
         );
     }
     Ok(written)
+}
+
+/// The first response of a stream that declares no `records_path`, from one page read. `None` when
+/// the stream says where its records are, is not read by GET, or could not be read: the sample
+/// that follows says why.
+fn first_response(
+    source: &std::path::Path,
+    manifest: &Value,
+    pipeline: &Value,
+    (namespace, name, position): (Option<&str>, &str, usize),
+    client: impl clyote_core::execution::HttpPort,
+) -> Option<Value> {
+    let declared = super::resolve_local_ref(manifest, super::stream_at(manifest, position));
+    if declared.get("records_path").is_some()
+        || declared["method"]
+            .as_str()
+            .is_some_and(|method| method != "GET")
+    {
+        return None;
+    }
+    let mut selection = json!({"name": name, "sync_mode": "full_refresh"});
+    if let Some(namespace) = namespace {
+        selection["namespace"] = json!(namespace);
+    }
+    let mut one = pipeline.clone();
+    one["streams"] = json!([selection]);
+    let limits = Limits {
+        pages: 1,
+        records: MAX_RECORDS_CAP,
+        ..Limits::default()
+    };
+    let mut http = super::records::FirstBody::new(client);
+    let mut secrets = crate::commands::composition::secrets().ok()?;
+    let mut clock = clyote_core::execution::SystemClock::default();
+    let loaded = clyote_core::load_source_read_with_ports(
+        source,
+        one,
+        &mut http,
+        &mut secrets,
+        &mut clock,
+        &limits,
+    )
+    .ok()?;
+    let _ = sample_records(
+        &loaded.plan,
+        &loaded.resolver_secret_pins,
+        loaded.remaining_execution_limits(&limits),
+        &mut http,
+        &mut secrets,
+        &mut clock,
+    );
+    http.json()
 }
 
 /// Whether the Pipeline reads the stream: it lists it, or lists none.

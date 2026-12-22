@@ -910,3 +910,54 @@ fn paging_under_an_envelope_object_is_warned_about_then_detected() {
     assert_eq!(rows, 3);
     assert!(!String::from_utf8_lossy(&read.stderr).contains("shows more pages"));
 }
+
+#[test]
+fn a_stream_without_records_path_gets_it_from_infer_and_detect() {
+    let server = MockServer::start(|_| {
+        let body = serde_json::json!({
+            "products": [{ "id": 1, "title": "a" }, { "id": 2, "title": "b" }],
+            "total": 2
+        });
+        (200, vec![], body.to_string())
+    });
+    let dir = temp_dir("records-path");
+    let (source, conn, _) = write_source_and_pipeline(&dir, &server.addr, "GET", "items", None);
+    let mut manifest: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&source).unwrap()).unwrap();
+    let stream = manifest["streams"][0].as_object_mut().unwrap();
+    stream.remove("records_path");
+    std::fs::write(&source, serde_saphyr::to_string(&manifest).unwrap()).unwrap();
+
+    for command in [["infer", "schema"], ["detect", "pagination"]] {
+        let written = dir.join(format!("{}.yaml", command[0]));
+        let out = clyote(&[
+            command[0],
+            command[1],
+            "--source",
+            source.to_str().unwrap(),
+            "--pipeline",
+            conn.to_str().unwrap(),
+            "--stream",
+            "items",
+            "--out",
+            written.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{command:?}: {said}");
+        assert!(said.contains("are under `products`"), "{command:?}: {said}");
+        let doc: serde_json::Value =
+            serde_saphyr::from_str(&std::fs::read_to_string(&written).unwrap()).unwrap();
+        assert_eq!(
+            doc["streams"][0]["records_path"],
+            serde_json::json!(["products"]),
+            "{command:?}"
+        );
+        if command[0] == "infer" {
+            let properties = &doc["streams"][0]["schema"]["properties"];
+            assert!(properties.get("title").is_some(), "{properties}");
+            assert!(properties.get("products").is_none(), "{properties}");
+        }
+    }
+}

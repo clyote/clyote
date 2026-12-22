@@ -196,6 +196,11 @@ fn detect_stream(
 
     let declared = super::resolve_local_ref(manifest, super::stream_at(manifest, position));
     let (records, items) = super::records::records_of(declared, &body_json);
+    if let Some(said) =
+        super::records::complete_records_path(manifest, position, target, &body_json)
+    {
+        eprintln!("{said}");
+    }
     let candidates = detect_paginator(
         &captured.response_headers,
         &body_json,

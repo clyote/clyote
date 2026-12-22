@@ -1,5 +1,11 @@
 //! Where the records of a response are, for every command that writes or completes a manifest.
-use serde_json::Value;
+use std::time::Duration;
+
+use clyote_core::execution::{
+    BidirectionalStream, ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse,
+    HttpTransportOptions,
+};
+use serde_json::{Value, json};
 
 /// The usual names of the field that holds the records of a response.
 const RECORD_FIELDS: [&str; 8] = [
@@ -80,3 +86,88 @@ pub(crate) fn records_of(stream: &Value, body: &Value) -> (Vec<String>, usize) {
     };
     (path, count)
 }
+
+/// Write into the stream that its records are under `field`, such as `data` or `data.items`.
+pub(crate) fn set_records_path(stream: &mut Value, field: &str) {
+    stream["records_path"] = json!(field.split('.').collect::<Vec<_>>());
+}
+
+/// For a stream that does not say where its records are: find them in its first response, `body`,
+/// write `records_path` into the manifest and say so. `None` when there is nothing to say: the
+/// stream says it, or the response is the records.
+pub(crate) fn complete_records_path(
+    manifest: &mut Value,
+    position: usize,
+    stream: &str,
+    body: &Value,
+) -> Option<String> {
+    let declared = super::resolve_local_ref(manifest, super::stream_at(manifest, position));
+    if declared.get("records_path").is_some() {
+        return None;
+    }
+    match records_field(body) {
+        Ok(Some(field)) => {
+            set_records_path(manifest.get_mut("streams")?.get_mut(position)?, &field);
+            Some(format!(
+                "the records of stream '{stream}' are under `{field}`: records_path says so"
+            ))
+        }
+        Ok(None) => None,
+        Err(fields) => Some(format!(
+            "the response of stream '{stream}' holds several lists ({}), so records_path was not written: add it to the stream, naming the list of the records, and run this again",
+            fields.join(", ")
+        )),
+    }
+}
+
+/// A transport that keeps the body of the first answer to a GET.
+pub(crate) struct FirstBody<H> {
+    inner: H,
+    body: Option<Vec<u8>>,
+}
+
+impl<H> FirstBody<H> {
+    pub(crate) fn new(inner: H) -> Self {
+        Self { inner, body: None }
+    }
+
+    /// That body, when it is JSON.
+    pub(crate) fn json(&self) -> Option<Value> {
+        serde_json::from_slice(self.body.as_deref()?).ok()
+    }
+}
+
+impl<H: HttpPort> HttpPort for FirstBody<H> {
+    fn supports_transport_options(&self, options: &HttpTransportOptions) -> bool {
+        self.inner.supports_transport_options(options)
+    }
+
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let response = self.inner.send(request, max_bytes, timeout)?;
+        if request.method == HttpMethod::Get && self.body.is_none() {
+            self.body = Some(response.body.clone());
+        }
+        Ok(response)
+    }
+
+    fn open_socket(
+        &mut self,
+        url: &str,
+        timeout: Duration,
+    ) -> Result<Box<dyn BidirectionalStream>, ExecutionError> {
+        self.inner.open_socket(url, timeout)
+    }
+
+    fn install_client_identity(&mut self, pem: &[u8]) -> Result<(), ExecutionError> {
+        self.inner.install_client_identity(pem)
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/manifest/records/tests.rs"]
+mod tests;

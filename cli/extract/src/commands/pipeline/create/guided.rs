@@ -15,7 +15,8 @@ use super::{
 use crate::commands::{
     manifest::{
         create as manifest_create, detect_pagination, infer_schema, openapi,
-        records::records_field, subject,
+        records::{self, records_field},
+        subject,
     },
     source::{self, SourceManifest},
     values::{Role, values_of},
@@ -655,13 +656,12 @@ fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
 /// Set where the records of `stream` are, from the field a response holds them in.
 fn set_records_path(scratch: &Scratch, stream: &str, field: &str) -> Result<(), String> {
     let mut manifest = scratch.document()?;
-    let segments: Vec<&str> = field.split('.').collect();
     if let Some(found) = manifest["streams"].as_array_mut().and_then(|streams| {
         streams
             .iter_mut()
             .find(|declared| declared["name"].as_str() == Some(stream))
     }) {
-        found["records_path"] = json!(segments);
+        records::set_records_path(found, field);
     }
     let yaml = crate::commands::manifest::serialize_yaml_clean(&manifest)?;
     std::fs::write(&scratch.manifest, yaml).map_err(|_| "the draft could not be staged".to_owned())

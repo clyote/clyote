@@ -385,6 +385,10 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   `--stream` must be `NAMESPACE/NAME`; a bare name exits 2 with `CLY-MANIFEST-STREAM-AMBIGUOUS` before
   any request.
 
+For a stream without `records_path`, both commands look for the list of records in the first
+response, such as `{"total": 2, "products": [...]}`, write `records_path` and say so. When several
+lists could be the records, they name them and write none.
+
 Both commands complete a manifest and replace nothing: `--stream` on a stream that already declares
 what the command writes exits 2 with `CLY-MANIFEST-STREAM-DECLARED`, and `--force` replaces it. The
 added lines go into the file where they belong, so its comments and layout stay. A file that cannot
