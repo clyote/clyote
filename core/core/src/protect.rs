@@ -7,11 +7,13 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Number, Value};
 
-use crate::execution::{ExecutionError, ProtectFault};
+use crate::execution::{ExecutionError, ProtectFault, SecretPort};
 use crate::hmac_sha2::{Hash, hmac};
+use crate::secrets::validate_pin;
 
 mod declared;
 mod schema;
@@ -155,6 +157,29 @@ impl Protection {
             key: Some(Arc::new(value.into_bytes())),
             ..self.clone()
         })
+    }
+
+    /// Read the key from its secret, at the version `pins` holds when the run is a retry.
+    /// Returns the protection that holds it and the version to record, or `None` when no key is
+    /// needed or it is already held.
+    pub(crate) fn resolve(
+        &self,
+        pins: &BTreeMap<String, String>,
+        secrets: &mut dyn SecretPort,
+        timeout: Duration,
+    ) -> Result<Option<(Self, String)>, ExecutionError> {
+        let Some(reference) = self.unresolved_key() else {
+            return Ok(None);
+        };
+        if let Some(pin) = pins.get(KEY_PIN) {
+            validate_pin(reference, pin)?;
+        }
+        let reference = pins.get(KEY_PIN).map_or(reference, String::as_str);
+        let secret = secrets
+            .access(reference, timeout)
+            .map_err(|_| ExecutionError::Secret)?;
+        validate_pin(reference, &secret.version)?;
+        Ok(Some((self.with_key(secret.value)?, secret.version)))
     }
 
     pub(crate) fn guard(&self, stream_index: usize) -> Guard<'_> {

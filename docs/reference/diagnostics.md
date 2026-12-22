@@ -1040,13 +1040,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-PROTECT-CURSOR` | protect names a cursor field or a field of the streaming position, whose value is kept in the state. | Remove the field from protect, or use a cursor that holds nothing to protect. |
 | `CLY-PROTECT-FIELD-IN-USE` | protect names a field used outside its record: by another stream, the paginator, a filter, a file, partitioning or a quality check. | Remove the field from protect, or remove the use of it that the message names. |
-| `CLY-PROTECT-FIELD-MISMATCH` | A record holds a protected field under another spelling or shape, or a rename filled the name, so its value would be written as sent. | Write the path in protect as the source sends it, and add any other spelling it sends. |
+| `CLY-PROTECT-FIELD-MISMATCH` | A record does not fit a protected path (another spelling or shape, a rename, or a column the table did not name), so it is not written. | Write the path in protect as the source sends it. If the table changed since the stream was last read, reset the stream. |
 | `CLY-PROTECT-FIELD-UNKNOWN` | The stream's schema declares fields at that level and none has the name written in protect. | Correct the name, or declare the field in the manifest. |
-| `CLY-PROTECT-INVALID` | A protect map is malformed: not 1 to 64 field paths, an action other than hash or drop, a bad path, or a path inside another. | Write protect as a map of field paths, each to hash or drop, with no path inside another. |
+| `CLY-PROTECT-INVALID` | A protect map is malformed, is on a stream the source does not read, or leaves a stream schema that does not compile. | Write protect as a map of field paths to hash or drop, on a stream the source lists. The message names the rule. |
 | `CLY-PROTECT-KEY-INVALID` | protect_key is not a secret reference, or the secret it names holds fewer than 32 bytes. | Set output.protect_key to a reference such as env:NAME, to a value of at least 32 bytes. |
 | `CLY-PROTECT-KEY-REQUIRED` | A field is hashed and the Pipeline has no protect_key. | Add output.protect_key with a secret reference, such as env:NAME. |
 | `CLY-PROTECT-PRIMARY-KEY` | protect drops a field of the primary key, which rows are matched on. | Use hash, which keeps rows matching. |
-| `CLY-PROTECT-SOURCE-UNSUPPORTED` | protect is not supported for this source type yet, so the Pipeline is refused rather than written unprotected. | Remove protect and protect_key from the Pipeline. |
+| `CLY-PROTECT-SOURCE-UNSUPPORTED` | protect is on a view, or on a source that a transform or enrich stage reads itself, so it cannot be applied. | Add protect to the Pipeline that writes the rows, and let the view or the stage read its output. |
 
 ## protobuf
 

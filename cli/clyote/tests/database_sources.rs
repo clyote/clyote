@@ -14,6 +14,8 @@ use super::{BINARY, scratch, text};
 
 /// The variable the Pipeline reads the password of the source from.
 const PASSWORD: &str = "E2E_SOURCE_PASSWORD";
+/// The variable a Pipeline with `protect` reads the hash key from.
+const PROTECT_KEY: &str = "E2E_PROTECT_KEY";
 
 /// A table `orders(id, status)` of a test's own, holding the rows 1, 2 and 3.
 trait Orders {
@@ -99,6 +101,7 @@ impl Bundle {
             }
         }
         command.env(PASSWORD, &self.password);
+        command.env(PROTECT_KEY, "e2e-protect-key-0123456789abcdef");
         let output = command.output().expect("the binary starts");
         assert!(
             output.status.success(),
@@ -132,6 +135,27 @@ impl Bundle {
                 serde_json::from_str(source).expect("a JSON record")
             })
             .collect()
+    }
+
+    /// Makes the Pipeline hash the primary key `id`: lines no flag of `create pipeline` gives.
+    fn hash_id(&self) {
+        let written = self.written();
+        let mut lines = Vec::new();
+        for line in written.lines() {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            lines.push(line.to_owned());
+            if line.trim_start().starts_with("sync_mode:") {
+                lines.push(format!("{indent}protect:\n{indent}  id: hash"));
+            } else if line.trim_start() == "output:" {
+                lines.push(format!("{indent}  protect_key: env:{PROTECT_KEY}"));
+            }
+        }
+        let edited = lines.join("\n") + "\n";
+        assert!(
+            edited.contains("id: hash") && edited.contains("protect_key:"),
+            "{written}"
+        );
+        std::fs::write(self.pipeline(), edited).expect("write");
     }
 
     /// Makes the Pipeline read `orders` by its `id` column and keep what it has read: the lines no
@@ -262,11 +286,46 @@ fn changes(server: &mut dyn Orders) {
     assert_eq!(bundle.rows().len(), 6, "a run with nothing new adds no row");
 }
 
+/// A hashed primary key has one value in the snapshot, in an update and in a delete, so that a
+/// deleted row still names the row it deletes.
+fn hashed_key(server: &mut dyn Orders) {
+    let bundle = Bundle::create(
+        "hashed",
+        server,
+        &["--source-value", "replication_method=cdc"],
+    );
+    bundle.hash_id();
+    bundle.run();
+    let table = server.table();
+    server.sql(&format!(
+        "UPDATE {table} SET status = 'shipped' WHERE id = 1"
+    ));
+    server.sql(&format!("DELETE FROM {table} WHERE id = 2"));
+    bundle.run();
+    let rows = bundle.rows();
+    assert_eq!(rows.len(), 5, "{rows:?}");
+    let key = |column: &str, value: &str| {
+        let row = rows
+            .iter()
+            .find(|row| row[column] == value)
+            .unwrap_or_else(|| panic!("no row with {column} {value}: {rows:?}"));
+        let key = row["id"].as_str().unwrap_or_else(|| panic!("{row}"));
+        assert!(
+            key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "{row}"
+        );
+        key.to_owned()
+    };
+    // The rows of the snapshot are told apart by their status.
+    assert_eq!(key("status", "new"), key("_clyote_cdc_op", "u"));
+    assert_eq!(key("status", "paid"), key("_clyote_cdc_op", "d"));
+}
+
 #[cfg(feature = "mysql")]
 mod mysql {
     use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
 
-    use super::{Orders, by_cursor, changes, disposable_port, required, whole_tables};
+    use super::{Orders, by_cursor, changes, disposable_port, hashed_key, required, whole_tables};
 
     /// A database of the test's own, dropped whatever the outcome.
     struct Mysql {
@@ -366,6 +425,12 @@ mod mysql {
     fn mysql_captures_changes() {
         changes(&mut Mysql::new("changes"));
     }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_hashes_a_key_in_changes() {
+        hashed_key(&mut Mysql::new("hashed"));
+    }
 }
 
 #[cfg(feature = "mssql")]
@@ -373,7 +438,7 @@ mod mssql {
     use tiberius::{AuthMethod, Client, Config, EncryptionLevel};
     use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
-    use super::{Orders, by_cursor, changes, disposable_port, required, whole_tables};
+    use super::{Orders, by_cursor, changes, disposable_port, hashed_key, required, whole_tables};
 
     /// A database of the test's own with Change Tracking and snapshot isolation, dropped whatever
     /// the outcome.
@@ -499,6 +564,12 @@ mod mssql {
     fn mssql_captures_changes() {
         changes(&mut SqlServer::new("changes"));
     }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_hashes_a_key_in_changes() {
+        hashed_key(&mut SqlServer::new("hashed"));
+    }
 }
 
 // The PostgreSQL tests also run a transform stage and `query` over what was read.
@@ -507,7 +578,9 @@ mod postgresql {
     use postgres::{Client, Config, NoTls};
     use serde_json::{Value, json};
 
-    use super::{Bundle, Orders, by_cursor, changes, disposable_port, required, whole_tables};
+    use super::{
+        Bundle, Orders, by_cursor, changes, disposable_port, hashed_key, required, whole_tables,
+    };
 
     /// A schema of the test's own, dropped whatever the outcome.
     struct Postgres {
@@ -665,5 +738,11 @@ transform:
     #[ignore = "needs a PostgreSQL server with wal_level=logical: dev/scripts/test-postgres-local.sh"]
     fn postgres_captures_changes() {
         changes(&mut Postgres::logical("changes"));
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL server with wal_level=logical: dev/scripts/test-postgres-local.sh"]
+    fn postgres_hashes_a_key_in_changes() {
+        hashed_key(&mut Postgres::logical("hashed"));
     }
 }

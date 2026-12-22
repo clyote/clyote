@@ -83,7 +83,6 @@ mod profile;
 mod progress_check;
 mod protect_plan;
 pub(crate) use numeric_identity::plain_decimal;
-pub(crate) use protect_plan::protect_output_path;
 mod quality_plan;
 pub(crate) mod quality_sink;
 pub use quality_plan::quality_failure;
@@ -173,19 +172,19 @@ pub use memory::{
 };
 pub use pagination::PageSnapshot;
 pub use plan::{
-    Compression, DestinationConfig, DestinationFormat, DiscoveredStream, ExecutionPlan,
-    SelectedStreamDescriptor, StreamDestinationOverride, SyncMode, WriteMode,
+    Compression, DestinationConfig, DiscoveredStream, ExecutionPlan, SelectedStreamDescriptor,
+    StreamDestinationOverride, SyncMode, WriteMode,
 };
 mod grpc_port;
 pub use grpc_port::{GrpcCall, GrpcFailure, GrpcKeepAlive, GrpcMessages, GrpcPoll, GrpcSchema};
 pub use ports::{
     BidirectionalStream, BudgetLimit, BudgetRefusal, CancellationPort, Clock, CommittedObject,
     CommittedRowsVisitor, CompletingRecordSink, DeduplicationProgress, DestinationBufferMetrics,
-    DestinationRecordSink, DiscardSink, HttpMethod, HttpPort, HttpRequest, HttpResponse,
-    HttpStreamResponse, HttpTransportOptions, LeaseSupervisor, MAX_SOURCE_JOB_RECORD_BYTES,
-    NeverCancelled, ObjectPort, RecordSink, RepairHold, RepairWindowCommit, RepairWindowCommitted,
-    SecretBackend, SecretPort, SecretValue, SecretWritePort, SinkCompletion, SystemClock,
-    write_immutable_part,
+    DestinationFormat, DestinationRecordSink, DiscardSink, HttpMethod, HttpPort, HttpRequest,
+    HttpResponse, HttpStreamResponse, HttpTransportOptions, LeaseSupervisor,
+    MAX_SOURCE_JOB_RECORD_BYTES, NeverCancelled, ObjectPort, RecordSink, RepairHold,
+    RepairWindowCommit, RepairWindowCommitted, SecretBackend, SecretPort, SecretValue,
+    SecretWritePort, SinkCompletion, SystemClock, write_immutable_part,
 };
 pub use preparation::prepare_record_metadata;
 pub use profile::{InstanceLimits, MIB, ResourceProfile};

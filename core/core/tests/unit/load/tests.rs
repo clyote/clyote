@@ -22,6 +22,10 @@ impl sources::SourceAdapter for NativeDocumentSourceAdapter {
         "test-native-document"
     }
 
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(serde_json::json!({
             "type":"Spec",
@@ -487,6 +491,10 @@ struct ConfigValidationSourceAdapter;
 impl sources::SourceAdapter for ConfigValidationSourceAdapter {
     fn source_type(&self) -> &'static str {
         "test-config-validation"
+    }
+
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
     }
 
     fn specification(&self) -> Option<Value> {

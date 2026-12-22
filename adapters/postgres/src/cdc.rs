@@ -410,6 +410,7 @@ pub(crate) const MARKER_SQL: &str = "SELECT pg_current_xact_id()::text";
 pub(crate) const SNAPSHOT_BEGIN_SQL: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 pub(crate) const SNAPSHOT_STATE_SQL: &str =
     "SELECT pg_current_snapshot()::text, pg_current_wal_insert_lsn()::text";
+pub(crate) const TABLE_COLUMNS_SQL: &str = "SELECT column_name::text FROM information_schema.columns WHERE table_schema::text = $1 AND table_name::text = $2";
 pub(crate) const WAL_LEVEL_SQL: &str = "SELECT current_setting('wal_level')";
 
 /// The replication slot of one pipeline. Two pipelines never share a slot, because advancing
@@ -781,6 +782,14 @@ pub(crate) fn execute_cdc(
             .ok_or(ExecutionError::Configuration)?;
 
         let columns = clyote_core::sources::columns::from_plan(query)?;
+        // A change record holds what the log held: the table says which columns it has now.
+        if emitter.context.sink.needs_columns(selected.source_index) {
+            let names = session.rows(TABLE_COLUMNS_SQL, &[schema, table])?;
+            emitter.context.sink.columns(
+                selected.source_index,
+                names.iter().filter_map(|row| row.first()?.as_deref()),
+            )?;
+        }
         let next = if let Some(token) = token {
             if pending_changes.is_none() {
                 let limit = emitter.context.limits.records.min(i32::MAX as usize);

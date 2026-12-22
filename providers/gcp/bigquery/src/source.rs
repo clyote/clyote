@@ -38,6 +38,10 @@ impl SourceAdapter for BigQuerySource {
         SOURCE_TYPE
     }
 
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",
@@ -1023,6 +1027,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     page_records.push(record);
                 }
                 let emitted = page_records.len();
+                context.sink.columns(
+                    sink_index,
+                    schema_fields
+                        .iter()
+                        .filter_map(|field| field.get("name").and_then(Value::as_str)),
+                )?;
                 context.sink.owned_page(sink_index, page_records)?;
                 outcome.report.records += emitted;
                 outcome.report.pages += 1;

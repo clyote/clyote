@@ -56,6 +56,10 @@ impl SourceAdapter for GoogleSheetsSource {
         SOURCE_TYPE
     }
 
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",
@@ -371,6 +375,7 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
             }
             Some(_) => {}
         }
+        self.sink.columns(source_index, &sheet.columns)?;
         let mut start = 2_usize;
         loop {
             let end = start + batch_rows - 1;

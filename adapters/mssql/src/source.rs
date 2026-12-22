@@ -40,6 +40,10 @@ impl SourceAdapter for MssqlSource {
         SOURCE_TYPE
     }
 
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",
@@ -948,6 +952,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     .map_err(|_| ExecutionError::Http)
             })?
         };
+
+        if let Some(row) = rows.first() {
+            context.sink.columns(
+                selected.source_index,
+                row.columns().iter().map(|column| column.name()),
+            )?;
+        }
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
         let mut batch_bytes = 0usize;

@@ -3,23 +3,25 @@
 //! in the state, a request, a file or a check.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 
-use super::ExecutionPlan;
 use super::cursor::Partition;
 use super::plan::Stream;
 use super::transform::RecordTransform;
+use super::{ExecutionError, ExecutionPlan, SecretPort};
 use crate::documents::pointer_segment;
 use crate::protect::{
-    Action, CODE_CURSOR, CODE_FIELD_IN_USE, CODE_FIELD_UNKNOWN, CODE_PRIMARY_KEY, Declared, Field,
-    Protection, Rules, declares,
+    Action, CODE_CURSOR, CODE_FIELD_IN_USE, CODE_FIELD_UNKNOWN, CODE_INVALID, CODE_PRIMARY_KEY,
+    Declared, Field, KEY_PIN, Protection, Rules, declares,
 };
-use crate::{Diagnostic, diagnostic};
+use crate::sources::{SourceDocumentPlan, SourceType};
+use crate::{Diagnostic, StreamDescriptor, diagnostic};
 
 /// What a field at `path`, as the source sends it, is called after the key renames of the
 /// stream `declaration`.
-pub(crate) fn protect_output_path(declaration: &Value, path: &[String]) -> Vec<String> {
+fn output_path(declaration: &Value, path: &[String]) -> Vec<String> {
     let mut path = path.to_vec();
     // A declaration that does not compile is refused by the compiler, not here.
     if let Ok(transforms) =
@@ -32,12 +34,47 @@ pub(crate) fn protect_output_path(declaration: &Value, path: &[String]) -> Vec<S
     path
 }
 
+impl Declared {
+    /// Give each field the name it is written with: the renames its stream declares in `source`.
+    pub(crate) fn follow_renames(&mut self, source: &Value) {
+        for stream in &mut self.streams {
+            let Some(declaration) = crate::validation::declared_stream(source, &stream.stream)
+            else {
+                continue;
+            };
+            for field in &mut stream.fields {
+                field.output = output_path(declaration, &field.source);
+            }
+        }
+    }
+}
+
 impl ExecutionPlan {
     /// What this plan protects. A plan of a stage protects nothing: the rows it reads were
     /// protected when they were written.
     #[must_use]
     pub fn protection(&self) -> &Protection {
         &self.protection
+    }
+
+    /// The protection a committed run writes through. A source family's key is read here, before
+    /// the run is claimed, and its version goes with the destination's: a family records its own
+    /// secrets over the run's. The API source reads the key with its other secrets.
+    pub(super) fn source_protection(
+        &self,
+        source_type: &str,
+        pins: &BTreeMap<String, String>,
+        secrets: &mut dyn SecretPort,
+        timeout: Duration,
+        recorded: &mut BTreeMap<String, String>,
+    ) -> Result<Protection, ExecutionError> {
+        if source_type != SourceType::API.as_str()
+            && let Some((protection, version)) = self.protection.resolve(pins, secrets, timeout)?
+        {
+            recorded.insert(KEY_PIN.to_owned(), version);
+            return Ok(protection);
+        }
+        Ok(self.protection.clone())
     }
 
     /// Check `declared` against the compiled streams, rewrite their schemas and keep the rules.
@@ -57,6 +94,7 @@ impl ExecutionPlan {
             .is_some_and(|value| value.get("resume_full_refresh") == Some(&Value::Bool(true)));
         let selected = self.selected_stream_descriptors();
         let mut rules = BTreeMap::new();
+        let mut positions = BTreeMap::new();
         let mut errors = Vec::new();
         for entry in declared.streams {
             let key =
@@ -93,13 +131,113 @@ impl ExecutionPlan {
             if let Some(destination) = destination {
                 refuse_written(&stream, destination, &mut refusals);
             }
+            positions.insert(index, entry.position);
             rules.insert(index, stream);
         }
         if !errors.is_empty() {
             return Err(errors);
         }
         self.protection = Protection::new(rules, declared.key_reference.as_deref());
-        self.rewrite_protected_schemas();
+        self.rewrite_protected_schemas().map_err(|index| {
+            vec![diagnostic(
+                CODE_INVALID,
+                "pipeline",
+                format!("/streams/{}/protect", positions[&index]),
+                "The stream's schema does not compile without the protected fields, so records could not be checked. Remove what refers to them from the schema.",
+            )]
+        })
+    }
+
+    /// [`bind_protection`](Self::bind_protection) for a source family, whose streams are the
+    /// ones its document compiled. A family builds no request from a field and checks none, so
+    /// only keys, cursors and the destination's partitioning are held.
+    pub(crate) fn bind_family_protection(
+        &mut self,
+        declared: Declared,
+        destination: Option<&Value>,
+    ) -> Result<(), Vec<Diagnostic>> {
+        let Some(plan) = self.source_document_plan.as_mut() else {
+            return Ok(());
+        };
+        if declared.is_empty() {
+            return Ok(());
+        }
+        let mut rules = BTreeMap::new();
+        let mut errors = Vec::new();
+        for entry in declared.streams {
+            let found = named_streams(plan, &entry.stream);
+            // Never skipped: a stream that is read and not bound would be written as sent.
+            if found.is_empty() {
+                errors.push(diagnostic(
+                    CODE_INVALID,
+                    "pipeline",
+                    format!("/streams/{}/protect", entry.position),
+                    "protect is on a stream the source does not read. Write the stream's name as the source lists it.",
+                ));
+            }
+            for index in found {
+                let mut refusals = Refusals {
+                    position: entry.position,
+                    errors: &mut errors,
+                };
+                let stream = &plan.streams[index];
+                for field in &entry.fields {
+                    if stream
+                        .json_schema
+                        .as_ref()
+                        .is_some_and(|schema| declares(schema, &field.output) == Some(false))
+                    {
+                        refusals.refuse(
+                            field,
+                            CODE_FIELD_UNKNOWN,
+                            "The stream's schema has no such field. Correct the name, or declare the field in the source.",
+                        );
+                    }
+                    if field.action == Action::Drop
+                        && stream.primary_key.iter().any(|key| touches(field, key))
+                    {
+                        refusals.refuse(
+                            field,
+                            CODE_PRIMARY_KEY,
+                            "A primary key field cannot be dropped. Use hash, which keeps rows matching.",
+                        );
+                    }
+                    if stream
+                        .cursor_field
+                        .as_deref()
+                        .is_some_and(|cursor| touches(field, &dotted(cursor)))
+                    {
+                        refusals.refuse(
+                            field,
+                            CODE_CURSOR,
+                            "A cursor field cannot be protected: its value is kept in the state.",
+                        );
+                    }
+                }
+                let bound = Rules {
+                    stream: entry.stream.name.clone(),
+                    fields: entry.fields.clone(),
+                };
+                if let Some(destination) = destination {
+                    refuse_written(&bound, destination, &mut refusals);
+                }
+                rules.insert(index, bound);
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        let protected: Vec<usize> = rules.keys().copied().collect();
+        self.protection = Protection::new(rules, declared.key_reference.as_deref());
+        for index in protected {
+            if let Some(schema) = plan
+                .streams
+                .get_mut(index)
+                .and_then(|stream| stream.json_schema.as_mut())
+            {
+                self.protection.rewrite_schema(index, schema);
+            }
+        }
         Ok(())
     }
 
@@ -292,27 +430,32 @@ impl ExecutionPlan {
         }
     }
 
-    fn rewrite_protected_schemas(&mut self) {
+    /// The index of a stream whose schema does not compile once rewritten: it would be read
+    /// with no check at all.
+    fn rewrite_protected_schemas(&mut self) -> Result<(), usize> {
         let protection = self.protection.clone();
-        let rewrite = |index: usize, stream: &mut Stream| {
+        let rewrite = |index: usize, stream: &mut Stream| -> Result<(), usize> {
             let Some(document) = stream.schema_document.as_mut() else {
-                return;
+                return Ok(());
             };
             let mut rewritten = Value::clone(document);
             protection.rewrite_schema(index, &mut rewritten);
             if rewritten != **document {
-                stream.schema = jsonschema::validator_for(&rewritten).ok().map(Arc::new);
+                let validator = jsonschema::validator_for(&rewritten).map_err(|_| index)?;
+                stream.schema = Some(Arc::new(validator));
                 *document = Arc::new(rewritten);
             }
+            Ok(())
         };
         for index in self.selected.clone() {
             if let Some(stream) = self.streams.get_mut(index) {
-                rewrite(index, stream);
+                rewrite(index, stream)?;
             }
             if let Some(delegation) = self.delegated_incremental.get_mut(&index) {
-                rewrite(index, &mut delegation.incremental);
+                rewrite(index, &mut delegation.incremental)?;
             }
         }
+        Ok(())
     }
 }
 
@@ -337,6 +480,39 @@ impl Refusals<'_> {
             self.errors
                 .push(diagnostic(code, "pipeline", path, message));
         }
+    }
+}
+
+/// The selected streams of a family that a Pipeline's `name` and `namespace` mean. A table is
+/// listed as a name in a namespace, and a Pipeline may write the two joined by a dot. Too many
+/// is safe: a stream without the field stops at its first page.
+fn named_streams(plan: &SourceDocumentPlan, wanted: &StreamDescriptor) -> Vec<usize> {
+    let found: Vec<usize> = plan
+        .selected_streams
+        .iter()
+        .map(|selected| selected.source_index)
+        .filter(|&index| {
+            let stream = &plan.streams[index];
+            let joined = stream.namespace.as_deref().and_then(|namespace| {
+                wanted
+                    .name
+                    .strip_prefix(namespace)
+                    .and_then(|rest| rest.strip_prefix('.'))
+            });
+            stream.name == wanted.name || joined == Some(stream.name.as_str())
+        })
+        .collect();
+    let in_namespace: Vec<usize> = found
+        .iter()
+        .copied()
+        .filter(|&index| {
+            wanted.namespace.is_some() && plan.streams[index].namespace == wanted.namespace
+        })
+        .collect();
+    if in_namespace.is_empty() {
+        found
+    } else {
+        in_namespace
     }
 }
 

@@ -11,6 +11,21 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DestinationFormat {
+    Avro,
+    Parquet,
+    /// RFC 4180 text with a header row. A CSV object carries no schema: a reader takes its columns
+    /// from the stream's schema.
+    Csv,
+    /// Apache ORC, written by the `orc-rust` library. Decimals and times are text in the file.
+    Orc,
+    /// JSON Lines: one JSON object per record per line, in the columns of the other formats. An
+    /// object carries its own key names, and a reader still takes the types from the stream's
+    /// schema.
+    Jsonl,
+}
+
 /// Maximum serialized size of one durable async-source job control record.
 pub const MAX_SOURCE_JOB_RECORD_BYTES: usize = 65_536;
 
@@ -260,7 +275,7 @@ pub type CommittedRowsVisitor<'a> =
 /// One committed object a repair's deduplication read decodes: its bytes, read whole from the
 /// control store, and what the decode verifies them against.
 pub struct CommittedObject<'a> {
-    pub format: super::DestinationFormat,
+    pub format: DestinationFormat,
     pub bytes: &'a [u8],
     /// The row count the commit pointer records for the object.
     pub records: u64,
@@ -317,7 +332,7 @@ pub trait RecordSink {
         _stream_index: usize,
         _schema: &Value,
         _identity: &crate::mapping::OutputIdentity,
-        _format: super::DestinationFormat,
+        _format: DestinationFormat,
     ) {
     }
 

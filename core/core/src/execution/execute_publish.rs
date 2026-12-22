@@ -277,7 +277,7 @@ impl ExecutionPlan {
         ) -> std::result::Result<Receipt, CommittedExecutionError>,
         Sink: DestinationRecordSink,
     {
-        let destination_pins =
+        let mut destination_pins =
             super::destination_secret::pin_map(destination_pins, self.secrets.as_map(), pins)
                 .map_err(CommittedExecutionError::Execution)?;
         let selected_source_type = self
@@ -293,6 +293,15 @@ impl ExecutionPlan {
         lease_policy
             .validate()
             .map_err(CommittedExecutionError::Commit)?;
+        let protection = self
+            .source_protection(
+                selected_source_type,
+                pins,
+                &mut *secrets,
+                limits.elapsed,
+                &mut destination_pins,
+            )
+            .map_err(CommittedExecutionError::Execution)?;
         // A publication-only resume does not run a source or allocate a new extraction sink.
         let admitted = if resume.is_none() {
             Some(
@@ -464,7 +473,7 @@ impl ExecutionPlan {
                         http,
                         secrets,
                         clock,
-                        sink: crate::protect::SourceSink::new(&mut source_sink, &self.protection),
+                        sink: crate::protect::SourceSink::new(&mut source_sink, &protection),
                         lease_supervisor: Some(&mut control),
                         cancellation: Some(cancellation),
                     },

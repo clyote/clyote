@@ -6,7 +6,7 @@ use super::cursor::{Cursor, CursorKind, Partition};
 use super::pagination::Pagination;
 use super::request::{BodyValue, QueryParameter};
 use super::retry::Rule;
-use super::{ExecutionError, ExecutionOutcome, HttpMethod, Result};
+use super::{DestinationFormat, ExecutionError, ExecutionOutcome, HttpMethod, Result};
 use crate::transform::Replacement;
 use crate::{expression::Template, mapping::Mapper, secrets::SecretRef};
 use chrono::{DateTime, Utc};
@@ -326,21 +326,6 @@ pub struct ExecutionPlan {
     pub(super) streaming: super::streaming_read::StreamingSessions,
     /// The fields each stream protects (`protect`), by source index.
     pub(super) protection: crate::protect::Protection,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DestinationFormat {
-    Avro,
-    Parquet,
-    /// RFC 4180 text with a header row. A CSV object carries no schema: a reader takes its columns
-    /// from the stream's schema.
-    Csv,
-    /// Apache ORC, written by the `orc-rust` library. Decimals and times are text in the file.
-    Orc,
-    /// JSON Lines: one JSON object per record per line, in the columns of the other formats. An
-    /// object carries its own key names, and a reader still takes the types from the stream's
-    /// schema.
-    Jsonl,
 }
 
 /// An object destination's compression codec. `Default` is the format's own default: Snappy for

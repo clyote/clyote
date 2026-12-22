@@ -685,15 +685,18 @@ pub struct ProtectFault {
 impl std::fmt::Display for ProtectFault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.code)?;
-        if let (Some(stream), Some(field)) = (&self.stream, &self.field) {
-            write!(
+        match (&self.stream, &self.field) {
+            (Some(stream), Some(field)) => write!(
                 f,
                 ": stream {stream}, field {field}: a record does not fit the protected path, so nothing was written. Use the name and shape the source sends now."
-            )
-        } else {
-            f.write_str(
+            ),
+            (Some(stream), None) => write!(
+                f,
+                ": stream {stream}: a row holds a column the table did not name before it was read, so nothing was written. Run again; if the table changed, reset the stream."
+            ),
+            _ => f.write_str(
                 ": protect_key holds fewer than 32 bytes, so nothing was written. Point it to a random secret of 32 bytes or more.",
-            )
+            ),
         }
     }
 }

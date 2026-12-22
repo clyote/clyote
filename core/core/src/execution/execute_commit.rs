@@ -171,7 +171,7 @@ impl ExecutionPlan {
         allow_idle: bool,
         observed: Option<crate::commit::VersionedObject>,
     ) -> std::result::Result<CommittedExecution, CommittedExecutionError> {
-        let destination_pins =
+        let mut destination_pins =
             super::destination_secret::pin_map(destination_pins, self.secrets.as_map(), pins)
                 .map_err(CommittedExecutionError::Execution)?;
         let selected_source_type = self
@@ -211,6 +211,15 @@ impl ExecutionPlan {
             .ok_or(CommittedExecutionError::Commit(
                 crate::commit::CommitError::InvalidPreparedOutput,
             ))?;
+        let protection = self
+            .source_protection(
+                selected_source_type,
+                pins,
+                &mut *secrets,
+                limits.elapsed,
+                &mut destination_pins,
+            )
+            .map_err(CommittedExecutionError::Execution)?;
         // Reserve the destination before claiming the run or issuing source requests. Keep the
         // same budget for the runner, and hold a fallback permit when the sink cannot retain it.
         let (run_memory, _destination_reservation) = self
@@ -383,7 +392,7 @@ impl ExecutionPlan {
                     http,
                     secrets,
                     clock,
-                    sink: crate::protect::SourceSink::new(&mut source_sink, &self.protection),
+                    sink: crate::protect::SourceSink::new(&mut source_sink, &protection),
                     lease_supervisor: Some(&mut supervisor),
                     cancellation: Some(cancellation),
                 },

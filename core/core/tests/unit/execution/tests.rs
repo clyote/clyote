@@ -7423,6 +7423,10 @@ impl crate::sources::SourceAdapter for FamilyCommitAdapter {
         "test-family-commit"
     }
 
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
     fn execute(
         &self,
         mut context: crate::sources::SourceRunContext<'_>,

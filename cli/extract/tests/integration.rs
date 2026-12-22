@@ -88,6 +88,8 @@ mod pipeline_alone;
 mod pipeline_create;
 #[path = "pipeline_document_identity.rs"]
 mod pipeline_document_identity;
+#[path = "protect_local.rs"]
+mod protect_local;
 #[path = "raw_files_destinations.rs"]
 mod raw_files_destinations;
 #[path = "raw_files_orphans.rs"]

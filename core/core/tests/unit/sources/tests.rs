@@ -131,6 +131,10 @@ impl SourceAdapter for TestAdapter {
         self.id
     }
 
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
     fn specification(&self) -> Option<serde_json::Value> {
         Some(serde_json::json!({
             "type":"Spec",
@@ -352,6 +356,10 @@ struct KindAdapter {
 impl SourceAdapter for KindAdapter {
     fn source_type(&self) -> &'static str {
         self.id
+    }
+
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
     }
 
     fn document_kind(&self) -> &'static str {

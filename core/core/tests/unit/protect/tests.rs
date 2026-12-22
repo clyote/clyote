@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::*;
 use crate::execution::RecordSink;
+use crate::sources::RecordShape;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 
@@ -174,6 +175,7 @@ fn a_source_sink_protects_every_page_of_a_protected_stream() {
     let mut collected = Collect::default();
     {
         let mut sink = SourceSink::new(&mut collected, &protection);
+        sink.set_shape(RecordShape::Document);
         sink.page(0, std::slice::from_ref(&record)).unwrap();
         sink.owned_page(0, vec![record.clone()]).unwrap();
         sink.page(1, std::slice::from_ref(&record)).unwrap();
@@ -183,6 +185,68 @@ fn a_source_sink_protects_every_page_of_a_protected_stream() {
         collected.0,
         [(0, json!({"id": 1})), (0, json!({"id": 1})), (1, record)]
     );
+}
+
+#[test]
+fn a_table_names_its_columns_before_a_protected_row_and_rows_hold_no_other() {
+    let protection = protection(&[("email", Action::Hash), ("address.street", Action::Drop)]);
+    let mut collected = Collect::default();
+    let mut sink = SourceSink::new(&mut collected, &protection);
+    assert!(sink.needs_columns(0));
+    assert!(!sink.needs_columns(1));
+    let row = json!({"id": 1, "email": "a@example.org", "address": {"street": "Main"}});
+    // No column was named.
+    assert_eq!(
+        refusal_of(sink.owned_page(0, vec![row.clone()])),
+        CODE_FIELD_MISMATCH
+    );
+    // A protected field the table has no column for: mistyped, or renamed.
+    for names in [vec!["id", "address"], vec!["id", "Email", "address"]] {
+        assert_eq!(refusal_of(sink.columns(0, names)), CODE_FIELD_MISMATCH);
+    }
+    sink.columns(0, ["id", "email", "address"]).unwrap();
+    // A column that appeared during the read.
+    assert_eq!(
+        refusal_of(sink.owned_page(0, vec![json!({"id": 2, "mail": "a@example.org"})])),
+        CODE_FIELD_MISMATCH
+    );
+    sink.owned_page(0, vec![row]).unwrap();
+    drop(sink);
+    assert_eq!(
+        collected.0,
+        [(
+            0,
+            json!({"id": 1, "email": hash_of(json!("a@example.org")), "address": {}})
+        )]
+    );
+}
+
+#[test]
+fn a_deleted_row_that_holds_only_the_key_hashes_to_the_key_of_the_inserted_row() {
+    let protection = protection(&[("id", Action::Hash), ("email", Action::Hash)]);
+    let mut collected = Collect::default();
+    let mut sink = SourceSink::new(&mut collected, &protection);
+    sink.columns(0, ["id", "email"]).unwrap();
+    sink.owned_page(
+        0,
+        vec![
+            json!({"id": 7, "email": "a@example.org", "_clyote_cdc_op": "c"}),
+            // What change capture sends for a delete: the key, as text or a number.
+            json!({"id": "7", "_clyote_cdc_op": "d"}),
+        ],
+    )
+    .unwrap();
+    drop(sink);
+    let [(_, inserted), (_, deleted)] = &collected.0[..] else {
+        panic!("two rows: {:?}", collected.0);
+    };
+    assert_eq!(inserted["id"], deleted["id"]);
+    assert_eq!(inserted["id"], json!(hash_of(json!(7))));
+    assert_eq!(deleted.get("email"), None);
+}
+
+fn refusal_of(result: Result<(), ExecutionError>) -> &'static str {
+    refusal(result.map(|()| Value::Null))
 }
 
 fn codes(pipeline: Value) -> Vec<(&'static str, String)> {

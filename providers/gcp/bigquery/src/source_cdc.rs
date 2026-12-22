@@ -484,6 +484,12 @@ pub(crate) fn execute_cdc(
                         page_records.push(record);
                     }
                     let emitted = page_records.len();
+                    context.sink.columns(
+                        sink_index,
+                        schema_fields
+                            .iter()
+                            .filter_map(|field| field.get("name").and_then(Value::as_str)),
+                    )?;
                     context.sink.owned_page(sink_index, page_records)?;
                     outcome.report.records += emitted;
                     outcome.report.pages += 1;

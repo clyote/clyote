@@ -36,6 +36,10 @@ impl SourceAdapter for DuckDbSource {
         SOURCE_TYPE
     }
 
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",
@@ -726,6 +730,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .as_ref()
             .ok_or(ExecutionError::Response)?
             .column_names();
+        context.sink.columns(selected.source_index, &column_names)?;
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
         let mut batch_bytes = 0usize;

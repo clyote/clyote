@@ -54,6 +54,10 @@ impl SourceAdapter for PostgresSource {
         SOURCE_TYPE
     }
 
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Table
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",
@@ -839,6 +843,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .prepare(&format!("SELECT {select_list} FROM {table_sql} LIMIT 0"))
             .map_err(|_| ExecutionError::Http)?;
         ensure_supported_types(schema_statement.columns())?;
+        context.sink.columns(
+            selected.source_index,
+            schema_statement
+                .columns()
+                .iter()
+                .map(|column| column.name()),
+        )?;
         let cursor_kind = query_cursor_kind(query_plan)?;
         let cursor_sql = ensure_cursor_type(schema_statement.columns(), cursor_field, cursor_kind)?;
         let incremental = selected.source_mode == clyote_core::commit::SourceSyncMode::Incremental;

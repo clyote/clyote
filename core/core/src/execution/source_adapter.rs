@@ -6,6 +6,10 @@ impl crate::sources::SourceAdapter for ExecutionPlan {
         crate::sources::SourceType::API.as_str()
     }
 
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
     fn execute(
         &self,
         context: crate::sources::SourceRunContext<'_>,

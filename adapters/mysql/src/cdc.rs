@@ -612,6 +612,13 @@ pub(crate) fn execute_cdc(
             .map(parse_binlog_coord)
             .transpose()?;
 
+        if context.sink.needs_columns(selected.source_index) {
+            let columns = load_column_metadata(runtime, conn, database, table)?;
+            context
+                .sink
+                .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
+        }
+
         if let Some(start) = committed {
             let columns = load_column_metadata(runtime, conn, database, table)?;
             let mut cur_file = start.file.clone();

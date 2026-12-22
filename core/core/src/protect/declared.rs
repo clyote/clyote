@@ -87,19 +87,6 @@ impl Declared {
         self.streams.is_empty()
     }
 
-    /// Give each field the name it is written with: the renames its stream declares in `source`.
-    pub(crate) fn follow_renames(&mut self, source: &Value) {
-        for stream in &mut self.streams {
-            let Some(declaration) = crate::validation::declared_stream(source, &stream.stream)
-            else {
-                continue;
-            };
-            for field in &mut stream.fields {
-                field.output = crate::execution::protect_output_path(declaration, &field.source);
-            }
-        }
-    }
-
     /// The source's schema of the stream `name`, as its records are written.
     pub(crate) fn rewrite_stream_schema(&self, name: &str, document: &mut Value) {
         if let Some(stream) = self

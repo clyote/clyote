@@ -169,8 +169,9 @@ if [[ -n ${CLYOTE_TEST_PG_CDC_PORT:-} ]]; then
   [[ -n ${CLYOTE_TEST_PG_CDC_PASSWORD:-} ]] || { echo 'CLYOTE_TEST_PG_CDC_PORT also needs CLYOTE_TEST_PG_CDC_PASSWORD' >&2; exit 64; }
   test=cdc::tests::live_postgres_dynamic_discover_and_logical_replication_cdc
   check replication "$test" cargo test --locked -p clyote-postgres --lib "$test" -- --ignored --exact --nocapture
-  test=postgres_captures_changes
-  check replication "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 cargo test --locked -p clyote --no-default-features --features "$source_features" --test integration "database_sources::postgresql::$test" -- --ignored --exact --nocapture
+  for test in postgres_captures_changes postgres_hashes_a_key_in_changes; do
+    check replication "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 cargo test --locked -p clyote --no-default-features --features "$source_features" --test integration "database_sources::postgresql::$test" -- --ignored --exact --nocapture
+  done
 fi
 # Each loop above passed only after the harness check saw exactly one passing test, so this counts
 # tests that ran. It fails when none did, as an empty list or a mode that selects nothing would.

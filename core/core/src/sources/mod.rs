@@ -351,11 +351,25 @@ impl SourceDocumentPlan {
     }
 }
 
+/// What the rows of a source are, as `protect` holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordShape {
+    /// Rows of a table. The source names the columns it reads before the first page of a
+    /// protected stream, and a row holds no other.
+    Table,
+    /// Documents: a field may be absent from any record.
+    Document,
+}
+
 /// A source family that produces bounded records and candidate state through
 /// the ports shared by the run coordinator.
 pub trait SourceAdapter: Send + Sync {
     /// Stable project-manifest adapter ID.
     fn source_type(&self) -> &'static str;
+
+    /// What the rows are. No default: a table source also names its columns, see
+    /// [`SourceSink::columns`](crate::protect::SourceSink::columns).
+    fn record_shape(&self) -> RecordShape;
 
     /// The `kind` of the manifest document this family reads. A Pipeline names a manifest by id,
     /// and the manifest's `kind` selects the adapter. It is the adapter ID unless a family names
@@ -643,18 +657,35 @@ fn validate_configuration_against_schema(schema: &Value, config: &Value) -> Vec<
 }
 
 /// Dispatch one source operation through the selected registered adapter, or
-/// through the built-in plan when its adapter ID is selected.
+/// through the built-in plan when its adapter ID is selected. The hash key of `protect` is read
+/// here for a registered adapter, unless the caller already did; the built-in source reads it
+/// with its other secrets.
 pub fn execute_selected(
     built_in: &dyn SourceAdapter,
     selected_id: &str,
-    context: SourceRunContext<'_>,
+    mut context: SourceRunContext<'_>,
 ) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError> {
     if selected_id == built_in.source_type() {
+        context.sink.set_shape(built_in.record_shape());
         return built_in.execute(context);
     }
-    registered(selected_id)
-        .ok_or(crate::execution::ExecutionError::Configuration)?
-        .execute(context)
+    let adapter = registered(selected_id).ok_or(crate::execution::ExecutionError::Configuration)?;
+    context.sink.set_shape(adapter.record_shape());
+    // A discovery reads no row.
+    let version = if matches!(context.mode, crate::execution::Mode::Discover) {
+        None
+    } else {
+        context
+            .sink
+            .resolve_key(context.pins, &mut *context.secrets, context.limits.elapsed)?
+    };
+    let mut outcome = adapter.execute(context)?;
+    if let Some(version) = version {
+        outcome
+            .secret_pins
+            .insert(crate::protect::KEY_PIN.to_owned(), version);
+    }
+    Ok(outcome)
 }
 
 pub(crate) fn valid_adapter_id(id: &str) -> bool {

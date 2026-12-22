@@ -1,18 +1,20 @@
 //! The sink every source family writes through.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 
-use super::Protection;
+use super::{CODE_FIELD_MISMATCH, Protection};
 use crate::dedup::DeduplicationInput;
 use crate::execution::{
     AdmissionRefusal, BudgetRefusal, CommittedObject, CursorBeyondCeiling, DeduplicationProgress,
     DestinationBufferMetrics, DestinationFormat, ExecutionError, FileSinkProvider, MemoryBudget,
-    MemoryPermit, PartitionEvictions, RecordSink, RepairWindowCommit, RepairWindowCommitted,
-    SchemaValidation, SourceSchemaObservation,
+    MemoryPermit, PartitionEvictions, ProtectFault, RecordSink, RepairWindowCommit,
+    RepairWindowCommitted, SchemaValidation, SecretPort, SourceSchemaObservation,
 };
+use crate::output_contract::COLUMN_PREFIX;
+use crate::sources::RecordShape;
 
 type Result<T> = std::result::Result<T, ExecutionError>;
 
@@ -24,18 +26,102 @@ type Result<T> = std::result::Result<T, ExecutionError>;
 /// importing [`RecordSink`].
 pub struct SourceSink<'a> {
     inner: &'a mut dyn RecordSink,
-    protection: &'a Protection,
+    protection: Protection,
+    shape: RecordShape,
+    /// The columns a table source named, by stream.
+    columns: BTreeMap<usize, BTreeSet<String>>,
 }
 
 impl<'a> SourceSink<'a> {
-    pub fn new(inner: &'a mut dyn RecordSink, protection: &'a Protection) -> Self {
-        Self { inner, protection }
+    pub fn new(inner: &'a mut dyn RecordSink, protection: &Protection) -> Self {
+        Self {
+            inner,
+            protection: protection.clone(),
+            // The stricter shape until the dispatcher says what the source declares.
+            shape: RecordShape::Table,
+            columns: BTreeMap::new(),
+        }
     }
 
     /// The sink behind this one and the protection, for the core: the API source protects each
     /// record as it judges it, so its pages do not pass this sink again.
-    pub(crate) fn into_parts(self) -> (&'a mut dyn RecordSink, &'a Protection) {
+    pub(crate) fn into_parts(self) -> (&'a mut dyn RecordSink, Protection) {
         (self.inner, self.protection)
+    }
+
+    pub(crate) fn set_shape(&mut self, shape: RecordShape) {
+        self.shape = shape;
+    }
+
+    /// Read the hash key before the source reads. Returns the version of the secret, when one
+    /// was read.
+    pub(crate) fn resolve_key(
+        &mut self,
+        pins: &BTreeMap<String, String>,
+        secrets: &mut dyn SecretPort,
+        timeout: Duration,
+    ) -> Result<Option<String>> {
+        let Some((resolved, version)) = self.protection.resolve(pins, secrets, timeout)? else {
+            return Ok(None);
+        };
+        self.protection = resolved;
+        Ok(Some(version))
+    }
+
+    /// Whether a table source names its columns before the rows of this stream: it is protected.
+    #[must_use]
+    pub fn needs_columns(&self, stream_index: usize) -> bool {
+        self.shape == RecordShape::Table && self.protection.protects(stream_index)
+    }
+
+    /// Every column the rows of a stream are read with, as the table names them. A protected
+    /// field that is none of them stops the run: it was mistyped or renamed.
+    ///
+    /// # Errors
+    /// A protected field is not among `names`.
+    pub fn columns<S: AsRef<str>>(
+        &mut self,
+        stream_index: usize,
+        names: impl IntoIterator<Item = S>,
+    ) -> Result<()> {
+        let Some(rules) = self.protection.rules(stream_index) else {
+            return Ok(());
+        };
+        let names: BTreeSet<String> = names
+            .into_iter()
+            .map(|name| name.as_ref().to_owned())
+            .collect();
+        if let Some(field) = rules.fields.iter().find(|field| {
+            !names.contains(&field.source[0]) && !names.contains(&field.source.join("."))
+        }) {
+            return Err(fault(&rules.stream, Some(&field.path)));
+        }
+        self.columns.insert(stream_index, names);
+        Ok(())
+    }
+
+    /// A row of a protected table stream holds only the columns its source named, besides the
+    /// ones Clyote adds.
+    fn check_columns(&self, stream_index: usize, records: &[Value]) -> Result<()> {
+        let Some(rules) = self.protection.rules(stream_index) else {
+            return Ok(());
+        };
+        if self.shape != RecordShape::Table {
+            return Ok(());
+        }
+        let columns = self.columns.get(&stream_index);
+        let named = columns.is_some_and(|columns| {
+            records
+                .iter()
+                .filter_map(Value::as_object)
+                .flat_map(serde_json::Map::keys)
+                .all(|key| key.starts_with(COLUMN_PREFIX) || columns.contains(key))
+        });
+        if named {
+            Ok(())
+        } else {
+            Err(fault(&rules.stream, None))
+        }
     }
 
     pub fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()> {
@@ -49,6 +135,7 @@ impl<'a> SourceSink<'a> {
         if !self.protection.protects(stream_index) {
             return self.inner.owned_page(stream_index, records);
         }
+        self.check_columns(stream_index, &records)?;
         let guard = self.protection.guard(stream_index);
         let records = records
             .into_iter()
@@ -83,6 +170,14 @@ impl<'a> SourceSink<'a> {
     pub fn admitted_run_memory(&self) -> Option<Arc<MemoryBudget>> {
         self.inner.admitted_run_memory()
     }
+}
+
+fn fault(stream: &str, field: Option<&String>) -> ExecutionError {
+    ExecutionError::Protect(ProtectFault {
+        code: CODE_FIELD_MISMATCH,
+        stream: Some(stream.to_owned()),
+        field: field.cloned(),
+    })
 }
 
 impl RecordSink for SourceSink<'_> {

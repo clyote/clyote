@@ -355,7 +355,7 @@ pub(crate) fn execute_checked<T>(
         http,
         secrets,
         clock,
-        sink: crate::protect::SourceSink::new(&mut checked, protection),
+        sink: crate::protect::SourceSink::new(&mut checked, &protection),
         // Reborrowed for the shorter life of the wrapper, which the object bound must follow.
         lease_supervisor: lease_supervisor
             .map(|supervisor| -> &mut dyn super::LeaseSupervisor { supervisor }),

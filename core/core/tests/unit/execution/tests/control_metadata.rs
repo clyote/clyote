@@ -225,6 +225,10 @@ impl crate::sources::SourceAdapter for NativeControlSource {
     fn source_type(&self) -> &'static str {
         "test-native-control-columns"
     }
+
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
     fn execute(
         &self,
         mut context: crate::sources::SourceRunContext<'_>,
