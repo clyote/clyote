@@ -5,7 +5,8 @@
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_runtime::companion::{self, ENRICH};
-use clyote_runtime::exit::EXIT_NOT_STARTED;
+use clyote_runtime::consent;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{self, PipelineName};
 
 use super::gc::{self, GcArgs};
@@ -43,7 +44,8 @@ pub(crate) struct CleanArgs {
     #[arg(long)]
     files: bool,
     /// Clean the result cache of the analysis fields instead: the entries that neither this
-    /// pipeline nor a `--keep` one references. Name every pipeline that shares the destination.
+    /// pipeline nor a `--keep` one references. Name every pipeline that shares the destination; a
+    /// project pipeline that shares it and is not named refuses the command.
     #[arg(
         long,
         conflicts_with_all = ["files", "min_age_hours", "timeout_seconds", "max_objects"]
@@ -52,7 +54,8 @@ pub(crate) struct CleanArgs {
     /// With --cache: another pipeline of the same destination, whose entries stay. Repeatable.
     #[arg(long, value_name = "PIPELINE", requires = "cache")]
     keep: Vec<PathBuf>,
-    /// With --cache: days an unreferenced entry is kept before it may be removed (30 by default).
+    /// With --cache: an unreferenced entry is removed only when it was stored more than this many
+    /// days ago (30 by default).
     #[arg(long, value_name = "DAYS", requires = "cache")]
     retention_days: Option<u32>,
     #[arg(long)]
@@ -66,6 +69,8 @@ pub(crate) struct Globals<'a> {
 }
 
 const COMMAND: &str = "ops clean";
+/// The default of `enrich cache prune --retention-days`, said in the question.
+const RETENTION_DAYS: u32 = 30;
 
 pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
     let mut pipeline = args.pipeline.clone();
@@ -85,10 +90,12 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
         }
         keep.extend(path);
     }
+    if args.cache {
+        keep.insert(0, pipeline);
+        return clean_cache(&args, &keep, globals);
+    }
     if !args.plan {
-        let what = if args.cache {
-            "cache entries"
-        } else if args.files {
+        let what = if args.files {
             "staged objects and raw files"
         } else {
             "staged objects"
@@ -98,13 +105,9 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
              Continue?",
             pipeline.display()
         );
-        if let Err(exit) = super::confirm(args.yes, &question, COMMAND) {
+        if let Err(exit) = consent::require(args.yes, &question, COMMAND, args.json) {
             return exit.0;
         }
-    }
-    if args.cache {
-        keep.insert(0, pipeline);
-        return clean_cache(&args, &keep, globals);
     }
     gc::gc(GcArgs {
         pipeline: Some(pipeline),
@@ -117,14 +120,46 @@ pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
     })
 }
 
+/// What is asked before cache entries are removed. The cache is the destination's, not one
+/// pipeline's, so the question names whose entries stay and says what becomes of the others.
+fn cache_question(args: &CleanArgs, pipelines: &[PathBuf]) -> String {
+    let kept: Vec<String> = pipelines
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    format!(
+        "This removes cached model answers of the destination that were stored more than {} days \
+         ago. Entries stay only for: {}. Entries of any other pipeline of this destination go, and \
+         would be paid for again. Continue?",
+        args.retention_days.unwrap_or(RETENTION_DAYS),
+        kept.join(", ")
+    )
+}
+
+/// What the child that holds the result cache is asked to do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CacheStep {
+    /// Only whether another pipeline of the project shares the destination.
+    Check,
+    Plan,
+    Delete,
+}
+
 /// The arguments of the child that holds the result cache: every pipeline whose entries stay.
-fn cache_arguments(args: &CleanArgs, pipelines: &[PathBuf], globals: &Globals<'_>) -> Vec<String> {
+fn cache_arguments(
+    args: &CleanArgs,
+    pipelines: &[PathBuf],
+    globals: &Globals<'_>,
+    step: CacheStep,
+) -> Vec<String> {
     let mut arguments = vec!["cache".to_owned(), "prune".to_owned()];
     for pipeline in pipelines {
         arguments.push(format!("--pipeline={}", pipeline.display()));
     }
-    if !args.plan {
-        arguments.push("--delete".to_owned());
+    match step {
+        CacheStep::Check => arguments.push("--check".to_owned()),
+        CacheStep::Plan => {}
+        CacheStep::Delete => arguments.push("--delete".to_owned()),
     }
     if let Some(days) = args.retention_days {
         arguments.push(format!("--retention-days={days}"));
@@ -151,18 +186,33 @@ fn clean_cache(args: &CleanArgs, pipelines: &[PathBuf], globals: &Globals<'_>) -
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    let mut command = located.command();
-    command.args(cache_arguments(args, pipelines, globals));
-    match command.status() {
-        Ok(status) => ExitCode::from(
-            status
+    let child = |step| {
+        let mut command = located.command();
+        command.args(cache_arguments(args, pipelines, globals, step));
+        match command.status() {
+            Ok(status) => status
                 .code()
                 .and_then(|code| u8::try_from(code).ok())
                 .unwrap_or(1),
-        ),
-        Err(error) => {
-            eprintln!("could not clean the cache: {error}");
-            ExitCode::from(EXIT_NOT_STARTED)
+            Err(error) => {
+                eprintln!("could not clean the cache: {error}");
+                EXIT_NOT_STARTED
+            }
+        }
+    };
+    if args.plan {
+        return ExitCode::from(child(CacheStep::Plan));
+    }
+    if !args.yes {
+        // A command that will be refused is refused before the person is asked.
+        let code = child(CacheStep::Check);
+        if code != EXIT_SUCCESS {
+            return ExitCode::from(code);
         }
     }
+    let question = cache_question(args, pipelines);
+    if let Err(exit) = consent::require(args.yes, &question, COMMAND, args.json) {
+        return exit.0;
+    }
+    ExitCode::from(child(CacheStep::Delete))
 }

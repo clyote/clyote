@@ -461,8 +461,11 @@ cx:
   stays null until a backfill.
 - Changing a field's instructions or schema asks that field again. A group is asked as a unit.
 - Removing a field keeps its cache entries. `clyote ops clean <pipeline> --cache --plan` reports the entries no
-  pipeline references; name every other pipeline of the destination with `--keep`. With `--yes` it removes the old
-  ones (`--retention-days`, 30).
+  named pipeline references; name every other pipeline of the destination with `--keep`, because the entries of a
+  pipeline that is not named count as unreferenced and would be paid for again. The command refuses, `--yes`
+  included, when a pipeline of the project has an enrich stage on the same destination and is not named, or cannot
+  be read. A plan creates and writes nothing. Without `--plan` it asks, or takes `--yes`, and removes the
+  unreferenced entries stored more than `--retention-days` (30) days ago.
   On a local destination, pruning removes the cache entry from the index. A checkpoint can still hold
   its bytes while the checkpoint is referenced by other results or billed usage.
 - `clyote enrich run --backfill tone` fills a field for the rows that lack it: one call per such row, with only the missing
@@ -570,8 +573,8 @@ larger than one period's total completes over several periods and publishes once
 **The cache a stop leaves.** A paid answer is kept, create-only, at
 `[<prefix>/]_clyote/control/enrich/shared/cache/<operation>/<result id>.json` in the destination; for a local
 destination the same entries live in the checkpoint directory `.enrich-paid-<digest>` beside it. Nothing expires
-them: only `clyote ops clean --cache` removes entries, and only the analysis-field entries that no pipeline
-references any more and that are older than `--retention-days` (30); an entry of any other operation stays until
+them: only `clyote ops clean --cache` removes entries, and only the analysis-field entries that no named pipeline
+references any more and that were stored more than `--retention-days` (30) days ago; an entry of any other operation stays until
 someone deletes it. A cached answer costs no tokens against any of the three limits when a later run reuses it:
 its tokens were counted once, when it was paid. If an entry is lost between runs (deleted, or the store was
 replaced), the next run pays that answer again, one call for each lost entry, and counts its tokens again against

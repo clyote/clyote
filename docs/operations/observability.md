@@ -1510,7 +1510,7 @@ names it in the [diagnostics reference](../reference/diagnostics.md).
 `input_failed` (the input could not be read or estimated), `batch_failed` and `not_started` (a command that could not
 start). `step` is a closed token such as `validate`, `plan`, `estimate`, `backfill`, `output_schema`,
 `model_workers`, `checkpoint`, `batch_records`, `batch_job`, `taxonomy_lock`, `candidates`, `pipeline`,
-`destination`, `list_cache`, `delete_cache` or `count_tokens`; a warning's `step` is `stats`, `create`, `search`,
+`destination`, `shared_cache`, `list_cache`, `delete_cache` or `count_tokens`; a warning's `step` is `stats`, `create`, `search`,
 `status` (the batch call that failed), `batch_job`, `drift_check` or `taxonomy_event`.
 
 What a stop concerns is in fields of the same line, each only when the stop has it: `pointer` is the JSON pointer
