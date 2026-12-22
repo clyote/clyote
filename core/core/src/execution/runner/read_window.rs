@@ -125,6 +125,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.report.partitions += 1;
         // A stream the server keeps open is read one micro-batch per call, not page by page.
         if let Some(streaming) = stream.streaming.as_deref() {
+            if !auxiliary && matches!(self.mode, Mode::Sample { .. }) {
+                self.report.sampled_streams.insert(index);
+            }
             return self.read_streaming_window(window, interval, collected, &streaming.settings);
         }
         // A full-refresh stream that continues starts after the last page an earlier attempt
@@ -145,12 +148,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let chunks_count = stream
                 .property_chunks()
                 .map_or(1, |(chunks, _)| chunks.len());
-            if !auxiliary
-                && let Mode::Sample { pages } = self.mode
-                && !self.usage.reserve_sample_pages(chunks_count, pages)
-            {
-                self.report.incomplete_sampling = true;
-                return Ok(WindowRead::Stop);
+            // A parent is read to find the partitions: it takes none of a sample's pages.
+            if !auxiliary && let Mode::Sample { pages } = self.mode {
+                if !self.usage.reserve_sample_pages(index, chunks_count, pages) {
+                    self.report.incomplete_sampling = true;
+                    return Ok(WindowRead::Stop);
+                }
+                self.report.sampled_streams.insert(index);
             }
             if chunks_count > 1 {
                 self.usage.reserve_pages(chunks_count, self.limits.pages)?;

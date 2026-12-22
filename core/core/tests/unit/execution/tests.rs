@@ -10644,6 +10644,45 @@ fn a_sample_hands_its_records_over_to_be_shown_and_a_check_calls_no_sink() {
     }
 }
 #[test]
+fn a_sample_reads_its_pages_of_each_stream_within_the_limits_of_the_run() {
+    let (mut source, _) = documents();
+    source["streams"]
+        .as_array_mut()
+        .unwrap()
+        .push(stream("other"));
+    source["check"]["stream_names"] = json!(["items", "other"]);
+    for index in 0..2 {
+        source["streams"][index]["reader"]["paging_rule"] = paginator("PageNumberPaging");
+    }
+    let pipeline = json!({"id":"test","streams":[
+        {"name":"items","sync_mode":"full_refresh"},
+        {"name":"other","sync_mode":"full_refresh"}
+    ]});
+    let plan = compile(&source, &pipeline).unwrap();
+    // Each page is full, so each stream has more to read after the one the sample takes.
+    let full = || (200, json!({"items":[{"id":1},{"id":2}]}));
+    let mode = Mode::Sample { pages: 1 };
+    let mut http = Http::new(vec![full(), full()]);
+    let (result, _) = run(&plan, &mut http, mode, &Limits::default());
+    let report = result.unwrap().report;
+    assert_eq!((report.requests, report.pages, report.records), (2, 2, 4));
+    assert_eq!(report.sampled_streams, [0, 1].into());
+    assert!(report.incomplete_sampling);
+    assert!(http.requests[0].url.contains("/items"));
+    assert!(http.requests[1].url.contains("/other"));
+
+    // `max_requests` bounds the sample as a whole, not each stream of it.
+    let limits = Limits {
+        requests: 1,
+        ..Limits::default()
+    };
+    let mut http = Http::new(vec![full(), full()]);
+    let (result, _) = run(&plan, &mut http, mode, &limits);
+    assert!(matches!(result, Err(ExecutionError::Budget)));
+    assert_eq!(http.requests.len(), 1);
+}
+
+#[test]
 fn budget_exhaustion_and_invalid_pages_never_admit_partial_page() {
     let (mut s, c) = documents();
     s["streams"][0]["reader"]["paging_rule"] = paginator("PageNumberPaging");

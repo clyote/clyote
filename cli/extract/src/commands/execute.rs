@@ -463,6 +463,7 @@ fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) ->
     });
     if json {
         let mut value = serde_json::to_value(report).expect("report serializes");
+        value["streams_read"] = json!(streams_read(outcome).collect::<Vec<_>>());
         if show.is_some() {
             value["shown_records"] = Value::Array(shown.collect());
         }
@@ -499,10 +500,27 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
     lines.join("\n")
 }
 
+/// The streams the sample read pages of, as the source names them, in source order.
+fn streams_read(outcome: &Exercised) -> impl Iterator<Item = &String> {
+    outcome
+        .report
+        .sampled_streams
+        .iter()
+        .filter_map(|index| outcome.streams.get(index))
+}
+
 fn sample_summary(outcome: &Exercised) -> [String; 2] {
     let report = &outcome.report;
+    let names: Vec<String> = streams_read(outcome)
+        .map(|name| format!("`{}`", table::clean(&stream_label(name))))
+        .collect();
+    let of_streams = match names.as_slice() {
+        [] => String::new(),
+        [name] => format!(" of stream {name}"),
+        names => format!(" of streams {}", names.join(", ")),
+    };
     let mut summary = format!(
-        "Read {} from {}.",
+        "Read {} from {}{of_streams}.",
         counted(report.records, "record"),
         counted(report.pages, "page")
     );

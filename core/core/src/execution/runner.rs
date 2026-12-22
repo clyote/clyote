@@ -1074,9 +1074,6 @@ impl ExecutionPlan {
                     if matches!(mode, Mode::Check) {
                         runner.report.checked_streams += 1;
                     }
-                    if runner.report.incomplete_sampling && !matches!(mode, Mode::Check) {
-                        break;
-                    }
                 }
                 if let (Some(dest), Some(src)) = (
                     repair_source_count.as_mut(),

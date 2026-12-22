@@ -163,6 +163,10 @@ pub struct ExecutionReport {
     #[serde(skip)]
     pub(crate) more_pages_by_stream: BTreeMap<usize, (String, crate::more_pages::Ended)>,
     pub incomplete_sampling: bool,
+    /// The streams a sample read pages of, by source index; the parents read to find partitions
+    /// are not among them. The result of `sample` names them.
+    #[serde(skip)]
+    pub sampled_streams: BTreeSet<usize>,
     /// A checkpointed stream read the windows its run could hold and left the rest for the
     /// next run, which continues from this run's cursor.
     pub windows_remaining: bool,
@@ -271,6 +275,7 @@ impl ExecutionReport {
             last_ignored_status: _,
             more_pages_by_stream,
             incomplete_sampling,
+            sampled_streams,
             // Set from the soft stops below: a worker takes no checkpoints.
             windows_remaining: _,
             soft_stops,
@@ -334,6 +339,7 @@ impl ExecutionReport {
             self.more_pages_by_stream.entry(stream).or_insert(evidence);
         }
         self.incomplete_sampling |= incomplete_sampling;
+        self.sampled_streams.extend(sampled_streams);
         for (stream, windows_left) in soft_stops {
             self.soft_stops.insert(stream, windows_left);
             self.windows_remaining = true;

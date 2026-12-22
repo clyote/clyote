@@ -72,13 +72,17 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
     };
     assert_eq!(
         format_sample_report(&outcome, false, None),
-        "Read 1 record from 1 page. It matches the schema.\nNothing was written. The destination was not checked."
+        "Read 1 record from 1 page of stream `items`. It matches the schema.\nNothing was written. The destination was not checked."
     );
     let json = format_sample_report(&outcome, true, None);
     assert!(!json.contains("shown_records"), "{json}");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&json).unwrap()["incomplete_sampling"],
         true
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()["streams_read"],
+        serde_json::json!(["items"])
     );
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&json).unwrap()["source_schema_observations"]["0"],
@@ -135,7 +139,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
     observation.mismatching = 3;
     assert!(
         format_sample_report(&outcome, false, None).starts_with(
-            "Read 200 records from 2 pages. 3 of 200 compared did not match the schema: 3 in stream `items`."
+            "Read 200 records from 2 pages of stream `items`. 3 of 200 compared did not match the schema: 3 in stream `items`."
         )
     );
 
@@ -207,6 +211,7 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
     let mut report = ExecutionReport::default();
     report.records = 2;
     report.pages = 2;
+    report.sampled_streams = [0, 1].into();
     report.source_schema_observations.insert(
         1,
         serde_json::from_value(serde_json::json!({"examined": 1, "matching": 0, "mismatching": 1}))
@@ -238,6 +243,10 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
         "{text}"
     );
     assert!(text.contains("1 in stream `show/listepisodes`."), "{text}");
+    assert!(
+        text.contains("pages of streams `listcharacters`, `show/listepisodes`."),
+        "{text}"
+    );
     // For a program the key stays as it is stored.
     let json = format_sample_report(&outcome, true, Some(1));
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
