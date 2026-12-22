@@ -1215,9 +1215,8 @@ fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command
     let workspace = Workspace::new();
     let (port, certificate) = api(&workspace.0);
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args([
-            "create", "pipeline", "orders", "--stream", "orders", "--yes",
-        ])
+        // No --stream: the last part of the path names it.
+        .args(["create", "pipeline", "orders", "--yes"])
         .args(["--url", &format!("https://localhost:{port}/v1/orders")])
         .args(["--destination", "local", "--destination-value"])
         .arg(format!("path={}", workspace.0.join("data").display()))
@@ -1229,6 +1228,7 @@ fn the_address_of_a_list_becomes_a_source_a_pipeline_and_a_sample_in_one_command
         .unwrap();
     success(&output);
     let told = String::from_utf8_lossy(&output.stderr);
+    assert!(told.contains("The stream is named `orders`"), "{told}");
     assert!(told.contains("The records are under `data`"), "{told}");
     assert!(told.contains("2 record(s) from one page"), "{told}");
     assert!(told.contains("Fields: id, status"), "{told}");

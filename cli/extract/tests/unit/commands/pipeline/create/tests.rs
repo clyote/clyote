@@ -313,15 +313,6 @@ fn without_a_terminal_a_missing_name_or_source_names_its_option() {
     assert!(text.contains("create pipeline NAME"), "{text}");
     let text = refusal(create(bare(&bundle, &["support"]), &mut script, false));
     assert!(text.contains("--from-openapi FILE|URL"), "{text}");
-    let text = refusal(create(
-        bare(
-            &bundle,
-            &["support", "--url", "https://api.example.test/v1/orders"],
-        ),
-        &mut script,
-        false,
-    ));
-    assert!(text.contains("--stream NAME"), "{text}");
     assert!(script.asked.is_empty());
     assert!(!bundle.0.join("pipelines").exists());
 }

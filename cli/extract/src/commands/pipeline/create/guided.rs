@@ -353,10 +353,15 @@ fn draft_from_url(
             )
         })?,
     };
+    if args.stream.is_empty() && !asking {
+        // Nobody to ask: the name a terminal would have suggested.
+        let usual = stream_name_of(&path);
+        prompter.tell(&format!(
+            "The stream is named `{usual}`, after the path; --stream NAME gives another"
+        ));
+        args.stream.push(usual);
+    }
     if args.stream.is_empty() {
-        if !asking {
-            return Err(missing("/streams", "Give --stream NAME with --url."));
-        }
         let usual = stream_name_of(&path);
         let name = ask(
             prompter,

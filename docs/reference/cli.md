@@ -199,7 +199,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `NAME` | The Pipeline's `id` and folder name. It names the state, so it is chosen, never derived. |
 | `--source <id>` | An id `list manifests` shows. A shipped manifest is copied into `manifests/<id>/` and pinned in `product.lock`. |
 | `--from-openapi FILE\|URL` | An OpenAPI 3 document. Its manifest is written under the Pipeline's name. |
-| `--url URL` | The URL of one list of an API, with `--stream NAME`; or its base URL, with `--stream NAME=PATH`. Its manifest is written under the Pipeline's name. |
+| `--url URL` | The URL of one list of an API, whose last path part names the stream unless `--stream NAME` does; or its base URL, with `--stream NAME=PATH`. Its manifest is written under the Pipeline's name. |
 | `--auth`, `--auth-header`, `--auth-param`, `--header NAME=VALUE` | With `--url`: as for `create manifest`. |
 | `--records-path FIELD[.FIELD]` | With `--url`: where the records are in a response, when it is not found. |
 | `--destination <id>` | An id `list destinations` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
