@@ -58,7 +58,7 @@ pub(crate) struct AddArgs {
     /// The output table's key, COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "enrich-key", value_name = "COLUMNS")]
     enrich_key: Option<String>,
-    /// The Vertex model, PROJECT/LOCATION/NAME.
+    /// The model the stage calls, PROJECT/LOCATION/NAME.
     #[arg(long = "enrich-model", value_name = "P/L/N")]
     enrich_model: Option<String>,
     /// The most tokens, input plus output, the stage may use.

@@ -233,7 +233,7 @@ impl serde::Serialize for CleanYamlValue<'_> {
 /// A declared stream: its namespace, its name and its position in `streams`.
 pub(super) type DeclaredStream = (Option<String>, String, usize);
 
-/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote read --stream`
+/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote sample --all --stream`
 /// writes it. Each is its namespace, its name and its position in `streams`. A name that streams
 /// of several namespaces share names all of them.
 pub(super) fn locate_streams(
