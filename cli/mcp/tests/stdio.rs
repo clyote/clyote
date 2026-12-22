@@ -2155,18 +2155,14 @@ fn status_refuses_a_destination_that_needs_a_secret_to_read() {
         "api_version: clyote/v1\nkind: pipeline\nid: fase1-bearer\nsource:\n  manifest: probe\ndestination:\n  manifest: s3\n  config:\n    bucket: offline-example\n    format: parquet\n",
     );
     write(&work, "manifests/probe/manifest.yaml", PROBE_MANIFEST);
-    let run_id = "00000000-0000-4000-8000-000000000001";
     let mut session = Session::start(&dir, &[], &[]);
-    let refused = session.call(
-        "status",
-        json!({"run_id": run_id, "pipeline": "pipelines/pipeline.yaml"}),
-    );
+    let refused = session.call("status", json!({"pipeline": "pipelines/pipeline.yaml"}));
     assert_eq!(
         codes(&refused),
         ["CLY-MCP-DESTINATION-TYPE-REFUSED"],
         "{refused}"
     );
-    let missing_pipeline = session.call("status", json!({"run_id": run_id}));
+    let missing_pipeline = session.call("status", json!({}));
     assert_eq!(
         codes(&missing_pipeline),
         ["CLY-MCP-ARGUMENT-INVALID"],
@@ -2178,7 +2174,7 @@ fn status_refuses_a_destination_that_needs_a_secret_to_read() {
     );
     let removed_database = session.call(
         "status",
-        json!({"run_id": run_id, "pipeline": "pipelines/pipeline.yaml", "database": "x.duckdb"}),
+        json!({"pipeline": "pipelines/pipeline.yaml", "database": "x.duckdb"}),
     );
     assert_eq!(
         codes(&removed_database),
@@ -2192,16 +2188,25 @@ fn status_refuses_a_destination_that_needs_a_secret_to_read() {
     );
     let removed_pipeline_id = session.call(
         "status",
-        json!({"pipeline_id": "fase1-bearer", "run_id": run_id, "pipeline": "pipelines/pipeline.yaml"}),
+        json!({"pipeline_id": "fase1-bearer", "pipeline": "pipelines/pipeline.yaml"}),
     );
     assert_eq!(codes(&removed_pipeline_id), ["CLY-MCP-ARGUMENT-INVALID"]);
     assert_eq!(
         removed_pipeline_id["structuredContent"]["diagnostics"][0]["path"],
         "/arguments/pipeline_id"
     );
-    let invalid_run = session.call(
+    // `status` lists runs; one run by its id is `show_run`.
+    let run_id = session.call(
         "status",
-        json!({"run_id": "--help", "pipeline": "pipelines/pipeline.yaml"}),
+        json!({"run_id": "r", "pipeline": "pipelines/pipeline.yaml"}),
+    );
+    assert_eq!(
+        run_id["structuredContent"]["diagnostics"][0]["path"],
+        "/arguments/run_id"
+    );
+    let invalid_run = session.call(
+        "show_run",
+        json!({"run": "--help", "pipeline": "pipelines/pipeline.yaml"}),
     );
     assert_eq!(invalid_run["isError"], true, "{invalid_run}");
     assert_eq!(
@@ -2560,7 +2565,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         (
             "run",
-            json!({"pipeline": "pipelines/local-pipeline.yaml", "plan": true}),
+            json!({"pipeline": "pipelines/enrich-pipeline.yaml", "plan": true}),
         ),
         (
             "run",
@@ -3411,7 +3416,7 @@ fn the_audit_line_of_a_failed_run_carries_the_code_of_its_error_object() {
     let work = dir.join("work");
     let source = MockSource::start();
     install(&work, "bearer", &source);
-    // A run id that is no UUID, so `status` fails before it opens any destination.
+    // A run id that is no UUID, so `show_run` fails before it opens any destination.
     write(
         &work,
         "pipelines/gcs-pipeline.yaml",
@@ -3435,8 +3440,8 @@ fn the_audit_line_of_a_failed_run_carries_the_code_of_its_error_object() {
         json!({"pipeline": "pipelines/pipeline.yaml", "idempotency_key": "has a space"}),
     );
     session.call(
-        "status",
-        json!({"run_id": "--help", "pipeline": "pipelines/gcs-pipeline.yaml"}),
+        "show_run",
+        json!({"run": "--help", "pipeline": "pipelines/gcs-pipeline.yaml"}),
     );
     session.finish();
 
@@ -3460,7 +3465,7 @@ fn the_audit_line_of_a_failed_run_carries_the_code_of_its_error_object() {
         "{}",
         lines[0]
     );
-    assert_eq!(lines[1]["tool"], "status");
+    assert_eq!(lines[1]["tool"], "show_run");
     assert_eq!(
         lines[1]["outcome"]["codes"],
         json!(["CLY-STATUS-RUN-ID-INVALID"]),

@@ -174,7 +174,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_pipeline",
         title: "Create a pipeline",
-        description: "`clyote create pipeline`: write the pipeline that connects a source manifest to a destination. Secrets are references. Existing files are replaced only with `force`.",
+        description: "`clyote create pipeline`: write the pipeline that connects a manifest to a destination. Secrets are references. Existing files are replaced only with `force`.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -227,7 +227,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: write a source manifest from a URL and streams, or from an OpenAPI 3 document in the working directory, and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
+        description: "`clyote create manifest`: write a manifest from a URL and streams, or from an OpenAPI 3 document in the working directory, and return its YAML. Writes no file, sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,

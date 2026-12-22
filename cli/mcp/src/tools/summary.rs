@@ -193,6 +193,18 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
     }
 }
 
+/// The arguments whose value is a file or a directory.
+const PATH_ARGUMENTS: [&str; 8] = [
+    "pipeline",
+    "manifest",
+    "dir",
+    "input",
+    "from_openapi",
+    "from_plan",
+    "draft",
+    "descriptor",
+];
+
 /// The first diagnostic of a failure: its code, where it is and what to do.
 fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
     let listed = body["diagnostics"]
@@ -224,7 +236,10 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
     // A refusal of the server points at an argument of the call; a command points into one of the
     // documents of the Pipeline, by its kind.
     let file = match path.and_then(|path| path.strip_prefix("/arguments/")) {
-        Some(argument) => arguments.get(argument).and_then(Value::as_str),
+        Some(argument) => arguments
+            .get(argument)
+            .and_then(Value::as_str)
+            .filter(|_| PATH_ARGUMENTS.contains(&argument)),
         None => match diagnostic["document"].as_str() {
             None | Some("pipeline") => arguments.get("pipeline").and_then(Value::as_str),
             Some(kind) => {
@@ -312,7 +327,7 @@ fn next(
             "`base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
         }
         ("ok", "create_manifest") if manifest_holds(body, "# GAP:") => {
-            "Complete the `# GAP:` lines of `manifest`, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
+            "Read the `# GAP:` lines of `manifest` and complete what the API needs, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
         }
         ("ok", "create_manifest") => {
             "Save `manifest` as manifests/<name>/manifest.yaml, then call create_pipeline."
@@ -522,7 +537,7 @@ mod tests {
         let draft =
             "# GAP: url_base: replace placeholder\nbase_url: https://api.example.invalid/\n";
         assert!(next("create_manifest", draft).starts_with("`base_url`"));
-        assert!(next("create_manifest", "# GAP: auth\n").starts_with("Complete"));
+        assert!(next("create_manifest", "# GAP: auth\n").starts_with("Read the `# GAP:`"));
         assert!(next("create_manifest", "id: a\n").starts_with("Save"));
         let missed = "# GAP: pagination for stream 'a' was not detected\n";
         assert!(next("detect_pagination", missed).starts_with("No pagination was found"));
@@ -575,5 +590,10 @@ mod tests {
         assert_eq!(result["cause"]["file"], "../x");
         assert!(result["cause"]["fix"].is_string(), "{result}");
         assert!(result.get("next").is_none(), "{result}");
+        let refused = json!({"diagnostics": [{
+            "code": "CLY-MCP-ARGUMENT-INVALID", "path": "/arguments/run_id", "message": "m"
+        }]});
+        let result = summarized("status", json!({"run_id": "r"}), refused, true);
+        assert!(result["cause"].get("file").is_none(), "{result}");
     }
 }

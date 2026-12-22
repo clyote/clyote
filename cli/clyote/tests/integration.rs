@@ -183,16 +183,14 @@ fn the_mcp_server_finds_every_command_in_its_own_executable() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let line = text(&output.stderr);
     assert!(line.contains("; clyote built in;"), "{line}");
-    for (word, held) in [
-        ("transform", cfg!(feature = "transform")),
-        ("enrich", cfg!(feature = "enrich")),
-        ("ops", cfg!(feature = "ops")),
+    // The transform stages have no command a person types, so the line does not name one.
+    for (part, held) in [
+        ("transform stage", cfg!(feature = "transform")),
+        ("clyote enrich", cfg!(feature = "enrich")),
+        ("clyote ops", cfg!(feature = "ops")),
     ] {
         let expected = if held { "built in" } else { "not found" };
-        assert!(
-            line.contains(&format!("clyote {word} {expected};")),
-            "{line}"
-        );
+        assert!(line.contains(&format!("; {part} {expected};")), "{line}");
     }
 }
 

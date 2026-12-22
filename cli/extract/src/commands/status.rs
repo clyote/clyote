@@ -102,9 +102,10 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         if let Some(stage) = &args.stage {
             stages.retain(|entry| entry["stage"] == stage.as_str());
         }
-        // A `view` or `files` source commits nothing of its own: its runs are its stages'.
+        // A `view` or `files` source commits nothing of its own: its runs are its stages'. A
+        // stage that is asked about answers even before it has run.
         if value["code"] == PIPELINE_NOT_FOUND
-            && stages.iter().any(|stage| stage["last_run"].is_object())
+            && (args.stage.is_some() || stages.iter().any(|stage| stage["last_run"].is_object()))
         {
             (exit_code, value) = (EXIT_SUCCESS, only_stages(args.pipeline.as_deref()));
         }
