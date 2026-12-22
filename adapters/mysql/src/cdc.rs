@@ -38,6 +38,7 @@ use mysql_async::{BinlogStreamRequest, Conn, Opts, Row, Value as MysqlValue};
 use serde_json::{Map, Value, json};
 
 use crate::cdc_log::{self, Change, LogReading};
+use crate::charset;
 use crate::source::{bit_value, exact_decimal, mysql_type_to_json_schema, row_to_json};
 use crate::sql;
 use crate::table_layout::{self, Saved};
@@ -666,14 +667,15 @@ fn open_snapshot(session: &mut dyn CaptureSession) -> Result<BinlogCoord, Execut
 }
 
 /// Each column of a table with its declared type, in the order a row of the log holds them.
-/// Generated and invisible columns are among them.
+/// Generated and invisible columns are among them. The type of a text column carries its
+/// character set ([`charset::declared`]).
 fn load_column_metadata(
     session: &mut dyn CaptureSession,
     database: &str,
     table: &str,
 ) -> Result<Vec<(String, String)>, ExecutionError> {
     let rows = session.text_rows(&format!(
-        "SELECT column_name, column_type FROM information_schema.columns \
+        "SELECT column_name, column_type, character_set_name FROM information_schema.columns \
          WHERE table_schema = {} AND table_name = {} ORDER BY ordinal_position",
         text_literal(database),
         text_literal(table)
@@ -682,11 +684,50 @@ fn load_column_metadata(
         .map(|row| {
             let mut cells = row.into_iter();
             match (cells.next().flatten(), cells.next().flatten()) {
-                (Some(name), Some(column_type)) => Ok((name, column_type)),
+                (Some(name), Some(column_type)) => {
+                    let set = cells.next().flatten();
+                    Ok((name, charset::declared(column_type, set.as_deref())))
+                }
                 _ => Err(ExecutionError::Response),
             }
         })
         .collect()
+}
+
+/// The database and the table of one selected stream, and the columns the pipeline lists for it.
+pub(crate) fn stream_table(
+    plan: &[Value],
+    source_index: usize,
+) -> Result<(&str, &str, Option<Vec<String>>), ExecutionError> {
+    let query = plan
+        .get(source_index)
+        .ok_or(ExecutionError::Configuration)?;
+    let database = query["database"]
+        .as_str()
+        .filter(|s| sql::valid_identifier(s))
+        .ok_or(ExecutionError::Configuration)?;
+    let table = query["table"]
+        .as_str()
+        .filter(|s| valid_identifier(s))
+        .ok_or(ExecutionError::Configuration)?;
+    let columns = clyote_core::sources::columns::from_plan(query)?;
+    Ok((database, table, columns))
+}
+
+/// What the table of a stream needs before anything is read. A stream that is not incremental
+/// takes a snapshot, which the server converts, and reads no log.
+pub(crate) fn require_captured_table(
+    session: &mut dyn CaptureSession,
+    database: &str,
+    table: &str,
+    listed: Option<&[String]>,
+    incremental: bool,
+) -> Result<(), ExecutionError> {
+    if incremental {
+        let columns = load_column_metadata(session, database, table)?;
+        charset::require_decodable(&format!("{database}.{table}"), &columns, listed)?;
+    }
+    Ok(())
 }
 
 /// What the run has delivered, counted against its limits.
@@ -764,22 +805,22 @@ pub(crate) fn execute_cdc(
     let mut delivered = Delivered::default();
     let selected_streams = context.selected_streams.clone();
 
-    for selected in selected_streams {
-        let query = plan
-            .get(selected.source_index)
-            .ok_or(ExecutionError::Configuration)?;
-        let database = query["database"]
-            .as_str()
-            .filter(|s| sql::valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
-        let table = query["table"]
-            .as_str()
-            .filter(|s| valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
+    // Every stream is looked at before any is read, so a refusal comes before any data.
+    for selected in &selected_streams {
+        let (database, table, listed) = stream_table(plan, selected.source_index)?;
+        require_captured_table(
+            &mut ConnSession { runtime, conn },
+            database,
+            table,
+            listed.as_deref(),
+            selected.source_mode == SourceSyncMode::Incremental,
+        )?;
+    }
 
+    for selected in selected_streams {
         // The columns the pipeline lists for the stream. The snapshot selects only them; a binlog
-        // row image carries every column, so the others are dropped after decoding.
-        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
+        // row image carries every column, so only they are decoded from it.
+        let (database, table, selected_columns) = stream_table(plan, selected.source_index)?;
         let select_list =
             clyote_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
         // Only an incremental stream of a run that keeps positions has one. A full refresh, a
@@ -881,6 +922,7 @@ pub(crate) fn execute_cdc(
                         "A row event at {cursor_str} could not be decoded"
                     ))
                 };
+                let at = format!("table {label} at {cursor_str}");
                 for pair in re.rows(tme) {
                     let (before, after) = pair.map_err(|_| undecoded())?;
                     let row_img = match op {
@@ -888,10 +930,14 @@ pub(crate) fn execute_cdc(
                         _ => after.or(before),
                     };
                     let row_img = row_img.ok_or_else(undecoded)?;
-                    let mut obj = binlog_row_to_map(row_img, &columns, &slots, width)?;
-                    if let Some(listed) = &selected_columns {
-                        clyote_core::sources::columns::retain_record(&mut obj, listed);
-                    }
+                    let mut obj = binlog_row_to_map(
+                        row_img,
+                        &columns,
+                        &slots,
+                        width,
+                        selected_columns.as_deref(),
+                        &at,
+                    )?;
                     obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
                     obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
                     obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
@@ -988,11 +1034,15 @@ pub(crate) fn execute_cdc(
 /// a column without a place was added after the row was written and stays null. A column the
 /// event left out of its image (a minimal or no-blob row image) is not a null, and a partial JSON
 /// update is not a value, so either one fails the run and the binlog position is not proposed.
+/// Only the columns of `listed` are decoded, when the pipeline lists some. `at` names the table
+/// and the position, for a value that cannot be read.
 fn binlog_row_to_map(
     mut row: BinlogRow,
     columns: &[(String, String)],
     slots: &[Option<usize>],
     width: usize,
+    listed: Option<&[String]>,
+    at: &str,
 ) -> Result<Map<String, Value>, ExecutionError> {
     // An image holds only the columns it carries, so one that leaves some out is shorter than
     // the table map's width, and its positions are not the table's.
@@ -1001,14 +1051,20 @@ fn binlog_row_to_map(
     }
     let mut map = Map::with_capacity(columns.len());
     for ((col_name, col_type), slot) in columns.iter().zip(slots) {
+        let wanted = listed.is_none_or(|listed| listed.contains(col_name));
         let val = match slot {
             None => Value::Null,
             Some(index) => match row.take(*index) {
                 Some(BinlogValue::JsonDiff(_)) | None => return Err(ExecutionError::Response),
-                Some(bv) => binlog_value_to_json(bv, col_type)?,
+                Some(bv) if wanted => binlog_value_to_json(bv, col_type).map_err(|why| {
+                    cdc_log::unreadable(&format!("The value of column {col_name} of {at} {why}"))
+                })?,
+                Some(_) => continue,
             },
         };
-        map.insert(col_name.clone(), val);
+        if wanted {
+            map.insert(col_name.clone(), val);
+        }
     }
     Ok(map)
 }
@@ -1016,7 +1072,8 @@ fn binlog_row_to_map(
 /// One value of a row image as a table read gives it. The log carries the stored form: an
 /// `enum` as its number, a `set` as its bits, a `timestamp` as seconds since 1970 and a `binary`
 /// without its trailing zeros.
-fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, ExecutionError> {
+/// The error is why the value cannot be read, as the end of a sentence about it.
+fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, &'static str> {
     let lower = col_type.to_ascii_lowercase();
     Ok(match bv {
         BinlogValue::Jsonb(j) => serde_json::Value::try_from(j).unwrap_or(Value::Null),
@@ -1028,7 +1085,7 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
                 if lower == "tinyint(1)" {
                     Value::Bool(n != 0)
                 } else if lower.starts_with("enum(") {
-                    Value::String(enum_label(col_type, n)?)
+                    Value::String(enum_label(col_type, n).map_err(|_| "is no label of its type")?)
                 } else {
                     json!(n)
                 }
@@ -1044,14 +1101,16 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
                 if lower.starts_with("decimal") || lower.starts_with("numeric") {
                     exact_decimal(&bytes)
                 } else if lower.starts_with("set(") {
-                    Value::String(set_labels(col_type, &bytes)?)
+                    Value::String(
+                        set_labels(col_type, &bytes).map_err(|_| "is no set of its labels")?,
+                    )
                 } else if lower.starts_with("timestamp") {
-                    epoch_timestamp(&bytes)?
+                    epoch_timestamp(&bytes).map_err(|_| "is not a time")?
                 } else if lower.starts_with("year") {
                     let year: u16 = std::str::from_utf8(&bytes)
                         .ok()
                         .and_then(|text| text.parse().ok())
-                        .ok_or(ExecutionError::Response)?;
+                        .ok_or("is not a year")?;
                     // The decoder adds 1900 to the stored byte, also to the zero year's.
                     json!(if year == 1900 { 0 } else { year })
                 } else if lower.starts_with("bit") {
@@ -1073,7 +1132,10 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
                 {
                     Value::String(base64::engine::general_purpose::STANDARD.encode(&bytes))
                 } else {
-                    Value::String(String::from_utf8_lossy(&bytes).into_owned())
+                    Value::String(
+                        charset::text(bytes, col_type)
+                            .ok_or("is not valid text of the column's character set")?,
+                    )
                 }
             }
             MysqlValue::Date(y, m, d, hh, mm, ss, us) => {
@@ -1199,6 +1261,8 @@ mod tests {
         grants: Vec<&'static str>,
         engine: Option<&'static str>,
         fail_on: Option<&'static str>,
+        /// Name, declared type and character set; none means the one column `id int`.
+        columns: Vec<(&'static str, &'static str, Option<&'static str>)>,
     }
 
     impl FakeSession {
@@ -1236,9 +1300,22 @@ mod tests {
                         .map(|engine| vec![vec![Some(engine.to_owned())]])
                         .unwrap_or_default()
                 }
-                columns if columns.starts_with("SELECT column_name, column_type") => {
-                    vec![vec![Some("id".to_owned()), Some("int".to_owned())]]
-                }
+                columns if columns.starts_with("SELECT column_name, column_type") => self
+                    .columns
+                    .iter()
+                    .map(|(name, column_type, charset)| {
+                        vec![
+                            Some((*name).to_owned()),
+                            Some((*column_type).to_owned()),
+                            charset.map(str::to_owned),
+                        ]
+                    })
+                    .chain(
+                        self.columns
+                            .is_empty()
+                            .then(|| vec![Some("id".to_owned()), Some("int".to_owned()), None]),
+                    )
+                    .collect(),
                 "SHOW BINARY LOG STATUS" | "SHOW MASTER STATUS" => {
                     vec![vec![
                         Some("binlog.000007".to_owned()),
@@ -1269,7 +1346,7 @@ mod tests {
                 "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
                 "START TRANSACTION WITH CONSISTENT SNAPSHOT",
                 "SHOW BINARY LOG STATUS",
-                "SELECT column_name, column_type FROM information_schema.columns \
+                "SELECT column_name, column_type, character_set_name FROM information_schema.columns \
                  WHERE table_schema = 'app' AND table_name = 'orders' ORDER BY ordinal_position",
                 "UNLOCK TABLES",
                 "SELECT * FROM `app`.`orders`",
@@ -1523,6 +1600,7 @@ mod tests {
 
     /// The places of the values of a row written under [`two_columns`].
     const BOTH: [Option<usize>; 2] = [Some(0), Some(1)];
+    const AT: &str = "table app.orders at binlog.000001:4";
 
     #[test]
     fn decoder_keeps_a_real_null_and_refuses_a_column_missing_from_the_image() {
@@ -1530,7 +1608,7 @@ mod tests {
             Some(BinlogValue::Value(MysqlValue::Int(7))),
             Some(BinlogValue::Value(MysqlValue::NULL)),
         ]);
-        let map = binlog_row_to_map(full, &two_columns(), &BOTH, 2).expect("full image");
+        let map = binlog_row_to_map(full, &two_columns(), &BOTH, 2, None, AT).expect("full image");
         assert_eq!(map["id"], json!(7));
         assert_eq!(map["doc"], Value::Null);
 
@@ -1540,7 +1618,7 @@ mod tests {
             image(vec![Some(BinlogValue::Value(MysqlValue::Int(7)))]),
         ] {
             assert!(matches!(
-                binlog_row_to_map(minimal, &two_columns(), &BOTH, 2),
+                binlog_row_to_map(minimal, &two_columns(), &BOTH, 2, None, AT),
                 Err(ExecutionError::Response)
             ));
         }
@@ -1553,9 +1631,68 @@ mod tests {
             Some(BinlogValue::JsonDiff(Vec::new())),
         ]);
         assert!(matches!(
-            binlog_row_to_map(partial, &two_columns(), &BOTH, 2),
+            binlog_row_to_map(partial, &two_columns(), &BOTH, 2, None, AT),
             Err(ExecutionError::Response)
         ));
+    }
+
+    fn bytes_image(bytes: &[u8]) -> BinlogRow {
+        image(vec![Some(BinlogValue::Value(MysqlValue::Bytes(
+            bytes.to_vec(),
+        )))])
+    }
+
+    #[test]
+    fn text_of_the_log_is_read_in_the_character_set_of_its_column() {
+        let column = |charset: &str| {
+            let column_type = charset::declared("varchar(20)".to_owned(), Some(charset));
+            [("name".to_owned(), column_type)]
+        };
+        let read = |columns: &[(String, String)], bytes: &[u8]| {
+            binlog_row_to_map(bytes_image(bytes), columns, &[Some(0)], 1, None, AT)
+        };
+        assert_eq!(
+            read(&column("latin1"), b"caf\xE9").unwrap()["name"],
+            json!("café")
+        );
+        assert_eq!(
+            read(&column("utf8mb4"), "café".as_bytes()).unwrap()["name"],
+            json!("café")
+        );
+        let Err(ExecutionError::SourceRefused(refusal)) = read(&column("utf8mb4"), b"caf\xE9")
+        else {
+            panic!("bytes that are no text were read");
+        };
+        assert_eq!(
+            refusal.detail,
+            "The value of column name of table app.orders at binlog.000001:4 is not valid text \
+             of the column's character set."
+        );
+        // A column the pipeline does not list is not decoded at all.
+        let listed = ["other".to_owned()];
+        let map = binlog_row_to_map(
+            bytes_image(b"\xE9"),
+            &column("utf8mb4"),
+            &[Some(0)],
+            1,
+            Some(&listed),
+            AT,
+        );
+        assert!(map.unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_character_set_that_is_not_read_is_refused_before_an_incremental_read() {
+        let check = |incremental: bool| {
+            let mut session = FakeSession {
+                columns: vec![("id", "int", None), ("title", "varchar(20)", Some("sjis"))],
+                ..FakeSession::default()
+            };
+            require_captured_table(&mut session, "app", "orders", None, incremental)
+        };
+        assert!(refused_with(check(true), charset::CHARSET_CODE));
+        // A snapshot is converted by the server.
+        check(false).unwrap();
     }
 
     #[test]
@@ -1593,7 +1730,7 @@ mod tests {
     #[test]
     fn decoder_takes_each_value_from_its_place() {
         let narrow = image(vec![Some(BinlogValue::Value(MysqlValue::Int(7)))]);
-        let map = binlog_row_to_map(narrow, &two_columns(), &[Some(0), None], 1)
+        let map = binlog_row_to_map(narrow, &two_columns(), &[Some(0), None], 1, None, AT)
             .expect("a column added after the event");
         assert_eq!(map["id"], json!(7));
         assert_eq!(map["doc"], Value::Null);
@@ -1604,7 +1741,8 @@ mod tests {
             Some(BinlogValue::Value(MysqlValue::Int(7))),
         ]);
         let one = [("id".to_owned(), "bigint".to_owned())];
-        let map = binlog_row_to_map(wider, &one, &[Some(1)], 2).expect("a dropped column");
+        let map =
+            binlog_row_to_map(wider, &one, &[Some(1)], 2, None, AT).expect("a dropped column");
         assert_eq!(map.len(), 1);
         assert_eq!(map["id"], json!(7));
     }

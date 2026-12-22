@@ -1265,15 +1265,14 @@ fn check_cdc(
     crate::cdc::require_snapshot_privilege(&mut session)?;
     crate::cdc::require_replication_privileges(&mut session)?;
     for stream in selected {
-        let query = plan
-            .get(stream.source_index)
-            .ok_or(ExecutionError::Configuration)?;
-        let database = query["database"]
-            .as_str()
-            .ok_or(ExecutionError::Configuration)?;
-        let table = query["table"]
-            .as_str()
-            .ok_or(ExecutionError::Configuration)?;
+        let (database, table, listed) = crate::cdc::stream_table(plan, stream.source_index)?;
+        crate::cdc::require_captured_table(
+            &mut session,
+            database,
+            table,
+            listed.as_deref(),
+            stream.source_mode == SourceSyncMode::Incremental,
+        )?;
         crate::cdc::require_snapshot_engine(&mut session, database, table)?;
     }
     Ok(())

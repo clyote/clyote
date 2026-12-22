@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-941 codes in 111 families.
+942 codes in 111 families.
 
 ## adapter
 
@@ -885,6 +885,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-MYSQL-CDC-CHARSET` | A column of a MySQL change capture has a character set whose text in the binary log Clyote does not decode. | Convert the column to utf8mb4, leave it out of the stream's columns, or read the table with replication_method standard. |
 | `CLY-MYSQL-CDC-PRIVILEGE` | The MySQL user of a source with change capture lacks a privilege that capture needs. | Grant the privilege the message names to the user of source.secrets, then run check again. |
 | `CLY-MYSQL-CDC-SETTINGS` | The MySQL server does not write its binary log as change capture needs it. | Change the server setting the message names, or read the tables with replication_method standard. |
 | `CLY-MYSQL-CONFIG-INVALID` | The MySQL source pipeline has a missing or invalid config object. | Provide host, database, and username in source.config. |
