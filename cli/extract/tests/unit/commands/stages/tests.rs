@@ -195,7 +195,7 @@ fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
     let blocked = std::env::temp_dir().join(format!("stage-{}", Uuid::new_v4()));
     std::fs::write(
         &blocked,
-        "#!/bin/sh\necho '{\"status\":\"waiting_for_taxonomy\",\"outputs\":[],\"outputs_written\":false,\"waiting_operations\":[\"kinds.kind\"]}'\n",
+        "#!/bin/sh\necho '{\"status\":\"waiting_for_taxonomy\",\"outputs\":[],\"outputs_written\":false,\"waiting_operations\":[\"kind\"]}'\n",
     )
     .unwrap();
     std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -250,9 +250,12 @@ fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
     assert_eq!(
         terminal.0,
         [
-            "Stage notes (enrich): waiting for a taxonomy: kinds.kind. Nothing was read or written.",
-            "Stage summary (transform): not run: it reads stage notes, which waits for a taxonomy and has written nothing yet.",
-            "Stage report (transform): not run: it reads stage summary, which waits for a taxonomy and has written nothing yet.",
+            "Stage notes (enrich): waiting for a taxonomy: kind. Nothing was read or written.".to_owned(),
+            format!(
+                "Stage notes needs approved labels for kind: {CLI} enrich taxonomy propose orders --stage notes --operation kind (it ends with the approve command)."
+            ),
+            "Stage summary (transform): not run: it reads stage notes, which waits for a taxonomy and has written nothing yet.".to_owned(),
+            "Stage report (transform): not run: it reads stage summary, which waits for a taxonomy and has written nothing yet.".to_owned(),
         ]
     );
     std::fs::remove_file(blocked).unwrap();

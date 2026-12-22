@@ -421,7 +421,7 @@ fn check_output(
 /// declares: what `run` refuses before it reads a row. Empty when the schema gives the table's
 /// columns, and one finding without a column when it does not for another reason.
 pub(crate) fn column_type_findings(spec: &OutputSpec) -> Vec<Finding> {
-    if clyote_formats::declared_table_schema(&spec.schema, false).is_ok() {
+    if committed_columns(&spec.schema).is_some() {
         return Vec::new();
     }
     let at = format!("/transform/outputs/{}/schema", spec.table);
