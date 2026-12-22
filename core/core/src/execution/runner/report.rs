@@ -34,6 +34,10 @@ pub struct CursorValues {
     /// Records with no readable cursor value: missing, null, empty, or in a form
     /// `incremental.read_formats` does not name. They are written and do not move the cursor.
     pub unreadable: usize,
+    /// Records whose value was read, the ones a client-side filter then removed included.
+    pub readable: usize,
+    /// Of the unreadable ones, those with a value in a form the cursor does not read.
+    pub other_form: usize,
     /// A record's time is finer than `incremental.granularity`, the gap between two windows.
     pub finer_than_granularity: bool,
     /// A record's time is finer than the format the cursor is sent in, under `append`.
@@ -44,6 +48,8 @@ impl CursorValues {
     /// Add what another read saw of the same stream.
     pub fn merge(&mut self, other: Self) {
         self.unreadable = self.unreadable.saturating_add(other.unreadable);
+        self.readable = self.readable.saturating_add(other.readable);
+        self.other_form = self.other_form.saturating_add(other.other_form);
         self.finer_than_granularity |= other.finer_than_granularity;
         self.finer_than_format |= other.finer_than_format;
     }

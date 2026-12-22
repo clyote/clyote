@@ -116,7 +116,7 @@ A datetime cursor ends its window at the instant the run started, however long t
 
 `format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor. `validate` and `run` warn about it.
 
-A record whose cursor is missing, null or in a form that `read_formats` does not name is delivered and does not move the cursor, and the run says how many there were. A page that holds such a form and not one value that can be read stops the run with `CLY-EXECUTION-CURSOR-UNREADABLE`.
+A record whose cursor is missing, null or in a form that `read_formats` does not name is delivered and does not move the cursor, and the run says how many there were. When a page holds two or more values in such a form and none that can be read, or the whole read of the stream finds none, the run stops with `CLY-EXECUTION-CURSOR-UNREADABLE`.
 
 ### 3. OAuth2 + Parent-Child `resolve`
 ```yaml

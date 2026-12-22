@@ -17,7 +17,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A change to `protect` or `protect_key` on a stream with written rows is refused unless an overwrite or a state reset takes it. Table destinations are not checked after a reset, and ClickHouse, Kafka, Pub/Sub and Google Sheets destinations are not checked at all. A run that changed it and failed keeps the stream to that `protect` until one commits.
 - A `drop` or `hash` that would remove or retype a column another stream keeps in a shared `output.schema` is refused.
 
-## [0.3.0] - 2026-12-22
+## [0.3.0] - 2026-12-23
 
 One command, one name for each action, and one Pipeline file for extraction, transform and enrich.
 
@@ -123,7 +123,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - MySQL change capture read text in `latin1` as UTF-8, and a JSON document with a decimal or a date ended the run. Text is read in the character set of its column, and a set it does not know is refused (`CLY-MYSQL-CDC-CHARSET`). A table that does not exist is refused (`CLY-MYSQL-CDC-TABLE-MISSING`).
 - A MySQL date that no calendar has, such as `0000-00-00`, was null and nothing said so. It is counted by column and warned about.
 - A run on several workers (`--parallel`) lost some of their counts and warnings, and `schema_drift.undeclared: refuse` did not refuse.
-- A record whose cursor cannot be read was delivered without a word. The run says how many there were, and a page with no cursor that can be read stops it (`CLY-EXECUTION-CURSOR-UNREADABLE`).
+- A record whose cursor cannot be read was delivered without a word. The run says how many there were, and it stops when a page, or the whole read, holds dates in another form and none it can read (`CLY-EXECUTION-CURSOR-UNREADABLE`).
 - A read by page token that ended while the response showed more pages warns, as a read without pagination does.
 - A small CSV, JSON, Avro or Excel file made to ask for gigabytes of memory could end the process. The readers count the memory before they use it.
 - `clyote mcp --allow-destination-location` compared only the name of a bucket, so a destination with an `endpoint` of its own passed under a listed name. Such an address needs an entry of its own now ([Allow-lists](docs/operations/mcp.md#the-guard)).

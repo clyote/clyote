@@ -1214,6 +1214,9 @@ impl ExecutionPlan {
             for (index, fields) in std::mem::take(&mut report.undeclared_fields) {
                 self.settle_undeclared_unit(index, &fields)?;
             }
+            for (&index, seen) in &report.cursor_values_by_stream {
+                self.require_readable_cursor(index, seen)?;
+            }
             for (&index, &count) in &report.coerced_values {
                 self.note_coerced_values(index, count);
             }

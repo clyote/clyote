@@ -77,6 +77,16 @@ impl execution::ExecutionPlan {
         found
     }
 
+    /// Refuse a read of stream `index` that met values in another form and not one it could read:
+    /// the saved cursor would never move again. Values that are all missing or null are only
+    /// counted: that is a normal record.
+    pub(super) fn require_readable_cursor(&self, index: usize, seen: &CursorValues) -> Result<()> {
+        if seen.readable == 0 && seen.other_form > 0 {
+            return Err(unreadable(&self.streams[index]));
+        }
+        Ok(())
+    }
+
     /// Note for the caller what the cursor values of stream `index` showed in the whole run.
     pub(super) fn note_cursor_values(
         &self,
@@ -112,6 +122,17 @@ impl execution::ExecutionPlan {
     }
 }
 
+fn unreadable(stream: &execution::Stream) -> ExecutionError {
+    ExecutionError::CursorUnreadable {
+        stream: stream.metric_stream.to_string(),
+        field: stream
+            .cursor
+            .as_ref()
+            .map(|cursor| cursor.field.clone())
+            .unwrap_or_default(),
+    }
+}
+
 /// The cursor values of one response page, judged once the whole page is read.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct PageCursor {
@@ -131,27 +152,35 @@ impl PageCursor {
         self.readable += other.readable;
         self.other_form += other.other_form;
     }
-
-    /// Refuse a page with no readable value and at least one in another form: the source changed
-    /// the form, or the cursor names it wrong, and the state would never move again. A page whose
-    /// values are all missing or null is only counted: that is a normal record.
-    pub(super) fn require_readable(&self, window: &Window<'_>) -> Result<()> {
-        if self.readable > 0 || self.other_form == 0 {
-            return Ok(());
-        }
-        Err(ExecutionError::CursorUnreadable {
-            stream: window.stream.metric_stream.to_string(),
-            field: window
-                .stream
-                .cursor
-                .as_ref()
-                .map(|cursor| cursor.field.clone())
-                .unwrap_or_default(),
-        })
-    }
 }
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
+    /// Count a whole page for the stream, and refuse it when it holds two or more values in another
+    /// form and not one that can be read: the source changed the form, or the cursor names it
+    /// wrong. One such record alone says nothing of the others (a page of a detail stream is one
+    /// record), so the end of the read judges it: [`execution::ExecutionPlan::require_readable_cursor`].
+    pub(super) fn settle_page_cursor(
+        &mut self,
+        window: &Window<'_>,
+        page: PageCursor,
+    ) -> Result<()> {
+        if page.readable > 0 || page.other_form > 0 {
+            self.report
+                .cursor_values_by_stream
+                .entry(window.index)
+                .or_default()
+                .merge(CursorValues {
+                    readable: page.readable,
+                    other_form: page.other_form,
+                    ..CursorValues::default()
+                });
+        }
+        if page.readable == 0 && page.other_form > 1 {
+            return Err(unreadable(window.stream));
+        }
+        Ok(())
+    }
+
     /// Read the cursor value of each record of a batch where the cursor moves from the records,
     /// and count in the report what is to be said of them.
     pub(super) fn observe_cursor_values(

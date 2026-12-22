@@ -1310,7 +1310,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
         }),
     );
     assert!(
-        text(&planned["next"]).contains("save it yourself"),
+        text(&planned["next"]).starts_with("Nothing was written"),
         "{planned}"
     );
     // The test stands where the API is: the manifest is pointed at the loopback source.

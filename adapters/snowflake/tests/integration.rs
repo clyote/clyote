@@ -1261,7 +1261,11 @@ fn conforms_to_output_contract() {
                 table
                     .columns
                     .iter()
-                    .map(|(name, _)| (name.clone(), normalized_cell(name, &row[name]))),
+                    // A null is not sent: the row then has no cell for the column.
+                    .map(|(name, _)| {
+                        let cell = row.get(name).unwrap_or(&Value::Null);
+                        (name.clone(), normalized_cell(name, cell))
+                    }),
             )
         })
         .collect();

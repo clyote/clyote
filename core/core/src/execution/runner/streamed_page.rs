@@ -479,10 +479,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.usage.memory().note_selected_page();
         }
         // A batch left with only filtered records was not handed on.
-        state
+        let cursor_values = state
             .cursor_values
-            .with_removed(state.batch.client_filtered)
-            .require_readable(window)?;
+            .with_removed(state.batch.client_filtered);
+        self.settle_page_cursor(window, cursor_values)?;
         // The batches are all taken: the page's cursor stands.
         if let Some(candidate) = state.cursor.take() {
             self.cursor_candidates.insert(window.index, candidate);
