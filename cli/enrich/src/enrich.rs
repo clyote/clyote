@@ -930,7 +930,7 @@ fn to_batches(
         if let Some((field, found)) = &unfit {
             concern = concern
                 .column(field.name())
-                .types(declared_type(field.data_type()), *found);
+                .types(declared_type(field.data_type()), found);
         }
         output_invalid(&concern)
     };
