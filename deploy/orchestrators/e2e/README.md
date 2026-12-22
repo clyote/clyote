@@ -1,6 +1,6 @@
 # End-to-end checks
 
-These files run the real `clyote` binary from an orchestrator, in the hosted jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes` of [`.github/workflows/orchestrators.yml`](../../../.github/workflows/orchestrators.yml). **They were written without a run: none of them has run on a runner.** Every statement about Airflow, Dagster, kind and Kubernetes below and in the files is from memory and unverified until the first run of the jobs.
+These files run the real `clyote` binary from an orchestrator, in the hosted jobs `binary`, `airflow-e2e`, `dagster-e2e`, `kubernetes` and `dbt` of [`.github/workflows/orchestrators.yml`](../../../.github/workflows/orchestrators.yml). The jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes` passed on a release branch ([run 51074489193](https://github.com/clyote/clyote-cli/actions/runs/51074489193)). The job `dbt` is newer than that run. A statement about an outside product that a job does not exercise is unverified.
 
 | Job | What it does | What it asserts |
 |---|---|---|
@@ -8,6 +8,7 @@ These files run the real `clyote` binary from an orchestrator, in the hosted job
 | `airflow-e2e` | `airflow dags test` of [`airflow/airflow_e2e_dag.py`](airflow/airflow_e2e_dag.py): four tasks that call `clyote run --json` through [`e2e_steps.py`](e2e_steps.py) | first run `succeeded`, the same key again `reused_success` with the same run id, a key with a space `refused` (exit 2, `CLY-RUN-IDEMPOTENCY-KEY-INVALID`), a new key `succeeded` with another run id; [`check_results.py`](check_results.py) reads the files the tasks leave |
 | `dagster-e2e` | [`test_dagster_e2e.py`](test_dagster_e2e.py) materializes the example asset `clyote_pipeline_extract` of [`../dagster/clyote_asset.py`](../dagster/clyote_asset.py), unchanged, against the binary | two materializations succeed with a key and a run id each, and a pipeline file that does not exist fails the step without a retry |
 | `kubernetes` | [`kubernetes/run-kind-checks.sh`](kubernetes/run-kind-checks.sh): a kind cluster, a test image around the same binary, the CronJob of [`deploy/gcp/gke-cronjob.yaml`](../../gcp/gke-cronjob.yaml) and the Deployment of [`deploy/short-interval/kubernetes-deployment.yaml`](../../short-interval/kubernetes-deployment.yaml) | one Job succeeds, a second Job started while the first holds the lease exits 75, the Deployment becomes available and its serve process commits on its own timer |
+| `dbt` | Builds `clyote` with the default features, as the published binary is built, installs dbt with DuckDB, and runs [`test_dbt_e2e.py`](test_dbt_e2e.py) over a copy of [`../dbt/`](../dbt/) with a loopback source | the export layout, `dbt build` and `dbt source freshness` pass, the row counts of source and models, and the same after a second load with one more record |
 
 ## The source and the destination
 
@@ -17,8 +18,8 @@ The `kubernetes` job serves the same file from the runner with a 20 second delay
 
 ## What these jobs do not show
 
-- They do not start on a change to the Rust sources: the path filter of the workflow names `deploy/orchestrators/**`, the two Kubernetes examples, the page and the workflow.
+- They do not start on a change to the Rust sources: the path filter of the workflow names `deploy/orchestrators/**`, the deployment files the jobs read, the two pages and the workflow.
 - The `full_refresh` stream with `append` delivers its three records again on every new key. The checks assert run ids and outcome kinds, not row counts in the destination.
 - No source that fails. The survey item of "a source that closes the port, exit 3" is not written: a failing read retries with backoff and its duration was not measured.
-- The Kubernetes job reaches the source through the gateway address of the `kind` container network (unverified: that the pods route to it, and that the egress policy accepts a private gateway address listed in `allow_hosts`).
+- The Kubernetes job reaches the source through the gateway address of the `kind` container network. That works on kind with the address listed in `allow_hosts`; it says nothing of the network of another cluster.
 - Airflow runs in this process with SQLite and the sequential executor: it shows that the tasks run in order and call the binary, not how a scheduler, a worker pool or Composer would.

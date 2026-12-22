@@ -1,5 +1,6 @@
 # Example Dagster job that repairs a named range of one stream with `clyote repair`.
-# This is an example only and has not been run in CI or against a Dagster deployment.
+# This is an example only. The hosted job `dagster` runs this job against a fake `clyote`. It has not
+# repaired a range with the real binary or in a Dagster deployment.
 #
 # Why a job and not a partitioned asset: `clyote run` reads from the committed cursor to now, so a
 # Dagster partition or partition backfill does not select data. A range is a repair
@@ -20,8 +21,8 @@
 # committed. A retry is safe, and a refusal (exit 2) is not retried. Run `clyote repair --plan` first
 # and copy its `run_arguments` into the run config.
 #
-# Statements about Dagster here are unverified (written from memory, not checked against a pinned
-# version): `Config`, `@op`, `@job` and `Failure(allow_retries=False)`.
+# The job shows that `Config`, `@op` and `@job` load and run as used here with the pinned Dagster
+# version. That a refusal is not retried by this job is unverified.
 
 # No `from __future__ import annotations` here on purpose: Dagster reads the `config` or resource
 # annotation of the step function when it decorates it, and a postponed annotation is a string that

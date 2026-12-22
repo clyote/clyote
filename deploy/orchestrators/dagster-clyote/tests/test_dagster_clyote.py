@@ -1,7 +1,7 @@
 """The example package against a fake `clyote` that replays the fixtures of `deploy/orchestrators/fixtures/`.
 
 Needs Dagster (see `../../requirements-dagster.txt`). Run with `pytest deploy/orchestrators/dagster-clyote/tests`.
-Unverified: written without a run.
+A passing test shows that the package agrees with the hand-written fixtures, not with the real binary.
 """
 
 import json

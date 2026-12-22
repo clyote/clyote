@@ -1,6 +1,6 @@
 # dagster-clyote
 
-**An example, not a product, and unverified.** This package was written without a run: nothing in it has run against Dagster or against the real `clyote` binary, and every statement about Dagster in its files comes from memory. It is not published to any package index (its metadata carries the trove classifier `Private :: Do Not Upload`, which makes PyPI refuse an upload; unverified), has no release, and no version number beyond `0.0.0`. Use it as a starting point and read each file before you rely on it.
+**An example, not a product.** The hosted job `dagster` runs its tests with the pinned Dagster version against a fake `clyote`. Nothing in it has run against the real `clyote` binary or in a Dagster deployment, and what its files say about Dagster beyond those tests comes from memory. It is not published to any package index (its metadata carries the trove classifier `Private :: Do Not Upload`, which makes PyPI refuse an upload; unverified), has no release, and no version number beyond `0.0.0`. Use it as a starting point and read each file before you rely on it.
 
 It wraps two things of this folder as Dagster objects, with nothing else added:
 

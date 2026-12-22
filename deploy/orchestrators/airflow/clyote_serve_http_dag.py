@@ -1,6 +1,7 @@
 # Example Apache Airflow / Cloud Composer DAG calling `clyote serve` (`POST /run`) on a private
 # Cloud Run Service over HTTP.
-# This is an example only and has not been run in CI or against Airflow / Cloud Composer.
+# This is an example only. The hosted job `airflow` imports this DAG and does nothing more with it. No
+# job runs its task, and it has not run against `clyote serve` or Cloud Composer.
 #
 # Auth & secret handling:
 # - Behind Cloud Run IAM, the Google OIDC identity token travels in `Authorization: Bearer <id_token>`
@@ -69,7 +70,7 @@ def _load_serve_token() -> str:
 
 with DAG(
     dag_id="clyote_serve_http_extract",
-    description="Example DAG invoking `clyote serve` over HTTP (not run in CI).",
+    description="Example DAG invoking `clyote serve` over HTTP (no job runs its task).",
     start_date=datetime(2026, 1, 1),
     schedule="*/15 * * * *",
     catchup=False,

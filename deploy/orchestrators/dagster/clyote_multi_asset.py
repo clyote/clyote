@@ -1,6 +1,7 @@
 # Example Dagster multi-asset: one `clyote run` commits every selected stream of a pipeline, so one
 # asset per stream is materialized from the `outputs` of its JSON result.
-# This is an example only and has not been run in CI or against a Dagster deployment.
+# This is an example only. The hosted job `dagster` materializes it against a fake `clyote`. It has not
+# run against the real binary or in a Dagster deployment.
 #
 # Model: the asset is NOT partitioned. `clyote run` reads from the committed cursor to now, so a
 # Dagster partition would not select data (see "Keys and retries" in
@@ -13,8 +14,8 @@
 # The `stream` field of an output is matched to the asset names as written; check its exact
 # spelling against a real result (not verified here).
 #
-# Statements about Dagster are unverified (written from memory, not checked against a pinned
-# version): `multi_asset`, `AssetSpec` and `MaterializeResult(asset_key=...)`.
+# The job shows that `multi_asset`, `AssetSpec` and `MaterializeResult(asset_key=...)` work as used
+# here with the pinned Dagster version.
 #
 # Needs: copy deploy/orchestrators/lib/clyote_result.py beside this file. It uses the same key
 # policy and subprocess handling as clyote_asset.py.

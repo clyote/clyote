@@ -36,9 +36,14 @@ def _dag(dagbag: DagBag, dag_id: str):
 
 def test_every_dag_imports_without_errors(dagbag: DagBag) -> None:
     assert dagbag.import_errors == {}
-    assert {"clyote_cloud_run_extract", "clyote_kubernetes_extract", "clyote_serve_http_extract", "clyote_repair"} <= set(
-        dagbag.dag_ids
-    )
+    assert {
+        "clyote_cloud_run_extract",
+        "clyote_kubernetes_extract",
+        "clyote_serve_http_extract",
+        "clyote_repair",
+        "clyote_steps",
+        "clyote_dbt",
+    } <= set(dagbag.dag_ids)
 
 
 def _key_template(task) -> str:
@@ -85,3 +90,51 @@ def test_the_repair_dag_has_no_schedule_and_runs_repair_run(dagbag: DagBag) -> N
     assert args[0] == "repair" and not args[1].startswith("-")
     assert "--yes" in args
     assert "--idempotency-key" not in args
+
+
+def _render(dag, template: str, run_id: str, try_number: int, dag_id: str | None = None) -> str:
+    context = {
+        "dag": SimpleNamespace(dag_id=dag_id or dag.dag_id),
+        "run_id": run_id,
+        "ti": SimpleNamespace(try_number=try_number),
+    }
+    return dag.get_template_env().from_string(template).render(**context)
+
+
+def _assert_keys_of_the_tries(dag, template: str) -> None:
+    for run_id in RUN_IDS:
+        first, second = (_render(dag, template, run_id, number) for number in (1, 2))
+        assert KEY.match(first) and KEY.match(second) and first != second, (first, second)
+    # The longest dag id that is kept and a two-digit try: what clyote_steps_dag.py says of K.
+    longest = _render(dag, template, RUN_IDS[1], 10, dag_id="d" * 250)
+    assert len(longest) <= 80 and KEY.match(longest + ":" + "s" * 47), longest
+
+
+def test_the_steps_dag_runs_extract_then_transform_then_enrich(dagbag: DagBag) -> None:
+    dag = _dag(dagbag, "clyote_steps")
+    assert dag.max_active_runs == 1
+    assert set(dag.task_ids) == {"extract", "transform", "enrich"}
+    assert dag.get_task("extract").downstream_task_ids == {"transform"}
+    assert dag.get_task("transform").downstream_task_ids == {"enrich"}
+    templates = set()
+    for step in ("extract", "transform", "enrich"):
+        task = dag.get_task(step)
+        args = task.overrides["container_overrides"][0]["args"]
+        assert args[args.index("--step") + 1] == step
+        assert ("--with-enrich" in args) == (step == "enrich")
+        assert task.job_name == f"clyote-{step}"
+        templates.add(_key_template(task))
+    assert len(templates) == 1, "the three tasks use one key"
+    assert dag.get_task("enrich").retries == 0
+    _assert_keys_of_the_tries(dag, templates.pop())
+
+
+def test_the_dbt_dag_runs_clyote_then_dbt(dagbag: DagBag) -> None:
+    dag = _dag(dagbag, "clyote_dbt")
+    assert set(dag.task_ids) == {"extract", "dbt_build"}
+    extract, build = dag.get_task("extract"), dag.get_task("dbt_build")
+    assert extract.downstream_task_ids == {"dbt_build"}
+    assert extract.bash_command.startswith("clyote run ") and "--step extract" in extract.bash_command
+    assert build.bash_command == "dbt build"
+    assert extract.cwd == build.cwd
+    _assert_keys_of_the_tries(dag, extract.env["CLYOTE_KEY"])

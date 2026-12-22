@@ -10,9 +10,8 @@ The rules are the ones of docs/operations/orchestrators.md ("Keys and retries"):
 - A stop of the step sends SIGTERM to `clyote` and waits `termination_grace_seconds` before it kills,
   so the run can record `cancelled`.
 
-Statements about Dagster are unverified (written from memory, not checked against a pinned version):
-`ConfigurableResource` with plain methods, `Failure(allow_retries=...)`, and that an interrupted step
-raises inside the step function.
+The tests of this package use `ConfigurableResource` with plain methods and `Failure(allow_retries=False)`
+with the pinned Dagster version. That an interrupted step raises inside the step function is unverified.
 """
 
 import os

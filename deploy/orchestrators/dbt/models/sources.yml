@@ -1,0 +1,27 @@
+# The files `clyote export` writes: `export/<stream>/part-<n>.parquet`, one folder for each stream. They hold
+# the typed columns of the stream (`name`, `url`), the whole record in `_clyote_record_json`, and the control
+# columns, `_clyote_loaded_at` among them. `external_location` is how the DuckDB adapter of dbt reads files
+# as a source.
+version: 2
+sources:
+  - name: clyote
+    config:
+      meta:
+        external_location: "export/{name}/*.parquet"
+    tables:
+      - name: pokemon
+        config:
+          # `dbt source freshness` reads this; `dbt build` does not.
+          loaded_at_field: _clyote_loaded_at
+          freshness:
+            warn_after:
+              count: 24
+              period: hour
+            error_after:
+              count: 72
+              period: hour
+        columns:
+          - name: name
+            data_tests:
+              - unique
+              - not_null

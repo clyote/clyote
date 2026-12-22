@@ -1,6 +1,7 @@
 # Example Dagster asset + `ConfigurableResource` calling `clyote serve` (`POST /run`) on a
 # private Cloud Run Service (or GKE Service) over HTTP.
-# This is an example only and has not been run in CI or against a Dagster deployment.
+# This is an example only. The hosted job `dagster` loads it and materializes nothing. It has not run
+# against `clyote serve` or in a Dagster deployment.
 #
 # Auth & secret handling:
 # - Uses a Dagster `ConfigurableResource` backed by `EnvVar("CLYOTE_SERVE_AUTH_TOKEN")` (or a
@@ -93,7 +94,7 @@ BUSY_ATTEMPTS = 5
 
 
 @asset(
-    description="Example Dagster asset triggering `clyote serve` over HTTP (not run in CI).",
+    description="Example Dagster asset triggering `clyote serve` over HTTP (only loaded by a job).",
     retry_policy=RetryPolicy(max_retries=2, delay=60),
 )
 def clyote_serve_extract(

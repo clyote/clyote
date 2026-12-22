@@ -8,9 +8,8 @@ is reported with zero records. A stream name that is not a valid asset name is m
 `stream_asset_name` (every other character becomes `_`); the stream name itself is what `outputs[]` is
 matched against, written as the result spells it (unverified against a real result).
 
-Statements about Dagster are unverified (written from memory, not checked against a pinned version):
-`multi_asset`, `AssetSpec(key=...)`, `MaterializeResult(asset_key=...)` and a resource parameter
-annotated with its class in the function of a multi-asset. This module does not use
+The tests of this package use `multi_asset`, `AssetSpec(key=...)`, `MaterializeResult(asset_key=...)`
+and a resource parameter annotated with its class with the pinned Dagster version. This module does not use
 `from __future__ import annotations` on purpose: that annotation is read at runtime.
 """
 

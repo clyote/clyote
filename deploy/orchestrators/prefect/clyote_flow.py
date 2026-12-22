@@ -1,11 +1,10 @@
 # Example Prefect flow that runs `clyote run --json` once per deployment run.
-# Example only: not run in CI or against Prefect. Every statement about Prefect below is
-# unverified (written from memory, not checked against a pinned version): the `flow` and `task`
-# decorators with `retries`, `retry_delay_seconds` and `retry_condition_fn`, and the names
-# `prefect.runtime.flow_run.id` and `prefect.runtime.task_run.run_count`.
+# Status: a hosted job runs this flow against a fake `clyote` with a temporary Prefect server, for a success,
+# a refusal and a retried failure. It has not run against a Prefect deployment or a work pool, and not
+# against the real binary. `clyote_steps_flow.py` shares `run_once` and `retry_only_retryable`.
 #
 # Key       : `prefect-<flow run id>` on the first try and `prefect-<flow run id>-r<n>` on a retry
-#             of the task (`run_count` is 1 on the first try, unverified). A failure is final for its
+#             of the task (`run_count` is 1 on the first try). A failure is final for its
 #             key, so a retry needs a new key; `pipeline_active` waits and keeps the key.
 # Retry     : the task retries only a retryable outcome (`failed`, `cancelled`, `panic`). A refusal
 #             (`refused`) and an unknown outcome are not retried. A new key is safe for an incremental
@@ -41,7 +40,7 @@ class ClyoteRetryable(Exception):
     """A failed, cancelled or panicked run: a retry with a new key can help."""
 
 
-def _retry_only_retryable(task, task_run, state) -> bool:  # noqa: ARG001
+def retry_only_retryable(task, task_run, state) -> bool:  # noqa: ARG001
     try:
         state.result()
     except ClyoteRetryable:
@@ -68,11 +67,11 @@ def _run(cmd: list[str]) -> tuple[int, str, str]:
     return proc.returncode, stdout, stderr
 
 
-@task(retries=2, retry_delay_seconds=60, retry_condition_fn=_retry_only_retryable)
-def clyote_run() -> dict:
+def run_once(*options: str) -> dict:
+    """One try of a task: `clyote run` of the Pipeline with `options`, under the key of this try."""
     logger = get_run_logger()
     key = next_idempotency_key(f"prefect-{flow_run.id}", max(task_run.run_count - 1, 0))
-    cmd = ["clyote", "run", PIPELINE_PATH, "--idempotency-key", key, "--json"]
+    cmd = ["clyote", "run", PIPELINE_PATH, *options, "--idempotency-key", key, "--json"]
     for attempt in range(BUSY_ATTEMPTS):
         code, stdout, stderr = _run(cmd)
         outcome = classify(code, stdout, stderr)
@@ -89,6 +88,11 @@ def clyote_run() -> dict:
     if outcome.kind == "unknown_outcome":
         raise RuntimeError("unknown outcome: check `clyote show run <run-id>` before retrying")
     raise ClyoteRetryable(f"{outcome.kind} (exit {code}, {outcome.error_code}, run {outcome.run_id})")
+
+
+@task(retries=2, retry_delay_seconds=60, retry_condition_fn=retry_only_retryable)
+def clyote_run() -> dict:
+    return run_once()
 
 
 @flow

@@ -5,7 +5,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 ## Run
 
 - [Install](operations/install.md): `install.sh`, the systems it covers and what to do on the others.
-- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.0/manifest.yaml) is the manifest it uses.
+- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [PokeAPI source manifest](../sources/pokeapi/0.1.1/manifest.yaml) is the manifest it uses.
 - [Extract and transform example](examples/pokeapi-transform/README.md): a whole bundle that needs no account: the PokeAPI source, a local directory and a `transform` stage.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
 - [Create a manifest from documentation](operations/create-a-manifest.md)
@@ -22,7 +22,8 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Docker Compose](operations/docker-compose.md)
 - [Scheduling on AWS](operations/aws-scheduling.md) (documented from the contract, not run)
 - [Compute Engine VM runbook](reference/gce-vm-runbook.md) for scheduled runs with systemd.
-- [Orchestrators](operations/orchestrators.md): Airflow, Dagster, Prefect, Kestra, Argo, GitHub Actions and Google Workflows.
+- [Orchestrators](operations/orchestrators.md): Airflow, Dagster, Prefect, Kestra, Argo, GitHub Actions and Google Workflows, with one task for each step where it helps.
+- [dbt](operations/dbt.md): when to use a `transform` stage and when dbt, and how to run dbt after Clyote.
 - [Short intervals, streaming reads and chaining](operations/near-real-time.md)
 - [Build features](operations/build-features.md): build only the adapters a deployment uses.
 - [Memory sizing](operations/memory-sizing.md)

@@ -1,5 +1,6 @@
 # Example Apache Airflow DAG that repairs a named range of one stream with `clyote repair`.
-# This is an example only and has not been run in CI or against Airflow / Cloud Composer.
+# This is an example only. The hosted job `airflow` imports this DAG and checks its arguments. No job
+# runs its task, and it has not run against Cloud Run or Cloud Composer.
 #
 # Why a separate DAG: `clyote run` reads from the committed cursor to now, so an Airflow data
 # interval, `catchup` or `dags backfill` does not select data. A range is a repair
@@ -45,7 +46,7 @@ PIPELINE_PATH = "gs://example-config-bucket/_clyote/config/pipelines/example-pip
 
 with DAG(
     dag_id="clyote_repair",
-    description="Example DAG repairing one range of one stream with `clyote repair` (not run in CI).",
+    description="Example DAG repairing one range of one stream with `clyote repair` (no job runs its task).",
     start_date=datetime(2026, 1, 1),
     schedule=None,
     catchup=False,

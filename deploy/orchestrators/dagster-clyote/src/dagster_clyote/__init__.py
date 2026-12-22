@@ -1,4 +1,4 @@
-"""Example Dagster resource and asset factory for `clyote run --json`. Unpublished and unverified."""
+"""Example Dagster resource and asset factory for `clyote run --json`. Unpublished; not run against the real binary."""
 
 from .assets import clyote_assets, stream_asset_name
 from .resource import ClyoteResource, ClyoteRun, raise_unless_succeeded

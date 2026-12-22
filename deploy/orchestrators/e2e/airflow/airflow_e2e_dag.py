@@ -2,8 +2,8 @@
 # through `deploy/orchestrators/e2e/e2e_steps.py` against a loopback source and a `local`
 # destination. It is a test file, not a model DAG: the example DAGs are in `deploy/orchestrators/airflow/`.
 # Run it with `airflow dags test clyote_e2e_airflow 2026-01-01` (`.github/workflows/orchestrators.yml`).
-# Statements about Airflow here are unverified (written from memory, not checked against the pinned
-# version): the `PythonOperator` import path and `op_kwargs`, and that `dags test` runs the tasks in order.
+# The job `airflow-e2e` passed with the pinned Airflow version: the `PythonOperator` import path,
+# `op_kwargs` and the order of the tasks under `dags test` are as written here.
 
 from __future__ import annotations
 

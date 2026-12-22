@@ -1,5 +1,6 @@
 # Example Dagster asset that runs `clyote run --json` as a subprocess and reads the JSON result.
-# This is an example only and has not been run in CI or against a Dagster deployment.
+# This is an example only. The hosted job `dagster` materializes it against a fake `clyote`, and the job
+# `dagster-e2e` against the real binary. It has not run in a Dagster deployment.
 # Subprocess `clyote run` has no HTTP endpoint (so no serve token applies). To call `clyote serve`
 # over HTTP instead, see `clyote_serve_asset.py`.
 #
@@ -19,10 +20,10 @@
 # - `pipeline_active` (exit 3) means nothing started: wait and keep the same key.
 # - Exit `2` and `64` mean the input must change first: the step fails without a retry.
 #
-# Statements about Dagster below are unverified (written from memory, not checked against a pinned
-# version): that `Failure(allow_retries=False)` skips the step `RetryPolicy`, that a `RetryPolicy`
-# reuses `context.run_id` and increments `context.retry_number`, and that an interrupted step
-# raises an exception inside the step function. Check each against the Dagster version you pin.
+# The job `dagster` shows that `Failure(allow_retries=False)` skips the step `RetryPolicy` with the
+# pinned Dagster version. Other statements about Dagster below are unverified (written from memory):
+# that a `RetryPolicy` reuses `context.run_id` and increments `context.retry_number`, and that an
+# interrupted step raises an exception inside the step function. Check each against your version.
 #
 # Termination: `subprocess.run` ends a child with SIGKILL when the step is interrupted (unverified,
 # from memory of the CPython source), which would skip Clyote's cooperative `cancelled` path.
@@ -36,7 +37,7 @@ import os
 import signal
 import subprocess
 import time
-from typing import Callable
+from typing import Callable, Sequence
 
 from dagster import (
     AssetExecutionContext,
@@ -93,21 +94,25 @@ def _idempotency_key(context: AssetExecutionContext) -> str:
 
 
 @asset(
-    description="Example Dagster asset executing `clyote run --json` (not run in CI).",
+    description="Example Dagster asset executing `clyote run --json`.",
     retry_policy=RetryPolicy(max_retries=2, delay=60),
 )
 def clyote_pipeline_extract(
     context: AssetExecutionContext,
     config: ClyotePipelineConfig,
 ) -> MaterializeResult:
-    return run_extract(context.log.info, config, _idempotency_key(context))
+    return run_step(context.log.info, config, _idempotency_key(context))
 
 
-def run_extract(
-    log: Callable[[str], None], config: ClyotePipelineConfig, idempotency_key: str
+def run_step(
+    log: Callable[[str], None],
+    config: ClyotePipelineConfig,
+    idempotency_key: str,
+    options: Sequence[str] = (),
 ) -> MaterializeResult:
-    """One try of the step: run `clyote run` under `idempotency_key`, wait and keep the key while the
-    pipeline is busy, and turn the outcome into a `MaterializeResult` or a `Failure`.
+    """One try of the step: run `clyote run` with `options` under `idempotency_key`, wait and keep the key
+    while the pipeline is busy, and turn the outcome into a `MaterializeResult` or a `Failure`.
+    `clyote_steps_assets.py` passes `--step`.
 
     Apart from the key, the step reads nothing from the Dagster context (only `log`), so a test can
     call it with a plain function: a direct-invocation context has no `retry_number` in Dagster 1.9.
@@ -116,6 +121,7 @@ def run_extract(
         config.clyote_bin,
         "run",
         config.pipeline_path,
+        *options,
         "--idempotency-key",
         idempotency_key,
         "--json",
@@ -183,9 +189,9 @@ def run_extract(
         result.get("outputs")
         or result.get("bigquery_outputs")
         or result.get("duckdb_outputs")
-        or []
+        # A step that runs stages alone lists the tables under each stage.
+        or [item for stage in result.get("stages", []) for item in stage.get("outputs", [])]
     )
-    total_records = sum(int(item.get("records", 0)) for item in outputs if isinstance(item, dict))
 
     return MaterializeResult(
         metadata={
@@ -197,6 +203,6 @@ def run_extract(
             "run_record": MetadataValue.text(str(result.get("run_record") or "")),
             "idempotency_key": MetadataValue.text(idempotency_key),
             "output_count": len(outputs),
-            "records": total_records,
+            "records": outcome.records,
         }
     )

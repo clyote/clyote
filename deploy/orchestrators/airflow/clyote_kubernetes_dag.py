@@ -1,5 +1,6 @@
 # Example Apache Airflow DAG that runs `clyote run` in Kubernetes via `KubernetesPodOperator`.
-# This is an example only and has not been run in CI or against a Kubernetes cluster.
+# This is an example only. The hosted job `airflow` imports this DAG and renders its key. No job runs
+# its task, and it has not run against a Kubernetes cluster.
 # Runs `clyote run` as a Pod (no HTTP endpoint, so no serve token applies). To call `clyote serve`
 # over HTTP instead, see `clyote_serve_http_dag.py`.
 # Parameters checked against `apache-airflow-providers-cncf-kubernetes` 10.x documentation.
@@ -35,7 +36,7 @@ CLYOTE_IMAGE = "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
 
 with DAG(
     dag_id="clyote_kubernetes_extract",
-    description="Example DAG invoking Clyote via KubernetesPodOperator (not run in CI).",
+    description="Example DAG invoking Clyote via KubernetesPodOperator (no job runs its task).",
     start_date=datetime(2026, 1, 1),
     schedule="*/15 * * * *",
     catchup=False,

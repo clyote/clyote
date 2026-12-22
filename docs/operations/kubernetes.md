@@ -3,7 +3,7 @@
 Clyote ships example Kubernetes manifests under [`deploy/gcp/`](../../deploy/gcp) for batch extraction and HTTP serving.
 
 > [!WARNING]
-> **Untested in a cluster.** No Kubernetes or GKE cluster run has been performed. Only YAML syntax validation (`yaml.safe_load_all`) was run locally. Workload Identity, ConfigMap/Secret mounts, NetworkPolicy enforcement, Downward API expansion, and probes have not been verified against a live cluster.
+> **Not run on GKE.** A hosted job applies `gke-cronjob.yaml` to a throwaway kind cluster, with a test image, a test Pipeline and one host-path volume added, and checks one successful run and one concurrent run refused with exit `75` ([Orchestrators](orchestrators.md#what-the-hosted-job-checks)). Workload Identity, NetworkPolicy enforcement, a real bucket, `gke-deployment.yaml` and `gke-cronjob-stages.yaml` have not been run in a cluster.
 
 ## What the templates provide
 

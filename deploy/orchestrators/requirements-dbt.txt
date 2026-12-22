@@ -1,0 +1,5 @@
+# dbt with its DuckDB adapter for the job `dbt` (`e2e/test_dbt_e2e.py`), which reads the Parquet files that
+# `clyote export` writes. Versions checked against PyPI on 2026-12-22.
+dbt-core==1.11.17
+dbt-duckdb==1.11.1
+duckdb==1.5.6

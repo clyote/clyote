@@ -1,0 +1,5 @@
+export/
+pipelines/*/data/
+warehouse.duckdb*
+target/
+logs/

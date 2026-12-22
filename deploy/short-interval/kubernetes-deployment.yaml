@@ -1,6 +1,7 @@
 # Example Kubernetes Deployment that pulls the feeds every 20 seconds with no CronJob: one pod runs
 # `clyote serve --serve-project`, which starts the Pipeline's run on its own timer. A CronJob
-# cannot fire more than once a minute. Not tested in a cluster.
+# cannot fire more than once a minute. A hosted job runs it on a kind cluster with a test image and a
+# test Pipeline. It has not run on GKE.
 #
 # To run one `clyote run` per pull instead, replace `args` with
 #   command: ["/bin/sh", "/etc/clyote/pull-loop.sh"]
