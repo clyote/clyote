@@ -201,3 +201,48 @@ fn execution_refuses_removed_limit_flags() {
         );
     }
 }
+
+#[test]
+fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
+    let mut report = ExecutionReport::default();
+    report.records = 2;
+    report.pages = 2;
+    report.source_schema_observations.insert(
+        1,
+        serde_json::from_value(serde_json::json!({"examined": 1, "matching": 0, "mismatching": 1}))
+            .unwrap(),
+    );
+    let outcome = Exercised {
+        report,
+        shown: vec![
+            (0, serde_json::json!({"id": 1})),
+            (1, serde_json::json!({"id": 2})),
+        ],
+        streams: [
+            (0, clyote_core::commit::stream_key(None, "listcharacters")),
+            (
+                1,
+                clyote_core::commit::stream_key(Some("show"), "listepisodes"),
+            ),
+        ]
+        .into(),
+    };
+    let text = table_sample_report(&outcome, 80);
+    let headings: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("Stream "))
+        .collect();
+    assert_eq!(
+        headings,
+        ["Stream listcharacters:", "Stream show/listepisodes:"],
+        "{text}"
+    );
+    assert!(text.contains("1 in stream `show/listepisodes`."), "{text}");
+    // For a program the key stays as it is stored.
+    let json = format_sample_report(&outcome, true, Some(1));
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        value["shown_records"][0]["stream"],
+        "[null,\"listcharacters\"]"
+    );
+}

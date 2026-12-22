@@ -404,6 +404,31 @@ async fn run_now(
     .flatten()
 }
 
+/// What a `GET /status` asks: with a `run_id`, one run; without one, the newest runs (`limit` is
+/// optional).
+fn status_selection(
+    parameters: &BTreeMap<&str, &str>,
+) -> Result<(Option<String>, Option<u64>), Reply> {
+    let refused = |body: &'static [u8]| Err(Reply::json(400, body));
+    let run_id = match parameters.get("run_id") {
+        None => None,
+        Some(value) => match uuid::Uuid::parse_str(value) {
+            Ok(id) => Some(id.to_string()),
+            Err(_) => return refused(br#"{"code":"run_id_invalid"}"#),
+        },
+    };
+    let limit = match parameters.get("limit") {
+        None => None,
+        Some(value) => match value.parse::<u64>() {
+            Ok(limit) if run_id.is_none() && crate::commands::status::listable(limit) => {
+                Some(limit)
+            }
+            _ => return refused(br#"{"code":"limit_invalid"}"#),
+        },
+    };
+    Ok((run_id, limit))
+}
+
 /// Answer one request of a serve project, after the pools admitted it. Probes are answered in
 /// `routes`.
 pub(super) async fn dispatch(
@@ -423,22 +448,9 @@ pub(super) async fn dispatch(
                 Ok(pipeline) => pipeline,
                 Err(reply) => return reply,
             };
-            // With a `run_id`, one run; without one, the newest runs (`limit` is optional).
-            let run_id = match parameters.get("run_id") {
-                None => None,
-                Some(value) => match uuid::Uuid::parse_str(value) {
-                    Ok(id) => Some(id.to_string()),
-                    Err(_) => {
-                        return Reply::json(400, br#"{"code":"run_id_invalid"}"#.as_slice());
-                    }
-                },
-            };
-            let limit = match parameters.get("limit") {
-                None => None,
-                Some(value) => match value.parse::<u64>() {
-                    Ok(limit) if run_id.is_none() => Some(limit),
-                    _ => return Reply::json(400, br#"{"code":"limit_invalid"}"#.as_slice()),
-                },
+            let (run_id, limit) = match status_selection(&parameters) {
+                Ok(selection) => selection,
+                Err(reply) => return reply,
             };
             // A `clyote-transform` pipeline has no status route: `clyote-transform` reads its own runs.
             let Some(args) = hosted.statuses.get(&pipeline.id).cloned() else {

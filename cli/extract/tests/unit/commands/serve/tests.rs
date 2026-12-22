@@ -751,6 +751,22 @@ fn an_invalid_status_request_is_rejected_without_running_anything() {
 }
 
 #[test]
+fn a_limit_outside_the_range_is_refused_before_a_child_starts() {
+    for limit in [0, 101, 1000] {
+        let response = service_response(
+            &format!("GET /status?limit={limit} HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+            |_, _| panic!("a status lookup must not start a run"),
+        );
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request"),
+            "{response}"
+        );
+        assert!(response.contains("limit_invalid"), "{response}");
+    }
+    assert_eq!(status_list_limit("/status?limit=100"), Some(Some(100)));
+}
+
+#[test]
 fn status_output_maps_to_http_without_echoing_unknown_content() {
     let (status, body) = project_status_output(Some(0), br#"{"run_id":"r","state":"pending"}"#);
     assert_eq!(status, 200);

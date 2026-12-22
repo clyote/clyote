@@ -148,3 +148,57 @@ fn a_file_that_only_has_the_id_gets_no_value_of_the_pipeline() {
         json!({"api_token": "env:ITS_OWN_TOKEN"})
     );
 }
+
+/// `detect pagination` as the parser takes the words of a hint.
+#[cfg(feature = "http")]
+fn detected(words: &str) -> SubjectArgs {
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Wrapper {
+        #[command(flatten)]
+        args: crate::commands::manifest::detect_pagination::DetectPaginationArgs,
+    }
+    let argv = std::iter::once("detect-pagination")
+        .chain(words.split_whitespace())
+        .chain(["--stream", "refunds"]);
+    Wrapper::try_parse_from(argv)
+        .expect("the hint parses")
+        .args
+        .subject
+}
+
+#[cfg(feature = "http")]
+#[test]
+fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() {
+    let bundle = Bundle::new();
+    bundle.pipeline("shop");
+    let pipeline = bundle.0.join("pipelines/shop/pipeline.yaml");
+    // Run from the bundle, the manifest alone is enough; from elsewhere, with its directory.
+    assert_eq!(words_for(&bundle.0, &pipeline), "orders");
+    let words = words_for(&bundle.0.join("elsewhere"), &pipeline);
+    assert_eq!(words, format!("orders --dir {}", bundle.0.display()));
+    let subject = open(&detected(&words)).unwrap();
+    assert_eq!(
+        subject.manifest,
+        bundle.0.join("manifests/orders/manifest.yaml")
+    );
+    assert_eq!(subject.pipeline_file.as_ref(), Some(&pipeline));
+    let warning = clyote_core::more_pages::MorePages {
+        stream: "refunds".to_owned(),
+        evidence: "a next link".to_owned(),
+    }
+    .message("orders");
+    assert!(
+        warning.ends_with("Run `clyote detect pagination orders --stream refunds`."),
+        "{warning}"
+    );
+    // With a second reader the manifest alone would not take this Pipeline's secret.
+    bundle.pipeline("other");
+    let words = words_for(&bundle.0, &pipeline);
+    assert_eq!(words, format!("--pipeline {}", pipeline.display()));
+    assert_eq!(
+        open(&detected(&words)).unwrap().pipeline_file,
+        Some(pipeline)
+    );
+    assert_eq!(detect_words(None), "NAME");
+}

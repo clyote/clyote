@@ -207,7 +207,7 @@ Examples that run it from an orchestrator: [`deploy/orchestrators/airflow/clyote
 | `200` + status JSON | The run is known: `state` is `pending`, `succeeded`, `failed` or `cancelled`, with `attempt_id`, timestamps, and `lease_deadline` while pending. |
 | `404 run_not_found` | No such run for this pipeline, or a run that found nothing new (idle runs store no record). |
 | `400 run_id_invalid` | A query that is neither exactly one `run_id=<uuid>` parameter nor the list form. |
-| `400 limit_invalid` | A `limit` that is not a whole number (the child refuses one outside 1 to 100 with `502 status_unavailable`). |
+| `400 limit_invalid` | A `limit` that is not a whole number from 1 to 100. |
 | `502 status_unavailable` | The lookup failed; no detail is echoed. |
 
 It is read-only and never starts a run (unlike `POST /run`). It has the same authentication as `/run` and adds no credential. A DuckDB destination opens the database read-only, so it cannot be read while a run holds the writer.

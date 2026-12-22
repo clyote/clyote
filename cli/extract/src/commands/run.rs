@@ -534,14 +534,18 @@ pub(super) fn extract(
         );
         // Streams that do not paginate and whose response said there is more.
         let more_pages = clyote_core::more_pages::take();
-        let shown_pipeline = args.pipeline.as_deref().map_or_else(
-            || loaded.pipeline_id.clone(),
-            |path| path.display().to_string(),
-        );
+        // The Pipeline as the command named it, not the snapshot the run reads.
+        let detect_subject = if more_pages.is_empty() {
+            String::new()
+        } else {
+            crate::commands::manifest::subject::detect_words(
+                args.shown_pipeline.as_deref().or(args.pipeline.as_deref()),
+            )
+        };
         super::telemetry::emit_more_pages(
             &run_id,
             &loaded.pipeline_id,
-            &shown_pipeline,
+            &detect_subject,
             &more_pages,
         );
         let undeclared_warnings = drift_undeclared
@@ -726,7 +730,7 @@ pub(super) fn extract(
                     tail.warnings.extend(
                         more_pages
                             .iter()
-                            .map(|stream| format!("Warning: {}", stream.message(&shown_pipeline))),
+                            .map(|stream| format!("Warning: {}", stream.message(&detect_subject))),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
