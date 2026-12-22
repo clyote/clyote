@@ -27,7 +27,7 @@ tasks:
     commands:
       - >-
         clyote run
-        --pipeline /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
+        /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
         --idempotency-key kestra-{{ execution.id }}
         --json
 triggers:

@@ -15,7 +15,7 @@
 # live cursor (CLY-REPAIR-TO-AHEAD-OF-CURSOR) and a `from` before the stream's start date
 # (CLY-REPAIR-BEFORE-START-DATE).
 #
-# Keys and retries: a repair has no idempotency key. The same `--pipeline`, `--stream`, `--from`,
+# Keys and retries: a repair has no idempotency key. The same pipeline, `--stream`, `--from`,
 # `--to` and `--dedup` name the same repair, so running the same command again CONTINUES it from the
 # windows it already committed and reports `complete` when nothing is left. A task retry is therefore
 # safe. A different range or `--dedup` is a different repair. Run `clyote repair --plan` first and copy
@@ -26,7 +26,7 @@
 #    "to_instant": "2026-01-01T00:00:00Z", "dedup": "skip_existing", "step": "P1D"}
 #
 # The Cloud Run operator returns the execution, not the container's JSON: read the progress with
-# `clyote list repairs --pipeline <file> --json`. Statements about Airflow here are unverified
+# `clyote list repairs <file> --json`. Statements about Airflow here are unverified
 # (written from memory, not checked against a pinned version), including `params` in operator
 # templates and the operator's `overrides` shape.
 
@@ -74,7 +74,6 @@ with DAG(
                 {
                     "args": [
                         "repair",
-                        "--pipeline",
                         PIPELINE_PATH,
                         "--stream",
                         "{{ params.stream }}",

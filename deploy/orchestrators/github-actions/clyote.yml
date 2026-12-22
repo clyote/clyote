@@ -48,7 +48,7 @@ jobs:
             --volume "$PWD/config:/etc/clyote/config:ro" \
             --env CLYOTE_INSTANCE_MEMORY_BYTES=536870912 \
             "$CLYOTE_IMAGE" run \
-            --pipeline /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml \
+            /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml \
             --idempotency-key "$IDEMPOTENCY_KEY" \
             --json > result.json 2> events.log
           code=$?

@@ -42,7 +42,6 @@ def run_step(name: str) -> dict:
         [
             os.environ["CLYOTE_E2E_BIN"],
             "run",
-            "--pipeline",
             os.environ["CLYOTE_E2E_PIPELINE"],
             "--idempotency-key",
             key,

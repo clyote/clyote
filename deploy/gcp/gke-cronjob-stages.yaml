@@ -46,7 +46,6 @@ spec:
               command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
               args:
                 - "run"
-                - "--pipeline"
                 - "/etc/clyote/config/pipelines/example-derived/pipeline.yaml"
                 # Names one stage, to run it alone without extracting.
                 # - "--stage"
@@ -133,7 +132,6 @@ spec:
               args:
                 - "run"
                 - "--with-enrich"
-                - "--pipeline"
                 - "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml"
                 # Names one stage, to run it alone without extracting.
                 # - "--stage"

@@ -72,7 +72,7 @@ def _run(cmd: list[str]) -> tuple[int, str, str]:
 def clyote_run() -> dict:
     logger = get_run_logger()
     key = next_idempotency_key(f"prefect-{flow_run.id}", max(task_run.run_count - 1, 0))
-    cmd = ["clyote", "run", "--pipeline", PIPELINE_PATH, "--idempotency-key", key, "--json"]
+    cmd = ["clyote", "run", PIPELINE_PATH, "--idempotency-key", key, "--json"]
     for attempt in range(BUSY_ATTEMPTS):
         code, stdout, stderr = _run(cmd)
         outcome = classify(code, stdout, stderr)

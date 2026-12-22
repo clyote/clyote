@@ -6,7 +6,7 @@ someone called them; with the `maintenance` block they run inside the service, o
 | Collector | Removes | By hand |
 | --- | --- | --- |
 | Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops clean` |
-| Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index --collect --apply` |
+| Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index --collect` |
 | Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]raw/<raw_path>/<raw_name>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
 
 The block is off by default. Control records and staging live under `[<prefix>/]_clyote/`, extracted

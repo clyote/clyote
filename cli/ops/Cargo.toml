@@ -25,7 +25,7 @@ secrets = ["clyote-runtime/secrets", "clyote-destinations/secrets"]
 gcs = ["secrets", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-manager", "dep:clyote-formats", "clyote-runtime/gcs", "clyote-destinations/gcs"]
 # The local-directory destination: `gc --files` collects its orphan raw files and `history` reads its control store.
 local = ["dep:clyote-local", "dep:clyote-formats", "clyote-destinations/localfs"]
-# The local DuckDB control store that `history` reads through `--pipeline`.
+# The local DuckDB control store that `history` reads for a DuckDB pipeline.
 duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
 # `clyote ops iceberg`: snapshot maintenance over a REST catalog, and BigLake's with `iceberg`.
 iceberg-rest = ["clyote-runtime/iceberg-rest"]

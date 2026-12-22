@@ -18,7 +18,7 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **run** | One execution of a pipeline. | invocation |
 | **attempt** | One try inside a run. | |
 | **run record** | The JSON record of a run, written in the destination. | run manifest |
-| **config** | The values a source gives to its manifest, validated by the manifest's `config_schema`. | spec, connection specification; `--config` as another name for `--pipeline` |
+| **config** | The values a source gives to its manifest, validated by the manifest's `config_schema`. | spec, connection specification; `--config` as a name for the pipeline a command takes |
 | **secret** | A sensitive value, always given by reference: `secrets` in the source, `secret: true` in the `config_schema`. | secret reference as the name of the field or of the concept, `secret_references` |
 | **transform stage** | One entry of the `transform` key of a `kind: pipeline` document, a map from stage id to stage: the streams it reads and the SQL files that `clyote run` runs over the pipeline's committed rows, one output table each. The stage id names its state. | |
 | **enrich stage** | One entry of the `enrich` key of a `kind: pipeline` document, a map from stage id to stage: the stream it reads, the operations that `clyote enrich` runs over each input row and the output tables that hold the results. The stage id names its state. | |

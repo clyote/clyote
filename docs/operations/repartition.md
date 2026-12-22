@@ -20,7 +20,7 @@ clyote ops repartition pipeline-with-date-policy.yaml \
 Without `--out`, `--plan` only says how much would be rewritten. `--from-plan` rewrites committed data: at a
 terminal it asks first, and without one it needs `--yes`.
 
-The argument (or `--pipeline`) names the Pipeline document, which holds its `source` and `destination` blocks. Each operation handles one eligible stream. Use `--stream` with the stream's name, or `namespace/name` for a stream with a namespace; it may be omitted when the pipeline selects exactly one stream. Keep the original pipeline selection intact, because its semantic digest is part of the provenance proof. Apply obtains the stream from the saved plan.
+The argument names the Pipeline document, which holds its `source` and `destination` blocks. Each operation handles one eligible stream. Use `--stream` with the stream's name, or `namespace/name` for a stream with a namespace; it may be omitted when the pipeline selects exactly one stream. Keep the original pipeline selection intact, because its semantic digest is part of the provenance proof. Apply obtains the stream from the saved plan.
 
 The local plan is create-only and stores configuration and state digests, output identities, a compact committed-view snapshot, limits and an operation ID. The snapshot identifies exact input objects through verified view segments. It contains neither row data nor cursor values nor source credentials. Apply reloads the target configuration and revalidates the snapshot after acquiring its lease and before publication. A changed view or extraction state requires a fresh plan.
 

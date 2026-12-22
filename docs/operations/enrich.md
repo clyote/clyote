@@ -65,7 +65,7 @@ token limit, so each stage has a limit of its own, and editing a stage does not 
 The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
 
 **Upgrading from 0.1.7.** The stage's pipeline and each output pipeline `<stage>--<table>` hold data of output contract
-version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate --pipeline <file>`, given the
+version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate <file>`, given the
 document that declares the stage, has moved them (see [Stages](../reference/output-contract.md#stages)). The run
 checks every output pipeline before its first model call, so a refusal costs no token and commits nothing.
 
@@ -456,7 +456,7 @@ a `transform` stage committed (see [Stages in the Pipeline](#stages-in-the-pipel
 
 ## Evaluating models on a labelled set
 
-`clyote enrich eval --pipeline FILE [--stage ID] --operation NAME --set FILE --models A,B[,C...] [--table T] [--column C] [--json]`
+`clyote enrich eval FILE [--stage ID] --operation NAME --set FILE --models A,B[,C...] [--table T] [--column C] [--json]`
 runs one operation of a stage over a small labelled set once for each model and prints, for each model, how many items it
 answered and agreed with the labels, how many failed, the agreement, the calls and tokens, and the cost at the stage's price list
 (`unknown`, never zero, without one). It makes no judgement between models; it prints the figures.
@@ -540,7 +540,7 @@ model or a store). `--json` prints the result as JSON; a refusal prints its diag
 ### `clyote enrich taxonomy propose`
 
 ```sh
-clyote enrich taxonomy propose --pipeline enrich/pipelines/herbarium-memos-enriched.yaml \
+clyote enrich taxonomy propose enrich/pipelines/herbarium-memos-enriched.yaml \
   --seed 7 --sample-size 300 --out-dir /tmp/drafts
 ```
 
@@ -573,7 +573,7 @@ check writes `reason: drift`.
 ### `clyote enrich taxonomy approve`
 
 ```sh
-clyote enrich taxonomy approve --pipeline enrich/pipelines/herbarium-memos-enriched.yaml \
+clyote enrich taxonomy approve enrich/pipelines/herbarium-memos-enriched.yaml \
   --draft /tmp/drafts/v1.draft.yaml --by owner
 ```
 
@@ -652,17 +652,19 @@ tokens it has used; it writes the entry on standard error when it starts, as the
   the results are collected the hold becomes the tokens the job used; a job that fails gives its hold back. A job
   holds against the installation total only: the stage total (`budget.max_tokens`) is still checked against the stage's
   spend records when the job is submitted, with no hold. A hold that a dead invocation left is released with
-  `clyote enrich ledger release --entry job-<job id>`. `clyote status --stage` lists the holds.
+  `clyote enrich ledger release --entry job-<job id>` (with `--yes` without a terminal). `clyote status --stage` lists
+  the holds.
 - **A crash** leaves the reservation of the dead invocation counted at its estimate: the ledger over-counts a crashed
   call and never loses it. `clyote enrich ledger release --entry ID` sets the reserved tokens of that invocation to zero
-  in every period; the tokens it used stay counted.
+  in every period; the tokens it used stay counted. It asks first: without a terminal it needs `--yes`, and `--plan`
+  says how many tokens would be released and writes nothing.
 - **An unreachable ledger** (it cannot be opened, read or written) lets no call through: the run stops with
   `ENR-TOKEN-LEDGER-UNREACHABLE` and exit code 3, and the window publishes nothing. `CLYOTE_TOKEN_LIMIT` without
   `CLYOTE_TOKEN_LEDGER`, and a value that cannot be read, stop the run before it starts (exit code 2).
 - A period is the UTC day or month in which the run started. One run that runs across midnight
   keeps writing to the record of the period in which it started.
 
-**Reading the state.** `clyote status --pipeline FILE --stage ID [--json]` prints, for one stage, the limits and the
+**Reading the state.** `clyote status FILE --stage ID [--json]` prints, for one stage, the limits and the
 tokens used in the period at the stage and installation levels, the batch state (open jobs, the last poll and submit,
 the failed calls), each batch job (id, table, model, phase, attempt, calls, the estimate it held and the ledger entry that
 holds it) and every record of the installation ledger for the period, told apart as `batch_job` or `run`. It
@@ -729,7 +731,7 @@ and the draft stays.
 failure on stderr (`clyote_enrich_warning`). `clyote enrich taxonomy drift` is the same check by hand:
 
 ```sh
-clyote enrich taxonomy drift --pipeline enrich/pipelines/herbarium-memos-enriched.yaml --json
+clyote enrich taxonomy drift enrich/pipelines/herbarium-memos-enriched.yaml --json
 ```
 
 Flags override the block (`--threshold` 0 to 1, `--min-items`, `--window-days`, `--max-labels`), and without a block

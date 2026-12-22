@@ -15,7 +15,7 @@ stop=0
 trap 'stop=1' TERM INT
 next=$(date +%s)
 while [ "$stop" -eq 0 ]; do
-  /usr/local/bin/clyote run --pipeline "$pipeline" --json || echo "pull failed with exit code $?" >&2
+  /usr/local/bin/clyote run "$pipeline" --json || echo "pull failed with exit code $?" >&2
   next=$((next + interval))
   now=$(date +%s)
   while [ "$next" -le "$now" ]; do

@@ -70,7 +70,6 @@ with DAG(
                 {
                     "args": [
                         "run",
-                        "--pipeline",
                         PIPELINE_PATH,
                         "--idempotency-key",
                         "airflow-{{ dag.dag_id[:40] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.try_number }}",

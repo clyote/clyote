@@ -128,7 +128,7 @@ fails with one of these codes, and the cursor does not advance.
   another schema version, so the run does not start from it and reads nothing. Reset the stream:
 
   ```sh
-  clyote reset state --pipeline <pipeline-file> \
+  clyote reset state <pipeline-file> \
     --stream <stream-key> --yes
   ```
 

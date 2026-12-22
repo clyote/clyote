@@ -18,7 +18,7 @@ Docker builds the final `runtime` stage by default. The image runs as `clyote` (
 
 `CLYOTE_FEATURES` replaces the default features of the `clyote` package when set; without it the image has the default build (`full`, which is every command, and `http`, `gcs`, `localfs`, `secrets`, `otel-otlp`), which is what the release image is. A list leaves out whatever it does not name: `--build-arg CLYOTE_FEATURES=full,http,gcs` builds an image with no local directory destination, no Secret Manager references and no OTLP export. One list serves every command: a list without `full` leaves out the commands it does not name, so a list that must keep the operator commands names `full` or `ops`. See [build features](build-features.md).
 
-The image does not carry pipeline configuration. A deployment supplies the Pipeline document at runtime, as a `gs://` bundle under `_clyote/config/` or from a mounted configuration root (`CLYOTE_CONFIG_DIR`, defaulting to `~/.config/clyote`), whose `config/` bundle mirrors `_clyote/config/`. See [external configuration](clyote-config-outside-image.md). The image digest pins the binaries and the official manifests, not the pipeline. `--pipeline` does not take an `s3://` or `az://` URI: those schemes name a place a `files` source reads, not where the Pipeline document is read from.
+The image does not carry pipeline configuration. A deployment supplies the Pipeline document at runtime, as a `gs://` bundle under `_clyote/config/` or from a mounted configuration root (`CLYOTE_CONFIG_DIR`, defaulting to `~/.config/clyote`), whose `config/` bundle mirrors `_clyote/config/`. See [external configuration](clyote-config-outside-image.md). The image digest pins the binaries and the official manifests, not the pipeline. The pipeline argument does not take an `s3://` or `az://` URI: those schemes name a place a `files` source reads, not where the Pipeline document is read from.
 
 Reference the image by digest, never by a mutable tag: `<registry path>@sha256:<64 lowercase hex digits>`. Every deployment follows this rule. The reference Terraform module of the deployment repository rejects any other form (`gcp/variables.tf:46-53`; that repository is not this one, so this repository cannot check the line). [`deploy/resolve-image.sh`](../../deploy/resolve-image.sh) turns a release tag into such a reference, verifies its signature with the identity the release workflow signs with, and can copy the image to a registry of your own ([resolve a release image](#resolve-a-release-image)).
 
@@ -35,10 +35,10 @@ The script is an example that was not run (see its header). It needs `docker` (f
 
 ### Scheduled transform and enrich jobs
 
-A stage runs on its own schedule with `clyote run --stage ID` (with `--with-enrich` for an enrich stage). It takes the same document and flags as `clyote run` (`--pipeline`, `--idempotency-key`, `--json`), exits with the same codes, and is scheduled the same way: one Job or CronJob execution is one run. The container runs the same executable, with the command as its arguments:
+A stage runs on its own schedule with `clyote run --stage ID` (with `--with-enrich` for an enrich stage). It takes the same document and flags as `clyote run` (the pipeline, `--idempotency-key`, `--json`), exits with the same codes, and is scheduled the same way: one Job or CronJob execution is one run. The container runs the same executable, with the command as its arguments:
 
 - the entrypoint is replaced with `/usr/bin/tini -- /usr/local/bin/clyote` and the arguments start with `run`: in Kubernetes the entrypoint is `command` and the arguments are `args`; in Cloud Run, `command` and `args`; with `docker run`, the image's own entrypoint already starts `clyote`, so the arguments follow the image name, as in `docker run <image> run --stage <id> ...`;
-- the `--pipeline` of a stage is a file path, not a `gs://` address: the `gs://` and `CLYOTE_PIPELINE_CONFIG_SHA256` forms of the Cloud Run Job example for `clyote run` are not shown for stages, and the document is a file in the image or in a mounted volume (read from the argument types, not run);
+- the pipeline of a stage is a file path, not a `gs://` address: the `gs://` and `CLYOTE_PIPELINE_CONFIG_SHA256` forms of the Cloud Run Job example for `clyote run` are not shown for stages, and the document is a file in the image or in a mounted volume (read from the argument types, not run);
 - the stage reads what the extractor committed, so run it after the extractor. Chain the two in your orchestrator (see [Orchestrators](orchestrators.md)) or on separate schedules, each with its own idempotency key;
 - `clyote enrich` calls the model with the job's Application Default Credentials (see [`clyote enrich`](enrich.md#the-model)), so the job's service account needs access to the model, and it needs `CLYOTE_TOKEN_LEDGER` when `CLYOTE_TOKEN_LIMIT` is set.
 
@@ -49,7 +49,7 @@ Examples, both **not run**: [`deploy/gcp/cloud-run-job-stages.yaml`](../../deplo
 A Job runs one batch:
 
 ```sh
-clyote run --pipeline <path> [--max-runs <n>]
+clyote run <path> [--max-runs <n>]
 ```
 
 `--max-runs` takes 1 to 1000 and defaults to 1 (`cli/extract/src/commands/run.rs:64-65`). A larger value lets one Job execution chain runs, each leaving windows for the next. Terraform passes the flag only when its value is above 1 (`gcp/variables.tf:348-352`). The path is the deployment's Pipeline document (which holds its source and destination blocks): a `gs://` bundle path or a file under the mounted configuration directory.
@@ -57,7 +57,7 @@ clyote run --pipeline <path> [--max-runs <n>]
 A Service serves runs over HTTP:
 
 ```sh
-clyote serve --pipeline <path> --port 8080
+clyote serve <path> --port 8080
 ```
 
 `serve` binds `127.0.0.1` locally or `0.0.0.0` in Cloud Run by default, and listens on port 8080 by default; `--port 0` lets the system choose, and once the socket is bound `serve` logs one `clyote_serve_listening` event with its `address` and `port`, the place to read a chosen port. Non-loopback binds, including the Cloud Run default, require a configured serve token of at least 32 bytes; Cloud Run IAM alone does not satisfy this check, and a shorter token stops the start with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` and exit code 2. A run starts with `POST /run`. The caller sends the token as `X-Clyote-Token: <token>`, or as `Authorization: Bearer <token>`. Behind Cloud Run IAM the `Authorization` header holds the caller's Google identity token with its signature removed, so a caller there sends the token in `X-Clyote-Token` (the name is set by `CLYOTE_SERVE_AUTH_HEADER`). A request passes when either header holds the current or the previous token. A refused request is answered `401` with `WWW-Authenticate: Bearer`, and logs one `clyote_serve_unauthorized` warning that names the route and no credential. `POST /pubsub` and `clyote serve --rules`'s `POST /commit` stay behind the token, and Pub/Sub push and Eventarc cannot send it, so those routes are not usable behind the token until Google identity-token verification is added. A Cloud Run Job has no HTTP endpoint and is protected by IAM on the Job alone. What each caller sends is in [Cloud Run scheduling](cloud-run-scheduling.md#who-sends-what).
@@ -70,7 +70,7 @@ A token is at least 32 bytes of printable ASCII with no space or newline. Genera
 
 **Post-quantum posture.** Outbound TLS from `clyote`, `clyote ops`, the transform stages and `clyote enrich` uses rustls with the aws-lc-rs provider, and offers the hybrid X25519MLKEM768 key exchange first. Whether a recorded session is protected depends on the peer negotiating that group. Certificate signatures and token signatures are classical, and the peer chooses them: Google for its credentials, and Sigstore for release signatures. Digests and symmetric secrets need no migration. On the inbound side, the serve token and its SHA-256 digest are symmetric material and need no migration either. `clyote serve` and `clyote serve --rules` speak plain HTTP, so whether a recorded inbound session protects the bearer token depends on the TLS key exchange of the platform in front of them. A digest protects the token at rest on the server, not in transit, and rotation bounds the value of a captured token.
 
-`serve` takes the Pipeline document (`clyote serve --pipeline <pipeline document> --port 8080`) or a multi-pipeline serve project (`--serve-project`). Its `run` child receives the same single Pipeline document, so the service starts only with a configuration every request can run.
+`serve` takes the Pipeline document (`clyote serve <pipeline document> --port 8080`) or a multi-pipeline serve project (`--serve-project`). Its `run` child receives the same single Pipeline document, so the service starts only with a configuration every request can run.
 
 The Service also answers `GET /healthz` (liveness, no checks) and `GET /readyz` (readiness and the startup probe: the configuration, the secret references and the control store) without an application credential, from a pool and a connection reserve of their own that a saturated service still has. Its socket timeouts and connection limits are in [Cloud Run scheduling](cloud-run-scheduling.md#server-timeouts-and-limits); probe settings are in [Cloud Run scheduling](cloud-run-scheduling.md#health-probes).
 
@@ -90,7 +90,7 @@ The 512 MiB figure is a memory target measured in CI, not a default in this cont
 A pipeline whose manifest declares a stream with `streaming.form: webhook` receives its records as requests that a sender posts to a listener inside the run. The form is experimental and its delivery is at least once: the full rules, the manifest keys and the answers are in [Webhook streams](../reference/streaming-webhooks.md).
 
 ```sh
-clyote serve --pipeline <pipeline document> --port 8080 \
+clyote serve <pipeline document> --port 8080 \
   --webhook-bind 127.0.0.1 --webhook-port 9000
 ```
 
@@ -144,7 +144,7 @@ The product reads the runtime variables. The hook variables exist for tests and 
 | `CLYOTE_SERVE_AUTH_TOKEN_SHA256` | `cli/extract/src/commands/serve/auth.rs` | No. | The SHA-256 digest of the serve token, `sha256:` and 64 lowercase hex digits, from `clyote serve token-digest`, in place of `CLYOTE_SERVE_AUTH_TOKEN`. The process holds no plaintext token: it hashes the presented token and compares digests in constant time. Setting both is refused (`CLY-SERVE-AUTH-TOKEN-AND-DIGEST`), and a malformed digest is refused (`CLY-SERVE-AUTH-DIGEST-MALFORMED`), both with exit code 2. It satisfies the token requirement of a non-loopback bind. A document cannot read it through `env:`. |
 | `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256` | `cli/extract/src/commands/serve/auth.rs` | No. | The digest of the previous token, accepted during rotation, in place of `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`; the same rules. |
 | `CLYOTE_SERVE_AUTH_HEADER` | `cli/extract/src/commands/serve/auth.rs` | No. Default `X-Clyote-Token`. | The header that carries the raw token. `Authorization` is refused as a name. |
-| `CLYOTE_CONFIG_DIR` | `cli/extract/src/commands/config_dir.rs` (`root`) | No. Unset means `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. | The local root, the analog of `_clyote/`: `config/` holds the bundle (`pipelines/`, `sources/`, `destinations/`, `manifests/`) and `control/` holds the runtime control area. A bare `--pipeline <name>` resolves in `<root>/config/pipelines/` in the layout `clyote create pipeline` writes (`<id>/pipeline.yaml`). A selector with a path or a `gs://` URI is used as written. See [External configuration](clyote-config-outside-image.md). |
+| `CLYOTE_CONFIG_DIR` | `cli/extract/src/commands/config_dir.rs` (`root`) | No. Unset means `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. | The local root, the analog of `_clyote/`: `config/` holds the bundle (`pipelines/`, `sources/`, `destinations/`, `manifests/`) and `control/` holds the runtime control area. A bare pipeline name resolves in `<root>/config/pipelines/` in the layout `clyote create pipeline` writes (`<id>/pipeline.yaml`). A selector with a path or a `gs://` URI is used as written. See [External configuration](clyote-config-outside-image.md). |
 | `OTEL_SDK_DISABLED` | `cli/extract/src/commands/telemetry.rs` (`from_environment`) | No. Unset means not disabled. | The standard OpenTelemetry switch: `true`, in any letter case, keeps telemetry off. Read only by a build with `--features otel`; see [observability](observability.md). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `cli/extract/src/commands/telemetry.rs` (`from_environment`) | No. | The standard OpenTelemetry collector base URL (a sidecar, usually `http://localhost:4318`). A build with `--features otel-otlp` and the SDK not disabled exports spans and metrics to it; unset or blank keeps telemetry off. A build with `--features otel` only prints one `clyote_telemetry_unavailable` warning and exports nothing. A build without either feature ignores it. See [observability](observability.md). |
 | `CLYOTE_LOCAL_SECRETS_FILE` | `cli/extract/src/commands/composition.rs:185` | No | A local JSON file of secret entries, at most 1 MiB (`cli/extract/src/commands/composition.rs:231-245`), read in place of Secret Manager. Never set it in a cloud deployment. |
@@ -193,7 +193,7 @@ Procedure:
 
 1. Edit the pipeline document. Keep the file Terraform reads as `pipeline_config_file` byte-identical to the object the runtime reads.
 2. Publish the bundle under `_clyote/config/`, or mount it in the configuration directory.
-3. Run `clyote validate --pipeline <selector>` and take the `Pipeline SHA-256:` line. Or run `sha256sum <pipeline file>`. Both give the same value.
+3. Run `clyote validate <selector>` and take the `Pipeline SHA-256:` line. Or run `sha256sum <pipeline file>`. Both give the same value.
 4. Set `CLYOTE_PIPELINE_CONFIG_SHA256` to that value and deploy the revision. Plan and apply.
 
 ## Secret references
@@ -266,7 +266,7 @@ A new `roles/run.invoker` binding on a Service did not apply at once in the Clou
 The product does not run these checks. Each one is an operator check that needs only `gcloud` and `docker`.
 
 1. Operator check: the image is pinned by digest. `gcloud run jobs describe JOB --region REGION --format='value(template.template.containers[0].image)'` and `gcloud run services describe SERVICE --region REGION --format='value(template.containers[0].image)'` each end in `@sha256:` followed by 64 lowercase hex digits.
-2. Operator check: the image validates its own configuration. `docker run --rm IMAGE@sha256:DIGEST validate --pipeline PIPELINE_PATH` prints `Pipeline <id> is valid.`, and it prints the `Pipeline SHA-256:` line used in the next check.
+2. Operator check: the image validates its own configuration. `docker run --rm IMAGE@sha256:DIGEST validate PIPELINE_PATH` prints `Pipeline <id> is valid.`, and it prints the `Pipeline SHA-256:` line used in the next check.
 3. Operator check: the environment block is present and the pin matches. `gcloud run jobs describe JOB --region REGION --format='yaml(template.template.containers[0].env)'` lists `CLYOTE_CONTROL_BUCKET`, `CLYOTE_OAUTH_COORDINATION_BUCKET` and `CLYOTE_PIPELINE_CONFIG_SHA256`, and the pin equals the `Pipeline SHA-256:` value from check 2. Do the same for the Service with `--format='yaml(template.containers[0].env)'`.
 4. Operator check: the identities are distinct. `gcloud run jobs describe JOB --region REGION --format='value(template.template.serviceAccount)'` gives the runtime identity, and `gcloud scheduler jobs describe NAME --location REGION --format='value(httpTarget.oidcToken.serviceAccountEmail)'` gives the scheduler identity. Compare both with the benchmark, deployment and orchestrator identities. None may end in `-compute@developer.gserviceaccount.com` or `@appspot.gserviceaccount.com`.
 5. Operator check: no bucket-wide grant reaches the runtime identity, except the guard object. `gcloud storage buckets get-iam-policy gs://BUCKET --format=json` for the destination bucket and for the coordination bucket shows no binding for the runtime identity, except the conditioned `oauth-rotations/` binding on the coordination bucket. For each managed folder `gs://BUCKET/NAMESPACE/PIPELINE_ID/`, `gcloud storage managed-folders get-iam-policy gs://BUCKET/NAMESPACE/PIPELINE_ID/ --format=json` lists the runtime identity only with `roles/storage.objectAdmin`.

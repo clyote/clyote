@@ -36,7 +36,7 @@ spec:
             - name: clyote-stage-transform
               image: "<artifact-registry-image>@sha256:<image-digest>"
               command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
-              args: ["run", "--pipeline", "/etc/clyote/config/pipelines/example-derived/pipeline.yaml", "--json"]
+              args: ["run", "/etc/clyote/config/pipelines/example-derived/pipeline.yaml", "--json"]
               # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
               # (see cloud-run-job.yaml).
               resources:
@@ -62,7 +62,7 @@ spec:
             - name: clyote-stage-enrich
               image: "<artifact-registry-image>@sha256:<image-digest>"
               command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
-              args: ["run", "--with-enrich", "--pipeline", "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml", "--json"]
+              args: ["run", "--with-enrich", "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml", "--json"]
               # `env` is empty here. CLYOTE_CONTROL_BUCKET is required only by a BigQuery destination
               # (see cloud-run-job.yaml).
               # Set CLYOTE_TOKEN_LEDGER in `env` when CLYOTE_TOKEN_LIMIT is set (docs/operations/enrich.md).

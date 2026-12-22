@@ -75,7 +75,9 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
     fs::write(bundle.join("pipelines/pokeapi-raw/pipeline.yaml"), pipeline).unwrap();
 
     for line in lines {
-        let arguments: Vec<&str> = line.split_whitespace().skip(1).collect();
+        // `clyote export NAME` hands the name to the ops command as `--pipeline`.
+        let mut arguments: Vec<&str> = line.split_whitespace().skip(1).collect();
+        arguments.insert(1, "--pipeline");
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
             .args(&arguments)
             .current_dir(&bundle)

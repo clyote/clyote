@@ -64,7 +64,7 @@ def test_a_success_materializes_the_asset(fake, fixture: str) -> None:
     result = _run_asset(clyote_asset.clyote_pipeline_extract, "clyote_pipeline_extract", binary)
     assert result.success
     argv = json.loads(log.read_text().splitlines()[0])
-    assert argv[:2] == ["run", "--pipeline"]
+    assert argv[0] == "run" and not argv[1].startswith("-")
     key = argv[argv.index("--idempotency-key") + 1]
     assert re.fullmatch(r"dagster-[0-9a-f-]+", key), key
 
@@ -143,7 +143,7 @@ def test_the_repair_job_runs_repair_run(fake) -> None:
     )
     assert result.success
     argv = json.loads(log.read_text().splitlines()[0])
-    assert argv[:2] == ["repair", "--pipeline"]
+    assert argv[0] == "repair" and not argv[1].startswith("-")
     assert "--yes" in argv
     assert "--idempotency-key" not in argv
 

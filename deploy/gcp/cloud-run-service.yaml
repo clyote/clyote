@@ -15,7 +15,7 @@ spec:
       containers:
         - name: clyote
           image: "<artifact-registry-image>@sha256:<image-digest>"
-          args: ["serve", "--pipeline", "gs://<config-bucket>/_clyote/config/pipelines/<pipeline>.yaml", "--bind", "0.0.0.0", "--port", "8080"]
+          args: ["serve", "gs://<config-bucket>/_clyote/config/pipelines/<pipeline>.yaml", "--bind", "0.0.0.0", "--port", "8080"]
           ports:
             - name: http1
               containerPort: 8080
