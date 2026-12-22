@@ -838,11 +838,7 @@ pub(super) fn status_command(path: &std::path::Path) -> String {
 
 /// What the next command calls the pipeline at `path`: its name when it has one, else its file.
 pub(super) fn status_argument(path: &std::path::Path) -> String {
-    clyote_runtime::pipeline_arg::Places::of_process()
-        .pipelines()
-        .into_iter()
-        .find(|(_, known)| known == path)
-        .map_or_else(|| path.display().to_string(), |(name, _)| name)
+    clyote_runtime::pipeline_arg::shown(path)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an

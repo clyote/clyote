@@ -439,7 +439,9 @@ requests use the same egress allow-list and hardened HTTP client as `clyote run`
 
 `run`, `sample` and `validate`, read at a terminal, print short lines for people and no JSON events: the
 progress of each stream, warnings, and for an error the cause with its file and key, what to do, then the
-code. A run ends with the rows of each stream, the time, the destination and the next command. Anywhere
+code. A stage that calls a model says every few seconds how many rows are done and, when
+`rate.requests_per_minute` or `rate.tokens_per_minute` holds it, which. A run ends with the rows of each
+stream, the time, the destination and the next command. Anywhere
 else, such as a pipe, a scheduler or with `--json`, standard error carries the same JSON lines as before.
 
 At a terminal the answers are for reading too: `sample` shows the first 10 rows of each stream as a

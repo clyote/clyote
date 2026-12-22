@@ -528,6 +528,11 @@ fn documents_named(pipeline: Option<&std::path::Path>, stage: Option<&str>) -> S
     named
 }
 
+/// What a hint calls the Pipeline: its name when that is enough, else its file.
+pub(crate) fn shown(pipeline: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    pipeline.map(|path| clyote_runtime::pipeline_arg::shown(path).into())
+}
+
 /// The command that approves the draft file `draft` of `operation`, but for the person's name.
 pub(crate) fn approve_command(
     pipeline: Option<&std::path::Path>,
@@ -549,7 +554,7 @@ pub(crate) fn next_steps(
     stage: Option<&str>,
     operations: &[String],
 ) -> Vec<String> {
-    let named = documents_named(pipeline, stage);
+    let named = documents_named(shown(pipeline).as_deref(), stage);
     operations
         .iter()
         .flat_map(|operation| {

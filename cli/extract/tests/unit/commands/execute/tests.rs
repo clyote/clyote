@@ -139,8 +139,12 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         )
     );
 
-    // At a terminal the rows are a table, and the sentence follows it.
-    outcome.shown = vec![(0, serde_json::json!({"id": 7}))];
+    // At a terminal the rows are a table, and the sentence follows it. The control columns are
+    // left out of it, so the source's own columns are the ones seen.
+    outcome.shown = vec![(
+        0,
+        serde_json::json!({"_clyote_raw_id": "one", "_clyote_loaded_at": "now", "id": 7}),
+    )];
     let table = table_sample_report(&outcome, 80);
     assert!(
         table.starts_with("+----+\n| id |\n+----+\n| 7  |\n+----+\nRead 200"),

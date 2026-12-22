@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Places, Selection, select};
+use super::{Places, Selection, select, shown_in};
 
 struct Scratch(PathBuf);
 
@@ -97,4 +97,15 @@ fn a_file_is_used_as_written() {
             "{file}"
         );
     }
+}
+
+#[test]
+fn a_hint_names_a_pipeline_by_its_name_when_that_finds_the_file() {
+    let scratch = Scratch::new("shown");
+    let named = scratch.write("project/pipelines/orders/pipeline.yaml");
+    let other = scratch.write("elsewhere/pipeline.yaml");
+    let places = scratch.places();
+
+    assert_eq!(shown_in(&places, &named), "orders");
+    assert_eq!(shown_in(&places, &other), other.display().to_string());
 }

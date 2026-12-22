@@ -79,3 +79,41 @@ fn a_name_with_a_line_break_or_a_quote_stays_a_name() {
         "{sql}"
     );
 }
+
+/// A stream without a key is refused with a line that names a column to give, and the schema of a
+/// table says nothing about the dialect of a document or about other columns.
+#[test]
+fn the_key_refusal_names_the_id_and_the_table_schema_is_only_about_the_table() {
+    let stream = |required: Value| StreamInfo {
+        name: "character".to_owned(),
+        schema: Some(json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "additionalProperties": true,
+            "required": required,
+            "properties": {"created": {"type": "string"}, "id": {"type": "integer"}},
+        })),
+        primary_key: Vec::new(),
+    };
+    let selected = ["character".to_owned()];
+
+    let Err(problem) = build("chars", &[stream(json!([]))], &selected, &Flags::default()) else {
+        panic!("a stream with no key is refused");
+    };
+    assert!(
+        problem.message.ends_with("--transform-key character=id"),
+        "{}",
+        problem.message
+    );
+
+    let built = build(
+        "chars",
+        &[stream(json!(["id"]))],
+        &selected,
+        &Flags::default(),
+    )
+    .unwrap_or_else(|problem| panic!("{}", problem.message));
+    let schema = &built.fields[1].1["character"]["schema"];
+    assert!(schema.get("$schema").is_none(), "{schema}");
+    assert!(schema.get("additionalProperties").is_none(), "{schema}");
+}

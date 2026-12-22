@@ -337,7 +337,7 @@ fn read_block(
             "ENR-PRICING-MISSING",
             "pipeline",
             "/enrich/model/pricing",
-            "Model pricing is missing. USD estimates and reported costs are zero.",
+            crate::cost::PRICING_MISSING,
         ));
     }
     let dir = loaded

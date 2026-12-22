@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{aligned, boxed, listing, of_records};
+use super::{aligned, boxed, column_lines, listing, of_records, schema_lines};
 
 fn strings(cells: &[&str]) -> Vec<String> {
     cells.iter().map(|cell| (*cell).to_owned()).collect()
@@ -98,4 +98,31 @@ fn a_listing_is_aligned_at_a_terminal_and_tab_separated_elsewhere() {
         ["ID\tSOURCE", "a\tx", "longer_id\ty"]
     );
     assert_eq!(aligned(&[]), Vec::<String>::new());
+}
+
+#[test]
+fn a_table_schema_is_one_line_for_each_column() {
+    let schema = serde_json::json!({
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+            "id": {"type": "integer"},
+            "at": {"type": "string", "format": "date-time"},
+            "note": {"type": ["string", "null"]},
+        },
+    });
+
+    assert_eq!(
+        schema_lines(&schema, true)[..2],
+        ["Columns:", "  at    string (date-time)  may be null"]
+    );
+    assert_eq!(schema_lines(&schema, false)[..2], ["Schema:", "  {"]);
+    assert_eq!(
+        column_lines(&schema),
+        [
+            "at    string (date-time)  may be null",
+            "id    integer",
+            "note  string              may be null",
+        ]
+    );
 }

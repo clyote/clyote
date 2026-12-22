@@ -87,7 +87,14 @@ impl Problem {
     }
 
     pub(crate) fn text(&self) -> String {
-        clyote_core::diagnostic_text_line(self.code, self.document, &self.message, &self.path)
+        // The pointer closes the line of a message. After a message of several lines it would
+        // close an unrelated one, so it is left to `--json`.
+        let path = if self.message.contains('\n') {
+            ""
+        } else {
+            &self.path
+        };
+        clyote_core::diagnostic_text_line(self.code, self.document, &self.message, path)
     }
 
     pub(crate) fn to_json(&self) -> Value {
@@ -102,6 +109,20 @@ impl Problem {
         }
         found
     }
+}
+
+/// The column an example of a key option names: `id`, else the first whose name ends in `id`,
+/// else the word `COLUMN`, for a person to fill.
+fn key_example<'a>(columns: impl Iterator<Item = &'a String> + Clone) -> String {
+    columns
+        .clone()
+        .find(|name| *name == "id")
+        .or_else(|| {
+            columns
+                .clone()
+                .find(|name| name.to_ascii_lowercase().ends_with("id"))
+        })
+        .map_or_else(|| "COLUMN".to_owned(), |name| create::quote(name))
 }
 
 /// Print every refusal on stderr: one line each, or one JSON array with `--json`.

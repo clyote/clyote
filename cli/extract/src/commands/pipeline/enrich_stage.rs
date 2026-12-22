@@ -1,7 +1,7 @@
 //! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
 //! output declares no schema: the engine computes its columns from the operations.
-use super::{Built, Problem, StreamInfo};
+use super::{Built, Problem, StreamInfo, key_example};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -97,6 +97,25 @@ fn check_taxonomy(directory: &Path, file: &str) -> Result<(), Problem> {
     Ok(())
 }
 
+/// The column an example of `--enrich-input` names: text a person wrote, so no column with a
+/// `format`, such as a date or an address, and one of the usual names first.
+fn text_example(columns: Option<&Map<String, Value>>) -> String {
+    let prose = |schema: &Value| is_text(schema) && schema.get("format").is_none();
+    columns
+        .and_then(|columns| {
+            ["name", "title", "description", "text"]
+                .into_iter()
+                .find(|usual| columns.get(*usual).is_some_and(prose))
+                .or_else(|| {
+                    columns
+                        .iter()
+                        .find(|(_, schema)| prose(schema))
+                        .map(|(name, _)| name.as_str())
+                })
+        })
+        .map_or_else(|| "COLUMN".to_owned(), str::to_owned)
+}
+
 /// The options the stage cannot be written without and `flags` does not give, all of them at once,
 /// with an example of the line that gives them.
 fn check_required(
@@ -117,9 +136,7 @@ fn check_required(
     let columns = stream
         .and_then(|stream| stream.schema.as_ref())
         .and_then(|schema| schema["properties"].as_object());
-    let text = columns
-        .and_then(|columns| columns.iter().find(|(_, schema)| is_text(schema)))
-        .map_or("COLUMN", |(name, _)| name.as_str());
+    let text = text_example(columns);
     // Each missing option: how to write it, and what the example gives it.
     let mut missing: Vec<(&str, String)> = Vec::new();
     if flags.stream.is_none() && only.is_none() {
@@ -158,12 +175,13 @@ fn check_required(
         stream.primary_key.is_empty() || stream.primary_key.iter().any(|path| path.len() != 1)
     });
     if flags.key.is_none() && keyless {
-        let first = columns
-            .and_then(|columns| columns.keys().next())
-            .map_or("COLUMN", String::as_str);
+        let key = columns.map_or_else(
+            || "COLUMN".to_owned(),
+            |columns| key_example(columns.keys()),
+        );
         missing.push((
             "--enrich-key COLUMN (the stream has no primary key)",
-            format!("--enrich-key {first}"),
+            format!("--enrich-key {key}"),
         ));
     }
     if missing.is_empty() {
