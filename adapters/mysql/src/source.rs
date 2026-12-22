@@ -18,7 +18,7 @@ use clyote_core::execution::{
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Opts, OptsBuilder, Row, Value as MysqlValue};
@@ -770,10 +770,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = match context.mode {
-        Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let batch_byte_limit = context
         .limits
         .response_bytes
@@ -870,6 +867,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             (format!("SELECT {select_list} FROM {table_sql}"), Vec::new())
         };
 
+        let mut sample = TableSample::of(context.mode, context.limits);
+        let query_sql = match sample.row_limit() {
+            Some(rows) => format!("{query_sql} LIMIT {rows}"),
+            None => query_sql,
+        };
+
         let rows: Vec<Row> = runtime
             .block_on(conn.exec(&query_sql, params))
             .map_err(|_| ExecutionError::Http)?;
@@ -891,6 +894,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         });
 
         for row in rows {
+            if sample.full() {
+                outcome.report.incomplete_sampling = true;
+                break;
+            }
             if records_used >= context.limits.records {
                 let _ = runtime.block_on(conn.disconnect());
                 return Err(ExecutionError::Budget);
@@ -950,6 +957,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
+                if sample.full() {
+                    outcome.report.incomplete_sampling = true;
+                    break;
+                }
             }
             batch.push(record);
             records_used += 1;
@@ -970,6 +982,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
             }
         }
 
@@ -1601,6 +1614,79 @@ mod tests {
         assert_eq!(sink2.0[&0].len(), 1);
         assert_eq!(sink2.0[&0][0]["id"], json!(3));
         assert_eq!(sink2.0[&0][0]["customer"], json!("Cara"));
+
+        // `sample --pages 1` of two tables of 600 rows: one page of each, and success.
+        let admin_opts_sample: Opts = OptsBuilder::default()
+            .ip_or_hostname("127.0.0.1")
+            .tcp_port(port)
+            .user(Some("root"))
+            .pass(Some(password.clone()))
+            .prefer_socket(false)
+            .into();
+        rt.block_on(async {
+            let mut c = Conn::new(admin_opts_sample).await.unwrap();
+            let rows = (1..=600)
+                .map(|id| format!("({id})"))
+                .collect::<Vec<_>>()
+                .join(",");
+            for table in ["sample_a", "sample_b"] {
+                c.query_drop(format!(
+                    "CREATE TABLE `{db}`.`{table}` (id BIGINT NOT NULL PRIMARY KEY)"
+                ))
+                .await
+                .unwrap();
+                c.query_drop(format!("INSERT INTO `{db}`.`{table}` VALUES {rows}"))
+                    .await
+                    .unwrap();
+            }
+            c.disconnect().await.unwrap();
+        });
+        let sample_doc = json!({
+            "api_version": "clyote/v1",
+            "kind": "mysql",
+            "streams": [
+                { "name": "sample_a", "primary_key": ["id"] },
+                { "name": "sample_b", "primary_key": ["id"] }
+            ]
+        });
+        let mut sample_conn = conn_doc.clone();
+        sample_conn["streams"] = json!([
+            { "name": "sample_a", "sync_mode": "full_refresh" },
+            { "name": "sample_b", "sync_mode": "full_refresh" }
+        ]);
+        let sample_plan = compile_document(&sample_doc, &sample_conn).expect("compile sample");
+        let mut sampled = CollectSink::default();
+        let outcome = execute(SourceRunContext {
+            config: &cfg,
+            secret_references: &secret_refs,
+            selected_streams: ["sample_a", "sample_b"]
+                .into_iter()
+                .enumerate()
+                .map(|(source_index, table)| SelectedStreamDescriptor {
+                    source_index,
+                    stream_key: format!("[{db},\"{table}\"]"),
+                    source_mode: SourceSyncMode::FullRefresh,
+                    primary_key_paths: vec![vec!["id".into()]],
+                    cursor_field: None,
+                })
+                .collect(),
+            adapter_plan: Some(&sample_plan.adapter_plan),
+            committed_cursor_states: BTreeMap::new(),
+            limits: &limits,
+            mode: Mode::Sample { pages: 1 },
+            allow_incremental: false,
+            pins: &BTreeMap::new(),
+            http: &mut NoHttp,
+            secrets: &mut FixedSecret(password.clone()),
+            clock: &mut FixedClock,
+            sink: &mut sampled,
+            lease_supervisor: None,
+            cancellation: None,
+        })
+        .expect("sample");
+        assert_eq!(sampled.0[&0].len(), 512);
+        assert_eq!(sampled.0[&1].len(), 512);
+        assert!(outcome.report.incomplete_sampling);
 
         // Cleanup database
         let admin_opts3: Opts = OptsBuilder::default()

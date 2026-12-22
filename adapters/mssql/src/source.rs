@@ -17,7 +17,7 @@ use clyote_core::execution::{
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use serde_json::{Map, Value, json};
 use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Row};
@@ -27,7 +27,7 @@ use tokio_util::compat::TokioAsyncWriteCompatExt;
 use crate::quote;
 
 mod values;
-pub(crate) use values::{mssql_type_to_json_schema, row_to_json};
+pub(crate) use values::{ReadColumn, mssql_type_to_json_schema, row_to_json};
 
 const SOURCE_TYPE: &str = "mssql";
 const PAGE_ROWS: usize = 512;
@@ -418,24 +418,85 @@ fn compile_document(
 }
 
 /// The select list of a read: every listed column quoted (each with the `alias.` prefix when one is
-/// given), or `*` (`alias.*`) for a stream that reads them all.
+/// given), or `*` (`alias.*`) for a stream that reads them all. `read` describes what that list
+/// gives; when it holds money, every column is named and each money column is cast.
 pub(crate) fn select_sql(
     columns: Option<&[String]>,
     alias: Option<&str>,
+    read: &[ReadColumn],
 ) -> Result<String, ExecutionError> {
     let prefix = alias.map(|alias| format!("{alias}.")).unwrap_or_default();
-    match columns {
-        None => Ok(format!("{prefix}*")),
-        Some(columns) => Ok(columns
+    let named = |name: &String, decimal: Option<&str>| -> Result<String, ExecutionError> {
+        let quoted = quote(name).map_err(|_| ExecutionError::Configuration)?;
+        Ok(match decimal {
+            Some(decimal) => format!("CAST({prefix}{quoted} AS {decimal}) AS {quoted}"),
+            None => format!("{prefix}{quoted}"),
+        })
+    };
+    let selected = if read.iter().any(|(_, decimal)| decimal.is_some()) {
+        read.iter()
+            .map(|(name, decimal)| named(name, *decimal))
+            .collect::<Result<Vec<_>, ExecutionError>>()?
+    } else if let Some(columns) = columns {
+        columns
             .iter()
-            .map(|column| {
-                quote(column)
-                    .map(|quoted| format!("{prefix}{quoted}"))
-                    .map_err(|_| ExecutionError::Configuration)
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ")),
-    }
+            .map(|name| named(name, None))
+            .collect::<Result<Vec<_>, ExecutionError>>()?
+    } else {
+        return Ok(format!("{prefix}*"));
+    };
+    Ok(selected.join(", "))
+}
+
+/// The statement that asks the server what a read of these columns gives, without a row.
+pub(crate) fn describe_sql(
+    columns: Option<&[String]>,
+    table_sql: &str,
+) -> Result<String, ExecutionError> {
+    let select_list = select_sql(columns, None, &[])?;
+    Ok(format!("SELECT TOP (0) {select_list} FROM {table_sql}"))
+}
+
+/// The select list of a table read, with the row limit of a sample.
+fn table_select(
+    columns: Option<&[String]>,
+    read: &[ReadColumn],
+    row_limit: Option<usize>,
+) -> Result<String, ExecutionError> {
+    let select_list = select_sql(columns, None, read)?;
+    Ok(match row_limit {
+        Some(rows) => format!("TOP ({rows}) {select_list}"),
+        None => select_list,
+    })
+}
+
+/// Run a [`describe_sql`] statement.
+pub(crate) async fn describe_read(
+    client: &mut Client<tokio_util::compat::Compat<TcpStream>>,
+    statement: &str,
+) -> Result<Vec<ReadColumn>, ExecutionError> {
+    let mut stream = client
+        .query(statement, &[])
+        .await
+        .map_err(|_| ExecutionError::Http)?;
+    let columns = stream
+        .columns()
+        .await
+        .map_err(|_| ExecutionError::Http)?
+        .ok_or(ExecutionError::Response)?
+        .iter()
+        .map(|column| {
+            (
+                column.name().to_owned(),
+                values::decimal_type_of_money(column.column_type()),
+            )
+        })
+        .collect();
+    stream
+        .into_results()
+        .await
+        .map_err(|_| ExecutionError::Http)?;
+    Ok(columns)
 }
 
 fn parse_primary_key(
@@ -852,10 +913,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = match context.mode {
-        Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let batch_byte_limit = context
         .limits
         .response_bytes
@@ -937,7 +995,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         }
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
-        let select_list = select_sql(selected_columns.as_deref(), None)?;
+        let describe = describe_sql(selected_columns.as_deref(), &table_sql)?;
+        let read = runtime.block_on(describe_read(&mut client, &describe))?;
+        let mut sample = TableSample::of(context.mode, context.limits);
+        let select_list = table_select(selected_columns.as_deref(), &read, sample.row_limit())?;
         let rows: Vec<Row> = if incremental {
             let cursor_col = quote(cursor_field.ok_or(ExecutionError::Configuration)?)
                 .map_err(|_| ExecutionError::Configuration)?;
@@ -1017,6 +1078,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         });
 
         for row in rows {
+            if sample.full() {
+                outcome.report.incomplete_sampling = true;
+                break;
+            }
             if records_used >= context.limits.records {
                 return Err(ExecutionError::Budget);
             }
@@ -1072,6 +1137,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
+                if sample.full() {
+                    outcome.report.incomplete_sampling = true;
+                    break;
+                }
             }
             batch.push(record);
             records_used += 1;
@@ -1091,6 +1161,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
             }
         }
 
@@ -1351,12 +1422,42 @@ mod tests {
                 code
             );
         }
-        assert_eq!(select_sql(None, None).unwrap(), "*");
-        assert_eq!(select_sql(None, Some("t")).unwrap(), "t.*");
+        assert_eq!(select_sql(None, None, &[]).unwrap(), "*");
+        assert_eq!(select_sql(None, Some("t"), &[]).unwrap(), "t.*");
         assert_eq!(
-            select_sql(Some(&["id".to_owned(), "name".to_owned()]), Some("t")).unwrap(),
+            select_sql(Some(&["id".to_owned(), "name".to_owned()]), Some("t"), &[]).unwrap(),
             "t.[id], t.[name]"
         );
+    }
+
+    #[test]
+    fn a_read_that_holds_money_names_every_column_and_casts_it() {
+        let plain = [("id".to_owned(), None), ("name".to_owned(), None)];
+        assert_eq!(select_sql(None, None, &plain).unwrap(), "*");
+        let priced = [
+            ("id".to_owned(), None),
+            ("unit price".to_owned(), Some("decimal(19,4)")),
+            ("fee".to_owned(), Some("decimal(10,4)")),
+        ];
+        assert_eq!(
+            select_sql(None, None, &priced).unwrap(),
+            "[id], CAST([unit price] AS decimal(19,4)) AS [unit price], \
+             CAST([fee] AS decimal(10,4)) AS [fee]"
+        );
+        assert_eq!(
+            select_sql(None, Some("t"), &priced[..2]).unwrap(),
+            "t.[id], CAST(t.[unit price] AS decimal(19,4)) AS [unit price]"
+        );
+        assert_eq!(
+            describe_sql(None, "[dbo].[orders]").unwrap(),
+            "SELECT TOP (0) * FROM [dbo].[orders]"
+        );
+        // A sample asks for one row more than it takes, and never for the whole table.
+        assert_eq!(
+            table_select(None, &plain, Some(513)).unwrap(),
+            "TOP (513) *"
+        );
+        assert_eq!(table_select(None, &plain, None).unwrap(), "*");
     }
 
     #[test]
