@@ -31,6 +31,7 @@ use clyote_core::sources::{
 };
 use futures_util::StreamExt;
 use mysql_async::binlog::events::RowsEventData;
+use mysql_async::binlog::jsonb::{JsonContainer, JsonDom, JsonNumber, JsonScalar};
 use mysql_async::binlog::row::BinlogRow;
 use mysql_async::binlog::value::BinlogValue;
 use mysql_async::prelude::Queryable;
@@ -1076,7 +1077,10 @@ fn binlog_row_to_map(
 fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, &'static str> {
     let lower = col_type.to_ascii_lowercase();
     Ok(match bv {
-        BinlogValue::Jsonb(j) => serde_json::Value::try_from(j).unwrap_or(Value::Null),
+        BinlogValue::Jsonb(j) => json_value(
+            j.parse()
+                .map_err(|_| "is a JSON document that could not be read")?,
+        ),
         // Refused in `binlog_row_to_map` before a value is built.
         BinlogValue::JsonDiff(_) => Value::Null,
         BinlogValue::Value(v) => match v {
@@ -1165,6 +1169,27 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, &'
             }
         },
     })
+}
+
+/// A JSON document of the log as a table read gives it. A decimal, a date or a time inside one is
+/// stored as its MySQL type: the decimal keeps its digits and the others are written as the
+/// server writes them.
+fn json_value(document: JsonDom) -> Value {
+    match document {
+        JsonDom::Container(JsonContainer::Array(items)) => {
+            Value::Array(items.into_iter().map(json_value).collect())
+        }
+        JsonDom::Container(JsonContainer::Object(fields)) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, json_value(value)))
+                .collect(),
+        ),
+        JsonDom::Scalar(JsonScalar::Number(JsonNumber::Decimal(decimal))) => {
+            exact_decimal(decimal.to_string().as_bytes())
+        }
+        JsonDom::Scalar(scalar) => scalar.into(),
+    }
 }
 
 /// The labels of an `enum(...)` or `set(...)` column type, in the order the type declares them.
@@ -1693,6 +1718,44 @@ mod tests {
         assert!(refused_with(check(true), charset::CHARSET_CODE));
         // A snapshot is converted by the server.
         check(false).unwrap();
+    }
+
+    #[test]
+    fn a_json_document_keeps_its_decimals_dates_and_times() {
+        use mysql_async::binlog::jsonb::{OpaqueValue, Value as Jsonb};
+        use mysql_async::consts::ColumnType;
+
+        let opaque = |kind: ColumnType, data: Vec<u8>| Jsonb::Opaque(OpaqueValue::new(kind, data));
+        let read = |document: Jsonb<'static>| {
+            binlog_value_to_json(BinlogValue::Jsonb(document), "json")
+                .expect("a document")
+                .to_string()
+        };
+        // 9.90 as MySQL packs it: precision 3, scale 2, then the digits with the sign bit set.
+        let price = opaque(ColumnType::MYSQL_TYPE_NEWDECIMAL, vec![3, 2, 0x89, 0x5A]);
+        assert_eq!(read(price.clone()), "9.90");
+        // 2026-01-02 03:04:05.000006 as MySQL packs it.
+        let day: i64 = ((2026 * 13 + 1) << 5) | 2;
+        let time: i64 = (3 << 12) | (4 << 6) | 5;
+        let packed = (((day << 17) | time) << 24) | 6;
+        for (kind, text) in [
+            (
+                ColumnType::MYSQL_TYPE_DATETIME,
+                "\"2026-01-02 03:04:05.000006\"",
+            ),
+            (ColumnType::MYSQL_TYPE_DATE, "\"2026-01-02\""),
+        ] {
+            assert_eq!(read(opaque(kind, packed.to_le_bytes().to_vec())), text);
+        }
+        // Inside a container too.
+        let nested = JsonDom::Container(JsonContainer::Array(vec![price.parse().unwrap()]));
+        assert_eq!(json_value(nested).to_string(), "[9.90]");
+        // A document that cannot be read is an error, never a null.
+        let broken = opaque(ColumnType::MYSQL_TYPE_DATETIME, vec![1, 2]);
+        assert_eq!(
+            binlog_value_to_json(BinlogValue::Jsonb(broken), "json"),
+            Err("is a JSON document that could not be read")
+        );
     }
 
     #[test]
