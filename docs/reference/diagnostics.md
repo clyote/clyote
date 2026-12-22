@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-916 codes in 109 families.
+917 codes in 109 families.
 
 ## adapter
 
@@ -1176,6 +1176,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the message names, such as the memory limit, or reduce the page size or the work of the run, then run again. |
+| `CLY-RUN-ENRICH-NOT-ALLOWED` | run --stage named an enrich stage without --with-enrich. It calls a model, which costs money, and naming it is not consent to pay. | Add --with-enrich to run the stage, or --plan to see what it would call. |
 | `CLY-RUN-IDEMPOTENCY-KEY-INVALID` | --idempotency-key is not 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`, so the run did not start. | Pass a key in that form, or leave it out to have one generated. |
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |
 | `CLY-RUN-NO-EXTRACTION` | --no-stages was given for a view or files source, which only its stages read: there is no extraction to run alone. | Leave --no-stages out, or run one stage with --stage. |

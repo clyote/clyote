@@ -55,6 +55,8 @@ use super::run::{RunArgs, RunHost, Tail};
 
 /// The code of a run whose extraction committed and a stage failed.
 const STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code of `--stage` on a stage that costs money without `--with-enrich`.
+const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The code of `--no-stages` on a source that only the stages read.
 const NO_EXTRACTION: &str = "CLY-RUN-NO-EXTRACTION";
 
@@ -180,7 +182,7 @@ pub(crate) fn asked(
                 "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
                 name(step)
             ));
-            return refuse(console, args, host, "configuration_invalid");
+            return refuse(console, args, host, ENRICH_NOT_ALLOWED);
         }
     }
     if args.plan {

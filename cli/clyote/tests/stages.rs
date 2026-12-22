@@ -445,6 +445,8 @@ fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
     let (code, _, stderr) = bundle.clyote(&["run", "--stage", "species-notes"]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.contains("add --with-enrich, or --plan"), "{stderr}");
+    assert!(stderr.contains("CLY-RUN-ENRICH-NOT-ALLOWED"), "{stderr}");
+    assert!(!stderr.contains("failed validation"), "{stderr}");
     let (code, _, stderr) = bundle.clyote(&["sample", "--stage", "species-notes"]);
     assert_eq!(code, Some(2), "{stderr}");
     let (code, _, stderr) = bundle.clyote(&["run", "--stage", "nothing"]);
