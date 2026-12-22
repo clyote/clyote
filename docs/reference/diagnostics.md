@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-914 codes in 108 families.
+915 codes in 108 families.
 
 ## adapter
 
@@ -825,6 +825,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |
 | `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Use a longer secret, or name the variable with --pass-env to hand it to clyote unmasked. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; tools for stages take view, files and derived. | Give a pipeline whose source has a type the tool takes, or run the clyote command yourself for another type. |
+| `CLY-MCP-STAGE-SAMPLE-FAILED` | The sample tool of clyote mcp failed on a stage whose program named no code of its own. | Read `messages`, fix the stage's SQL or schema, then call validate and sample again. |
 | `CLY-MCP-WORKDIR-INVALID` | The working directory of clyote mcp is not a directory, is the home directory or `/`, or was not named although --allow-effects was given. | Give --workdir a project directory, or start clyote mcp in one. |
 
 ## migrate
