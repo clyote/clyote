@@ -3,18 +3,27 @@
 //! values at those paths, so a paginator can run on a page it never holds whole.
 use crate::strict_json::RetainedGuard;
 use serde_json::{Map, Value};
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+};
 
 /// The retained bytes one page may capture: 16 times the largest page token
 /// (`MAX_TOKEN_BYTES`, `pagination.rs`).
 pub(crate) const MAX_PROBE_BYTES: usize = 256 * 1024;
 
+/// The most values an envelope probe keeps of one page, and the longest text it keeps.
+const MAX_ENVELOPE_VALUES: usize = 512;
+pub(crate) const MAX_ENVELOPE_TEXT: usize = 2 * 1024;
+
 /// The probes of one page as a trie: `Capture` where a probe ends, `Branch` where the probes
-/// continue through an object key.
+/// continue through an object key, `Envelope` where every key is read: its booleans, numbers and
+/// short texts are kept, and its objects are entered while there is a node below.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ProbeNode {
     Capture,
     Branch(BTreeMap<String, ProbeNode>),
+    Envelope(Option<Box<ProbeNode>>),
 }
 
 /// The object-key paths a paginator reads from `response`. Sorted, unique and prefix-free: a
@@ -22,6 +31,8 @@ pub(crate) enum ProbeNode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProbeSet {
     paths: Vec<Vec<String>>,
+    /// For an envelope probe, how many keys below the response objects are entered.
+    envelope: Option<usize>,
 }
 
 impl ProbeSet {
@@ -37,12 +48,24 @@ impl ProbeSet {
                 kept.push(path);
             }
         }
-        Self { paths: kept }
+        Self {
+            paths: kept,
+            envelope: None,
+        }
+    }
+
+    /// Every scalar of the response outside its lists and the selected records, in objects down
+    /// to `depth` keys. What it keeps is bounded, and it never fails a page.
+    pub(crate) fn envelope(depth: usize) -> Self {
+        Self {
+            paths: Vec::new(),
+            envelope: Some(depth),
+        }
     }
 
     /// Whether the set holds no probe.
     pub(crate) fn is_empty(&self) -> bool {
-        self.paths.is_empty()
+        self.paths.is_empty() && self.envelope.is_none()
     }
 
     /// The probes, sorted and prefix-free.
@@ -60,6 +83,14 @@ impl ProbeSet {
 
     /// The probes as a trie of their keys.
     pub(crate) fn trie(&self) -> ProbeNode {
+        if let Some(depth) = self.envelope {
+            let mut node = ProbeNode::Envelope(None);
+            // One node more than the depth: the keys of the deepest object are still kept.
+            for _ in 0..=depth {
+                node = ProbeNode::Envelope(Some(Box::new(node)));
+            }
+            return node;
+        }
         let paths: Vec<&[String]> = self.paths.iter().map(Vec::as_slice).collect();
         trie_node(&paths, 0)
     }
@@ -106,6 +137,8 @@ pub(crate) struct ProbeSink {
     trie: ProbeNode,
     captured: RefCell<Value>,
     guard: RetainedGuard,
+    /// Values an envelope probe may still keep.
+    envelope_values: Cell<usize>,
 }
 
 impl ProbeSink {
@@ -116,6 +149,15 @@ impl ProbeSink {
             trie: set.trie(),
             captured: RefCell::new(Value::Null),
             guard: RetainedGuard::capped(MAX_PROBE_BYTES),
+            envelope_values: Cell::new(MAX_ENVELOPE_VALUES),
+        }
+    }
+
+    /// Keep a value of the envelope at `path`, while there is room for one.
+    pub(crate) fn keep(&self, path: &[String], value: Value) {
+        if let Some(left) = self.envelope_values.get().checked_sub(1) {
+            self.envelope_values.set(left);
+            self.store(path, value);
         }
     }
 
@@ -174,6 +216,11 @@ impl<'a> ProbeCursor<'a> {
                 sink: self.sink,
             }),
             ProbeNode::Capture => None,
+            ProbeNode::Envelope(below) => Some(Self {
+                // The deepest node is its own child: its values are kept, its objects are not.
+                node: below.as_deref().unwrap_or(self.node),
+                sink: self.sink,
+            }),
         }
     }
 }

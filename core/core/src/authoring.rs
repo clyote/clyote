@@ -53,6 +53,13 @@ pub fn base_url(text: &str) -> Result<String, &'static str> {
     }
 }
 
+/// `reference`, such as `/api/v3`, as the address it means in the document read from `address`.
+#[must_use]
+pub fn resolved_address(address: &str, reference: &str) -> Option<String> {
+    let address = url::Url::parse(address).ok()?;
+    address.join(reference).ok().map(String::from)
+}
+
 /// A host name or address, with an optional port.
 fn valid_authority(authority: &str) -> bool {
     let (host, port) = if let Some(rest) = authority.strip_prefix('[') {

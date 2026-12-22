@@ -52,6 +52,53 @@ pub(super) fn check_path(root: &Path, relative: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the folder holds anything `create pipeline` does not put there itself. Such a folder is
+/// somebody's project: it gets no README.md and no .gitattributes of ours.
+pub(super) fn has_files_of_its_own(root: &Path) -> bool {
+    const OURS: [&str; 8] = [
+        ".git",
+        ".gitattributes",
+        ".gitignore",
+        "README.md",
+        "manifests",
+        "pipelines",
+        "product.lock",
+        "schemas",
+    ];
+    let Ok(entries) = fs::read_dir(root) else {
+        return false;
+    };
+    entries.filter_map(Result::ok).any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        !OURS.contains(&name.as_ref()) && !name.starts_with(clyote_core::product::PROJECT_DIRECTORY)
+    })
+}
+
+/// `existing` with the lines of `wanted` it lacks added at its end: no byte of it is changed.
+pub(super) fn with_lines(existing: &[u8], wanted: &[String]) -> Vec<u8> {
+    let newline: &[u8] = if existing.windows(2).any(|pair| pair == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    let mut out = existing.to_vec();
+    for line in wanted {
+        let held = existing
+            .split(|byte| *byte == b'\n')
+            .any(|held| held.trim_ascii() == line.as_bytes());
+        if held {
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with(b"\n") {
+            out.extend_from_slice(newline);
+        }
+        out.extend_from_slice(line.as_bytes());
+        out.extend_from_slice(newline);
+    }
+    out
+}
+
 /// `ids` are the pipeline folders this run creates (the pipeline and, with `--kind transform`, its `clyote-transform` one).
 pub(super) fn preflight(
     root: &Path,
@@ -76,7 +123,9 @@ pub(super) fn preflight(
                 return Err("output file is occupied by a directory".into());
             }
             let previous = fs::read(path).map_err(|_| "existing output could not be read")?;
-            if previous != *bytes && relative != Path::new("product.lock") && !force {
+            // `product.lock` and `.gitignore` are completed, never replaced.
+            let completed = [Path::new("product.lock"), Path::new(".gitignore")];
+            if previous != *bytes && !completed.contains(&relative.as_path()) && !force {
                 return Err(format!(
                     "{} already exists with different content; use --force to replace it",
                     relative.display()
@@ -141,3 +190,7 @@ pub(super) fn publish(root: &Path, files: &Files) -> Result<(), String> {
     }
     result
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/pipeline/install/tests.rs"]
+mod tests;

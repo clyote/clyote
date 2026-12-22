@@ -103,6 +103,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
                 None
             };
             manifest::import::run(manifest::import::ImportArgs {
+                address: fetched.as_ref().map(|_| location.clone()),
                 input: fetched
                     .as_ref()
                     .map_or_else(|| PathBuf::from(&location), |found| found.file.clone()),

@@ -6,10 +6,12 @@ use std::time::Duration;
 use clyote_core::execution::{
     ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse, Limits,
 };
+use clyote_core::more_pages::{Signs, next_address, signs};
 use clyote_core::read_document_value;
 use serde_json::{Value, json};
 
-const MAX_REQUESTS_CAP: usize = 3;
+/// The first page, the second one asked for, and the first one asked for by its number.
+pub(crate) const MAX_REQUESTS_CAP: usize = 3;
 
 #[derive(clap::Args)]
 pub(crate) struct DetectPaginationArgs {
@@ -19,8 +21,8 @@ pub(crate) struct DetectPaginationArgs {
     /// namespaces share the name. Default: every stream.
     #[arg(long)]
     pub(crate) stream: Option<String>,
-    /// Maximum GET requests allowed (default 2, max 3).
-    #[arg(long, default_value_t = 2)]
+    /// Maximum GET requests allowed (default 3, max 3).
+    #[arg(long, default_value_t = 3)]
     pub(crate) max_requests: usize,
     /// Replace the pagination a stream already declares.
     #[arg(long)]
@@ -192,14 +194,28 @@ fn detect_stream(
         "CLY-MANIFEST-DETECT-NON-JSON: first page response is not valid JSON.".to_owned()
     })?;
 
-    let mut detected = detect_paginator(&captured.response_headers, &body_json);
-    if let Some(candidate) = &detected
-        && let Some(probe_query) = &candidate.verify_query
-        && http.requests_sent < max_requests
-        && !verify_followup_get(&mut http, &captured, probe_query, &limits)
+    let declared = super::resolve_local_ref(manifest, super::stream_at(manifest, position));
+    let (records, items) = super::records::records_of(declared, &body_json);
+    if let Some(said) =
+        super::records::complete_records_path(manifest, position, target, &body_json)
     {
-        detected = None;
+        eprintln!("{said}");
     }
+    let candidates = detect_paginator(
+        &captured.response_headers,
+        &body_json,
+        &records,
+        items,
+        &captured.request_url,
+    );
+    let detected = confirm(
+        candidates,
+        &mut http,
+        &captured,
+        &records,
+        max_requests,
+        &limits,
+    );
 
     match detected {
         Some(found) => {
@@ -213,8 +229,9 @@ fn detect_stream(
                 })?;
             let mut completed = stream_obj.clone();
             completed["pagination"] = found.paginator;
-            let moved = match absorb_params(&mut completed) {
-                Ok(moved) => moved,
+            let mut moved = take_replaced(&mut completed, &found.replaces);
+            match absorb_params(&mut completed) {
+                Ok(absorbed) => moved.extend(absorbed),
                 Err(why) => {
                     eprintln!(
                         "pagination '{}' was detected for stream '{target}', and {why}: the stream was left as it is",
@@ -224,7 +241,7 @@ fn detect_stream(
                         "# GAP: pagination for stream '{target}' was not added: {why}\n"
                     )));
                 }
-            };
+            }
             *stream_obj = completed;
             eprintln!(
                 "detected pagination '{}' for stream '{target}' using {} GET request(s)",
@@ -240,11 +257,99 @@ fn detect_stream(
                 "pagination for stream '{target}' was not detected after {} GET request(s); tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages",
                 http.requests_sent
             );
+            let signs = signs(&body_json, &records);
+            if let Some(seen) = seen(&signs, items) {
+                eprintln!("{}", by_hand(target, &seen, items));
+            }
             Ok(Some(format!(
                 "# GAP: pagination for stream '{target}' was not detected (tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages)\n"
             )))
         }
     }
+}
+
+/// The first candidate the API proves: asked for its second page, it answers other records. With
+/// no request left to ask (`--max-requests 1`), the first candidate the response itself supports.
+fn confirm<H: HttpPort>(
+    candidates: Vec<DetectedPaging>,
+    http: &mut GetProbeHttpPort<H>,
+    first: &CapturedExchange,
+    records: &[String],
+    max_requests: usize,
+    limits: &Limits,
+) -> Option<DetectedPaging> {
+    for candidate in candidates {
+        let Some(query) = &candidate.proof else {
+            return Some(candidate);
+        };
+        if max_requests < 2 {
+            if candidate.guess {
+                continue;
+            }
+            return Some(candidate);
+        }
+        if http.requests_sent >= max_requests {
+            break;
+        }
+        if answer_to(http, first, records, query, limits) != Answer::Other {
+            continue;
+        }
+        // A page numbered by guess must also be the one already read, or a first page numbered 0
+        // would be skipped.
+        match &candidate.first_page {
+            Some(query)
+                if http.requests_sent >= max_requests
+                    || answer_to(http, first, records, query, limits) != Answer::Same => {}
+            _ => return Some(candidate),
+        }
+    }
+    None
+}
+
+/// What the response says of the rows it did not hold, in words; `None` when nothing does.
+fn seen(signs: &Signs, items: usize) -> Option<String> {
+    let evidence = signs.evidence(items)?;
+    Some(match &signs.total {
+        Some(total) if total.value > items as u64 => format!(
+            "the API reports {} rows (`{}`); {items} were read",
+            total.value,
+            total.named()
+        ),
+        _ => format!("the response shows more pages ({evidence}); {items} rows were read"),
+    })
+}
+
+/// What to write when the signs were seen and no pagination was proved.
+fn by_hand(stream: &str, seen: &str, items: usize) -> String {
+    format!(
+        "Warning: {seen}. A run would read only those. Add the pagination of stream '{stream}' to \
+         its manifest by hand, with the parameter the API documents, for example:\n  pagination: \
+         {{type: page_number, page_param: page, page_size: {items}}}\n\
+         or type offset or cursor (see the manifest reference, pagination)."
+    )
+}
+
+/// Removes from `params` the first-page values that the next-page address replaces.
+fn take_replaced(stream: &mut Value, replaces: &[String]) -> Vec<String> {
+    let Some(params) = stream.get_mut("params").and_then(Value::as_object_mut) else {
+        return Vec::new();
+    };
+    let mut taken = Vec::new();
+    for name in replaces {
+        let first = params.get(name).is_some_and(|value| {
+            matches!(value.as_str(), Some("0" | "1")) || matches!(value.as_u64(), Some(0 | 1))
+        });
+        if first {
+            params.remove(name);
+            taken.push(name.clone());
+        }
+    }
+    if params.is_empty()
+        && let Some(fields) = stream.as_object_mut()
+    {
+        fields.remove("params");
+    }
+    taken
 }
 
 /// Takes out of a stream's `params` what its pagination now sends, which would collide with it,
@@ -392,12 +497,23 @@ impl<H: HttpPort> HttpPort for GetProbeHttpPort<H> {
     }
 }
 
-fn verify_followup_get<H: HttpPort>(
+/// What a follow-up request gave beside the first one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Same,
+    Other,
+    /// Refused, or no JSON.
+    None,
+}
+
+/// Ask again with `query_pairs`, and compare the records.
+fn answer_to<H: HttpPort>(
     http: &mut GetProbeHttpPort<H>,
     base: &CapturedExchange,
-    query_pairs: &[(&str, String)],
+    records: &[String],
+    query_pairs: &[(String, String)],
     limits: &Limits,
-) -> bool {
+) -> Answer {
     let url = append_query_params(&base.request_url, query_pairs);
     let followup = HttpRequest {
         url,
@@ -407,13 +523,26 @@ fn verify_followup_get<H: HttpPort>(
         json_rpc_id: None,
         transport: base.request_transport,
     };
-    matches!(
-        http.send(&followup, limits.response_bytes, limits.elapsed),
-        Ok(resp) if (200..300).contains(&resp.status)
-    )
+    let Ok(response) = http.send(&followup, limits.response_bytes, limits.elapsed) else {
+        return Answer::None;
+    };
+    if !(200..300).contains(&response.status) {
+        return Answer::None;
+    }
+    let read = |body: &[u8]| serde_json::from_slice::<Value>(body).ok();
+    match (read(&base.response_body), read(&response.body)) {
+        (Some(first), Some(second))
+            if super::records::value_at(&first, records)
+                == super::records::value_at(&second, records) =>
+        {
+            Answer::Same
+        }
+        (Some(_), Some(_)) => Answer::Other,
+        _ => Answer::None,
+    }
 }
 
-fn append_query_params(base_url: &str, pairs: &[(&str, String)]) -> String {
+fn append_query_params(base_url: &str, pairs: &[(String, String)]) -> String {
     if pairs.is_empty() {
         return base_url.to_owned();
     }
@@ -429,7 +558,7 @@ fn append_query_params(base_url: &str, pairs: &[(&str, String)]) -> String {
         .split('&')
         .filter(|pair| {
             let name = pair.split('=').next().unwrap_or_default();
-            !pair.is_empty() && !pairs.iter().any(|(own, _)| *own == name)
+            !pair.is_empty() && !pairs.iter().any(|(own, _)| own == name)
         })
         .collect();
     let mut out = path.to_owned();
@@ -468,81 +597,249 @@ fn percent_encode_query(value: &str) -> String {
 struct DetectedPaging {
     label: &'static str,
     paginator: Value,
-    verify_query: Option<Vec<(&'static str, String)>>,
+    /// The query that asks for the second page, when it takes a request to prove the paginator.
+    proof: Option<Vec<(String, String)>>,
+    /// Nothing in the response names the parameter, so it is written only when proved.
+    guess: bool,
+    /// For a page numbered by guess, the query that must answer the page already read.
+    first_page: Option<Vec<(String, String)>>,
+    /// The parameters the next-page address carries its own value of.
+    replaces: Vec<String>,
 }
 
-fn detect_paginator(headers: &BTreeMap<String, String>, body: &Value) -> Option<DetectedPaging> {
+impl DetectedPaging {
+    fn new(label: &'static str, paginator: Value) -> Self {
+        Self {
+            label,
+            paginator,
+            proof: None,
+            guess: false,
+            first_page: None,
+            replaces: Vec::new(),
+        }
+    }
+
+    fn proved_by(mut self, query: Vec<(&str, String)>) -> Self {
+        self.proof = Some(
+            query
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value))
+                .collect(),
+        );
+        self
+    }
+}
+
+/// The ways the response says it pages, the surest first. `records` is where its records are and
+/// `items` how many it holds.
+fn detect_paginator(
+    headers: &BTreeMap<String, String>,
+    body: &Value,
+    records: &[String],
+    items: usize,
+    request_url: &str,
+) -> Vec<DetectedPaging> {
     if has_link_next(headers) {
-        let paginator = json!({ "type": "link_header" });
-        return Some(DetectedPaging {
-            label: "Link rel=next",
-            paginator,
-            verify_query: None,
+        return vec![DetectedPaging::new(
+            "Link rel=next",
+            json!({ "type": "link_header" }),
+        )];
+    }
+    let signs = signs(body, records);
+    let more = signs.evidence(items).is_some();
+    // What ends a counted pagination when the response says so itself.
+    let stop = signs
+        .next_url
+        .as_ref()
+        .map(|next| format!("{{{{ not {} }}}}", response_expression(&next.path)))
+        .or_else(|| {
+            signs.more.as_ref().map(|flag| {
+                let read = response_expression(&flag.path);
+                if flag.value {
+                    format!("{{{{ not {read} }}}}")
+                } else {
+                    format!("{{{{ {read} }}}}")
+                }
+            })
         });
+    let counted = |label: &'static str, mut paginator: Value| {
+        if let Some(stop) = &stop {
+            paginator["stop_condition"] = json!(stop);
+        }
+        DetectedPaging::new(label, paginator)
+    };
+    let mut found = Vec::new();
+
+    if let Some(next) = &signs.next_url
+        && let Some(address) = next_address(request_url, &next.value)
+    {
+        // A place in a list has no name a manifest can count on.
+        let named = !next.path.iter().any(|key| key.parse::<usize>().is_ok());
+        if named && address.follows {
+            let mut paging = DetectedPaging::new(
+                "body next URL",
+                json!({ "type": "next_url", "next_url_path": next.path }),
+            );
+            paging.replaces = address.changed.into_iter().map(|(name, _)| name).collect();
+            return vec![paging];
+        }
+        for (name, value) in &address.changed {
+            if value == "2" {
+                found.push(
+                    counted(
+                        "page increment",
+                        json!({ "type": "page_number", "page_param": name, "start_page": 1,
+                                "page_size": items, "inject_into": "request_parameter" }),
+                    )
+                    .proved_by(vec![(name.as_str(), value.clone())]),
+                );
+            } else if value.parse() == Ok(items) {
+                found.push(
+                    counted(
+                        "offset/limit",
+                        json!({ "type": "offset", "offset_param": name, "page_size": items,
+                                "inject_into": "request_parameter" }),
+                    )
+                    .proved_by(vec![(name.as_str(), value.clone())]),
+                );
+            }
+        }
     }
 
-    if let Some(expr) = find_next_url_expr(body) {
-        let paginator = json!({
-            "type": "next_url",
-            "expression": format!("{{{{ {expr} }}}}"),
-            "stop_condition": format!("{{{{ not {expr} }}}}"),
-        });
-        return Some(DetectedPaging {
-            label: "body next URL",
-            paginator,
-            verify_query: None,
-        });
+    if let Some(offset) = signs.echo(&["offset", "skip", "start", "startat", "startindex"]) {
+        let limit = signs
+            .echo(&["limit", "maxresults", "perpage", "pagesize", "take", "top"])
+            .filter(|limit| limit.value > 0)
+            .or_else(|| {
+                signs
+                    .echo(&["count", "size"])
+                    .filter(|limit| items > 0 && limit.value == items as u64)
+            });
+        if limit.is_some() || signs.total.is_some() || more {
+            let offset_param = offset.key();
+            let size = limit.map_or(items as u64, |limit| limit.value);
+            // A first page shorter than the size asked, with more to read, is a size the API does
+            // not keep: counting by it would end the read early.
+            let short = more && (items as u64) < size;
+            let mut paginator = json!({ "type": "offset", "offset_param": offset_param,
+                                        "inject_into": "request_parameter" });
+            let step = if short { items as u64 } else { size.max(1) };
+            let mut proof = vec![(offset_param, step.to_string())];
+            if !short && size > 0 {
+                paginator["page_size"] = json!(size);
+                if let Some(limit) = limit {
+                    paginator["limit_param"] = json!(limit.key());
+                    proof.push((limit.key(), size.to_string()));
+                }
+            }
+            found.push(counted("offset/limit", paginator).proved_by(proof));
+        }
     }
 
-    if let Some((expr, param_name, token_val)) = find_cursor_token(body) {
-        let paginator = json!({
-            "type": "cursor",
-            "expression": format!("{{{{ {expr} }}}}"),
-            "stop_condition": format!("{{{{ not {expr} }}}}"),
-            "param": param_name,
-            "inject_into": "request_parameter",
-        });
-        return Some(DetectedPaging {
-            label: "cursor token",
-            paginator,
-            verify_query: Some(vec![(param_name, token_val)]),
-        });
+    if let Some(token) = &signs.token {
+        push_token(&mut found, token.key(), &token.path, &token.value, items);
+    } else if let Some(lead) = &signs.lead {
+        push_token(
+            &mut found,
+            lead.key(),
+            &lead.path,
+            &json!(lead.value),
+            items,
+        );
     }
 
-    if let Some(page_size) = find_offset_limit(body) {
-        let paginator = json!({
-            "type": "offset",
-            "page_size": page_size,
-            "offset_param": "offset",
-            "limit_param": "limit",
-            "inject_into": "request_parameter",
-        });
-        return Some(DetectedPaging {
-            label: "offset/limit",
-            paginator,
-            verify_query: Some(vec![
-                ("offset", page_size.to_string()),
-                ("limit", page_size.to_string()),
-            ]),
-        });
+    let page = signs.echo(&["page", "currentpage", "pagenumber", "pageindex", "number"]);
+    let counted_pages = signs
+        .total
+        .as_ref()
+        .is_some_and(|total| total.value > items as u64)
+        || signs.pages.as_ref().is_some_and(|pages| pages.value > 1);
+    if (page.is_some() || counted_pages) && items > 0 {
+        let param = match page.map(|page| page.key()) {
+            Some(key) if !matches!(key, "current_page" | "currentPage" | "number") => key,
+            _ => "page",
+        };
+        let start = page.map_or(1, |page| if page.value <= 1 { page.value } else { 1 });
+        let size = signs
+            .echo(&["perpage", "pagesize", "limit", "size"])
+            .filter(|size| size.value > 0)
+            .map_or(items as u64, |size| size.value);
+        let mut paginator = json!({ "type": "page_number", "page_param": param,
+                                    "start_page": start, "inject_into": "request_parameter" });
+        // Without a size the read ends at the first empty page, which is safe.
+        if !(more && (items as u64) < size) {
+            paginator["page_size"] = json!(size);
+        }
+        let mut paging =
+            counted("page increment", paginator).proved_by(vec![(param, (start + 1).to_string())]);
+        if page.is_none() {
+            paging.guess = true;
+            paging.first_page = Some(vec![(param.to_owned(), start.to_string())]);
+        }
+        found.push(paging);
     }
+    found
+}
 
-    if let Some((page_param, page_size)) = find_page_increment(body) {
-        let paginator = json!({
-            "type": "page_number",
-            "page_size": page_size,
-            "start_page": 1,
-            "page_param": page_param,
-            "inject_into": "request_parameter",
-        });
-        return Some(DetectedPaging {
-            label: "page increment",
-            paginator,
-            verify_query: Some(vec![(page_param, "2".to_owned())]),
-        });
+/// The candidate a token or a next page number gives.
+fn push_token(
+    found: &mut Vec<DetectedPaging>,
+    key: &str,
+    path: &[String],
+    value: &Value,
+    items: usize,
+) {
+    if let Some(number) = value.as_u64() {
+        let paginator = if number == 2 {
+            json!({ "type": "page_number", "page_param": "page", "start_page": 1,
+                    "page_size": items, "inject_into": "request_parameter" })
+        } else if number == items as u64 {
+            json!({ "type": "offset", "offset_param": "offset", "page_size": items,
+                    "inject_into": "request_parameter" })
+        } else {
+            return;
+        };
+        let (label, param) = if number == 2 {
+            ("page increment", "page")
+        } else {
+            ("offset/limit", "offset")
+        };
+        let mut paging =
+            DetectedPaging::new(label, paginator).proved_by(vec![(param, number.to_string())]);
+        paging.guess = true;
+        found.push(paging);
+        return;
     }
+    let Some(token) = value.as_str() else {
+        return;
+    };
+    let underscored = key.contains('_');
+    let lower = key.replace(['_', '-'], "").to_ascii_lowercase();
+    let param = match lower.as_str() {
+        "nextpagetoken" if underscored => "page_token",
+        "nextpagetoken" => "pageToken",
+        "continuationtoken" | "nextcontinuationtoken" if underscored => "continuation_token",
+        "continuationtoken" | "nextcontinuationtoken" => "continuationToken",
+        "endcursor" | "after" => "after",
+        "nextmarker" => "marker",
+        "nextpage" => "page",
+        _ => "cursor",
+    };
+    found.push(
+        DetectedPaging::new(
+            "cursor token",
+            json!({ "type": "cursor", "cursor_path": path, "param": param,
+                    "inject_into": "request_parameter" }),
+        )
+        .proved_by(vec![(param, token.to_owned())]),
+    );
+}
 
-    None
+/// The template that reads `path` of the response.
+fn response_expression(path: &[String]) -> String {
+    path.iter().fold("response".to_owned(), |expression, key| {
+        format!("{expression}[{}]", Value::String(key.clone()))
+    })
 }
 
 fn has_link_next(headers: &BTreeMap<String, String>) -> bool {
@@ -558,173 +855,170 @@ fn has_link_next(headers: &BTreeMap<String, String>) -> bool {
     })
 }
 
-fn candidate_containers(body: &Value) -> Vec<(String, &serde_json::Map<String, Value>)> {
-    let mut out = Vec::new();
-    let Some(root) = body.as_object() else {
-        return out;
-    };
-    out.push(("response".to_owned(), root));
-    for wrapper in [
-        "meta",
-        "pagination",
-        "page_info",
-        "pageInfo",
-        "links",
-        "_links",
-    ] {
-        if let Some(obj) = root.get(wrapper).and_then(Value::as_object) {
-            out.push((format!("response['{wrapper}']"), obj));
-        }
-    }
-    out
-}
-
-fn looks_like_url(s: &str) -> bool {
-    s.starts_with("https://") || s.starts_with("http://") || s.starts_with('/')
-}
-
-fn find_next_url_expr(body: &Value) -> Option<String> {
-    const URL_KEYS: &[&str] = &[
-        "next",
-        "next_url",
-        "nextUrl",
-        "next_page_url",
-        "nextPageUrl",
-        "nextUri",
-        "next_uri",
-    ];
-    for (prefix, map) in candidate_containers(body) {
-        for key in URL_KEYS {
-            if let Some(val) = map.get(*key).and_then(Value::as_str)
-                && looks_like_url(val)
-            {
-                return Some(format!("{prefix}['{key}']"));
-            }
-            if let Some(href) = map
-                .get(*key)
-                .and_then(Value::as_object)
-                .and_then(|o| o.get("href"))
-                .and_then(Value::as_str)
-                && looks_like_url(href)
-            {
-                return Some(format!("{prefix}['{key}']['href']"));
-            }
-        }
-    }
-    None
-}
-
-fn find_cursor_token(body: &Value) -> Option<(String, &'static str, String)> {
-    const CURSOR_KEYS: &[(&str, &str)] = &[
-        ("next_cursor", "cursor"),
-        ("nextCursor", "cursor"),
-        ("next_page_token", "page_token"),
-        ("nextPageToken", "pageToken"),
-        ("next_token", "cursor"),
-        ("cursor", "cursor"),
-        ("after", "after"),
-        ("endCursor", "after"),
-    ];
-    for (prefix, map) in candidate_containers(body) {
-        for (key, param_name) in CURSOR_KEYS {
-            if let Some(val) = map.get(*key).and_then(Value::as_str)
-                && !val.is_empty()
-                && !looks_like_url(val)
-            {
-                return Some((format!("{prefix}['{key}']"), *param_name, val.to_owned()));
-            }
-        }
-    }
-    None
-}
-
-fn find_offset_limit(body: &Value) -> Option<u64> {
-    for (_, map) in candidate_containers(body) {
-        let Some(_offset) = map.get("offset").and_then(Value::as_u64) else {
-            continue;
-        };
-        let limit = map.get("limit").and_then(Value::as_u64).filter(|n| *n > 0);
-        if let Some(page_size) = limit {
-            return Some(page_size);
-        }
-        let has_total = ["total", "total_count", "totalCount", "count"]
-            .iter()
-            .any(|k| map.get(*k).and_then(Value::as_u64).is_some());
-        if has_total {
-            return Some(inferred_array_len(body).max(1));
-        }
-    }
-    None
-}
-
-fn find_page_increment(body: &Value) -> Option<(&'static str, u64)> {
-    for (_, map) in candidate_containers(body) {
-        let page_key = if map.get("page").and_then(Value::as_u64).is_some() {
-            Some("page")
-        } else if map.get("pageNumber").and_then(Value::as_u64).is_some() {
-            Some("pageNumber")
-        } else if map.get("current_page").and_then(Value::as_u64).is_some() {
-            Some("page")
-        } else {
-            None
-        };
-        let Some(param) = page_key else {
-            continue;
-        };
-        let has_total_pages = ["total_pages", "totalPages", "pageCount", "total"]
-            .iter()
-            .any(|k| map.get(*k).and_then(Value::as_u64).is_some());
-        if !has_total_pages {
-            continue;
-        }
-        let page_size = ["page_size", "pageSize", "per_page", "perPage", "limit"]
-            .iter()
-            .find_map(|k| map.get(*k).and_then(Value::as_u64))
-            .filter(|n| *n > 0)
-            .unwrap_or_else(|| inferred_array_len(body).max(1));
-        return Some((param, page_size));
-    }
-    None
-}
-
-fn inferred_array_len(body: &Value) -> u64 {
-    if let Some(arr) = body.as_array() {
-        return arr.len() as u64;
-    }
-    if let Some(obj) = body.as_object() {
-        for key in ["data", "items", "results", "records", "entries", "rows"] {
-            if let Some(arr) = obj.get(key).and_then(Value::as_array) {
-                return arr.len() as u64;
-            }
-        }
-        for val in obj.values() {
-            if let Some(arr) = val.as_array() {
-                return arr.len() as u64;
-            }
-        }
-    }
-    0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn candidates(body: Value, field: &str, items: usize) -> Vec<DetectedPaging> {
+        let records: Vec<String> = field.split('.').map(str::to_owned).collect();
+        detect_paginator(
+            &BTreeMap::new(),
+            &body,
+            &records,
+            items,
+            "https://api.example.test/v1/things",
+        )
+    }
+
+    fn query(paging: &DetectedPaging) -> Vec<(&str, &str)> {
+        paging
+            .proof
+            .iter()
+            .flatten()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect()
+    }
+
     #[test]
     fn detect_paginator_emits_the_native_offset_paginator() {
-        let headers = BTreeMap::new();
-        let body = json!({
-            "offset": 0,
-            "limit": 25,
-            "data": [{"id": 1}]
-        });
-
-        let native = detect_paginator(&headers, &body).expect("native offset");
+        let body = json!({"offset": 0, "limit": 25, "data": [{"id": 1}]});
+        let native = &candidates(body, "data", 1)[0];
         assert_eq!(native.paginator["type"], "offset");
         assert_eq!(native.paginator["page_size"], 25);
         assert_eq!(native.paginator["offset_param"], "offset");
         assert_eq!(native.paginator["limit_param"], "limit");
         assert!(native.paginator.get("paging_mode").is_none());
+    }
+
+    #[test]
+    fn a_next_address_under_an_envelope_object_is_followed() {
+        let body = json!({
+            "info": {"count": 826, "pages": 42, "next": "https://api.example.test/v1/things?page=2"},
+            "results": [],
+        });
+        let found = candidates(body, "results", 20);
+        assert_eq!(
+            found[0].paginator,
+            json!({"type": "next_url", "next_url_path": ["info", "next"]})
+        );
+        assert!(found[0].proof.is_none());
+        let body = json!({"_links": {"next": {"href": "/v1/things?page=2"}}, "items": []});
+        assert_eq!(
+            candidates(body, "items", 20)[0].paginator["next_url_path"],
+            json!(["_links", "next", "href"])
+        );
+    }
+
+    #[test]
+    fn a_relative_next_address_gives_the_parameter_it_changes() {
+        // `?page=2` means the request's path, which a next URL would lose.
+        let body = json!({"info": {"next": "?page=2"}, "results": []});
+        let found = candidates(body, "results", 20);
+        assert_eq!(
+            found[0].paginator,
+            json!({"type": "page_number", "page_param": "page", "start_page": 1,
+                   "page_size": 20, "inject_into": "request_parameter",
+                   "stop_condition": "{{ not response[\"info\"][\"next\"] }}"})
+        );
+        assert_eq!(query(&found[0]), [("page", "2")]);
+    }
+
+    #[test]
+    fn repeated_parameters_name_the_ones_to_try() {
+        let body = json!({"products": [], "total": 194, "skip": 0, "limit": 30});
+        let found = candidates(body, "products", 30);
+        assert_eq!(
+            found[0].paginator,
+            json!({"type": "offset", "offset_param": "skip", "limit_param": "limit",
+                   "page_size": 30, "inject_into": "request_parameter"})
+        );
+        assert_eq!(query(&found[0]), [("skip", "30"), ("limit", "30")]);
+        let body = json!({"data": [], "meta": {"start": 0, "count": 10, "total": 99}});
+        let found = candidates(body, "data", 10);
+        assert_eq!(found[0].paginator["offset_param"], "start");
+        assert_eq!(found[0].paginator["limit_param"], "count");
+        let body = json!({"data": [], "page": 1, "per_page": 50, "total": 120});
+        let found = candidates(body, "data", 50);
+        assert_eq!(found[0].paginator["page_param"], "page");
+        assert_eq!(found[0].paginator["page_size"], 50);
+        assert!(!found[0].guess);
+    }
+
+    #[test]
+    fn a_token_gives_the_parameter_it_is_usually_sent_as() {
+        for (body, path, param) in [
+            (
+                json!({"response_metadata": {"next_cursor": "abc"}}),
+                json!(["response_metadata", "next_cursor"]),
+                "cursor",
+            ),
+            (
+                json!({"paging": {"next": {"after": "25"}}}),
+                json!(["paging", "next", "after"]),
+                "after",
+            ),
+            (
+                json!({"meta": {"page_info": {"nextPageToken": "t"}}}),
+                json!(["meta", "page_info", "nextPageToken"]),
+                "pageToken",
+            ),
+        ] {
+            let found = candidates(body, "data", 25);
+            assert_eq!(found[0].paginator["type"], "cursor", "{path}");
+            assert_eq!(found[0].paginator["cursor_path"], path);
+            assert_eq!(found[0].paginator["param"], param);
+        }
+    }
+
+    #[test]
+    fn a_total_alone_is_a_guess_that_must_be_proved() {
+        let found = candidates(json!({"data": [], "total": 300}), "data", 100);
+        assert_eq!(found[0].paginator["type"], "page_number");
+        assert!(found[0].guess);
+        assert_eq!(query(&found[0]), [("page", "2")]);
+        // Page 1 must be what was read, or the API numbers from 0.
+        assert_eq!(
+            found[0].first_page,
+            Some(vec![("page".to_owned(), "1".to_owned())])
+        );
+        assert!(candidates(json!({"data": [], "total": 100}), "data", 100).is_empty());
+        assert!(candidates(json!({"data": []}), "data", 100).is_empty());
+    }
+
+    #[test]
+    fn a_page_object_that_numbers_from_zero_keeps_its_first_page() {
+        let body = json!({
+            "content": [],
+            "page": {"size": 20, "number": 0, "totalElements": 100, "totalPages": 5},
+        });
+        let found = candidates(body, "content", 20);
+        assert_eq!(found[0].paginator["type"], "page_number");
+        assert_eq!(found[0].paginator["page_param"], "page");
+        assert_eq!(found[0].paginator["start_page"], 0);
+        assert_eq!(query(&found[0]), [("page", "1")]);
+    }
+
+    #[test]
+    fn a_size_the_api_does_not_keep_is_not_counted_by() {
+        let body = json!({"data": [], "offset": 0, "limit": 100, "total": 500});
+        let found = candidates(body, "data", 30);
+        assert_eq!(found[0].paginator["type"], "offset");
+        assert!(found[0].paginator.get("page_size").is_none());
+        assert!(found[0].paginator.get("limit_param").is_none());
+        assert_eq!(query(&found[0]), [("offset", "30")]);
+    }
+
+    #[test]
+    fn what_was_seen_is_said_with_what_to_write() {
+        let body = json!({"info": {"count": 826}, "results": []});
+        let seen = seen(&signs(&body, &["results".to_owned()]), 20).unwrap();
+        assert_eq!(
+            seen,
+            "the API reports 826 rows (`info.count`); 20 were read"
+        );
+        let message = by_hand("character", &seen, 20);
+        assert!(message.contains("stream 'character'"), "{message}");
+        assert!(message.contains("page_size: 20"), "{message}");
     }
 
     #[test]
@@ -785,12 +1079,15 @@ mod tests {
         assert_eq!(
             append_query_params(
                 "https://api.example.test/x?limit=100&q=a",
-                &[("limit", "25".to_owned())]
+                &[("limit".to_owned(), "25".to_owned())]
             ),
             "https://api.example.test/x?q=a&limit=25"
         );
         assert_eq!(
-            append_query_params("https://api.example.test/x", &[("page", "2".to_owned())]),
+            append_query_params(
+                "https://api.example.test/x",
+                &[("page".to_owned(), "2".to_owned())]
+            ),
             "https://api.example.test/x?page=2"
         );
     }

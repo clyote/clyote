@@ -13,4 +13,4 @@ streams:
   - name: pokemon
     sync_mode: full_refresh
 output:
-  write_mode: append
+  write_mode: overwrite

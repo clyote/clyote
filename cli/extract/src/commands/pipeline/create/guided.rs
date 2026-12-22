@@ -13,7 +13,11 @@ use super::{
     render_pipeline, with_schema_defaults,
 };
 use crate::commands::{
-    manifest::{create as manifest_create, detect_pagination, infer_schema, openapi, subject},
+    manifest::{
+        create as manifest_create, detect_pagination, infer_schema, openapi,
+        records::{self, records_field},
+        subject,
+    },
     source::{self, SourceManifest},
     values::{Role, values_of},
 };
@@ -40,11 +44,6 @@ pub(super) struct Drafted {
 /// The most streams whose pagination and schema are looked for, so that a large API description
 /// does not send a request for every one of its operations.
 const MAX_PROBED_STREAMS: usize = 3;
-
-/// The usual names of the field that holds the records of a response.
-const RECORD_FIELDS: [&str; 8] = [
-    "data", "results", "items", "records", "values", "value", "entries", "result",
-];
 
 fn missing(path: &str, message: &str) -> Vec<Problem> {
     vec![Problem::new(
@@ -295,50 +294,6 @@ fn stream_name_of(path: &str) -> String {
     }
 }
 
-/// Where the records are in a response: `Ok(None)` when the response is the records, or one
-/// record; `Err` with the fields when more than one could hold them.
-pub(super) fn records_field(body: &Value) -> Result<Option<String>, Vec<String>> {
-    let Value::Object(fields) = body else {
-        return Ok(None);
-    };
-    // A response with an id of its own is one record, whatever lists it holds.
-    if fields.contains_key("id") {
-        return Ok(None);
-    }
-    let holds_records = |name: &str, value: &Value| {
-        value.as_array().is_some_and(|items| {
-            if items.is_empty() {
-                RECORD_FIELDS.contains(&name)
-            } else {
-                items.iter().all(Value::is_object)
-            }
-        })
-    };
-    let mut found = Vec::new();
-    for (name, value) in fields {
-        if holds_records(name, value) {
-            found.push(name.clone());
-        } else if let Value::Object(inner) = value {
-            found.extend(
-                inner
-                    .iter()
-                    .filter(|(inner_name, value)| holds_records(inner_name, value))
-                    .map(|(inner_name, _)| format!("{name}.{inner_name}")),
-            );
-        }
-    }
-    if found.len() < 2 {
-        return Ok(found.pop());
-    }
-    match RECORD_FIELDS
-        .iter()
-        .find(|usual| found.iter().any(|field| field == **usual))
-    {
-        Some(usual) => Ok(Some((*usual).to_owned())),
-        None => Err(found),
-    }
-}
-
 /// The draft of an OpenAPI document, under the Pipeline's name.
 fn draft_from_openapi(
     location: &str,
@@ -355,14 +310,16 @@ fn draft_from_openapi(
     let file = fetched
         .as_ref()
         .map_or_else(|| PathBuf::from(location), |found| found.file.clone());
-    let (_, bytes, gaps) = openapi::bootstrap_manifest(&file, Some(id)).map_err(|message| {
-        vec![Problem::new(
-            "CLY-MANIFEST-INVALID",
-            "source",
-            "/source",
-            format!("{location}: {message}"),
-        )]
-    })?;
+    let address = fetched.as_ref().map(|_| location);
+    let (_, bytes, gaps) =
+        openapi::bootstrap_manifest(&file, Some(id), address).map_err(|message| {
+            vec![Problem::new(
+                "CLY-MANIFEST-INVALID",
+                "source",
+                "/source",
+                format!("{location}: {message}"),
+            )]
+        })?;
     for gap in gaps {
         prompter.tell(&format!("openapi gap: {gap}"));
     }
@@ -396,10 +353,15 @@ fn draft_from_url(
             )
         })?,
     };
+    if args.stream.is_empty() && !asking {
+        // Nobody to ask: the name a terminal would have suggested.
+        let usual = stream_name_of(&path);
+        prompter.tell(&format!(
+            "The stream is named `{usual}`, after the path; --stream NAME gives another"
+        ));
+        args.stream.push(usual);
+    }
     if args.stream.is_empty() {
-        if !asking {
-            return Err(missing("/streams", "Give --stream NAME with --url."));
-        }
         let usual = stream_name_of(&path);
         let name = ask(
             prompter,
@@ -701,13 +663,12 @@ fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
 /// Set where the records of `stream` are, from the field a response holds them in.
 fn set_records_path(scratch: &Scratch, stream: &str, field: &str) -> Result<(), String> {
     let mut manifest = scratch.document()?;
-    let segments: Vec<&str> = field.split('.').collect();
     if let Some(found) = manifest["streams"].as_array_mut().and_then(|streams| {
         streams
             .iter_mut()
             .find(|declared| declared["name"].as_str() == Some(stream))
     }) {
-        found["records_path"] = json!(segments);
+        records::set_records_path(found, field);
     }
     let yaml = crate::commands::manifest::serialize_yaml_clean(&manifest)?;
     std::fs::write(&scratch.manifest, yaml).map_err(|_| "the draft could not be staged".to_owned())
@@ -774,7 +735,7 @@ fn look_at_the_api(
             let found = detect_pagination::run(detect_pagination::DetectPaginationArgs {
                 subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
                 stream: Some(stream.clone()),
-                max_requests: 2,
+                max_requests: detect_pagination::MAX_REQUESTS_CAP,
                 force: false,
                 plan: false,
                 out: None,

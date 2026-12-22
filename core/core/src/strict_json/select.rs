@@ -27,7 +27,7 @@ use super::{
 };
 use crate::execution::{
     ExecutionError, KEY_SET, allocated_bytes,
-    response_probe::{ProbeCursor, ProbeNode},
+    response_probe::{MAX_ENVELOPE_TEXT, ProbeCursor, ProbeNode},
 };
 use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
@@ -290,6 +290,12 @@ impl<'de> DeserializeSeed<'de> for ProbeSeed<'_> {
                 guard: self.guard,
                 location: self.location,
             }),
+            ProbeNode::Envelope(below) => deserializer.deserialize_any(EnvelopeVisitor {
+                probes: self.probes,
+                enters: below.is_some(),
+                guard: self.guard,
+                location: self.location,
+            }),
         }
     }
 }
@@ -380,6 +386,110 @@ impl<'de> Visitor<'de> for ProbeVisitor<'_> {
             }
             if below.is_some() {
                 self.location.pop();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A value of the envelope. A boolean, a number or a short text is kept; an object is walked while
+/// the envelope goes that deep; a list and anything deeper is discarded under the strict rules.
+struct EnvelopeVisitor<'a> {
+    probes: ProbeCursor<'a>,
+    /// Whether an object here is still entered.
+    enters: bool,
+    guard: &'a RetainedGuard,
+    location: &'a mut Vec<String>,
+}
+
+impl EnvelopeVisitor<'_> {
+    fn keep<E>(&self, value: Value) -> Result<(), E> {
+        self.probes.sink.keep(self.location.as_slice(), value);
+        Ok(())
+    }
+}
+
+impl<'de> Visitor<'de> for EnvelopeVisitor<'_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_unit<E: Error>(self) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_none<E: Error>(self) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_bool<E: Error>(self, value: bool) -> Result<Self::Value, E> {
+        self.keep(value.into())
+    }
+
+    fn visit_i64<E: Error>(self, value: i64) -> Result<Self::Value, E> {
+        self.keep(value.into())
+    }
+
+    fn visit_u64<E: Error>(self, value: u64) -> Result<Self::Value, E> {
+        self.keep(value.into())
+    }
+
+    fn visit_f64<E: Error>(self, value: f64) -> Result<Self::Value, E> {
+        self.keep(value.into())
+    }
+
+    fn visit_str<E: Error>(self, value: &str) -> Result<Self::Value, E> {
+        if value.len() > MAX_ENVELOPE_TEXT {
+            return Ok(());
+        }
+        self.keep(value.into())
+    }
+
+    fn visit_seq<A>(self, sequence: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        StrictDiscardVisitor { guard: self.guard }.visit_seq(sequence)
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut keys = KeySet::new(self.guard);
+        let mut first = true;
+        while let Some(key) = map.next_key_seed(MapKeySeed)? {
+            let key = match key {
+                MapKey::NumberToken if first => {
+                    let text: String = map.next_value()?;
+                    if let Ok(number) = text.parse::<serde_json::Number>() {
+                        self.probes
+                            .sink
+                            .keep(self.location.as_slice(), Value::Number(number));
+                    }
+                    return Ok(());
+                }
+                MapKey::NumberToken => return Err(Error::custom("invalid number token")),
+                MapKey::Object(key) => key,
+            };
+            first = false;
+            let below = self.probes.below(&key).filter(|_| self.enters);
+            if below.is_some() {
+                self.location.push(key.clone());
+            }
+            keys.insert(key)?;
+            match below {
+                Some(probes) => {
+                    map.next_value_seed(ProbeSeed {
+                        probes,
+                        guard: self.guard,
+                        location: &mut *self.location,
+                    })?;
+                    self.location.pop();
+                }
+                None => map.next_value_seed(StrictDiscardSeed { guard: self.guard })?,
             }
         }
         Ok(())

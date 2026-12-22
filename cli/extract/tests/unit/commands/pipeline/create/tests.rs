@@ -313,15 +313,6 @@ fn without_a_terminal_a_missing_name_or_source_names_its_option() {
     assert!(text.contains("create pipeline NAME"), "{text}");
     let text = refusal(create(bare(&bundle, &["support"]), &mut script, false));
     assert!(text.contains("--from-openapi FILE|URL"), "{text}");
-    let text = refusal(create(
-        bare(
-            &bundle,
-            &["support", "--url", "https://api.example.test/v1/orders"],
-        ),
-        &mut script,
-        false,
-    ));
-    assert!(text.contains("--stream NAME"), "{text}");
     assert!(script.asked.is_empty());
     assert!(!bundle.0.join("pipelines").exists());
 }
@@ -544,7 +535,7 @@ fn a_url_splits_into_its_base_and_the_path_of_its_list() {
 
 #[test]
 fn the_field_that_holds_the_records_is_found_in_a_response() {
-    let found = |body: Value| guided::records_field(&body);
+    let found = |body: Value| crate::commands::manifest::records::records_field(&body);
     assert_eq!(found(json!([{"id": 1}])), Ok(None));
     assert_eq!(
         found(json!({"data": [{"id": 1}], "next": null})),
@@ -623,4 +614,94 @@ fn a_credential_in_an_address_is_refused_before_any_request_and_not_repeated() {
         );
     }
     assert!(!bundle.0.join("manifests/shop").exists());
+}
+
+/// A Pipeline to the local destination without any destination value.
+#[cfg(feature = "localfs")]
+const SUGGESTED: [&str; 9] = [
+    "support",
+    "--source",
+    "tickets",
+    "--destination",
+    "local",
+    "--source-secret",
+    "api_key=env:TICKETS_API_KEY",
+    "--source-value",
+    "start_date=2026-01-01",
+];
+
+#[cfg(feature = "localfs")]
+#[test]
+fn without_a_terminal_the_values_the_destination_suggests_are_taken_and_written() {
+    let bundle = Bundle::new();
+    let args = bare(&bundle, &SUGGESTED);
+    let done = create(args, &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let pipeline = written(&bundle);
+    assert!(pipeline.contains("    format: parquet\n"), "{pipeline}");
+    assert!(pipeline.contains("    path: data\n"), "{pipeline}");
+    // A full refresh replaces the rows: appending it would add them all again each run.
+    assert!(pipeline.contains("  write_mode: overwrite\n"), "{pipeline}");
+    let text = summary(&done);
+    assert!(text.contains("Write mode overwrite"), "{text}");
+    assert!(
+        text.contains("destination format = parquet, destination path = data"),
+        "{text}"
+    );
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_question_shows_the_choices_and_the_suggestion_that_enter_takes() {
+    let bundle = Bundle::new();
+    let args = bare(&bundle, &SUGGESTED);
+    let mut script = Script::new(&[]);
+    let done = create(args, &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let asked = script.asked.join("\n");
+    assert!(
+        asked.contains("(avro, parquet, csv, orc or jsonl; required) [parquet]:"),
+        "{asked}"
+    );
+    assert!(
+        asked.contains("inside the Pipeline's folder") && asked.contains("[data]:"),
+        "{asked}"
+    );
+    assert!(written(&bundle).contains("    path: data\n"));
+    assert!(done.suggested.is_empty());
+}
+
+#[test]
+fn a_refusal_for_a_missing_value_lists_its_choices() {
+    let values = values_of(
+        &json!({"type": "object", "required": ["region"], "properties": {
+            "region": {"type": "string", "enum": ["eu", "us"]}
+        }}),
+        Role::Source,
+    );
+    let text = missing_problem("support", &values[0]).text();
+    assert!(text.contains("one of eu or us."), "{text}");
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_write_mode_that_was_given_wins_and_an_incremental_read_appends() {
+    for (extra, expected) in [
+        (["--write-mode", "append"], "append"),
+        (["--mode", "incremental"], "append"),
+    ] {
+        let bundle = Bundle::new();
+        let mut args = SUGGESTED.to_vec();
+        args.extend(extra);
+        let done = create(bare(&bundle, &args), &mut Script::new(&[]), false)
+            .map_err(|p| p[0].text())
+            .unwrap();
+        assert_eq!(done.write_mode.as_deref(), Some(expected), "{extra:?}");
+        assert!(
+            written(&bundle).contains(&format!("  write_mode: {expected}\n")),
+            "{extra:?}"
+        );
+    }
 }

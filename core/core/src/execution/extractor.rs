@@ -81,15 +81,20 @@ impl RecordExtractor {
         matches!(self, Self::Dpath { path, .. } if path.is_empty())
     }
 
-    /// Whether the records are inside a field of the response, so that the rest of the response is
-    /// about them. A response that is the record, or whose own values are the records, is not.
-    pub(super) fn reads_a_field(&self) -> bool {
+    /// Where the records are when they are inside a field of the response, so that the rest of
+    /// the response is about them: `None` for a response that is the record, or whose own values
+    /// are the records. Empty when several extractors read different fields.
+    pub(super) fn field_path(&self) -> Option<&[String]> {
         match self {
             Self::Dpath { path, .. } | Self::ObjectValues { path, .. } => {
-                path.first().is_some_and(|key| key != "*")
+                let fixed = path.iter().position(|key| key == "*").unwrap_or(path.len());
+                (fixed > 0).then(|| &path[..fixed])
             }
-            Self::Combined { extractors, .. } => extractors.iter().all(Self::reads_a_field),
-            Self::Mapped { inner, .. } => inner.reads_a_field(),
+            Self::Combined { extractors, .. } => extractors
+                .iter()
+                .all(|extractor| extractor.field_path().is_some())
+                .then_some(&[]),
+            Self::Mapped { inner, .. } => inner.field_path(),
         }
     }
 
