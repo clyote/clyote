@@ -111,3 +111,30 @@ fn a_written_stage_leaves_no_temporary_file() {
     let found: Vec<PathBuf> = listing(&bundle.0).into_keys().collect();
     assert_eq!(found, expected);
 }
+
+#[test]
+fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
+    let done = |files: &[&str]| Done {
+        pipeline: PathBuf::from("./pipelines/pokemon/pipeline.yaml"),
+        stage: "pokemon-transform".to_owned(),
+        files: files.iter().map(PathBuf::from).collect(),
+        warning: None,
+        planned: None,
+    };
+    let transform = next_step(&done(&["sql/pokemon.sql"]));
+    assert!(
+        transform.contains("edit ./pipelines/pokemon/sql/pokemon.sql")
+            && transform.contains(" validate pokemon`")
+            && transform.contains(" sample pokemon --stage pokemon-transform`"),
+        "{transform}"
+    );
+    let enrich = next_step(&done(&[]));
+    assert!(
+        enrich.contains(" run pokemon --plan --stage pokemon-transform`"),
+        "{enrich}"
+    );
+    assert_eq!(
+        pipeline_word(Path::new("/srv/x/pipeline.yaml")),
+        "/srv/x/pipeline.yaml"
+    );
+}

@@ -59,8 +59,9 @@ fn property_names(schema: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The deduplication key of a table: the source's primary key, or the schema's required columns.
-fn key_columns(stream: &StreamInfo, columns: &[String]) -> Option<Vec<String>> {
+/// The deduplication key of a table: the source's primary key, or else the schema's required
+/// columns, which the `bool` says it is.
+fn key_columns(stream: &StreamInfo, columns: &[String]) -> Option<(Vec<String>, bool)> {
     let usable = |key: &[String]| !key.is_empty() && key.iter().all(|c| columns.contains(c));
     let declared: Vec<String> = stream
         .primary_key
@@ -71,7 +72,7 @@ fn key_columns(stream: &StreamInfo, columns: &[String]) -> Option<Vec<String>> {
         })
         .collect();
     if usable(&declared) && declared.len() == stream.primary_key.len() {
-        return Some(declared);
+        return Some((declared, false));
     }
     let required: Vec<String> = stream
         .schema
@@ -84,7 +85,7 @@ fn key_columns(stream: &StreamInfo, columns: &[String]) -> Option<Vec<String>> {
                 .collect()
         })
         .unwrap_or_default();
-    usable(&required).then_some(required)
+    usable(&required).then_some((required, true))
 }
 
 fn starter_sql(relation: &str, columns: &[String]) -> String {
@@ -186,6 +187,16 @@ pub(super) fn build(
     }
     let mut outputs = Map::new();
     let mut files = Vec::new();
+    let mut notes = vec![
+        (
+            "inputs".to_owned(),
+            "What the SQL reads: the rows committed for each stream.".to_owned(),
+        ),
+        (
+            "outputs".to_owned(),
+            "The tables the stage writes. Edit the SQL file of each.".to_owned(),
+        ),
+    ];
     for (table, relation) in &tables {
         if !valid_table(table) {
             return Err(Problem::refused(format!(
@@ -216,9 +227,20 @@ pub(super) fn build(
         }
         let key = match keys.get(table) {
             Some(key) => key.clone(),
-            None => json!(key_columns(stream, &columns).ok_or_else(|| Problem::refused(format!(
-                "stream {relation:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}=COLUMN"
-            )))?),
+            None => {
+                let (key, required) = key_columns(stream, &columns).ok_or_else(|| {
+                    Problem::refused(format!(
+                        "stream {relation:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}=COLUMN"
+                    ))
+                })?;
+                if required {
+                    notes.push((
+                        format!("outputs/{table}/primary_key"),
+                        "No primary key to use: these are the required columns. Keep those that identify a row.".to_owned(),
+                    ));
+                }
+                json!(key)
+            }
         };
         let sql = format!("sql/{table}.sql");
         outputs.insert(
@@ -232,10 +254,11 @@ pub(super) fn build(
         fields: vec![
             (
                 "inputs".to_owned(),
-                Value::Array(inputs.iter().map(Input::value).collect()).to_string(),
+                Value::Array(inputs.iter().map(Input::value).collect()),
             ),
-            ("outputs".to_owned(), Value::Object(outputs).to_string()),
+            ("outputs".to_owned(), Value::Object(outputs)),
         ],
+        notes,
         files,
         table: None,
     })

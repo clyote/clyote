@@ -9,7 +9,7 @@
 use super::install;
 use super::interactive::{Prompter, Terminal, ask_with_attempts};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
-use super::{Files, Problem, print_problems};
+use super::{Files, Problem, print_problems, yaml};
 mod guided;
 
 use crate::commands::{
@@ -1068,102 +1068,12 @@ fn render_pipeline(fields: &Value) -> String {
     let mut yaml = String::from(
         "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
     );
-    block_yaml(fields, 0, &mut yaml);
+    yaml::pipeline_lines(fields, &mut yaml);
     yaml
 }
 
-/// The keys a reader looks for first, in this order; any other key follows, sorted.
-const KEY_ORDER: [&str; 11] = [
-    "id",
-    "source",
-    "destination",
-    "streams",
-    "output",
-    "manifest",
-    "config",
-    "secrets",
-    "name",
-    "namespace",
-    "sync_mode",
-];
-
-/// The lines of a non-empty mapping or list, indented by `indent` spaces.
-fn block_yaml(value: &Value, indent: usize, out: &mut String) {
-    let pad = " ".repeat(indent);
-    match value {
-        Value::Object(map) => {
-            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by_key(|(key, _)| {
-                let rank = KEY_ORDER.iter().position(|known| known == key);
-                (rank.unwrap_or(KEY_ORDER.len()), key.as_str())
-            });
-            for (key, value) in entries {
-                out.push_str(&pad);
-                out.push_str(&scalar_text(key));
-                out.push(':');
-                if holds_entries(value) {
-                    out.push('\n');
-                    block_yaml(value, indent + 2, out);
-                } else {
-                    out.push(' ');
-                    out.push_str(&scalar_yaml(value));
-                    out.push('\n');
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                out.push_str(&pad);
-                out.push_str("- ");
-                if holds_entries(item) {
-                    // The item's first line shares the line of its dash.
-                    let mut nested = String::new();
-                    block_yaml(item, indent + 2, &mut nested);
-                    out.push_str(&nested[indent + 2..]);
-                } else {
-                    out.push_str(&scalar_yaml(item));
-                    out.push('\n');
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn holds_entries(value: &Value) -> bool {
-    match value {
-        Value::Object(map) => !map.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        _ => false,
-    }
-}
-
-/// A value on one line: a string as `scalar_text`, anything else as JSON, which YAML reads.
-fn scalar_yaml(value: &Value) -> String {
-    match value {
-        Value::String(text) => scalar_text(text),
-        other => other.to_string(),
-    }
-}
-
-/// A string without quotes when YAML can only read it back as that string, quoted otherwise.
-fn scalar_text(text: &str) -> String {
-    let plain = text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '/')
-        && !text.ends_with(':')
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./:-".contains(c))
-        && !["true", "false", "null", "yes", "no", "on", "off", "y", "n"]
-            .iter()
-            .any(|word| word.eq_ignore_ascii_case(text));
-    if plain {
-        text.to_owned()
-    } else {
-        Value::String(text.to_owned()).to_string()
-    }
-}
-
-fn quote(text: &str) -> String {
+/// `text` as one word of a shell command.
+pub(super) fn quote(text: &str) -> String {
     if !text.is_empty()
         && text
             .chars()

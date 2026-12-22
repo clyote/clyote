@@ -262,25 +262,37 @@ pub(super) fn build(
         "operations": {operation_name: Value::Object(classification)},
         "schema": schema.cloned().unwrap_or_else(|| json!({"type": "object"})),
     });
-    let mut fields = vec![
-        ("budget".to_owned(), budget.to_string()),
-        (
-            "input".to_owned(),
-            json!({"stream": stream_name}).to_string(),
-        ),
-        ("model".to_owned(), model.to_string()),
-        (
-            "outputs".to_owned(),
-            json!({table.clone(): output}).to_string(),
-        ),
-    ];
+    let mut fields = vec![("input".to_owned(), json!({"stream": stream_name}))];
+    let mut notes = vec![("input", "The stream the stage reads.")];
     if let Some(audio) = audio {
-        fields.insert(0, ("audio".to_owned(), audio.to_string()));
+        fields.push(("audio".to_owned(), audio));
+        notes.push(("audio", "The files the stage reads, by content type."));
     }
+    fields.extend([
+        ("model".to_owned(), model),
+        ("budget".to_owned(), budget),
+        ("outputs".to_owned(), json!({table.clone(): output})),
+    ]);
+    notes.extend([
+        ("model", "The model that classifies."),
+        (
+            "budget",
+            "The most tokens, input plus output, the stage may use.",
+        ),
+        (
+            "outputs",
+            "The table the stage writes: its key, what the model decides and its columns.",
+        ),
+    ]);
+    let notes = notes
+        .into_iter()
+        .map(|(at, text)| (at.to_owned(), text.to_owned()))
+        .collect();
     files.clear();
     Ok(Built {
         id,
         fields,
+        notes,
         files,
         table: Some(table),
     })
