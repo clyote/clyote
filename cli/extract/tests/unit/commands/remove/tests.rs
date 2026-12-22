@@ -125,3 +125,35 @@ fn a_stage_another_stage_reads_stays() {
     let Refusal(message) = plan_stage(&pipeline, "none").unwrap_err();
     assert!(message.contains("Its stages: one, label."), "{message}");
 }
+
+#[test]
+fn a_pipeline_beside_one_that_cannot_be_read_stays() {
+    let dir = TestDir::new();
+    let pipeline = dir.write("pipelines/orders/pipeline.yaml", PLAIN);
+    dir.write("pipelines/broken/pipeline.yaml", "source: [\n");
+    let Refusal(message) = plan_pipeline(&dir.0, pipeline.to_str().unwrap()).unwrap_err();
+    assert!(message.contains("broken"), "{message}");
+    assert!(message.contains("cannot be read"), "{message}");
+}
+
+#[test]
+fn a_manifest_whose_lock_cannot_be_read_stays() {
+    let dir = TestDir::new();
+    dir.write("manifests/shop/manifest.yaml", "kind: manifest\n");
+    dir.write("product.lock", "{not json");
+    let Refusal(message) = plan_manifest(&dir.0, "shop").unwrap_err();
+    assert!(message.contains("product.lock"), "{message}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_pipeline_stays_a_link() {
+    let dir = TestDir::new();
+    let real = dir.write("shared/orders.yaml", &with_stages());
+    let link = dir.0.join("pipeline.yaml");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let removal = plan_stage(&link, "two").unwrap();
+    carry_out(&removal).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(!std::fs::read_to_string(&real).unwrap().contains("two:"));
+}

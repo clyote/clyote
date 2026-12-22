@@ -3,7 +3,6 @@
 //! Only documents are removed: no data and no state at a destination is read or touched. `--plan`
 //! says what would go and what stays; otherwise the person is asked, or `--yes` given.
 use std::{
-    io::{BufRead, IsTerminal, Write},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -13,7 +12,8 @@ use clyote_core::{
     documents::read_document_value,
     transform::{Tool, stages},
 };
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
+use clyote_runtime::consent;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{self, Places, Selection};
 use serde_json::{Value, json};
 
@@ -102,7 +102,6 @@ fn refused(message: impl Into<String>) -> Refusal {
 }
 
 pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
-    let cli = clyote_core::product::command::CLI;
     let (planned, consent) = match args.command {
         RemoveCommand::Pipeline {
             target,
@@ -133,18 +132,9 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
         report(&removal, true, json);
         return ExitCode::from(EXIT_SUCCESS);
     }
-    if !consent.yes {
-        match ask(&removal) {
-            Some(true) => {}
-            Some(false) => return fail("Nothing was removed.", json),
-            None => {
-                eprintln!(
-                    "error: `{cli} remove` asks before it removes, and there is no terminal to ask \
-                     at: pass --yes, or --plan to see what would go."
-                );
-                return ExitCode::from(EXIT_USAGE);
-            }
-        }
+    let question = format!("{}Remove it?", summary(&removal, true));
+    if let Err(exit) = consent::require(consent.yes, &question, "remove", json) {
+        return exit.0;
     }
     if let Err(Refusal(message)) = carry_out(&removal) {
         return fail(&message, json);
@@ -217,21 +207,6 @@ fn report(removal: &Removal, plan: bool, json: bool) {
     }
 }
 
-/// Whether the person at the terminal agreed; `None` without a terminal.
-fn ask(removal: &Removal) -> Option<bool> {
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
-        return None;
-    }
-    eprint!("{}Remove it? [y/N] ", summary(removal, true));
-    let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    std::io::stdin().lock().read_line(&mut answer).ok()?;
-    Some(matches!(
-        answer.trim().to_ascii_lowercase().as_str(),
-        "y" | "yes"
-    ))
-}
-
 fn carry_out(removal: &Removal) -> Result<(), Refusal> {
     for (path, text) in &removal.rewrite {
         replace(path, text)
@@ -248,8 +223,15 @@ fn carry_out(removal: &Removal) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Writes `text` beside `path` and renames it over, with the permissions of `path`.
+/// Writes `text` beside `path` and renames it over, with the permissions of `path`. A link stays
+/// a link: the file it names is the one written.
 fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    let resolved = if std::fs::symlink_metadata(path)?.is_symlink() {
+        std::fs::canonicalize(path)?
+    } else {
+        path.to_path_buf()
+    };
+    let path = resolved.as_path();
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -393,9 +375,13 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
             if other == path {
                 continue;
             }
-            let Ok(reader) = read_document_value(&other, "pipeline") else {
-                continue;
-            };
+            let reader = read_document_value(&other, "pipeline").map_err(|_| {
+                refused(format!(
+                    "{} cannot be read, so it may read what this pipeline writes: fix or remove \
+                     it first.",
+                    other.display()
+                ))
+            })?;
             if let Some((stage, from)) = read_elsewhere(&reader)
                 .into_iter()
                 .find(|(_, from)| names.iter().any(|name| is_output_of(from, name)))
@@ -519,7 +505,7 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
         ..Removal::default()
     };
     let lock_path = base.join("product.lock");
-    if let Some((text, pin)) = without_pin(&lock_path, id) {
+    if let Some((text, pin)) = without_pin(&lock_path, id)? {
         removal
             .lines
             .push(format!("the pin of {pin} in {}", lock_path.display()));
@@ -533,13 +519,32 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
     Ok(removal)
 }
 
-/// The lock file without the pin of the manifest `id`, when it has one.
-fn without_pin(lock_path: &Path, id: &str) -> Option<(String, String)> {
-    let mut lock: Value = serde_json::from_slice(&std::fs::read(lock_path).ok()?).ok()?;
+/// The lock file without the pin of the manifest `id`, when it has one. A lock that is there and
+/// cannot be read refuses: its pin would stay without a word.
+fn without_pin(lock_path: &Path, id: &str) -> Result<Option<(String, String)>, Refusal> {
+    let unreadable = || {
+        refused(format!(
+            "{} cannot be read, so the pin of the manifest {id} cannot be removed: fix or delete \
+             the lock first.",
+            lock_path.display()
+        ))
+    };
+    let bytes = match std::fs::read(lock_path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(unreadable()),
+    };
+    let mut lock: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+    let Some(manifests) = lock.get_mut("manifests") else {
+        return Ok(None);
+    };
+    let manifests = manifests.as_object_mut().ok_or_else(unreadable)?;
     let pin = format!("manifests/{id}/{}", MANIFEST_FILE);
-    lock.get_mut("manifests")?.as_object_mut()?.remove(&pin)?;
+    if manifests.remove(&pin).is_none() {
+        return Ok(None);
+    }
     let text = serde_json::to_string_pretty(&lock).expect("a lock serializes");
-    Some((format!("{text}\n"), pin))
+    Ok(Some((format!("{text}\n"), pin)))
 }
 
 fn plan_stage(path: &Path, id: &str) -> Result<Removal, Refusal> {
