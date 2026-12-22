@@ -1048,7 +1048,7 @@ impl Judge<'_> {
             Ok(())
         };
         let transform = |record: &mut crate::protect::Cleared| -> Result<()> {
-            record.update(&apply_transformations)?;
+            record.update(apply_transformations)?;
             self.protect.check_renamed(record.value(), found)
         };
         let provenance = if stream.transform_before_filtering {
