@@ -958,7 +958,7 @@ impl std::fmt::Display for ExecutionError {
             ),
             Self::CursorUnreadable { stream, field } => write!(
                 f,
-                "{}: no record of a response page of stream `{stream}` has a readable cursor value in `{field}`. Add the form the source sends to incremental.read_formats.",
+                "{}: the records of stream `{stream}` hold values in `{field}`, and not one is in a form the run reads. Add the form the source sends to incremental.read_formats.",
                 self.code()
             ),
             Self::RepairCursorMissing => write!(

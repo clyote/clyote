@@ -639,7 +639,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             cursor_candidate,
             cursor_values,
         } = self.deliver_records(window, interval, split, &view, extracted_records, collected)?;
-        cursor_values.require_readable(window)?;
+        self.settle_page_cursor(window, cursor_values)?;
         if let Some(candidate) = cursor_candidate {
             self.cursor_candidates.insert(window.index, candidate);
         }

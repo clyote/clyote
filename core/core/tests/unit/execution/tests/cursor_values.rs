@@ -117,6 +117,29 @@ fn a_page_with_no_readable_value_and_one_in_another_form_fails_the_run() {
 }
 
 #[test]
+fn one_bad_value_alone_on_a_page_is_counted_when_the_read_finds_others() {
+    let windows = |dates: [&str; 2]| {
+        let mut cursor = daily();
+        cursor["start_datetime"] = json!("2026-09-26");
+        cursor["step"] = json!("P1D");
+        cursor["cursor_granularity"] = json!("P1D");
+        cursor["end_time_option"] =
+            json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+        let (source, pipeline) = documents_with_cursor(cursor);
+        let page = |date: &str| (200, json!({"items":[{"id":1,"date":date}]}));
+        read(&source, &pipeline, dates.map(page).to_vec())
+    };
+    let (outcome, notes) = windows(["not a date", "2026-09-27"]);
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+    assert_eq!(kinds(&notes), [CursorNoteKind::Unreadable { records: 1 }]);
+    let (outcome, _) = windows(["not a date", "nor this"]);
+    assert_eq!(
+        outcome.err().unwrap().code(),
+        "CLY-EXECUTION-CURSOR-UNREADABLE"
+    );
+}
+
+#[test]
 fn records_a_client_side_filter_removed_count_as_read() {
     let mut cursor = daily();
     cursor["is_client_side_incremental"] = json!(true);
