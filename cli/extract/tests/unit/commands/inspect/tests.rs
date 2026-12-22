@@ -102,6 +102,36 @@ fn a_pipeline_is_shown_with_its_ends_its_streams_and_its_stages() {
 }
 
 #[test]
+fn the_json_summary_names_the_source_the_streams_the_stages_and_the_destinations() {
+    let bundle = Bundle::new(
+        &pokeapi(),
+        "source: {manifest: pokeapi}
+destination: {manifest: local, config: {format: parquet, path: data}}
+streams: [{name: pokemon, sync_mode: full_refresh}]
+output: {write_mode: overwrite}
+transform:
+  species:
+    inputs: [{stream: pokemon}]
+    outputs:
+      species:
+        sql: sql/species.sql
+        primary_key: [id]
+        schema: {type: object, properties: {id: {type: integer}, name: {type: string}}}
+",
+    );
+    let (document, secrets, loaded) = bundle.read();
+    let summary = summary(&loaded, &document, &secrets);
+    assert_eq!(summary["pipeline"], "pokeapi-local");
+    assert_eq!(summary["source"], "pokeapi");
+    assert_eq!(summary["destination"], "local");
+    assert_eq!(summary["streams"], json!(["pokemon"]));
+    assert_eq!(
+        summary["stages"],
+        json!([{"id": "species", "kind": "transform"}])
+    );
+}
+
+#[test]
 fn a_stream_with_its_own_write_mode_is_told_as_a_run_applies_it() {
     let lines = shown(
         "{name: pokemon, sync_mode: full_refresh, write_mode: append}",
@@ -134,7 +164,7 @@ output: {write_mode: overwrite}
     );
     let (document, secrets, loaded) = bundle.read();
     assert_eq!(secrets, ["api_key"]);
-    let summary = summary(&loaded, &secrets);
+    let summary = summary(&loaded, &document, &secrets);
     assert_eq!(summary["secrets"], json!(["api_key"]));
     let lines = terminal_lines(&document, &loaded, &secrets).unwrap();
     assert!(lines.contains(&"secrets: api_key".to_owned()), "{lines:?}");
@@ -158,7 +188,7 @@ output: {write_mode: append}
     );
     let (document, secrets, loaded) = bundle.read();
     assert_eq!(secrets, ["password_secret"]);
-    let summary = summary(&loaded, &secrets);
+    let summary = summary(&loaded, &document, &secrets);
     assert_eq!(summary["secrets"], json!(["password_secret"]));
     let lines = terminal_lines(&document, &loaded, &secrets).unwrap();
     assert!(

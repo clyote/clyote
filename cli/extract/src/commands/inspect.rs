@@ -87,7 +87,7 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
         Ok((loaded, document)) => {
             let secrets = secret_names(&document);
             if json {
-                println!("{}", summary(&loaded, &secrets));
+                println!("{}", summary(&loaded, &document, &secrets));
             } else if table::at_terminal() {
                 match terminal_lines(&document, &loaded, &secrets) {
                     Ok(lines) => {
@@ -121,15 +121,47 @@ fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
     }
 }
 
-/// What `--json` prints of a loaded Pipeline.
+/// What `--json` prints of a loaded Pipeline: the names of what it connects, so that a program
+/// needs no second look at the file, and no value of it but the checked source config.
 ///
 /// The config is the one the load checked and a run reads: the manifest's `config_normalization`
 /// applied, every value its schema marks secret redacted. A secret itself is a reference; only
 /// the names of the references are shown.
-fn summary(loaded: &ValidatedConfiguration, secrets: &[String]) -> Value {
-    let mut summary = serde_json::json!(
-        {"kind": "pipeline", "selected_streams": loaded.report.selected_streams}
-    );
+fn summary(loaded: &ValidatedConfiguration, document: &Value, secrets: &[String]) -> Value {
+    let streams: Vec<String> = loaded
+        .plan
+        .selected_stream_descriptors()
+        .iter()
+        .map(|stream| clyote_core::commit::stream_label(&stream.stream_key))
+        .collect();
+    let mut summary = serde_json::json!({
+        "kind": "pipeline",
+        "pipeline": loaded.pipeline_id,
+        "selected_streams": loaded.report.selected_streams,
+        "streams": streams,
+    });
+    for side in ["source", "destination"] {
+        if let Some(name) = document[side]["manifest"].as_str() {
+            summary[side] = serde_json::json!(name);
+        }
+    }
+    // The load already ordered the stages of the file, so this finds no problem.
+    let stages: Vec<Value> = clyote_core::transform::run_order(document)
+        .unwrap_or_default()
+        .iter()
+        .map(|step| {
+            let mut stage = serde_json::json!({"id": step.id, "kind": step.tool.key()});
+            if let Some(own) =
+                document[step.tool.key()][step.id.as_str()]["destination"]["manifest"].as_str()
+            {
+                stage["destination"] = serde_json::json!(own);
+            }
+            stage
+        })
+        .collect();
+    if !stages.is_empty() {
+        summary["stages"] = Value::Array(stages);
+    }
     if !loaded.normalized_config.is_null() {
         summary["config"] = loaded.normalized_config.clone();
     }

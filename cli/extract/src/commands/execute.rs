@@ -353,7 +353,16 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         &loaded.resolver_secret_pins,
         &mut sink,
     )
-    .map_err(ExecutionFailure::Runtime)?;
+    .map_err(|error| {
+        // A secret read from the environment is refused by its name, not only by its code.
+        if matches!(error.primary_error(), ExecutionError::Secret)
+            && let Some(failure) =
+                super::composition::unset_env_secret(&loaded.plan, "CLY-EXECUTION-SECRET")
+        {
+            return ExecutionFailure::Validation(failure);
+        }
+        ExecutionFailure::Runtime(error)
+    })?;
     sink.name_streams(&mut report);
     let streams = loaded
         .plan
@@ -483,9 +492,9 @@ fn format_check_report(
     summary
 }
 
-/// `report` with the warnings a database source noted, and those of the streams that do not
-/// paginate and whose response said there
-/// is more: lines after it, or its `warnings` with `--json`.
+/// `report` with its warnings: the streams that do not paginate and whose response said there is
+/// more, a limit a run would meet, and what a database source noted. They are lines after it, or
+/// its `warnings` with `--json`.
 fn with_warnings(report: String, args: &ExecutionArgs) -> String {
     let found = clyote_core::more_pages::take();
     let mut warnings = Vec::new();
@@ -493,6 +502,7 @@ fn with_warnings(report: String, args: &ExecutionArgs) -> String {
         let subject = detect_words(args.pipeline.as_deref());
         warnings.extend(found.iter().map(|one| one.message(&subject)));
     }
+    warnings.extend(clyote_core::more_pages::take_over_limit());
     warnings.extend(clyote_core::sources::warnings::take());
     if warnings.is_empty() {
         return report;

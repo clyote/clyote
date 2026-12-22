@@ -551,6 +551,89 @@ fn next_header(headers: &BTreeMap<String, String>) -> Option<String> {
         .then(|| "a `Link` header with rel=next".to_owned())
 }
 
+/// How many pages the first page of a stream states, and the limits of the read that saw it.
+struct Ahead {
+    pages: u64,
+    stated: String,
+    max_pages: usize,
+    max_requests: usize,
+}
+
+thread_local! {
+    static AHEAD: RefCell<BTreeMap<String, Ahead>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Note how many pages the response that holds the first `items` records of `stream` says there
+/// are: its count of pages, or its total over the records of this page. See [`evidence`] for
+/// `records`. A check or a sample stops early, and [`take_over_limit`] says what a run would meet.
+pub(crate) fn note_pages(
+    stream: &str,
+    body: &Value,
+    items: usize,
+    records: Option<&[String]>,
+    max_pages: usize,
+    max_requests: usize,
+) {
+    let Some(records) = records.filter(|_| items > 0) else {
+        return;
+    };
+    let signs = signs(body, records);
+    let stated = if let Some(pages) = &signs.pages {
+        (
+            pages.value,
+            format!("`{}` is {}", pages.named(), pages.value),
+        )
+    } else if let Some(total) = signs.total.filter(|total| total.value > items as u64) {
+        (
+            total.value.div_ceil(items as u64),
+            format!("`{}` is {}, {items} on a page", total.named(), total.value),
+        )
+    } else {
+        return;
+    };
+    AHEAD.with(|ahead| {
+        ahead
+            .borrow_mut()
+            .entry(stream.to_owned())
+            .or_insert(Ahead {
+                pages: stated.0,
+                stated: stated.1,
+                max_pages,
+                max_requests,
+            });
+    });
+}
+
+/// The warning of a check or a sample whose first pages state more pages than a run may read, and
+/// so more requests; taken. The limits are those of the run, so the streams are counted together.
+pub fn take_over_limit() -> Option<String> {
+    let ahead = AHEAD.with(|ahead| std::mem::take(&mut *ahead.borrow_mut()));
+    let first = ahead.values().next()?;
+    let pages = ahead
+        .values()
+        .fold(0_u64, |sum, one| sum.saturating_add(one.pages));
+    let over: Vec<String> = [
+        ("limits.max_pages", first.max_pages),
+        ("limits.max_requests", first.max_requests),
+    ]
+    .into_iter()
+    .filter(|(_, limit)| pages > *limit as u64)
+    .map(|(key, limit)| format!("{key} ({limit})"))
+    .collect();
+    if over.is_empty() {
+        return None;
+    }
+    let streams: Vec<String> = ahead
+        .iter()
+        .map(|(stream, one)| format!("`{stream}`: {}", one.stated))
+        .collect();
+    Some(format!(
+        "The source shows about {pages} pages ({}), and a run stops at {}. Raise what is named (at most 10000) or raise the provider's page size.",
+        streams.join("; "),
+        over.join(" and "),
+    ))
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/more_pages/tests.rs"]
 mod tests;

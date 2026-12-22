@@ -241,7 +241,7 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
 
 /// The base URL and the request path of an address: everything up to its last segment, and that
 /// segment with its query.
-pub(super) fn split_url(url: &str) -> Option<(String, String)> {
+pub(crate) fn split_url(url: &str) -> Option<(String, String)> {
     let url = url.split('#').next().unwrap_or_default();
     let (address, query) = match url.split_once('?') {
         Some((address, query)) => (address, Some(query)),
@@ -260,7 +260,7 @@ pub(super) fn split_url(url: &str) -> Option<(String, String)> {
 }
 
 /// A stream name made of the last segment of a request path.
-fn stream_name_of(path: &str) -> String {
+pub(crate) fn stream_name_of(path: &str) -> String {
     let segment = path
         .split('?')
         .next()

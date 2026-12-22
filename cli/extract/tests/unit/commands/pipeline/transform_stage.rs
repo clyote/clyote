@@ -29,7 +29,7 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
     .unwrap_or_else(|problem| panic!("{}", problem.message));
 
     let outputs = &built.fields[1].1;
-    let schema = &outputs["characters"]["schema"];
+    let schema = &outputs["characters_clean"]["schema"];
     assert_eq!(
         schema["properties"],
         json!({
@@ -107,7 +107,9 @@ fn the_key_refusal_names_the_id_and_the_table_schema_is_only_about_the_table() {
         panic!("a stream with no key is refused");
     };
     assert!(
-        problem.message.ends_with("--transform-key character=id"),
+        problem
+            .message
+            .ends_with("--transform-key character_clean=id"),
         "{}",
         problem.message
     );
@@ -119,7 +121,7 @@ fn the_key_refusal_names_the_id_and_the_table_schema_is_only_about_the_table() {
         &Flags::default(),
     )
     .unwrap_or_else(|problem| panic!("{}", problem.message));
-    let schema = &built.fields[1].1["character"]["schema"];
+    let schema = &built.fields[1].1["character_clean"]["schema"];
     assert!(schema.get("$schema").is_none(), "{schema}");
     assert!(schema.get("additionalProperties").is_none(), "{schema}");
 }
@@ -202,4 +204,14 @@ fn a_stage_of_stage_tables_alone_starts_from_the_first() {
         sql.contains("table `clean` of stage `first`") && sql.ends_with("FROM clean\n"),
         "{sql}"
     );
+}
+
+/// The default table is named apart from its stream, so that `query` finds each, and stays a name a
+/// table may have.
+#[test]
+fn the_default_table_is_named_apart_from_its_stream() {
+    assert_eq!(default_table("pokemon"), "pokemon_clean");
+    assert_eq!(default_table("Odd-Name"), "Odd-Name");
+    let long = "a".repeat(MAX_TABLE_NAME);
+    assert_eq!(default_table(&long), long);
 }

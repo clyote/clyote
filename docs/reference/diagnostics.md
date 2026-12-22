@@ -400,7 +400,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DOCUMENT-INVALID-UTF8` | Document must be valid UTF-8. | Save the file as UTF-8 and validate again. |
 | `CLY-DOCUMENT-KIND-INVALID` | Document must be a mapping that declares its kind. | Write the document as a mapping that declares api_version and kind at its top level. |
 | `CLY-DOCUMENT-KIND-RETIRED` | Source and Destination documents no longer exist: a Pipeline holds both in its source and destination blocks. | Create the Pipeline with clyote create pipeline. |
-| `CLY-DOCUMENT-MALFORMED` | Document is not valid JSON. | Fix the syntax error the message names, so that the document parses as JSON. |
+| `CLY-DOCUMENT-MALFORMED` | Document is not valid JSON or YAML. | Fix the syntax of the file. A YAML message names the line and the column. |
 | `CLY-DOCUMENT-OUTPUT-PREFIX-INVALID` | Output prefix, table_prefix and raw_path must each be a string. | Set the output field to a string. |
 | `CLY-DOCUMENT-TOO-LARGE` | Document exceeds the 16 MiB validation limit. | Split the document or remove parts it does not use; a document may hold at most 16 MiB. |
 | `CLY-DOCUMENT-UNKNOWN-FIELD` | Document contains an unknown field; remove it or use a supported field. | Remove the field at the reported path, or replace it with a supported field. |
@@ -1204,7 +1204,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the message names, such as the memory limit, or reduce the page size or the work of the run, then run again. |
+| `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the run names, such as limits.max_pages. If none is named, check limits.max_records and --memory-limit-bytes, or do less per run. |
 | `CLY-RUN-ENRICH-NOT-ALLOWED` | run --stage or --step enrich was given without --with-enrich. It calls a model, which costs money, and naming it is not consent to pay. | Add --with-enrich to run the stage, or --plan to see what it would call. |
 | `CLY-RUN-IDEMPOTENCY-KEY-INVALID` | --idempotency-key is not 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`, so the run did not start. | Pass a key in that form, or leave it out to have one generated. |
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |

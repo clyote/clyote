@@ -438,7 +438,7 @@ pub(super) fn open_read_only(
             serde_json::json!({
                 "code": PIPELINE_NOT_FOUND,
                 "message": format!(
-                    "no commit pointer for pipeline {}: the destination control store has not been initialized yet",
+                    "nothing is committed yet for pipeline {}: no run has written to this destination",
                     loaded.pipeline_id
                 ),
             }),

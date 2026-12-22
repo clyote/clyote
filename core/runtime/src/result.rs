@@ -602,6 +602,33 @@ fn names_a_file(line: &str) -> bool {
     line.starts_with("Run record: ") || line.starts_with("Committed output: ")
 }
 
+/// A `file://` URI that names no file: the local store's objects are not files by these names.
+fn names_no_file(line: &str) -> bool {
+    names_a_file(line)
+        && line
+            .split_once(": file://")
+            .is_some_and(|(_, path)| !std::path::Path::new(path).exists())
+}
+
+/// The rows a succeeded run committed for each stream.
+fn records_by_stream(manifest: &RunManifest) -> std::collections::BTreeMap<String, u64> {
+    let objects = manifest
+        .outputs
+        .iter()
+        .map(|output| (&output.stream, output.records));
+    let tables = manifest
+        .external_outputs
+        .iter()
+        .map(|output| (&output.stream, output.records));
+    let mut rows = std::collections::BTreeMap::new();
+    for (stream, records) in objects.chain(tables) {
+        *rows
+            .entry(clyote_core::commit::stream_label(stream))
+            .or_default() += records;
+    }
+    rows
+}
+
 /// [`print_run_result_with`] for the reader named.
 #[allow(clippy::too_many_arguments)]
 fn print_run_result_to(
@@ -653,10 +680,28 @@ fn print_run_result_to(
                 ));
             }
         } else if manifest.status == TerminalStatus::Succeeded {
+            // A terminal shows these counts in its own summary; a pipe gets them here.
+            if !reader.people {
+                for (stream, records) in records_by_stream(manifest) {
+                    console.out(&format!(
+                        "Stream {stream}: {}",
+                        view::counted(records, "record")
+                    ));
+                }
+            }
+            let mut unnamed = false;
             for line in output_lines(manifest) {
-                if reader.details || !names_a_file(&line) {
+                if names_no_file(&line) {
+                    unnamed = true;
+                } else if reader.details || !names_a_file(&line) {
                     console.out(&line);
                 }
+            }
+            if unnamed && reader.details {
+                console.out(&format!(
+                    "Stored in: {} (`clyote export` writes the rows out as files)",
+                    manifest.configuration.destination_bucket
+                ));
             }
         } else if let Some(code) = &manifest.safe_error_code {
             console.err(&format!("Outcome code: {code}"));
@@ -941,7 +986,8 @@ pub const START_FAILURE_CLASSES: [&str; 8] = [
 /// The class of a start failure by its stable `code`. A failure that carries diagnostics of the
 /// document (`has_details`) is `validation`. Any code not listed is `other`.
 pub fn start_failure_class(code: &str, has_details: bool) -> &'static str {
-    if has_details {
+    // A secret that cannot be read is named in a diagnostic, and is still its own class.
+    if has_details && code != "CLY-SECRET-BACKEND-UNAVAILABLE" {
         return "validation";
     }
     match code {

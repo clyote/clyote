@@ -84,6 +84,24 @@ fn holds_stages(document: &Value) -> bool {
         .any(|tool| !stages(document, tool).is_empty())
 }
 
+/// Whether `status` refuses a destination of the Pipeline at `path`: one of a type that is not in
+/// [`STATUS_DESTINATIONS`]. `false` for a file that cannot be read.
+pub(crate) fn status_refuses(path: &Path) -> bool {
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return false;
+    };
+    document
+        .get("destination")
+        .into_iter()
+        .chain(stage_destinations(&document))
+        .any(|block| {
+            let holder = serde_json::json!({ "destination": block });
+            clyote_core::resolve_pipeline_blocks(path, &holder)
+                .and_then(|blocks| blocks.destination_type)
+                .is_some_and(|kind| !STATUS_DESTINATIONS.contains(&kind.as_str()))
+        })
+}
+
 /// The `destination` blocks the stages of `document` name.
 pub(crate) fn stage_destinations(document: &Value) -> Vec<&Value> {
     use clyote_core::transform::{Tool, stages};

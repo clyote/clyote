@@ -748,6 +748,38 @@ pub struct BudgetRefusal {
     pub records: usize,
     pub pages: usize,
     pub requests: usize,
+    /// The value of the limit that ended the run, when the limit is a count of `limits`.
+    pub ceiling: Option<usize>,
+    /// Of `max_pages` and `max_requests`, the other one allows no more than `ceiling`: raising
+    /// the first alone would stop the run at the same place.
+    pub paired: bool,
+}
+
+impl BudgetRefusal {
+    /// The limit that ended the run, its value and what raises it.
+    pub fn remedy(&self) -> String {
+        let key = match self.limit {
+            BudgetLimit::Records => "limits.max_records",
+            BudgetLimit::Pages => "limits.max_pages",
+            BudgetLimit::Requests => "limits.max_requests",
+            BudgetLimit::Partitions => "limits.max_partitions",
+            _ => return self.limit.remedy().to_owned(),
+        };
+        let Some(ceiling) = self.ceiling else {
+            return self.limit.remedy().to_owned();
+        };
+        if !self.paired {
+            return format!("The run reached {key} ({ceiling}). {}", self.limit.remedy());
+        }
+        let other = if self.limit == BudgetLimit::Pages {
+            "limits.max_requests"
+        } else {
+            "limits.max_pages"
+        };
+        format!(
+            "The run reached {key} ({ceiling}), and {other} allows no more. Raise both (at most 10000 each) or raise the provider's page size"
+        )
+    }
 }
 
 /// A destination collector that turns completed source pages into its own

@@ -252,7 +252,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, `NAME=PATH` for each stream: the path is relative to the base URL and may end in a query. With `from_openapi`, only the names of the wanted streams.",
+                "With `url`, `NAME=PATH` for each stream: the path is relative to the base URL and may end in a query. Without it, the last part of the path of `url` is the one stream. With `from_openapi`, only the names of the wanted streams.",
             ),
             optional(
                 "param",
@@ -344,7 +344,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "transform_table",
                 Kind::Texts { max: 16 },
-                "The output tables, each `TABLE=RELATION`. Default one table named after each input.",
+                "The output tables, each `TABLE=RELATION`. Default `<stream>_clean` for each stream it reads.",
             ),
             optional(
                 "transform_key",
@@ -778,7 +778,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "status",
         title: "Status of a pipeline",
-        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use).",
+        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use). Reads a `gcs`, `bigquery`, `duckdb` or `local` destination.",
         class: Class::Read,
         network: true,
         companion: None,

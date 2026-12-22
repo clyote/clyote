@@ -129,30 +129,42 @@ fn parse_as_written(
     if let Ok(value) = parse_strict_json(bytes) {
         return Ok(value);
     }
-    let malformed = || {
-        diagnostic(
-            "CLY-DOCUMENT-MALFORMED",
-            document,
-            "",
-            "Document is not valid supported YAML.",
-        )
-    };
     match parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::Error) {
         Ok(value) => Ok(value),
         // A repeated key is no parse error for a YAML reader. It is accepted only when keeping the
         // first and keeping the last give the same document, so no parser can read it two ways.
-        Err(_) => {
+        Err(strict) => {
+            let malformed = |what| {
+                diagnostic(
+                    "CLY-DOCUMENT-MALFORMED",
+                    document,
+                    "",
+                    located(&strict, what),
+                )
+            };
             let first = parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::FirstWins)
-                .map_err(|_| malformed())?;
+                .map_err(|_| malformed(NOT_YAML))?;
             let last = parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::LastWins)
-                .map_err(|_| malformed())?;
+                .map_err(|_| malformed(NOT_YAML))?;
             if first == last {
                 Ok(first)
             } else {
-                Err(malformed())
+                Err(malformed("A key is written twice, with two values"))
             }
         }
     }
+}
+
+const NOT_YAML: &str = "Document is not valid supported YAML";
+
+/// `what` with the line and column the reader stopped at. The reader's own text is not used: it
+/// can quote the document, and a line of a document can hold a value.
+fn located(error: &serde_saphyr::Error, what: &'static str) -> &'static str {
+    let text = match error.location() {
+        Some(at) => format!("{what}: line {}, column {}.", at.line(), at.column()),
+        None => format!("{what}."),
+    };
+    crate::diagnostics::dynamic_message(text, NOT_YAML)
 }
 
 /// Parse an externally loaded YAML configuration with duplicate and merge keys disabled.
@@ -165,12 +177,12 @@ pub fn parse_config_yaml(bytes: &[u8]) -> Result<Value, Diagnostic> {
             "Document exceeds the 16 MiB validation limit.",
         ));
     }
-    parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::Error).map_err(|_| {
+    parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::Error).map_err(|error| {
         diagnostic(
             "CLY-DOCUMENT-MALFORMED",
             "configuration",
             "",
-            "Document is not valid supported YAML.",
+            located(&error, NOT_YAML),
         )
     })
 }

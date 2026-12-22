@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use clyote_core::destinations::LocalControl;
-pub(crate) use clyote_runtime::composition::secrets;
+pub(crate) use clyote_runtime::composition::{secrets, unset_env_secret};
 
 /// Local control selection is explicit composition policy. The destination's runtime says whether
 /// it keeps a local control database and checks the one the caller selects; a destination without
