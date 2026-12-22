@@ -1,6 +1,6 @@
 //! The smoke script's BigQuery ownership label must equal the planner's
 //! `scoped_pipeline_label_value`. The same rows are pinned as literals in
-//! `destinations/bigquery/tests/unit/bigquery_planner/table/tests.rs`; a change on either side fails.
+//! `providers/gcp/bigquery/tests/unit/bigquery_planner/table/tests.rs`; a change on either side fails.
 use clyote_ci::smoke::ownership_label;
 
 #[test]

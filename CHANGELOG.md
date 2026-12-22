@@ -11,15 +11,18 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 - **One executable.** `clyote` holds extract and load, transform, enrich, the operator commands and the MCP server. The files `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are gone from the archives and the image: `clyote enrich`, `clyote ops` and `clyote mcp` are words of `clyote`.
 - **Verb first.** A command is `clyote <verb> [thing] [name]`: `create pipeline orders`, `show manifest orders`, `run orders`. Each action has one verb. An old name does not run: it answers with the new one and exits 64. [Upgrading](docs/operations/upgrading.md#from-020-to-030) lists old and new.
+- **A Pipeline is named by position:** `clyote run orders`. `--pipeline` still works, hidden from the help, until 0.4.0.
 - **`dry-run` and `read` are `sample`.** `sample --all` reads the whole source.
 - **`run` runs the stages.** After the extraction it runs the `transform:` stages of the Pipeline, and with `--with-enrich` the `enrich:` stages. `--stage` runs one, `--no-stages` extracts only. A stage that fails keeps the extraction and exits 3 (`CLY-RUN-STAGE-FAILED`). `transform run` and `enrich run` are gone.
 - **`serve` runs the stages.** It runs the `transform` stages, and the `enrich` stages that say `serve: true`. It checks each at its start and refuses to start when one is not valid; `clyote_serve_stage_not_run` names the enrich stages it leaves out. Remove a separate schedule of `transform run`. `serve --rules` replaces `transform serve`.
-- **Commands that delete or rewrite committed data ask first.** Without a terminal they need `--yes`, so scheduled jobs must add it: `repair`, `reset state` (in place of `--confirm`), `remove`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, and `ops flat-parts` with `--prune` or `--compact`.
+- **Commands that delete or rewrite committed data ask first.** Without a terminal they need `--yes`, so scheduled jobs must add it: `repair`, `reset state` (in place of `--confirm`), `remove`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, `ops history index --collect` (in place of `--apply`), `enrich ledger release`, and `ops flat-parts` with `--prune` or `--compact`.
 - **`--plan` is the only way to ask what a command would do.** It replaces `--dry-run` and the `plan` subcommands, and writes nothing.
 - **`ops clean`** replaces `ops gc` and `enrich cache prune`. It deletes: `ops gc` listed unless it got `--delete`, and `--plan` is the list now. With `--cache` it refuses when a Pipeline of the project that it was not given shares the destination. The span `clyote-ops.gc` is `clyote-ops.clean`.
 - **`create manifest`, `detect pagination` and `infer schema` write the manifest;** they printed it before. They add what is missing, keep comments and layout, and never replace what the file declares without `--force`.
+- **A new Pipeline replaces its rows.** When every stream is a full refresh, `create pipeline` writes `write_mode: overwrite`; it wrote `append`, which added every row again on each run. A run that returns no rows then fails with `empty_overwrite_rejected` and keeps the previous data, unless the destination sets `reject_empty_overwrite: false`. Pipelines you already have do not change.
+- **`run --stage` on an enrich stage needs `--with-enrich`.** Without it the command is refused with `CLY-RUN-ENRICH-NOT-ALLOWED`: naming a stage is not consent to pay for it.
 - **A Pipeline's values and secrets are used only for the manifest file that it reads.** Another file with the same `id` no longer gets them.
-- **MCP tools carry the words of the commands,** one tool for each verb. `ops_gc` and `enrich_cache_prune` are `ops_clean`, the two repartition tools are `ops_repartition`, and `ops_migrate` takes `plan` in place of `dry_run`. A repair that writes, or that is abandoned, needs `confirm`.
+- **MCP tools carry the words of the commands,** one tool for each verb. `ops_gc` and `enrich_cache_prune` are `ops_clean`, the two repartition tools are `ops_repartition`, and `ops_migrate` takes `plan` in place of `dry_run`. A repair that writes, or that is abandoned, needs `confirm`. The prompt `create_connector` is `create_manifest`.
 - **One image and one archive for each platform.** The image tags that end in `-ops` are gone: pass `ops` as the first argument.
 - **Build features and packages.** The package `clyote` is the product, with the features `transform`, `enrich`, `ops`, `mcp`, `full` (all four, a default) and `ops-http`. A list given with `--no-default-features` keeps only what it names. `CLYOTE_OPS_FEATURES` and `_OPS_FEATURES` are removed. The extract-and-load package is `clyote-extract`.
 
@@ -27,26 +30,33 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 - **`install.sh`,** for Linux (x86_64 and arm64) and macOS on Apple silicon. It checks the sha256 and runs the new executable before it replaces the old one. [Install](docs/operations/install.md) also covers Homebrew.
 - **`create pipeline` asks what it needs,** and starts from a manifest you have, an OpenAPI document (`--from-openapi FILE|URL`) or an address (`--url`). It writes nothing when it fails, and ends with the `sample` and `run` lines to type next.
-- **`detect pagination` and `infer schema` need only a manifest,** not a Pipeline.
+- **`detect pagination` and `infer schema` need only a manifest,** not a Pipeline. They find the list of records in the response and write `records_path`. `detect pagination` finds the signs of paging at any depth of the response and may send 3 requests.
 - **`remove pipeline`, `remove manifest` and `remove stage`** remove what `create` wrote. They refuse a manifest that is in use and never touch data or state.
 - **`run --plan`** lists what would run, the host that an enrich stage sends rows to, and the most it may cost.
 - **`validate`, `sample`, `show pipeline` and `status` cover the stages.** `validate` plans the SQL of a transform stage against the columns of its input.
-- **`clyote mcp install` and `clyote mcp remove`** (experimental) register the MCP server in an AI client (when the client fails to add it, the previous entry is put back), with a skill, a subagent and a plugin marketplace for clients that take them.
+- **`clyote mcp install` and `clyote mcp remove`** (experimental) register the MCP server in an AI client, with a skill, a subagent and a plugin marketplace for clients that take them. The other entries and comments of the client's file stay, the previous entry is put back when the client's command fails, and a file the client could not read is refused.
 - **Enrich provider `chat_completions`** (experimental): any endpoint that answers the common chat-completions request, a local model included. Its address is part of the cache identity. An answer without `usage` is charged as the estimated input plus the maximum output.
 - **`pagination.start_cursor`,** and `--param` and `--header` on `create manifest`.
-- **A warning when the source has pages the run did not read,** which names `detect pagination`.
-- **Output for people at a terminal** from `run`, `sample` and `validate`. Without a terminal, and with `--json`, the output is for programs.
+- **A warning when the source has pages the run did not read,** from `run`, `sample` and `check`, which names `detect pagination`. With `--json` it is in `warnings`.
+- **`export --stage`** reads the tables a transform or enrich stage wrote. `export` says on standard error when it leaves rows out, and how many.
+- **A mistyped command names the one it meant.**
+- **Output for people at a terminal.** `run` ends with the rows of each stream and stage, `sample` shows the first rows as a table, `export NAME` prints rows, and `status`, `show pipeline` and every `list` are aligned. `--verbose` adds the record paths and counters. Without a terminal, and with `--json`, the output is for programs.
 
 ### Changed
 
 - Requests to a source send `User-Agent: clyote/<version>` unless the manifest sets one.
 - Progress counts the pages requested from the source.
-- Pipeline files are written as block YAML.
+- Pipelines and stages are written as block YAML, a stage with comments.
+- `create pipeline` shows the choices of a setting and takes what the destination suggests (`local`: `parquet`, in `data`). In a project that has files of its own it writes no `README.md` and no `.gitattributes`, and only adds lines to `.gitignore`.
+- `create stage --kind enrich` names every missing option at once. `create stage`, `validate` and `run` say when labels must be approved, with the command; `enrich taxonomy propose` always writes the draft as a file.
+- `run` and `status` count the rows each stage wrote; `run --json` has them as the `outputs` of the stage.
+- Without `model.pricing` the cost of an enrich stage is said to be unknown, not zero; JSON adds `cost_unknown`.
+- `--backfill` takes classifications beside analysis fields. It writes the rows again and pays only for results that are not cached; a name it cannot fill is refused (`ENR-BACKFILL-NAME`).
 - A refusal names the field, with the closest name when one is misspelled.
-- MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed. A stage that another run holds is `busy`, not failed.
+- MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed. A stage that another run holds is `busy`, not failed. The status tools read a local destination inside the working directory, and `export` returns a bounded list of rows with the total.
 - Enrich column types are checked before any model call, and the `schema` of an enrich output is optional. A row that does not fit ends the run with `ENR-OUTPUT-INVALID`, which is not retryable and names the column and both types. Results already paid for stay in the cache.
 - An address that holds a credential is refused before any request.
-- The default build reads and writes S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL and SQL Server.
+- The default build reads and writes S3, Azure Blob Storage, BigQuery, MySQL and SQL Server, and writes PostgreSQL.
 - The release build uses thin LTO and 16 codegen units. It is 8 to 10% larger, and the memory limits of the release hold.
 
 ### Removed
@@ -56,10 +66,21 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 ### Fixed
 
 - `create stage --kind enrich` failed in 0.2.0.
+- Rows that waited for a taxonomy were never classified. The first run after the approval now classifies them, a stage in which nothing can run yet reads and writes nothing, and a stage that reads it waits too. [Upgrading](docs/operations/upgrading.md#enrich-stages-that-waited-for-labels) says what to do with rows 0.2 wrote.
+- A manifest without pagination loaded only the first page and said nothing when the API kept its paging fields inside another object.
+- `sample --show` showed no rows.
+- An enrich output without a `schema` passed `validate` and failed at run time.
+- `create stage` over a stream with arrays or objects wrote a stage that could not run. `validate` now refuses such a column (`CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED`).
+- A relative `servers` address in an OpenAPI document, and a relative local `path` for a new Pipeline, were refused.
+- Control characters in names and values from a source reached the terminal.
 - `check` refused a local destination with a relative `path`.
 - `infer schema` failed when its sample reached a limit.
 - A required transform column was refused although none of its values was null.
 - `help --json` listed no options for `serve`.
+
+### Documentation
+
+- **The README has the Clyote logo and new images** in place of the banner and the drawings of the former name, states what the default build holds in one table, and is shorter. Four pages named source files by paths that had moved, and the source index said the default build leaves `files` out.
 
 ## [0.2.0] - 2026-12-21
 

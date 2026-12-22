@@ -1,10 +1,11 @@
 //! Runs the commands of the README's quickstart as they are written, on the default build.
 //!
-//! The quickstart has two `sh` blocks under `## Quickstart`: the build, and `### Run it`. This test
-//! checks the build line against the default features of the `clyote` package, then runs the
-//! offline steps of the second block (steps 1 and 2) in a scratch directory with `sh -e`. The
-//! binary this test was built with is on `PATH` as `clyote`. The later steps send requests to
-//! `pokeapi.co`, so the test runs none of them, and the ignored test runs every step:
+//! The quickstart is the one `sh` block under `## Quickstart`. This test runs what comes before
+//! step 2, the first that sends a request, in a scratch directory with `sh -e`, and then validates
+//! the pipeline by its name. The binary this test was built with is on `PATH` as `clyote`. The
+//! line of `## Install` that builds from source is checked against the default features of the
+//! `clyote` package. The later steps send requests to `pokeapi.co`, so the test runs none of
+//! them, and the ignored test runs every step:
 //!
 //! ```sh
 //! CLYOTE_LIVE_POKEAPI=1 cargo test --locked -p clyote-extract --test readme_default_quickstart -- --ignored
@@ -39,7 +40,7 @@ fn block_after<'a>(readme: &'a str, heading: &str, language: &str) -> &'a str {
 }
 
 /// The comment that opens the first step that sends a request.
-const FIRST_NETWORK_STEP: &str = "\n# 3. ";
+const FIRST_NETWORK_STEP: &str = "\n# 2. ";
 
 struct Scratch(PathBuf);
 
@@ -92,21 +93,29 @@ fn succeeded(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-fn run_block() -> String {
-    block_after(&readme(), "\n### Run it\n", "sh").to_owned()
+fn quickstart() -> String {
+    block_after(&readme(), "\n## Quickstart\n", "sh").to_owned()
 }
 
 #[test]
-fn the_build_line_names_the_default_build() {
+fn the_source_build_line_names_the_default_build() {
     let readme = readme();
-    let build = block_after(&readme, "\n## Quickstart\n", "sh");
+    let install = &readme[readme.find("\n## Install\n").expect("an Install section")
+        ..readme
+            .find("\n## Quickstart\n")
+            .expect("a Quickstart section")];
+    let build = install
+        .split('`')
+        .find(|code| code.starts_with("cargo install "))
+        .unwrap_or_else(|| panic!("no `cargo install` line:\n{install}"));
+    assert!(build.ends_with(" clyote"), "{build}");
+    // The line names no feature flag, so the build is the one `default` names.
     assert!(
-        build
-            .lines()
-            .any(|line| line == "cargo build --release --locked -p clyote"),
+        !build
+            .split_whitespace()
+            .any(|word| word.starts_with("-F") || word.contains("features")),
         "{build}"
     );
-    // The line adds no feature flag, so the build is the one `default` names.
     let manifest = fs::read_to_string(repository_root().join("cli/clyote/Cargo.toml")).unwrap();
     let default = manifest
         .lines()
@@ -118,27 +127,28 @@ fn the_build_line_names_the_default_build() {
 }
 
 #[test]
-fn the_run_block_has_the_commands_the_tests_run() {
-    let script = run_block();
+fn the_quickstart_block_has_the_commands_the_tests_run() {
+    let script = quickstart();
     let commands: Vec<&str> = script
         .lines()
         .filter(|line| line.starts_with("clyote "))
         .map(|line| line.split_whitespace().nth(1).unwrap())
         .collect();
-    assert_eq!(commands, ["create", "validate", "sample", "run"]);
+    assert_eq!(commands, ["create", "sample", "run"]);
     let network = script
         .find(FIRST_NETWORK_STEP)
-        .expect("step 3 opens the commands that send requests");
-    assert!(script.find("clyote validate").unwrap() < network);
+        .expect("step 2 opens the commands that send requests");
+    assert!(script.find("clyote create").unwrap() < network);
     assert!(network < script.find("clyote sample").unwrap());
 }
 
 #[test]
-fn the_run_block_works_as_written_up_to_the_first_request() {
+fn the_quickstart_works_as_written_up_to_the_first_request() {
     let scratch = Scratch::new();
-    let script = run_block();
+    let script = quickstart();
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
-    let stdout = succeeded(&scratch.run(offline));
+    // The pipeline that step 1 wrote is named by position, offline.
+    let stdout = succeeded(&scratch.run(&format!("{offline}\nclyote validate pokeapi-local\n")));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
     let bundle = scratch.0.join("target/quickstart");
     for document in [
@@ -149,19 +159,19 @@ fn the_run_block_works_as_written_up_to_the_first_request() {
     }
     assert!(
         !bundle.join("pipelines/pokeapi-local/data").exists(),
-        "validate writes nothing"
+        "create and validate write no data"
     );
 }
 
 #[test]
 #[ignore = "sends requests to pokeapi.co; set CLYOTE_LIVE_POKEAPI=1 and pass --ignored"]
-fn the_whole_run_block_works_as_written_against_pokeapi() {
+fn the_whole_quickstart_works_as_written_against_pokeapi() {
     if std::env::var("CLYOTE_LIVE_POKEAPI").as_deref() != Ok("1") {
         eprintln!("CLYOTE_LIVE_POKEAPI is not 1: no request sent");
         return;
     }
     let scratch = Scratch::new();
-    let stdout = succeeded(&scratch.run(&run_block()));
+    let stdout = succeeded(&scratch.run(&quickstart()));
     assert!(
         stdout.lines().any(|line| line.starts_with("Read ")),
         "{stdout}"
@@ -175,5 +185,12 @@ fn the_whole_run_block_works_as_written_against_pokeapi() {
             .lines()
             .any(|line| line.starts_with("Run ") && line.ends_with(": succeeded")),
         "{stdout}"
+    );
+    // Where the README says the rows are.
+    assert!(
+        scratch
+            .0
+            .join("target/quickstart/pipelines/pokeapi-local/data")
+            .is_dir()
     );
 }
