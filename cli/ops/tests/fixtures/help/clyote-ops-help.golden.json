@@ -411,7 +411,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Maximum number of records to print (default: 100)"
+          "help": "Maximum number of JSON Lines records to print with `--jsonl` (default: 100)"
         }
       ],
       "conflicts": [

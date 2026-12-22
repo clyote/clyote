@@ -5974,16 +5974,33 @@ fn a_run_ends_with_its_rows_time_destination_and_next_command() {
 }
 
 #[test]
-fn a_local_destination_inside_this_directory_is_named_from_it() {
-    let here = std::path::Path::new("/work/project");
-    let shown = |place: &str| shown_place(here, std::path::Path::new(place));
-
-    assert_eq!(
-        shown("/work/project/pipelines/orders/data"),
-        "pipelines/orders/data"
+fn a_destination_inside_the_current_directory_is_named_from_it() {
+    let current = std::env::current_dir().unwrap();
+    let inside = current.join("pipelines").join("orders").join("data");
+    let lines = summary_lines(
+        &BTreeMap::new(),
+        Duration::ZERO,
+        ("local", &inside.display().to_string()),
+        None,
     );
-    assert_eq!(shown("/work/project"), ".");
-    assert_eq!(shown("/work/other/data"), "/work/other/data");
+    let relative = std::path::Path::new("pipelines")
+        .join("orders")
+        .join("data");
+    assert_eq!(
+        lines,
+        [format!(
+            "Finished in 0.0 s. Destination: local {}.",
+            relative.display()
+        )]
+    );
+    // Elsewhere, the directory itself and a bucket stay as they are.
+    for place in ["/elsewhere/data", "a-bucket"] {
+        assert_eq!(from_here(place, Some(std::path::Path::new("/work"))), place);
+    }
+    assert_eq!(
+        from_here("/work", Some(std::path::Path::new("/work"))),
+        "/work"
+    );
 }
 
 #[cfg(feature = "localfs")]

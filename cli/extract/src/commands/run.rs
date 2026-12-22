@@ -788,18 +788,11 @@ fn summary_lines(
             format!("  {stream}: {}", view::counted(*count, "row"))
         })
         .collect();
-    let place = if kind == "local" {
-        std::env::current_dir().map_or_else(
-            |_| place.to_owned(),
-            |here| shown_place(&here, std::path::Path::new(place)),
-        )
-    } else {
-        place.to_owned()
-    };
     let destination = if place.is_empty() {
         kind.to_owned()
     } else {
-        format!("{kind} {place}")
+        let current = std::env::current_dir().ok();
+        format!("{kind} {}", from_here(place, current.as_deref()))
     };
     lines.push(format!(
         "Finished in {:.1} s. Destination: {destination}.",
@@ -811,13 +804,13 @@ fn summary_lines(
     lines
 }
 
-/// A local directory as the summary names it: relative when it is inside `here`.
-fn shown_place(here: &std::path::Path, place: &std::path::Path) -> String {
-    match place.strip_prefix(here) {
-        Ok(inside) if inside.as_os_str().is_empty() => ".".to_owned(),
-        Ok(inside) => inside.display().to_string(),
-        Err(_) => place.display().to_string(),
-    }
+/// `place` as a person standing in `current` would type it: relative when it is a directory
+/// inside that one, and as it is otherwise.
+fn from_here(place: &str, current: Option<&std::path::Path>) -> String {
+    current
+        .and_then(|current| std::path::Path::new(place).strip_prefix(current).ok())
+        .filter(|inside| !inside.as_os_str().is_empty())
+        .map_or_else(|| place.to_owned(), |inside| inside.display().to_string())
 }
 
 /// What a person does after a run in which nothing failed: look at the first rows where they can

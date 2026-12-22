@@ -301,13 +301,13 @@ fn print(args: &SampleArgs, found: &Found, console: &mut dyn Console) -> u8 {
             && let Some(batch) = first.first()
             && let Ok(records) = batches_to_rows(&first)
         {
-            let columns: Vec<String> = batch
+            let mut columns: Vec<String> = batch
                 .schema()
                 .fields()
                 .iter()
                 .map(|field| field.name().clone())
-                .filter(|name| table::shown_to_people(name))
                 .collect();
+            table::leave_out_control_columns(&mut columns);
             let cells: Vec<Vec<String>> = records
                 .iter()
                 .map(|record| {

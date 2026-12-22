@@ -487,7 +487,7 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
         {
             lines.push(format!("Stream {}:", table::clean(stream)));
         }
-        let (columns, rows) = table::of_records_for_people(&records);
+        let (columns, rows) = table::of_records(&records);
         lines.extend(table::boxed(&columns, &rows, width));
     }
     lines.extend(sample_summary(outcome));
