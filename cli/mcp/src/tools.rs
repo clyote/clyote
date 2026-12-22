@@ -2032,7 +2032,7 @@ mod tests {
                 Some(Companion::Ops) => &ops,
             };
             let _ = std::fs::remove_file(&log);
-            for given in &calls {
+            for (index, given) in calls.iter().enumerate() {
                 let mut pipelines = Vec::new();
                 let mut paths = Vec::new();
                 let mut kept = Vec::new();
@@ -2041,8 +2041,10 @@ mod tests {
                         continue;
                     }
                     match property.kind {
-                        Kind::Pipeline(usage) => {
-                            pipelines.push((pipeline.clone(), usage));
+                        // What `Use` asks of a document is judged elsewhere: `Read` asks least,
+                        // and the call only has to pass the last look before its child starts.
+                        Kind::Pipeline(_) => {
+                            pipelines.push((pipeline.clone(), Use::Read));
                             paths.push((property.name, pipeline.clone()));
                         }
                         Kind::Path
@@ -2056,11 +2058,12 @@ mod tests {
                 }
                 let admitted = crate::guard::Admitted::for_test(pipelines, paths, kept);
                 let _ = (tool.call)(&server, &Arguments(given), &json!(1), &admitted);
+                // The first call has every argument.
+                if index == 0 && !log.exists() {
+                    wrong.insert(format!("{}: started no command", tool.name));
+                }
             }
             let said = std::fs::read_to_string(&log).unwrap_or_default();
-            if said.is_empty() {
-                wrong.insert(format!("{}: started no command", tool.name));
-            }
             for call in said.split("--end--\n").filter(|call| !call.is_empty()) {
                 let words: Vec<&str> = call.lines().collect();
                 for line in refused_by_the_tree(golden, &words) {
