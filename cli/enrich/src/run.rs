@@ -432,13 +432,20 @@ fn record_run(
 
 /// Loads the stage the run executes. Its source is the Pipeline's own committed view or a
 /// `clyote-view` or `files` source, which sends no request, so no port is needed to load it.
-fn load_for_run(args: &RunArgs) -> Result<ValidatedConfiguration, ValidationFailure> {
-    load::load_executable_stage(
+/// The documents as the run executes them, loaded again after the offline check `valid`. What the
+/// check gave the documents, the schema of a table that declares none, is given to them here.
+fn load_for_run(
+    args: &RunArgs,
+    valid: &Valid,
+) -> Result<ValidatedConfiguration, ValidationFailure> {
+    let mut loaded = load::load_executable_stage(
         args.pipeline.as_deref(),
         clyote_core::transform::Tool::Enrich,
         args.stage.as_deref(),
         documents::register,
-    )
+    )?;
+    validate::derive_schemas(&mut loaded, &valid.block, valid.inputs.as_ref());
+    Ok(loaded)
 }
 
 /// Runs the command and returns the process exit code. See the module documentation for the steps.
@@ -527,7 +534,7 @@ pub fn execute<K: CancellationPort>(
         return start_failed(console, json, None, None, code, None);
     }
     let mut clock = SystemClock::default();
-    let mut loaded = match load_for_run(args) {
+    let mut loaded = match load_for_run(args, &valid) {
         Ok(loaded) => loaded,
         Err(failure) => {
             return start_failed(
@@ -543,8 +550,6 @@ pub fn execute<K: CancellationPort>(
     if let Err(code) = secrets.preflight(&loaded.plan) {
         return start_failed(console, json, None, None, code, None);
     }
-    // A table that declares no schema takes the derived one here too, as the check gave it.
-    validate::derive_schemas(&mut loaded, &valid.block, valid.inputs.as_ref());
     let pipeline =
         clyote_core::transform::pipeline_document(&valid.loaded.pipeline_bytes).unwrap_or_default();
     let resources = args.resources.clone().with_pipeline_defaults(&pipeline);
