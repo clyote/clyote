@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-940 codes in 111 families.
+941 codes in 111 families.
 
 ## adapter
 
@@ -986,6 +986,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-POSTGRES-AUTH-INVALID` | The pipeline auth mode is neither password nor gcp_iam. | Use auth: password or auth: gcp_iam. |
+| `CLY-POSTGRES-CDC-RELATION-UNSUPPORTED` | A stream of a PostgreSQL change capture names a relation whose changes the log does not report under that name. | Name an ordinary logged table as the stream, as the message says, or read the relation with replication_method standard. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE` | Client authentication names only one of client_certificate and client_key. | Supply both in secrets, or neither. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS` | Client authentication is configured with ssl_mode disable. | Use verify-full with a client certificate. |
 | `CLY-POSTGRES-CONFIG-INVALID` | The PostgreSQL pipeline has no config object. | Add a config object to the PostgreSQL pipeline. |

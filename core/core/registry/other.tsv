@@ -192,6 +192,7 @@ CLY-MYSQL-STREAM-DUPLICATE	mysql	clyote-mysql	Two MySQL source streams share one
 CLY-MYSQL-STREAM-INVALID	mysql	clyote-mysql	A MySQL source stream has a missing, mistyped, or unknown field.	Give each stream a valid name and only allowed fields.
 CLY-MYSQL-STREAMS-INVALID	mysql	clyote-mysql	The MySQL source must declare between 1 and 256 streams.	Declare between 1 and 256 streams in the source document.
 CLY-POSTGRES-AUTH-INVALID	postgres	clyote-postgres	The pipeline auth mode is neither password nor gcp_iam.	Use auth: password or auth: gcp_iam.
+CLY-POSTGRES-CDC-RELATION-UNSUPPORTED	postgres	clyote-postgres	A stream of a PostgreSQL change capture names a relation whose changes the log does not report under that name.	Name an ordinary logged table as the stream, as the message says, or read the relation with replication_method standard.
 CLY-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE	postgres	clyote-postgres	Client authentication names only one of client_certificate and client_key.	Supply both in secrets, or neither.
 CLY-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS	postgres	clyote-postgres	Client authentication is configured with ssl_mode disable.	Use verify-full with a client certificate.
 CLY-POSTGRES-CONFIG-INVALID	postgres	clyote-postgres	The PostgreSQL pipeline has no config object.	Add a config object to the PostgreSQL pipeline.

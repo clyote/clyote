@@ -771,6 +771,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             let query_plan = plan
                 .get(selected.source_index)
                 .ok_or(ExecutionError::Configuration)?;
+            if cdc_enabled
+                && selected.source_mode == clyote_core::commit::SourceSyncMode::Incremental
+            {
+                let (schema, table) = cdc::stream_table(plan, selected.source_index)?;
+                cdc::require_captured_table(&mut client, schema, table)?;
+            }
             let statements = check_statements(query_plan, cdc_enabled)?;
             if let (Some(all_columns), Some(selected)) =
                 (&statements.all_columns, &statements.selected)

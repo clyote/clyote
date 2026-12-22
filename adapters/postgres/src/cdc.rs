@@ -25,6 +25,8 @@ use decoding::{
     format_lsn, parse_commit_timestamp, parse_lsn_u64, parse_test_decoding_change,
     strip_table_prefix, truncate_change,
 };
+mod relation;
+pub(crate) use relation::require_captured_table;
 
 const PAGE_ROWS: usize = 512;
 
@@ -733,6 +735,14 @@ pub(crate) fn execute_cdc(
                 .transpose()
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // Before the slot is created and before anything is read: a relation whose changes the log
+    // does not name after it would lose them with a successful run.
+    for selected in &selected_streams {
+        if selected.source_mode == SourceSyncMode::Incremental {
+            let (schema, table) = stream_table(plan, selected.source_index)?;
+            require_captured_table(session, schema, table)?;
+        }
+    }
 
     let slot = if any_tracked {
         slot_state(session, slot_name)?
@@ -791,14 +801,7 @@ pub(crate) fn execute_cdc(
         let query = plan
             .get(selected.source_index)
             .ok_or(ExecutionError::Configuration)?;
-        let schema = query["schema"]
-            .as_str()
-            .filter(|s| valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
-        let table = query["table"]
-            .as_str()
-            .filter(|s| valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
+        let (schema, table) = stream_table(plan, selected.source_index)?;
 
         let columns = clyote_core::sources::columns::from_plan(query)?;
         let next = if let Some(token) = token {
@@ -849,6 +852,23 @@ pub(crate) fn execute_cdc(
         }
     }
     Ok(())
+}
+
+/// The schema and the table of one selected stream.
+pub(crate) fn stream_table(
+    plan: &[Value],
+    source_index: usize,
+) -> Result<(&str, &str), ExecutionError> {
+    let query = plan
+        .get(source_index)
+        .ok_or(ExecutionError::Configuration)?;
+    let name = |key: &str| {
+        query[key]
+            .as_str()
+            .filter(|name| valid_identifier(name))
+            .ok_or(ExecutionError::Configuration)
+    };
+    Ok((name("schema")?, name("table")?))
 }
 
 fn first_text(rows: &[Vec<Option<String>>], column: usize) -> Option<&str> {
@@ -1135,12 +1155,16 @@ mod tests {
     struct ScriptedSession {
         log: Vec<String>,
         answers: VecDeque<Vec<Vec<Option<String>>>>,
+        /// Answers to the question about a stream's relation. Without one the stream is an
+        /// ordinary logged table and the question is left out of the log.
+        relations: VecDeque<Vec<Vec<Option<String>>>>,
     }
 
     impl ScriptedSession {
         fn answering(answers: &[&[&[&str]]]) -> Self {
             Self {
                 log: Vec::new(),
+                relations: VecDeque::new(),
                 answers: answers
                     .iter()
                     .map(|rows| {
@@ -1159,6 +1183,14 @@ mod tests {
             sql: &str,
             params: &[&str],
         ) -> Result<Vec<Vec<Option<String>>>, ExecutionError> {
+            if sql == relation::RELATION_SQL {
+                let Some(answer) = self.relations.pop_front() else {
+                    let ordinary = ["r", "p", "false", "d"].map(|cell| Some(cell.to_owned()));
+                    return Ok(vec![ordinary.to_vec()]);
+                };
+                self.log.push(format!("relation {}", params.join(".")));
+                return Ok(answer);
+            }
             self.log.push(if params.is_empty() {
                 sql.to_owned()
             } else {
@@ -1850,6 +1882,93 @@ mod tests {
         assert_eq!(record["local"], json!("2026-01-02T03:04:05"));
         // A quoted text is a value, whatever it says.
         assert_eq!(record["note"], json!("unchanged-toast-datum"));
+    }
+
+    fn refusal_of(result: Result<impl std::fmt::Debug, ExecutionError>) -> String {
+        let Err(ExecutionError::SourceRefused(refusal)) = result else {
+            panic!("not refused: {result:?}");
+        };
+        assert_eq!(refusal.code, "CLY-POSTGRES-CDC-RELATION-UNSUPPORTED");
+        refusal.detail
+    }
+
+    #[test]
+    fn a_partitioned_table_is_refused_before_the_slot_and_names_its_partitions() {
+        let mut session = ScriptedSession::answering(&[&[
+            &["public", "orders_2022"],
+            &["public", "orders_2023"],
+            &["public", "orders_2024"],
+            &["public", "orders_2025"],
+            &["public", "orders_2026"],
+        ]]);
+        session.relations = ScriptedSession::answering(&[&[&["p", "p", "true", "d"]]]).answers;
+        let (result, records, outcome) = run_cdc(&mut session, &[0], BTreeMap::new());
+        let detail = refusal_of(result);
+        assert!(
+            detail.contains("table public.orders is partitioned"),
+            "{detail}"
+        );
+        assert!(
+            detail
+                .contains("public.orders_2022, public.orders_2023, public.orders_2024 and 2 more."),
+            "{detail}"
+        );
+        // No slot, no snapshot, no position.
+        assert_eq!(
+            session.log,
+            [
+                "relation public.orders".to_owned(),
+                format!("{} <- \"public\".\"orders\"", relation::PARTITIONS_SQL),
+            ]
+        );
+        assert!(records.is_empty());
+        assert!(outcome.next_cursor_states.is_empty());
+    }
+
+    #[test]
+    fn a_later_read_of_a_relation_the_log_does_not_follow_reads_no_change() {
+        for (relation, words) in [
+            (&[][..], "does not exist"),
+            (&["v", "p", "false", "d"][..], "is a view"),
+            (&["m", "p", "false", "d"][..], "is a materialized view"),
+            (&["f", "p", "false", "d"][..], "is a foreign table"),
+            (&["r", "u", "false", "d"][..], "is unlogged"),
+            (&["r", "t", "false", "d"][..], "is not a permanent table"),
+        ] {
+            let rows: &[&[&str]] = if relation.is_empty() {
+                &[]
+            } else {
+                &[relation]
+            };
+            let mut session = ScriptedSession::answering(&[]);
+            session.relations = ScriptedSession::answering(&[rows]).answers;
+            let committed = BTreeMap::from([(0, token("0/100", None))]);
+            let (result, records, _) = run_cdc(&mut session, &[0], committed);
+            let detail = refusal_of(result);
+            assert!(detail.contains(words), "{detail}");
+            assert_eq!(session.log, ["relation public.orders"]);
+            assert!(records.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_parent_of_inheritance_is_refused_and_an_ordinary_table_tells_its_replica_identity() {
+        let mut session = ScriptedSession::answering(&[&[&["public", "orders_old"]]]);
+        session.relations = ScriptedSession::answering(&[&[&["r", "p", "true", "d"]]]).answers;
+        let detail = refusal_of(require_captured_table(&mut session, "public", "orders"));
+        assert!(
+            detail.ends_with("Use its child tables as the streams: public.orders_old."),
+            "{detail}"
+        );
+        for (identity, full) in [("d", false), ("f", true)] {
+            let mut session = ScriptedSession::answering(&[]);
+            session.relations =
+                ScriptedSession::answering(&[&[&["r", "p", "false", identity]]]).answers;
+            assert_eq!(
+                require_captured_table(&mut session, "public", "orders"),
+                Ok(full)
+            );
+        }
     }
 
     #[test]
