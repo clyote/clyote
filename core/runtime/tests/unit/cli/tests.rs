@@ -161,6 +161,13 @@ fn no_hint_of_the_registry_names_a_removed_flag_or_command() {
                     entry.code
                 );
             }
+            // No Source or Destination document exists: a Pipeline holds both as blocks.
+            let said = text.to_lowercase();
+            assert!(
+                !said.contains("destination document") && !said.contains("source document"),
+                "{}: {text}",
+                entry.code
+            );
             for (old, new) in crate::renamed::RENAMED {
                 let typed = format!("clyote {old}");
                 let named = text

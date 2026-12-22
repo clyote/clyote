@@ -123,16 +123,16 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-BIGQUERY-CONFIG-INVALID` | The BigQuery source pipeline has a missing or invalid config object or endpoint URL. | Provide project and dataset in source.config, and use https:// (or loopback) for api_root if set. |
 | `CLY-BIGQUERY-CURSOR-INVALID` | A BigQuery source stream cursor_field is not a safe SQL column identifier. | Set cursor_field to a valid column name. |
 | `CLY-BIGQUERY-CURSOR-KIND-INVALID` | A BigQuery source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
-| `CLY-BIGQUERY-DESTINATION-INVALID` | The Destination document or the schema of a BigQuery destination is invalid or unsupported. | Fix the Destination document or the schema the message names; clyote show destination bigquery lists the values this destination takes. |
+| `CLY-BIGQUERY-DESTINATION-INVALID` | The destination block or the schema of a BigQuery destination is invalid or unsupported. | Fix destination.config or the schema the message names; clyote show destination bigquery lists the values this destination takes. |
 | `CLY-BIGQUERY-IDENTIFIER-INVALID` | A BigQuery project, dataset, table, or stream name is not a valid identifier. | Use valid BigQuery project, dataset, table, and stream identifiers. |
 | `CLY-BIGQUERY-PRIMARY-KEY-INVALID` | BigQuery table schema must contain the selected primary-key columns as non-JSON fields. | Add the selected primary-key columns to the table schema as fields that are not JSON. |
 | `CLY-BIGQUERY-PRIMARY-KEY-UNSUPPORTED` | BigQuery primary keys must name top-level output columns. | Name only top-level output columns in the primary key. |
 | `CLY-BIGQUERY-SCHEMA-INVALID` | A BigQuery source stream json_schema is not a JSON Schema object. | Set json_schema to a valid JSON Schema object. |
 | `CLY-BIGQUERY-SELECTION-INVALID` | The BigQuery pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode. | Select each declared stream once with sync_mode full_refresh or incremental. |
-| `CLY-BIGQUERY-SOURCE-INVALID` | The BigQuery source document has an unknown top-level field or a kind other than bigquery. | Set kind to bigquery and include streams. |
+| `CLY-BIGQUERY-SOURCE-INVALID` | The BigQuery manifest has an unknown top-level field or a kind other than bigquery. | Set kind to bigquery and include streams. |
 | `CLY-BIGQUERY-STREAM-DUPLICATE` | Two BigQuery source streams share one name. | Give each source stream a unique name. |
 | `CLY-BIGQUERY-STREAM-INVALID` | A BigQuery source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
-| `CLY-BIGQUERY-STREAMS-INVALID` | The BigQuery source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the source document. |
+| `CLY-BIGQUERY-STREAMS-INVALID` | The BigQuery source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |
 | `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED` | A committed stream points at a table other than its pipeline-scoped target table. | Reset the stream, or re-point it to the pipeline-scoped target table. |
 | `CLY-BIGQUERY-TABLE-METADATA-PERMISSION-DENIED` | BigQuery denied the read-only preflight that checks the ownership metadata of the destination table. | Grant the runtime identity read access to the destination table metadata. |
 | `CLY-BIGQUERY-TABLE-NOT-OWNED` | An existing BigQuery table lacks this pipeline's clyote-pipeline label, so Clyote refuses it. | Use a table name that is free, or label the existing table for this pipeline once you have checked that nothing else owns it. |
@@ -167,7 +167,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-CLICKHOUSE-DESTINATION-CONTROL-STATE-INVALID` | The control table, the claim of the run or a publication marker of ClickHouse does not match this run, or another run holds the claim. The step names which. | Run again once no other run of this pipeline is active. If it repeats, the step names the record that does not match. |
 | `CLY-CLICKHOUSE-DESTINATION-DATABASE-FAILED` | ClickHouse refused, or the connection lost, a statement of the run; the step names which. | Check the server, the account privileges and the network, then run again. |
-| `CLY-CLICKHOUSE-DESTINATION-INVALID` | The Destination document or the schema of a ClickHouse destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination clickhouse lists the values this destination takes. |
+| `CLY-CLICKHOUSE-DESTINATION-INVALID` | The destination block or the schema of a ClickHouse destination is invalid. | Fix destination.config or the schema the message names; clyote show destination clickhouse lists the values this destination takes. |
 | `CLY-CLICKHOUSE-DESTINATION-MISMATCH` | ClickHouse destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 
 ## client
@@ -274,12 +274,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-DATABRICKS-APPEND-OUTCOME-UNKNOWN` | An append to a Databricks table has an unknown outcome; the run stays active and is not submitted again without a check. | Run again; a later run retries only when the table's history shows no change. |
-| `CLY-DATABRICKS-AUTH` | Databricks refused the credential of the destination. | Check the token or the OAuth client in the destination document and its secret. |
-| `CLY-DATABRICKS-AUTH-CONFIG` | The Databricks destination names no valid authentication: a token secret, or an OAuth client id and secret. | Set exactly one authentication method in the destination document. |
+| `CLY-DATABRICKS-AUTH` | Databricks refused the credential of the destination. | Check the token or the OAuth client in destination.config and its secret. |
+| `CLY-DATABRICKS-AUTH-CONFIG` | The Databricks destination names no valid authentication: a token secret, or an OAuth client id and secret. | Set exactly one authentication method in destination.config. |
 | `CLY-DATABRICKS-CATALOG-MANAGED-REQUIRED` | The atomic publication needs catalog-managed Delta tables, and a table does not report the catalogManaged feature. | Use catalog-managed tables, or choose publication: separate. |
 | `CLY-DATABRICKS-COLUMN-NAME` | A schema property would collide with a Clyote control column or with another column that differs only in case. | Rename the property or exclude it from the schema. |
 | `CLY-DATABRICKS-COLUMN-TYPE` | A schema property has a type that no Databricks column type represents. | Declare the property with a supported type, or as an object stored as a string or variant. |
-| `CLY-DATABRICKS-CONFIG` | A required setting of the Databricks destination document is missing or not text. | Set the setting named in the diagnostic path. |
+| `CLY-DATABRICKS-CONFIG` | A required setting of the Databricks destination is missing or not text. | Set the setting named in the diagnostic path. |
 | `CLY-DATABRICKS-CONTROL-CONFLICT` | The control row of the Databricks destination is held by another run, or does not match this run. | Wait for the other run, or recover it with its original configuration. |
 | `CLY-DATABRICKS-CURSOR-COLUMN` | A deduplicating stream ranks rows by a cursor field that is not a typed, comparable column of the schema. | Declare the cursor field in the schema with a type, or choose another cursor_field. |
 | `CLY-DATABRICKS-DECIMAL` | A decimal property declares a precision or scale that Databricks cannot hold. | Declare a scale of at most 38 within the precision. |
@@ -290,8 +290,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DATABRICKS-PLAN` | The statements Clyote planned for this run are not valid, so nothing was sent. | Report the run with its configuration. |
 | `CLY-DATABRICKS-PRIMARY-KEY` | A deduplicating stream has no primary key, or a key field is not a column of the schema that can serve as a key. | Declare the key fields as typed columns of the schema. |
 | `CLY-DATABRICKS-PUBLICATION` | publication of the Databricks destination is neither atomic nor separate. | Set publication to atomic or separate. |
-| `CLY-DATABRICKS-RECORD-SCHEMA` | The Databricks destination has no record schema with properties for a selected stream. | Declare the record schema in the destination document. |
-| `CLY-DATABRICKS-RECOVER-WITH-ORIGINAL-CONFIG` | An active run of this pipeline was started with another configuration and must be recovered with that one. | Run with the original pipeline and destination documents. |
+| `CLY-DATABRICKS-RECORD-SCHEMA` | The Databricks destination has no record schema with properties for a selected stream. | Declare the record schema in destination.config. |
+| `CLY-DATABRICKS-RECOVER-WITH-ORIGINAL-CONFIG` | An active run of this pipeline was started with another configuration and must be recovered with that one. | Run with the Pipeline as it was when the run started. |
 | `CLY-DATABRICKS-REJECTED` | Databricks rejected a request: permission, a missing warehouse, catalog or volume, or a malformed request. | Check the warehouse, catalog and volume names and the account's privileges. |
 | `CLY-DATABRICKS-RESPONSE` | A Databricks response is not valid, is over 8 MiB, or was split into chunks, which Clyote does not read. | Report it with the statement's purpose; do not retry blindly. |
 | `CLY-DATABRICKS-SCHEMA-MISMATCH` | A table of the destination has columns or types that differ from the record schema in a way Clyote does not change. | Restore the earlier schema, or migrate the table yourself. |
@@ -318,14 +318,14 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-DESTINATION-BUCKET-INVALID` | Object destination data storage namespace is invalid. | Set the bucket, container or path of the Destination document to a valid name for its storage type. |
-| `CLY-DESTINATION-BUCKET-REQUIRED` | Object destination requires a data storage namespace. | Add the bucket, container or path to the Destination document. |
+| `CLY-DESTINATION-BUCKET-INVALID` | Object destination data storage namespace is invalid. | Set the bucket, container or path in destination.config to a valid name for its storage type. |
+| `CLY-DESTINATION-BUCKET-REQUIRED` | Object destination requires a data storage namespace. | Add the bucket, container or path to destination.config. |
 | `CLY-DESTINATION-CHECK-DEADLINE` | The destination check was given a zero timeout, so it does not run. | Pass a --timeout-seconds value above zero. |
 | `CLY-DESTINATION-CHECK-FAILED` | The live access check of the destination failed. The destination type does not print its error detail. | Check the destination location and the credentials in secrets with the access a run would have, then run clyote check <pipeline> again. |
 | `CLY-DESTINATION-COMPACTION-INVALID` | compact_every_runs must be a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected. | Set compact_every_runs to a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected. |
 | `CLY-DESTINATION-COMPRESSION-INVALID` | The compression or compression_level setting is not supported by the object destination's format. | Avro snappy, deflate, zstd, none; Parquet snappy, zstd, gzip, lz4, none; ORC snappy, zstd, lz4, none; CSV, JSON Lines none; levels need deflate, gzip or zstd. |
 | `CLY-DESTINATION-CONFIG-INVALID` | The merged destination of a Pipeline fails a document check of its destination type. | Correct the destination block of the Pipeline to match `clyote show destination <id>`. |
-| `CLY-DESTINATION-CONTRACT-INVALID` | The Destination document of an object destination and the selected write modes are inconsistent. | Align the Destination document with the write modes of the selected streams; the message names the setting that conflicts. |
+| `CLY-DESTINATION-CONTRACT-INVALID` | The destination block of an object destination and the selected write modes are inconsistent. | Align destination.config with the write modes of the selected streams; the message names the setting that conflicts. |
 | `CLY-DESTINATION-DATE-PARTITIONING-INVALID` | The date_partitioning setting or its effective output schema is invalid for this destination or stream. | Use a nonempty source_path, a date or date-time source_type, direct layout, run-level publication, immediate compaction, and no full-refresh continuation. |
 | `CLY-DESTINATION-DECIMAL-INVALID` | decimal needs precision from 1 to 38 and scale from 0 to precision, no other keys, and no stream with a schema, write_mode or date_partitioning of its own. | Set decimal precision from 1 to 38 and scale from 0 to the precision, no other keys, and no stream with its own schema, write_mode or date_partitioning. |
 | `CLY-DESTINATION-EMPTY-OVERWRITE-POLICY-INVALID` | reject_empty_overwrite must be a boolean. | Set reject_empty_overwrite to true or false. |
@@ -349,7 +349,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | An Iceberg table writes Parquet data files. | Set format to parquet for an Iceberg table. |
 | `CLY-DESTINATION-ICEBERG-GLUE-INVALID` | The AWS Glue catalog settings break a Glue rule: account ID, s3 destination, table location or lowercase names. | Set warehouse to the 12-digit account ID, use an s3 destination and iceberg.table_location, and use lowercase names. Unverified. |
 | `CLY-DESTINATION-ICEBERG-IDENTIFIER-INVALID` | Iceberg names are 1-128 letters, digits, underscores or hyphens; a namespace has up to 8 dot-separated levels; a table may hold one {stream}. | Use a name or template that meets the rule, and select streams whose table names differ. |
-| `CLY-DESTINATION-ICEBERG-INVALID` | An Iceberg table requires iceberg.catalog, iceberg.namespace and iceberg.table. | Set iceberg.catalog, iceberg.namespace and iceberg.table in the Destination document. |
+| `CLY-DESTINATION-ICEBERG-INVALID` | An Iceberg table requires iceberg.catalog, iceberg.namespace and iceberg.table. | Set iceberg.catalog, iceberg.namespace and iceberg.table in destination.config. |
 | `CLY-DESTINATION-ICEBERG-NOT-COMPILED` | The destination writes an Apache Iceberg table, and this build leaves out the iceberg feature, so the table is refused. | Rebuild with the iceberg feature, or remove the Iceberg table settings. |
 | `CLY-DESTINATION-ICEBERG-PARTITIONING-INVALID` | An Iceberg table takes date_partitioning in the output block only; a stream cannot set its own. | Move date_partitioning to the Pipeline's output block and remove it from the stream. |
 | `CLY-DESTINATION-ICEBERG-STREAM-COUNT` | A plain iceberg.table publishes exactly one selected stream; a {stream} template publishes each selected stream to its own table. | Select one stream, or write iceberg.table as a template with one {stream}. |
@@ -362,7 +362,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-MAPPING-UNSUPPORTED` | A destination property has a type, decimal precision, or Avro field name that the output format cannot write. | Use a supported scalar type, a decimal precision of 1 to 38 with scale not above it, and valid Avro field names for avro. |
 | `CLY-DESTINATION-METADATA-COLLISION` | A source schema property has the name of a metadata column that Clyote reserves in the destination. | Rename the source property that matches a reserved destination metadata column. |
 | `CLY-DESTINATION-OPERATION-UNSUPPORTED` | The destination type does not implement the requested operation in this build. | Select a pipeline whose destination type supports the command; the output names the refused type. |
-| `CLY-DESTINATION-OPTION-UNSUPPORTED` | The requested operation does not support this option of the Destination document. | Remove the option the message names from the Destination document, or use a destination type that supports it. |
+| `CLY-DESTINATION-OPTION-UNSUPPORTED` | The requested operation does not support this option of the destination block. | Remove the option the message names from destination.config, or use a destination type that supports it. |
 | `CLY-DESTINATION-PATH-INVALID` | A local destination path has a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading ./ is allowed. | Use a clean absolute path or a path relative to the destination YAML, such as data/raw. |
 | `CLY-DESTINATION-PATH-RELATIVE` | A local destination received a relative path without its document directory. | Load the destination through its YAML document so relative paths resolve from that file. |
 | `CLY-DESTINATION-PATH-REQUIRED` | A local destination has no path, so it names no directory to keep its data and control state in. | Set path to the store directory, absolute or relative to the destination YAML. |
@@ -386,7 +386,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-DEVNULL-DESTINATION-INVALID` | The Destination document of a devnull destination is invalid. | Check logging, test_destination_type, and write_mode in destination.config. |
+| `CLY-DEVNULL-DESTINATION-INVALID` | The destination block of a devnull destination is invalid. | Check logging, test_destination_type, and write_mode in destination.config. |
 
 ## document
 
@@ -395,11 +395,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DOCUMENT-CANONICALIZATION` | Document cannot be represented as canonical JSON. | Replace values that have no canonical JSON form, such as a number out of range, then validate again. |
 | `CLY-DOCUMENT-EXTRACT-INVALID` | The extract block of a Pipeline is not a mapping. | Write extract as a mapping that holds source, destination, streams and the other keys of the extraction. |
 | `CLY-DOCUMENT-EXTRACT-REPEATED` | A Pipeline with an extract block writes one of its keys at the top level too. | Keep the key in one place: move it under extract, or merge it into the one already there. |
-| `CLY-DOCUMENT-FIELD-MISPLACED` | output holds only pipeline-owned destination fields. | Move the field the message names out of output, which holds only pipeline-owned destination fields, into the Destination document. |
+| `CLY-DOCUMENT-FIELD-MISPLACED` | output holds only pipeline-owned destination fields. | Check the spelling of the key. A destination setting goes in destination.config, and a stream setting in that stream's item of streams. |
 | `CLY-DOCUMENT-ID-INVALID` | Document id must be a lowercase identifier using letters, digits, hyphens, and underscores. | Set id to a lowercase identifier of letters, digits, hyphens and underscores. |
 | `CLY-DOCUMENT-INVALID-UTF8` | Document must be valid UTF-8. | Save the file as UTF-8 and validate again. |
 | `CLY-DOCUMENT-KIND-INVALID` | Document must be a mapping that declares its kind. | Write the document as a mapping that declares api_version and kind at its top level. |
-| `CLY-DOCUMENT-KIND-RETIRED` | Source and Destination documents no longer exist: a Pipeline holds both in its source and destination blocks. | Create the Pipeline with clyote create pipeline. |
+| `CLY-DOCUMENT-KIND-RETIRED` | Separate source and destination files no longer exist: a Pipeline holds both in its source and destination blocks. | Create the Pipeline with clyote create pipeline. |
 | `CLY-DOCUMENT-MALFORMED` | Document is not valid JSON or YAML. | Fix the syntax of the file. A YAML message names the line and the column. |
 | `CLY-DOCUMENT-OUTPUT-PREFIX-INVALID` | Output prefix, table_prefix and raw_path must each be a string. | Set the output field to a string. |
 | `CLY-DOCUMENT-TOO-LARGE` | Document exceeds the 16 MiB validation limit. | Split the document or remove parts it does not use; a document may hold at most 16 MiB. |
@@ -415,16 +415,16 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DUCKDB-CURSOR-KIND-INVALID` | A DuckDB source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
 | `CLY-DUCKDB-DESTINATION-CONTROL-STATE-INVALID` | The control tables, the commit pointer or the run record of the DuckDB database do not match this run. Nothing of the run was published. | Run again. If it repeats, the step names the record that does not match. |
 | `CLY-DUCKDB-DESTINATION-DATABASE-FAILED` | DuckDB refused a statement of the run, or its database file could not be used; the step names which. Nothing of the run was published. | Check the database file, its free disk space and the access of the account to it, then run again. |
-| `CLY-DUCKDB-DESTINATION-INVALID` | The Destination document or the schema of a DuckDB destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination duckdb lists the values this destination takes. |
+| `CLY-DUCKDB-DESTINATION-INVALID` | The destination block or the schema of a DuckDB destination is invalid. | Fix destination.config or the schema the message names; clyote show destination duckdb lists the values this destination takes. |
 | `CLY-DUCKDB-DESTINATION-MISMATCH` | DuckDB destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 | `CLY-DUCKDB-IDENTIFIER-INVALID` | A DuckDB schema, table, or stream name is not a safe SQL identifier. | Start each name with a letter or underscore and use only letters, digits, and underscores. |
 | `CLY-DUCKDB-PRIMARY-KEY-INVALID` | A DuckDB source stream primary_key is not a non-empty list of safe column names. | Set primary_key to a non-empty array of simple column names. |
 | `CLY-DUCKDB-SCHEMA-INVALID` | A DuckDB source stream json_schema is not a JSON Schema object. | Set json_schema to a valid JSON Schema object. |
 | `CLY-DUCKDB-SELECTION-INVALID` | The DuckDB pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode. | Select each declared stream once with sync_mode full_refresh or incremental. |
-| `CLY-DUCKDB-SOURCE-INVALID` | The DuckDB source document has an unknown top-level field or a kind other than duckdb. | Set kind to duckdb and include streams. |
+| `CLY-DUCKDB-SOURCE-INVALID` | The DuckDB manifest has an unknown top-level field or a kind other than duckdb. | Set kind to duckdb and include streams. |
 | `CLY-DUCKDB-STREAM-DUPLICATE` | Two DuckDB source streams share one name. | Give each source stream a unique name. |
 | `CLY-DUCKDB-STREAM-INVALID` | A DuckDB source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
-| `CLY-DUCKDB-STREAMS-INVALID` | The DuckDB source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the source document. |
+| `CLY-DUCKDB-STREAMS-INVALID` | The DuckDB source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |
 
 ## egress
 
@@ -600,7 +600,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-FILES-SCHEMA-MISMATCH` | An object of a files stream differs from its stream: other columns, a declared column missing or of an incompatible type, or a null in a required one. | Rewrite the named object so it holds the stream's columns with compatible types, or read it as a stream of its own; the cursor did not advance. |
 | `CLY-FILES-SCHEME-UNSUPPORTED` | A files stream path names a store this build does not read: its scheme is not file, gs, s3 or az, or its feature (gcs, s3, azure) is not compiled in. | Use a file:///, gs://, s3:// or az:// path, and for the last three a build with the gcs, s3 or azure feature (docs/operations/build-features.md). |
 | `CLY-FILES-SINK-UNAVAILABLE` | The destination could not open a file sink for a download worker, so the run stops before it lands a file. | Check the destination's storage client and credentials, then run again. |
-| `CLY-FILES-SOURCE-INVALID` | The source document is not a files document. | Set kind to files at the top level of the source document. |
+| `CLY-FILES-SOURCE-INVALID` | The manifest is not a files manifest. | Set kind to files at the top level of the manifest. |
 | `CLY-FILES-STORE-CONFIG-INVALID` | A files stream has an az:// path, but the pipeline's source config names no storage account (an az:// path names the container only). | Add account (the storage account of the container) to the source config; for auth shared_key or sas, also name the key or signature in source.secrets.secret. |
 | `CLY-FILES-STREAM-DUPLICATE` | A files source declares the same stream name twice. | Name each stream once. |
 | `CLY-FILES-STREAM-INVALID` | A files stream is not an object with a valid name, or its primary_key is not 1 to 16 distinct column names. | Give each stream a name of 1 to 512 characters, a path, and optionally a primary_key list of distinct columns. |
@@ -679,7 +679,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-ICEBERG-PUBLICATION-CATALOG` | The Iceberg catalog refused or failed a publication request, so the snapshot did not move. | Check the catalog address, the credentials and the warehouse, then run again; the snapshot did not move. |
 | `CLY-ICEBERG-PUBLICATION-FORMAT-VERSION` | The Iceberg table is not format version 2, so the publication writes nothing. | Create the Iceberg table as format version 2, or write to a new table, then run again. |
-| `CLY-ICEBERG-PUBLICATION-INVALID` | The publication does not fit the Iceberg destination contract, so it writes nothing. | Check the Destination document against the Iceberg destination: catalog, namespace, table, format and write mode. |
+| `CLY-ICEBERG-PUBLICATION-INVALID` | The publication does not fit the Iceberg destination contract, so it writes nothing. | Check destination.config against the Iceberg destination: catalog, namespace, table, format and write mode. |
 | `CLY-ICEBERG-PUBLICATION-LOCATION-BUCKET` | The Iceberg table lies in another bucket than the destination, so the publication refuses it before writing anything. | Use a table whose location is in the bucket of the destination, or point the destination at the bucket of the table. |
 | `CLY-ICEBERG-PUBLICATION-SCHEMA-CHANGE` | The publication removes, renames, reorders or retypes a column the table holds, or makes a required column optional. | Only add columns to the schema, or publish to a new table. |
 | `CLY-ICEBERG-PUBLICATION-STALE` | The catalog holds a different snapshot than the publication expected, so it is refused and not merged. | Run again; the next publication reads the snapshot the catalog holds now. |
@@ -723,7 +723,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-KAFKA-DESTINATION-INVALID` | The Destination document of a Kafka destination is invalid. | Provide bootstrap_servers and topic, and valid optional settings, in destination.config; a login needs TLS unless every broker is on this machine. |
+| `CLY-KAFKA-DESTINATION-INVALID` | The destination block of a Kafka destination is invalid. | Provide bootstrap_servers and topic, and valid optional settings, in destination.config; a login needs TLS unless every broker is on this machine. |
 
 ## label
 
@@ -782,14 +782,14 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-STREAM-AMBIGUOUS` | The stream name is declared in several namespaces of the manifest. | Name the stream as NAMESPACE/NAME. |
 | `CLY-MANIFEST-STREAM-CUSTOM-UNSUPPORTED` | A selected stream depends on a Custom component of the manifest (a custom Python class), which Clyote does not run. The other streams of the manifest still run. | Select only streams the manifest does not mark Custom. `clyote validate` lists the ignored streams and the Custom class each one reaches. |
 | `CLY-MANIFEST-STREAM-DECLARED` | detect pagination or infer schema was given --stream for a stream that already declares what it would write, so nothing was written. | Give --force to replace what the stream declares, or leave --stream out to complete the others. |
-| `CLY-MANIFEST-STREAM-DUPLICATE` | Source document contains a duplicate stream identity. | Remove or rename one of the streams that share an identity. |
+| `CLY-MANIFEST-STREAM-DUPLICATE` | Manifest contains a duplicate stream identity. | Remove or rename one of the streams that share an identity. |
 | `CLY-MANIFEST-STREAM-INVALID` | Source stream identity is invalid. | Give the stream a valid name and namespace. |
 | `CLY-MANIFEST-STREAM-METADATA-INVALID` | Source stream mode, cursor, or primary-key metadata is invalid. | Fix the sync mode, cursor field or primary key of the stream that the message names. |
 | `CLY-MANIFEST-STREAM-NOT-FOUND` | The requested stream name was not found in the manifest. | Pass a stream name that exists in the manifest streams list. |
 | `CLY-MANIFEST-STREAM-SCHEMA-INVALID` | Source stream schema must be a self-contained JSON Schema object. | Make the stream schema a self-contained JSON Schema object. |
 | `CLY-MANIFEST-STREAM-SCHEMA-TOO-LARGE` | The stream schemas of the source exceed the 16 MiB limit of a run plan. | Drop unused stream schemas or select fewer streams so that the schemas fit within 16 MiB. |
 | `CLY-MANIFEST-STREAM-UNSUPPORTED` | A selected stream fails a validation pass or does not compile, so Clyote does not run it. The other streams of the manifest still run. | Select only streams the manifest does not mark ignored. `clyote validate` lists the ignored streams with the cause and the diagnostic code each one fails with. |
-| `CLY-MANIFEST-STREAMS-INVALID` | Source document must define between 1 and 10000 streams. | Declare between 1 and 10000 streams in the source document. |
+| `CLY-MANIFEST-STREAMS-INVALID` | Manifest must define between 1 and 10000 streams. | Declare between 1 and 10000 streams in the manifest. |
 | `CLY-MANIFEST-UNSUPPORTED` | The manifest requests behavior the compiler cannot preserve. | Use a supported manifest strategy or setting. |
 | `CLY-MANIFEST-WRITE-FAILED` | The updated manifest could not be written to the output path. | Check that the output path directory exists and is writable. |
 
@@ -863,7 +863,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MSSQL-CURSOR-KIND-INVALID` | A SQL Server source stream cursor_kind is neither incrementing nor datetime, or is set without cursor_field. | Use cursor_kind: incrementing or datetime together with cursor_field. |
 | `CLY-MSSQL-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run, or a foreign table has the control table's name. Nothing of the run was published. | Run again. If it repeats, see clyote_control_objects in the target schema and the delivery guarantees. |
 | `CLY-MSSQL-DESTINATION-DATABASE-FAILED` | SQL Server refused, or the connection lost, a statement of the run; the step names which. Nothing of the run was published. | Check the server, the account privileges and the network, then run again. |
-| `CLY-MSSQL-DESTINATION-INVALID` | The Destination document or the schema of a SQL Server destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination mssql lists the values this destination takes. |
+| `CLY-MSSQL-DESTINATION-INVALID` | The destination block or the schema of a SQL Server destination is invalid. | Fix destination.config or the schema the message names; clyote show destination mssql lists the values this destination takes. |
 | `CLY-MSSQL-DESTINATION-KEY-CONFLICT` | The table was built for another key policy (keyed or not, other key fields, or another cursor), and a table is never rebuilt in place. | Use another table_prefix, or drop the table yourself, or return to the earlier write mode and keys. |
 | `CLY-MSSQL-DESTINATION-MISMATCH` | SQL Server destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 | `CLY-MSSQL-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would have the name of the control table, the owner table or another stream table. | Change table_prefix, or rename one of the streams. |
@@ -875,11 +875,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MSSQL-PRIMARY-KEY-INVALID` | A SQL Server source stream primary_key is not a non-empty list of safe column names. | Set primary_key to a non-empty array of simple column names. |
 | `CLY-MSSQL-SCHEMA-INVALID` | A SQL Server source stream json_schema is not a JSON Schema object. | Set json_schema to a valid JSON Schema object. |
 | `CLY-MSSQL-SELECTION-INVALID` | The SQL Server pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode. | Select each declared stream once with sync_mode full_refresh or incremental. |
-| `CLY-MSSQL-SOURCE-INVALID` | The SQL Server source document has an unknown top-level field or a kind other than mssql. | Set kind to mssql and include streams. |
+| `CLY-MSSQL-SOURCE-INVALID` | The SQL Server manifest has an unknown top-level field or a kind other than mssql. | Set kind to mssql and include streams. |
 | `CLY-MSSQL-SSL-MODE-INVALID` | The SQL Server source pipeline specifies an unsupported ssl_mode. | Set ssl_mode to verify-full or disable. |
 | `CLY-MSSQL-STREAM-DUPLICATE` | Two SQL Server source streams share one name. | Give each source stream a unique name. |
 | `CLY-MSSQL-STREAM-INVALID` | A SQL Server source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
-| `CLY-MSSQL-STREAMS-INVALID` | The SQL Server source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the source document. |
+| `CLY-MSSQL-STREAMS-INVALID` | The SQL Server source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |
 
 ## mysql
 
@@ -893,7 +893,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MYSQL-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run, or a foreign table has the control table's name. Nothing of the run was published. | Run again. If it repeats, see clyote_control_objects in the database and the run log, or use another database. |
 | `CLY-MYSQL-DESTINATION-CURSOR-INVALID` | A deduplicating stream ranks rows by a cursor field that the schema does not declare as a typed column. | Declare the cursor field in the schema with a type, or choose another cursor_field. |
 | `CLY-MYSQL-DESTINATION-DATABASE-FAILED` | MySQL refused, or the connection lost, a statement of the run; the step names which. Nothing of the run was published. | Check the server, the account privileges and the network, then run again. |
-| `CLY-MYSQL-DESTINATION-INVALID` | The Destination document or the schema of a MySQL destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination mysql lists the values this destination takes. |
+| `CLY-MYSQL-DESTINATION-INVALID` | The destination block or the schema of a MySQL destination is invalid. | Fix destination.config or the schema the message names; clyote show destination mysql lists the values this destination takes. |
 | `CLY-MYSQL-DESTINATION-KEY-CONFLICT` | The table was built for another key policy (keyed or not, or other key fields), and a table is never rebuilt in place. | Use another table_prefix, or drop the table yourself, or return to the earlier write mode. |
 | `CLY-MYSQL-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would have the name of the control table or of another stream table. | Change table_prefix, or rename one of the streams. |
 | `CLY-MYSQL-DESTINATION-TABLE-NAME-INVALID` | A stream table name is not a safe identifier or is over 64 characters. | Shorten table_prefix or the stream name. |
@@ -905,11 +905,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MYSQL-PRIMARY-KEY-INVALID` | A MySQL source stream primary_key is not a non-empty list of safe column names. | Set primary_key to a non-empty array of simple column names. |
 | `CLY-MYSQL-SCHEMA-INVALID` | A MySQL source stream json_schema is not a JSON Schema object. | Set json_schema to a valid JSON Schema object. |
 | `CLY-MYSQL-SELECTION-INVALID` | The MySQL pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode. | Select each declared stream once with sync_mode full_refresh or incremental. |
-| `CLY-MYSQL-SOURCE-INVALID` | The MySQL source document has an unknown top-level field or a kind other than mysql. | Set kind to mysql and include streams. |
+| `CLY-MYSQL-SOURCE-INVALID` | The MySQL manifest has an unknown top-level field or a kind other than mysql. | Set kind to mysql and include streams. |
 | `CLY-MYSQL-SSL-MODE-INVALID` | The MySQL source pipeline specifies an unsupported ssl_mode. | Set ssl_mode to verify-full or disable. |
 | `CLY-MYSQL-STREAM-DUPLICATE` | Two MySQL source streams share one name. | Give each source stream a unique name. |
 | `CLY-MYSQL-STREAM-INVALID` | A MySQL source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
-| `CLY-MYSQL-STREAMS-INVALID` | The MySQL source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the source document. |
+| `CLY-MYSQL-STREAMS-INVALID` | The MySQL source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |
 
 ## only
 
@@ -961,7 +961,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PIPELINE-ADD-REFUSED` | create stage refused its flags or the result: nothing was written. | Read the message, fix the flag, and run the command again. |
 | `CLY-PIPELINE-BUNDLE-MISSING` | A Pipeline document lives in a folder named pipelines, beside the manifests folder that holds its manifest. | Move the Pipeline file to <bundle>/pipelines/<id>/pipeline.yaml, with its manifest at <bundle>/manifests/<id>/manifest.yaml. |
 | `CLY-PIPELINE-CLIENT-CERTIFICATE-INVALID` | network.client_certificate must be the name of one secrets key, at most 128 bytes. | Set network.client_certificate to the name of one key in secrets, at most 128 bytes. |
-| `CLY-PIPELINE-DESTINATION-MISMATCH` | Selected destination type does not match the type of the destination document. | Select a destination whose type is the type of the destination document, or change the document's type to match. |
+| `CLY-PIPELINE-DESTINATION-MISMATCH` | Selected destination type does not match the type of the destination block. | Select a destination whose type is the type of the destination block, or change the block to match. |
 | `CLY-PIPELINE-DESTINATION-REQUIRED` | The command writes to or reads from a destination, and the Pipeline has no destination block. | Add the block with clyote create pipeline --destination. list streams, sample and check need none. |
 | `CLY-PIPELINE-FIELD-INVALID` | Configured schema properties must be an object within the property and byte limits. | Declare the schema properties as an object within the property count and byte limits. |
 | `CLY-PIPELINE-ID-INVALID` | Pipeline requires a valid id. | Set the pipeline id to a lowercase identifier of letters, digits, hyphens and underscores. |
@@ -995,7 +995,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-POSTGRES-DESTINATION-CONTROL-STATE-INVALID` | The control table, the lease or the run record does not match this run; the step names which. Nothing of the run was published. | Run again. If it repeats, see the control table of the target schema and the run log. |
 | `CLY-POSTGRES-DESTINATION-CURSOR-INVALID` | A deduplicating stream ranks rows by a cursor field that the schema does not declare as a typed column. | Declare the cursor field in the schema with a type, or choose another cursor_field. |
 | `CLY-POSTGRES-DESTINATION-DATABASE-FAILED` | PostgreSQL refused, or the connection lost, a statement of the run; the step names which. Nothing of the run was published. | Check the server, the role privileges and the statement timeout, then run again. |
-| `CLY-POSTGRES-DESTINATION-INVALID` | The Destination document or the schema of a PostgreSQL destination is invalid. | Fix the Destination document or the schema the message names; clyote show destination postgres lists the values this destination takes. |
+| `CLY-POSTGRES-DESTINATION-INVALID` | The destination block or the schema of a PostgreSQL destination is invalid. | Fix destination.config or the schema the message names; clyote show destination postgres lists the values this destination takes. |
 | `CLY-POSTGRES-DESTINATION-KEY-CONFLICT` | The unique index on the primary key cannot be created: the table already holds duplicate keys, or an index of that name differs. | Remove the duplicates or the index yourself, or use another table_prefix. |
 | `CLY-POSTGRES-DESTINATION-MISMATCH` | PostgreSQL destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 | `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would have the name of the control table or of another stream table. | Change table_prefix, or rename one of the streams. |
@@ -1010,11 +1010,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-POSTGRES-PRIMARY-KEY-INVALID` | A stream's primary_key is not a non-empty list of safe column names. | Set primary_key to a non-empty array of simple column names. |
 | `CLY-POSTGRES-SCHEMA-INVALID` | A stream's json_schema is not a JSON Schema object. | Set json_schema to a JSON Schema object for the stream. |
 | `CLY-POSTGRES-SELECTION-INVALID` | The pipeline's stream selection is invalid: it selects no stream, an undeclared or repeated stream, or a bad sync_mode. | Select each declared stream once, with sync_mode full_refresh or incremental, and a cursor_field for incremental. |
-| `CLY-POSTGRES-SOURCE-INVALID` | The PostgreSQL source document has an unknown top-level field or a kind other than postgres. | Set kind to postgres and keep only the kind and streams fields at the top level. |
+| `CLY-POSTGRES-SOURCE-INVALID` | The PostgreSQL manifest has an unknown top-level field or a kind other than postgres. | Set kind to postgres and keep only the kind and streams fields at the top level. |
 | `CLY-POSTGRES-SSL-MODE-INVALID` | The PostgreSQL pipeline specifies an unsupported SSL mode. | Set ssl_mode to verify-full or disable. |
 | `CLY-POSTGRES-STREAM-DUPLICATE` | Two PostgreSQL source streams share one name. | Give each source stream a unique name. |
 | `CLY-POSTGRES-STREAM-INVALID` | A PostgreSQL source stream has a missing, mistyped or unknown field. | Give each stream a string name, a string schema if set, and only its allowed fields. |
-| `CLY-POSTGRES-STREAMS-INVALID` | The PostgreSQL source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the source document. |
+| `CLY-POSTGRES-STREAMS-INVALID` | The PostgreSQL source must declare between 1 and 256 streams. | Declare between 1 and 256 streams in the manifest. |
 
 ## pricing
 
@@ -1054,7 +1054,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-PUBSUB-DESTINATION-INVALID` | The Destination document of a Google Cloud Pub/Sub destination is invalid. | Provide project, topic, and valid optional settings in destination.config. |
+| `CLY-PUBSUB-DESTINATION-INVALID` | The destination block of a Google Cloud Pub/Sub destination is invalid. | Provide project, topic, and valid optional settings in destination.config. |
 
 ## quality
 
@@ -1100,7 +1100,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-REDSHIFT-CONFIG` | The Destination document of a Redshift destination is invalid. | Correct the value at the reported path. The database schema is target_schema; schema is the record schema of the pipeline. |
+| `CLY-REDSHIFT-CONFIG` | The destination block of a Redshift destination is invalid. | Correct the value at the reported path. The database schema is target_schema; schema is the record schema of the pipeline. |
 | `CLY-REDSHIFT-DESTINATION-BATCH-TOO-LARGE` | The run needs more statements, or a larger one, than one Redshift Data API batch takes, so it cannot be one transaction. Nothing was published. | Select fewer streams: a batch holds 40 statements, which is 17 streams with overwrite and 35 with append. |
 | `CLY-REDSHIFT-DESTINATION-LAYOUT-MISMATCH` | A stream table has other columns, column types or order than the run writes, or no mark of this pipeline and stream. Nothing was changed. | Drop or rename the table, or select another target_schema. An earlier release left no mark: drop the table or mark it as the destination page says. |
 | `CLY-REDSHIFT-DESTINATION-MISMATCH` | Redshift destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
@@ -1171,7 +1171,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `repartition_stream_required` | The pipeline selects multiple streams. | Specify the stream to repartition. |
 | `repartition_target_policy_required` | The target partition policy is missing. | Configure the target partition policy before generating the plan. |
 | `repartition_target_unsupported` | The target partition policy cannot be used. | Choose a supported partition policy and generate a fresh plan. |
-| `repartition_unavailable` | Could not initialize repartition for the selected destination. | Check the Destination document and storage access. |
+| `repartition_unavailable` | Could not initialize repartition for the selected destination. | Check destination.config and storage access. |
 
 ## required
 
@@ -1275,13 +1275,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-SHEETS-DESTINATION-INVALID` | The Destination document of a Google Sheets destination is invalid. | Provide spreadsheet_id and valid optional settings in destination.config. |
+| `CLY-SHEETS-DESTINATION-INVALID` | The destination block of a Google Sheets destination is invalid. | Provide spreadsheet_id and valid optional settings in destination.config. |
 
 ## snowflake
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-SNOWFLAKE-CONFIG` | The Destination document of a Snowflake destination is invalid. | Fix the Destination document the message names; clyote show destination snowflake lists the values this destination takes. |
+| `CLY-SNOWFLAKE-CONFIG` | The destination block of a Snowflake destination is invalid. | Fix what the message names in destination.config; clyote show destination snowflake lists the values this destination takes. |
 | `CLY-SNOWFLAKE-DESTINATION-MISMATCH` | Snowflake destination output identity does not match the selected pipeline. | Use the destination the earlier runs of this pipeline wrote, or a new table prefix for this pipeline. |
 
 ## source
@@ -1493,7 +1493,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-VIEW-FIELD-UNKNOWN` | The document of a view source has a field that the type does not accept. | Remove the field at the reported path; a clyote-view document takes only kind, origin and streams. |
 | `CLY-VIEW-ORIGIN-INVALID` | The clyote-view origin pipeline, location (bucket or path) or format is missing or invalid. | Set origin to an object with a valid pipeline_id, exactly one of bucket and path, and a format of avro, parquet, csv, orc, or jsonl. |
-| `CLY-VIEW-SOURCE-INVALID` | The source document is not a clyote-view document. | Set kind to clyote-view at the top level of the source document. |
+| `CLY-VIEW-SOURCE-INVALID` | The manifest is not a clyote-view manifest. | Set kind to clyote-view at the top level of the manifest. |
 | `CLY-VIEW-STREAM-AMBIGUOUS` | A stage reads a stream by its name, and the Pipeline it reads committed streams of that name under two schemas. | Read each of the two tables from a Pipeline of its own. |
 | `CLY-VIEW-STREAM-DUPLICATE` | A clyote-view source selects the same origin stream twice. | Name each origin stream once in the streams list. |
 | `CLY-VIEW-STREAM-INVALID` | A clyote-view stream entry is not an object with a valid name. | Give each streams entry an object whose only field is a name of 1 to 512 characters, with no control characters. |
