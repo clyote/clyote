@@ -7,7 +7,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-22
+## [0.3.0] - 2026-12-23
 
 One command, one name for each action, and one Pipeline file for extraction, transform and enrich.
 
