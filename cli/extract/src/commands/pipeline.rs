@@ -37,8 +37,6 @@ pub(crate) struct Built {
     pub(crate) fields: Vec<(String, Value)>,
     pub(crate) notes: Vec<(String, String)>,
     pub(crate) files: Vec<(PathBuf, String)>,
-    /// The output table whose schema the tool computes, when it does.
-    pub(crate) table: Option<String>,
 }
 
 /// One refusal of `create pipeline` or `create stage`, in the shape of every diagnostic: code, document, JSON pointer,

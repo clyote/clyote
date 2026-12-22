@@ -1,7 +1,6 @@
 //! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
-//! output schema is the one `clyote enrich validate --print-schema` prints for the stage, so the schema
-//! `create stage` writes is the one the engine computes.
+//! output declares no schema: the engine computes its columns from the operations.
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -198,7 +197,6 @@ pub(super) fn build(
     streams: &[StreamInfo],
     selected: &[String],
     flags: &Flags,
-    schema: Option<&Value>,
 ) -> Result<Built, Problem> {
     let id = flags
         .stage
@@ -348,7 +346,6 @@ pub(super) fn build(
     let output = json!({
         "primary_key": key,
         "operations": {operation_name: Value::Object(classification)},
-        "schema": schema.cloned().unwrap_or_else(|| json!({"type": "object"})),
     });
     let mut fields = vec![("input".to_owned(), json!({"stream": stream_name}))];
     let mut notes = vec![("input", "The stream the stage reads.")];
@@ -369,7 +366,7 @@ pub(super) fn build(
         ),
         (
             "outputs",
-            "The table the stage writes: its key, what the model decides and its columns.",
+            "The table the stage writes: its key and what the model decides. Its columns are computed.",
         ),
     ]);
     let notes = notes
@@ -382,7 +379,6 @@ pub(super) fn build(
         fields,
         notes,
         files,
-        table: Some(table),
     })
 }
 

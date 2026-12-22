@@ -190,6 +190,7 @@ fn t49_an_enrich_stage_is_added_with_the_default_id_and_table() {
     assert!(text.contains("\nenrich:\n  pokemon-enrich:\n"), "{text}");
     assert!(text.contains("pokemon_enriched"), "{text}");
     assert!(text.contains("\n      max_tokens: 5000000\n"), "{text}");
+    assert!(!text.contains("_clyote_enrich_"), "{text}");
     validates(&bundle);
 }
 

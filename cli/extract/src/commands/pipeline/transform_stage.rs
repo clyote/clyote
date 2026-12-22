@@ -303,7 +303,6 @@ pub(super) fn build(
         ],
         notes,
         files,
-        table: None,
     })
 }
 

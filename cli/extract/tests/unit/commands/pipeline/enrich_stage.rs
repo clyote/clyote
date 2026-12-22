@@ -38,3 +38,40 @@ fn all_the_missing_options_are_named_at_once() {
         problem.message
     );
 }
+
+/// The columns of an enrich table are computed, so the stage written declares none.
+#[test]
+fn the_stage_written_declares_no_output_schema() {
+    let stream = StreamInfo {
+        name: "pokemon".to_owned(),
+        schema: Some(json!({
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+        })),
+        primary_key: vec![vec!["name".to_owned()]],
+    };
+    let flags = Flags {
+        input: Some("text:name".to_owned()),
+        model: Some("p/l/n".to_owned()),
+        max_tokens: Some(10),
+        ..Flags::default()
+    };
+
+    let built = build(
+        "pokemon",
+        std::path::Path::new("."),
+        &[stream],
+        &["pokemon".to_owned()],
+        &flags,
+    )
+    .unwrap_or_else(|problem| panic!("{}", problem.message));
+
+    let (_, outputs) = built
+        .fields
+        .iter()
+        .find(|(key, _)| key == "outputs")
+        .expect("the outputs");
+    let output = &outputs["pokemon_enriched"];
+    assert!(output.get("operations").is_some(), "{output}");
+    assert!(output.get("schema").is_none(), "{output}");
+}

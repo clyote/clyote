@@ -50,7 +50,6 @@ enrich:
             from: input.body
             taxonomy: {file: taxonomies/tickets-raw-enrich-topic.yaml}
             propose: {sample_size: 300, max_labels: 20, seed: 0}
-        schema: {type: object}   # the complete schema is what `create stage` writes
 ```
 
 `clyote run` leaves enrich stages out unless it is given `--with-enrich`, because they call a model: see
@@ -361,7 +360,6 @@ enrich:
             kind: summary
             from: input.body
             model: gemini-2.5-flash         # the task that writes free text
-        schema: {type: object}   # the complete schema is what `create stage` writes
 ```
 
 Pick the model for each task from your own labelled sample, not from its name. A reasonable order of work is: a classification must meet the recall you need on the rare labels of a sample you labelled; a summary must pass a person's check that it states nothing the text does not. Choose the cheapest pin that passes each check. `clyote enrich` does not choose or switch models on its own: the model of an operation changes only when the document changes.
