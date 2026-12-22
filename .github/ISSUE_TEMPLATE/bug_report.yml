@@ -43,6 +43,8 @@ body:
       label: How you installed it
       options:
         - Release tarball
+        - install.sh
+        - Homebrew
         - Container image
         - Built from source
         - Other
