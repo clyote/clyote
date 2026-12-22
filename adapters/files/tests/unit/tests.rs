@@ -1050,56 +1050,5 @@ fn an_object_over_the_run_limits_is_refused_naming_it() {
     assert!(refusal.detail.unwrap().contains("exports/a.parquet"));
 }
 
-// ---- protect ----------------------------------------------------------------------------------
-
-/// A stage's input run holds the only sink that types its pages and asks for the columns of an
-/// idle stream. That sink is given no columns for a protected stream, so none may reach it: a
-/// Pipeline whose stage reads this source itself is refused.
-#[test]
-fn a_stage_that_reads_the_files_itself_cannot_protect_them() {
-    register(
-        GS,
-        Arc::new(|_: &str, _: &str| Err(ExecutionError::Configuration)),
-    )
-    .unwrap();
-    let bundle = std::env::temp_dir().join(format!(
-        "files-protect-stage-{}-{}",
-        std::process::id(),
-        Utc::now().timestamp_nanos_opt().unwrap()
-    ));
-    let manifests = bundle.join("manifests/raw-orders");
-    let pipelines = bundle.join("pipelines");
-    std::fs::create_dir_all(&manifests).unwrap();
-    std::fs::create_dir_all(&pipelines).unwrap();
-    std::fs::write(manifests.join("manifest.yaml"), document().to_string()).unwrap();
-    let mut pipeline = json!({
-        "api_version": "clyote/v1", "kind": "pipeline", "id": "orders",
-        "source": {"manifest": "raw-orders"},
-        "destination": {"manifest": "gcs",
-            "config": {"bucket": "derived-bucket", "format": "parquet"}},
-        "streams": [{"name": "orders", "sync_mode": "incremental"}],
-        "transform": {"orders": {
-            "inputs": [{"stream": "orders"}],
-            "outputs": {"clean": {"sql": "clean.sql", "primary_key": ["order_id"],
-                "schema": {"type": "object", "properties": {"order_id": {"type": "integer"}}}}},
-            "output": {"prefix": "derived"},
-        }},
-    });
-    let path = pipelines.join("pipeline.json");
-    let load = |pipeline: &Value| {
-        std::fs::write(&path, pipeline.to_string()).unwrap();
-        clyote_core::load_pipeline(&path, clyote_core::LoadScope::All, None)
-    };
-    assert!(load(&pipeline).is_ok(), "the stage loads without protect");
-
-    pipeline["streams"][0]["protect"] = json!({"customer": "drop"});
-    let Err(failure) = load(&pipeline) else {
-        panic!("a stage read a protected stream itself");
-    };
-    let codes: Vec<&str> = failure.0.iter().map(|found| found.code).collect();
-    assert_eq!(codes, ["CLY-PROTECT-SOURCE-UNSUPPORTED"]);
-    std::fs::remove_dir_all(&bundle).unwrap();
-}
-
 #[path = "tests/declared.rs"]
 mod declared;

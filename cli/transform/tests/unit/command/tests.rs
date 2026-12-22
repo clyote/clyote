@@ -106,3 +106,61 @@ transform:
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// A stage's input run holds the only sink that types its pages and asks for the columns of an
+/// idle stream. That sink is given no columns for a protected stream, so none may reach it: a
+/// Pipeline whose stage reads a `files` source itself cannot protect.
+#[test]
+fn a_stage_that_reads_the_files_itself_cannot_protect_them() {
+    super::register();
+    let root = std::env::temp_dir().join(format!("clyote-stage-protect-{}", uuid::Uuid::new_v4()));
+    let manifests = root.join("manifests/raw-orders");
+    let pipelines = root.join("pipelines");
+    std::fs::create_dir_all(&manifests).unwrap();
+    std::fs::create_dir_all(&pipelines).unwrap();
+    std::fs::write(
+        manifests.join("manifest.yaml"),
+        "api_version: clyote/v1
+kind: files
+format: parquet
+streams: [{name: orders, path: 'gs://raw-bucket/exports/orders/', primary_key: [order_id]}]
+",
+    )
+    .unwrap();
+    let path = pipelines.join("pipeline.yaml");
+    let codes = |protect: &str| -> Vec<&'static str> {
+        std::fs::write(
+            &path,
+            format!(
+                "api_version: clyote/v1
+kind: pipeline
+id: orders
+source: {{manifest: raw-orders}}
+destination: {{manifest: gcs, config: {{bucket: derived-bucket, format: parquet}}}}
+streams: [{{name: orders, sync_mode: incremental{protect}}}]
+transform:
+  orders:
+    inputs: [{{stream: orders}}]
+    outputs:
+      clean:
+        sql: clean.sql
+        primary_key: [order_id]
+        schema: {{type: object, properties: {{order_id: {{type: integer}}}}}}
+    output: {{prefix: derived}}
+"
+            ),
+        )
+        .unwrap();
+        clyote_core::load_pipeline(&path, clyote_core::LoadScope::All, None)
+            .err()
+            .map(|failure| failure.0.iter().map(|found| found.code).collect())
+            .unwrap_or_default()
+    };
+    // The stage loads without protect, so protect alone is what is refused.
+    assert_eq!(codes(""), Vec::<&str>::new());
+    assert_eq!(
+        codes(", protect: {customer: drop}"),
+        ["CLY-PROTECT-SOURCE-UNSUPPORTED"]
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
