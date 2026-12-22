@@ -399,6 +399,12 @@ jobs:
           fi
           cat target/ci/gcs-emulator/health.json
       - name: Cloud Storage client, commit path, race and lease against the emulator
+        # A hang names itself. Each test binary gets ten minutes: cargo names the one that was
+        # stopped, and libtest has already named each test that ran for more than 60 seconds. The
+        # step ends before the job does, so its log and the emulator's are kept.
+        timeout-minutes: 30
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: timeout --kill-after=30s 10m
         run: |
           {
             cargo test --locked -p clyote-gcs-client --test emulator_gcs --test emulator_uploads -- --ignored --nocapture
