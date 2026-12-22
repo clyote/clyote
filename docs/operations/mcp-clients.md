@@ -23,8 +23,10 @@ clyote mcp remove claude --project
 
 With `--project`, every client also gets the skill that teaches an agent the path from API documentation to data: in `.claude/skills/` for Claude Code, `.github/skills/` for VS Code and Copilot CLI, and `.agents/skills/` for the others.
 
-- A command of the client is shown before it runs. A file the installer edits keeps its other entries and comments, and a copy of the old file stays beside it (`<file>.clyote-backup`).
-- Running it again changes nothing. An entry or an agent file that differs is kept unless you add `--force`.
+- A command of the client is shown before it runs. A file the installer edits is replaced in one step and keeps its other entries and comments.
+- While a command of the client changes its file, a copy that only you can read is kept in the temporary directory, then deleted. If the command fails, the entry is put back; the message names the copy only when that was not possible.
+- Antigravity CLI reads no comments: the installer refuses to add to its file while it holds any.
+- Running it again changes nothing. An entry or an agent file that differs is kept unless you add `--force`, which keeps no copy of what it replaces.
 - The entry starts `clyote mcp`, or the full path of the running executable when `PATH` does not find it.
 - The server only reads unless you add `--allow-effects`, which needs `--workdir` and `--audit-log`; `--allow-pipeline`, `--allow-destination-location`, `--secret-env` and `--pass-env` are written into the entry too ([Start-up options](mcp.md#start-up-options)).
 - A secret is named, never written. Codex does not forward your environment, so the installer lists the names in `env_vars`.

@@ -135,8 +135,8 @@ pub(super) struct Spec {
     env: Forward,
     user_cli: Option<Cli>,
     project_cli: Option<Cli>,
-    /// The client's command reads a file that holds comments.
-    pub(super) command_reads_comments: bool,
+    /// The client reads a file that holds comments.
+    pub(super) reads_comments: bool,
     /// The directory of a project that holds the client's skills.
     skills: &'static str,
     /// The client also reads a subagent file.
@@ -172,7 +172,7 @@ const FILE_ONLY: Spec = Spec {
     env: Forward::Inherited,
     user_cli: None,
     project_cli: None,
-    command_reads_comments: true,
+    reads_comments: true,
     skills: ".agents",
     subagent: false,
     open_folder: &[],
@@ -253,7 +253,7 @@ const AGY: Spec = Spec {
         "mcp_config.json",
     ),
     user_cli: Some(ADD_AND_REMOVE),
-    command_reads_comments: false,
+    reads_comments: false,
     ..FILE_ONLY
 };
 

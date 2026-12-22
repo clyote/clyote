@@ -2,7 +2,7 @@
 //! files that teach it the product. Experimental.
 //!
 //! A client that has a command for it is changed with that command, which is shown first; any
-//! other file is edited in place, with every other entry kept and a copy of the old file beside it.
+//! other file is edited in one step, with every other entry and every comment kept.
 //! Nothing is written but the client's own configuration file and, with `--project`, the agent
 //! files of the client.
 mod clients;
@@ -96,6 +96,8 @@ pub(crate) struct Host {
     cwd: PathBuf,
     /// The executable that is running.
     exe: PathBuf,
+    /// Where a copy of a file is kept while a client's command changes it.
+    temporary: PathBuf,
     env: BTreeMap<OsString, OsString>,
     macos: bool,
     windows: bool,
@@ -113,6 +115,7 @@ impl Host {
             home: variable("HOME").or_else(|| variable("USERPROFILE")),
             cwd: std::env::current_dir()?,
             exe: std::env::current_exe()?,
+            temporary: std::env::temp_dir(),
             macos: cfg!(target_os = "macos"),
             windows: cfg!(windows),
             env,
@@ -527,75 +530,100 @@ fn drain(mut pipe: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, mpsc::Re
     (kept, done)
 }
 
-/// A client's entry that its own command replaces in two steps: remove, then add.
-struct Replacement<'a> {
+/// The entry `name` of a client's file, which its own command is about to change.
+struct Guarded<'a> {
     config: &'a Config,
     scope: Scope,
     name: &'a str,
-    /// The file as it was read before.
-    text: &'a str,
-    remove: &'a [String],
-    add: &'a [String],
+    /// The file as it was read before; none when there was no file.
+    text: Option<&'a str>,
 }
 
-/// Run the two commands of `replacement`. When the add fails, the one entry that was removed is put
-/// back in the file as it is now, since the client may have written it meanwhile, and the failure
-/// says so.
-fn replace_with_command(
+/// Run `change`, which the client's own command makes. A copy of the file is kept while it runs.
+/// When it fails, the entry is put back and the copy removed; the copy is kept, and named, only
+/// when the entry could not be put back.
+fn guarded(
     host: &Host,
-    found: &Path,
-    client: Client,
-    replacement: &Replacement<'_>,
+    entry: &Guarded<'_>,
+    change: impl FnOnce() -> Result<(), Failure>,
 ) -> Result<(), Failure> {
-    let &Replacement {
+    let file = entry.config.file.as_path();
+    let copy = entry
+        .text
+        .map(|text| files::keep_copy(&host.temporary, &host.cwd, file, text))
+        .transpose()
+        .map_err(|message| Failure::new(CONFIG_UNEDITABLE, message))?;
+    let discard = |copy: &Option<PathBuf>| {
+        if let Some(copy) = copy {
+            let _ = std::fs::remove_file(copy);
+        }
+    };
+    let Err(mut failure) = change() else {
+        discard(&copy);
+        return Ok(());
+    };
+    let outcome = match restore(entry) {
+        Ok(changed) => {
+            discard(&copy);
+            changed.then(|| {
+                format!(
+                    "The `{}` of {} is as it was before.",
+                    entry.name,
+                    file.display()
+                )
+            })
+        }
+        Err(()) => Some(copy.map_or_else(
+            || format!("{} was changed and could not be restored.", file.display()),
+            |copy| {
+                format!(
+                    "{} could not be restored: what it held is in {}.",
+                    file.display(),
+                    copy.display()
+                )
+            },
+        )),
+    };
+    if let Some(outcome) = outcome {
+        failure.message = format!("{} {outcome}", failure.message);
+    }
+    Err(failure)
+}
+
+/// Give the entry back what it held, in the file as it is now: the client may have written other
+/// things meanwhile. A file that cannot be read as its format gets its whole old text. `Ok(false)`
+/// when there was nothing to undo.
+fn restore(entry: &Guarded<'_>) -> Result<bool, ()> {
+    let &Guarded {
         config,
         scope,
         name,
         text,
-        remove,
-        add,
-    } = replacement;
-    let path: Option<Vec<&str>> = config.servers.map(|keys| {
-        let mut path = keys.to_vec();
-        path.push(name);
-        path
-    });
-    let previous = match &path {
-        Some(path) => jsonc::get(text, path).map_err(|why| uneditable(config, why))?,
-        None => None,
+    } = entry;
+    let now = files::read(&config.file).map_err(drop)?;
+    if now.as_deref() == text {
+        return Ok(false);
+    }
+    let edited = match (config.servers, now.as_deref()) {
+        (Some(keys), Some(now)) if !now.trim().is_empty() => {
+            let mut path = keys.to_vec();
+            path.push(name);
+            let was = text.and_then(|text| jsonc::get(text, &path).ok().flatten());
+            match jsonc::get(now, &path) {
+                Ok(is) if is == was => return Ok(false),
+                Ok(_) => match &was {
+                    Some(value) => jsonc::set(now, &path, value).ok(),
+                    None => jsonc::remove(now, &path).ok().flatten(),
+                },
+                Err(_) => None,
+            }
+        }
+        (None, Some(now)) if text.is_none() => toml::remove(now, name).ok().flatten(),
+        _ => None,
     };
-    let copy = files::backup_of(&config.file);
-    std::fs::copy(&config.file, &copy).map_err(|error| {
-        Failure::new(
-            CONFIG_UNEDITABLE,
-            format!("{} cannot be copied: {error}.", config.file.display()),
-        )
-    })?;
-    call(host, found, client, remove)?;
-    let Err(mut failure) = call(host, found, client, add) else {
-        return Ok(());
-    };
-    let put_back = path.zip(previous).is_some_and(|(path, previous)| {
-        read(config)
-            .ok()
-            .and_then(|now| jsonc::set(&now.unwrap_or_default(), &path, &previous).ok())
-            .is_some_and(|edited| write(&config.file, &edited, scope).is_ok())
-    });
-    // Writing the file copied what the command left: the copy is of the file before it.
-    let _ = std::fs::write(&copy, text);
-    let outcome = if put_back {
-        format!(
-            "The `{name}` that was there is back in {}.",
-            config.file.display()
-        )
-    } else {
-        format!(
-            "The `{name}` that was there was removed and could not be put back: take it from {}.",
-            copy.display()
-        )
-    };
-    failure.message = format!("{} {outcome}", failure.message);
-    Err(failure)
+    let edited = edited.or_else(|| text.map(str::to_owned)).ok_or(())?;
+    write(&config.file, &edited, scope).map_err(drop)?;
+    Ok(true)
 }
 
 fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
@@ -634,6 +662,12 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         for (path, _) in &agent_files {
             lines.push(format!("And the agent file {path}"));
         }
+        if let Some(refusal) = unreadable_to(client, &config, read(&config)?.as_deref()) {
+            lines.push(format!(
+                "Without --plan this is refused: {}",
+                refusal.message
+            ));
+        }
         lines.push("Nothing was written.".to_owned());
         let value = json!({
             "status": "ok", "client": client.id(), "scope": scope.name(),
@@ -663,6 +697,9 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         }
     }
     let text = read(&config)?;
+    if let Some(refusal) = unreadable_to(client, &config, text.as_deref()) {
+        return Err(refusal);
+    }
     let before = current(&config, text.as_deref(), &at.name).map_err(|mut failure| {
         failure.show = Some(snippet(client, &config, &at.name, &entry));
         failure
@@ -697,35 +734,31 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
                 ),
             ));
         }
-        // A file with comments is edited here: not every client's command can read one.
-        if let Some(add) = add.filter(|_| command_can_edit(client, text.as_deref())) {
+        if let Some(add) = add {
             let remove = client
                 .remove_command(scope, &at.name)
                 .filter(|_| !client.add_replaces(scope) && before.is_some());
-            match remove {
-                Some(remove) => replace_with_command(
-                    host,
-                    &found,
-                    client,
-                    &Replacement {
-                        config: &config,
-                        scope,
-                        name: &at.name,
-                        text: text.as_deref().unwrap_or_default(),
-                        remove: &remove,
-                        add: &add,
-                    },
-                )?,
-                None => call(host, &found, client, &add)?,
-            }
+            let changing = Guarded {
+                config: &config,
+                scope,
+                name: &at.name,
+                text: text.as_deref(),
+            };
+            guarded(host, &changing, || {
+                if let Some(remove) = &remove {
+                    call(host, &found, client, remove)?;
+                }
+                call(host, &found, client, &add)?;
+                // A command takes no variable names and no time limit: they are written after it.
+                if config.servers.is_none() && (!entry.env_names.is_empty() || entry.effects) {
+                    let written = read(&config)?.unwrap_or_default();
+                    let edited = toml::set(&written, &at.name, &Client::toml_values(&entry))
+                        .map_err(|why| uneditable(&config, why))?;
+                    write(&config.file, &edited, scope)?;
+                }
+                Ok(())
+            })?;
             ran = Some(shown(client.program(), &add));
-            // A command takes no variable names and no time limit: they are written after it.
-            if config.servers.is_none() && (!entry.env_names.is_empty() || entry.effects) {
-                let written = read(&config)?.unwrap_or_default();
-                let edited = toml::set(&written, &at.name, &Client::toml_values(&entry))
-                    .map_err(|why| uneditable(&config, why))?;
-                write(&config.file, &edited, scope)?;
-            }
         } else {
             let text = text.unwrap_or_default();
             let edited = match config.servers {
@@ -753,17 +786,23 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     let mut written = Vec::new();
     for (path, text) in &agent_files {
         let target = host.cwd.join(path);
-        match files::read(&target).map_err(|message| Failure::new(CONFIG_UNEDITABLE, message))? {
+        let existing =
+            files::read(&target).map_err(|message| Failure::new(CONFIG_UNEDITABLE, message))?;
+        match existing {
             Some(existing) if existing == *text => {}
             Some(_) if !at.force => {
                 lines.push(format!(
                     "Kept {path}, which differs from this version. Add --force to replace it."
                 ));
             }
-            _ => {
+            existing => {
                 files::write(&target, text, false)
                     .map_err(|message| Failure::new(CONFIG_UNEDITABLE, message))?;
-                lines.push(format!("Wrote {path}."));
+                lines.push(if existing.is_some() {
+                    format!("Replaced {path}, which differed from this version.")
+                } else {
+                    format!("Wrote {path}.")
+                });
                 written.push(path.clone());
             }
         }
@@ -779,9 +818,23 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     Ok(Outcome { lines, value })
 }
 
-/// Whether the client's own command can edit a file that holds `text`.
-fn command_can_edit(client: Client, text: Option<&str>) -> bool {
-    client.spec().command_reads_comments || !text.is_some_and(jsonc::has_extensions)
+/// Whether the client reads a file that holds `text`: not every one reads comments.
+fn reads(client: Client, text: Option<&str>) -> bool {
+    client.spec().reads_comments || !text.is_some_and(jsonc::has_extensions)
+}
+
+/// Why an entry added to the file as it is would not be seen by the client.
+fn unreadable_to(client: Client, config: &Config, text: Option<&str>) -> Option<Failure> {
+    (!reads(client, text)).then(|| {
+        Failure::new(
+            CONFIG_UNEDITABLE,
+            format!(
+                "{} holds comments or trailing commas, and {} reads neither: it would see no server. Nothing was changed. Remove them, then run this command again.",
+                config.file.display(),
+                client.title()
+            ),
+        )
+    })
 }
 
 fn notes(client: Client, scope: Scope, entry: &Entry, config: &Config) -> Vec<String> {
@@ -900,12 +953,19 @@ fn remove(host: &Host, command: &Remove) -> Result<Outcome, Failure> {
                 config.file.display()
             ));
         } else {
+            // A file the client cannot read is edited here, comments and all.
             let own = client
                 .remove_command(scope, &at.name)
-                .filter(|_| command_can_edit(client, text.as_deref()))
+                .filter(|_| reads(client, text.as_deref()))
                 .zip(client.find(host));
             if let Some((remove, found)) = own {
-                call(host, &found, client, &remove)?;
+                let changing = Guarded {
+                    config: &config,
+                    scope,
+                    name: &at.name,
+                    text: text.as_deref(),
+                };
+                guarded(host, &changing, || call(host, &found, client, &remove))?;
             } else {
                 let text = text.unwrap_or_default();
                 let edited = match config.servers {
@@ -970,14 +1030,6 @@ fn remove(host: &Host, command: &Remove) -> Result<Outcome, Failure> {
             } else if at.plan {
                 lines.push(format!("Would remove {path}."));
             } else {
-                if existing != *text {
-                    std::fs::copy(&target, files::backup_of(&target)).map_err(|error| {
-                        Failure::new(
-                            CONFIG_UNEDITABLE,
-                            format!("{path} cannot be copied: {error}."),
-                        )
-                    })?;
-                }
                 files::remove_with_empty_directories(&host.cwd, &target)
                     .map_err(|message| Failure::new(CONFIG_UNEDITABLE, message))?;
                 lines.push(format!("Removed {path}."));
