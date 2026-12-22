@@ -550,8 +550,8 @@
         },
         {
           "long": "--stream",
-          "value_name": "[PIPELINE:]STREAM[=AS]",
-          "value_type": "key_value",
+          "value_name": "[PIPELINE:]STREAM",
+          "value_type": "string",
           "required": false,
           "repeatable": true,
           "help": "A stream the stage reads. For transform: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; repeatable, default every selected stream. For enrich: one STREAM, needed when the Pipeline selects several"

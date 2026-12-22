@@ -31,15 +31,8 @@ pub(crate) struct AddArgs {
     #[arg(skip)]
     transform_stage: Option<String>,
     /// A stream the stage reads. For transform: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; repeatable, default every selected stream. For enrich: one STREAM, needed when the Pipeline selects several.
-    #[arg(long = "stream", value_name = "[PIPELINE:]STREAM[=AS]")]
+    #[arg(long = "stream", value_name = "[PIPELINE:]STREAM")]
     stream: Vec<String>,
-    /// `--stream` of a transform stage under the name the MCP tool still passes.
-    #[arg(
-        long = "transform-input",
-        value_name = "[PIPELINE:]STREAM[=AS]",
-        hide = true
-    )]
-    transform_input: Vec<String>,
     /// The output table of an input, TABLE=RELATION. Repeatable. Default one table named after each input.
     #[arg(long = "transform-table", value_name = "NAME=RELATION")]
     transform_table: Vec<String>,
@@ -275,7 +268,6 @@ fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
         ("enrich", options)
     } else {
         let options = vec![
-            ("--transform-input", !args.transform_input.is_empty()),
             ("--transform-table", !args.transform_table.is_empty()),
             ("--transform-key", !args.transform_key.is_empty()),
         ];
@@ -327,12 +319,7 @@ fn build(
             &selected,
             &transform_stage::Flags {
                 stage: args.transform_stage.clone(),
-                inputs: args
-                    .stream
-                    .iter()
-                    .chain(&args.transform_input)
-                    .cloned()
-                    .collect(),
+                inputs: args.stream.clone(),
                 tables: args.transform_table.clone(),
                 keys: args.transform_key.clone(),
             },

@@ -19,7 +19,7 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 | 0.2.0 | 0.3.0 |
 |---|---|
 | `pipeline create --pipeline NAME` | `create pipeline NAME` |
-| `pipeline add` | `create stage NAME --pipeline P` |
+| `pipeline add` | `create stage NAME --pipeline P`; its `--transform-input` is `--stream` |
 | `manifest create` | `create manifest NAME` |
 | `manifest import` | `create manifest NAME --from-openapi FILE` |
 | `source pull` | `create manifest NAME --from-registry` |
