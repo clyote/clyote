@@ -1,6 +1,7 @@
 //! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
 //! output declares no schema: the engine computes its columns from the operations.
+use super::create::quote;
 use super::{Built, Problem, StreamInfo, key_example};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -141,12 +142,12 @@ fn check_required(
     let mut missing: Vec<(&str, String)> = Vec::new();
     if flags.stream.is_none() && only.is_none() {
         let first = selected.first().map_or("NAME", String::as_str);
-        missing.push(("--stream NAME", format!("--stream {first}")));
+        missing.push(("--stream NAME", format!("--stream {}", quote(first))));
     }
     if flags.input.is_none() {
         missing.push((
             "--enrich-input text:COLUMN, file or files:CONTENT_TYPE_PREFIX (what the model reads)",
-            format!("--enrich-input text:{text}"),
+            format!("--enrich-input {}", quote(&format!("text:{text}"))),
         ));
     }
     if chat && flags.endpoint.is_none() {

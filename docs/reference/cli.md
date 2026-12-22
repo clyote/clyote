@@ -423,8 +423,10 @@ are used, and the command says so. Another file with the same `id` gets none of 
 is the one it reads; `infer schema` then samples the streams it selects.
 
 `clyote create stage [NAME] --pipeline <name|file> --kind transform|enrich` adds one stage to a Pipeline
-file, inserting its lines without changing the rest; `--stream` names the stream an enrich stage reads,
-and `--plan` shows the lines and writes nothing.
+file, inserting its lines without changing the rest; `--stream` names a stream the stage reads, and
+`--plan` shows the lines and writes nothing. A transform stage takes `--stream` several times, as
+`STREAM`, or `PIPELINE:STREAM` for another Pipeline of the bundle, with `=AS` to name the relation,
+and reads every selected stream without it. An enrich stage reads one.
 
 ## clyote sample --all
 

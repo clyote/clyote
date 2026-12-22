@@ -30,8 +30,15 @@ pub(crate) struct AddArgs {
     kind: String,
     #[arg(skip)]
     transform_stage: Option<String>,
-    /// A stream the stage reads: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation. Repeatable. Default every selected stream.
-    #[arg(long = "transform-input", value_name = "[PIPELINE:]STREAM[=AS]")]
+    /// A stream the stage reads. For transform: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; repeatable, default every selected stream. For enrich: one STREAM, needed when the Pipeline selects several.
+    #[arg(long = "stream", value_name = "[PIPELINE:]STREAM[=AS]")]
+    stream: Vec<String>,
+    /// `--stream` of a transform stage under the name the MCP tool still passes.
+    #[arg(
+        long = "transform-input",
+        value_name = "[PIPELINE:]STREAM[=AS]",
+        hide = true
+    )]
     transform_input: Vec<String>,
     /// The output table of an input, TABLE=RELATION. Repeatable. Default one table named after each input.
     #[arg(long = "transform-table", value_name = "NAME=RELATION")]
@@ -41,9 +48,6 @@ pub(crate) struct AddArgs {
     transform_key: Vec<String>,
     #[arg(skip)]
     enrich_stage: Option<String>,
-    /// The stream the stage reads. Needed when the Pipeline selects several streams.
-    #[arg(long = "stream", value_name = "STREAM")]
-    enrich_stream: Option<String>,
     /// What the model reads: text:COLUMN, file, or files:CONTENT_TYPE_PREFIX.
     #[arg(long = "enrich-input", value_name = "INPUT")]
     enrich_input: Option<String>,
@@ -240,36 +244,60 @@ fn inserted_lines(before: &str, after: &str) -> String {
     after[head..after.len() - tail].join("\n")
 }
 
+/// Refuses the options of the other kind, each by its name.
 fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
-    let transform_flags = args.transform_stage.is_some()
-        || !args.transform_input.is_empty()
-        || !args.transform_table.is_empty()
-        || !args.transform_key.is_empty();
-    let enrich_flags = args.enrich_stage.is_some()
-        || args.enrich_stream.is_some()
-        || args.enrich_input.is_some()
-        || args.enrich_taxonomy.is_some()
-        || args.enrich_operation.is_some()
-        || args.enrich_table.is_some()
-        || args.enrich_key.is_some()
-        || args.enrich_provider.is_some()
-        || args.enrich_endpoint.is_some()
-        || args.enrich_model.is_some()
-        || args.enrich_api_key_secret.is_some()
-        || args.enrich_max_tokens.is_some()
-        || args.enrich_period.is_some()
-        || args.enrich_max_input_tokens_per_item.is_some()
-        || args.enrich_max_output_tokens_per_item.is_some()
-        || args.enrich_pricing.is_some();
-    match (args.kind.as_str(), transform_flags, enrich_flags) {
-        ("transform", _, true) => Err(Problem::refused(
-            "--kind transform does not take --enrich-* flags",
-        )),
-        ("enrich", true, _) => Err(Problem::refused(
-            "--kind enrich does not take --transform-* flags",
-        )),
-        _ => Ok(()),
+    let (other, options) = if args.kind == "transform" {
+        let options = vec![
+            ("--enrich-input", args.enrich_input.is_some()),
+            ("--enrich-taxonomy", args.enrich_taxonomy.is_some()),
+            ("--enrich-operation", args.enrich_operation.is_some()),
+            ("--enrich-table", args.enrich_table.is_some()),
+            ("--enrich-key", args.enrich_key.is_some()),
+            ("--enrich-provider", args.enrich_provider.is_some()),
+            ("--enrich-endpoint", args.enrich_endpoint.is_some()),
+            ("--enrich-model", args.enrich_model.is_some()),
+            (
+                "--enrich-api-key-secret",
+                args.enrich_api_key_secret.is_some(),
+            ),
+            ("--enrich-max-tokens", args.enrich_max_tokens.is_some()),
+            ("--enrich-period", args.enrich_period.is_some()),
+            (
+                "--enrich-max-input-tokens-per-item",
+                args.enrich_max_input_tokens_per_item.is_some(),
+            ),
+            (
+                "--enrich-max-output-tokens-per-item",
+                args.enrich_max_output_tokens_per_item.is_some(),
+            ),
+            ("--enrich-pricing", args.enrich_pricing.is_some()),
+        ];
+        ("enrich", options)
+    } else {
+        let options = vec![
+            ("--transform-input", !args.transform_input.is_empty()),
+            ("--transform-table", !args.transform_table.is_empty()),
+            ("--transform-key", !args.transform_key.is_empty()),
+        ];
+        ("transform", options)
+    };
+    let given: Vec<&str> = options
+        .into_iter()
+        .filter_map(|(name, given)| given.then_some(name))
+        .collect();
+    if given.is_empty() {
+        return Ok(());
     }
+    let they = if given.len() == 1 {
+        "it is an option"
+    } else {
+        "they are options"
+    };
+    Err(Problem::refused(format!(
+        "--kind {} does not take {}: {they} of --kind {other}",
+        args.kind,
+        given.join(", ")
+    )))
 }
 
 fn streams_of(loaded: &clyote_core::ValidatedConfiguration) -> Vec<StreamInfo> {
@@ -299,11 +327,20 @@ fn build(
             &selected,
             &transform_stage::Flags {
                 stage: args.transform_stage.clone(),
-                inputs: args.transform_input.clone(),
+                inputs: args
+                    .stream
+                    .iter()
+                    .chain(&args.transform_input)
+                    .cloned()
+                    .collect(),
                 tables: args.transform_table.clone(),
                 keys: args.transform_key.clone(),
             },
         )
+    } else if args.stream.len() > 1 {
+        Err(Problem::refused(
+            "--kind enrich reads one stream: give --stream once",
+        ))
     } else {
         enrich_stage::build(
             pipeline_id,
@@ -312,7 +349,7 @@ fn build(
             &selected,
             &enrich_stage::Flags {
                 stage: args.enrich_stage.clone(),
-                stream: args.enrich_stream.clone(),
+                stream: args.stream.first().cloned(),
                 input: args.enrich_input.clone(),
                 taxonomy: args.enrich_taxonomy.clone(),
                 operation: args.enrich_operation.clone(),

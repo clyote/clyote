@@ -549,12 +549,12 @@
           "help": "What the stage does: `transform` (SQL over the committed view) or `enrich` (model classification)"
         },
         {
-          "long": "--transform-input",
+          "long": "--stream",
           "value_name": "[PIPELINE:]STREAM[=AS]",
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "A stream the stage reads: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation. Repeatable. Default every selected stream"
+          "help": "A stream the stage reads. For transform: STREAM, or PIPELINE:STREAM for another Pipeline of the bundle, with =AS to name the relation; repeatable, default every selected stream. For enrich: one STREAM, needed when the Pipeline selects several"
         },
         {
           "long": "--transform-table",
@@ -571,14 +571,6 @@
           "required": false,
           "repeatable": true,
           "help": "The deduplication key of a table, TABLE=COLUMN[,COLUMN]. Default the stream's primary key"
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stream the stage reads. Needed when the Pipeline selects several streams"
         },
         {
           "long": "--enrich-input",
