@@ -514,6 +514,12 @@ fn infer_schema_respects_max_records_and_rejects_excessive_caps() {
     assert_eq!(server.hit_count(), 1);
     let stdout = String::from_utf8_lossy(&bounded.stdout);
     assert!(!stdout.contains("page2_only"));
+    // Reaching a bound is not a failure: the schema is of what was read, and it says so.
+    let stderr = String::from_utf8_lossy(&bounded.stderr);
+    assert!(
+        stderr.contains("the sample stopped at its limit"),
+        "{stderr}"
+    );
 
     let bad_pages = clyote(&[
         "infer",

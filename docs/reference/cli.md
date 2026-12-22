@@ -363,7 +363,7 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   and name: `--stream` takes `NAME` or `NAMESPACE/NAME`, and streams of one name in different namespaces
   each get the schema of their own records. Each stream is sampled on its own: `--max-pages` bounds its
   pages, and `--max-records` is shared among the streams. A sample that reaches a bound uses what it
-  read and says that the source has more.
+  read and says that the source may have more.
 - `clyote detect pagination NAME` uses bounded HTTP GET probes to find the pagination of
   `--stream <name>`, or of every stream, and writes it to the manifest, with the same `--plan` and
   `--out`. When streams of several namespaces share the name, `--stream` must be `NAMESPACE/NAME`; a bare

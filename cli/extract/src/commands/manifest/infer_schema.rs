@@ -188,7 +188,7 @@ pub(crate) fn run(args: InferSchemaArgs) -> Result<Option<PathBuf>, String> {
 
     for (name, record_count, prop_count, at_limit) in summaries {
         let more = if at_limit {
-            "; the sample stopped there and the source has more"
+            "; the sample stopped at its limit, so the source may have more"
         } else {
             ""
         };
