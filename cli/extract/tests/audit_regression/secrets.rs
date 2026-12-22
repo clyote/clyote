@@ -154,7 +154,7 @@ fn no_credential_reaches_a_stored_object_or_an_output_of_a_run() {
     }
 }
 
-/// The command secrets probes: `run`, `check`, `read` and `sample`, plain and with `--json`, at `info`
+/// The command secrets probes: `run`, `check`, `sample --all` and `sample`, plain and with `--json`, at `info`
 /// and `debug`, with the right and a wrong credential, for both authentications: 64
 /// invocations. With the right credential every command exits 0; with a wrong one `run` exits 3
 /// and the others exit 2. The credential is in no output and in no file the command wrote.
@@ -168,7 +168,7 @@ fn no_credential_reaches_stdout_stderr_or_storage_of_any_command() {
         let wrong = format!("ERRADO_{kind}_SEGREDO_9f3a");
         for (credential, right) in [(good, true), (wrong.as_str(), false)] {
             for level in ["info", "debug"] {
-                for command in ["run", "check", "read", "sample"] {
+                for command in ["run", "check", "sample --all", "sample"] {
                     let scenario = Scenario::new("probe", Backend::Local, fixture);
                     let context = format!("{kind} right={right} {level} {command}");
                     let pipeline = scenario.dir.join("pipeline.yaml");
@@ -184,7 +184,9 @@ fn no_credential_reaches_stdout_stderr_or_storage_of_any_command() {
                         if json {
                             args.push("--json");
                         }
-                        args.extend(["--log-level", level, command, "--pipeline", pipeline]);
+                        args.extend(["--log-level", level]);
+                        args.extend(command.split(' '));
+                        args.extend(["--pipeline", pipeline]);
                         let outcome = scenario.exec(&[("FASE1_SECRET", credential)], &args);
                         assert_eq!(
                             outcome.exit,

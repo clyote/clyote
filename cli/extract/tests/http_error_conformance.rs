@@ -107,6 +107,17 @@ fn shared_certificate() -> &'static FixtureCertificate {
     })
 }
 
+/// The command of an operation these tests name by what it does. `check` reads the source alone:
+/// the stand-in destination of the composed Pipeline is no part of these tests.
+fn command_words(operation: &str) -> &'static [&'static str] {
+    match operation {
+        "check" => &["check", "--only=source"],
+        "discover" => &["list", "streams"],
+        "read" => &["sample", "--all"],
+        other => panic!("no command for the operation {other}"),
+    }
+}
+
 struct Fixture {
     dir: PathBuf,
     url: String,
@@ -319,8 +330,8 @@ impl Fixture {
         self.custom_command(retry, path, max_retries, operation, None, &[])
     }
 
-    /// `check`, `discover` or `read` over a native manifest of the stream `items` at this
-    /// fixture. `retry` is the native retry block of the stream, `auth` the manifest's
+    /// `check`, `discover` or `read` (see [`command_words`]) over a native manifest of the stream
+    /// `items` at this fixture. `retry` is the native retry block of the stream, `auth` the manifest's
     /// authentication, and `args` the limit flags a pipeline carries as `limits`.
     #[allow(clippy::too_many_arguments)]
     fn custom_command(
@@ -440,10 +451,12 @@ impl Fixture {
             .unwrap(),
         )
         .unwrap();
-        let mut command_args: Vec<String> = Vec::new();
+        let mut command_args: Vec<String> = command_words(operation)
+            .iter()
+            .map(|word| (*word).to_owned())
+            .collect();
 
         command_args.extend([
-            operation.to_owned(),
             "--pipeline".to_owned(),
             self.dir
                 .join("pipeline.json")

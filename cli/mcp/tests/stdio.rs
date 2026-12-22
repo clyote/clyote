@@ -2673,7 +2673,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
 // ---------------------------------------------------------------------------------------------
 
 /// A Pipeline `orders` over a local directory in `work`, for the tests of the guard that must
-/// reach `clyote state reset` without leaving this machine.
+/// reach `clyote reset state` without leaving this machine.
 fn write_reset_project(work: &Path) {
     write(
         work,

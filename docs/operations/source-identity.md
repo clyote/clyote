@@ -62,9 +62,9 @@ every selected stream of the pipeline.
   an unbound checkpoint is never silently adopted.
 - **Adopting on an existing pipeline**: pause scheduled runs and verify that
   any existing destination output belongs to the same logical source. Then
-  clear the stream checkpoint with `clyote state reset` (and handle any
+  clear the stream checkpoint with `clyote reset state` (and handle any
   necessary destination cleanup or overwrite).
-- **External read state (`clyote read`)**: `clyote read` rejects pipelines
+- **External read state (`clyote sample --all`)**: `clyote sample --all` rejects pipelines
   with `source_identity` set (`CLY-READ-SOURCE-IDENTITY-UNSUPPORTED`), because
   the read state format does not carry the bound cursor identity. Use `clyote run` for
   identity-protected checkpoints.
@@ -92,7 +92,7 @@ What this means for an upgrade on an existing pipeline:
 
 - An additive typed column is not accepted without a migration. The refusal is the same as for a changed
   column type.
-- `clyote state reset` clears the cursor and releases the output identity of the stream's view. The next append
+- `clyote reset state` clears the cursor and releases the output identity of the stream's view. The next append
   then continues the same folder only when its output format and columns are unchanged, and only the partition
   composition (the configuration, scope and definition the stream reads) differs. A composition-only change
   therefore needs no overwrite. The reset replays the stream from its configured start, so rows already in the

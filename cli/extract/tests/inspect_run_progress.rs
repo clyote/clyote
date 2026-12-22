@@ -1,4 +1,4 @@
-//! `clyote inspect --file` on a run record: what the record says the run moved.
+//! `clyote show run` on the file of a run record: what the record says the run moved.
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -31,11 +31,7 @@ fn inspect(path: &std::path::Path, json: bool) -> String {
     if json {
         command.arg("--json");
     }
-    let output = command
-        .args(["inspect", "--file"])
-        .arg(path)
-        .output()
-        .unwrap();
+    let output = command.args(["show", "run"]).arg(path).output().unwrap();
     assert_eq!(output.status.code(), Some(0));
     String::from_utf8(output.stdout).unwrap()
 }

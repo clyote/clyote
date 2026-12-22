@@ -15,7 +15,7 @@
 | Schema drift | No. The destination keeps no typed columns to change. |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status` and `state reset`: only with a `control` location. `gc`: no. `repartition`: no. |
+| Operations | `status` and `reset state`: only with a `control` location. `gc`: no. `repartition`: no. |
 | Required settings | `spreadsheet_id` |
 | Against a live service | Tested against a recording transport. Not run against the live service. |
 

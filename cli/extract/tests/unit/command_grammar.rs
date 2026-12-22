@@ -103,7 +103,13 @@ const SHARED: &[&str] = &[
 const WRITTEN_APART: &[(&str, &str)] = &[
     ("create manifest", "--stream"),
     ("create pipeline", "--pipeline"),
+    // The file of a repartition plan, until `ops` takes `--plan` as the rest do.
+    ("ops repartition plan", "--plan"),
+    ("ops repartition apply", "--plan"),
 ];
+
+/// Commands whose second word is a thing that is spelled like a verb: one run.
+const THINGS: &[&str] = &["show run"];
 
 /// One command: its words, and what `help --json` says of it.
 struct Entry {
@@ -187,6 +193,9 @@ fn no_command_says_a_verb_with_another_word() {
 #[test]
 fn a_verb_is_in_one_place() {
     for entry in tree() {
+        if THINGS.contains(&entry.path().as_str()) {
+            continue;
+        }
         for word in &entry.words[1..] {
             assert!(
                 !VERBS.contains(&word.as_str()),

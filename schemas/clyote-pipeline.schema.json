@@ -109,12 +109,12 @@
       "additionalProperties": false,
       "properties": {
         "manifest": {
-          "description": "The id of the destination, as clyote destination list prints it.",
+          "description": "The id of the destination, as clyote list destinations prints it.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]{0,63}$"
         },
         "config": {
-          "description": "The values of the destination that are not secrets, under the names its config_schema declares. clyote destination describe prints them.",
+          "description": "The values of the destination that are not secrets, under the names its config_schema declares. clyote show destination prints them.",
           "type": "object",
           "propertyNames": {
             "not": {

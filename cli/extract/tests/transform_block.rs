@@ -232,12 +232,12 @@ mod not_in_clyote {
     }
 
     /// A command that never runs the pipeline does not read the stage, so it neither refuses it
-    /// nor reads its SQL files: `state reset` reaches its own confirmation check.
+    /// nor reads its SQL files: `reset state` reaches its own confirmation check.
     #[test]
     fn a_command_that_never_runs_the_pipeline_does_not_refuse_the_stage() {
         let project = project("state");
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["state", "reset", "--stream-key", "surveys", "--pipeline"])
+            .args(["reset", "state", "--stream", "surveys", "--pipeline"])
             .arg(&project)
             .output()
             .expect("run the Clyote CLI");

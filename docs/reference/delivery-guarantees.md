@@ -192,7 +192,7 @@ not that every promise holds the same way.
 <!-- write-mode-divergences:begin -->
 | Label | What differs | Where |
 |---|---|---|
-| W1 | An absent mode is refused with the code of the type's own configuration error, at `/write_mode`: a different code on each of six types, and the pair code on `devnull`. `clyote pipeline create` refuses it with one code for every type (`CLY-VALUE-INVALID`), from the manifest. The core has a code for the case (`CLY-DESTINATION-WRITE-MODE-UNSUPPORTED`), which `clyote validate` does not reach for a Pipeline that selects a stream, because the type's own check refuses first. | `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub`, `kafka`, `devnull` |
+| W1 | An absent mode is refused with the code of the type's own configuration error, at `/write_mode`: a different code on each of six types, and the pair code on `devnull`. `clyote create pipeline` refuses it with one code for every type (`CLY-VALUE-INVALID`), from the manifest. The core has a code for the case (`CLY-DESTINATION-WRITE-MODE-UNSUPPORTED`), which `clyote validate` does not reach for a Pipeline that selects a stream, because the type's own check refuses first. | `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub`, `kafka`, `devnull` |
 | W2 | `write_mode` has no default: a document that omits it is refused (the column above gives the code). On the other types an omitted mode is the one the column names. The Databricks page describes a default by sync mode that `clyote validate` does not reach, because the type declares no default. | `local`, `gcs`, `s3`, `azure_blob`, `iceberg`, `bigquery`, `databricks` |
 | W3 | `reject_empty_overwrite` is a setting (default `true`) on `local`, `gcs`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql`, `mssql`, `bigquery` and `databricks`. On ClickHouse it is accepted only as `true`, and on Snowflake, Redshift and Sheets the refusal is always on and no setting exists. | `local`, `gcs`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql`, `mssql`, `bigquery`, `databricks`, `clickhouse`, `snowflake`, `redshift`, `sheets` |
 | W4 | The shape of the primary key differs. Object stores take an ordered key of several paths. PostgreSQL takes one top-level column that is not `jsonb`. MySQL serialises the key into at most 2,048 bytes; a composite key is accepted by the code and no test covers it. SQL Server takes paths that are declared top-level scalar fields. BigQuery takes at most three keys. Databricks takes exactly one path of a type that compares exactly. ClickHouse orders the table by the key. The DuckDB page states no shape. | `local`, `gcs`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql`, `mssql`, `bigquery`, `databricks`, `clickhouse` |
@@ -222,7 +222,7 @@ resolved and no destination is contacted. The codes of a mode a type does not ac
 | `devnull` | `append_deduped` | `CLY-SYNC-DESTINATION-INCOMPATIBLE` | `/write_mode`, once per selected stream |
 <!-- write-mode-refusals:end -->
 
-Two checks read the write modes. `clyote pipeline create --write-mode` reads the `write_modes` list of the manifest of the
+Two checks read the write modes. `clyote create pipeline --write-mode` reads the `write_modes` list of the manifest of the
 destination type and refuses a mode outside it with `CLY-VALUE-INVALID` at `/output/write_mode`, before it writes a file;
 the same code for every type. `clyote validate` and `clyote run` do not read that list: they use the type's own check, which
 gives the code in the table above. A pair outside the standard five, or outside the pairs of a type, is refused with
@@ -836,7 +836,7 @@ Cells read yes, no, or condition. A condition names what must hold.
 | `state` (reset) | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) |
 | `serve` | yes | yes (readiness checks only; maintenance passes are Cloud Storage only) | yes (as for S3) | yes (as for S3) |
 
-`status`, `state reset`, `history` (`audit`, `index`) and `serve` open the commit
+`status`, `reset state`, `history` (`audit`, `index`) and `serve` open the commit
 control store through the destination contract (`open_control`) for every registered destination
 type (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`, `postgres`, `mysql`,
 `mssql`, `snowflake` and `redshift`) in builds that compile that adapter. `bigquery` and `databricks` read their control
@@ -905,7 +905,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   after `lease_deadline`; the next run starts from the state that the commit
   pointer holds.
 - **`clyote status` reads every compiled destination through `--pipeline`.** `clyote status`,
-  `clyote state reset`, `clyote serve`, and `clyote ops history` open the
+  `clyote reset state`, `clyote serve`, and `clyote ops history` open the
   destination's commit control store through the destination contract for every adapter compiled
   into the binary (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`,
   `postgres`, `mysql`, `mssql`, `snowflake`, and `redshift`).
@@ -929,7 +929,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   would read the delivered page again. The run fails before it reads the halves
   and ends with `CLY-EXECUTION-REQUEST-WINDOW-SPLIT-AFTER-DELIVERY`. This holds
   for every write mode, including `append_deduped` and `overwrite_deduped`, and
-  for `clyote read`. A deduplicating mode reduces by the primary key of the
+  for `clyote sample --all`. A deduplicating mode reduces by the primary key of the
   destination. The request interval does not decide that key, so the repeat is
   not known to be absorbed. A window that the source splits before it delivers a
   page is split and read as usual. To fix the failure, narrow the request window

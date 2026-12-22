@@ -87,7 +87,7 @@ def clyote_run() -> dict:
     if outcome.kind == "refused":
         raise ClyoteRefused(f"refused (exit {code}, {outcome.error_code})")
     if outcome.kind == "unknown_outcome":
-        raise RuntimeError("unknown outcome: check `clyote status --run-id` before retrying")
+        raise RuntimeError("unknown outcome: check `clyote show run <run-id>` before retrying")
     raise ClyoteRetryable(f"{outcome.kind} (exit {code}, {outcome.error_code}, run {outcome.run_id})")
 
 

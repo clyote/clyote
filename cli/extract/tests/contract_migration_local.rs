@@ -745,12 +745,12 @@ fn a_migrated_destination_takes_a_run_in_mode(sync_mode: &str, write_mode: &str)
     // 2. The two runs of before and after the migration are listed, and the stream's last progress
     // is the run after it.
     let status = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["status", "--json", "--pipeline"])
+        .args(["list", "runs", "--json", "--pipeline"])
         .arg(bundle_pipeline(&workspace))
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .current_dir(&workspace.0)
         .output()
-        .expect("run clyote status");
+        .expect("run clyote list runs");
     assert_eq!(status.status.code(), Some(0), "{}", rendered(&status));
     let listed = json_of(&status);
     let runs = listed["runs"].as_array().expect("the runs are listed");
@@ -915,12 +915,12 @@ fn a_destination_with_an_archive_is_migrated_its_superseded_parts_are_released_a
     assert_eq!(rows.len(), 4, "{rows:?}");
     assert_current_columns(&rows);
     let status = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["status", "--json", "--pipeline"])
+        .args(["list", "runs", "--json", "--pipeline"])
         .arg(bundle_pipeline(&workspace))
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .current_dir(&workspace.0)
         .output()
-        .expect("run clyote status");
+        .expect("run clyote list runs");
     assert_eq!(status.status.code(), Some(0), "{}", rendered(&status));
     let listed = json_of(&status);
     assert_eq!(listed["runs"].as_array().map(Vec::len), Some(2), "{listed}");

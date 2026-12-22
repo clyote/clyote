@@ -204,12 +204,12 @@ command before it touches storage, and it carries the diagnostic code named in t
 | Repartition | yes | yes | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` |
 | Iceberg tables | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | yes | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` |
 | File landing reference reader | yes | yes | yes | yes | yes |
-| `clyote ops export` | yes | yes | yes | yes | yes |
+| `clyote export` | yes | yes | yes | yes | yes |
 | `clyote ops attachments` | yes | yes | yes | yes | yes |
 | Readers through `clyote-view` (the origins of Clyote, `clyote transform` and `clyote enrich`) | yes | yes | yes | yes | yes |
 | Events | yes | yes | yes | yes | yes |
 
-`clyote read` reads a source, not a destination, so no format applies to it. The refusal tests are in
+`clyote sample --all` reads a source, not a destination, so no format applies to it. The refusal tests are in
 `adapters/iceberg/tests/unit/contract/iceberg_validation_tests.rs`, `providers/gcp/gcs/tests/unit/flat_parts/tests.rs`,
 `cli/ops/tests/flat_parts_inputs.rs`, `core/formats/tests/unit/repartition_tests.rs` and
 `core/core/tests/unit/destinations/objects/compression_tests.rs`.

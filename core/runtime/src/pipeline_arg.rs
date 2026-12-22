@@ -155,7 +155,7 @@ fn refuse_unknown(name: &str, names: &[String], json: bool) {
     let message = if names.is_empty() {
         format!(
             "no pipeline named `{name}`: there is none in {PIPELINES}/ or in the configuration \
-             directory. Create one with `{} pipeline create`, or pass the path of its file.",
+             directory. Create one with `{} create pipeline`, or pass the path of its file.",
             clyote_core::product::command::CLI
         )
     } else {

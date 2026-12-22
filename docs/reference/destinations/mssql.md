@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mssql` job of the Gate, against a SQL Server 2022 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `gc`: no. `repartition`: no. |
 | Required settings | `host`, `database` |
 | Against a live service | Run against Azure SQL Edge. Not run against another SQL Server edition or against Azure SQL. |
 
@@ -142,7 +142,7 @@ uncommitted rows; no test covers that case.
 one SQL Server transaction that replaces or adds the window's rows and records the repair's progress in the
 `clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
-the privileges above. Repair ran end to end against a disposable SQL Server 2022 container (a window, repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair abandon`, a lost connection and a killed process while a window waits on a lock, a bound a `DATE` column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`), the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mssql` job; [evidence](../repair.md#evidence-per-destination)).
+the privileges above. Repair ran end to end against a disposable SQL Server 2022 container (a window, repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair --abandon`, a lost connection and a killed process while a window waits on a lock, a bound a `DATE` column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`), the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mssql` job; [evidence](../repair.md#evidence-per-destination)).
 
 ## Schema drift
 

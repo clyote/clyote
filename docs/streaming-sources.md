@@ -102,7 +102,7 @@ Clyote's commit path remains batch-oriented. A streaming session cuts incoming e
 
 * **`clyote run`** chains micro-batch runs over one open streaming session until `max_duration_seconds` elapses (committing the open batch cleanly), the server ends the stream (HTTP `204` on `event_stream`, or a clean close when `on_close: finish`), or a termination signal arrives.
 * **Signals (`SIGTERM` / `SIGINT`)** cancel the active run cleanly and discard the uncommitted open batch without advancing the cursor; earlier committed batches stay durable, and the next run resumes from the last committed position.
-* **`clyote read`, `sample`, and `check`** open the connection, take one bounded batch (capped at 5 seconds), and close it without committing state. A `webhook` stream opens no listener there and reads an empty stream.
+* **`clyote sample --all`, `sample`, and `check`** open the connection, take one bounded batch (capped at 5 seconds), and close it without committing state. A `webhook` stream opens no listener there and reads an empty stream.
 * **`clyote serve`** requires no special streaming daemon mode: each scheduled interval starts `clyote run` again from the committed position after the previous session reaches `max_duration_seconds` or ends. A `webhook` connection is the exception: `clyote serve --webhook-port <port>` keeps one `clyote run` up so that the listener is always there, and starts it again when it ends (see [Webhook streams](reference/streaming-webhooks.md#under-clyote-serve)).
 
 ### Record caps and whole events

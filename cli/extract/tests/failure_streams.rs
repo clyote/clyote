@@ -37,12 +37,12 @@ const ROWS: &[Row] = &[
         code: "CLY-FILE-READ",
     },
     Row {
-        args: &["discover", "--pipeline", "missing.yaml"],
+        args: &["list", "streams", "--pipeline", "missing.yaml"],
         exit: 2,
         code: "CLY-FILE-READ",
     },
     Row {
-        args: &["read", "--pipeline", "missing.yaml"],
+        args: &["sample", "--all", "--pipeline", "missing.yaml"],
         exit: 2,
         code: "CLY-FILE-READ",
     },
@@ -52,24 +52,17 @@ const ROWS: &[Row] = &[
         code: "CLY-CLI-PIPELINE-REQUIRED",
     },
     Row {
-        args: &["destination", "check", "--pipeline", "missing.yaml"],
+        args: &["check", "--only=destination", "--pipeline", "missing.yaml"],
         exit: 2,
         code: "CLY-FILE-READ",
     },
     Row {
-        args: &["status", "--pipeline", "c.yaml", "--run-id", "r"],
+        args: &["show", "run", "r", "--pipeline", "c.yaml"],
         exit: 2,
         code: "CLY-STATUS-RUN-ID-INVALID",
     },
     Row {
-        args: &[
-            "state",
-            "reset",
-            "--pipeline",
-            "c.yaml",
-            "--stream-key",
-            "s",
-        ],
+        args: &["reset", "state", "--pipeline", "c.yaml", "--stream", "s"],
         exit: 2,
         code: "CLY-STATE-RESET-CONFIRMATION-REQUIRED",
     },

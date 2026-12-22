@@ -30,7 +30,7 @@ fn a_build_without_otel_ignores_an_otlp_endpoint() {
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args([
             "repair",
-            "plan",
+            "--plan",
             "--stream",
             "unused",
             "--pipeline",
@@ -180,15 +180,19 @@ fn assert_destination_not_compiled(kind: &str, feature: &str, destination: &str)
         "Destination type {kind} is not compiled into this build; rebuild with the Cargo feature `{feature}`."
     );
 
-    for command in ["validate", "sample", "check"] {
-        let output = clyote(&[command, "--json"], &project);
-        assert_eq!(output.status.code(), Some(2), "{command}");
-        assert!(output.stdout.is_empty(), "{command}");
+    for command in [
+        &["validate"][..],
+        &["sample"][..],
+        &["check", "--only=source"][..],
+    ] {
+        let output = clyote(&[command, &["--json"][..]].concat(), &project);
+        assert_eq!(output.status.code(), Some(2), "{command:?}");
+        assert!(output.stdout.is_empty(), "{command:?}");
         let diagnostics: Value = serde_json::from_slice(&output.stderr).unwrap();
         let diagnostic = single_diagnostic(&diagnostics);
-        assert_eq!(diagnostic["code"], "CLY-TYPE-NOT-COMPILED", "{command}");
-        assert_eq!(diagnostic["path"], "/destination/manifest", "{command}");
-        assert_eq!(diagnostic["message"], message.as_str(), "{command}");
+        assert_eq!(diagnostic["code"], "CLY-TYPE-NOT-COMPILED", "{command:?}");
+        assert_eq!(diagnostic["path"], "/destination/manifest", "{command:?}");
+        assert_eq!(diagnostic["message"], message.as_str(), "{command:?}");
     }
 
     let run = clyote(&["run", "--json"], &project);
@@ -264,16 +268,20 @@ fn declarative_source_without_http_fails_validation_before_any_effect() {
     let entries = dir.entries();
     let message = "The api source type is not compiled into this build; rebuild with the Cargo feature `http`.";
 
-    for command in ["validate", "sample", "check"] {
-        let output = clyote(&[command, "--json"], &project);
-        assert_eq!(output.status.code(), Some(2), "{command}");
-        assert!(output.stdout.is_empty(), "{command}");
+    for command in [
+        &["validate"][..],
+        &["sample"][..],
+        &["check", "--only=source"][..],
+    ] {
+        let output = clyote(&[command, &["--json"][..]].concat(), &project);
+        assert_eq!(output.status.code(), Some(2), "{command:?}");
+        assert!(output.stdout.is_empty(), "{command:?}");
         let diagnostics: Value = serde_json::from_slice(&output.stderr).unwrap();
         let diagnostic = single_diagnostic(&diagnostics);
-        assert_eq!(diagnostic["code"], "CLY-TYPE-NOT-COMPILED", "{command}");
-        assert_eq!(diagnostic["document"], "pipeline", "{command}");
-        assert_eq!(diagnostic["path"], "/source/manifest", "{command}");
-        assert_eq!(diagnostic["message"], message, "{command}");
+        assert_eq!(diagnostic["code"], "CLY-TYPE-NOT-COMPILED", "{command:?}");
+        assert_eq!(diagnostic["document"], "pipeline", "{command:?}");
+        assert_eq!(diagnostic["path"], "/source/manifest", "{command:?}");
+        assert_eq!(diagnostic["message"], message, "{command:?}");
     }
 
     let run = clyote(&["run", "--json"], &project);

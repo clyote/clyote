@@ -317,4 +317,4 @@ An invalid `streaming` block is reported by `clyote validate` at the stream's `s
 * Server-side TLS in the listener.
 * Replay protection inside the timestamp tolerance (deduplicate by key).
 * A sender whose signature header carries several signatures.
-* `clyote read` and `clyote check` do not listen: a webhook stream there reads an empty stream.
+* `clyote sample --all` and `clyote check` do not listen: a webhook stream there reads an empty stream.

@@ -35,8 +35,8 @@ out runs the executable that `CLYOTE_<TOOL>_BIN` names, or one beside `clyote`
 to each surface in the build that has it, and Cargo unifies features across them: extract and load in
 the full binary also read the `view` and `files` sources that transform and enrich need.
 
-Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enrich-cli`, `clyote-ops`,
-`clyote-mcp`, and `clyote-extract` for extract and load alone), which builds and tests by itself.
+Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enrich-cli`, `clyote ops`,
+`clyote mcp`, and `clyote-extract` for extract and load alone), which builds and tests by itself.
 
 ## Features
 
@@ -128,7 +128,7 @@ Unverified: the `small` and `default` profiles were added to `check-features.sh`
 without a run, and no result for either is recorded yet. Run `dev/scripts/gate.sh --profile small` and
 `dev/scripts/gate.sh --profile default` before relying on them.
 
-The profiles say nothing about the stability of a destination. `clyote destination list` shows it for
+The profiles say nothing about the stability of a destination. `clyote list destinations` shows it for
 each destination of a build, and the [destination index](../reference/destinations/README.md) shows it next
 to the evidence. No experimental destination is in the `default` profile; `everything` compiles all of them.
 
@@ -141,7 +141,7 @@ the extraction, which `clyote run` runs alone. The stages belong to `clyote tran
 run` applies them (see [clyote transform](transform.md#stages-in-the-pipeline)). A stage that the core
 refuses for its own reason (an invalid stage) is reported with that code first.
 `dev/scripts/check-transform-tree.sh` proves that neither `clyote-extract` nor a `clyote` built without
-`transform` lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
+`transform` lists `clyote transform`, `clyote-transform-cli` or `datafusion`.
 
 ## Source concurrency is not a Cargo feature
 
@@ -179,7 +179,7 @@ Cargo feature: enabling it together with default features still includes cloud
 adapters. Add `postgres` explicitly for the native source family. DuckDB stores
 data, cursor state, run receipts and history in its existing database transaction;
 there is no generic filesystem replacement for cloud transactions. `status`,
-`state reset`, `serve` and `clyote ops history` open the commit
+`reset state`, `serve` and `clyote ops history` open the commit
 control store through the destination contract for every adapter compiled into
 the binary (so a cloud-free `--features local` build runs them against `local`
 and `duckdb` pipelines without `cloud-control` or `gcs`).
@@ -285,7 +285,7 @@ feature. It is never a panic and never a silent skip.
   CLY-TYPE-NOT-COMPILED [destination] Destination type bigquery is not compiled into this build; rebuild with the Cargo feature `bigquery`. at /type
   ```
 
-- `clyote destination describe <id>` answers for a destination type the build left out, reports it
+- `clyote show destination <id>` answers for a destination type the build left out, reports it
   as not available and names the Cargo feature that compiles it; it prints no `specification`. An
   id the catalog does not hold is refused with `CLY-MANIFEST-NOT-FOUND`.
 
@@ -301,7 +301,7 @@ feature. It is never a panic and never a silent skip.
   first, then the diagnostics.
 - `run` also checks again, before its first lifecycle log, that the loaded
   configuration's source and destination adapters are compiled in.
-- `status` and `state reset` on a run whose control state belongs to a destination
+- `status` and `reset state` on a run whose control state belongs to a destination
   the build left out (by destination type, or by its terminal-record prefix such
   as `bigquery-commits/`) fail with `CLY-TYPE-NOT-COMPILED` and the same message
   naming the feature, instead of an opaque `CLY-STATUS-UNAVAILABLE`.
@@ -479,7 +479,7 @@ profiles cover additive composition. Together with each Google Cloud crate, `cly
 and linted only; a few are built, tested and linted (see [What the matrix proves](#what-the-matrix-proves)). The script also proves, from
 `cargo tree`, that each build lists only the Google Cloud crates it names: the default build lists
 `clyote-gcs` and no `clyote-bigquery`, `clyote-pubsub` or `clyote-sheets`; with `events` it lists `clyote-pubsub`
-and still no `clyote-bigquery`; with `s3,iceberg-rest` it lists `clyote-s3` and `clyote-iceberg` and no Google Cloud crate. `dev/scripts/check-transform-tree.sh` proves the same for `clyote-ops`,
+and still no `clyote-bigquery`; with `s3,iceberg-rest` it lists `clyote-s3` and `clyote-iceberg` and no Google Cloud crate. `dev/scripts/check-transform-tree.sh` proves the same for `clyote ops`,
 `clyote-runtime` and `clyote-transform-cli`.
 
 [CI](../../.github/workflows/gate.yml) calls the script and separately runs
@@ -532,7 +532,7 @@ The full profiles are chosen so that every test that a feature gate turns on or 
 | `clyote-iceberg` | the default features; `--all-features` | `rest_catalog`, `rest_live`, `bearer_hardening` and `iceberg_live` each need `rest`, `publish`, `sigv4` or `biglake`. |
 | `clyote-postgres` | the default features; `--all-features` | `destination_db` needs the `destination` feature. |
 | `clyote-pubsub` | the default features; `--all-features` | It has no test gated on its `otel` feature; its all-features run builds it with `otel`. |
-| The Google Cloud crates, `clyote-sheets`, `clyote-transform`, `clyote-enrich-engine` | once | They have no feature that gates a test. |
+| The Google Cloud crates, `clyote-sheets`, `clyote transform`, `clyote-enrich-engine` | once | They have no feature that gates a test. |
 
 Every other feature set of the matrix (about 51 of about 74, by reading the script) is type-checked and linted
 only. That includes the `local` and `sql` profiles, every other combination of `http`, `gcs` and `bigquery`, the
@@ -541,7 +541,7 @@ single adapters and the database and DuckDB sets of `clyote`, `clyote-transform-
 selects runs in the full profiles of its package with the same result it had in these sets; the matrix does not
 run it a second time for each set.
 
-Not proved by the matrix: the packages that the script does not name (for example `clyote-ops`, `clyote-formats`,
+Not proved by the matrix: the packages that the script does not name (for example `clyote ops`, `clyote-formats`,
 `clyote-http` and the destination crates other than those above) are tested with `--all-features` by the manual
 workflow `full-sweep.yml` and, with the workspace feature set, by the gate job. Their tests that need a feature to
 be off (`clyote ops`: `gc_bounds`, `attachments_exit_codes`, `help` and `repartition_feature_off`) run in
@@ -572,7 +572,7 @@ link DuckDB and the destination crates. No run of the changed script has been ti
 | `adapters` | The all-adapters build, the `gcp` and DuckDB builds of `clyote`, and `clyote-duckdb`. Full: `clyote-duckdb` (default and all features); the `clyote` sets are type-checked. |
 | `every-feature` | `clyote --all-features` (full). |
 | `single-adapters` | One build each of `clickhouse`, `snowflake`, `redshift`, `pubsub`, `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone. All type-checked: the group has no full profile and stays so that its name and the workflow stay as they are. |
-| `transform` | `clyote-transform`, `clyote-transform-cli` (alone, with `events`, with `iceberg-rest`, with `iceberg`, with `events` and `iceberg`) and `dev/scripts/check-transform-tree.sh`. Full: `clyote-transform`, and `clyote-transform-cli` with the defaults and with all features. |
+| `transform` | `clyote transform`, `clyote-transform-cli` (alone, with `events`, with `iceberg-rest`, with `iceberg`, with `events` and `iceberg`) and `dev/scripts/check-transform-tree.sh`. Full: `clyote transform`, and `clyote-transform-cli` with the defaults and with all features. |
 | `enrich-runtime-core` | `clyote-runtime`, `clyote-enrich-engine`, `clyote-enrich-cli` and `clyote-core` (also with `protobuf`). Full: each with its defaults and, where it has features, with all features; the sets in between are type-checked. |
 
 Every group first states the two proofs that stop the script (the post-quantum preference of each

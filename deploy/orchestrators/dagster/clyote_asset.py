@@ -165,7 +165,7 @@ def run_extract(
         raise Failure(
             description=(
                 "The outcome is unknown (no result, a killed process, or `commit_outcome_unknown`). "
-                "Check `clyote status --run-id` before retrying."
+                "Check `clyote show run <run-id>` before retrying."
             ),
             metadata=metadata,
             allow_retries=False,
