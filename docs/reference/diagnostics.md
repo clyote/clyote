@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-938 codes in 111 families.
+939 codes in 111 families.
 
 ## adapter
 
@@ -1290,6 +1290,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-SOURCE-BUDGET-GROUP-INVALID` | budget_group is not a lowercase name of at most 64 bytes: a letter, then letters, digits, hyphens or underscores. | Write budget_group as a name such as example-api-main. |
 | `CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET` | The source names a budget_group but its manifest declares no api_budget, so there is no window to share. | Remove budget_group, or use a manifest that declares an api_budget. |
+| `CLY-SOURCE-CDC-COLUMNS-CHANGED` | A MySQL table changed since the saved binlog position, so a row of the log cannot be placed under its columns with certainty. | Run clyote reset state <pipeline> --stream <stream> for a new snapshot; binlog_row_metadata=FULL on the server lets added and dropped columns pass. |
 | `CLY-SOURCE-CONFIG-INVALID` | A source-declared configuration validation failed. | Fix the config value the message names so that it satisfies the config_schema of the manifest. |
 | `CLY-SOURCE-CURSOR-NEEDS-DATETIME` | The cursor column of an incremental database stream holds dates or times, and the stream does not say cursor_kind: datetime. | Add the line cursor_kind: datetime beside cursor_field in the stream of the Pipeline. |
 | `CLY-SOURCE-CURSOR-NEEDS-INCREMENTING` | The cursor column of an incremental database stream holds integers, and the stream says cursor_kind: datetime. | Remove the line cursor_kind: datetime from the stream of the Pipeline. |

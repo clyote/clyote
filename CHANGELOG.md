@@ -98,6 +98,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - SQL Server change capture refuses a table without Change Tracking before its first row.
 - A cursor column of a database that holds NULL refuses the run (`CLY-SOURCE-CURSOR-NULL`, with the number of rows) instead of leaving those rows out, and a column of the wrong type is refused by `check` as well as by `run`.
 - MySQL change capture: `check` and `run` say which server setting does not allow capture (`CLY-MYSQL-CDC-SETTINGS`), and `check` which privilege the user lacks (`CLY-MYSQL-CDC-PRIVILEGE`).
+- MySQL change capture wrote values under the wrong columns after an `ALTER TABLE` that dropped, added or moved one, and said nothing. A row that cannot be placed with certainty now refuses the run (`CLY-SOURCE-CDC-COLUMNS-CHANGED`); with `binlog_row_metadata=FULL` on the server, added and dropped columns pass. See [When the table changes](docs/reference/sources/mysql.md#when-the-table-changes).
 - The Pipeline schema for editors refused `cursor_field` and `primary_key` on a stream.
 - `ops clean --files` and the maintenance of `serve` could delete a landed file that a table of a stage still names. For a Pipeline with a stage, `ops clean --files` now lists such files and removes none, and `serve` leaves them.
 - A stage over a bucket extraction with `output.prefix` reads the rows under that prefix. It looked at the root of the bucket and found none.

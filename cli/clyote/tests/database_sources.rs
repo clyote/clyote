@@ -388,7 +388,11 @@ fn changes(server: &mut dyn Orders) {
 mod mysql {
     use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
 
-    use super::{Orders, by_cursor, by_date, changes, disposable_port, required, whole_tables};
+    use super::{
+        Bundle, Orders, by_cursor, by_date, changes, disposable_port, operations, required,
+        whole_tables,
+    };
+    use serde_json::Value;
 
     /// A database of the test's own, dropped whatever the outcome.
     struct Mysql {
@@ -494,6 +498,60 @@ mod mysql {
     #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
     fn mysql_captures_changes() {
         changes(&mut Mysql::new("changes"));
+    }
+
+    /// A row of the binlog holds its values by position, and the server writes no column names by
+    /// default: a column added at the end passes, and a dropped one is refused until the state is
+    /// reset.
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_captures_changes_of_an_altered_table() {
+        let mut server = Mysql::new("altered");
+        let bundle = Bundle::create(
+            "altered",
+            &server,
+            &["--source-value", "replication_method=cdc"],
+        );
+        bundle.run();
+        let table = server.table();
+
+        server.sql(&format!(
+            "INSERT INTO {table} (id, status) VALUES (4, 'new')"
+        ));
+        server.sql(&format!("ALTER TABLE {table} ADD note VARCHAR(20) NULL"));
+        server.sql(&format!(
+            "INSERT INTO {table} (id, status, note) VALUES (5, 'new', 'late')"
+        ));
+        bundle.run();
+        let rows = bundle.rows();
+        let added: Vec<(i64, &Value, &Value)> = rows[3..]
+            .iter()
+            .map(|row| (super::id(row), &row["status"], &row["note"]))
+            .collect();
+        let new = Value::from("new");
+        assert_eq!(
+            added,
+            [(4, &new, &Value::Null), (5, &new, &Value::from("late"))]
+        );
+
+        server.sql(&format!(
+            "INSERT INTO {table} (id, status, note) VALUES (6, 'new', 'last')"
+        ));
+        server.sql(&format!("ALTER TABLE {table} DROP COLUMN status"));
+        let printed = bundle.refused(&["run", "shop"]);
+        assert!(
+            printed.contains("CLY-SOURCE-CDC-COLUMNS-CHANGED")
+                && printed.contains("column status no longer in the table"),
+            "{printed}"
+        );
+        assert_eq!(bundle.rows().len(), 5, "a refused run adds no row");
+
+        bundle.clyote(&["reset", "state", "shop", "--stream", "orders", "--yes"]);
+        bundle.run();
+        let rows = bundle.rows();
+        let snapshot: Vec<(String, i64)> = (1..=6).map(|key| ("r".to_owned(), key)).collect();
+        assert_eq!(operations(&rows[5..]), snapshot);
+        assert_eq!(rows.iter().filter(|row| row["note"] == "last").count(), 1);
     }
 }
 

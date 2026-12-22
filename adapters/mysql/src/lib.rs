@@ -8,6 +8,7 @@ mod run;
 mod sink;
 pub mod source;
 mod sql;
+mod table_layout;
 
 pub use config::register;
 pub use run::MysqlRuntime;
