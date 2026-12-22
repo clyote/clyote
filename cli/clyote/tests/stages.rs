@@ -110,7 +110,10 @@ streams:
                 "api_version: clyote/v1
 kind: pipeline
 id: items
-source: {{manifest: items-api}}
+source:
+  manifest: items-api
+  network:
+    insecure_http_hosts: [\"{}\"]
 destination:
   manifest: local
   config:
@@ -159,6 +162,7 @@ enrich:
             labels: [{{id: animal, description: An animal.}}, {{id: plant, description: A plant.}}]
             on_version_change: new_items_only{enrich_schema}
 ",
+                source.endpoint.trim_start_matches("http://"),
                 dir.join("data").display(),
                 model.endpoint
             ),

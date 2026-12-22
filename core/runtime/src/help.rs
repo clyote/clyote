@@ -539,19 +539,20 @@ fn collect_local_arg_ids(
     out: &mut BTreeMap<Vec<String>, BTreeSet<String>>,
 ) {
     let visible = visible_subcommands(cmd);
-    if visible.is_empty() {
+    // A command that also runs on its own, as `serve` does beside `serve token-digest`, has
+    // arguments of its own.
+    if visible.is_empty() || (!path.is_empty() && runs_without_a_subcommand(cmd)) {
         let ids: BTreeSet<String> = cmd
             .get_arguments()
             .filter(|arg| is_visible_user_arg(arg) && (path.is_empty() || !arg.is_global_set()))
             .map(|arg| arg.get_id().as_str().to_owned())
             .collect();
         out.insert(path.clone(), ids);
-    } else {
-        for sub in visible {
-            path.push(sub.get_name().to_owned());
-            collect_local_arg_ids(sub, path, out);
-            path.pop();
-        }
+    }
+    for sub in visible {
+        path.push(sub.get_name().to_owned());
+        collect_local_arg_ids(sub, path, out);
+        path.pop();
     }
 }
 

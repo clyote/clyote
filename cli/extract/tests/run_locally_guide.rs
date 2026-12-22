@@ -306,12 +306,15 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     ));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
 
-    // The companion command is the last block of the section, and it names the stage's Pipeline.
-    let companion = blocks(derived, "sh")[1];
+    // The command that runs the stage is the last block of the section, and it names the
+    // stage and its Pipeline.
+    let run = blocks(derived, "sh")[1];
     assert_eq!(
-        commands(companion, "clyote transform").len(),
-        1,
-        "{companion}"
+        commands(run, "clyote"),
+        [format!(
+            "clyote run --stage pokeapi-raw-transform --pipeline {PIPELINE} --idempotency-key pokeapi-raw-transform-1"
+        )
+        .as_str()]
     );
 }
 

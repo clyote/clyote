@@ -37,7 +37,7 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 38] = [
     (
         "clyote_source_pull_failed",
         "describes a `source pull` command that wrote no manifest, not a run; it names the manifest id, the version asked for and the diagnostic code only",
@@ -183,11 +183,15 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 37] = [
         "clyote_transform_serve_receive_failed",
         "describes the transform service stopping because its listener failed to receive, not a run; it names a closed reason, the component and the step only",
     ),
+    (
+        "clyote_serve_stage_not_run",
+        "describes a stage the service will not run, said once at its start, before any run; it names the pipeline id and the stage id only",
+    ),
 ];
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-const EMIT_SITES: usize = 56;
+const EMIT_SITES: usize = 57;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
@@ -312,8 +316,13 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         // An event named through a match table (`clyote_serve_busy`) has no `"message": "…"` literal,
         // so it is found as a quoted literal anywhere in the scanned sources.
         let quoted = format!("\"{name}\"");
+        // An event whose name `product` defines is found by the constant that names it.
+        let constant = *name == clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT
+            && texts
+                .iter()
+                .any(|text| text.contains("telemetry::SERVE_STAGE_NOT_RUN_EVENT"));
         assert!(
-            names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
+            constant || names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
             "{name} is not in the source; the scan or the list is stale"
         );
     }

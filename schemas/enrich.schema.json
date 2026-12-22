@@ -371,7 +371,7 @@
               "maxLength": 256
             },
             "api_key_secret": {
-              "description": "A secret reference, such as env:NAME, whose value is sent as a bearer token. Omit it for an endpoint that takes none.",
+              "description": "The secret sent as a bearer token, by reference such as env:NAME. Omit it for an endpoint that takes none.",
               "type": "string",
               "minLength": 1,
               "maxLength": 512,

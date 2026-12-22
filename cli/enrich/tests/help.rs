@@ -25,7 +25,7 @@ fn u14_t24_enrich_help_text_subtree_and_refusals() {
         &[][..],
         &["taxonomy"][..],
         &["taxonomy", "propose"][..],
-        &["validate"][..],
+        &["eval"][..],
     ] {
         let mut help_args = vec!["help"];
         help_args.extend_from_slice(path);
@@ -85,7 +85,7 @@ fn u14_t24_enrich_help_text_subtree_and_refusals() {
     let bash = enrich(&["completions", "bash"]);
     assert_eq!(bash.status.code(), Some(0));
     let bash_out = stdout(&bash);
-    for top in ["run", "plan", "validate", "taxonomy", "completions", "help"] {
+    for top in ["eval", "ledger", "taxonomy", "completions", "help"] {
         assert!(
             bash_out.contains(top),
             "completions missing `{top}`: {bash_out}"

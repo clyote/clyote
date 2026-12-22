@@ -109,7 +109,7 @@ fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
             "bash completions must omit hidden stub `{hidden}`: {bash_out}"
         );
     }
-    for forwarded in ["transform", "enrich", "ops", "mcp"] {
+    for forwarded in ["enrich", "ops", "mcp"] {
         assert!(
             expected_top.contains(forwarded),
             "`{forwarded}` is a visible command: {expected_top:?}"
@@ -288,14 +288,9 @@ fn u12_t20_golden_help_json() {
         serde_json::json!(["pipeline:reads"])
     );
 
-    // The four commands of the other surfaces take the rest of the line as one repeatable
+    // The three commands of the other surfaces take the rest of the line as one repeatable
     // positional, and carry the strongest effect of the surface they select.
-    for (word, effect) in [
-        ("transform", "writes_destination"),
-        ("enrich", "spends"),
-        ("ops", "deletes"),
-        ("mcp", "none"),
-    ] {
+    for (word, effect) in [("enrich", "spends"), ("ops", "deletes"), ("mcp", "none")] {
         let forwarding = find(&[word]);
         assert_eq!(forwarding["effect"], effect, "{word}");
         let arguments = forwarding["arguments"].as_array().unwrap();

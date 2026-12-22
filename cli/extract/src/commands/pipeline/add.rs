@@ -67,7 +67,7 @@ pub(crate) struct AddArgs {
     /// The model: the name a chat_completions endpoint takes, or PROJECT/LOCATION/NAME for vertex.
     #[arg(long = "enrich-model", value_name = "MODEL")]
     enrich_model: Option<String>,
-    /// The secret reference of the endpoint's key, such as env:NAME, never the key itself.
+    /// The endpoint's key as a secret by reference, such as env:NAME, never the key itself.
     #[arg(long = "enrich-api-key-secret", value_name = "REF")]
     enrich_api_key_secret: Option<String>,
     /// The most tokens, input plus output, the stage may use.

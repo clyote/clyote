@@ -260,7 +260,7 @@ fn the_override_variable_names_the_only_candidate() {
         "echo pinned\n",
     );
     let output = install
-        .clyote(&["ops", "gc"])
+        .clyote(&["ops", "clean"])
         .env("CLYOTE_OPS_BIN", &pinned)
         .output()
         .unwrap();
@@ -269,7 +269,7 @@ fn the_override_variable_names_the_only_candidate() {
     // A variable that names no executable file does not fall back to the file beside `clyote`.
     let absent = install.0.join("elsewhere/absent");
     let refused = install
-        .clyote(&["ops", "gc"])
+        .clyote(&["ops", "clean"])
         .env("CLYOTE_OPS_BIN", &absent)
         .output()
         .unwrap();
@@ -280,7 +280,7 @@ fn the_override_variable_names_the_only_candidate() {
     assert!(stderr.contains("CLYOTE_OPS_BIN names"), "{stderr}");
 
     let relative = install
-        .clyote(&["ops", "gc"])
+        .clyote(&["ops", "clean"])
         .env("CLYOTE_OPS_BIN", "clyote-ops")
         .output()
         .unwrap();
@@ -348,7 +348,7 @@ fn a_sibling_of_another_release_is_refused_before_it_runs() {
             "{stderr}"
         );
         assert!(
-            stderr.contains(&format!("reported {binary} 0.0.1-other")),
+            stderr.contains(&format!("reported {} 0.0.1-other", command_of(binary))),
             "{stderr}"
         );
         assert!(stderr.contains(variable), "{stderr}");

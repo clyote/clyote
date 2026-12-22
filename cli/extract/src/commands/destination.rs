@@ -206,8 +206,18 @@ pub(crate) fn check_destination(
     }
     let loaded = super::load_pipeline(pipeline)
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
-    let destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
+    let mut destination: serde_json::Value = serde_json::from_slice(&loaded.destination_bytes)
         .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
+    // A relative setting, such as the `path` of a local directory, binds to the Pipeline's
+    // directory, as the load of a run binds it.
+    if let Some(registered) = clyote_core::destinations::registered(&loaded.destination_type) {
+        let document = super::selected_pipeline(pipeline)
+            .map_err(|failure| failure.to_string().trim_end().to_owned())?;
+        registered
+            .contract
+            .resolve_document(&document, &mut destination)
+            .map_err(|_| "CLY-DESTINATION-CONFIG-INVALID".to_owned())?;
+    }
     let runtime = clyote_core::destinations::runtime(&loaded.destination_type)
         .ok_or_else(|| "CLY-DESTINATION-TYPE-UNAVAILABLE".to_owned())?;
     // Built only when the runtime asks for it; a runtime that needs no secrets never builds it.

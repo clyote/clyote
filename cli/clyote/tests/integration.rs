@@ -2,6 +2,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+#[cfg(all(feature = "transform", feature = "enrich"))]
+#[path = "stages.rs"]
 mod stages;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
@@ -140,6 +142,8 @@ fn a_variable_still_names_another_executable_for_a_word() {
     );
 }
 
+// Only a build that holds every surface has no companion to speak of.
+#[cfg(all(feature = "transform", feature = "enrich"))]
 #[test]
 fn help_lists_one_command_tree_with_no_companion_section() {
     let directory = scratch("help");
