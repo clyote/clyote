@@ -106,6 +106,6 @@ pub(super) const LIST_REPAIRS: Tool = command_tool!(
     None,
     ["list", "repairs"],
     [DESTINATION_PIPELINE],
-    [],
+    ["pipeline"],
     ["--json"]
 );

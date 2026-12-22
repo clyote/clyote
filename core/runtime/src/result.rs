@@ -583,6 +583,39 @@ pub fn print_run_result_with(
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
 ) {
+    print_run_result_to(
+        view::reader(),
+        console,
+        manifest,
+        json,
+        reused,
+        idempotency_key,
+        insecure,
+        manifest_uri_fallback,
+        output_lines,
+        mark_json,
+    );
+}
+
+/// Where a run's files are, which a person asks for with `--verbose`.
+fn names_a_file(line: &str) -> bool {
+    line.starts_with("Run record: ") || line.starts_with("Committed output: ")
+}
+
+/// [`print_run_result_with`] for the reader named.
+#[allow(clippy::too_many_arguments)]
+fn print_run_result_to(
+    reader: view::Reader,
+    console: &mut dyn Console,
+    manifest: &RunManifest,
+    json: bool,
+    reused: bool,
+    idempotency_key: Option<&str>,
+    insecure: bool,
+    manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
+    output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
+    mark_json: impl FnOnce(&mut Value),
+) {
     let status = format!("{:?}", manifest.status).to_lowercase();
     if json {
         let mut value =
@@ -596,8 +629,15 @@ pub fn print_run_result_with(
             TerminalStatus::Failed => view::Tone::Error,
         };
         let status = view::painted(&status, tone, std::io::stdout().is_terminal());
-        console.out(&format!("Run {}: {}", manifest.run_id, status));
-        if let Some(key) = idempotency_key {
+        // A run that did not succeed is looked up by its whole ID and retried with its key.
+        let succeeded = manifest.status == TerminalStatus::Succeeded;
+        let run_id = if reader.details || !succeeded {
+            manifest.run_id.as_str()
+        } else {
+            view::short_id(&manifest.run_id)
+        };
+        console.out(&format!("Run {run_id}: {status}"));
+        if let Some(key) = idempotency_key.filter(|_| reader.details || !succeeded) {
             console.out(&format!("Idempotency key: {key}"));
         }
         if manifest.idle.is_some() {
@@ -614,7 +654,9 @@ pub fn print_run_result_with(
             }
         } else if manifest.status == TerminalStatus::Succeeded {
             for line in output_lines(manifest) {
-                console.out(&line);
+                if reader.details || !names_a_file(&line) {
+                    console.out(&line);
+                }
             }
         } else if let Some(code) = &manifest.safe_error_code {
             console.err(&format!("Outcome code: {code}"));
@@ -634,7 +676,7 @@ pub fn print_run_result_with(
         }
         if let Some(bytes) = manifest
             .destination_buffer_peak_bytes
-            .filter(|_| view::details())
+            .filter(|_| reader.details)
         {
             console.out(&format!("Peak destination buffer estimate: {bytes} bytes"));
         }
@@ -642,14 +684,14 @@ pub fn print_run_result_with(
         if let Some(memory) = manifest
             .memory_estimate
             .as_ref()
-            .filter(|memory| view::details() && memory.limit_bytes > 0)
+            .filter(|memory| reader.details && memory.limit_bytes > 0)
         {
             console.out(&format!(
                 "Peak memory estimate: {} bytes of {} (an estimate; process peak RSS is measured separately)",
                 memory.peak_bytes, memory.limit_bytes
             ));
         }
-        for (stream, summary) in &manifest.continuation {
+        for (stream, summary) in manifest.continuation.iter().filter(|_| reader.details) {
             console.out(&format!(
                 "Continuation {}: resumed {}, carried pages {}, carried records {}, confirmed pages {}, attempts {}",
                 clyote_core::commit::stream_label(stream),
@@ -661,13 +703,23 @@ pub fn print_run_result_with(
             ));
         }
         if !manifest.source_schema_observations.is_empty() {
-            console.out(&format!(
-                "Source schema observations: {}",
-                serde_json::to_string(&clyote_core::commit::labelled_by_stream(
-                    &manifest.source_schema_observations
-                ))
-                .expect("safe counters serialize")
-            ));
+            let observations =
+                clyote_core::commit::labelled_by_stream(&manifest.source_schema_observations);
+            if reader.details {
+                console.out(&format!(
+                    "Source schema observations: {}",
+                    serde_json::to_string(&observations).expect("safe counters serialize")
+                ));
+            }
+            if reader.people {
+                for sentence in view::mismatch_sentences(
+                    observations
+                        .iter()
+                        .map(|(stream, seen)| (stream.as_str(), seen.examined, seen.mismatching)),
+                ) {
+                    console.out(&sentence);
+                }
+            }
         }
         if manifest.partition_states_evicted > 0 {
             console.err(&format!(

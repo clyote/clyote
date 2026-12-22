@@ -7,7 +7,7 @@ Cloud Scheduler supports two deployment shapes for Clyote on Google Cloud:
 1. **Trigger a Cloud Run Job** (`deploy/gcp/cloud-run-job.yaml`):
    - **Target**: HTTP `POST` to `https://run.googleapis.com/v2/projects/example-project/locations/us-central1/jobs/example-job:run`.
    - **Auth**: OAuth token (`oauthToken`) for a dedicated scheduler service account holding `roles/run.invoker` on that Job (or a custom role with `run.jobs.run` and `run.jobs.runWithOverrides` if passing argument overrides). A Cloud Run Job has no HTTP endpoint and is protected by IAM on the Job only — no serve token applies.
-   - **Behavior**: Runs `clyote run --pipeline ...` as a batch Job with `maxRetries: 0` and up to `timeoutSeconds` (3600 s default, up to 86400 s). Suitable for long runs and `commit_granularity: window` backfills. Because Cloud Scheduler does not inject `X-CloudScheduler-ScheduleTime` into a Cloud Run Job container, each triggered execution generates a fresh UUIDv4 idempotency key unless a caller (such as Google Workflows) passes `--idempotency-key` as an argument override.
+   - **Behavior**: Runs `clyote run ...` as a batch Job with `maxRetries: 0` and up to `timeoutSeconds` (3600 s default, up to 86400 s). Suitable for long runs and `commit_granularity: window` backfills. Because Cloud Scheduler does not inject `X-CloudScheduler-ScheduleTime` into a Cloud Run Job container, each triggered execution generates a fresh UUIDv4 idempotency key unless a caller (such as Google Workflows) passes `--idempotency-key` as an argument override.
 
 2. **Call `clyote serve` with OIDC + serve token** (`deploy/gcp/cloud-run-service.yaml`):
    - **Target**: HTTP `POST https://clyote-serve-example-project.a.run.app/run` with an empty request body.

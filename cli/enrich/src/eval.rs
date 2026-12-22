@@ -62,7 +62,7 @@ const SCHEMA_VERSION: u64 = 1;
 pub struct EvalArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and destination
     /// documents itself.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub pipeline: Option<PathBuf>,
     /// The stage of the Pipeline to evaluate: its key under `enrich`. Needed only when the Pipeline
     /// holds more than one.

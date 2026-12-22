@@ -7,10 +7,10 @@ you keep next to your source manifest.
 ## See what a source offers
 
 ```sh
-clyote list streams --pipeline ./pipeline.yaml
+clyote list streams ./pipeline.yaml
 ```
 
-The output lists every stream the manifest declares, including streams a dynamic
+At a terminal the output is a table of the streams; with `--json`, or through a pipe, it lists every stream the manifest declares, including streams a dynamic
 resolver produces (`dynamic_streams`), each with `name`, `namespace`,
 `supported_sync_modes`, `cursor_field`, `primary_key`, and `json_schema`. A
 pipeline with `streams: []` makes `discover` list all of them. The list reflects
@@ -50,7 +50,7 @@ clyote create pipeline selected --source events \
   --destination-value format=parquet --dir ./pipelines-repo \
   --stream items --stream events:incremental --source-value page_size=50 --yes
 
-clyote validate --pipeline ./pipelines-repo/pipelines/selected/pipeline.yaml
+clyote validate ./pipelines-repo/pipelines/selected/pipeline.yaml
 ```
 
 An unknown name or unsupported mode is refused before any files are installed.

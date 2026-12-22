@@ -1,6 +1,7 @@
 //! `clyote status`: inspect one logical run through its pipeline-scoped
 //! commit pointer, or, with no run id, list the newest runs of the pipeline.
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::table;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 use uuid::Uuid;
@@ -8,7 +9,7 @@ use uuid::Uuid;
 #[derive(clap::Args)]
 pub(crate) struct StatusArgs {
     /// Pipeline document whose destination stores the commit pointer.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// The run `show run` names; `None` lists the newest ones.
     #[arg(skip)]
@@ -125,6 +126,10 @@ pub(crate) fn status(args: StatusArgs) -> ExitCode {
         );
     } else if let Some(run_id) = &run_id {
         print_run(run_id, &value);
+    } else if table::at_terminal() {
+        for line in person_run_lines(&value) {
+            println!("{line}");
+        }
     } else {
         for line in run_list_lines(&value) {
             println!("{line}");
@@ -151,7 +156,11 @@ fn one_stage(args: &StatusArgs, stage: &str, value: &serde_json::Value) -> ExitC
     if let Some(entry) = &entry
         && !args.json
     {
-        println!("{}", stage_line(entry));
+        if table::at_terminal() {
+            println!("{}", person_stage_line(entry));
+        } else {
+            println!("{}", stage_line(entry));
+        }
     }
     match super::stages::status(&pipeline, stage, args.json) {
         Ok(held) => {
@@ -661,6 +670,122 @@ fn run_list_lines(value: &serde_json::Value) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// A run listing as a person reads it at a terminal: times to the second, how long each run took,
+/// no exit code, and one line for each stage and stream.
+fn person_run_lines(value: &serde_json::Value) -> Vec<String> {
+    let runs = value["runs"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut lines = vec![format!(
+        "Runs of {}: {} shown{}",
+        value["pipeline_id"].as_str().unwrap_or_default(),
+        runs.len(),
+        if value["more"] == true {
+            "; older runs exist: see `list runs`"
+        } else {
+            ""
+        }
+    )];
+    if let Some(active) = value["active_run"].as_object() {
+        lines.push(format!(
+            "Running now: {} since {}, lease until {}",
+            active
+                .get("run_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default(),
+            to_the_second(&active["started_at"]),
+            to_the_second(&active["lease_deadline"]),
+        ));
+    }
+    if !runs.is_empty() {
+        let mut rows = vec![
+            ["STARTED", "TOOK", "STATE", "ROWS", "RUN ID", ""]
+                .map(str::to_owned)
+                .to_vec(),
+        ];
+        rows.extend(runs.iter().map(|run| {
+            vec![
+                to_the_second(&run["started_at"]),
+                took(&run["started_at"], &run["finished_at"]),
+                run["state"].as_str().unwrap_or("unknown").to_owned(),
+                table::cell(&run["rows"]),
+                run["run_id"].as_str().unwrap_or_default().to_owned(),
+                run["error_code"].as_str().unwrap_or_default().to_owned(),
+            ]
+        }));
+        lines.extend(table::aligned(&rows));
+    }
+    lines.extend(
+        value["stages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(person_stage_line),
+    );
+    for stream in value["streams"].as_array().map_or(&[][..], Vec::as_slice) {
+        lines.push(format!(
+            "Stream {}: last progress {}",
+            table::clean(stream["stream"].as_str().unwrap_or_default()),
+            stream["last_progress_at"].as_str().map_or_else(
+                || "not known".to_owned(),
+                |_| to_the_second(&stream["last_progress_at"])
+            ),
+        ));
+    }
+    lines
+}
+
+/// [`stage_line`] as a person reads it at a terminal.
+fn person_stage_line(stage: &serde_json::Value) -> String {
+    let run = &stage["last_run"];
+    if !run.is_object() {
+        return stage_line(stage);
+    }
+    format!(
+        "Stage {} ({}): {} at {}, took {}, rows {}{}",
+        stage["stage"].as_str().unwrap_or_default(),
+        stage["tool"].as_str().unwrap_or_default(),
+        run["state"].as_str().unwrap_or("unknown"),
+        to_the_second(&run["finished_at"]),
+        took(&run["started_at"], &run["finished_at"]),
+        run["rows"],
+        run["error_code"]
+            .as_str()
+            .map(|code| format!("  {code}"))
+            .unwrap_or_default(),
+    )
+}
+
+fn instant(value: &serde_json::Value) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|at| at.to_utc())
+}
+
+/// `2026-12-22 04:37:08Z`, or `-` where there is no time.
+fn to_the_second(value: &serde_json::Value) -> String {
+    instant(value).map_or_else(
+        || "-".to_owned(),
+        |at| at.format("%Y-%m-%d %H:%M:%SZ").to_string(),
+    )
+}
+
+/// How long a run took: `0.3 s`, `2 min 5 s`, `1 h 3 min`.
+fn took(started: &serde_json::Value, finished: &serde_json::Value) -> String {
+    let Some(millis) = instant(started)
+        .zip(instant(finished))
+        .map(|(started, finished)| (finished - started).num_milliseconds().max(0))
+    else {
+        return "-".to_owned();
+    };
+    let seconds = millis / 1000;
+    if seconds < 60 {
+        format!("{seconds}.{} s", millis % 1000 / 100)
+    } else if seconds < 3600 {
+        format!("{} min {} s", seconds / 60, seconds % 60)
+    } else {
+        format!("{} h {} min", seconds / 3600, seconds % 3600 / 60)
+    }
 }
 
 fn status_value(

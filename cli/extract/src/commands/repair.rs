@@ -109,7 +109,7 @@ impl DedupArg {
 #[derive(clap::Args, Clone)]
 pub(crate) struct PipelineArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
 }
 

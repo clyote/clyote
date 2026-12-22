@@ -12,7 +12,7 @@ The cadence is `interval_seconds: 20` next to `schedule: "* * * * *"` in the Pip
 | systemd timer, one `clyote run` per pull | `clyote-pull.service`, `clyote-pull.timer` | A new `clyote run` process every 20 seconds | The host already runs systemd and a serve process is not wanted. Each pull pays a process start, the source's TLS handshake and the control-store reads of a run. |
 | Loop container, one `clyote run` per pull | `pull-loop.sh` | A shell loop that starts `clyote run` every 20 seconds | A Deployment is wanted and the serve project is not. A Kubernetes CronJob cannot fire more than once a minute. |
 
-A local timer that triggers a long-lived serve process covers nothing the serve project does not already do. With `clyote serve --pipeline` (one Pipeline) each `POST /run` starts a `clyote run` child process, so a timer plus `curl` costs the same as the one-shot form, and the in-process interval loop of that mode answers only a Cloud Scheduler request. With `--serve-project` the process holds a timer for each listed Pipeline, so the timer is the serve process itself.
+A local timer that triggers a long-lived serve process covers nothing the serve project does not already do. With `clyote serve NAME` (one Pipeline) each `POST /run` starts a `clyote run` child process, so a timer plus `curl` costs the same as the one-shot form, and the in-process interval loop of that mode answers only a Cloud Scheduler request. With `--serve-project` the process holds a timer for each listed Pipeline, so the timer is the serve process itself.
 
 ## Layout
 
@@ -29,7 +29,7 @@ The files assume the bundle layout `pipelines/` beside `manifests/`:
 
 `clyote create manifest gtfs-realtime --from-registry --dir /etc/clyote` writes `manifests/gtfs-realtime/manifest.yaml` and `gtfs-realtime.pb` together, each checked against the index; or copy both from `sources/gtfs-realtime/<version>/`. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
 
-`clyote validate serve.yaml` checks the serve project offline; `clyote validate --pipeline pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
+`clyote validate serve.yaml` checks the serve project offline; `clyote validate pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
 
 ## What a pull that finds nothing new costs
 

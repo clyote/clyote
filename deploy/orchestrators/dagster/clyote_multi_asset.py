@@ -55,7 +55,7 @@ class ClyotePipelineConfig(Config):
 )
 def clyote_streams(context: AssetExecutionContext, config: ClyotePipelineConfig):
     key = next_idempotency_key(f"dagster-{context.run_id}", context.retry_number)
-    cmd = [config.clyote_bin, "run", "--pipeline", config.pipeline_path, "--idempotency-key", key, "--json"]
+    cmd = [config.clyote_bin, "run", config.pipeline_path, "--idempotency-key", key, "--json"]
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=os.environ.copy()
     )

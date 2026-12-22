@@ -17,4 +17,4 @@ TimeoutStopSec=15s
 EnvironmentFile=/etc/clyote/clyote.env
 MemoryMax=512M
 # `--json` prints one object: `idle: true` when the pull found nothing new.
-ExecStart=/usr/local/bin/clyote run --pipeline /etc/clyote/pipelines/transit-feeds/pipeline.yaml --json
+ExecStart=/usr/local/bin/clyote run /etc/clyote/pipelines/transit-feeds/pipeline.yaml --json

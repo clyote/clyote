@@ -39,7 +39,7 @@ EnvironmentFile=/etc/clyote/clyote.env
 MemoryMax=512M
 # The bundle is /etc/clyote: the Pipeline at pipelines/example-pipeline/pipeline.yaml and its source
 # manifest at manifests/<source id>/manifest.yaml, as `source.manifest` names it.
-ExecStart=/usr/local/bin/clyote run --pipeline /etc/clyote/pipelines/example-pipeline/pipeline.yaml --json
+ExecStart=/usr/local/bin/clyote run /etc/clyote/pipelines/example-pipeline/pipeline.yaml --json
 
 [Install]
 WantedBy=multi-user.target

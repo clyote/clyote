@@ -8,11 +8,9 @@ pub(super) fn plan_or_yes(plan: bool) -> OsString {
     if plan { "--plan" } else { "--yes" }.into()
 }
 
-/// The words of `clyote ops <verb> --json` on the Pipeline of the call.
-pub(super) fn ops_words(verb: &str, admitted: &Admitted) -> Vec<OsString> {
-    let mut argv = words(&[verb, "--json"]);
-    argv.push(path_flag("--pipeline", admitted.pipeline()));
-    argv
+/// The words of `clyote ops <verb> --json`; the Pipeline of the call ends them.
+pub(super) fn ops_words(verb: &str) -> Vec<OsString> {
+    words(&[verb, "--json"])
 }
 
 pub(super) fn ops_run(
@@ -34,12 +32,13 @@ pub(super) fn ops_clean(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let enabled = |name| arguments.value(name) == Some(&Value::Bool(true));
-    let mut argv = ops_words("clean", admitted);
+    let mut argv = ops_words("clean");
     for name in ["files", "cache", "retention_days", "timeout_seconds"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
     argv.extend(admitted.kept().map(|path| path_flag("--keep", path)));
     argv.push(plan_or_yes(!enabled("delete")));
+    name_pipeline(&mut argv, admitted);
     if !enabled("cache") {
         return ops_run(server, id, admitted, argv);
     }
@@ -70,11 +69,12 @@ pub(super) fn ops_migrate(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = ops_words("migrate", admitted);
+    let mut argv = ops_words("migrate");
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
     argv.push(plan_or_yes(
         arguments.value("plan") == Some(&Value::Bool(true)),
     ));
+    name_pipeline(&mut argv, admitted);
     ops_run(server, id, admitted, argv)
 }
 
@@ -85,11 +85,11 @@ pub(super) fn ops_iceberg(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["iceberg"]);
-    argv.push(path_flag("--pipeline", admitted.pipeline()));
     arguments.flag("retain_snapshots", "--retain-snapshots", &mut argv);
     argv.push(plan_or_yes(
         arguments.value("plan") == Some(&Value::Bool(true)),
     ));
+    name_pipeline(&mut argv, admitted);
     ops_run(server, id, admitted, argv)
 }
 
@@ -100,10 +100,11 @@ pub(super) fn ops_flat_parts(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = ops_words("flat-parts", admitted);
+    let mut argv = ops_words("flat-parts");
     if arguments.value("prune") == Some(&Value::Bool(true)) {
         argv.extend(words(&["--prune", "--yes"]));
     }
+    name_pipeline(&mut argv, admitted);
     ops_run(server, id, admitted, argv)
 }
 
@@ -115,7 +116,7 @@ pub(super) fn ops_repartition(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = ops_words("repartition", admitted);
+    let mut argv = ops_words("repartition");
     let out = admitted.path("out");
     if out.as_os_str().is_empty() {
         argv.push(path_flag("--from-plan", admitted.path("from_plan")));
@@ -126,6 +127,29 @@ pub(super) fn ops_repartition(
     }
     arguments.flag("stream", "--stream", &mut argv);
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    name_pipeline(&mut argv, admitted);
+    ops_run(server, id, admitted, argv)
+}
+
+/// `clyote ops history index`: a build, a removal or, with `collect`, a deletion; `plan` says what
+/// it would do. Only a deletion is asked about, and the guard has checked its typed confirmation.
+pub(super) fn ops_history_index(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    id: &Value,
+    admitted: &Admitted,
+) -> Result<Reply, Stop> {
+    let enabled = |name| arguments.value(name) == Some(&Value::Bool(true));
+    let mut argv = words(&["history", "index", "--json"]);
+    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
+    arguments.flag("collect", "--collect", &mut argv);
+    arguments.flag("remove", "--remove", &mut argv);
+    if enabled("plan") {
+        argv.push("--plan".into());
+    } else if enabled("collect") {
+        argv.push("--yes".into());
+    }
+    name_pipeline(&mut argv, admitted);
     ops_run(server, id, admitted, argv)
 }
 
@@ -138,7 +162,6 @@ pub(super) fn repair(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["repair", "--json"]);
-    argv.push(path_flag("--pipeline", admitted.pipeline()));
     for name in [
         "stream",
         "from",
@@ -157,6 +180,7 @@ pub(super) fn repair(
     argv.push(plan_or_yes(
         arguments.value("plan") == Some(&Value::Bool(true)),
     ));
+    name_pipeline(&mut argv, admitted);
     Ok(command_report(clyote(server, id, admitted, argv)?))
 }
 

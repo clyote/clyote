@@ -38,7 +38,7 @@ pub(crate) enum ListCommand {
         #[command(flatten)]
         name: PipelineName,
         /// Pipeline document whose destination stores the commit pointer.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         pipeline: Option<PathBuf>,
         /// The most runs to list, newest first (1 to 100).
         #[arg(long, default_value_t = 10)]
@@ -61,7 +61,8 @@ pub(crate) fn run(command: ListCommand, json: bool) -> ExitCode {
         ListCommand::Manifests { dir } => source::list_command(&dir, json),
         ListCommand::Destinations => destination::list_command(json),
         ListCommand::Streams { name, mut args } => {
-            match name.apply(&mut args.pipeline, "list streams", args.json || json) {
+            args.json |= json;
+            match name.apply(&mut args.pipeline, "list streams", args.json) {
                 Ok(()) => discover::discover(args),
                 Err(code) => code,
             }

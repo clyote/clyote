@@ -1,5 +1,6 @@
 //! The commands and options that have another name since 0.3.0. An old name is a usage error that
-//! says the new one; nothing runs under it. This module leaves with 0.4.0.
+//! says the new one; nothing runs under it. The one exception is [`HIDDEN_OPTION`]. This module
+//! leaves with 0.4.0.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -67,8 +68,17 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("attachments", "ops attachments"),
 ];
 
+/// The option that named the pipeline before it went by position. A command that takes the position
+/// still runs it, so that the schedules of 0.2.0 do not break: help and completions leave it out,
+/// and `help --json` marks it as deprecated. It is refused beside the position, and it leaves with
+/// 0.4.0. It stays in the help of the commands whose `[NAME]` is something other than the pipeline.
+pub const HIDDEN_OPTION: &str = "--pipeline";
+
 /// Every old option of a command, by the command's words: the option and its name now.
-pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[("ops migrate", "--dry-run", "--plan")];
+pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[
+    ("ops history index", "--apply", "--collect"),
+    ("ops migrate", "--dry-run", "--plan"),
+];
 
 /// The most words an old name has.
 const LONGEST: usize = 3;

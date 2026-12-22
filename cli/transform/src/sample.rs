@@ -23,7 +23,7 @@ use clyote_runtime::derived::publication::{ProductionPublication, output_runner_
 use clyote_runtime::derived::run::{NoHttp, OutputProducer, Relations, Stage, run_derived};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process, start_failed};
-use clyote_runtime::{limits, load, resources};
+use clyote_runtime::{limits, load, resources, table};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -296,6 +296,31 @@ fn print(args: &SampleArgs, found: &Found, console: &mut dyn Console) -> u8 {
             "Output {table}: {rows} row(s), the first {}.",
             shown.min(rows)
         ));
+        // At a terminal the table is the one `sample` of a source prints, cut to fit.
+        if table::at_terminal()
+            && let Some(batch) = first.first()
+            && let Ok(records) = batches_to_rows(&first)
+        {
+            let columns: Vec<String> = batch
+                .schema()
+                .fields()
+                .iter()
+                .map(|field| field.name().clone())
+                .collect();
+            let cells: Vec<Vec<String>> = records
+                .iter()
+                .map(|record| {
+                    columns
+                        .iter()
+                        .map(|column| table::cell(&record[column.as_str()]))
+                        .collect()
+                })
+                .collect();
+            for line in table::boxed(&columns, &cells, table::width()) {
+                console.out(&line);
+            }
+            continue;
+        }
         match pretty_format_batches(&first) {
             Ok(text) if !first.is_empty() => console.out(&text.to_string()),
             _ => {}

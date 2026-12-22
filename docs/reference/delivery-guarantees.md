@@ -832,8 +832,8 @@ Cells read yes, no, or condition. A condition names what must hold.
 | Layout options (`layout`, `empty_part`) | yes | no: unknown field at validation | no: unknown field at validation | no: unknown field at validation |
 | Events (`events`) | yes | no: unknown field at validation | no: unknown field at validation | no: unknown field at validation |
 | Iceberg (`table: iceberg`) | yes | condition: experimental, a `rest` catalog and Parquet; build with `iceberg-rest` | condition: experimental, as for S3, with an `abfss://` table location | no: `table` is refused at validation |
-| `status` | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) |
-| `state` (reset) | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) |
+| `status` | yes | yes | yes | yes |
+| `state` (reset) | yes | yes | yes | yes |
 | `serve` | yes | yes (readiness checks only; maintenance passes are Cloud Storage only) | yes (as for S3) | yes (as for S3) |
 
 `status`, `reset state`, `history` (`audit`, `index`) and `serve` open the commit
@@ -904,7 +904,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   does not say whether the last checkpoint landed. Run the pipeline again
   after `lease_deadline`; the next run starts from the state that the commit
   pointer holds.
-- **`clyote status` reads every compiled destination through `--pipeline`.** `clyote status`,
+- **`clyote status` reads every compiled destination a pipeline names.** `clyote status`,
   `clyote reset state`, `clyote serve`, and `clyote ops history` open the
   destination's commit control store through the destination contract for every adapter compiled
   into the binary (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`,

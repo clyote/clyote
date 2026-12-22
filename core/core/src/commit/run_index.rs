@@ -41,7 +41,9 @@ pub use collect::{
     collect_run_index, collect_run_index_counted, run_index_min_collect_age,
 };
 pub(super) use encode::{IndexAdditions, encode_run_index};
-pub use repair::{RunIndexReport, RunIndexStatus, index_run_history, remove_run_index};
+pub use repair::{
+    RunIndexReport, RunIndexStatus, index_run_history, plan_run_index, remove_run_index,
+};
 pub(super) use writer::{extend_for_archive, placeholder_index};
 
 /// Pointer schema version once `run_index` may be set. Binaries that predate the index accept only

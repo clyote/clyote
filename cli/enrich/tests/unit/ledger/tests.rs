@@ -288,6 +288,7 @@ fn a_crash_leaves_its_reservation_counted_until_it_is_released() {
     assert_eq!(over(live.reserve(600).unwrap_err()).used, 500);
 
     let store = ResultStore::new(shared.clone(), "");
+    assert_eq!(reserved_in(&store, "dead").unwrap(), 500);
     assert_eq!(release_in(&store, "dead").unwrap(), 500);
     assert_eq!(release_in(&store, "dead").unwrap(), 0, "released once");
     assert_eq!(release_in(&store, "never-ran").unwrap(), 0);

@@ -6,7 +6,7 @@ manifest by id, and `clyote create pipeline --source pokeapi` copies the shipped
 outside the image and deploy a service with this command (all names are placeholders):
 
 ```sh
-clyote serve --pipeline gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
+clyote serve gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
 ```
 
 The runtime service account needs permission to read the configuration objects. Each service
@@ -31,7 +31,7 @@ mirrors the bucket's hidden area: `config/` holds the bundle (`pipelines/` and
 selector resolves there:
 
 ```sh
-clyote run --pipeline pokeapi        # ~/.config/clyote/config/pipelines/pokeapi.yaml
+clyote run pokeapi        # ~/.config/clyote/config/pipelines/pokeapi.yaml
 ```
 
 A `clyote create pipeline` repository is the `config/` bundle: place it at `<root>/config/` locally, or
@@ -41,7 +41,7 @@ A Pipeline document holds its source and destination blocks, the stream selectio
 limits, and output settings:
 
 ```sh
-clyote run --pipeline <pipeline-document>
+clyote run <pipeline-document>
 ```
 
 A selector with a path (an absolute or relative path, or a `gs://` URI) is used as written.

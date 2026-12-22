@@ -22,7 +22,7 @@ Validation rules (`core/core/src/interval.rs`):
 
 ## Request loop behavior in `clyote serve`
 
-In single-pipeline mode (`clyote serve --pipeline <path>`), the interval loop (`cli/extract/src/commands/serve/interval.rs`) runs when `POST /run` carries Cloud Scheduler headers (`X-CloudScheduler: true` and `X-CloudScheduler-ScheduleTime`). Non-scheduled `POST /run` calls still execute once.
+In single-pipeline mode (`clyote serve <path>`), the interval loop (`cli/extract/src/commands/serve/interval.rs`) runs when `POST /run` carries Cloud Scheduler headers (`X-CloudScheduler: true` and `X-CloudScheduler-ScheduleTime`). Non-scheduled `POST /run` calls still execute once.
 
 1. **Schedule and deterministic jitter.** Each start `k` in `0 .. period / interval_seconds` targets `request_start + jitter + k * interval_seconds`, anchored to the request start so drift does not accumulate. Jitter is deterministic per pipeline: `sha256(pipeline_id)[..8 bytes] mod min(5000 ms, interval_ms / 4)` (zero when the bound is `<= 1 ms`), spreading concurrent pipelines without breaking redelivery stability. Starts stop once the offset exceeds the request deadline (`1800 s` default).
 2. **Invocation keys.** Start `k` uses `chained_idempotency_key(base_key, k + 1)` derived from `scheduler:<ScheduleTime>`. A redelivered scheduler request maps to the same keys: completed data runs return `reused: true`, and idle runs execute again with no duplicate commit.
@@ -39,4 +39,4 @@ In single-pipeline mode (`clyote serve --pipeline <path>`), the interval loop (`
 
 ## Single-pipeline vs. multi-pipeline hosting
 
-Single-pipeline `clyote serve --pipeline <path>` does **not** include an in-process timer flag (no `--interval-timer`). Outside Cloud Scheduler, trigger `POST /run` from an external scheduler or host pipelines with `clyote serve --serve-project <serve.yaml>`, which runs an in-process timer loop per listed pipeline using `interval_seconds` (or the uniform period of `schedule`). See [Kubernetes deployment](../operations/kubernetes.md) and [Multi-pipeline serve](multi-pipeline-serve-2026-11-21.md).
+Single-pipeline `clyote serve <path>` does **not** include an in-process timer flag (no `--interval-timer`). Outside Cloud Scheduler, trigger `POST /run` from an external scheduler or host pipelines with `clyote serve --serve-project <serve.yaml>`, which runs an in-process timer loop per listed pipeline using `interval_seconds` (or the uniform period of `schedule`). See [Kubernetes deployment](../operations/kubernetes.md) and [Multi-pipeline serve](multi-pipeline-serve-2026-11-21.md).

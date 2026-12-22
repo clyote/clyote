@@ -408,6 +408,31 @@ fn export_from_store<S: CommitControlPort>(
     }
 }
 
+/// Says on standard error that rows were left unprinted, how many, and how to get them: the
+/// output is the rows alone, so a program that reads it sees the same bytes as before.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn say_what_was_left(printed: u64, total: u64, json: bool) {
+    if printed >= total {
+        return;
+    }
+    let message = format!(
+        "Printed {printed} of {total} rows. For all of them, add --max-records {total}, or write the files with --out DIR."
+    );
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "severity": "WARNING",
+                "printed": printed,
+                "total": total,
+                "message": message,
+            })
+        );
+    } else {
+        eprintln!("{message}");
+    }
+}
+
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn part_format(object_path: &str, default_format: DestinationFormat) -> DestinationFormat {
     if object_path.ends_with(".parquet") {
@@ -759,7 +784,7 @@ fn export_to_directory<S: CommitControlPort>(
         for report in &stream_reports {
             println!(
                 "Stream {}: {} part(s), {} bytes, {} record(s) -> {}",
-                report["stream"].as_str().unwrap_or_default(),
+                clyote_runtime::table::clean(report["stream"].as_str().unwrap_or_default()),
                 report["parts"],
                 report["bytes"],
                 report["records"],
@@ -948,6 +973,12 @@ fn export_to_jsonl<S: CommitControlPort>(
             Some("Could not flush standard output."),
         ));
     }
+    let total: u64 = selected
+        .iter()
+        .flat_map(|stream| &stream.objects)
+        .map(|object| object.records)
+        .sum();
+    say_what_was_left(emitted as u64, total, json);
 
     Ok(ExitCode::from(EXIT_SUCCESS))
 }

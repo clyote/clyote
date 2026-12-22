@@ -1,4 +1,4 @@
-use super::DiscoverArgs;
+use super::{DiscoverArgs, stream_lines};
 use clap::Parser;
 use clyote_core::execution::PipelineLimits;
 use std::time::Duration;
@@ -53,4 +53,23 @@ fn discover_refuses_removed_limit_flags() {
             "{flag} must be refused"
         );
     }
+}
+
+#[test]
+fn at_a_terminal_the_streams_are_a_table() {
+    let catalog = serde_json::json!({"streams": [{
+        "name": "pokemon",
+        "namespace": null,
+        "supported_sync_modes": ["full_refresh"],
+        "primary_key": [["id"], ["owner", "login"]],
+        "cursor_field": null,
+        "json_schema": {"properties": {"name": {}, "url": {}}},
+    }]});
+    assert_eq!(
+        stream_lines(&catalog),
+        [
+            "STREAM   SYNC MODES    PRIMARY KEY      CURSOR  FIELDS",
+            "pokemon  full_refresh  id, owner.login  -       2",
+        ]
+    );
 }

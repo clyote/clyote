@@ -94,7 +94,12 @@ enum Command {
     /// Run one operation of a stage over a small labelled set for two or more models, and print each
     /// model's agreement with the labels and what it cost. This calls the models and counts against the
     /// token limits; it writes no output table.
-    Eval(Box<EvalArgs>),
+    Eval {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<EvalArgs>,
+    },
     // The child that `clyote ops clean --cache` starts; it is not typed by a person.
     #[command(
         hide = true,
@@ -279,7 +284,13 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Err(code) => code,
             }
         }
-        Command::Eval(args) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
+        Command::Eval { name, mut args } => {
+            let quiet = args.json || cli.quiet;
+            match name.apply(&mut args.pipeline, "enrich eval", quiet) {
+                Ok(()) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
+                Err(code) => code,
+            }
+        }
         Command::Status(args) => status(&args),
         Command::Validate {
             name,
@@ -299,7 +310,17 @@ fn dispatch(cli: Cli) -> ExitCode {
             }
         }
         Command::Describe(args) => describe(&args),
-        Command::Taxonomy { command } => taxonomy(&command),
+        Command::Taxonomy { mut command } => {
+            let words = command.words();
+            let (documents, json) = command.documents();
+            match documents
+                .name
+                .apply(&mut documents.pipeline, words, json || cli.quiet)
+            {
+                Ok(()) => taxonomy(&command),
+                Err(code) => code,
+            }
+        }
         // Hidden, so the wrapper does not observe it: it keeps its span here.
         Command::Cache { command } => {
             clyote_runtime::telemetry::command("enrich.cache.prune", || cache(&command))

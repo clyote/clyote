@@ -412,7 +412,7 @@ that tells them apart and is not checked.
 
 ### Migrating a destination
 
-`clyote ops migrate --pipeline <file>` moves a destination to the current version in place. When
+`clyote ops migrate <file>` moves a destination to the current version in place. When
 the document declares stages (`transform`, `enrich`), the same command moves them too: see
 [Stages](#stages). One
 command does it for every destination type that can be migrated. It asks first at a terminal and
@@ -482,7 +482,7 @@ each output table through the pipeline `<stage>--<table>`. Release 0.1.7 left ea
 object store or table like any other pipeline: the stage's pipeline holds the commit that advanced
 the origin cursor and no rows, and an output holds its rows with the control columns, so the retired
 `_clyote_data_json` among them. All of them read as version 2 and are refused. `clyote ops migrate
---pipeline <file>` over the document that declares the stage moves them in the same command and the
+<file>` over the document that declares the stage moves them in the same command and the
 same way as the Pipeline's own destination: the parts of an output are rewritten (a table is
 renamed), and for the stage's own pipeline, which holds no rows, the version is recorded. The report
 lists each pipeline under `stages`. A stage or output that never ran is reported as holding nothing
@@ -621,7 +621,7 @@ destination. This is what the contract guarantees for them today, and the test t
   `cli/enrich/tests/golden/stage_column_names.json` pins all thirteen names, and
   `stage_column_names_golden` fails when one is added, renamed or dropped.
 
-Migration: `clyote ops migrate --pipeline <file>` over the document that declares a stage moves the
+Migration: `clyote ops migrate <file>` over the document that declares a stage moves the
 stage's own pipeline and each output pipeline `<stage>--<table>` with the Pipeline's own destination
 (see [Stages](#stages)); give it the file that declares the stage.
 

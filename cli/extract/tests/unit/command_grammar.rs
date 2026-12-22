@@ -1,5 +1,6 @@
 //! The grammar of the `clyote` command, proven on the tree a person sees: a verb first, one verb per
-//! action, no synonym, no vendor name, one meaning per option, and an answer for each old name.
+//! action, no synonym, no vendor name, one meaning per option, one visible way to name the pipeline,
+//! and an answer for each old name.
 //!
 //! The tree of `clyote` comes from the parser. The commands another surface runs come from that
 //! surface's golden `help --json`, filtered as `help` filters them.
@@ -103,6 +104,15 @@ const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
 /// Commands whose second word is spelled like a verb and is in the grammar's table: one run, and
 /// taking the server out of a client.
 const THINGS: &[&str] = &["show run", "mcp remove"];
+
+/// The commands whose `NAME` is not the pipeline, so `--pipeline` names it.
+const NAMES_ANOTHER: &[&str] = &[
+    "create stage",
+    "remove stage",
+    "show run",
+    "detect pagination",
+    "infer schema",
+];
 
 /// One command: its words, and what `help --json` says of it.
 struct Entry {
@@ -270,6 +280,52 @@ fn a_shared_option_has_one_meaning() {
 }
 
 #[test]
+fn the_pipeline_is_named_by_position_and_one_way() {
+    let mut another = BTreeSet::new();
+    for entry in tree() {
+        let path = entry.path();
+        // One word for the name, wherever a command takes one.
+        for argument in &entry.arguments {
+            if argument["positional"].is_string() {
+                assert!(
+                    !matches!(
+                        argument["value_name"].as_str(),
+                        Some("PIPELINE" | "MANIFEST")
+                    ),
+                    "`{path}`: {argument}"
+                );
+            }
+        }
+        let Some(option) = entry
+            .arguments
+            .iter()
+            .find(|argument| argument["long"] == clyote_runtime::renamed::HIDDEN_OPTION)
+        else {
+            continue;
+        };
+        // Shown only where the name is something else; elsewhere it is the option of 0.2.0, left
+        // out of the help, beside the position.
+        if option["deprecated"] == true {
+            assert!(
+                entry
+                    .arguments
+                    .iter()
+                    .any(|argument| argument["positional"] == "name"
+                        && argument["value_name"] == "NAME"),
+                "`{path}` hides {option} and takes no position"
+            );
+        } else {
+            another.insert(path);
+        }
+    }
+    let expected: BTreeSet<String> = NAMES_ANOTHER
+        .iter()
+        .map(|path| (*path).to_owned())
+        .collect();
+    assert_eq!(another, expected, "these show `--pipeline`");
+}
+
+#[test]
 fn each_old_name_answers_with_a_command_that_exists() {
     let paths: BTreeSet<String> = tree().iter().map(Entry::path).collect();
     // A word that only groups others, such as `show`, is a command too.
@@ -300,10 +356,9 @@ fn plan_is_the_only_option_that_writes_nothing() {
     let tree = tree();
     for entry in &tree {
         for argument in &entry.arguments {
-            assert_ne!(
-                argument["long"].as_str(),
-                Some("--dry-run"),
-                "{}",
+            assert!(
+                !matches!(argument["long"].as_str(), Some("--dry-run" | "--apply")),
+                "{}: {argument}",
                 entry.path()
             );
         }
@@ -333,11 +388,6 @@ const NOT_ASKING: &[&str] = &["run", "serve", "enrich", "ops"];
 /// Commands that change something and lack `--plan` or `--yes`: which, and why.
 const WITHOUT: &[(&str, &[&str], &str)] = &[
     (
-        "enrich ledger release",
-        &["--plan", "--yes"],
-        "takes back the token reservation of the one entry named, and touches no data",
-    ),
-    (
         "ops attachments sync",
         &["--plan", "--yes"],
         "copies the attachments of one pinned generation, as `run` copies rows: it deletes nothing",
@@ -346,11 +396,6 @@ const WITHOUT: &[(&str, &[&str], &str)] = &[
         "ops flat-parts",
         &["--plan"],
         "what it would copy, delete or merge is known only by doing it; --prune and --compact ask",
-    ),
-    (
-        "ops history index",
-        &["--plan", "--yes"],
-        "writes nothing with --collect until --apply, which deletes only index objects no pointer reaches",
     ),
 ];
 

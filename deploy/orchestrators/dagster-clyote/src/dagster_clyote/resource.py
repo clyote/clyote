@@ -75,12 +75,12 @@ class ClyoteResource(ConfigurableResource):
         retry_number: int = 0,
         log: Optional[Callable[[str], None]] = None,
     ) -> ClyoteRun:
-        """Run `clyote run --pipeline <pipeline_path> --idempotency-key <key> --json` and classify it."""
+        """Run `clyote run <pipeline_path> --idempotency-key <key> --json` and classify it."""
         try:
             key = next_idempotency_key(f"dagster-{dagster_run_id}", retry_number)
         except ValueError as error:
             raise Failure(description=str(error), allow_retries=False) from error
-        command = [self.clyote_bin, "run", "--pipeline", pipeline_path, "--idempotency-key", key, "--json"]
+        command = [self.clyote_bin, "run", pipeline_path, "--idempotency-key", key, "--json"]
         attempts = max(1, self.busy_attempts)
         for attempt in range(attempts):
             returncode, stdout, stderr = self._spawn(command)

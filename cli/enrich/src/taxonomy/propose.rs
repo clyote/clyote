@@ -40,7 +40,7 @@ pub struct ProposeArgs {
     #[arg(long)]
     pub operation: Option<String>,
     /// The taxonomy's name. Default: the name in the approved file, else the file's name.
-    #[arg(long)]
+    #[arg(id = "taxonomy_name", long = "name", value_name = "NAME")]
     pub name: Option<String>,
     /// The version of the draft. Default: the approved file's version plus one, or 1.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]

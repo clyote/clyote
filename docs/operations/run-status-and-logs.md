@@ -159,7 +159,7 @@ for the compatibility and replay guidance.
 ## Listing the newest runs
 
 ```sh
-clyote list runs --pipeline PIPELINE_FILE --limit 20 --json
+clyote list runs PIPELINE_FILE --limit 20 --json
 ```
 
 The list holds up to `--limit` runs (1 to 100, default 10), newest first, each with `run_id`,
@@ -169,7 +169,7 @@ terminal record of each listed run, and the archive segments only when the point
 holds fewer runs than asked for. A run that found nothing new stores no record, so it is not listed.
 `exit_code` is derived from the stored outcome (`succeeded` 0, `failed` 3, `cancelled` 4) and is not
 a stored field. For the committed state of each stream (the last run, the output schema and the
-cursor) use `clyote show state --pipeline PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
+cursor) use `clyote show state PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
 
 ## Runs with nothing new
 
@@ -590,7 +590,7 @@ value.
 
 ```sh
 cargo run --locked -p clyote -- reset state \
-  --pipeline PIPELINE_FILE \
+  PIPELINE_FILE \
   --stream items \
   --yes
 ```

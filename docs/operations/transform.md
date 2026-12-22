@@ -99,7 +99,7 @@ WHERE order_id IS NOT NULL
 ```
 
 ```sh
-clyote run --pipeline pipelines/orders-derived/pipeline.yaml --idempotency-key "orders-derived-${RUN_DATE}" --json
+clyote run pipelines/orders-derived/pipeline.yaml --idempotency-key "orders-derived-${RUN_DATE}" --json
 ```
 
 The SQL reads each stream as a relation with the columns the stream declares (`columns`), or the Parquet file's own
@@ -134,9 +134,9 @@ them in order, and the second reads the committed view of the first:
 
 ```sh
 # 1. Extract and load the origin pipeline.
-clyote run --pipeline pipelines/pokeapi/pipeline.yaml --idempotency-key "pokeapi-${RUN_DATE}"
+clyote run pipelines/pokeapi/pipeline.yaml --idempotency-key "pokeapi-${RUN_DATE}"
 # 2. Transform what step 1 committed.
-clyote run --pipeline pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}"
+clyote run pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}"
 ```
 
 When one Pipeline holds both the extraction and its stages, `clyote run` does both: see
@@ -246,7 +246,7 @@ transform:
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
 - **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
   output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate
-  --pipeline <file>`, given the document that declares the stage, has moved them (see
+  <file>`, given the document that declares the stage, has moved them (see
   [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the bundle
@@ -300,16 +300,16 @@ refused with `CLY-STAGE-BELONGS-IN-ORIGIN`: the stage is written in the Pipeline
 ## Running one stage
 
 ```sh
-clyote run --stage pokeapi-derived --pipeline pipelines/pokeapi-derived/pipeline.yaml --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
+clyote run pipelines/pokeapi-derived/pipeline.yaml --stage pokeapi-derived --idempotency-key "pokeapi-derived-${RUN_DATE}" --json
 ```
 
-`run --stage` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: `--pipeline`, a Pipeline whose `source` and `destination` blocks name
+`run --stage` runs one stage over what is committed, without extracting. It takes the same document as `clyote run`: a Pipeline whose `source` and `destination` blocks name
 their manifests in the bundle. The Pipeline must hold a
 `transform` stage on a `files` or `view` source with a GCS destination.
 
 | Flag | Meaning |
 | --- | --- |
-| `--pipeline` | The Pipeline document, as for `clyote run`. |
+| `NAME` (argument) | The Pipeline, by name or file, as for `clyote run`. |
 | `--idempotency-key` | Names the run: a run started again with the same key returns the outcome of the first. Without it a key is generated and printed. The logical run ID is the UUID v5 of the pipeline and the key, the same derivation as `clyote run`. |
 | `--json` | Print the result, or the failure, as one JSON object. |
 | `--memory-limit-bytes` | The memory budget of the process, as for `clyote run`. Run limits (`limits.*`) and batching resources (`resources.batch_records`, `resources.batch_bytes`, `resources.record_bytes`, `resources.parent_cache_bytes`) live in the Pipeline document (a transform stage defaults `limits.max_records` to 1000000 and `limits.max_total_bytes` to 256 MiB). |
@@ -342,8 +342,8 @@ and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `
 The `clyote` executable of a default build holds the transform stage.
 
 ```sh
-clyote run --pipeline pipelines/pokeapi-derived/pipeline.yaml --json        # extraction, then stages
-clyote validate --pipeline pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
+clyote run pipelines/pokeapi-derived/pipeline.yaml --json        # extraction, then stages
+clyote validate pipelines/pokeapi-derived/pipeline.yaml --json   # offline, stages included
 ```
 
 The extract and load code (`clyote-extract`) has no dependency on `clyote-transform`, `clyote-transform-cli` or DataFusion;
@@ -457,7 +457,7 @@ Iceberg.
 Run a transform stage in response to upstream commits:
 
 ```sh
-clyote serve --pipeline pipelines/derived/pipeline.yaml --rules downstream.json
+clyote serve pipelines/derived/pipeline.yaml --rules downstream.json
 ```
 
 The rules file is a JSON array. Each rule names an upstream pipeline, its
@@ -489,12 +489,12 @@ Use an authenticated HTTPS ingress for external delivery.
 ## Checking a stage
 
 ```sh
-clyote validate --pipeline pipelines/orders-derived/pipeline.yaml
-clyote validate --pipeline pipelines/orders-derived/pipeline.yaml --stage orders-derived --json
+clyote validate pipelines/orders-derived/pipeline.yaml
+clyote validate pipelines/orders-derived/pipeline.yaml --stage orders-derived --json
 ```
 
 `clyote validate` is the check for a CI job that must reject a bad pipeline or SQL before a deploy. It takes the
-document flag of `clyote run` (`--pipeline`) and `--json`. It works
+pipeline argument of `clyote run` and `--json`. It works
 offline: it opens no store, sends no request and takes no lease, so it needs no bucket, no credential and no origin. It
 exits with `0` when the documents are valid and `2` when they are not, and prints nothing
 on standard output for a failure.
@@ -574,7 +574,7 @@ join the two inside a transform stage: a survey and its survey_memos usually arr
 Join the two derived tables on the survey id in a BigQuery view. Select no names or
 attributes in either query.
 
-Run `clyote validate --pipeline <pipeline document>` in the project to plan it offline. Append
+Run `clyote validate <pipeline document>` in the project to plan it offline. Append
 deduplication keeps the newest row per key and does not retract rows.
 
 ## Post-commit publications and build features
@@ -599,8 +599,8 @@ output) and domain events (`events` in the stage's `output`) after each output r
 Parquet file (every common codec, brotli included) in place of the committed input, and touches no cloud storage.
 
 ```sh
-clyote sample --pipeline pipelines/orders-derived/pipeline.yaml --stage orders-derived
-clyote sample --pipeline pipelines/orders-derived/pipeline.yaml --stage orders-derived --input raw.parquet
+clyote sample pipelines/orders-derived/pipeline.yaml --stage orders-derived
+clyote sample pipelines/orders-derived/pipeline.yaml --stage orders-derived --input raw.parquet
 ```
 
 ## A transform stage
@@ -775,7 +775,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   `CLYOTE_DEDUP_SPILL_MAX_BYTES` as the setting to raise. With no directory it can write, the merge is in memory and a
   table that does not fit its buffer stops the output run with `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`.
 - Measured on the audit's workload (rows of 365 bytes, one projection that keeps every row and one aggregation into
-  50 groups, both `append_deduped` to a local directory), with `clyote run --pipeline` and no other flag or
+  50 groups, both `append_deduped` to a local directory), with `clyote run NAME` and no other flag or
   variable, on macOS: the peak resident memory is 127 MiB at 100 thousand rows and 128 to 138 MiB at 400 thousand,
   and the peak heap stays between 30 and 40 MiB from 20 to 400 thousand rows (`cli/transform/tests/memory.rs`; in the debug build of that test on Linux it moves between 30 and 52 MiB from 35 to 280 thousand rows, with the size of the input and not with its growth, and the test holds the highest peak of the larger runs to 1.25 times the highest of the smaller ones). One
   million rows need about 1.5 GiB of spill, so they stop at the default limit and pass with

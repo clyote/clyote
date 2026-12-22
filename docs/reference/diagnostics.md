@@ -153,7 +153,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-CLI-PIPELINE-REQUIRED` | Provide --pipeline. | Add --pipeline <file> with the path of the Pipeline document. |
+| `CLY-CLI-PIPELINE-REQUIRED` | Name the pipeline. | Give its name or its file after the command, as in clyote run NAME. |
 
 ## clickhouse
 
@@ -182,7 +182,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-COMMAND-MOVED` | A command that moved to another path or under clyote ops was invoked on clyote, which refuses it with exit code 2 and names where it moved. | Run the command the message names: the same command with clyote ops, or the new path under source, destination or pipeline. |
 | `CLY-COMMAND-NOT-COMPILED` | A command exists in this release but was compiled out of this build, so it refuses with exit code 2 and names the Cargo feature. | Rebuild with the named Cargo feature enabled, or install a release binary that includes it. |
 
 ## commit
@@ -201,24 +200,24 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-COMMIT-GRANULARITY-INVALID` | commit_granularity window needs a stream that is not a child or partitioned by routers, with a stepped datetime cursor (cursor_sync with a step). | Use commit_granularity window only on a stream that is not a child and has no routers, with a stepped datetime cursor (cursor_sync with a step). |
 | `CLY-COMMIT-HISTORY-READ-CANCELLED` | Reading the commit history was cancelled before it finished. | Run the command again; reading the history writes nothing. |
 | `CLY-COMMIT-HISTORY-READ-DEADLINE-EXCEEDED` | Reading the commit history did not finish within its deadline. | Retry, or narrow the range of history the command reads. |
-| `CLY-COMMIT-HISTORY-READ-INVALID-SEGMENT` | A segment of the commit history fails verification or cannot be decoded. | Run clyote ops history audit --pipeline <file> to name the segment that fails, and restore the control store from a copy if it is damaged. |
+| `CLY-COMMIT-HISTORY-READ-INVALID-SEGMENT` | A segment of the commit history fails verification or cannot be decoded. | Run clyote ops history audit NAME to name the segment that fails, and restore the control store from a copy if it is damaged. |
 | `CLY-COMMIT-HISTORY-READ-STORAGE-FAILED` | The control store failed while a segment of the commit history was read. | Check storage availability and permissions, then retry. |
 | `CLY-COMMIT-HISTORY-READ-UNREGISTERED-DESTINATION` | The commit history names a destination type this process has not registered. | Use a build that includes the destination type the history names, or run the command from the release that wrote it. |
 | `CLY-COMMIT-INCREMENTAL-REQUIRES-APPEND` | An incremental stream must be committed with an append write mode. | Use append or append_deduped for the incremental stream. |
 | `CLY-COMMIT-INVALID-LEASE-POLICY` | The lease duration and renewal settings are outside their allowed ranges. | Check the lease duration and renewal settings. |
 | `CLY-COMMIT-INVALID-PIPELINE-ID` | The pipeline id cannot name a control path. | Give the pipeline an id of lowercase letters, digits, hyphens and underscores, with no path separator or dot-segment. |
-| `CLY-COMMIT-INVALID-POINTER` | The commit pointer cannot be decoded or fails its own consistency checks. | Check that the control location is the one this pipeline wrote and run clyote ops history audit --pipeline <file> to see what fails; do not edit the pointer. |
+| `CLY-COMMIT-INVALID-POINTER` | The commit pointer cannot be decoded or fails its own consistency checks. | Check that the control location is the one this pipeline wrote and run clyote ops history audit NAME to see what fails; do not edit the pointer. |
 | `CLY-COMMIT-INVALID-PREPARED-OUTPUT` | What the run staged does not match what it declared to commit, so nothing is committed and the state does not move. | Nothing was committed and the state did not move. Run again; if it repeats, check the destination's schema and format against the stream. |
 | `CLY-COMMIT-LEASE-ALREADY-HELD` | Another run holds the pipeline's lease. | Wait for that run to end, or for its lease to expire. |
 | `CLY-COMMIT-LEASE-EXPIRED` | The run's lease expired before its commit, so the commit is refused. | Run again; the next run starts from the committed state. |
 | `CLY-COMMIT-OUTCOME-UNKNOWN` | A conditional commit pointer write may have landed, but its result could not be verified. | Verify the run with `clyote status` before retrying. |
 | `CLY-COMMIT-POINTER-TOO-LARGE` | The commit pointer would exceed its size limit. | At preflight, standard error names the pointer's bytes and the streams with the largest cursor states: select fewer incremental streams, or split the pipeline. |
-| `CLY-COMMIT-PROVIDER-RECONCILIATION-REQUIRED` | The destination holds the effect of an earlier run that control state does not record yet; it must be reconciled first. | Run clyote status --pipeline <file> to see what the earlier run did, and reconcile the destination with it before you run again. |
+| `CLY-COMMIT-PROVIDER-RECONCILIATION-REQUIRED` | The destination holds the effect of an earlier run that control state does not record yet; it must be reconciled first. | Run clyote status NAME to see what the earlier run did, and reconcile the destination with it before you run again. |
 | `CLY-COMMIT-RENEWAL-TOO-EARLY` | A lease renewal was requested before its renewal interval had passed. | Run again; a lease renews only after its renewal interval has passed. |
 | `CLY-COMMIT-RUN-ALREADY-TERMINAL` | The run already has a terminal outcome, which a later write cannot change. | Start a new run with a new idempotency key; this run already ended and its outcome cannot change. |
 | `CLY-COMMIT-RUN-INDEX-UNAVAILABLE` | The commit pointer predates the run index, so there is no index to collect. | Run the pipeline once with this release so the commit pointer gains its run index, then repeat the command. |
-| `CLY-COMMIT-RUN-RECORD-INTEGRITY` | A run record does not match the digest or size that control state records for it. | Run clyote ops history audit --pipeline <file> to find the damaged record, and restore the control store from a copy; do not edit records. |
-| `CLY-COMMIT-RUN-RECORD-INVALID` | A run record cannot be decoded or lacks a required field. | Run clyote ops history audit --pipeline <file> to find the record, and restore the control store from a copy if it is damaged. |
+| `CLY-COMMIT-RUN-RECORD-INTEGRITY` | A run record does not match the digest or size that control state records for it. | Run clyote ops history audit NAME to find the damaged record, and restore the control store from a copy; do not edit records. |
+| `CLY-COMMIT-RUN-RECORD-INVALID` | A run record cannot be decoded or lacks a required field. | Run clyote ops history audit NAME to find the record, and restore the control store from a copy if it is damaged. |
 | `CLY-COMMIT-SINGLE-STREAM-REQUIRED` | The requested commit needs a pipeline that selects exactly one stream. | Select exactly one stream in the pipeline, or use a pipeline file that selects one. |
 | `CLY-COMMIT-STAGING-LIMIT-EXCEEDED` | A staging listing holds more objects than the operation may retain, so garbage collection deletes nothing. | Nothing was deleted. Run clyote ops clean --max-objects with a larger limit, or narrow the scope, then run it again. |
 | `CLY-COMMIT-STORE-FAILURE` | The control store failed or refused a read or a write. The provider's text is never printed. | Check storage availability and permissions, then retry. |
@@ -250,8 +249,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-CONTRACT-FORMER-NAME-STORE` | The destination holds the control state of a store that a 0.1.x release wrote under the product's former name, and none of its own, so this run refuses. | Written by a 0.1.x release under the former name. Clyote does not read or migrate it: use a 0.1.x binary to read it, or write to a new location. |
-| `CLY-CONTRACT-MIGRATION-IDENTITY-UNAVAILABLE` | A stream of the destination holds data but its output identity or schema document is missing, so its parts cannot be migrated. | Restore the identity records of the stream or reset the stream, then run clyote ops migrate --pipeline <file> again. |
-| `CLY-CONTRACT-MIGRATION-REQUIRED` | The destination holds data written under an older output contract version, so this run, repair or companion refuses before it writes. | Run clyote ops migrate --pipeline <file>, which moves the destination and the stages the file declares to the current output contract version in place. |
+| `CLY-CONTRACT-MIGRATION-IDENTITY-UNAVAILABLE` | A stream of the destination holds data but its output identity or schema document is missing, so its parts cannot be migrated. | Restore the identity records of the stream or reset the stream, then run clyote ops migrate NAME again. |
+| `CLY-CONTRACT-MIGRATION-REQUIRED` | The destination holds data written under an older output contract version, so this run, repair or companion refuses before it writes. | Run clyote ops migrate NAME, which moves the destination and the stages the file declares to the current output contract version in place. |
 | `CLY-CONTRACT-MIGRATION-UNSUPPORTED` | This destination type or publication cannot be moved to the current output contract version in place. | An Iceberg-published destination is not migrated in place: publish the stream to a new table, as the output says, or keep running the earlier release. |
 | `CLY-CONTRACT-VERSION-NEWER` | The destination holds data written under a newer output contract version than this build writes, so this run, repair or companion refuses before it writes. | This destination was written by a newer version: upgrade this binary and its companions to that release, then run again. Nothing was changed. |
 
@@ -528,7 +527,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-TEMPLATE` | A template or expression in the source is outside the supported grammar, or reads a value its place does not allow. | Rewrite the template or expression in the supported grammar, and read only values its place allows. |
 | `CLY-EXECUTION-TEMPLATE-UNSUPPORTED` | A template uses a name, function, filter, test, method or statement outside the engine's supported set, or reads config without naming a key. | Rewrite the template with the forms in docs/compatibility/template-engine-supported-set.md. |
 | `CLY-EXECUTION-TOKEN-POOL-EXHAUSTED` | Every credential of a token pool was refused with an authentication failure, so the run has none left to send with. | Replace the refused credentials and run again. |
-| `CLY-EXECUTION-UNKNOWN` | A source operation failed and its error carries no registered code. | Read the log lines of the failed run for the step and the cause, and run clyote check --pipeline <file> to test the source. |
+| `CLY-EXECUTION-UNKNOWN` | A source operation failed and its error carries no registered code. | Read the log lines of the failed run for the step and the cause, and run clyote check NAME to test the source. |
 | `CLY-EXECUTION-UNSAFE-REQUEST` | A request would carry a secret or an unsafe value where the source places it, so the request is refused. | Put the secret in a header or body field the manifest allows, not in the URL; add the host to network.allow_hosts if the egress policy refused it. |
 | `CLY-EXECUTION-UNSUPPORTED` | A source or pipeline uses a feature that this build does not implement. | Remove the feature the message names from the source or pipeline, or use a build that implements it. |
 | `CLY-EXECUTION-WAIT-EXCEEDS-BUDGET` | A backoff or API-budget wait does not fit the retry-delay budget or the time left before the run deadline. | Raise limits.max_retry_delay_seconds or --deadline-seconds, or run again after the rate limit of the source has reset. |
@@ -1308,7 +1307,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-STATE-IDENTITY-MISMATCH` | A stream's cursor meaning changed. The run went on from the stored value, or started the stream again, and removed nothing. A new source_identity refuses it. | The warning names the change. To cover the gap, run clyote repair --plan or set a lookback. To read it again, run clyote reset state, or restore the setting. |
 | `CLY-STATE-RESET-CONFIRMATION-REQUIRED` | reset state was not confirmed: --yes is missing and no stream name was typed back, so nothing was reset. | Pass --yes, or run it at a terminal and type the stream name. |
-| `CLY-STATE-RESET-SCOPE-INVALID` | reset state was given an empty --pipeline or --stream, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
+| `CLY-STATE-RESET-SCOPE-INVALID` | reset state was given an empty pipeline name or --stream, so it has no stream to reset. | Name the Pipeline document and the one stream to reset. |
 
 ## status
 

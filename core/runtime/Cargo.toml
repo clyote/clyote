@@ -40,6 +40,10 @@ iceberg = ["iceberg-rest", "biglake"]
 # Domain event publication to Pub/Sub after a committed run.
 events = ["gcs", "dep:clyote-pubsub", "clyote-core/events"]
 
+# The width of the terminal a table is laid out for.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.5", features = ["termios"] }
+
 [dependencies]
 clap.workspace = true
 ctrlc.workspace = true

@@ -1,6 +1,7 @@
 //! The destinations of this build (`list destinations`, `show destination`) and the check of the one
 //! a pipeline names, which `check` runs.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::table;
 use std::process::ExitCode;
 
 /// `clyote list destinations`.
@@ -82,20 +83,29 @@ fn list(json: bool) -> Result<(), String> {
         );
         return Ok(());
     }
-    println!("ID\tDESTINATION TYPE\tAVAILABLE\tSTABILITY");
-    for entry in &entries {
-        let (available, feature) = availability(&entry.connector);
-        let state = match (available, feature) {
-            (true, _) => "yes".to_owned(),
-            (false, Some(feature)) => format!("no (cargo feature {feature})"),
-            (false, None) => "no".to_owned(),
-        };
-        println!(
-            "{}\t{}\t{state}\t{}",
-            entry.id,
-            entry.connector,
-            stability_of(entry)
-        );
+    let rows = entries
+        .iter()
+        .map(|entry| {
+            let (available, feature) = availability(&entry.connector);
+            let state = match (available, feature) {
+                (true, _) => "yes".to_owned(),
+                (false, Some(feature)) => format!("no (cargo feature {feature})"),
+                (false, None) => "no".to_owned(),
+            };
+            vec![
+                entry.id.to_string(),
+                entry.connector.to_string(),
+                state,
+                stability_of(entry).to_string(),
+            ]
+        })
+        .collect();
+    for line in table::listing(
+        &["ID", "DESTINATION TYPE", "AVAILABLE", "STABILITY"],
+        rows,
+        table::at_terminal(),
+    ) {
+        println!("{line}");
     }
     Ok(())
 }

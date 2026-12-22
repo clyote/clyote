@@ -462,7 +462,7 @@ to inspect a Run after delivery:
 
 ```sh
 cargo run --locked -p clyote -- validate \
-  --pipeline ./pipeline.yaml
+  ./pipeline.yaml
 
 terraform -chdir=<clyote-deploy>/gcp plan \
   -var-file=pipeline.tfvars \
@@ -486,7 +486,7 @@ The service ran on a first-generation Cloud Run revision. It had 256 MiB, 1 vCPU
 instances 0, maximum instances 1, and CPU only during requests. It allowed IAM-authenticated invocations
 only, and used the probes in [Health probes](#health-probes). The image was the `runtime` stage of
 `deploy/Dockerfile` with the release profile (fat LTO). Both pipeline documents were baked into the one
-image. Switching between the two modes below changed only the `serve --pipeline` argument and the
+image. Switching between the two modes below changed only the pipeline argument of `serve` and the
 `CLYOTE_PIPELINE_CONFIG_SHA256` pin, with no rebuild. A deploy of a prebuilt image took 20 to 21 seconds.
 `CLYOTE_INSTANCE_MEMORY_BYTES` was set to the instance memory, which gave a 72 MiB run budget.
 

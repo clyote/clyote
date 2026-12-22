@@ -12,6 +12,7 @@ use clap::{Arg, ArgAction, Command};
 use serde::{Deserialize, Serialize};
 
 use crate::exit::{EXIT_SUCCESS, EXIT_USAGE, format_help_command};
+use crate::renamed::HIDDEN_OPTION;
 
 /// Schema version of the JSON document emitted by `<binary> help --json`.
 pub const HELP_SCHEMA_VERSION: u32 = 1;
@@ -96,6 +97,9 @@ pub struct ArgumentHelp {
     /// Largest integer the parser accepts; exported with `minimum` when either narrows the type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximum: Option<i64>,
+    /// The option still works, and the help of the command leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deprecated: bool,
 }
 
 /// The commands that are experimental, as the words after `clyote`: the command and every one
@@ -195,7 +199,7 @@ pub fn build_tree(
 
     let root_local_args: Vec<&Arg> = built
         .get_arguments()
-        .filter(|arg| is_visible_user_arg(arg) && !arg.is_global_set())
+        .filter(|arg| is_listed_arg(arg) && !arg.is_global_set())
         .collect();
     let has_visible_subs = !visible_subcommands(&built).is_empty();
 
@@ -525,6 +529,19 @@ fn visible_subcommands(cmd: &Command) -> Vec<&Command> {
         .collect()
 }
 
+/// Whether `arg` is the hidden [`HIDDEN_OPTION`], which `help --json` still lists.
+fn is_deprecated_arg(arg: &Arg) -> bool {
+    arg.is_hide_set()
+        && arg
+            .get_long()
+            .is_some_and(|long| HIDDEN_OPTION.strip_prefix("--") == Some(long))
+}
+
+/// Whether `help --json` lists `arg`.
+fn is_listed_arg(arg: &Arg) -> bool {
+    is_visible_user_arg(arg) || is_deprecated_arg(arg)
+}
+
 fn is_visible_user_arg(arg: &Arg) -> bool {
     !arg.is_hide_set()
         && !matches!(
@@ -544,7 +561,7 @@ fn collect_local_arg_ids(
     if visible.is_empty() || (!path.is_empty() && runs_without_a_subcommand(cmd)) {
         let ids: BTreeSet<String> = cmd
             .get_arguments()
-            .filter(|arg| is_visible_user_arg(arg) && (path.is_empty() || !arg.is_global_set()))
+            .filter(|arg| is_listed_arg(arg) && (path.is_empty() || !arg.is_global_set()))
             .map(|arg| arg.get_id().as_str().to_owned())
             .collect();
         out.insert(path.clone(), ids);
@@ -581,7 +598,7 @@ fn walk_leaves(
                     let args: Vec<&Arg> = sub
                         .get_arguments()
                         .filter(|arg| {
-                            is_visible_user_arg(arg)
+                            is_listed_arg(arg)
                                 && local_ids.is_some_and(|ids| ids.contains(arg.get_id().as_str()))
                         })
                         .collect();
@@ -762,6 +779,7 @@ fn describe_arg(arg: &Arg) -> ArgumentHelp {
         help,
         minimum,
         maximum,
+        deprecated: is_deprecated_arg(arg),
     }
 }
 
@@ -984,7 +1002,7 @@ fn collect_clap_leaf_arg_keys(
     if path.is_empty() {
         let root_local_keys: Vec<String> = cmd
             .get_arguments()
-            .filter(|arg| is_visible_user_arg(arg) && !arg.is_global_set())
+            .filter(|arg| is_listed_arg(arg) && !arg.is_global_set())
             .filter_map(arg_display_name)
             .collect();
         if visible.is_empty() || !root_local_keys.is_empty() {
@@ -996,7 +1014,7 @@ fn collect_clap_leaf_arg_keys(
         let keys: Vec<String> = cmd
             .get_arguments()
             .filter(|arg| {
-                is_visible_user_arg(arg)
+                is_listed_arg(arg)
                     && local_ids.is_some_and(|ids| ids.contains(arg.get_id().as_str()))
             })
             .filter_map(arg_display_name)

@@ -3,6 +3,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::table;
 
 /// `clyote show` of a file: a pipeline, a manifest or a run record.
 pub(crate) fn file(path: &Path, json: bool) -> ExitCode {
@@ -89,8 +90,29 @@ fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
                 }
                 println!("{summary}");
             } else {
-                println!("kind: pipeline");
-                println!("streams: {selected}");
+                if table::at_terminal() {
+                    let streams = loaded
+                        .plan
+                        .selected_stream_descriptors()
+                        .into_iter()
+                        .map(|stream| {
+                            let mode = serde_json::to_value(stream.source_mode)
+                                .ok()
+                                .and_then(|mode| mode.as_str().map(str::to_owned))
+                                .unwrap_or_default();
+                            (clyote_core::commit::stream_label(&stream.stream_key), mode)
+                        })
+                        .collect::<Vec<_>>();
+                    let document =
+                        serde_saphyr::from_str(&String::from_utf8_lossy(&loaded.pipeline_bytes))
+                            .unwrap_or_default();
+                    for line in overview_lines(&document, &streams) {
+                        println!("{line}");
+                    }
+                } else {
+                    println!("kind: pipeline");
+                    println!("streams: {selected}");
+                }
                 if !config.is_null() {
                     println!(
                         "config (normalized): {}",
@@ -127,6 +149,54 @@ fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
     }
 }
 
+/// What a pipeline is, as a person reads it: where it reads from and writes to, how, which
+/// streams and which stages. No value of its configuration is printed here.
+fn overview_lines(document: &serde_json::Value, streams: &[(String, String)]) -> Vec<String> {
+    let manifest = |side: &str| {
+        let block = &document[side];
+        ["manifest", "type"]
+            .iter()
+            .find_map(|key| block[*key].as_str())
+            .or_else(|| block.as_str())
+            .unwrap_or("-")
+            .to_owned()
+    };
+    let mut lines = vec![
+        format!("pipeline: {}", document["id"].as_str().unwrap_or("-")),
+        format!("source: {}", manifest("source")),
+        format!("destination: {}", manifest("destination")),
+        format!(
+            "write mode: {}",
+            document["output"]["write_mode"]
+                .as_str()
+                .unwrap_or("append")
+        ),
+        "streams:".to_owned(),
+    ];
+    let indented = |rows: &[Vec<String>]| {
+        table::aligned(rows)
+            .into_iter()
+            .map(|row| format!("  {row}"))
+            .collect::<Vec<_>>()
+    };
+    lines.extend(indented(
+        &streams
+            .iter()
+            .map(|(name, mode)| vec![name.clone(), mode.clone()])
+            .collect::<Vec<_>>(),
+    ));
+    let stages: Vec<Vec<String>> = clyote_core::transform::run_order(document)
+        .unwrap_or_default()
+        .iter()
+        .map(|step| vec![step.id.clone(), step.tool.key().to_owned()])
+        .collect();
+    if !stages.is_empty() {
+        lines.push("stages:".to_owned());
+        lines.extend(indented(&stages));
+    }
+    lines
+}
+
 /// The names the Pipeline gives its secret references, never the references themselves.
 fn secret_names(pipeline_bytes: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(pipeline_bytes);
@@ -139,4 +209,36 @@ fn secret_names(pipeline_bytes: &[u8]) -> Vec<String> {
                 .map(|secrets| secrets.keys().cloned().collect())
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::overview_lines;
+
+    #[test]
+    fn a_pipeline_is_shown_with_its_ends_its_streams_and_its_stages() {
+        let document = serde_json::json!({
+            "id": "pokemon",
+            "source": {"manifest": "pokeapi"},
+            "destination": {"manifest": "local", "config": {"path": "data"}},
+            "transform": {"short_names": {"inputs": [{"stream": "pokemon"}], "outputs": {}}},
+        });
+        let lines = overview_lines(
+            &document,
+            &[("pokemon".to_owned(), "full_refresh".to_owned())],
+        );
+        assert_eq!(
+            lines,
+            [
+                "pipeline: pokemon",
+                "source: pokeapi",
+                "destination: local",
+                "write mode: append",
+                "streams:",
+                "  pokemon  full_refresh",
+                "stages:",
+                "  short_names  transform",
+            ]
+        );
+    }
 }

@@ -46,6 +46,25 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
     );
     assert!(sample.incomplete_sampling);
     assert_eq!(http.calls, 1);
+    // The records of a sample reach the sink that shows them.
+    let mut shown = ShowSink {
+        limit: 5,
+        per_stream: false,
+        records: Vec::new(),
+    };
+    exercise_loaded_with_pins(
+        &loaded,
+        &mut Replies { calls: 0 },
+        &mut NoSecrets,
+        &mut FixedClock,
+        &Limits::default(),
+        mode(false, 1),
+        &Default::default(),
+        &mut shown,
+    )
+    .unwrap();
+    assert_eq!(shown.records.len(), 1, "{:?}", shown.records);
+    assert_eq!(shown.records[0].0, 0);
     let mut outcome = Exercised {
         report: sample,
         shown: Vec::new(),
@@ -120,7 +139,42 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         )
     );
 
-    let check_output = format_check_report(&checked, false);
+    // At a terminal the rows are a table, and the sentence follows it.
+    outcome.shown = vec![(0, serde_json::json!({"id": 7}))];
+    let table = table_sample_report(&outcome, 80);
+    assert!(
+        table.starts_with("+----+\n| id |\n+----+\n| 7  |\n+----+\nRead 200"),
+        "{table}"
+    );
+
+    // A person reads a mismatch as a sentence and no counters.
+    let mut mismatched = checked.clone();
+    if let Some(seen) = mismatched.source_schema_observations.get_mut(&0) {
+        seen.matching = 0;
+        seen.mismatching = 1;
+    }
+    let person = format_check_report(
+        &mismatched,
+        false,
+        view::Reader {
+            people: true,
+            details: false,
+        },
+    );
+    assert!(
+        person.contains("Warning: 1 of 1 records did not match"),
+        "{person}"
+    );
+    assert!(!person.contains("by source index"), "{person}");
+
+    let check_output = format_check_report(
+        &checked,
+        false,
+        view::Reader {
+            people: false,
+            details: true,
+        },
+    );
     assert!(check_output.starts_with("Source check passed:"));
     assert!(check_output.contains("No data persisted."));
     assert!(check_output.contains("Source schema observations by source index:"));

@@ -22,7 +22,7 @@ clyote create pipeline pokeapi-raw --source pokeapi \
   --write-mode append --yes
 
 # 2. Validate offline: no network, nothing written.
-clyote validate --pipeline pipelines/pokeapi-raw/pipeline.yaml
+clyote validate pipelines/pokeapi-raw/pipeline.yaml
 ```
 
 Step 2 prints `Pipeline pokeapi-raw is valid. Source pokeapi and destination local are valid too.` The file the first command wrote is `pipelines/pokeapi-raw/pipeline.yaml`:
@@ -63,7 +63,7 @@ The Pipeline above is the whole configuration of the raw run. Any manifest works
 
 ```sh
 # 3. Read the list of Pokémon and commit it to pipelines/pokeapi-raw/data/raw.
-clyote run --pipeline pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-1
+clyote run pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-1
 ```
 
 A rerun with the same `--idempotency-key` returns the stored outcome (`"reused": true` with `--json`) and reads nothing. A run with a new key reads again, and from the cursor the previous run committed when the stream is incremental. Here the stream is `full_refresh` with `append`, so each new key adds the records again.
@@ -74,10 +74,10 @@ Because a local store keeps objects under hashed names with a 20-byte header, us
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
-clyote export --pipeline pipelines/pokeapi-raw/pipeline.yaml --jsonl --max-records 5
+clyote export pipelines/pokeapi-raw/pipeline.yaml --jsonl --max-records 5
 
 # Copy each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file, one folder per stream
-clyote export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exported
+clyote export pipelines/pokeapi-raw/pipeline.yaml --out ./exported
 ```
 
 `--stream <name>` limits either mode to one committed stream (an unknown stream exits 64 and lists the streams that exist). `--out` verifies each part's generation, size, and SHA-256 digest, strips the store header, refuses to overwrite an existing file, and prints a summary of streams, parts, bytes, and committed records. Use an output directory outside the store. `--jsonl` writes only JSON Lines to standard output in a stable order. A pipeline with no commit yet exits 1 (`pipeline_not_found`), which is what both commands print before step 3 has run.
@@ -113,7 +113,7 @@ FROM pokemon
 
 ```sh
 # 5. After step 3 has committed, transform what it committed.
-clyote run --stage pokeapi-raw-transform --pipeline pipelines/pokeapi-raw/pipeline.yaml --idempotency-key pokeapi-raw-transform-1
+clyote run pipelines/pokeapi-raw/pipeline.yaml --stage pokeapi-raw-transform --idempotency-key pokeapi-raw-transform-1
 ```
 
 The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `--stage` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
@@ -137,9 +137,9 @@ The fixture runs the real CLI against a loopback HTTPS API, writes a DuckDB
 file, retries with the same idempotency key and reads the stored run status.
 To use this profile with your own pipeline, build it with
 `cargo build --locked -p clyote --no-default-features --features local` and run
-`clyote validate --pipeline pipeline.yaml` followed by
-`clyote run --pipeline pipeline.yaml`. The pipeline can target a DuckDB
-file or a local directory. Use `clyote status --pipeline pipeline.yaml
+`clyote validate pipeline.yaml` followed by
+`clyote run pipeline.yaml`. The pipeline can target a DuckDB
+file or a local directory. Use `clyote status pipeline.yaml
 --run-id RUN_ID` to inspect a completed DuckDB run.
 
 Configuration validation, local output and DuckDB status work without internet
@@ -185,13 +185,13 @@ output:
 EOF
 
 # 3. Validate the Pipeline and the manifest offline.
-./target/release/clyote validate --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+./target/release/clyote validate target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
 
 # 4. Read one sample page and discard it. Writes nothing.
-./target/release/clyote sample --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+./target/release/clyote sample target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
 
 # 5. Extract the list of Pokémon into target/pokeapi.duckdb.
-./target/release/clyote run --pipeline target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
+./target/release/clyote run target/quickstart/pipelines/pokeapi-duckdb/pipeline.yaml
 ```
 
 Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote.clyote_pokemon`. A second run replaces the rows. The table `clyote_pokemon` has the typed columns `name` and `url`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/pokeapi.duckdb "SELECT count(*) FROM clyote_pokemon"`.

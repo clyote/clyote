@@ -11,7 +11,7 @@
 #   - The Cloud Run Job is deployed (see `deploy/gcp/cloud-run-job.yaml`) with its required
 #     environment (`CLYOTE_PIPELINE_CONFIG_SHA256`, `CLYOTE_CONTROL_BUCKET`). Because
 #     `containerOverrides[].args` replaces the Job's container `args`, this workflow passes the
-#     full `run --pipeline ... --idempotency-key ... --json` argument list.
+#     full `run ... --idempotency-key ... --json` argument list.
 main:
   params: [args]
   steps:
@@ -38,7 +38,6 @@ main:
                 containerOverrides:
                   - args:
                       - "run"
-                      - "--pipeline"
                       - ${pipeline_path}
                       - "--idempotency-key"
                       - ${idempotency_key}
