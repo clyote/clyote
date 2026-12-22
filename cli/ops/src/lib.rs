@@ -144,11 +144,8 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
         Ann {
             path: &["history", "index"],
             takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[
-                ("--remove", Effect::ChangesState),
-                ("--apply", Effect::ChangesState),
-            ],
+            effect: Effect::ChangesState,
+            effect_flags: &[("--collect", Effect::Deletes)],
             reaches: &[Reach::Destination],
             unavailable_feature: None,
         },

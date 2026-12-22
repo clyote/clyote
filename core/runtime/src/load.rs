@@ -6,14 +6,14 @@ use clyote_core::execution::{Clock, HttpPort, Limits, SecretPort};
 use clyote_core::{LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure};
 
 /// The Pipeline document a command was given. A command without one is refused before any
-/// effect: `--pipeline` is the one way to name a pipeline.
+/// effect.
 pub fn required_pipeline(pipeline: Option<&Path>) -> Result<&Path, ValidationFailure> {
     pipeline.ok_or_else(|| {
         ValidationFailure(vec![clyote_core::diagnostic(
             "CLY-CLI-PIPELINE-REQUIRED",
             "pipeline",
             "",
-            "Provide --pipeline.",
+            "Name the pipeline.",
         )])
     })
 }

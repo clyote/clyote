@@ -11,7 +11,7 @@ use clyote_runtime::pipeline_arg;
 #[derive(clap::Args)]
 pub(crate) struct ExportArgs {
     /// The Pipeline document, as `run` takes it.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// Limit the export to one committed stream: its name, `namespace/name`, or raw stream key.
     #[arg(long, value_name = "STREAM")]

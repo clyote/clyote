@@ -18,7 +18,7 @@ use clyote_core::recording::{Recorder, RecordingError, RecordingSecrets, ReplayS
 #[derive(clap::Args)]
 pub(crate) struct ExecutionArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     #[arg(long)]
     pub(crate) json: bool,

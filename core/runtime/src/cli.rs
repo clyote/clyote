@@ -29,14 +29,14 @@ pub const REASON_DUCKDB_PATH: &str = "the DuckDB path is read from the Pipeline 
 /// Why a removed flag was removed: the Pipeline document determines the control store.
 pub const REASON_CONTROL_STORE: &str = "the control store is determined by the Pipeline document";
 
-/// A flag that an earlier release of one command had and that `--pipeline` replaced.
+/// A flag that an earlier release of one command had and that naming the pipeline replaced.
 pub struct RemovedFlag {
     /// The command it was removed from: its subcommand names, outermost first. A flag given to a
     /// command below this path matches too.
     pub path: &'static [&'static str],
     /// The flag, with its two leading hyphens.
     pub flag: &'static str,
-    /// Why it was removed, in a phrase that follows "pass `--pipeline`".
+    /// Why it was removed, in a phrase that follows "name the pipeline instead".
     pub reason: &'static str,
 }
 
@@ -127,7 +127,7 @@ pub fn removed_flag_diagnostic(
             && entry.path.iter().zip(&path).all(|(a, b)| *a == b.as_str())
     })?;
     Some(format!(
-        "error: `{flag}` was removed; pass `--pipeline` ({}). See `{binary} {} --help`.",
+        "error: `{flag}` was removed; name the pipeline instead ({}). See `{binary} {} --help`.",
         entry.reason,
         entry.path.join(" ")
     ))

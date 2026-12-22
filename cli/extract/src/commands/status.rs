@@ -8,7 +8,7 @@ use uuid::Uuid;
 #[derive(clap::Args)]
 pub(crate) struct StatusArgs {
     /// Pipeline document whose destination stores the commit pointer.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// The run `show run` names; `None` lists the newest ones.
     #[arg(skip)]

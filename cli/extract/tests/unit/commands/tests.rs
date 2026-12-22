@@ -182,7 +182,7 @@ fn input_selection_diagnostics_are_pinned() {
             "CLY-CLI-PIPELINE-REQUIRED",
             "pipeline",
             "".to_owned(),
-            "Provide --pipeline.",
+            "Name the pipeline.",
         )
     );
 }

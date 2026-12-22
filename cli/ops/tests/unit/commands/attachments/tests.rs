@@ -26,7 +26,8 @@ impl CommitControlPort for Store {
 }
 fn args() -> InventoryArgs {
     InventoryArgs {
-        pipeline: PathBuf::from("unused.yaml"),
+        name: Default::default(),
+        pipeline: Some(PathBuf::from("unused.yaml")),
         bucket: "bucket".into(),
         prefix: String::new(),
         pipeline_id: "pipeline".into(),

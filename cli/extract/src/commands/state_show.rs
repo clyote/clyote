@@ -8,7 +8,7 @@ use super::status::{missing_pointer, open_read_only, print_failure, status_error
 #[derive(clap::Args)]
 pub(crate) struct ShowStateArgs {
     /// The Pipeline document whose destination holds the commit pointer.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// Leave out the cursor values: show each cursor's kind, mode and partition count only.
     #[arg(long)]

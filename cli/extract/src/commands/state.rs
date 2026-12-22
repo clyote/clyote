@@ -8,7 +8,7 @@ use uuid::Uuid;
 #[derive(clap::Args)]
 pub(crate) struct ResetStateArgs {
     /// The Pipeline document whose destination holds the commit pointer.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// The stream to reset: its name, or `namespace/name` for a stream with a namespace.
     #[arg(long)]

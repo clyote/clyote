@@ -8,7 +8,7 @@ use super::source_failure::SourceOperationError;
 #[derive(clap::Args)]
 pub(crate) struct DiscoverArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     #[arg(long)]
     pub(crate) json: bool,

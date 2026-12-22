@@ -29,7 +29,8 @@ mod summary;
 pub(crate) use catalog::TOOLS;
 use catalog::path_flag;
 use maintenance::{
-    command_report, ops_clean, ops_flat_parts, ops_iceberg, ops_migrate, ops_repartition, repair,
+    command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
+    ops_repartition, repair,
 };
 use manifest::manifest_with_report;
 pub(crate) use output::catalog as output_schema_catalog;
@@ -222,10 +223,10 @@ impl Tool {
                 deletes("repartition_apply")
             }
             "ops_flat_parts" if enabled("prune") => deletes("flat_parts"),
-            "ops_history_index" if enabled("remove") || enabled("apply") => {
+            "ops_history_index" if enabled("plan") => Class::Read,
+            "ops_history_index" if enabled("remove") || enabled("collect") => {
                 deletes("history_index")
             }
-            "ops_history_index" if enabled("collect") => Class::Read,
             _ => self.class,
         }
     }
@@ -416,9 +417,6 @@ impl<'a> Arguments<'a> {
         }
         if tool.name == "ops_history_index" {
             let enabled = |name| arguments.get(name) == Some(&Value::Bool(true));
-            if enabled("apply") && !enabled("collect") {
-                return Err(invalid("apply", "Apply requires collect.".to_owned()));
-            }
             if enabled("remove") && enabled("collect") {
                 return Err(invalid(
                     "remove",
@@ -949,7 +947,7 @@ fn validate(
     arguments.flag("stage", "--stage", &mut argv);
     let project = admitted.path("serve_project");
     if project.as_os_str().is_empty() {
-        argv.push(path_flag("--pipeline", admitted.pipeline()));
+        name_pipeline(&mut argv, admitted);
     } else {
         argv.push(project.into());
     }
@@ -978,7 +976,13 @@ fn explain(_: &Server, arguments: &Arguments<'_>, _: &Value, _: &Admitted) -> Re
     })
 }
 
-/// A command that takes `--pipeline <path> --json` and reads from the source.
+/// Ends `argv` with the Pipeline of the call, by position, as every command takes it.
+pub(super) fn name_pipeline(argv: &mut Vec<OsString>, admitted: &Admitted) {
+    argv.push("--".into());
+    argv.push(admitted.pipeline().into());
+}
+
+/// A command that takes `--json` and the Pipeline, and reads from the source.
 fn source_command(
     server: &Server,
     id: &Value,
@@ -987,9 +991,9 @@ fn source_command(
     extra: Vec<OsString>,
 ) -> Result<Reply, Stop> {
     let mut argv = words(command);
-    argv.extend(words(&["--json", "--pipeline"]));
-    argv.push(admitted.pipeline().into());
+    argv.push("--json".into());
     argv.extend(extra);
+    name_pipeline(&mut argv, admitted);
     Ok(report(clyote(server, id, admitted, argv)?, Shape::Json))
 }
 
@@ -1009,20 +1013,19 @@ fn sample(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     if arguments.value("all") == Some(&Value::Bool(true)) {
-        let mut argv = words(&["sample", "--all", "--pipeline"]);
-        argv.push(admitted.pipeline().into());
+        let mut argv = words(&["sample", "--all"]);
         let state = admitted.path("state");
         if !state.as_os_str().is_empty() {
             argv.push(path_flag("--state", state));
         }
+        name_pipeline(&mut argv, admitted);
         let returned = arguments.number("max_returned_records").unwrap_or(50) as usize;
         return Ok(report(
             clyote(server, id, admitted, argv)?,
             Shape::Records { returned },
         ));
     }
-    let mut argv = words(&["sample", "--json", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
+    let mut argv = words(&["sample", "--json"]);
     for name in ["pages", "show", "stage"] {
         arguments.flag(name, &format!("--{name}"), &mut argv);
     }
@@ -1030,6 +1033,7 @@ fn sample(
     if !input.as_os_str().is_empty() {
         argv.push(path_flag("--input", input));
     }
+    name_pipeline(&mut argv, admitted);
     let environment = stage_environment(arguments, ChildEnvironment::Clyote);
     let captured = clyote_with(server, id, admitted, environment, argv)?;
     Ok(report(captured, Shape::Json))
@@ -1271,9 +1275,9 @@ fn status(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["status", "--json", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
+    let mut argv = words(&["status", "--json"]);
     arguments.flag("stage", "--stage", &mut argv);
+    name_pipeline(&mut argv, admitted);
     let environment = stage_environment(arguments, ChildEnvironment::Status { cloud: true });
     let captured = clyote_with(server, id, admitted, environment, argv)?;
     Ok(report(captured, Shape::Json))
@@ -1285,9 +1289,9 @@ fn list_runs(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["list", "runs", "--json", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
+    let mut argv = words(&["list", "runs", "--json"]);
     arguments.flag("limit", "--limit", &mut argv);
+    name_pipeline(&mut argv, admitted);
     pointer_command(server, id, admitted, argv)
 }
 
@@ -1320,8 +1324,8 @@ fn show_state(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["show", "state", "--json", "--redact-cursors", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
+    let mut argv = words(&["show", "state", "--json", "--redact-cursors"]);
+    name_pipeline(&mut argv, admitted);
     pointer_command(server, id, admitted, argv)
 }
 
@@ -1840,6 +1844,11 @@ mod tests {
                     continue;
                 };
                 let boolean = declared["value_type"] == "boolean";
+                if declared["deprecated"] == true {
+                    wrong.push(format!(
+                        "{option} of `{name}` is deprecated: send the position"
+                    ));
+                }
                 if boolean && joined {
                     wrong.push(format!("{option} of `{name}` takes no value"));
                 } else if !boolean && !joined && rest.next().is_none() {

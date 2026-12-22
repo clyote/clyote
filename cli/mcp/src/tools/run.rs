@@ -28,8 +28,7 @@ pub(super) fn run(
         .then(|| approved_enrich(server, admitted.pipeline()))
         .transpose()?;
     // `--quiet` keeps the progress events of the run out of the result; errors still come.
-    let mut argv = words(&["run", "--json", "--quiet", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
+    let mut argv = words(&["run", "--json", "--quiet"]);
     for name in ["stage", "with_enrich", "no_stages", "backfill"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
@@ -39,6 +38,7 @@ pub(super) fn run(
         arguments.flag("max_runs", "--max-runs", &mut argv);
         arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
     }
+    name_pipeline(&mut argv, admitted);
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Clyote);
     name_stage_tools(server, &mut command);
     if let Some(pin) = &pinned {
@@ -69,8 +69,7 @@ pub(super) fn reset_state(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["reset", "state", "--pipeline"]);
-    argv.push(admitted.pipeline().into());
+    let mut argv = words(&["reset", "state"]);
     arguments.flag("stream", "--stream", &mut argv);
     argv.push(
         if arguments.value("plan") == Some(&Value::Bool(true)) {
@@ -80,6 +79,7 @@ pub(super) fn reset_state(
         }
         .into(),
     );
+    name_pipeline(&mut argv, admitted);
     Ok(report(
         clyote(server, id, admitted, argv)?,
         Shape::Text("output"),

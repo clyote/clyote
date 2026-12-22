@@ -315,7 +315,7 @@ fn u12_t20_golden_help_json() {
         validate["conflicts"]
             .as_array()
             .unwrap()
-            .contains(&serde_json::json!(["--pipeline", "pipeline_name"]))
+            .contains(&serde_json::json!(["--pipeline", "name"]))
     );
 }
 

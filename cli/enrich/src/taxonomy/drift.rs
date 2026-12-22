@@ -59,7 +59,7 @@ pub struct DriftArgs {
     #[arg(long)]
     pub operation: Option<String>,
     /// The taxonomy's name. Default: the name in the approved file.
-    #[arg(long)]
+    #[arg(id = "taxonomy_name", long = "name", value_name = "NAME")]
     pub name: Option<String>,
     /// Act when the share of `other` is greater than this (0 to 1). Default: `drift.other_threshold`
     /// of the stage, else 0.15.

@@ -159,7 +159,7 @@ pub(super) fn collect_superseded<S: CommitControlPort + ?Sized>(
             "pipeline_id": pipeline_id,
             "deleted": deleted,
             "failed": failed,
-            "operator_action": "Run `clyote ops history index --collect --apply` for this pipeline to remove the superseded run index objects.",
+            "operator_action": "Run `clyote ops history index NAME --collect` for this pipeline to remove the superseded run index objects.",
         });
         if let Err(error) = result {
             event["error_code"] = safe_commit_error(&error).into();

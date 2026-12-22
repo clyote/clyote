@@ -24,7 +24,7 @@ pub(crate) struct ListArgs {
 }
 
 impl ListArgs {
-    /// The `--pipeline` of the command, for the `[PIPELINE]` argument to settle.
+    /// The `--pipeline` of the command, for the `[NAME]` argument to settle.
     pub(crate) fn pipeline_mut(&mut self) -> &mut Option<std::path::PathBuf> {
         &mut self.target.pipeline
     }

@@ -1,5 +1,6 @@
-//! The pipeline a command works on: the `[PIPELINE]` argument, `--pipeline`, or the only
-//! pipeline there is. `clyote`, `clyote transform` and `clyote enrich` share it.
+//! The pipeline a command works on: the `[NAME]` argument, or the only pipeline there is. Every
+//! command that acts on a pipeline takes it this way, and takes the hidden `--pipeline` of 0.2.0
+//! too ([`crate::renamed::HIDDEN_OPTION`]).
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`
@@ -15,15 +16,11 @@ use crate::exit::EXIT_USAGE;
 /// The folder of the Pipeline documents, in a project and in a configuration bundle.
 pub const PIPELINES: &str = "pipelines";
 
-/// The `[PIPELINE]` argument of a command, beside its `--pipeline`.
+/// The `[NAME]` argument of a command, beside its hidden `--pipeline`.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct PipelineName {
     /// Its name or its file; not needed when there is only one pipeline.
-    #[arg(
-        id = "pipeline_name",
-        value_name = "PIPELINE",
-        conflicts_with = "pipeline"
-    )]
+    #[arg(id = "name", value_name = "NAME", conflicts_with = "pipeline")]
     pub name: Option<String>,
 }
 
@@ -243,7 +240,7 @@ fn entries(directory: &Path) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// What a command's `[PIPELINE]` argument, or its absence, selects.
+/// What a command's `[NAME]` argument, or its absence, selects.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Selection {
     /// The argument names this document.

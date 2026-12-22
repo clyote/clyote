@@ -2290,7 +2290,7 @@ fn run_of_an_enrich_stage_returns_its_configuration_refusal_before_any_model_cal
 }
 
 /// T28: `reset_state` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
-/// reset state` with its real flags (`--pipeline`, `--stream`, `--yes`), not
+/// reset state` with its real arguments (`--stream`, `--yes` and the Pipeline), not
 /// removed location flags. The destination is a local directory, so the command stops at its own
 /// refusal and nothing leaves this machine.
 #[test]
@@ -2612,7 +2612,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         (
             "ops_history_index",
-            json!({"pipeline": "pipelines/reset-pipeline.yaml", "collect": true, "apply": true, "timeout_seconds": 1, "confirm": "probe-reset:history_index"}),
+            json!({"pipeline": "pipelines/reset-pipeline.yaml", "collect": true, "timeout_seconds": 1, "confirm": "probe-reset:history_index"}),
         ),
         (
             "ops_migrate",
@@ -2823,7 +2823,7 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         ("ops_flat_parts", json!({})),
         ("ops_clean", json!({"delete": true})),
         ("ops_clean", json!({"cache": true})),
-        ("ops_history_index", json!({"collect": true, "apply": true})),
+        ("ops_history_index", json!({"collect": true})),
         ("ops_migrate", json!({})),
         ("ops_repartition", json!({})),
         ("enrich_taxonomy_propose", json!({})),

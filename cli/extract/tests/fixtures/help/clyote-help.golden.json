@@ -301,7 +301,7 @@
       ],
       "arguments": [
         {
-          "positional": "id",
+          "positional": "name",
           "value_name": "NAME",
           "value_type": "string",
           "required": false,
@@ -695,7 +695,7 @@
       "effect": "deletes",
       "arguments": [
         {
-          "positional": "target",
+          "positional": "name",
           "value_name": "NAME",
           "value_type": "string",
           "required": true,
@@ -746,7 +746,7 @@
       "effect": "deletes",
       "arguments": [
         {
-          "positional": "id",
+          "positional": "name",
           "value_name": "NAME",
           "value_type": "string",
           "required": true,
@@ -796,7 +796,7 @@
       "effect": "deletes",
       "arguments": [
         {
-          "positional": "id",
+          "positional": "name",
           "value_name": "NAME",
           "value_type": "string",
           "required": true,
@@ -904,8 +904,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -917,7 +917,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--json",
@@ -929,7 +930,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -948,8 +949,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -961,7 +962,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document whose destination stores the commit pointer"
+          "help": "Pipeline document whose destination stores the commit pointer",
+          "deprecated": true
         },
         {
           "long": "--limit",
@@ -982,7 +984,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -1001,8 +1003,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1014,7 +1016,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--json",
@@ -1026,7 +1029,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -1043,7 +1046,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "PIPELINE",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1071,7 +1074,7 @@
       "effect": "none",
       "arguments": [
         {
-          "positional": "target",
+          "positional": "name",
           "value_name": "NAME",
           "value_type": "string",
           "required": true,
@@ -1101,7 +1104,7 @@
       "effect": "none",
       "arguments": [
         {
-          "positional": "target",
+          "positional": "name",
           "value_name": "NAME",
           "value_type": "string",
           "required": true,
@@ -1125,8 +1128,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1138,7 +1141,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document whose destination holds the commit pointer"
+          "help": "The Pipeline document whose destination holds the commit pointer",
+          "deprecated": true
         },
         {
           "long": "--redact-cursors",
@@ -1157,7 +1161,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -1218,7 +1222,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "MANIFEST",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1330,7 +1334,7 @@
       "arguments": [
         {
           "positional": "name",
-          "value_name": "MANIFEST",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1446,8 +1450,8 @@
       "effect": "none",
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1459,7 +1463,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--json",
@@ -1480,7 +1485,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -1503,8 +1508,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1516,7 +1521,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--json",
@@ -1565,7 +1571,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ],
         [
           "--record",
@@ -1591,8 +1597,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1604,7 +1610,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--json",
@@ -1704,7 +1711,7 @@
         ],
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ],
         [
           "--record",
@@ -1735,8 +1742,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1748,7 +1755,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--idempotency-key",
@@ -1850,7 +1858,7 @@
         ],
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -1870,6 +1878,14 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--serve-project",
           "value_name": "SERVE_PROJECT",
           "value_type": "path",
@@ -1883,7 +1899,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--bind",
@@ -1967,8 +1984,16 @@
           "--serve-project"
         ],
         [
+          "--pipeline",
+          "name"
+        ],
+        [
           "--rules",
           "--serve-project"
+        ],
+        [
+          "--serve-project",
+          "name"
         ]
       ]
     },
@@ -1996,8 +2021,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2009,7 +2034,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document whose destination stores the commit pointer"
+          "help": "Pipeline document whose destination stores the commit pointer",
+          "deprecated": true
         },
         {
           "long": "--json",
@@ -2029,7 +2055,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -2050,8 +2076,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2063,7 +2089,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
+          "help": "The Pipeline document, as `run` takes it",
+          "deprecated": true
         },
         {
           "long": "--stream",
@@ -2108,7 +2135,7 @@
         ],
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ]
       ]
     },
@@ -2127,8 +2154,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2140,7 +2167,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--stream",
@@ -2317,7 +2345,7 @@
         ],
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ],
         [
           "--plan",
@@ -2340,8 +2368,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -2353,7 +2381,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document whose destination holds the commit pointer"
+          "help": "The Pipeline document whose destination holds the commit pointer",
+          "deprecated": true
         },
         {
           "long": "--stream",
@@ -2381,7 +2410,7 @@
       "conflicts": [
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ],
         [
           "--plan",
@@ -2409,7 +2438,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote enrich`, as `clyote enrich eval --pipeline FILE` passes `eval --pipeline FILE`"
+          "help": "Arguments of `clyote enrich`, as `clyote enrich eval NAME` passes `eval NAME`"
         }
       ],
       "experimental": true

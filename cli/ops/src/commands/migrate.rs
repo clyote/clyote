@@ -24,6 +24,7 @@ use clyote_core::destinations::{
 use clyote_core::diagnostic_registry::with_hint;
 use clyote_core::output_contract::CONTRACT_VERSION;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::{self, PipelineName};
 use clyote_runtime::{consent, log, telemetry};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -32,9 +33,11 @@ use std::time::Duration;
 
 #[derive(clap::Args)]
 pub(crate) struct MigrateArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// The Pipeline whose destination is migrated.
-    #[arg(long)]
-    pipeline: PathBuf,
+    #[arg(long, hide = true)]
+    pipeline: Option<PathBuf>,
     /// Report what would be rewritten or renamed, and write, rename and delete nothing.
     #[arg(long, conflicts_with = "yes")]
     plan: bool,
@@ -201,7 +204,17 @@ fn unavailable(stage: &'static str) -> Failure {
 }
 
 pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
-    let loaded = match super::load_pipeline(Some(&args.pipeline)) {
+    const COMMAND: &str = "ops migrate";
+    let mut pipeline = args.pipeline.clone();
+    let pipeline = match args
+        .name
+        .apply(&mut pipeline, COMMAND, args.json)
+        .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
+    {
+        Ok(path) => path,
+        Err(code) => return code,
+    };
+    let loaded = match super::load_pipeline(Some(&pipeline)) {
         Ok(loaded) => loaded,
         Err(failure) => {
             return finish(
@@ -214,7 +227,7 @@ pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
         }
     };
     // Every pipeline of every stage is found, and every document loads, before the first write.
-    let found = match migrate_stages::find(&args.pipeline, &loaded) {
+    let found = match migrate_stages::find(&pipeline, &loaded) {
         Ok(found) => found,
         Err(failure) => {
             return finish(
@@ -232,7 +245,7 @@ pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
              version {CONTRACT_VERSION}; --plan says what would change. Continue?",
             loaded.pipeline_id
         );
-        if let Err(exit) = consent::require(args.yes, &question, "ops migrate", args.json) {
+        if let Err(exit) = consent::require(args.yes, &question, COMMAND, args.json) {
             return exit.0;
         }
     }

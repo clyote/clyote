@@ -4,14 +4,17 @@
 //! to another one between two lists can leave. With `--compact`, it merges each closed day of each
 //! stream into one Parquet file (see `clyote_gcs::flat_parts::compaction`).
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
+use clyote_runtime::pipeline_arg::PipelineName;
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
 
 #[derive(clap::Args)]
 pub(crate) struct FlatPartsArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// The Pipeline document, as `run` takes it.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
     /// Also delete published names outside each stream's current list.
     #[arg(long)]
@@ -101,7 +104,13 @@ fn concat_code(error: clyote_formats::ConcatError) -> &'static str {
     }
 }
 
-pub(crate) fn flat_parts(args: FlatPartsArgs) -> ExitCode {
+pub(crate) fn flat_parts(mut args: FlatPartsArgs) -> ExitCode {
+    if let Err(code) = args
+        .name
+        .apply(&mut args.pipeline, "ops flat-parts", args.json)
+    {
+        return code;
+    }
     backend(args).unwrap_or_else(|exit| exit.0)
 }
 

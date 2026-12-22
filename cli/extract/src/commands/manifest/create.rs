@@ -24,7 +24,7 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
     /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
-    #[arg(value_name = "NAME")]
+    #[arg(id = "name", value_name = "NAME")]
     pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
     #[arg(

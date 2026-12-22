@@ -38,7 +38,7 @@ pub(crate) enum ListCommand {
         #[command(flatten)]
         name: PipelineName,
         /// Pipeline document whose destination stores the commit pointer.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         pipeline: Option<PathBuf>,
         /// The most runs to list, newest first (1 to 100).
         #[arg(long, default_value_t = 10)]

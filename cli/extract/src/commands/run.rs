@@ -43,7 +43,7 @@ use std::collections::BTreeMap;
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(super) pipeline: Option<PathBuf>,
     /// Names this run: a run started again with the same key returns the outcome of the first
     /// instead of running twice.

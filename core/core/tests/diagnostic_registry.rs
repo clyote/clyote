@@ -785,7 +785,7 @@ fn json_diagnostics_include_registry_actions_when_available() {
     use clyote_core::diagnostic_registry::with_hint;
     use serde_json::{json, to_value};
 
-    let code = "CLY-COMMAND-MOVED";
+    let code = "CLY-COMMAND-NOT-COMPILED";
     let diagnostic = diagnostic(code, "pipeline", "/path", "Moved");
     let value = to_value(&diagnostic).unwrap();
     assert_eq!(value["hint"], lookup(code).unwrap().action.as_str());
@@ -847,7 +847,7 @@ fn a_text_error_shows_the_registry_action_and_the_explain_command() {
     let other = "CLY-CLI-PIPELINE-REQUIRED";
     let both = ValidationFailure(vec![
         diagnostic(code, "pipeline", "", "Document file could not be read."),
-        diagnostic(other, "pipeline", "", "Provide --pipeline."),
+        diagnostic(other, "pipeline", "", "Name the pipeline."),
     ]);
     let text = both.stderr_text();
     assert_eq!(text.matches("  Action: ").count(), 2, "{text}");

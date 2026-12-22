@@ -29,7 +29,7 @@ mod tests {
     #[test]
     fn explains_clyote_enrich_and_ops_codes() {
         for code in [
-            "CLY-COMMAND-MOVED",
+            "CLY-COMMAND-NOT-COMPILED",
             "ENR-ANALYSIS-AUTOMATIC-DUPLICATE",
             "gc_scope_invalid",
         ] {

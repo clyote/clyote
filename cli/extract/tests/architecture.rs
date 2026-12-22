@@ -4444,7 +4444,7 @@ fn product_name_scanner_sorts_literals_into_categories() {
         (r#"std::env::var("CLYOTE_QUIET")"#, &["env"]),
         (r#"code: "CLY-LOG-LEVEL-INVALID","#, &[]),
         (
-            r#"eprintln!("CLY-COMMAND-MOVED: {name} moved");"#,
+            r#"eprintln!("CLY-LOG-LEVEL-INVALID: {name} refused");"#,
             &["diagnostic"],
         ),
         (r#"line.starts_with("CLY-MANIFEST-")"#, &["diagnostic"]),

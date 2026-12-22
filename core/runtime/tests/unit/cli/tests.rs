@@ -62,8 +62,8 @@ fn a_removed_flag_is_refused_with_its_replacement_and_the_help_of_its_command() 
     assert_eq!(
         removed_flag_diagnostic(&error, "tool", REMOVED, words(&arguments)),
         Some(
-            "error: `--pipeline-id` was removed; pass `--pipeline` (the pipeline id is read from \
-             the Pipeline document). See `tool status --help`."
+            "error: `--pipeline-id` was removed; name the pipeline instead (the pipeline id is read \
+             from the Pipeline document). See `tool status --help`."
                 .to_owned()
         )
     );

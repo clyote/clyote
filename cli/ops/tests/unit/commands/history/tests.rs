@@ -7,8 +7,19 @@ use clyote_core::{
 };
 
 #[test]
-fn audit_cli_requires_pipeline_and_refuses_removed_flags() {
-    assert!(crate::Cli::try_parse_from(["clyote-ops", "history", "audit"]).is_err());
+fn audit_cli_takes_the_pipeline_by_position_and_refuses_removed_flags() {
+    assert!(crate::Cli::try_parse_from(["clyote-ops", "history", "audit", "conn"]).is_ok());
+    assert!(
+        crate::Cli::try_parse_from([
+            "clyote-ops",
+            "history",
+            "audit",
+            "conn",
+            "--pipeline",
+            "conn.yaml",
+        ])
+        .is_err()
+    );
     assert!(
         crate::Cli::try_parse_from([
             "clyote-ops",
@@ -133,7 +144,15 @@ fn stored_pointer(control: &mut Store) -> CommitPointer {
 #[test]
 fn index_cli_takes_pipeline_and_an_optional_remove() {
     for args in [
-        &["clyote-ops", "history", "index"][..],
+        &[
+            "clyote-ops",
+            "history",
+            "index",
+            "conn",
+            "--pipeline",
+            "conn.yaml",
+        ][..],
+        &["clyote-ops", "history", "index", "conn", "--apply"][..],
         &[
             "clyote-ops",
             "history",
@@ -148,6 +167,7 @@ fn index_cli_takes_pipeline_and_an_optional_remove() {
         assert!(crate::Cli::try_parse_from(args).is_err(), "{args:?}");
     }
     for args in [
+        &["clyote-ops", "history", "index", "conn", "--plan"][..],
         &["clyote-ops", "history", "index", "--pipeline", "conn.yaml"][..],
         &[
             "clyote-ops",
@@ -200,6 +220,27 @@ fn index_builds_the_run_index_once_and_then_finds_it_current() {
     assert_eq!(code, 0);
     assert_eq!(again["status"], "current");
     assert_eq!(again["pointer_generation"], report["pointer_generation"]);
+}
+
+#[test]
+fn a_planned_build_or_removal_says_what_it_would_do_and_writes_nothing() {
+    let mut control = unindexed_control();
+    let timeout = Duration::from_secs(60);
+    let pointer = stored_pointer(&mut control);
+    for (remove, status) in [(false, "indexed"), (true, "not_indexed")] {
+        let (code, report) = index_with(
+            &mut control,
+            "conn",
+            IndexMode::Plan { remove },
+            timeout,
+            &NeverCancelled,
+        );
+        assert_eq!(code, 0, "{report}");
+        assert_eq!(report["status"], status);
+        assert_eq!(report["applied"], false);
+        assert!(index_summary(&report).starts_with("Plan: "), "{report}");
+    }
+    assert_eq!(stored_pointer(&mut control), pointer);
 }
 
 #[test]
@@ -324,9 +365,10 @@ fn index_args(cli: crate::Cli) -> HistoryIndexArgs {
 #[test]
 fn collect_flags_need_collect_and_never_meet_remove() {
     assert!(collect_args(&["--collect"]).is_ok());
-    assert!(collect_args(&["--collect", "--apply", "--max-deletes", "5"]).is_ok());
+    assert!(collect_args(&["--collect", "--yes", "--max-deletes", "5"]).is_ok());
     for refused in [
-        &["--apply"][..],
+        &["--yes"][..],
+        &["--collect", "--plan", "--yes"][..],
         &["--min-age-hours", "48"][..],
         &["--max-deletes", "5"][..],
         &["--collect", "--remove"][..],
@@ -334,18 +376,16 @@ fn collect_flags_need_collect_and_never_meet_remove() {
         assert!(collect_args(refused).is_err(), "{refused:?}");
     }
     let args = index_args(collect_args(&["--collect"]).unwrap());
-    // A dry run by default: 24 hours, a one-hour lease, 1,000 deletions, 200,000 listed objects.
+    // It deletes by default: 24 hours, a one-hour lease, 1,000 deletions, 200,000 listed objects.
     let options = collect_options(&args).unwrap();
-    assert!(!options.apply);
+    assert!(options.apply);
     assert_eq!(options.min_age, Duration::from_secs(24 * 3600));
     assert_eq!(options.lease_ttl, Duration::from_secs(3600));
     assert_eq!((options.max_deletes, options.max_listed), (1000, 200_000));
     assert!(
-        collect_options(&index_args(
-            collect_args(&["--collect", "--apply"]).unwrap()
-        ))
-        .unwrap()
-        .apply
+        !collect_options(&index_args(collect_args(&["--collect", "--plan"]).unwrap()))
+            .unwrap()
+            .apply
     );
 }
 
@@ -427,7 +467,7 @@ fn collect_mode(apply: bool) -> IndexMode {
 }
 
 #[test]
-fn collect_is_a_dry_run_until_apply_and_then_leaves_what_the_pointer_reaches() {
+fn a_planned_collection_deletes_nothing_and_a_collection_leaves_what_the_pointer_reaches() {
     let mut control = generations_control(4);
     let timeout = Duration::from_secs(60);
     let stored = control.paths(PREFIX);
@@ -447,8 +487,8 @@ fn collect_is_a_dry_run_until_apply_and_then_leaves_what_the_pointer_reaches() {
     assert_eq!(report["deleted_objects"], 0);
     assert_eq!(control.paths(PREFIX), stored);
     assert!(control.deleted().is_empty());
-    assert!(index_summary(&report).starts_with("Dry run: "));
-    assert!(index_summary(&report).ends_with("Run again with --apply to delete."));
+    assert!(index_summary(&report).starts_with("Plan: "));
+    assert!(index_summary(&report).ends_with("Nothing was written."));
 
     let (code, report) = index_with(
         &mut control,
