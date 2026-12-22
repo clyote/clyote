@@ -169,7 +169,7 @@ pub(crate) fn asked(
         };
         if !args.backfill.is_empty() && !kind::of(step.tool).costs_money {
             console.err(&format!(
-                "--backfill fills analysis fields of an enrich stage; {} has none.",
+                "--backfill fills analysis fields and classifications of an enrich stage; {} has none.",
                 name(step)
             ));
             return refuse(console, args, host, "configuration_invalid");

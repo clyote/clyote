@@ -106,7 +106,11 @@ const TIMEOUT: Property = optional(
     Kind::Integer { min: 1, max: 900 },
     "Deadline in seconds.",
 );
-const BACKFILL: Property = optional("backfill", Kind::Text, "Comma-separated analysis fields.");
+const BACKFILL: Property = optional(
+    "backfill",
+    Kind::Text,
+    "Comma-separated analysis fields or classifications.",
+);
 const DETAILED: Property = optional(
     DETAILS,
     Kind::Boolean,

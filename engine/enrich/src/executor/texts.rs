@@ -101,14 +101,25 @@ impl Executor {
 }
 
 impl Executor {
-    /// For each item, whether a run would ask a model for one of its analysis units: the items a
-    /// backfill of the options' fields has to visit. An item whose analysis reads text that the cache
-    /// does not hold has none to ask for yet.
-    pub fn analysis_needs_call(
+    /// For each item, whether a backfill of the options' names has to visit it. A backfill of a
+    /// classification visits every item: a row may lack a result that is cached, when a run
+    /// stopped before it published. A backfill of analysis fields visits the items a model would be
+    /// asked about; one whose analysis reads text that the cache does not hold has none to ask for
+    /// yet.
+    pub fn backfill_visits(
         &self,
         items: &[ExecItem],
         cache: &dyn ResultCache,
     ) -> Result<Vec<bool>, crate::cache::CacheError> {
+        let classified = self.options.backfill.as_ref().is_some_and(|names| {
+            self.plans.iter().any(|plan| {
+                matches!(plan.operation.kind, OperationKind::Classification(_))
+                    && names.contains(&plan.operation.name)
+            })
+        });
+        if classified {
+            return Ok(vec![true; items.len()]);
+        }
         let mut needed = Vec::with_capacity(items.len());
         for item in items {
             let mut any = false;

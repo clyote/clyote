@@ -577,7 +577,7 @@ impl EnrichProducer {
             .count() as u64
     }
 
-    /// A backfill visits only the rows that lack a named field.
+    /// The rows a backfill visits (see [`Executor::backfill_visits`]).
     fn backfill_items(
         &self,
         executor: &Executor,
@@ -585,7 +585,7 @@ impl EnrichProducer {
     ) -> Result<Vec<ExecItem>, ExecutionError> {
         if self.backfill.is_some() {
             let needed = executor
-                .analysis_needs_call(&items, self.cache.as_ref())
+                .backfill_visits(&items, self.cache.as_ref())
                 .map_err(|_| {
                     notice::stopped(Stop::INPUT_FAILED, None, Some("backfill"));
                     ExecutionError::Sink

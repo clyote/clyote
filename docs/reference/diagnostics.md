@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-914 codes in 108 families.
+915 codes in 109 families.
 
 ## adapter
 
@@ -101,6 +101,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-AUTH-SESSION-UNSUPPORTED` | A session token authenticator uses a field or login form outside the supported subset. | Use a session login form inside the supported subset that the message lists. |
 | `CLY-AUTH-SIGV4-UNSUPPORTED` | A SigV4 signer is refused where Clyote cannot sign every request it sends. | Set access_key_id, secret_access_key, region and service, optionally session_token and content_type, and no other field; service is never s3. |
 | `CLY-AUTH-TOKEN-POOL-UNSUPPORTED` | A token pool uses a field, a credential or a place outside the supported subset. | Give two to sixteen different secret config keys as credentials, set only header, prefix and default_rest_seconds, and keep the pool off jobs and files. |
+
+## backfill
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `ENR-BACKFILL-NAME` | A --backfill name is not an analysis field or a classification that can run, so there is nothing it could fill. | Name an analysis field or a classification whose taxonomy is approved; the detail lists them. |
 
 ## batch
 

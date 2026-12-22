@@ -70,7 +70,7 @@ pub use crate::limit_result::{LIMIT_REACHED, limit_value};
 use crate::limit_result::{emit_limit_event, print_limit};
 use crate::models;
 use crate::notice::{self, Stop, Warning};
-use crate::plans::{TablePlan, plan_output};
+use crate::plans::{TablePlan, item_limit, plan_output};
 use crate::stats;
 use crate::store::{ProcessStores, ResultStore};
 use crate::telemetry::Outcome;
@@ -102,9 +102,10 @@ pub struct RunArgs {
     /// the next (`windows_remaining`). Each run has its own deadline and limits.
     #[arg(long, default_value_t = 1)]
     pub max_runs: u32,
-    /// Backfill these analysis fields (comma-separated): the input is read from its start, and each
-    /// row that lacks one of them asks the model once, for the missing fields only. The cursor of
-    /// the pipeline is not moved, and rows that need nothing make no call.
+    /// Backfill these analysis fields or classifications (comma-separated): the input is read from
+    /// its start, and only a result that is not cached is asked of the model. An analysis field
+    /// writes the rows that lack it; a classification writes every row. The cursor of the pipeline
+    /// is not moved.
     #[arg(long, value_delimiter = ',')]
     pub backfill: Vec<String>,
 }
@@ -488,6 +489,16 @@ pub fn execute<K: CancellationPort>(
         }
     };
     validate::warn_if_unpriced(&valid, console);
+    if let Err(diagnostic) = backfill::check_names(&tables(&valid), &args.backfill) {
+        return start_failed(
+            console,
+            json,
+            None,
+            None,
+            "configuration_invalid",
+            Some(failure_of(validate::Failure(vec![diagnostic]))),
+        );
+    }
     // From here every event of the process names the pipeline, including a start failure.
     panic_hook::set_pipeline(&valid.loaded.pipeline_id);
     notice::begin(&valid.loaded.pipeline_id, None);
@@ -619,6 +630,48 @@ pub fn execute<K: CancellationPort>(
             Some(failure),
         );
     }
+    let plans = tables(&valid);
+    let held = waiting::held(&plans);
+    let labels = waiting::classifications(&plans);
+    let stage_id = loaded.pipeline_id.clone();
+    let note = |rows: Option<u64>| Wait {
+        operations: &labels,
+        rows,
+        stage_id: &stage_id,
+        max_items_per_run: item_limit(&valid.block),
+        pipeline: args.pipeline.as_deref(),
+        stage: args.stage.as_deref(),
+    };
+    // The rows a run would read from `from`, the committed cursors when `None`.
+    let count = |loaded: &mut ValidatedConfiguration, from: Option<&waiting::Record>| {
+        let from = from.map(|record| waiting::by_index(loaded, &record.from));
+        loaded.plan.read_from(from);
+        let rows = output_specs(loaded, &valid).ok().and_then(|specs| {
+            let real = ProcessStores::open(loaded, &bucket, &prefix).ok()?;
+            waiting::count_input(loaded, &valid, specs, &limits, Some(real))
+        });
+        loaded.plan.read_from(None);
+        rows
+    };
+    if waiting::nothing_can_run(&plans) {
+        let record = match waiting::read(&results, &loaded.pipeline_id) {
+            Ok((record, _)) => record,
+            Err(_) => {
+                return start_failed(
+                    console,
+                    json,
+                    None,
+                    display_idempotency_key,
+                    "commit_failed",
+                    None,
+                );
+            }
+        };
+        let began = (!record.operations.is_empty()).then_some(&record);
+        let rows = count(&mut loaded, began);
+        waiting::print_blocked(console, json, display_idempotency_key, &note(rows));
+        return EXIT_SUCCESS;
+    }
     // The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     let global = match ledger::open_from_env() {
         Ok(global) => global,
@@ -699,10 +752,19 @@ pub fn execute<K: CancellationPort>(
         let totals = SharedTotals::default();
         let batch_waiting = SharedWaiting::default();
         let limit_stop = SharedLimit::default();
-        let waiting: Vec<String> = tables(&valid)
-            .into_values()
-            .flat_map(|plan| plan.waiting)
-            .collect();
+        // A run that fills analysis fields reads from the start by itself and keeps no record.
+        let pass = if args.backfill.is_empty() {
+            let begun = ProcessStores::open(&loaded, &bucket, &prefix)
+                .and_then(|mut control| Pass::begin(&results, &mut loaded, &mut control, &held));
+            match begun {
+                Ok(pass) => Some(pass),
+                Err(code) => {
+                    return start_failed(console, json, None, display_idempotency_key, code, None);
+                }
+            }
+        } else {
+            None
+        };
         let run_stats = SharedStats::default();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
@@ -891,6 +953,15 @@ pub fn execute<K: CancellationPort>(
                     record_run(&valid, &loaded.pipeline_id, &results, &run_stats);
                 }
                 let totals = totals.get();
+                if manifest.status == TerminalStatus::Succeeded
+                    && !reused
+                    && let Some(pass) = &pass
+                    && let Err(detail) = pass.settle(&results, &loaded.pipeline_id, &held)
+                {
+                    console.err(&format!(
+                        "The record of the waiting rows was not cleared, so the next run reads them again: {detail}"
+                    ));
+                }
                 if runs_again(&manifest, runs, args.max_runs, cancellation.is_cancelled()) {
                     if !json {
                         print_result(
@@ -900,11 +971,16 @@ pub fn execute<K: CancellationPort>(
                             reused,
                             display_idempotency_key,
                             &totals,
-                            &waiting,
+                            &note(None),
                         );
                     }
                     continue;
                 }
+                // What still waits, counted after the commit.
+                let rows = pass
+                    .as_ref()
+                    .filter(|_| !held.is_empty() && manifest.status == TerminalStatus::Succeeded)
+                    .and_then(|pass| count(&mut loaded, Some(&pass.record)));
                 if json && runs > 1 {
                     let mut value = result::run_result_value_with(
                         &manifest,
@@ -913,7 +989,8 @@ pub fn execute<K: CancellationPort>(
                         object_manifest_uri,
                     );
                     value["runs"] = json!(runs);
-                    add_totals(&mut value, &totals, &waiting);
+                    add_totals(&mut value, &totals, &labels);
+                    add_rows_waiting(&mut value, rows);
                     console.out(&value.to_string());
                 } else {
                     print_result(
@@ -923,7 +1000,7 @@ pub fn execute<K: CancellationPort>(
                         reused,
                         display_idempotency_key,
                         &totals,
-                        &waiting,
+                        &note(rows),
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -1070,6 +1147,12 @@ pub(crate) fn add_totals(value: &mut Value, totals: &Totals, waiting: &[String])
     value["output_tokens"] = json!(totals.output_tokens);
 }
 
+fn add_rows_waiting(value: &mut Value, rows: Option<u64>) {
+    if let Some(rows) = rows {
+        value["rows_waiting"] = json!(rows);
+    }
+}
+
 fn print_result(
     console: &mut dyn Console,
     manifest: &RunManifest,
@@ -1077,7 +1160,7 @@ fn print_result(
     reused: bool,
     idempotency_key: Option<&str>,
     totals: &Totals,
-    waiting: &[String],
+    wait: &Wait<'_>,
 ) {
     result::print_run_result_with(
         console,
@@ -1088,7 +1171,10 @@ fn print_result(
         false,
         object_manifest_uri,
         object_output_lines,
-        |value| add_totals(value, totals, waiting),
+        |value| {
+            add_totals(value, totals, wait.operations);
+            add_rows_waiting(value, wait.rows);
+        },
     );
     if !json {
         // Rows that do not fit their table: say under the code what to change, and that a repeat
@@ -1102,11 +1188,10 @@ fn print_result(
                 console.err(&line);
             }
         }
-        if !waiting.is_empty() {
-            console.out(&format!(
-                "Waiting for a taxonomy: {}. Their columns are null until one is approved.",
-                waiting.join(", ")
-            ));
+        if !wait.operations.is_empty() {
+            for line in wait.lines(false) {
+                console.out(&line);
+            }
         }
         console.out(&format!(
             "Enriched {} row(s), skipped {}: {} model call(s), {} cache hit(s), ${:.6}.",
@@ -1119,5 +1204,7 @@ fn print_result(
     }
 }
 
-mod backfill;
+pub(crate) mod backfill;
 use backfill::BackfillControl;
+pub(crate) mod waiting;
+use waiting::{Pass, Wait};

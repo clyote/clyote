@@ -115,6 +115,27 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
 - The lease of the run is renewed every 50 ms while the calls run, so a window that takes longer than the lease time
   to live does not lose it.
 
+## Operations that wait for a taxonomy
+
+A smart classification with no approved taxonomy cannot run. A run says so with the status `waiting_for_taxonomy`,
+exit code 0, `waiting_operations`, `rows_waiting` and the commands that give the labels.
+
+- When no operation of the stage can run (each one waits, or reads the result of one that does), the input is not
+  read, nothing is written and the cursor does not move. The first run after the approval reads everything that
+  accumulated.
+- When some can run, their columns are written, the waiting columns are empty and the cursor moves. The stage records
+  in its destination (`_clyote/enrich/<stage>/waiting.json`) which operations wait and where its input stood. The
+  first run that finds one approved reads the input from there again: the rows are written over by key, results that
+  are cached are not paid for, and the run is under the usual budget and limits. A run that stops at a limit leaves
+  the record, and the next run goes on.
+
+In both cases that first run reads every waiting row at once. Over `enrich.<stage>.limits.max_items_per_run` it
+refuses (`ENR-ITEM-LIMIT`), and the waiting run says so beforehand, with the number to set. `run --plan` counts the
+calls of that run.
+
+Rows that an earlier release wrote with an empty classification have no record: fill them once, after the approval,
+with `clyote run <pipeline> --stage <stage> --with-enrich --backfill <operation>`.
+
 ## Run size
 
 `enrich.<stage>.limits.max_items_per_run` caps the captured rows of the stage's input stream before guards, cache checks, or provider calls. The
@@ -522,6 +543,9 @@ cx:
   fields makes no call and produces no row. `clyote run --stage ID --plan --backfill tone` gives the rows affected, the calls, the input
   tokens and an upper bound in USD before any spend; the token limits stop a backfill like a run, and the next run
   resumes from the cache.
+- `clyote run --stage ID --with-enrich --backfill topic`, naming a classification whose taxonomy is approved, writes
+  every row of the input again: a result that is cached is not paid for, and a row with none is classified.
+  `--backfill` refuses a name it can fill nothing for (`ENR-BACKFILL-NAME`).
 - `clyote run --plan` prints, for each analysis operation, each field's rows cached and rows missing.
 - Columns are `<op>_<property>`; arrays and objects are JSON text in `<op>_<property>_json`.
 

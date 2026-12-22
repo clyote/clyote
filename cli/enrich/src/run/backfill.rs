@@ -1,7 +1,60 @@
 //! Control port overlay for `clyote enrich run --backfill`.
 use std::time::Duration;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use clyote_core::destinations::DestinationStore;
+use clyote_enrich::{Diagnostic, OperationKind};
+
+use crate::plans::TablePlan;
+
+/// Refuses a `--backfill` name the run could fill nothing for: one the stage does not have, a
+/// classification that still waits for its taxonomy, or an operation of another kind.
+pub(crate) fn check_names(
+    plans: &BTreeMap<String, TablePlan>,
+    names: &[String],
+) -> Result<(), Diagnostic> {
+    let mut known = BTreeSet::new();
+    let mut waiting = BTreeSet::new();
+    for plan in plans.values() {
+        for planned in &plan.operations {
+            let operation = &planned.operation;
+            match &operation.kind {
+                OperationKind::Analysis(analysis) => {
+                    known.extend(analysis.units.iter().map(|unit| unit.name.as_str()));
+                }
+                OperationKind::Classification(_) if plan.waiting.contains(&operation.name) => {
+                    waiting.insert(operation.name.as_str());
+                }
+                OperationKind::Classification(_) => {
+                    known.insert(operation.name.as_str());
+                }
+                _ => {}
+            }
+        }
+    }
+    for name in names {
+        if known.contains(name.as_str()) {
+            continue;
+        }
+        let detail = if waiting.contains(name.as_str()) {
+            format!("`{name}` waits for its taxonomy: approve one first")
+        } else if known.is_empty() {
+            format!("`{name}`: the stage has no analysis field and no classification to fill")
+        } else {
+            let names: Vec<&str> = known.iter().copied().collect();
+            format!("`{name}`: --backfill takes {}", names.join(", "))
+        };
+        return Err(Diagnostic::new(
+            "ENR-BACKFILL-NAME",
+            "pipeline",
+            "",
+            "A --backfill name is not an analysis field or a classification that can run.",
+        )
+        .with_detail(&detail));
+    }
+    Ok(())
+}
 
 /// Control port for `clyote enrich run --backfill`: keeps the input pipeline's control records in an
 /// in-memory overlay so its cursor is neither read nor moved, while routing output-table commits,

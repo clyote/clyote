@@ -283,6 +283,9 @@ pub struct ExecutionPlan {
     pub(super) source_document_plan: Option<crate::sources::SourceDocumentPlan>,
     /// The pipeline's opt-in to continue interrupted full refreshes (`resume_full_refresh`).
     pub(super) continuation: Option<super::ContinuationPolicy>,
+    /// Where this run reads its streams from in place of the committed cursors (`read_from`), by
+    /// source index.
+    pub(super) resume_from: Option<BTreeMap<usize, Value>>,
     /// The `secrets` key that holds the client certificate and its private key. The run
     /// installs the resolved bundle on its transport before the first request.
     pub(super) client_certificate: Option<String>,
@@ -940,6 +943,13 @@ impl ExecutionPlan {
             }
             None => false,
         }
+    }
+
+    /// Makes the next runs read from `states`, the cursor states by source index, in place of the
+    /// committed cursors: a stream with no entry is read from its start. The commit moves the
+    /// cursors as for any run. `None` reads from the committed cursors.
+    pub fn read_from(&mut self, states: Option<BTreeMap<usize, Value>>) {
+        self.resume_from = states;
     }
 
     /// Attach a validated, non-secret Cloud Run resource identity to future run records.

@@ -312,14 +312,17 @@ impl ExecutionPlan {
             return Err(CommittedExecutionError::Execution(ExecutionError::Deadline));
         };
         execution_limits.elapsed = execution_limits.elapsed.min(remaining_work);
-        let cursor_states = preflights
-            .iter()
-            .filter_map(|(index, _, _, checkpoint, _, _)| {
-                checkpoint
-                    .as_ref()
-                    .map(|value| (*index, value.value.clone()))
-            })
-            .collect();
+        // `read_from` replaces what the pointer says was read; the commit moves it as always.
+        let cursor_states = self.resume_from.clone().unwrap_or_else(|| {
+            preflights
+                .iter()
+                .filter_map(|(index, _, _, checkpoint, _, _)| {
+                    checkpoint
+                        .as_ref()
+                        .map(|value| (*index, value.value.clone()))
+                })
+                .collect()
+        });
         let (
             execution_result,
             mut committed_generation,

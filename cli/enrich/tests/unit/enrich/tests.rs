@@ -330,7 +330,7 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
     let unit_digest = crate::run::tables(&valid)["memo_analysis"].operations[0]
         .digest
         .clone();
-    // Build a valid cached hit so analysis_needs_call returns false for all rows and execute() is skipped.
+    // Build a valid cached hit so backfill_visits returns false for all rows and execute() is skipped.
     let units =
         clyote_enrich::analysis_units(&valid.block.model, &valid.block.outputs[0].operations[0])
             .unwrap();

@@ -71,8 +71,8 @@ pub(crate) struct RunArgs {
     /// model is called.
     #[arg(long, conflicts_with = "idempotency_key")]
     pub(super) plan: bool,
-    /// With --stage, fill these analysis fields (comma-separated) of an enrich stage for the
-    /// rows that lack them, from the start of its input.
+    /// With --stage, fill these analysis fields or classifications (comma-separated) of an
+    /// enrich stage, from the start of its input.
     #[arg(long, value_name = "FIELDS", value_delimiter = ',', requires = "stage")]
     pub(super) backfill: Vec<String>,
     /// Set by `clyote serve`: run the enrich stages that say `serve: true`, and take a stage

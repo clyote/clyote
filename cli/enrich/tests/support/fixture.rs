@@ -153,7 +153,10 @@ impl World {
     pub fn new(name: &str) -> Self {
         // The module path keeps two test files that name a world alike apart: each of them
         // includes this file as a module of its own in the one test process.
-        let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        // A unit test that includes this file has no target directory of its own.
+        let root =
+            option_env!("CARGO_TARGET_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        let bundle = root.join(format!(
             "enrich-run-{}-{name}",
             module_path!().replace("::", "-")
         ));
@@ -464,7 +467,7 @@ enrich:
 
     /// `clyote enrich <args> --pipeline <file>` in this world.
     pub fn enrich(&self, args: &[&str], pipeline: &Path) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-enrich"));
+        let mut command = Command::new(binary());
         command
             .args(args)
             .arg("--pipeline")
@@ -484,6 +487,14 @@ enrich:
             .expect("run clyote enrich");
         parsed(output)
     }
+}
+
+/// The `clyote-enrich` executable, which Cargo names to an integration test alone.
+fn binary() -> PathBuf {
+    let Some(path) = option_env!("CARGO_BIN_EXE_clyote-enrich") else {
+        panic!("only an integration test runs the binary");
+    };
+    PathBuf::from(path)
 }
 
 /// `text` with every line that is not blank indented `by` more spaces.
@@ -699,7 +710,7 @@ impl Clock for FixedTime {
 /// The binary `name` of `package`, built beside the test binary when it is not there. The chain test
 /// runs it as a child process: the enrichment tool links no transform code.
 pub fn sibling_binary(package: &str, name: &str) -> PathBuf {
-    let enrich = PathBuf::from(env!("CARGO_BIN_EXE_clyote-enrich"));
+    let enrich = binary();
     let directory = enrich.parent().expect("the binary directory");
     let binary = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     if !binary.exists() {
