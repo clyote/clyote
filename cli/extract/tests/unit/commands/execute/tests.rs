@@ -204,20 +204,16 @@ fn execution_refuses_removed_limit_flags() {
 
 #[test]
 fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
+    let mut report = ExecutionReport::default();
+    report.records = 2;
+    report.pages = 2;
+    report.source_schema_observations.insert(
+        1,
+        serde_json::from_value(serde_json::json!({"examined": 1, "matching": 0, "mismatching": 1}))
+            .unwrap(),
+    );
     let outcome = Exercised {
-        report: ExecutionReport {
-            records: 2,
-            pages: 2,
-            source_schema_observations: [(
-                1,
-                serde_json::from_value(
-                    serde_json::json!({"examined": 1, "matching": 0, "mismatching": 1}),
-                )
-                .unwrap(),
-            )]
-            .into(),
-            ..Default::default()
-        },
+        report,
         shown: vec![
             (0, serde_json::json!({"id": 1})),
             (1, serde_json::json!({"id": 2})),
