@@ -60,7 +60,7 @@ pub(super) fn check_path(root: &Path, relative: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `ids` are the pipeline folders this run creates (the pipeline and, with `--kind transform`, its `clyote transform` one).
+/// `ids` are the pipeline folders this run creates (the pipeline and, with `--kind transform`, its `clyote-transform` one).
 pub(super) fn preflight(
     root: &Path,
     files: &Files,

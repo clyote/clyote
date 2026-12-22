@@ -3,18 +3,63 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or `vX.Y.Z-rc.N`), move `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (or `## [X.Y.Z-rc.N] - YYYY-MM-DD`) and leave a new `## [Unreleased]` heading above it.
+Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or `vX.Y.Z-rc.N`), move `## [Unreleased]
 
-## [Unreleased]
+One command, one name for each action, and one Pipeline file for extraction, transform and enrich.
 
 ### Changed (breaking)
 
-- **One executable.** `clyote` holds extract and load, Clyote Transform, Clyote Enrich, the operator commands and the MCP server. `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp` run in the same process instead of starting a sibling. `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are links to the same file: run under one of those names, it is that command, with the same help, exit codes and telemetry service name. A surface is looked for in the file its `CLYOTE_<TOOL>_BIN` variable names, then in the running executable, then, in a build that leaves it out, in the file beside it; never on `PATH`.
-- **Release archives and images.** A release has one `clyote-<version>-linux-<arch>.tar.gz` per architecture, holding the executable and the four links, instead of one archive per command. The image tags `X.Y.Z` and `X.Y.Z-ops` are unchanged and hold the same files under different entrypoints.
-- **Build features.** The package `clyote` is the product executable, with the features `transform`, `enrich`, `ops`, `mcp`, `full` (all four, a default) and `ops-http` (`clyote ops attachments sync`, which `full` leaves out). A feature list given with `--no-default-features`, as `CLYOTE_FEATURES` is, keeps only the commands it names: add `full` to a list that should keep all four. The `CLYOTE_OPS_FEATURES` build argument and the `_OPS_FEATURES` Cloud Build substitution are removed; one list serves both image targets.
-- **Extract and load in the full build.** Cargo unifies features across one build, so the default `clyote` also reads the `view` and `files` sources that transform and enrich need, which the extractor alone reported as not compiled.
-- **Optimisation.** The executable holds the DataFusion SQL engine, so the release build uses thin LTO and 16 codegen units for all of it, where extract and load were built with fat LTO and one codegen unit. The effect on speed and memory use has not been measured.
-- **Packages.** The extract-and-load package is `clyote-extract` (`cli/extract`). `clyote-ops`, `clyote-mcp`, `clyote-transform-cli` and `clyote-enrich-cli` are libraries with a thin executable each, for development.
+- **One executable.** `clyote` holds extract and load, transform, enrich, the operator commands and the MCP server. The files `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` are gone from the archives and the image: `clyote enrich`, `clyote ops` and `clyote mcp` are words of `clyote`.
+- **Verb first.** A command is `clyote <verb> [thing] [name]`: `create pipeline orders`, `show manifest orders`, `run orders`. Each action has one verb. An old name does not run: it answers with the new one and exits 64. [Upgrading](docs/operations/upgrading.md#from-020-to-030) lists old and new.
+- **`dry-run` and `read` are `sample`.** `sample --all` reads the whole source.
+- **`run` runs the stages.** After the extraction it runs the `transform:` stages of the Pipeline, and with `--with-enrich` the `enrich:` stages. `--stage` runs one, `--no-stages` extracts only. A stage that fails keeps the extraction and exits 3 (`CLY-RUN-STAGE-FAILED`). `transform run` and `enrich run` are gone.
+- **`serve` runs the stages.** It runs the `transform` stages, and the `enrich` stages that say `serve: true`. It checks each at its start and refuses to start when one is not valid; `clyote_serve_stage_not_run` names the enrich stages it leaves out. Remove a separate schedule of `transform run`. `serve --rules` replaces `transform serve`.
+- **Commands that delete or rewrite committed data ask first.** Without a terminal they need `--yes`, so scheduled jobs must add it: `repair`, `reset state` (in place of `--confirm`), `remove`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, and `ops flat-parts` with `--prune` or `--compact`.
+- **`--plan` is the only way to ask what a command would do.** It replaces `--dry-run` and the `plan` subcommands, and writes nothing.
+- **`ops clean`** replaces `ops gc` and `enrich cache prune`. It deletes: `ops gc` listed unless it got `--delete`, and `--plan` is the list now. With `--cache` it refuses when a Pipeline of the project that it was not given shares the destination. The span `clyote-ops.gc` is `clyote-ops.clean`.
+- **`create manifest`, `detect pagination` and `infer schema` write the manifest;** they printed it before. They add what is missing, keep comments and layout, and never replace what the file declares without `--force`.
+- **A Pipeline's values and secrets are used only for the manifest file that it reads.** Another file with the same `id` no longer gets them.
+- **MCP tools carry the words of the commands,** one tool for each verb. `ops_gc` and `enrich_cache_prune` are `ops_clean`, the two repartition tools are `ops_repartition`, and `ops_migrate` takes `plan` in place of `dry_run`. A repair that writes, or that is abandoned, needs `confirm`.
+- **One image and one archive for each platform.** The image tags that end in `-ops` are gone: pass `ops` as the first argument.
+- **Build features and packages.** The package `clyote` is the product, with the features `transform`, `enrich`, `ops`, `mcp`, `full` (all four, a default) and `ops-http`. A list given with `--no-default-features` keeps only what it names. `CLYOTE_OPS_FEATURES` and `_OPS_FEATURES` are removed. The extract-and-load package is `clyote-extract`.
+
+### Added
+
+- **`install.sh`,** for Linux (x86_64 and arm64) and macOS on Apple silicon. It checks the sha256 and runs the new executable before it replaces the old one. [Install](docs/operations/install.md) also covers Homebrew.
+- **`create pipeline` asks what it needs,** and starts from a manifest you have, an OpenAPI document (`--from-openapi FILE|URL`) or an address (`--url`). It writes nothing when it fails, and ends with the `sample` and `run` lines to type next.
+- **`detect pagination` and `infer schema` need only a manifest,** not a Pipeline.
+- **`remove pipeline`, `remove manifest` and `remove stage`** remove what `create` wrote. They refuse a manifest that is in use and never touch data or state.
+- **`run --plan`** lists what would run, the host that an enrich stage sends rows to, and the most it may cost.
+- **`validate`, `sample`, `show pipeline` and `status` cover the stages.** `validate` plans the SQL of a transform stage against the columns of its input.
+- **`clyote mcp install` and `clyote mcp remove`** (experimental) register the MCP server in an AI client (when the client fails to add it, the previous entry is put back), with a skill, a subagent and a plugin marketplace for clients that take them.
+- **Enrich provider `chat_completions`** (experimental): any endpoint that answers the common chat-completions request, a local model included. Its address is part of the cache identity. An answer without `usage` is charged as the estimated input plus the maximum output.
+- **`pagination.start_cursor`,** and `--param` and `--header` on `create manifest`.
+- **A warning when the source has pages the run did not read,** which names `detect pagination`.
+- **Output for people at a terminal** from `run`, `sample` and `validate`. Without a terminal, and with `--json`, the output is for programs.
+
+### Changed
+
+- Requests to a source send `User-Agent: clyote/<version>` unless the manifest sets one.
+- Progress counts the pages requested from the source.
+- Pipeline files are written as block YAML.
+- A refusal names the field, with the closest name when one is misspelled.
+- MCP results start with the status, the rows, the cause and the next step, and the tool list is much shorter. `run` with enrich returns the plan, with the host and the cost, until it is confirmed. A stage that another run holds is `busy`, not failed.
+- Enrich column types are checked before any model call, and the `schema` of an enrich output is optional. A row that does not fit ends the run with `ENR-OUTPUT-INVALID`, which is not retryable and names the column and both types. Results already paid for stay in the cache.
+- An address that holds a credential is refused before any request.
+- The default build reads and writes S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL and SQL Server.
+- The release build uses thin LTO and 16 codegen units. It is 8 to 10% larger, and the memory limits of the release hold.
+
+### Removed
+
+- `enrich describe --table` and `--with-usage`, and `transform develop --output` and `--sql`. Nothing replaces them in this release.
+
+### Fixed
+
+- `create stage --kind enrich` failed in 0.2.0.
+- `check` refused a local destination with a relative `path`.
+- `infer schema` failed when its sample reached a limit.
+- A required transform column was refused although none of its values was null.
+- `help --json` listed no options for `serve`.
 
 ## [0.2.0] - 2026-12-21
 

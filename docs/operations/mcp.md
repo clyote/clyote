@@ -169,7 +169,7 @@ One rule applies to every tool, from the class of its effect. The server checks 
 | Spend | No | `run` with `with_enrich` takes a typed confirmation, and `clyote enrich` enforces its token limits. |
 | Delete or reset | No | Typed confirmation and the tool's other arguments. |
 
-**Read-only mode.** A server without `--allow-effects` is the read-only mode. It lists the read class, and the tools that have a form that writes nothing, in that form only: `run`, `repair`, `reset_state`, `ops_migrate` and `ops_iceberg` with `plan` required to be true. `ops_clean` is listed too: without `delete` and `cache` it only lists. Any other call with an effect is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch.
+**Read-only mode.** A server without `--allow-effects` is the read-only mode. It lists the read class, and the tools that have a form that writes nothing, in that form only: `create_stage`, `run`, `repair`, `reset_state`, `ops_migrate` and `ops_iceberg` with `plan` required to be true. `ops_clean` is listed too: without `delete` and `cache` it only lists. Any other call with an effect is refused with `CLY-MCP-EFFECTS-DISABLED`. There is no second switch.
 
 **Typed confirmation.** A tool that deletes or resets takes `confirm`: the id of the Pipeline, the effect and the target argument when the tool has one, joined by `:` (`orders:state_reset:items`, and `orders:migrate` for `ops_migrate`, which has no target; `reset_state`, `repair`, `ops_migrate` and `ops_iceberg` need none with `plan`). A missing value, a boolean, a partial text and a text for another Pipeline or target are all refused with `CLY-MCP-CONFIRM-REQUIRED`, and the refusal names the text it expects. The same rule applies to every tool of the class. A refused confirmation does not count against `--max-destructive-calls`; after the last call that does, every tool of the class is refused with `CLY-MCP-DESTRUCTIVE-LIMIT` until the server is started again.
 
@@ -235,7 +235,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `help` | Without `command`: `commands`, each with its `about` or `subcommands`. With one: its `command`, `about`, `effect` and `arguments`, or the `commands` of a group. | real result and a recorded one |
 | `create_pipeline` | `pipeline` (the path), `files` and `equivalent_command`. | real result and a recorded one |
 | `create_manifest` | No `output`: `manifest` (YAML text) and `report` (`status`, `id`, and `streams`, `auth`, `secrets`, or `gaps` from OpenAPI). With `from_registry`, `output`: `id`, `version`, `files`, `replaced`, `previous_version`, `unchanged`. | real result and a recorded one |
-| `create_stage` | `pipeline`, `stage`, `files` and `warning`. | real result and a recorded one |
+| `create_stage` | `pipeline`, `stage`, `files` and `warning`. With `plan`: also `plan` and `content`, the lines that would be added, and nothing is written. | real result and a recorded one |
 | `list_pipelines` | `pipelines`: each with `id`, `source`, `destination`, `streams`, `path`, `problem`. | real result and a recorded one |
 | `list_manifests` | `sources`: each with `id`, `version`, `kind`, `origin`, `path`, `shadows_shipped`, `versions`. | real result and a recorded one |
 | `list_destinations` | `destinations`: each with `id`, `destination_type`, `available`, `stability`. | real result and a recorded one |
@@ -300,7 +300,7 @@ A call the server refuses by itself has `status` `refused`, `cause` and `diagnos
 - The caller gives `confirm: <pipeline id>:enrich`; without it the call is the plan.
 - The caller gives `max_runs`, from 1 to 1000. The server gives it no default.
 - A Pipeline document that the server cannot read is refused before any of this, as an unreadable document (`CLY-MCP-ARGUMENT-INVALID`).
-- No `enrich` stage has an `audio` key (`CLY-MCP-AUDIO-REFUSED`). `clyote enrich` would read the audio files that the rows name, from places the document does not name.
+- No `enrich` stage has an `audio` key (`CLY-MCP-AUDIO-REFUSED`). The enrich stage would read the audio files that the rows name, from places the document does not name.
 - Where the rows go is what the document says. A `chat_completions` stage names its own endpoint. A `vertex` stage goes to Google's Vertex origin (`https://aiplatform.googleapis.com` or `https://<region>-aiplatform.googleapis.com`), or to another origin only with `allow_custom_endpoint`, which sends the Google token there (`CLY-MCP-ENDPOINT-REFUSED` without it). The plan names the host, and the digest below is the operator's approval of it.
 
 The operator reviews the `clyote enrich` Pipeline and sets its SHA-256 digest in `CLYOTE_ENRICH_MCP_PIPELINE_SHA256`, then starts MCP with `--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`. `clyote enrich` reports USD cost using the prices in those approved bytes; its limits are in tokens, not in USD. Reapprove the digest whenever the Pipeline changes.

@@ -1,4 +1,4 @@
-//! The panic hook of the `clyote` and `clyote transform` binaries. A panic writes one `clyote_panic` line
+//! The panic hook of the `clyote` and `clyote-transform` binaries. A panic writes one `clyote_panic` line
 //! on stderr in place of Rust's default text. The line names a panic's text only when that text is
 //! a string literal: a formatted panic can hold run-time data, so its text is withheld and its
 //! location is named.

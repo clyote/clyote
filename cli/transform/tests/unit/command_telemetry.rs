@@ -1,4 +1,4 @@
-//! The telemetry table of `clyote transform`: every visible command is covered once, by the
+//! The telemetry table of `clyote-transform`: every visible command is covered once, by the
 //! wrapper, by its own span, or by none, and the wrapper names the command it observes.
 use std::ffi::OsString;
 

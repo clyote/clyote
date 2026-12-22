@@ -1,4 +1,4 @@
-//! Companion executable integration (`clyote transform`, `clyote enrich`, `clyote ops`, `clyote mcp`).
+//! Companion executable integration (`clyote-transform`, `clyote enrich`, `clyote ops`, `clyote mcp`).
 //!
 //! Lookup, identity verification and the hand-over live in `clyote_runtime::companion`
 //! (`CLYOTE_<TOOL>_BIN`, this executable when it holds the surface, a file beside it, never `PATH`).

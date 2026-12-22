@@ -43,6 +43,14 @@ impl Companion {
     pub(crate) fn command(self) -> &'static str {
         self.identity().command
     }
+
+    /// What a message calls the companion: the transform stages have no command a person types.
+    pub(crate) fn shown(self) -> &'static str {
+        match self {
+            Self::Transform => "transform stage",
+            Self::Enrich | Self::Ops => self.command(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -75,6 +83,12 @@ pub(crate) fn locate(companion: Companion) -> Result<Option<Located>, String> {
 }
 
 pub(crate) fn install_hint(companion: Companion) -> String {
+    if companion == Companion::Transform {
+        return format!(
+            "Use a {} built with the feature `transform`, which the default build holds.",
+            clyote_core::product::binary::CLI
+        );
+    }
     format!(
         "Use a {} built with that command, or set {} to a `{}` of the same release.",
         clyote_core::product::binary::CLI,
@@ -139,7 +153,7 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
             AUDIO_REFUSED,
             argument,
             format!(
-                "The stage `enrich.{id}` has an `audio` block. This server runs no pipeline with one: `clyote enrich` would read the audio files that the rows name, from places the Pipeline document does not name."
+                "The stage `enrich.{id}` has an `audio` block. This server runs no pipeline with one: the enrich stage would read the audio files that the rows name, from places the Pipeline document does not name."
             ),
         ));
     }

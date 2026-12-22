@@ -228,7 +228,7 @@ pub(super) fn load_registered_source(
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     };
     // A pipeline that declares no schema is written with the one the source declares, when its
-    // selected streams all declare the same one. An output pipeline of a `clyote transform` or an
+    // selected streams all declare the same one. An output pipeline of a `clyote-transform` or an
     // `enrich` block keeps its own rule, below.
     let derived = pipeline.get("transform").is_some() || pipeline.get("enrich").is_some();
     let declared: Vec<(&str, Option<Value>)> = source_plan
@@ -285,7 +285,7 @@ pub(super) fn load_registered_source(
         registration.contract.storage_requirements().data == destinations::DataStorage::Objects;
     // Native source plans do not implement per-stream object schemas, periodic
     // compaction or page continuations. Reject these options before effects. A pipeline with a
-    // `clyote transform` or an `enrich` block is the exception for `stream_schemas`: there it holds the
+    // `clyote-transform` or an `enrich` block is the exception for `stream_schemas`: there it holds the
     // destination table schema of each output table, which the composition root reads. The input
     // stream is never written.
     let transform = pipeline.get("transform").is_some() || pipeline.get("enrich").is_some();

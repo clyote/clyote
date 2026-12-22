@@ -299,7 +299,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_stage",
         title: "Add a stage to a pipeline",
-        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. Writes files only; `enrich_input`, `enrich_model` and `enrich_max_tokens` are required for enrich.",
+        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. Writes files only; `enrich_input`, `enrich_model` and `enrich_max_tokens` are required for enrich. With `plan`, check the stage and say what would be written, and write nothing.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -414,6 +414,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "enrich_pricing",
                 Kind::Text,
                 "Model prices for reporting, `INPUT_TEXT,INPUT_AUDIO,OUTPUT`, USD per million tokens.",
+            ),
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would be written, and write nothing.",
             ),
         ],
         call: create_stage,

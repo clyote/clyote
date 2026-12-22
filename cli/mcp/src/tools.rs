@@ -67,11 +67,11 @@ pub(crate) struct Server {
     pub(crate) allow_effects: bool,
     /// The `clyote` executable.
     pub(crate) clyote: Located,
-    /// The `clyote transform`, `clyote enrich` and clyote ops found at start-up. A companion that was not
+    /// The `clyote-transform`, `clyote enrich` and clyote ops found at start-up. A companion that was not
     /// found has none.
     pub(crate) companions: Executables,
     pub(crate) feature_commands: std::collections::BTreeSet<&'static str>,
-    /// The whole environment of a child: the same for `clyote`, `clyote transform` and `clyote enrich`.
+    /// The whole environment of a child: the same for `clyote`, `clyote-transform` and `clyote enrich`.
     pub(crate) environment: Vec<(OsString, OsString)>,
     pub(crate) mask: Mask,
     pub(crate) running: Arc<Running>,
@@ -235,7 +235,9 @@ impl Tool {
     /// without `--allow-effects` offers such a tool with that argument required to be true.
     fn read_form(&self) -> Option<&'static str> {
         match self.name {
-            "run" | "repair" | "reset_state" | "ops_iceberg" | "ops_migrate" => Some("plan"),
+            "create_stage" | "run" | "repair" | "reset_state" | "ops_iceberg" | "ops_migrate" => {
+                Some("plan")
+            }
             _ => None,
         }
     }
@@ -727,8 +729,8 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
             companion::UNAVAILABLE,
             "",
             format!(
-                "`{name}` runs {}, and this server was started without it. {}",
-                companion.command(),
+                "`{name}` runs the {} executable, and this server was started without it. {}",
+                companion.shown(),
                 companion::install_hint(companion)
             ),
         ));
@@ -880,7 +882,7 @@ fn companion_run(
         command,
         argv,
         companion::UNAVAILABLE,
-        &format!("The {} executable", companion.command()),
+        &format!("The {} executable", companion.shown()),
     )
 }
 
@@ -1351,6 +1353,7 @@ const STAGE_OPTIONS: &[&str] = &[
     "enrich_max_input_tokens_per_item",
     "enrich_max_output_tokens_per_item",
     "enrich_pricing",
+    "plan",
 ];
 
 /// `clyote create stage`: one stage inserted into a Pipeline document of the working
@@ -1699,7 +1702,7 @@ mod tests {
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote transform`, `clyote enrich` and `clyote ops` against
+    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich` and `clyote ops` against
     /// the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
@@ -2293,6 +2296,14 @@ mod tests {
             .unwrap();
         assert_eq!(tool.class.effect(), "writes_files");
         assert!(tool.class.has_effect() && !tool.network);
+        // With `plan` the call writes nothing, so it needs no permission to.
+        let planned = json!({"plan": true});
+        let planned = planned.as_object().unwrap();
+        assert!(!tool.class_for(planned).has_effect());
+        assert!(tool.class_for(&Map::new()).has_effect());
+        let mut argv = Vec::new();
+        Arguments(planned).flag("plan", "--plan", &mut argv);
+        assert_eq!(argv, ["--plan"]);
         let schema = input_schema(tool);
         assert_eq!(schema["required"], json!(["pipeline", "kind"]));
         assert_eq!(schema["properties"]["transform_input"]["type"], "array");

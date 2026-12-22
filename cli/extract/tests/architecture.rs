@@ -4036,7 +4036,7 @@ const PRODUCT_TELEMETRY_SERVICES: &[&str] = &["-ops", "-transform", "-enrich", "
 const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     (
         "env",
-        27,
+        26,
         "an environment variable name (`clyote_core::product::env`); what is left is prose that names a variable, the JSON pointers of enrich, and the variable of the crate that cannot reach clyote-core",
     ),
     (
@@ -4076,7 +4076,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        256,
+        246,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];

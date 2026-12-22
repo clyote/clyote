@@ -186,7 +186,7 @@ pub fn require_current_contract(
 
 /// The check of [`require_current_contract`] without its write: refuse data of another version
 /// than [`CONTRACT_VERSION`], and record nothing, so a destination that holds nothing is left as
-/// it is. A derived run (`clyote transform`, `clyote enrich`) calls it for its stage and for each
+/// it is. A derived run (`clyote-transform`, `clyote enrich`) calls it for its stage and for each
 /// output pipeline `<stage>--<table>` before it reads, queries or calls a model, because the
 /// nested run of an output reaches its own check only after that work is done.
 ///

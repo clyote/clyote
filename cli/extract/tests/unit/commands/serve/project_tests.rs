@@ -186,7 +186,7 @@ fn after_is_read_from_its_entry() {
     assert_eq!(listed[0].after.as_deref(), Some("raw"));
 }
 
-/// A `clyote transform` entry, which needs no loaded configuration, on its own timer or after `after`.
+/// A `clyote-transform` entry, which needs no loaded configuration, on its own timer or after `after`.
 fn transform_entry(id: &str, after: Option<&str>) -> ProjectEntry {
     ProjectEntry {
         pipeline: PathBuf::from(format!("{id}.yaml")),

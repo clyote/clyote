@@ -1,4 +1,4 @@
-//! The vocabulary rule of `docs/reference/glossary.md` for the help of every `clyote transform` command.
+//! The vocabulary rule of `docs/reference/glossary.md` for the help of every `clyote-transform` command.
 //! The rule and the list of terms live in one file, shared by path with the other command-line
 //! crates; `cli/extract/tests/vocabulary.rs` checks the schemas, the diagnostics and the README.
 

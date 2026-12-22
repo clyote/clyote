@@ -15,8 +15,8 @@
 //!     class: backfill
 //! ```
 //!
-//! A listed entry with a `stage` is a `clyote transform` stage: Clyote reads only its
-//! stage id and its cadence, and each run is a `clyote transform run --stage` child (see `clyote transform`). An entry
+//! A listed entry with a `stage` is a `transform` stage: Clyote reads only its
+//! stage id and its cadence, and each run is a `clyote-transform run --stage` child (see `clyote-transform`). An entry
 //! with `after` has no timer: it runs once after each run of the named pipeline that committed a
 //! new generation.
 //!
@@ -57,7 +57,7 @@ const CLASS_FIELDS: [&str; 1] = ["max_concurrent_runs"];
 const ENTRY_FIELDS: [&str; 5] = ["pipeline", "class", "sha256", "after", "stage"];
 /// The most `after` links from an entry to a pipeline with its own timer.
 pub(crate) const MAX_CHAIN_DEPTH: usize = 3;
-/// The largest Pipeline document read to tell a `clyote transform` pipeline from a Clyote one.
+/// The largest Pipeline document read to tell a `clyote-transform` pipeline from a Clyote one.
 const MAX_PIPELINE_BYTES: u64 = 1024 * 1024;
 
 const SHAPE: &str = "CLY-SERVE-PROJECT-INVALID";
@@ -75,18 +75,18 @@ pub(crate) struct ProcessLimits {
 pub(crate) enum EntryRunner {
     /// A Clyote pipeline, loaded and validated offline. Its runs execute in this process.
     InProcess(Box<ValidatedConfiguration>),
-    /// An entry with a transform stage. Each run is a `clyote transform run --stage` child, and `clyote transform
+    /// An entry with a transform stage. Each run is a `clyote-transform run --stage` child, and `clyote-transform
     /// validate` is its offline check: Clyote reads only its ID and its cadence.
     Transform(TransformEntry),
 }
 
-/// What Clyote reads of a `clyote transform` pipeline.
+/// What Clyote reads of a `clyote-transform` pipeline.
 pub(crate) struct TransformEntry {
     /// The Pipeline's `id`, or the stage id when the entry names a stage.
     pub(crate) pipeline_id: String,
-    /// The stage the entry runs: `clyote transform run --stage <id>`.
+    /// The stage the entry runs: `clyote-transform run --stage <id>`.
     pub(crate) stage: String,
-    /// The SHA-256 of the document's bytes, as `clyote transform run` computes it for a pin.
+    /// The SHA-256 of the document's bytes, as `clyote-transform run` computes it for a pin.
     pub(crate) pipeline_sha256: String,
 }
 
@@ -124,7 +124,7 @@ impl ProjectEntry {
         }
     }
 
-    /// The stage a `clyote transform` entry runs.
+    /// The stage a `clyote-transform` entry runs.
     pub(crate) fn stage(&self) -> Option<&str> {
         match &self.runner {
             EntryRunner::Transform(transform) => Some(transform.stage.as_str()),
@@ -132,7 +132,7 @@ impl ProjectEntry {
         }
     }
 
-    /// The loaded configuration of a Clyote pipeline; `None` for a `clyote transform` one.
+    /// The loaded configuration of a Clyote pipeline; `None` for a `clyote-transform` one.
     pub(crate) fn loaded(&self) -> Option<&ValidatedConfiguration> {
         match &self.runner {
             EntryRunner::InProcess(loaded) => Some(loaded),
@@ -140,7 +140,7 @@ impl ProjectEntry {
         }
     }
 
-    /// The source's request budget group. A `clyote transform` run sends no source request, so it has none.
+    /// The source's request budget group. A `clyote-transform` run sends no source request, so it has none.
     pub(crate) fn budget_group(&self) -> Option<&str> {
         self.loaded().and_then(|loaded| loaded.plan.budget_group())
     }
@@ -425,7 +425,7 @@ fn parse(
 
 /// Load one listed document and find when it runs. Its own diagnostics keep their document and
 /// gain the entry's place in their path. An entry that names a stage is read, not loaded:
-/// `clyote transform validate` is its check.
+/// `clyote-transform validate` is its check.
 fn load_entry(
     index: usize,
     pipeline: &Path,
@@ -498,7 +498,7 @@ fn load_entry(
     ))
 }
 
-/// The code of a `clyote transform` pipeline Clyote cannot name, or `clyote transform validate` refused.
+/// The code of a `clyote-transform` pipeline Clyote cannot name, or `clyote-transform validate` refused.
 pub(crate) const TRANSFORM_INVALID: &str = "CLY-SERVE-TRANSFORM-INVALID";
 pub(crate) const TRANSFORM_INVALID_MESSAGE: &str = "A serve entry with a stage names a Pipeline document that can be read and holds that stage in its transform key, and clyote validate must accept it.";
 
@@ -518,20 +518,20 @@ fn read_pipeline_document(path: &Path) -> Option<(Value, Vec<u8>)> {
     Some((document, bytes))
 }
 
-/// Whether the Pipeline holds a `clyote transform` stage named `id`.
+/// Whether the Pipeline holds a `transform` stage named `id`.
 fn has_stage(document: &Value, id: &str) -> bool {
     clyote_core::transform::stages(document, clyote_core::transform::Tool::Transform)
         .iter()
         .any(|entry| entry.id == id)
 }
 
-/// The id of the `clyote transform` stage `stage` of the Pipeline at `path`, when it is still there.
+/// The id of the `transform` stage `stage` of the Pipeline at `path`, when it is still there.
 pub(crate) fn transform_stage_id(path: &Path, stage: &str) -> Option<String> {
     let (document, _) = read_pipeline_document(path)?;
     has_stage(&document, stage).then(|| stage.to_owned())
 }
 
-/// What Clyote keeps of a `clyote transform` stage: the stage id, when the Pipeline's `id` is valid,
+/// What Clyote keeps of a `transform` stage: the stage id, when the Pipeline's `id` is valid,
 /// and the digest of the document.
 fn transform_entry(document: &Value, bytes: &[u8], stage: &str) -> Option<TransformEntry> {
     document

@@ -2,15 +2,63 @@
 
 ## From 0.2.0 to 0.3.0
 
-0.3.0 keeps one spelling for each command, and there are no aliases:
+Your data, state and documents stay as they are: the output contract version is still 3 and `api_version` is still `clyote/v1`. What changes is what you type and what a schedule does.
 
-- `clyote enrich`, `clyote ops` and `clyote mcp` are words of `clyote`. The release archives and the image hold the file `clyote` and no other: a job that started another file starts `clyote` with the word as its first argument.
-- `transform` is no longer a command word, and `enrich` keeps only the commands of its own. The verbs take the stages: `transform run` is `run --stage ID`, `transform serve` is `serve --rules`, `transform develop` and `transform sample` are `sample --stage ID`, `enrich run` is `run --with-enrich`, `enrich plan` is `run --plan`, `enrich status` is `status --stage ID`, and `validate` and `show pipeline --stage ID` do the rest. An old name answers with the new one and exits `64`.
-- `clyote run` now runs the `transform` stages of the Pipeline after the extraction. A job that started `transform run` after `run` drops that step, or passes `--no-stages` to keep them apart.
-- **`clyote serve` now runs the stages too.** 0.2.0 ran the extraction alone; 0.3.0 also runs each `transform` stage after its commit, and each `enrich` stage that says `serve: true`. If you schedule `transform run` beside `serve`, remove that schedule. While both exist, a stage started twice at once commits once: the other start is busy (exit `75`, `pipeline_active`), and a run of the service that finds a stage busy still succeeds. At its start `serve` checks every stage it will run and refuses to start when one is not valid.
-- The image tags that ended in `-ops` are gone. Use the one image and pass `ops` as the first argument.
-- `dry-run` is now `sample`.
+### Check your schedules first
 
+1. **`run` and `serve` now run the `transform:` stages.** Remove a job that starts `transform run` after them, or pass `--no-stages` to `run` to keep the two apart. While both exist, a stage started twice at once commits once; the other start exits 75 (`pipeline_active`).
+2. **Enrich stages still wait for you.** `run` starts them only with `--with-enrich`, and `serve` only when the stage says `serve: true`.
+3. **Add `--yes` to jobs that delete or rewrite committed data:** `repair` (also with `--abandon`), `reset state`, `ops clean`, `ops iceberg`, `ops migrate`, `ops repartition --from-plan`, and `ops flat-parts` with `--prune` or `--compact`. They ask first; without a terminal they stop with exit 64 and change nothing.
+4. **`ops clean` deletes.** `ops gc` only listed unless you gave `--delete`. Write `ops clean --plan` for the list, and `ops clean --yes` to delete in a job.
+5. **Start `clyote` and nothing else.** The archives and the image hold one executable. A job that started another file starts `clyote` with the word as its first argument, such as `clyote ops history`. The image has no `-ops` tag: pass `ops` as the first argument.
+
+### Old and new names
+
+An old command does not run. It prints the new one and exits 64.
+
+| 0.2.0 | 0.3.0 |
+|---|---|
+| `pipeline create --pipeline NAME` | `create pipeline NAME` |
+| `pipeline add` | `create stage NAME --pipeline P` |
+| `manifest create` | `create manifest NAME` |
+| `manifest import` | `create manifest NAME --from-openapi FILE` |
+| `source pull` | `create manifest NAME --from-registry` |
+| `manifest detect-pagination` | `detect pagination NAME` |
+| `manifest infer-schema` | `infer schema NAME` |
+| `pipeline list`, `source list`, `destination list` | `list pipelines`, `list manifests`, `list destinations` |
+| `discover` | `list streams` |
+| `inspect`, `source describe`, `destination describe` | `show pipeline`, `show manifest`, `show destination` |
+| `destination check` | `check` |
+| `dry-run` | `sample` |
+| `read` | `sample --all` |
+| `transform run`, `enrich run` | `run`, `run --with-enrich`; `--stage ID` for one stage |
+| `transform validate`, `enrich validate` | `validate` |
+| `transform describe`, `enrich describe` | `show pipeline --stage ID` |
+| `transform develop`, `transform sample` | `sample --stage ID` |
+| `transform serve` | `serve --rules` |
+| `enrich plan` | `run --plan` |
+| `enrich status` | `status --stage ID` |
+| `ops gc`, `ops gc --delete` | `ops clean --plan`, `ops clean` |
+| `enrich cache prune` | `ops clean --cache` |
+| `repair plan`, `repair run` | `repair --plan`, `repair` |
+| `repair list`, `repair abandon` | `list repairs`, `repair --abandon ID` |
+| `state show` | `show state` |
+| `state reset --stream-key S --confirm S` | `reset state --stream S`, with `--yes` in a job |
+| `ops export` | `export` |
+| `ops repartition plan`, `ops repartition apply` | `ops repartition --plan --out FILE`, `ops repartition --from-plan FILE` |
+| `ops migrate --dry-run` | `ops migrate --plan` |
+
+### Scripts that read output or write files
+
+- `create manifest`, `detect pagination` and `infer schema` write the manifest. Pass `--plan` to print it, as 0.2.0 did.
+- The span `clyote-ops.gc` is `clyote-ops.clean`.
+- A Pipeline gives its secrets only to the manifest file it reads. A second file with the same `id` needs its own values.
+
+### AI clients
+
+Restart the client so that it reads the new tool list, and change the approvals you saved: `ops_gc` and `enrich_cache_prune` are `ops_clean`, and every repair that writes needs `confirm`.
+
+<!-- command-check: off -->
 ## Coming from Runnel 0.1.x
 
 > **This section is new in Clyote 0.2.0.** Everything below the rule that closes this section is the upgrade history of the releases 0.1.0 to 0.1.11, kept as it was written, under the product's former name (Runnel). Read it only if you run one of those releases.
@@ -23,7 +71,7 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 | What | Runnel 0.1.x | Clyote 0.2.0 |
 |---|---|---|
-| Executables | `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich`, `runnel-mcp` | `clyote`, `clyote ops`, `clyote transform`, `clyote enrich`, `clyote mcp` |
+| Executables | `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich`, `runnel-mcp` | `clyote`, `clyote-ops`, `clyote-transform`, `clyote-enrich`, `clyote-mcp` |
 | Environment variables | prefix `RUNNEL_` (for example `RUNNEL_LOG_LEVEL`, `RUNNEL_BIN`) | prefix `CLYOTE_` (`CLYOTE_LOG_LEVEL`, `CLYOTE_BIN`); the rest of each name is unchanged |
 | Diagnostic codes | prefix `RNL-` (for example `RNL-CONTRACT-VERSION-NEWER`) | prefix `CLY-` (`CLY-CONTRACT-VERSION-NEWER`). Codes without a prefix, such as `commit_failed`, keep their name. A monitor that matches the old prefix matches nothing now |
 | Document `api_version` | `runnel/v1` | `clyote/v1`. A manifest, Pipeline or other document that declares the old value is refused |
@@ -37,7 +85,7 @@ What this means for you: install Clyote beside the old binaries, rename what the
 
 Any other name that carried the old word changed the same way, one for one.
 
-One command line is new rather than renamed: `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. Up to 0.2.0 `clyote transform ...` ran the same way; [from 0.3.0](#from-020-to-030) the verbs of `clyote` run the stages.
+One command line is new rather than renamed: `clyote transform ...`, `clyote enrich ...`, `clyote ops ...` and `clyote mcp ...` run the command of that name ([commands of the other surfaces](../reference/cli.md#commands-of-the-other-surfaces)). `runnel` 0.1.x refused `transform` and `enrich`. In 0.2.0 the names `clyote-transform`, `clyote-enrich`, `clyote-ops` and `clyote-mcp` work too; [0.3.0](#from-020-to-030) has `clyote` alone, and no `transform` word.
 
 ### Convert your own files
 
@@ -74,6 +122,7 @@ This page is the operator's path from one release to the next, from 0.1.0 to 0.1
 
 Every statement here is taken from the changelog, from the [output contract](../reference/output-contract.md#existing-data) or from the code at the commit that wrote this page. Where a statement is advice that follows from those facts and not a fact itself, it says so. The maintainers' own checklist for releases, dependency moves and fork dry runs is the [release and upgrades runbook](release-and-upgrades-runbook.md), not this page.
 
+<!-- command-check: on -->
 ## Rules for every upgrade
 
 - **Move all the binaries together.** `runnel`, `runnel-ops`, `runnel-transform`, `runnel-enrich` and `runnel-mcp` are released together and the images hold all five at one version ([release image](release-image.md)). `runnel` probes a companion it starts and refuses one whose version is not exactly its own (`RNL-COMPANION-INCOMPATIBLE`, exit code 2; [CLI reference](../reference/cli.md)). Upgrading by image digest does this for you; with tarballs, replace every binary you use.
@@ -95,7 +144,7 @@ Every statement here is taken from the changelog, from the [output contract](../
 | 0.1.5 | Nothing. | Telemetry additions and two fixes. |
 | 0.1.4 | Nothing. | Changes to tests and repository checks only. |
 | 0.1.3 | Nothing. | Documentation and naming only; no behaviour change. |
-| 0.1.2 | Stop using `runnel state import` and the MCP tool `state_import`: the importer is removed (`runnel manifest import --from-openapi` stays). A script that read the `enrich: ...` text on standard error of `runnel-enrich` reads the structured events now (`runnel_enrich_stopped`, `runnel_enrich_warning`, `runnel_enrich_ledger_entry`; match the code, `reason` or `ledger_entry`). | Request, file and feature metrics carry `pipeline_id` (a dashboard that groups them gains a series for each pipeline). A run that ended `unknown` logs at ERROR. The `401` event of `runnel-transform serve` is `runnel_transform_serve_unauthorized`. The upload of a raw file is repeated after a transient failure of the store. |
+| 0.1.2 | Stop using `runnel state import` and the MCP tool `state_import`: the importer is removed (`runnel manifest import --from openapi` stays). A script that read the `enrich: ...` text on standard error of `runnel-enrich` reads the structured events now (`runnel_enrich_stopped`, `runnel_enrich_warning`, `runnel_enrich_ledger_entry`; match the code, `reason` or `ledger_entry`). | Request, file and feature metrics carry `pipeline_id` (a dashboard that groups them gains a series for each pipeline). A run that ended `unknown` logs at ERROR. The `401` event of `runnel-transform serve` is `runnel_transform_serve_unauthorized`. The upload of a raw file is repeated after a transient failure of the store. |
 | 0.1.1 | A monitor that matches `commit_failed` must also match `commit_concurrent_modification`, `commit_cursor_state_too_large` and `commit_pointer_too_large`, which three causes now report under their own code. A replay of the key and `runnel status` still say `commit_failed`. | One lifecycle event for each stream. |
 | 0.1.0 | The first release. Nothing to migrate from it. | |
 

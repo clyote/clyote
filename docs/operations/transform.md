@@ -5,8 +5,8 @@ commits what it read to a destination. A transform stage transforms: it reads Pa
 directory, and writes output tables to GCS or a local directory through the commit protocol. Its input is one of two sources: a [`files` source](../reference/sources/files.md),
 any Parquet under a storage prefix, written by anything, so a transform stage runs alone; or a
 [`view` source](../reference/sources/view.md), the committed view of a Clyote pipeline, with the commit
-guarantees that come with it. The `clyote` binary never embeds the transform. It has no
-dependency on `clyote-transform` or DataFusion in any build: `clyote run` runs the `transform` stages of a Pipeline as
+guarantees that come with it. The default build of `clyote` holds the transform stage;
+the extract and load code has no dependency on `clyote-transform` or DataFusion in any build: `clyote run` runs the `transform` stages of a Pipeline as
 child processes (see [`clyote run` runs the stages](#clyote-run-runs-the-stages)), and so does a serve
 project (see [transform stages in a serve project](#transform-stages-in-a-serve-project)).
 
@@ -360,7 +360,7 @@ Where such a build looks for a `clyote-transform` executable to run a stage, in 
 `PATH` is not searched. Before it starts an executable, `clyote` runs `--version --json` on it and requires the same product and
 version as its own: another release exits `2` with `CLY-COMPANION-INCOMPATIBLE`, and the executable does not run. When none is found,
 the command exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it searched and what to do:
-use a `clyote` built with `transform` (the default), or set `CLYOTE_TRANSFORM_BIN` to a transform executable of the same release
+"Use a `clyote` built with the feature `transform`, which the default build holds, and unset CLYOTE_TRANSFORM_BIN if it is set."
 (`core/runtime/src/companion.rs`). The release image holds the transform stages.
 
 ## Transform stages in a serve project

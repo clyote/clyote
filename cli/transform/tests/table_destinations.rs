@@ -1,4 +1,4 @@
-//! A `clyote transform` stage on a destination that keeps its rows in tables: the stage reads an origin in a
+//! A `transform` stage on a destination that keeps its rows in tables: the stage reads an origin in a
 //! local directory and its output is written by a run of the destination's runtime, in a table of
 //! its own. One test per destination kind, each behind the feature that compiles the kind in.
 #![cfg(any(

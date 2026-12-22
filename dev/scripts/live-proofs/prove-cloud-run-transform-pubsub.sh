@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # 25-4, 25-5, 25-6, 28-13. See prove-gcp-gcs-bq.sh for common GCP/evidence settings.
-# Required: GCP_REGION, PROOF_IMAGE (digest-pinned release image with Clyote Transform events), PROOF_RUNTIME_SA,
+# Required: GCP_REGION, PROOF_IMAGE (digest-pinned release image of a default build, which holds the transform stage), PROOF_RUNTIME_SA,
 # PROOF_PUSH_SA (existing service accounts in GCP_PROJECT). The caller needs actAs on both.
 # Pub/Sub's service agent must already be able to mint tokens for PROOF_PUSH_SA.
 # Required parity inputs: SURVEY_READINGS_PIPELINE (the Pipeline document, inside a local bundle with
-# `manifests/` and `pipelines/`, whose one Clyote Transform stage reads one day of real raw data), SURVEY_READINGS_DBT_PARQUET (local dbt export of that same day), and
-# SURVEY_READINGS_COLUMNS (comma-separated business columns, including keys, in both results).
-# The bundle must name the generated output bucket/prefix, supplied as @PROOF_BUCKET@
-# in its YAML files; its Pipeline holds a single `transform` stage (else name it in SURVEY_READINGS_STAGE). It reads raw through its existing origin configuration.
+# `manifests/` and `pipelines/`), SURVEY_READINGS_STAGE (the id of its transform stage, which reads one
+# day of real raw data and writes `survey_readings`), SURVEY_READINGS_DBT_PARQUET (local dbt export of
+# that same day), and SURVEY_READINGS_COLUMNS (comma-separated business columns, including keys, in both
+# results). The bundle must name the generated output bucket/prefix, supplied as @PROOF_BUCKET@ in its
+# YAML files. The stage reads raw through its existing origin configuration; `run --stage` extracts nothing.
 # Optional: PROOF_POKE_PROXY (HTTPS URL ending /) and PROOF_POKE_SECRET (pinned Secret
 # Manager version accessible by the runtime SA); these exercise authenticated PokeAPI input.
-# Requires gcloud, curl, jq, duckdb, python3, and CLYOTE_TRANSFORM_BIN (default clyote-transform).
+# Requires gcloud, curl, jq, duckdb, python3, and CLYOTE_BIN (default clyote, a default build).
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dev/scripts/live-proofs/prove-gcp-gcs-bq.sh
@@ -20,9 +21,11 @@ source "$here/prove-gcp-gcs-bq.sh"
 : "${PROOF_RUNTIME_SA:?Set PROOF_RUNTIME_SA}"
 : "${PROOF_PUSH_SA:?Set PROOF_PUSH_SA}"
 : "${SURVEY_READINGS_PIPELINE:?Set SURVEY_READINGS_PIPELINE}"
+: "${SURVEY_READINGS_STAGE:?Set SURVEY_READINGS_STAGE to the id of its transform stage}"
 : "${SURVEY_READINGS_DBT_PARQUET:?Set SURVEY_READINGS_DBT_PARQUET}"
 : "${SURVEY_READINGS_COLUMNS:?Set SURVEY_READINGS_COLUMNS}"
 [[ "$PROOF_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]
+[[ "$SURVEY_READINGS_STAGE" =~ ^[A-Za-z0-9._-]+$ ]]
 [[ "$SURVEY_READINGS_COLUMNS" =~ ^[a-z_][a-z0-9_]*(,[a-z_][a-z0-9_]*)*$ ]]
 [[ -f "$SURVEY_READINGS_PIPELINE" && -f "$SURVEY_READINGS_DBT_PARQUET" ]]
 grep -Eq "^[[:space:]]+bucket: [\"']?@PROOF_BUCKET@[\"']?[[:space:]]*$" "$SURVEY_READINGS_PIPELINE"
@@ -30,7 +33,7 @@ if [[ -n "${PROOF_POKE_PROXY:-}${PROOF_POKE_SECRET:-}" ]]; then
     [[ "${PROOF_POKE_PROXY:-}" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?/$ ]]
     [[ "${PROOF_POKE_SECRET:-}" =~ ^projects/[A-Za-z0-9-]+/secrets/[A-Za-z0-9_-]+/versions/[1-9][0-9]*$ ]]
 fi
-CLYOTE_TRANSFORM_BIN=${CLYOTE_TRANSFORM_BIN:-clyote-transform}
+CLYOTE_BIN=${CLYOTE_BIN:-clyote}
 # The bundle of the parity Pipeline: the folder that holds `pipelines/`, which the manifests are read from.
 survey_pipeline=$(cd -- "$(dirname -- "$SURVEY_READINGS_PIPELINE")" && pwd)/$(basename -- "$SURVEY_READINGS_PIPELINE")
 survey_bundle=$(dirname -- "$survey_pipeline")
@@ -39,7 +42,7 @@ while [[ "$survey_bundle" != / && "$(basename -- "$survey_bundle")" != pipelines
 done
 [[ "$(basename -- "$survey_bundle")" == pipelines ]]
 survey_bundle=$(dirname -- "$survey_bundle")
-for command_name in gcloud curl jq duckdb python3 "$CLYOTE_TRANSFORM_BIN"; do command -v "$command_name" >/dev/null; done
+for command_name in gcloud curl jq duckdb python3 "$CLYOTE_BIN"; do command -v "$command_name" >/dev/null; done
 proof_init
 scheduler_location=${GCP_SCHEDULER_LOCATION:-$GCP_REGION}
 extract="$tag-extract" derived="$tag-derived"
@@ -86,9 +89,10 @@ for topic in "$dlq" "$event_topic"; do
     subscriptions+=("$topic-read")
 done
 
-# The bundle the two services mount: one manifest, and one Pipeline that extracts and holds the
-# Clyote Transform stage that reads what it committed. `clyote run` ignores the stage; the serve
-# project below runs it with `clyote-transform run --stage`.
+# The bundle the two services mount: one manifest, one Pipeline that extracts and holds the
+# transform stage that reads what it committed, and the same Pipeline without the stage. `serve` runs
+# the transform stages of what it serves, so the extract service gets the copy without it and the
+# serve project below runs the stage in the derived service.
 mkdir -p "$out/config/manifests/proof-poke" "$out/config/pipelines/$extract"
 write_poke_manifest >"$out/config/manifests/proof-poke/manifest.yaml"
 if [[ -n "${PROOF_POKE_PROXY:-}" ]]; then
@@ -105,7 +109,7 @@ manifest.write_text(text.replace("version: 1.0.0\n", "version: 1.0.0\n" + schema
 PY
 fi
 
-cat >"$out/config/pipelines/$extract/pipeline.yaml" <<YAML
+cat >"$out/config/pipelines/$extract/extract.yaml" <<YAML
 api_version: clyote/v1
 kind: pipeline
 id: $extract
@@ -125,6 +129,10 @@ output:
 schedule: '* * * * *'
 interval_seconds: 30
 limits: {max_requests: 2, max_pages: 2, max_records: 20, deadline_seconds: 25}
+YAML
+{
+    cat "$out/config/pipelines/$extract/extract.yaml"
+    cat <<YAML
 transform:
   $derived:
     inputs: [{stream: pokemon}]
@@ -141,6 +149,7 @@ transform:
         primary_key: [name]
         schema: {type: object, properties: {name: {type: string}, url: {type: string}}, required: [name, url]}
 YAML
+} >"$out/config/pipelines/$extract/pipeline.yaml"
 printf 'SELECT name, url FROM pokemon\n' >"$out/config/pipelines/$extract/pokemon.sql"
 cat >"$out/config/serve.yaml" <<YAML
 api_version: clyote/v1
@@ -162,7 +171,7 @@ deploy() {
     gcp run services add-iam-policy-binding "$name" --region "$GCP_REGION" \
         --member="serviceAccount:$PROOF_PUSH_SA" --role=roles/run.invoker
 }
-deploy "$extract" "serve,--pipeline,/mnt/proof/config/pipelines/$extract/pipeline.yaml,--port,8080"
+deploy "$extract" "serve,--pipeline,/mnt/proof/config/pipelines/$extract/extract.yaml,--port,8080"
 deploy "$derived" 'serve,--serve-project,/mnt/proof/config/serve.yaml,--port,8080'
 url() { gcp run services describe "$1" --region "$GCP_REGION" --format='value(status.url)'; }
 extract_url=$(url "$extract")
@@ -216,11 +225,15 @@ for file in Path(sys.argv[1]).rglob("*.yaml"):
     if "@PROOF_BUCKET@" in text:
         file.write_text(text.replace("@PROOF_BUCKET@", sys.argv[2]))
 PY
-survey_stage=()
-if [[ -n "${SURVEY_READINGS_STAGE:-}" ]]; then survey_stage=(--stage "$SURVEY_READINGS_STAGE"); fi
-"$CLYOTE_TRANSFORM_BIN" run --pipeline "$out/survey-readings/${survey_pipeline#"$survey_bundle"/}" \
-    ${survey_stage[@]+"${survey_stage[@]}"} --idempotency-key "$tag-parity" --json >"$out/survey-readings.json" 2>"$out/survey-readings.log"
-python3 - "$out/survey-readings.json" "$SURVEY_READINGS_DBT_PARQUET" "$SURVEY_READINGS_COLUMNS" "$bucket" <<'PY'
+"$CLYOTE_BIN" run "$out/survey-readings/${survey_pipeline#"$survey_bundle"/}" --stage "$SURVEY_READINGS_STAGE" \
+    --idempotency-key "$tag-parity" --json >"$out/survey-readings.json" 2>"$out/survey-readings.log"
+survey_run=$(jq -er '.stages[0] | select(.status == "succeeded") | .run_id' "$out/survey-readings.json")
+# A run with stages lists no objects: the commit pointer of the stage's table does.
+survey_pointer=$(gcp storage ls "gs://$bucket/**" |
+    grep -F "/_clyote/control/pipelines/$SURVEY_READINGS_STAGE--survey_readings/commit-pointer.json")
+gcp storage cat "$survey_pointer" >"$out/survey-readings-pointer.json"
+python3 - "$out/survey-readings.json" "$SURVEY_READINGS_DBT_PARQUET" "$SURVEY_READINGS_COLUMNS" "$bucket" \
+    "$out/survey-readings-pointer.json" "$survey_run" <<'PY'
 import json
 from pathlib import Path
 import re
@@ -228,14 +241,19 @@ import subprocess
 import sys
 import tempfile
 
-result, baseline, columns, bucket = sys.argv[1:]
+result, baseline, columns, bucket, pointer, run_id = sys.argv[1:]
 def literal(value):
     return "'" + value.replace("'", "''") + "'"
 
 run = json.loads(Path(result).read_text())
-outputs = [obj for obj in run["outputs"] if obj["stream"] == "survey_readings"]
+outputs = [
+    obj | {"uri": f'gs://{bucket}/{obj["path"]}'}
+    for entry in json.loads(Path(pointer).read_text())["history"]
+    if entry["run_id"] == run_id
+    for obj in entry["objects"]
+]
 if run["status"] != "succeeded" or not outputs:
-    raise SystemExit("Clyote Transform produced no survey_readings output")
+    raise SystemExit("The transform stage produced no survey_readings output")
 with tempfile.TemporaryDirectory() as work:
     paths = []
     for idx, obj in enumerate(outputs):
@@ -285,4 +303,4 @@ cadence_count() {
             and all(.[].jsonPayload; .message != "clyote_serve_interval_skipped")' "$out/e10-logs.json" >/dev/null
 }
 wait_until 300 cadence_count
-echo "Cloud Run OIDC push, DLQ, Scheduler, Clyote Transform parity, and E10 passed. Evidence: $out"
+echo "Cloud Run OIDC push, DLQ, Scheduler, transform stage parity, and E10 passed. Evidence: $out"

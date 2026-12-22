@@ -29,10 +29,10 @@ pub(crate) const ARGUMENT_INVALID: &str = "CLY-MCP-ARGUMENT-INVALID";
 pub(crate) const SOURCE_TYPE_REFUSED: &str = "CLY-MCP-SOURCE-TYPE-REFUSED";
 pub(crate) const DESTINATION_TYPE_REFUSED: &str = "CLY-MCP-DESTINATION-TYPE-REFUSED";
 
-/// The source types `clyote transform` and `clyote enrich` read in this build: a `view` of another pipeline, `files`
+/// The source types `clyote-transform` and `clyote enrich` read in this build: a `view` of another pipeline, `files`
 /// in Cloud Storage (`gs://` only, see [`Workdir::files`]), and the `derived` output of a run.
 const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
-/// The destination types `clyote transform` and `clyote enrich` write in this build. Iceberg is left out: its catalog is
+/// The destination types `clyote-transform` and `clyote enrich` write in this build. Iceberg is left out: its catalog is
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `status` reads: the commit pointer of a run is kept in Cloud Storage, or
@@ -53,7 +53,7 @@ pub(crate) enum Use {
     /// Reads the commit pointer of a run: the destination must be `gcs` or `bigquery`, and no
     /// source is read.
     Status,
-    /// Runs `clyote transform` or `clyote enrich`: reads a source of a type they read here, writes to a destination of a
+    /// Runs `clyote-transform` or `clyote enrich`: reads a source of a type they read here, writes to a destination of a
     /// type they write here, and reads the local files the document names.
     Companion,
 }
@@ -67,7 +67,7 @@ const FILE_KEYS: [&str; 4] = ["path", "file", "prompt", "sql"];
 /// `clyote enrich` operation, a list of paths that `clyote enrich` joins to the pipeline's directory and reads.
 const FILE_LIST_KEY: &str = "instructions";
 
-/// Whether `document` writes a `clyote transform` or `enrich` key with a stage.
+/// Whether `document` writes a `clyote-transform` or `enrich` key with a stage.
 fn holds_stages(document: &Value) -> bool {
     use clyote_core::transform::{Tool, stages};
     Tool::ALL
@@ -334,7 +334,7 @@ impl Workdir {
                                     SOURCE_TYPE_REFUSED,
                                     argument,
                                     format!(
-                                        "The source type is `{source_type}`. `clyote transform` and `clyote enrich` run here only on a source of type {}.",
+                                        "The source type is `{source_type}`. Stages run here only on a source of type {}.",
                                         quoted(&COMPANION_SOURCES)
                                     ),
                                 ));
@@ -607,7 +607,7 @@ mod tests {
 
     /// A manifest of an `api` source.
     const API: &str = "kind: manifest\n";
-    /// A manifest of a `files` source, a type `clyote transform` and `clyote enrich` read, with no streams of its own.
+    /// A manifest of a `files` source, a type `clyote-transform` and `clyote enrich` read, with no streams of its own.
     const FILES: &str = "kind: files\n";
     /// The destination block of a local directory inside the working directory.
     const LOCAL: &str = "  manifest: local\n  config:\n    path: data\n";

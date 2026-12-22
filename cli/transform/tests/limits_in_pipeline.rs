@@ -1,4 +1,4 @@
-//! `clyote transform run` refuses removed limit and batching resource flags naming the
+//! `clyote-transform run` refuses removed limit and batching resource flags naming the
 //! Pipeline keys, keeps `--memory-limit-bytes`, and uses the Pipeline's `limits` and
 //! `resources`.
 
@@ -163,7 +163,7 @@ resources:
     );
 
     // Oversized batch_bytes + record_bytes in Pipeline resources is rejected against
-    // `--memory-limit-bytes`, proving `clyote transform run` reads Pipeline `resources`.
+    // `--memory-limit-bytes`, proving `clyote-transform run` reads Pipeline `resources`.
     let conn_res = ws.write(
         "conn-res.yaml",
         r#"api_version: clyote/v1

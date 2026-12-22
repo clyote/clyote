@@ -1,4 +1,4 @@
-//! The metrics `clyote transform` adds to the shared command span and counter: what each run
+//! The metrics `clyote-transform` adds to the shared command span and counter: what each run
 //! committed and how long it took, and what `clyote serve --rules` refused.
 //!
 //! Every label value comes from a closed set defined here. A pipeline identifier is the one open

@@ -1,4 +1,4 @@
-//! A `clyote transform` stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
+//! A `transform` stage on Amazon S3 and on Azure Blob Storage, each behind an in-memory loopback double:
 //! the stage reads an origin in a local directory and writes its output table as objects under the
 //! output's own pipeline, and nothing under the stream it read.
 #![cfg(any(feature = "s3", feature = "azure"))]

@@ -12,7 +12,7 @@ fn nullable_string() -> Value {
     json!({"type": ["string", "null"]})
 }
 
-/// What `clyote transform describe --json` prints: `describe_value` in `describe.rs`.
+/// What `clyote-transform describe --json` prints: `describe_value` in `describe.rs`.
 pub(super) fn describe() -> Value {
     let input = object(
         json!({
@@ -56,6 +56,6 @@ pub(super) fn describe() -> Value {
         }),
         &["schema_version", "tool", "stages"],
     );
-    shape["description"] = json!("What each `clyote transform` stage reads and writes.");
+    shape["description"] = json!("What each `transform` stage reads and writes.");
     shape
 }

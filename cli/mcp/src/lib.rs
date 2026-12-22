@@ -595,7 +595,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     eprintln!(
         "{}",
         server.mask.text(&format!(
-            "clyote mcp {}: working directory {}; clyote {}; clyote transform {}; clyote enrich {}; clyote ops {}; tools that write: {}; audit log: {}",
+            "clyote mcp {}: working directory {}; clyote {}; transform stage {}; clyote enrich {}; clyote ops {}; tools that write: {}; audit log: {}",
             env!("CARGO_PKG_VERSION"),
             server.workdir.root().display(),
             line(&server.clyote),

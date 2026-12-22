@@ -1,4 +1,4 @@
-//! The one integration test executable of `clyote transform`. Cargo links one executable per test target, so
+//! The one integration test executable of `clyote-transform`. Cargo links one executable per test target, so
 //! the test files of this crate are modules of this one (`autotests = false` in `Cargo.toml`).
 //! To add a test file, put it in this folder and add its `#[path]` and `mod` lines below, sorted
 //! by name; a file that needs a Cargo feature gets the same `#[cfg(feature = "...")]` line here.

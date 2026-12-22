@@ -1,4 +1,4 @@
-//! `clyote transform run` over an origin laid out as a flat-parts prefixed service writes it: a GCS
+//! `clyote-transform run` over an origin laid out as a flat-parts prefixed service writes it: a GCS
 //! destination with a `prefix`, `layout: flat_parts`, a `raw_path`, a stream published under a
 //! `raw_name`, a stream with its own date partitioning, so the committed schema binds the
 //! write mode around the date-partitioned document, and parts published under `dt=YYYY-MM-DD/`.
@@ -460,7 +460,7 @@ fn origin_store() -> Result<Bucket, ExecutionError> {
         .ok_or(ExecutionError::Configuration)
 }
 
-/// The `clyote-view` and `files` families over the origin bucket, registered before `clyote transform run`
+/// The `clyote-view` and `files` families over the origin bucket, registered before `clyote-transform run`
 /// registers its own.
 fn register() {
     REGISTER.call_once(|| {

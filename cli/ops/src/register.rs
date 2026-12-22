@@ -1,5 +1,5 @@
 //! The destinations the operator commands register before they load configuration: the one
-//! registration of the build (`clyote-destinations`), which `clyote`, `clyote transform` and `clyote enrich` call
+//! registration of the build (`clyote-destinations`), which `clyote`, `clyote-transform` and `clyote enrich` call
 //! too. So `history` opens the same control store that `clyote run` writes, and a destination type
 //! compiled out is reported with its missing feature.
 

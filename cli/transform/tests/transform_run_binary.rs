@@ -1,6 +1,6 @@
-//! `clyote transform run` through the binary, for every failure that stops before any cloud access: the exit
+//! `clyote-transform run` through the binary, for every failure that stops before any cloud access: the exit
 //! codes and the output of the rows of `cli/extract/tests/exit_code_matrix.rs` that apply to a
-//! transform pipeline, and the refusals that belong to `clyote transform run` (a pipeline without a block,
+//! transform pipeline, and the refusals that belong to `clyote-transform run` (a pipeline without a block,
 //! and an `events` block when compiled without `events`). The run itself is in `transform_run.rs`,
 //! in process, over in-memory stores.
 

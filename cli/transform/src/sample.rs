@@ -101,7 +101,7 @@ impl OutputProducer for SampleProducer {
     }
 }
 
-/// The process entry of `clyote transform sample`.
+/// The process entry of `clyote-transform sample`.
 pub fn sample(args: &SampleArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

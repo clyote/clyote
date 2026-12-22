@@ -1,4 +1,4 @@
-//! A `clyote` that does not hold a command surface hands `clyote transform`, `clyote enrich`,
+//! A `clyote` that does not hold a command surface hands `clyote-transform`, `clyote enrich`,
 //! `clyote ops` and `clyote mcp` to the executable of the same name beside it: the arguments after the
 //! word, the standard streams, the environment and the exit code are the sibling's. A sibling that is
 //! missing or of another release is refused before it runs, and `PATH` is never searched.

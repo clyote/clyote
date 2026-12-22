@@ -235,7 +235,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-COMPANION-INCOMPATIBLE` | The selected executable failed its identity check or reported a different product or version. | Install the expected companion from the same release as clyote and point the binary override at its absolute path. |
 | `CLY-COMPANION-NOT-FOUND` | A command this build of clyote leaves out was asked for, and no override or file beside clyote gives it; PATH is not searched. | Use a clyote with that command built in (the default), or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN, CLYOTE_OPS_BIN or CLYOTE_MCP_BIN to its path. |
-| `CLY-COMPANION-START-FAILED` | clyote transform, enrich, ops or mcp verified the executable but the system refused to start it. | Check that the file is a program of this platform and from the same release as clyote, then run it directly to see the reason. |
+| `CLY-COMPANION-START-FAILED` | The executable for a transform stage or for enrich, ops or mcp passed its check, but the system refused to start it. | Check that the file is a program of this platform and from the same release as clyote, then run it directly to see the reason. |
 
 ## configuration
 
@@ -431,7 +431,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-ENRICH-SKIP-INVALID` | The exclusion list or an input key is missing or invalid. | Fix the list and its key columns before running `clyote enrich`. |
+| `CLY-ENRICH-SKIP-INVALID` | The exclusion list or an input key is missing or invalid. | Fix the list and its key columns before the enrich stage runs. |
 
 ## eval
 
@@ -726,7 +726,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-LOG-LEVEL-INVALID` | The --log-level flag or the binary's LOG_LEVEL variable names no level, so the binary stops before any other effect with exit code 2. | Pass error, warn, info or debug, or unset CLYOTE_LOG_LEVEL (CLYOTE_TRANSFORM_LOG_LEVEL for clyote transform, CLYOTE_ENRICH_LOG_LEVEL for clyote enrich). |
+| `CLY-LOG-LEVEL-INVALID` | The --log-level flag or the binary's LOG_LEVEL variable names no level, so the binary stops before any other effect with exit code 2. | Pass error, warn, info or debug, or unset CLYOTE_LOG_LEVEL (CLYOTE_TRANSFORM_LOG_LEVEL for transform stages, CLYOTE_ENRICH_LOG_LEVEL for enrich). |
 
 ## maintenance
 
@@ -803,7 +803,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-MCP-ALLOW-LIST-INVALID` | An --allow-pipeline of clyote mcp is not a path inside the working directory, or an --allow-destination-location is empty. | Give --allow-pipeline a path from the working directory, and --allow-destination-location a bucket, a directory or a host and schema. |
 | `CLY-MCP-ARGUMENT-INVALID` | A tool, `install` or `remove` of clyote mcp was given an argument that is unknown, missing, of the wrong type, out of range, or that names no file. | Send what the tool's input schema declares (the path names the argument at fault), or read `clyote mcp help install`. |
-| `CLY-MCP-AUDIO-REFUSED` | An enrich_run of clyote mcp was given a pipeline with an `audio` block, which lets `clyote enrich` read audio files that its rows name. | Remove the `audio` block; run clyote enrich yourself for a pipeline that reads audio files. |
+| `CLY-MCP-AUDIO-REFUSED` | A clyote mcp run with enrich was given a pipeline with an `audio` block, which lets the enrich stage read audio files that its rows name. | Remove the `audio` block; run a pipeline that reads audio files yourself, with clyote run --with-enrich. |
 | `CLY-MCP-AUDIT-LOG-EXPOSED` | The --audit-log file of clyote mcp is where a tool could reach it: inside the working directory or an allow-listed path, or named as a tool argument. | Give --audit-log a path outside the working directory and outside every --allow-destination-location, in a directory only the operator can change. |
 | `CLY-MCP-AUDIT-LOG-FAILED` | clyote mcp could not append a line to its audit log, so it refuses every tool with an effect until it is started again. | Free the disk or fix the permissions of the file given to --audit-log, then restart clyote mcp. |
 | `CLY-MCP-AUDIT-LOG-REQUIRED` | clyote mcp was started with --allow-effects and no --audit-log, so it would run calls that change something without recording them. | Start clyote mcp with --audit-log FILE, in a directory only the operator can change, or without --allow-effects. |
@@ -815,7 +815,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-COMMAND-FAILED` | A mirrored command failed without reporting a registered diagnostic. | Read the command output and messages in the result. |
 | `CLY-MCP-COMPANION-UNAVAILABLE` | A tool of clyote mcp needs the transform, enrich or ops commands, and none that it can use was found. | Use a clyote with that command built in, or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN to its absolute path. |
 | `CLY-MCP-CONFIRM-REQUIRED` | A tool of clyote mcp that deletes or resets was called without `confirm`, or with a value other than the Pipeline id, the effect and the stream joined by `:`. | Send `confirm` as <pipeline id>:<effect>[:<stream>], for example orders:state_reset:items. The refusal names the text it expects. A boolean is never accepted. |
-| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool of clyote mcp was given a destination type it does not use: status takes gcs or bigquery; transform_run and enrich_run take gcs or local. | Give a pipeline whose destination has a type the tool takes, or run the command yourself for another type. |
+| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool of clyote mcp was given a destination type it does not use: status takes gcs or bigquery; tools for stages take gcs or local. | Give a pipeline whose destination has a type the tool takes, or run the command yourself for another type. |
 | `CLY-MCP-DESTRUCTIVE-LIMIT` | clyote mcp has run as many calls of tools that delete or reset as --max-destructive-calls allows, so it refuses the rest. | A person restarts clyote mcp, or raises --max-destructive-calls, once the calls so far are reviewed. |
 | `CLY-MCP-DOCUMENT-CHANGED` | A document or a link of a call to clyote mcp changed between the check of the call and the start of its command, so the call was refused. | Send the call again once nothing changes the files in the working directory. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool of clyote mcp that has an effect was called on a server that offers only the tools that read and validate. | A person restarts clyote mcp with --allow-effects to offer the tools that write. |
@@ -824,7 +824,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-NOT-ALLOWED` | A tool of clyote mcp was given a Pipeline that is not on --allow-pipeline, or whose destination is not at an --allow-destination-location. | Use a Pipeline or a destination the operator listed; a person adds it when starting clyote mcp. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |
 | `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Use a longer secret, or name the variable with --pass-env to hand it to clyote unmasked. |
-| `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; transform_run and enrich_run take view, files and derived. | Give a pipeline whose source has a type the tool takes; run the clyote, clyote transform or clyote enrich command yourself for another type. |
+| `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; tools for stages take view, files and derived. | Give a pipeline whose source has a type the tool takes, or run the clyote command yourself for another type. |
 | `CLY-MCP-WORKDIR-INVALID` | The working directory of clyote mcp is not a directory, is the home directory or `/`, or was not named although --allow-effects was given. | Give --workdir a project directory, or start clyote mcp in one. |
 
 ## migrate
@@ -1235,7 +1235,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-PIPELINE-PIN-MISMATCH` | A pipeline document's SHA-256 differs from the sha256 its serve project entry pins. | Update the entry's sha256 after editing the document, or restore the pinned document. |
 | `CLY-SERVE-PROJECT-INVALID` | A serve project is not a mapping with api_version clyote/v1, kind serve, limits and pipelines, or holds another key. | Fix the field at the reported path; see schemas/clyote-serve.schema.json. |
 | `CLY-SERVE-TRANSFORM-INVALID` | A serve entry with a stage names a Pipeline document that cannot be read or lacks that stage in its transform key, or clyote validate refused it. | Fix the entry's pipeline and stage, or the diagnostics of clyote validate that follow, which carry the entry's place in their path. |
-| `CLY-SERVE-TRANSFORM-MISSING` | A serve project lists an entry with a transform stage, and no executable runs clyote transform: not this build, CLYOTE_TRANSFORM_BIN or one beside it; not PATH. | Use a clyote built with transform, or set CLYOTE_TRANSFORM_BIN to an executable of this release that runs it; clyote validate only warns, serve refuses. |
+| `CLY-SERVE-TRANSFORM-MISSING` | A serve project lists an entry with a transform stage, and this clyote cannot run one: it is built without transform and finds no executable for it. | Use a clyote built with the feature transform, which the default build holds; clyote validate only warns, serve refuses. |
 | `CLY-SERVE-WEBHOOK-ACTIVE-RUNS` | clyote serve was started with a webhook stream and --max-active-runs above 1, so it did not start: another run would bind the listener's port. | Start the service with --max-active-runs 1, which is the default. |
 | `CLY-SERVE-WEBHOOK-PORT-REQUIRED` | clyote serve was started with a webhook stream and no --webhook-port, or port 0, so it did not start: the port must stay the same across restarts. | Pass --webhook-port with a fixed port, and --webhook-bind only if the listener must not stay on loopback. |
 | `CLY-SERVE-WEBHOOK-STOPPED` | The run holding the webhook listener of clyote serve could not start, or kept failing, so the service stopped instead of restarting it for ever. | Read the diagnostic code in the service log, fix the cause (the secret, the port or the bind address, the configuration), and start the service again. |
@@ -1297,10 +1297,10 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STAGE-INPUT-INVALID` | A stage input is not a stream name with an optional pipeline and relation name, or names a stream the Pipeline does not select. | Name a stream listed under the Pipeline's streams, or another Pipeline's stream with pipeline. |
 | `CLY-STAGE-INPUT-REQUIRED` | A stage names no input stream, and the Pipeline does not select exactly one for it to default to. | Add inputs (transform stage) or input.stream (enrich stage) to the stage. |
 | `CLY-STAGE-INVALID` | A stage is not an object, or holds a key its tool does not define. | Write the stage as a map of the tool's keys; see the stage schema. |
-| `CLY-STAGE-NOT-FOUND` | --stage names a stage the pipeline does not hold. | Name a stage the pipeline holds, or leave --stage out when it holds one; describe prints the stage ids. |
+| `CLY-STAGE-NOT-FOUND` | --stage names a stage the pipeline does not hold. | Name a stage the pipeline holds, or leave --stage out when it holds one; clyote show pipeline prints the stage ids. |
 | `CLY-STAGE-OUTPUT-INVALID` | A stage's output block holds a key that is not placement or schema_drift, such as write_mode, or a value of the wrong type. | Keep prefix, table_prefix, raw_path, date_partitioning, events and schema_drift in a stage's output. |
 | `CLY-STAGE-REQUIRED` | The Pipeline holds several stages for this tool and --stage names none. | Pass --stage with one of the stage ids. |
-| `ENR-STAGE-REQUIRED` | The pipeline holds no enrich stage, so there is nothing for `clyote enrich` to run. | Add a stage under enrich, or run the pipeline with clyote or clyote transform. |
+| `ENR-STAGE-REQUIRED` | The pipeline holds no enrich stage, so there is no enrich stage to run. | Add a stage under enrich, or run the pipeline with `clyote run` without --with-enrich. |
 
 ## state
 

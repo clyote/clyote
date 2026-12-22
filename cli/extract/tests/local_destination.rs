@@ -4,7 +4,7 @@
 //! an invalid or missing path and an origin that names no usable location, offline. A declarative
 //! manifest source reads a scripted fake HTTP API and `clyote run` writes raw to a directory;
 //! a rerun with the same idempotency key is reused, a second run reads only what changed, and
-//! `clyote transform run` reads that raw through `clyote-view` and writes a deduplicated output to
+//! `clyote-transform run` reads that raw through `clyote-view` and writes a deduplicated output to
 //! another directory. An idle rerun leaves the output's pointer as it was but for its epoch.
 
 #[path = "support/companion_binary.rs"]
@@ -242,7 +242,7 @@ fn validate_refuses_a_path_written_two_ways_a_bucket_and_the_cloud_fields() {
 }
 
 /// `clyote validate` on a `clyote-view` origin needs the `view` feature; it is covered by the
-/// origin unit tests of `clyote-view` in every build, and by `clyote transform run` below.
+/// origin unit tests of `clyote-view` in every build, and by `clyote-transform run` below.
 #[test]
 fn the_destination_description_is_the_local_one() {
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
@@ -453,7 +453,7 @@ fn clyote_run(workspace: &Workspace, key: &str) -> Output {
         .expect("run clyote")
 }
 
-/// The `clyote transform` binary of the same build profile, built with its default features into a
+/// The `clyote-transform` binary of the same build profile, built with its default features into a
 /// directory of its own (`support/companion_binary.rs` says why). `clyote-transform-cli` cannot
 /// be a dependency of this package, so the test builds the binary the way a user would.
 fn transform_binary() -> PathBuf {
@@ -624,7 +624,7 @@ fn raw_then_derived_on_a_laptop_with_no_cloud_account() {
     );
     assert_eq!(raw.len(), 4, "append keeps every row of both runs: {raw:?}");
 
-    // 4. `clyote transform` reads that raw through clyote-view and writes a deduplicated output.
+    // 4. `clyote-transform` reads that raw through clyote-view and writes a deduplicated output.
     workspace.write(
         "../manifests/derived-origin/manifest.yaml",
         &format!(
