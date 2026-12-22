@@ -178,10 +178,13 @@ pub(crate) fn asked(
             return refuse(console, args, host, "configuration_invalid");
         }
         if !args.plan && !stages.runs(step, args) {
-            console.err(&format!(
-                "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
-                name(step)
-            ));
+            // A person reads the coded refusal alone, which says the same.
+            if args.json {
+                console.err(&format!(
+                    "{} calls a model, which costs money: add --with-enrich, or --plan to see what it would call.",
+                    name(step)
+                ));
+            }
             return refuse(console, args, host, ENRICH_NOT_ALLOWED);
         }
     }
@@ -452,7 +455,7 @@ impl Outcome<'_> {
     /// What a person does next with the pipeline at `path`: run the stage that failed again, see
     /// what the waiting stages would cost, or look at what was written.
     fn next_command(&self, path: &Path, readable: bool) -> String {
-        let named = quoted(Path::new(&super::run::status_argument(path)));
+        let named = quoted(path);
         match self.failed {
             Some(step) => stage_command(&named, step, false),
             None if self.waiting => format!("{CLI} run {named} --plan"),
@@ -699,9 +702,9 @@ fn apply<'a>(
     }
 }
 
-/// `path` as it can be pasted into a shell command.
+/// The Pipeline at `path` as a hint names it and a shell command takes it.
 fn quoted(path: &Path) -> String {
-    let text = path.display().to_string();
+    let text = clyote_runtime::pipeline_arg::shown(path);
     let plain = text
         .chars()
         .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | ':'));
@@ -819,6 +822,10 @@ fn execute(
         command.arg("--max-runs").arg(args.max_runs.to_string());
     }
     command.args(args.resources.child_args(host.runs_sharing));
+    // A stage that calls a model can run for minutes: for a person it says how far it is.
+    if view::for_people() && kind::of(step.tool).costs_money {
+        command.arg("--progress");
+    }
     match &host.pipeline_pin {
         Some(pin) => command.env(clyote_core::product::env::PIPELINE_CONFIG_SHA256, pin),
         None => command.env_remove(clyote_core::product::env::PIPELINE_CONFIG_SHA256),
@@ -838,9 +845,24 @@ fn execute(
 
 /// A line the child of a stage wrote on standard error, as a person reads it: an event as this
 /// process words it, or not at all when it says nothing to a person, and any other text as it is.
+/// How each table of the stage went is left to the line the parent writes for the stage.
 fn for_a_person(line: &str) -> Option<String> {
     match serde_json::from_str::<Value>(line) {
-        Ok(event) if event["severity"].is_string() => view::line_of(&event),
+        Ok(event) if event["severity"].is_string() => {
+            let name = event["event"]
+                .as_str()
+                .or_else(|| event["message"].as_str());
+            if name == Some(clyote_core::product::event::RUN_PROGRESS) {
+                return None;
+            }
+            view::line_of(&event)
+        }
+        _ if line.starts_with("transform output ")
+            && (line.contains(": committed by run ")
+                || line.contains(": already committed by run ")) =>
+        {
+            None
+        }
         _ => Some(line.to_owned()),
     }
 }

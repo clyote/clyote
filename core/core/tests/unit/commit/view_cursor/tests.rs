@@ -203,6 +203,30 @@ fn each_origin_commit_is_read_once_and_the_cursor_follows_the_view() {
     assert_eq!(seen.len(), 3);
 }
 
+/// An idle run of the origin writes its pointer twice and commits no row. The reader's cursor is
+/// the state its own run compares, so it must not move with the pointer.
+#[test]
+fn a_read_that_finds_nothing_new_keeps_the_cursor_it_was_given() {
+    let mut store = MemoryStore::default();
+    commit_append(&mut store, "r0");
+    let (_, step) = read(&mut store, None).unwrap();
+    store.next_generation += 1;
+    let generation = store.next_generation;
+    store
+        .objects
+        .get_mut(&pointer_path("conn"))
+        .unwrap()
+        .generation = generation;
+    let (seen, again) = read(&mut store, Some(&step.cursor)).unwrap();
+    assert!(seen.is_empty());
+    assert_eq!(again.cursor, step.cursor);
+    // With a new object the cursor moves, to the generation it was read at.
+    commit_append(&mut store, "r1");
+    let (seen, next) = read(&mut store, Some(&step.cursor)).unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(next.cursor.pointer_generation > generation);
+}
+
 #[test]
 fn a_compacted_view_is_read_whole_and_flagged_for_deduplication() {
     let mut store = MemoryStore::default();

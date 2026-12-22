@@ -107,6 +107,10 @@ pub struct RunArgs {
     /// model. The cursor of the pipeline is not moved.
     #[arg(long, value_delimiter = ',')]
     pub backfill: Vec<String>,
+    /// Say on standard error, in lines for a person, how far the run is. `clyote run` passes it to
+    /// the stage when a person reads it.
+    #[arg(long, hide = true)]
+    pub progress: bool,
 }
 
 impl RunArgs {
@@ -855,6 +859,7 @@ pub fn execute<K: CancellationPort>(
                     .unwrap_or(std::path::Path::new("."))
                     .to_path_buf();
                 producer.backfill = (!backfill.is_empty()).then(|| backfill.clone());
+                producer.progress = args.progress;
                 Box::new(producer)
             };
             let invocation = |producer: Box<dyn OutputProducer>| Invocation {

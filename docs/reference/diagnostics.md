@@ -1009,7 +1009,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `ENR-PRICING-MISSING` | Model pricing is missing, so USD estimates and costs are zero. | Set enrich.<stage>.model.pricing to the model prices per million tokens. |
+| `ENR-PRICING-MISSING` | Model pricing is missing, so cost is unknown. | Set enrich.<stage>.model.pricing to the model prices per million tokens. |
 
 ## primary
 

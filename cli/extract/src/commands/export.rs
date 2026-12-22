@@ -24,11 +24,12 @@ pub(crate) struct ExportArgs {
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(long, value_name = "DIR", conflicts_with = "jsonl")]
     out: Option<PathBuf>,
-    /// Decode committed records and print them as JSON Lines on standard output; what a terminal
-    /// gets without --out. A pipe or a file needs one of the two.
+    /// Decode committed records and print them as JSON Lines on standard output. A terminal
+    /// without --jsonl or --out prints a table; a pipe or a file needs one of the two.
     #[arg(long, conflicts_with = "out")]
     jsonl: bool,
-    /// Maximum number of records to print (default: 100).
+    /// The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each
+    /// stream (default: 10 when there are several).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
 }
@@ -40,13 +41,24 @@ pub(crate) struct Globals<'a> {
     pub(crate) quiet: bool,
 }
 
-/// Whether the rows are printed: asked for with `--jsonl`, or what a person gets at a terminal
-/// who names no directory. `None` when a pipe or a file was told neither.
-fn prints_rows(jsonl: bool, out: bool, terminal: bool) -> Option<bool> {
+/// What `export` was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wanted {
+    /// The rows as JSON Lines.
+    Lines,
+    /// The rows as the table a person reads, without the columns the writer adds.
+    Table,
+    /// The committed parts as files.
+    Files,
+}
+
+/// `--jsonl` and `--out` say what is wanted. A person at a terminal who gives neither gets a
+/// table, or the rows with `--json`. `None` when a pipe or a file was told neither.
+fn wanted(jsonl: bool, out: bool, terminal: bool, json: bool) -> Option<Wanted> {
     match (jsonl, out) {
-        (true, _) => Some(true),
-        (false, true) => Some(false),
-        (false, false) => terminal.then_some(true),
+        (true, _) => Some(Wanted::Lines),
+        (false, true) => Some(Wanted::Files),
+        (false, false) => terminal.then_some(if json { Wanted::Lines } else { Wanted::Table }),
     }
 }
 
@@ -67,7 +79,12 @@ fn refuse_neither(json: bool) -> ExitCode {
 }
 
 pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
-    let Some(jsonl) = prints_rows(args.jsonl, args.out.is_some(), table::at_terminal()) else {
+    let Some(wanted) = wanted(
+        args.jsonl,
+        args.out.is_some(),
+        table::at_terminal(),
+        globals.json,
+    ) else {
         return refuse_neither(globals.json);
     };
     let pipeline = match pipeline_arg::require(args.pipeline, "export") {
@@ -94,8 +111,14 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
     if let Some(out) = args.out {
         command.arg("--out").arg(out);
     }
-    if jsonl {
-        command.arg("--jsonl");
+    match wanted {
+        Wanted::Lines => {
+            command.arg("--jsonl");
+        }
+        Wanted::Table => {
+            command.arg("--table");
+        }
+        Wanted::Files => {}
     }
     if let Some(max) = args.max_records {
         command.arg(format!("--max-records={max}"));
@@ -114,13 +137,14 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::prints_rows;
+    use super::{Wanted, wanted};
 
     #[test]
-    fn a_terminal_gets_rows_and_a_pipe_has_to_say_what_it_wants() {
-        assert_eq!(prints_rows(false, false, true), Some(true));
-        assert_eq!(prints_rows(false, false, false), None);
-        assert_eq!(prints_rows(true, false, false), Some(true));
-        assert_eq!(prints_rows(false, true, true), Some(false));
+    fn a_terminal_gets_a_table_and_a_pipe_has_to_say_what_it_wants() {
+        assert_eq!(wanted(false, false, true, false), Some(Wanted::Table));
+        assert_eq!(wanted(false, false, true, true), Some(Wanted::Lines));
+        assert_eq!(wanted(false, false, false, false), None);
+        assert_eq!(wanted(true, false, true, false), Some(Wanted::Lines));
+        assert_eq!(wanted(false, true, true, false), Some(Wanted::Files));
     }
 }

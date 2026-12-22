@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{aligned, boxed, listing, of_records};
+use super::{aligned, boxed, column_lines, listing, of_records, schema_lines};
 
 fn strings(cells: &[&str]) -> Vec<String> {
     cells.iter().map(|cell| (*cell).to_owned()).collect()
@@ -16,6 +16,24 @@ fn records_give_one_column_for_each_key_and_an_empty_cell_for_a_missing_one() {
         rows,
         [strings(&["1", "a b", ""]), strings(&["2", "", "[\"x\"]"])]
     );
+}
+
+#[test]
+fn a_table_for_people_leaves_out_the_columns_the_writer_adds() {
+    let record = json!({
+        "_clyote_extracted_at": "2026-12-01T00:00:00Z",
+        "_clyote_enrich_model": "m",
+        "_clyote_enrich_status": "ok",
+        "_clyote_raw_id": "x",
+        "id": 1,
+    });
+    let (columns, rows) = of_records(&[&record]);
+    assert_eq!(columns, strings(&["_clyote_enrich_status", "id"]));
+    assert_eq!(rows, [strings(&["ok", "1"])]);
+
+    // A record with nothing else keeps what it has.
+    let (columns, _) = of_records(&[&json!({"_clyote_raw_id": "x"})]);
+    assert_eq!(columns, strings(&["_clyote_raw_id"]));
 }
 
 #[test]
@@ -80,4 +98,31 @@ fn a_listing_is_aligned_at_a_terminal_and_tab_separated_elsewhere() {
         ["ID\tSOURCE", "a\tx", "longer_id\ty"]
     );
     assert_eq!(aligned(&[]), Vec::<String>::new());
+}
+
+#[test]
+fn a_table_schema_is_one_line_for_each_column() {
+    let schema = serde_json::json!({
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+            "id": {"type": "integer"},
+            "at": {"type": "string", "format": "date-time"},
+            "note": {"type": ["string", "null"]},
+        },
+    });
+
+    assert_eq!(
+        schema_lines(&schema, true)[..2],
+        ["Columns:", "  at    string (date-time)  may be null"]
+    );
+    assert_eq!(schema_lines(&schema, false)[..2], ["Schema:", "  {"]);
+    assert_eq!(
+        column_lines(&schema),
+        [
+            "at    string (date-time)  may be null",
+            "id    integer",
+            "note  string              may be null",
+        ]
+    );
 }

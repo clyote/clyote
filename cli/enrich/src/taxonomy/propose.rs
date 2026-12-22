@@ -567,6 +567,13 @@ fn finish(
         result["store_object"].as_str().unwrap_or("")
     ));
     console.out(&format!("Draft file: {}", file.display()));
+    // The line for a person names the Pipeline as they do; the result keeps the file.
+    let approve = waiting::approve_command(
+        waiting::shown(args.documents.pipeline.as_deref()).as_deref(),
+        args.documents.stage.as_deref(),
+        result["operation"].as_str().unwrap_or_default(),
+        &file,
+    );
     console.out(&format!("Edit it, then approve it: {approve}"));
     EXIT_SUCCESS
 }

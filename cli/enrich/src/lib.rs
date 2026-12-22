@@ -35,6 +35,7 @@ mod notice;
 mod output;
 pub mod plan;
 pub mod plans;
+mod progress;
 pub mod run;
 pub mod spend;
 pub mod stats;

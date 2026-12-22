@@ -39,7 +39,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
-| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, and the checks; at a terminal also the source, destination, write mode and stages. Offline; a file path works too. | nothing |
+| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. Offline; a file path works too. | nothing |
 | `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
@@ -439,11 +439,14 @@ requests use the same egress allow-list and hardened HTTP client as `clyote run`
 
 `run`, `sample` and `validate`, read at a terminal, print short lines for people and no JSON events: the
 progress of each stream, warnings, and for an error the cause with its file and key, what to do, then the
-code. A run ends with the rows of each stream, the time, the destination and the next command. Anywhere
+code. A stage that calls a model says every few seconds how many rows are done and, when
+`rate.requests_per_minute` or `rate.tokens_per_minute` holds it, which. A run ends with the rows of each
+stream, the time, the destination and the next command. Anywhere
 else, such as a pipe, a scheduler or with `--json`, standard error carries the same JSON lines as before.
 
 At a terminal the answers are for reading too: `sample` shows the first 10 rows of each stream as a
-table (`--show N` chooses how many), `export` without `--out` prints rows, and `status`, `list` and
+table (`--show N` chooses how many) and `export` without `--jsonl` or `--out` prints one; both leave
+out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `status`, `list` and
 `show pipeline` print tables and short lines, with times to the second.
 
 - `--log-format auto|human|json` chooses. `auto`, the default, also stays with JSON when a level of
@@ -647,8 +650,8 @@ clyote export pipeline.yaml --stage tag --jsonl
 | `--stream STREAM` | Limit export to one committed stream: its name, `namespace/name`, or raw stream key. An unknown stream exits 64 and lists the streams that exist. |
 | `--stage ID` | Export the tables a transform or enrich stage wrote instead of the Pipeline's own streams. `--stream` then names one table. |
 | `--out DIR` | Write each committed part as a plain `.parquet`, `.avro`, `.csv`, `.orc` or `.jsonl` file under `<DIR>/<stream>/part-NNNNNNNN.<ext>` and print a summary (streams, parts, bytes, and committed records; add `--json` for JSON summary output). Refuses to overwrite an existing file (exits 2). Mutually exclusive with `--jsonl`. |
-| `--jsonl` | Decode committed records and print them as JSON Lines on standard output in a stable order (streams sorted by label, parts in committed view order, rows in file order). Nothing else is written to standard output in this mode. Mutually exclusive with `--out`. A terminal gets this without `--out`; a pipe or a file needs `--jsonl` or `--out`. |
-| `--max-records N` | Stop after printing at most `N` records (default: `100`; `0` exits 64). When rows are left, standard error says how many of how many were printed and how to get all. |
+| `--jsonl` | Decode committed records and print them as JSON Lines on standard output in a stable order (streams sorted by label, parts in committed view order, rows in file order). Nothing else is written to standard output in this mode. Mutually exclusive with `--out`. A terminal without `--jsonl` or `--out` gets the rows as a table without the control columns; a pipe or a file needs one of the two. |
+| `--max-records N` | Print at most `N` records (default: `100`; `0` exits 64). With `--jsonl`, `N` counts all streams together, and standard error names the streams that were not reached. In the table, `N` is per stream (default: `10` when there are several streams), and each table says how many of its rows it shows. When rows are left, standard error says how many of how many were printed and how to get all. |
 
 A pipeline with no commit yet exits 1 (`pipeline_not_found`). Both modes verify each
 part they read against its committed generation, byte size, and SHA-256 digest before
