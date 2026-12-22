@@ -267,7 +267,6 @@ impl OutputProducer for SqlProducer {
                 &output.sql,
                 &relations,
                 &target,
-                &output.primary_key,
                 self.kind,
                 &query_limits,
                 Some(budget),
