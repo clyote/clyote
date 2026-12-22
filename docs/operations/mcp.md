@@ -29,6 +29,28 @@ The server runs `clyote` and the other commands from the executable that holds i
 
 The tools that reach a source or destination need the same build features as the `clyote` command they run. A `clyote` built with the defaults reads HTTP APIs and writes `gcs` and `local` destinations. The local database form of `status` requires a `clyote` built with the `duckdb` feature. See [build features](build-features.md).
 
+## What to ask
+
+Questions to give an agent that has this server, in your own words and language. The names of the tables are examples. All of them work with the read-only server; only saving what it drafted, or running it, needs `--allow-effects`.
+
+| When | Ask | What the agent uses |
+|---|---|---|
+| Before a load | "Which streams can `shop` read, and what does each one hold?" | `list_streams`, `show_manifest` |
+| | "Read a few orders from the API. Which fields come back empty, and which may hold personal data?" | `sample` |
+| | "Is the API answering in pages, and are we reading all of them?" | `sample`, `detect_pagination` |
+| After a load | "How many orders do we have in each status?" | `query` |
+| | "Show the ten customers who bought the most in the last three months." | `query` |
+| | "Does any order point to a customer that does not exist?" | `query` |
+| | "What changed in the sales of the last weeks?" | `query` |
+| | "What else can this data answer, and what is worth cleaning or enriching?" | the prompt `explore_data` |
+| When something is wrong | "Which pipelines of this project failed in their last run?" | `list_pipelines`, `status` |
+| | "Why did the last run of `shop` fail, and what do I do now?" | `list_runs`, `show_run`, `explain`; the prompt `diagnose_run` |
+| | "When was `orders` last loaded, and up to which date does it go?" | `status`, `show_state` |
+| To go further | "Give me a table with one row for each customer, with the total bought." | `create_stage` with `plan` |
+| | "What would it cost to classify every ticket by subject?" | `run` with `plan` |
+
+The agent writes the SQL and the answer. Clyote returns the rows, and says when it did not return all of them. It does not write to the source: it cannot create, change or delete a record in the API or database it reads.
+
 ## Start-up options
 
 | Option | Meaning |
