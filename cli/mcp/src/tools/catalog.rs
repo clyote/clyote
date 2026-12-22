@@ -252,7 +252,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, `NAME=PATH` for each stream: the path is relative to the base URL and may end in a query. With `from_openapi`, only the names of the wanted streams.",
+                "With `url`, `NAME=PATH` for each stream: the path is relative to the base URL and may end in a query. Without it, the last part of the path of `url` is the one stream. With `from_openapi`, only the names of the wanted streams.",
             ),
             optional(
                 "param",

@@ -928,3 +928,42 @@ fn hard_values_read_back_as_they_were() {
     assert!(yaml.contains("\n    $ref: \"#/definitions/a\"\n"), "{yaml}");
     assert!(yaml.contains("\n  $schema: $schema\n"), "{yaml}");
 }
+
+fn from_address(url: &str) -> (Option<String>, CreateArgs) {
+    let mut args = Wrapper::try_parse_from(["create", "shop", "--url", url])
+        .expect("the flags parse")
+        .args;
+    (stream_from_url(&mut args), args)
+}
+
+/// The line the README gives, with no `--stream`: the last part of the path is the stream.
+#[test]
+fn a_url_without_a_stream_names_one_after_its_path() {
+    let (named, args) = from_address("https://pokeapi.co/api/v2/berry");
+    assert_eq!(named.as_deref(), Some("berry"));
+    let manifest = build(&args).expect("the manifest is written");
+    assert_native(&manifest);
+    assert_eq!(manifest["base_url"], "https://pokeapi.co/api/v2/");
+    assert_eq!(manifest["streams"][0]["name"], "berry");
+    assert_eq!(manifest["streams"][0]["path"], "berry");
+    assert_eq!(manifest["check"], json!({"stream_names": ["berry"]}));
+}
+
+#[test]
+fn a_url_without_a_stream_and_without_a_path_is_refused_with_the_flag() {
+    for url in ["https://api.example.test", "https://api.example.test/"] {
+        let (named, args) = from_address(url);
+        assert_eq!(named, None, "{url}");
+        let problems = match build(&args) {
+            Ok(manifest) => panic!("accepted: {manifest}"),
+            Err(problems) => problems,
+        };
+        assert_eq!(problems.len(), 1, "{url}");
+        assert_eq!(problems[0].code, "CLY-MANIFEST-CREATE-STREAM-INVALID");
+        assert!(
+            problems[0].text().contains("--stream NAME=PATH"),
+            "{}",
+            problems[0].text()
+        );
+    }
+}
