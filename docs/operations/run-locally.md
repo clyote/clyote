@@ -12,7 +12,7 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them from the repository root with `clyote` on the `PATH`: the `clyote` of a release archive, or the default build (`cargo build --release --locked -p clyote`, which leaves it in `target/release`). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The bundle is a directory that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds.
 
 ```sh
 # 1. A bundle for this guide, and one Pipeline that reads the PokeAPI manifest shipped inside the binary.
@@ -86,7 +86,7 @@ clyote export pipelines/pokeapi-raw/pipeline.yaml --out ./exported
 
 ## Derived: a transform stage reads that directory and writes more tables
 
-A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run --stage ID` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table; the check it runs on the new stage is skipped, with a warning that says so, when no transform executable is found: a `clyote` built without it, with no `CLYOTE_TRANSFORM_BIN` and no `clyote-transform` beside it.
+A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run --stage ID` runs it alone. It reads what was committed to the directory and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table.
 
 ```sh
 # 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
@@ -139,37 +139,6 @@ clyote run pipelines/pokeapi-raw/pipeline.yaml --stage pokeapi-raw-transform --i
 ```
 
 The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `--stage` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
-
-## Quickstart with the cloud-free CLI
-
-This section is the test that holds the cloud-free profile, with the toolchain it needs. To run Clyote yourself without a cloud account, start at [The destination block](#the-destination-block) above, or at [the DuckDB quickstart](#quickstart-into-a-duckdb-file) below.
-
-Install the [pinned native DuckDB library](build-features.md#features) for your
-platform. Set `DUCKDB_LIB_DIR` to its directory and make the library available to
-the runtime loader through `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on
-macOS, or `PATH` on Windows. Once the toolchain, dependencies and library are
-available locally, run this from the repository root on any of the three
-systems:
-
-```text
-cargo test --offline --locked -p clyote-extract --no-default-features --features local --test http_error_conformance -- local_composition::local_cli_persists_output_reuses_run_and_inspects_control_without_cloud --exact
-```
-
-The fixture runs the real CLI against a loopback HTTPS API, writes a DuckDB
-file, retries with the same idempotency key and reads the stored run status.
-To use this profile with your own pipeline, build it with
-`cargo build --locked -p clyote --no-default-features --features local` and run
-`clyote validate pipeline.yaml` followed by
-`clyote run pipeline.yaml`. The pipeline can target a DuckDB
-file or a local directory. Use `clyote show run RUN_ID --pipeline
-pipeline.yaml` to inspect a completed DuckDB run.
-
-Configuration validation, local output and DuckDB status work without internet
-access. Extraction still needs access to the configured source, which can be
-on loopback. Credentials can come from environment variables or an explicit
-[local secrets file](build-features.md#local-secret-policy). GCS, BigQuery,
-bucket-backed status and state, and managed secret retrieval and rotation require
-cloud features.
 
 ## Quickstart into a DuckDB file
 

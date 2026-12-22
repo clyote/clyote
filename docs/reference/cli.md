@@ -13,7 +13,7 @@ and the MCP server. Transform stages run under `clyote run`; the other three are
 | 0 | Command succeeded. |
 | 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote sample --stage` command. |
 | 2 | Invalid configuration or a command refused before it could start. |
-| 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. It also covers `clyote run` when the extraction committed and a stage failed (`CLY-RUN-STAGE-FAILED`); the same key runs only what did not finish. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
+| 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. It also covers `clyote run` when the extraction committed and a stage failed (`CLY-RUN-STAGE-FAILED`): the `status` of the result is then still `succeeded`, because the rows of the extraction are committed, so read `code` and the status of each stage. The same key runs only what did not finish. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
 | 4 | A run was cancelled. |
 | 64 | The argument parser rejected the command line. |
 | 75 | A run was refused because another run holds the pipeline (`pipeline_active`): nothing started, so retry later with the same idempotency key. |
@@ -518,7 +518,7 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 
 ## Run output
 
-`clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>` when one was given. For a
+`clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>`: the one you gave, or outside a terminal the one Clyote made. For a
 `gcs` or `local` destination it then prints `Run record: <URI>` and one `Committed output: <URI>`
 line per object; with `--json` the same URI is the `run_record` field.
 
@@ -543,7 +543,7 @@ says so, and stays a success (exit code 0). `--json` adds `progress: false` and 
 line for each incremental stream with `stream`, `progress: false`, `cursor_advanced: false`, `reason` and
 a `hint`. The `reason` is `caught_up` (the source had nothing new: the ordinary idle run, which is not a
 warning), `stepped_window` (the stream's `incremental.step` leaves a window to read, yet the run read
-none to its end: shorten the `step` or raise `--deadline-seconds`) or `parent_window` (the stream reads a
+none to its end: shorten the `step` or raise `limits.deadline_seconds`) or `parent_window` (the stream reads a
 parent with a stepped cursor whose window did not close: do the same for the parent). For the last two the
 result also carries `warning` with the code `CLY-RUN-NO-PROGRESS`, its `hint` and the `streams`; the text
 output prints the warning on stderr; the run writes the WARNING event `clyote_run_no_progress` for each
@@ -685,7 +685,7 @@ would happen and writes nothing.
 - `--replay <folder>` runs the same command against the recording: nothing leaves the machine, and secrets are answered with a placeholder. The run fails with `CLY-RECORDING-UNMATCHED` when it sends a request the recording does not hold, and with `CLY-RECORDING-UNUSED` when it leaves an exchange unasked for. A request matches on method, URL and body; the order of the query parameters and a fragment decide nothing, and headers are not compared. Each exchange answers once.
 - The two flags cannot be used together.
 
-A recording is made to be committed, so the credentials are removed by construction, not by review. Only the `accept` and `content-type` request headers are kept, response headers that set cookies or carry credentials are dropped, and every value of every secret the run read is replaced by `redacted` in URLs and bodies, in its raw, percent-encoded, JSON-escaped and Base64 spellings. A secret shorter than 8 bytes cannot be removed safely, and the recording is refused. So is a recording of a source whose answer echoes a credential, a run that sends more than 64 requests, a body over 256 KiB or a recording over 2 MiB. Nothing is written when a recording is refused. The codes are `CLY-RECORDING-REFUSED`, `CLY-RECORDING-INVALID`, `CLY-RECORDING-IO`, `CLY-RECORDING-UNMATCHED` and `CLY-RECORDING-UNUSED`; see the [diagnostic codes](diagnostics.md).
+**A recording holds the records of the source as they came, personal data included.** Record against test data, or read the files before you commit them. The credentials are removed by construction, not by review. Only the `accept` and `content-type` request headers are kept, response headers that set cookies or carry credentials are dropped, and every value of every secret the run read is replaced by `redacted` in URLs and bodies, in its raw, percent-encoded, JSON-escaped and Base64 spellings. A secret shorter than 8 bytes cannot be removed safely, and the recording is refused. So is a recording of a source whose answer echoes a credential, a run that sends more than 64 requests, a body over 256 KiB or a recording over 2 MiB. Nothing is written when a recording is refused. The codes are `CLY-RECORDING-REFUSED`, `CLY-RECORDING-INVALID`, `CLY-RECORDING-IO`, `CLY-RECORDING-UNMATCHED` and `CLY-RECORDING-UNUSED`; see the [diagnostic codes](diagnostics.md).
 
 Limits. Only HTTP sources can be recorded: a source that reads over gRPC, a WebSocket or a client identity, or a database, a file or a Google API, is refused or out of scope. A request URL or body that depends on the clock (a date range that ends today, a timestamp) never matches a later replay. A credential in a URL that no secret reference covers cannot be detected: read the files before committing them. A recording written by hand is marked with a `note` in its index and is unverified until a live run has recorded it.
 
@@ -809,8 +809,8 @@ clyote ops migrate pipeline.yaml --yes --json
 | `--timeout-seconds N` | Deadline of each storage call, from `1` to `604800` (default: `3600`). |
 | `--json` | Print the report as one JSON object: `status`, `from_version`, `to_version`, `mode`, `steps` (one entry per version step with its streams, and `parts_settled`, the number of superseded parts of an earlier attempt that the step deleted, only when it is more than zero) and `steps_remaining` for the Pipeline's own destination, and `stages`, a list with one object of the same fields for each pipeline of each stage, with `tool` (`transform` or `enrich`), `stage`, `table` (`null` for the stage's own pipeline) and `pipeline_id`. A stage whose destination type no stage writes to has `status` `skipped` and its `code`. The list is empty when the document declares no stage. |
 
-Object stores (local, GCS, S3, Azure Blob) are migrated by rewriting each committed part with the
-column renamed under a new commit, publishing the pointer atomically, recording the version, and
+Object stores (local, GCS, S3, Azure Blob) are migrated by rewriting each committed part under a new
+commit, publishing the pointer atomically, recording the version, and
 deleting the old parts last. Tables (DuckDB, PostgreSQL, MySQL, SQL Server, BigQuery, Snowflake,
 Redshift, ClickHouse, Databricks) are migrated with `ALTER TABLE … RENAME COLUMN`, and a Google Sheets
 tab by renaming its header cell. The command is idempotent and resumable:

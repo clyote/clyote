@@ -58,6 +58,18 @@ MySQL sends the whole row of a delete. SQL Server, and PostgreSQL with the defau
 | SQL Server | Change Tracking on the tables, and `ALLOW_SNAPSHOT_ISOLATION` on in the database. | The read runs in one snapshot-isolation transaction. Capture is refused without it. |
 | BigQuery | The table option `enable_change_history`, and a committed position inside the time travel window. | The first snapshot is read as of ten minutes before the run. Later reads use `CHANGES()` in intervals of at most one day that end ten minutes before the current time. A change committed exactly at an interval boundary can be delivered again. |
 
+## Limits
+
+Read these before you build a copy of a table from its changes.
+
+- **A new primary key is one update.** `UPDATE orders SET id = 5 WHERE id = 1` gives one `u` row with `id` 5 in PostgreSQL and MySQL, and nothing says that 1 is gone. Whoever keeps the last row of each key keeps 1 for ever. SQL Server gives a `d` for the old key and a `c` for the new one.
+- **SQL Server gives the net change.** Change Tracking says which rows changed since the last run, not how often: a row that was updated three times is one `u` with its last values, and a row inserted and deleted between two runs is not there. MySQL and PostgreSQL give each change.
+- **PostgreSQL leaves out a large value that did not change.** The server does not send a value stored outside the row (a text of a few KB, for example) when an update touches other columns, so the column is empty in that `u` row, as if it were null. `ALTER TABLE orders REPLICA IDENTITY FULL` makes the server send it, and gives every column of a deleted row.
+- **More changes than the limits of a run.** MySQL, SQL Server and BigQuery capture end with a budget error and keep the old position when the changes since the last run pass a limit of the Pipeline, so the next run meets the same changes and more. Raise `extract.limits` (`max_records` up to 1,000,000, `max_pages`, `max_total_bytes`, `deadline_seconds`), and run often enough that a run never has more than that. PostgreSQL stops at a whole transaction and goes on in the next run. The first snapshot of a table has the same limits in all four: a table of more than 1,000,000 rows cannot start a capture.
+- **MySQL: one server.** The position is a file and an offset of the log of one server. After a failover to another server, or a reset of its log, the same position can name another place, and Clyote cannot tell. Reset the state of the streams (`clyote reset state NAME --stream S`), and the next run starts with a new snapshot.
+- **PostgreSQL: some types change their form.** An array is a JSON array in the snapshot and the text of the server (`{1,2}`) in a change. Composite types and `bit` differ in the same way.
+- **BigQuery: tables that Clyote writes.** The service refuses the change history of a table that a transaction of several statements wrote in the period, and the BigQuery destination of Clyote publishes with one. Capture a table that something else writes.
+
 ## Related
 
 - [Delivery guarantees](delivery-guarantees.md) says what a commit makes visible and where duplicates can appear.

@@ -2,7 +2,7 @@
 
 ## From 0.2.0 to 0.3.0
 
-Your data and state stay as they are, and your documents are still read: the output contract version is still 3 and `api_version` is still `clyote/v1`. What changes is what you type, what a schedule does and how a new Pipeline is laid out.
+Your data and state stay as they are, and your documents are still read: the output contract version is still 3 and `api_version` is still `clyote/v1`. What changes is what you type, what a schedule does, how a new Pipeline is laid out, and [a few runs that behave differently](#runs-that-behave-differently).
 
 ### Check your schedules first
 
@@ -43,6 +43,22 @@ extract:
 - **A file with those keys at the top still runs,** and `validate` reminds you to move them. A file with both is refused.
 - **State does not move.** The Pipeline keeps its `id`, so the next run goes on from the last commit. If you pin the file with `CLYOTE_PIPELINE_CONFIG_SHA256`, set the new digest.
 
+### Runs that behave differently
+
+A Pipeline that ran in 0.2.0 can do something else in 0.3.0 with the same file. Look for these before you upgrade:
+
+- **`retry.handlers` of a manifest:** the first rule that matches decides, and the wait follows the `backoff` of that handler alone. In 0.2.0 a later handler could take over, and the backoffs were added together. Put the most specific rule first.
+- **A cursor column with NULL in a database source** refuses the run with `CLY-SOURCE-CURSOR-NULL` and says how many rows have it. 0.2.0 left those rows out and said nothing.
+- **Change capture refuses what it cannot deliver whole:** a table whose columns changed in a way it cannot place (`CLY-SOURCE-CDC-COLUMNS-CHANGED`), a MySQL server whose settings do not allow capture (`CLY-MYSQL-CDC-SETTINGS`), a log it cannot read (`CLY-SOURCE-CDC-LOG-UNREADABLE`), and a SQL Server table without Change Tracking.
+- **Change capture writes some values in another form,** the one a read of the table gives: `enum`, `set`, `timestamp`, `year`, `bit`, `binary` and geometry in MySQL, and arrays, timestamps and quoted column names in PostgreSQL. A `TRUNCATE` in MySQL is a marker row.
+- **A CSV column that would lose part of a value as a number is text:** cells such as `00123` or `+5`, and integers or decimals too long for a number. A table that already has the column as a number needs it declared in `columns`.
+- **A date or time that cannot be read** becomes null in a file destination, counted and warned about. It ended the run before. In a key, a cursor or a required column it still ends the run, and names the field.
+- **`add_fields` without `value_type`** keeps a text such as `123` or `true` as text when the column takes text.
+
+### Going back to 0.2.0
+
+The state works in both directions: 0.2.0 goes on from what 0.3.0 committed. Keep your old Pipeline files, because 0.2.0 does not read the `extract` block, and keep the 0.2.0 archive or the digest of its image.
+
 ### Old and new names
 
 An old command does not run. It prints the new one and exits 64. The one exception is `--pipeline PATH`: it still works, hidden from the help, until 0.4.0. Write the name instead: `clyote run orders`.
@@ -62,7 +78,7 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 | `destination check` | `check` |
 | `dry-run` | `sample` |
 | `read` | `sample --all` |
-| `transform run`, `enrich run` | `run`, `run --with-enrich`; `--stage ID` for one stage |
+| `transform run`, `enrich run` | `run --stage ID`, and with `--with-enrich` for an enrich stage. Without `--stage`, `run` also extracts and loads |
 | `transform validate`, `enrich validate` | `validate` |
 | `transform describe`, `enrich describe` | `show pipeline --stage ID` |
 | `transform develop`, `transform sample` | `sample --stage ID` |
@@ -78,6 +94,12 @@ An old command does not run. It prints the new one and exits 64. The one excepti
 | `ops export` | `export` |
 | `ops repartition plan`, `ops repartition apply` | `ops repartition --plan --out FILE`, `ops repartition --from-plan FILE` |
 | `ops migrate --dry-run` | `ops migrate --plan` |
+| `serve-token-digest` | `serve token-digest` |
+| `status --run-id ID` | `show run ID --pipeline NAME` |
+| `status --limit N` | `list runs NAME --limit N` |
+| `validate --serve-project FILE` | `validate FILE` |
+| `check --sample-pages N` | removed; `sample NAME` reads a page and shows its rows |
+| `enrich describe --with-usage` | removed; `status --stage ID` says what the stage has spent |
 
 ### Scripts that read output or write files
 

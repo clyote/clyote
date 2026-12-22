@@ -88,7 +88,9 @@ says otherwise.
   run. A reader never sees a mixture of the two (the divergences below name the types that cannot promise it for every
   stream).
 - **`append_deduped`** (incremental only). The view keeps one row per primary key. The winner of each key in the run
-  replaces the committed row, or is added when the key is new.
+  replaces the committed row, or is added when the key is new. On files and buckets the run reads the rows the table
+  already holds, and they count in `limits.max_records`: a table with more rows than that (100,000 by default, at most
+  1,000,000) takes no further run. Use a database or a warehouse for a larger table.
 - **`overwrite_deduped`** (full refresh only). As `overwrite`, with one row per primary key.
 
 For both deduplicating modes the key and the winner follow one rule:
@@ -413,7 +415,10 @@ Clyote can deliver a record more than once. Repeats come from:
 - a partition whose saved cursor was evicted from bounded partition state. The
   run reports the count in `partition_states_evicted`. When a later run reads
   that partition again, it starts at the partition's start date. Test
-  `data_integrity_append_reports_evictions_and_replays_an_evicted_partition`.
+  `data_integrity_append_reports_evictions_and_replays_an_evicted_partition`;
+- a cursor sent in a coarser `format` than the records hold, such as a day for records with a time: each run asks
+  for the last day again. `validate` and the run warn about it; see
+  [the manifest reference](clyote-manifest.md#2-fixed-window-incremental-date-cursor).
 
 `write_mode: append` keeps the repeats, with one exception. An incremental
 stream with one datetime cursor and no per-partition state asks the source again

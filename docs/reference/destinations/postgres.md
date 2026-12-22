@@ -295,7 +295,7 @@ to temporary files.
 * A failed run keeps the closed outcome of every destination (`execution_failed` or
   `commit_failed`); the cause is the diagnostic printed beside it, see
   [Refusals](#refusals). A run record read later by `clyote status` carries only the closed outcome.
-* `clyote status` does not read the PostgreSQL control table. The terminal record of each run is
-  a row of `clyote_control_objects` and the run's output lists the tables.
+* The terminal record of each run is a row of `clyote_control_objects`, which `clyote status`
+  reads, and the run's output lists the tables.
 * The role needs `CREATE` on the database when the target schema does not exist, `CREATE` on the
   schema when a table does not exist, and `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the tables.

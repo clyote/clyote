@@ -70,6 +70,10 @@ output:
 
 **A limit of every cursor.** A transaction that commits after a run, with a date (or number) older than the committed one, is not seen by any later run. This happens with long transactions and with a column filled by the application. When that matters, use [change capture](../change-capture.md), which follows the order of commits, or read the table whole.
 
+**SQL Server without row versioning.** When `READ_COMMITTED_SNAPSHOT` is off, which is the default of an installed server, a read sees each row at its own moment. A row that another transaction updates while the read goes on can be missed, and the cursor can pass it. Turn the option on for the database (`ALTER DATABASE shop SET READ_COMMITTED_SNAPSHOT ON`), or read when nothing writes.
+
+**Memory.** PostgreSQL tables are read a row at a time. MySQL and SQL Server hold the rows that a run asks for in memory before they are written, and so does the first snapshot of change capture in all three, so a large table needs memory for all of them. Select fewer columns, or read views that each hold a part of the table.
+
 Put an index on the cursor column of a large table: the bound is sent with the type of the column, so the database can use it.
 
 ## Versions of the official manifests

@@ -80,7 +80,7 @@ Finished in 0.3 s. Destination: local pipelines/pokeapi-local/data.
 Next: clyote export pokeapi-local --max-records 10
 ```
 
-The rows are Parquet files in `pipelines/pokeapi-local/data`, a [local store](docs/operations/run-locally.md) that also keeps state and run history. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
+The rows are in `pipelines/pokeapi-local/data`, a [local store](docs/operations/run-locally.md) that also keeps the state and the run history. Read them with `clyote query` or `clyote export`; `export --out DIR` writes plain Parquet files. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
 For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
@@ -254,7 +254,9 @@ extract:
     write_mode: append               # each change is a row
 ```
 
-The first run copies the table. Each later run adds what changed since: an insert, an update or a delete is one row, and `_clyote_cdc_op` says which. The position in the log is committed with the data, so a run that stops loses no change that the database still keeps in its log. It can deliver one twice.
+The first run copies the table. Each later run adds what changed since: an insert, an update or a delete is one row, and `_clyote_cdc_op` says which. The position in the log is committed with the data, so a run that stops starts again from the last committed position. It can deliver a change twice.
+
+The rows keep each record as JSON. For a column of its own for each field, list the fields under `output.schema.properties`.
 
 [Change capture](docs/reference/change-capture.md) says what each database needs switched on. Experimental. Without it, `replication_method: standard` reads whole tables, or only the rows past the last value of a cursor column.
 
@@ -304,9 +306,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 clyote run pokeapi-local
 
 For [local directories and GCS](docs/reference/delivery-guarantees.md#what-a-commit-makes-visible), one write to a commit pointer publishes the data and its state together. If an incremental job stops before that write, readers following the pointer still see the previous commit, and the next run resumes from the last committed cursor. Other destinations commit in their own way; the same page says how.
 
-- **[Delivery is at-least-once](docs/reference/delivery-guarantees.md#delivery-is-at-least-once).** With `append`, a replay can leave duplicate rows. The `*_deduped` write modes remove them by key.
+- **[Delivery is at-least-once](docs/reference/delivery-guarantees.md#delivery-is-at-least-once).** With `append`, a replay can leave duplicate rows. The `*_deduped` write modes keep one row for each key.
 - **An unknown outcome is reported as unknown.** If Clyote loses the acknowledgement and cannot confirm the write, it reports [`commit_outcome_unknown`](docs/reference/delivery-guarantees.md#a-commit-whose-outcome-is-unknown). Check `clyote status` before retrying.
-- **Every row keeps its record.** The [output contract](docs/reference/output-contract.md) gives every table and file row the full record in `_clyote_record_json` alongside the `_clyote_*` control columns.
+- **Every row keeps its record.** The [output contract](docs/reference/output-contract.md) gives every table and file row its record as JSON in `_clyote_record_json`, after the `transformations` of the manifest, alongside the `_clyote_*` control columns.
 
 ## What is supported
 
@@ -318,12 +320,12 @@ For [local directories and GCS](docs/reference/delivery-guarantees.md#what-a-com
 |---|---|---|
 | **[Destinations](docs/reference/destinations/README.md)**, stable | Local directory, GCS, S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL, SQL Server; `devnull`, which discards records | DuckDB |
 | **Destinations**, experimental | none | ClickHouse, Databricks, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka; Iceberg tables on object storage |
-| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; PostgreSQL, MySQL, SQL Server, BigQuery | DuckDB, Google Sheets |
+| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; PostgreSQL, MySQL, SQL Server, BigQuery. SQL Server and BigQuery are experimental | DuckDB; Google Sheets, experimental |
 
 `clyote list destinations` shows what your build holds. The index pages state two separate facts for each type:
 
 - **Evidence** is what the tests ran against. **Tested** means the real engine or service. **Emulator-tested** means local emulators only, as for S3 and Azure Blob Storage. **Stand-ins only** means recording transports or loopback fakes, as for every experimental destination in the table except Iceberg.
-- **Stability** says whether it may change. **Experimental** features may, and `clyote validate` prints a notice for a Pipeline that uses one.
+- **Stability** says whether it may change. **Experimental** features may. `clyote validate` prints a notice for a Pipeline with an experimental destination.
 
 Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantees.md) for your destination.
 
@@ -331,7 +333,7 @@ Check the [delivery guarantees and known gaps](docs/reference/delivery-guarantee
 
 - **It is not a streaming platform.** It works in runs, change capture included, and a run may be short and frequent.
 - **It is not a hosted service or a graphical tool.** It is a command and a set of files you version.
-- **It does not change rows while it loads them.** The source’s records land as they came. A `transform` stage writes new tables beside them.
+- **SQL and models never change the rows you load.** A `transform` or `enrich` stage writes new tables beside them. Only the `transformations` of a manifest, which you write, act on a record before it lands.
 - **It does not make you compliant with a privacy law.** It runs where you run it and sends the project nothing. [Personal data](docs/operations/personal-data.md) says where the data goes and what erasing one person takes today.
 - **It does not ship a binary for Windows or for Macs with Intel processors.** Build from source there.
 

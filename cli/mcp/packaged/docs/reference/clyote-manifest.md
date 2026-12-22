@@ -110,7 +110,11 @@ streams:
         - title
 ```
 
-A datetime cursor ends its window at the run clock. To end it earlier, so records the API has not indexed yet are read by the next run, set `end` to the clock minus a span: `end: "{{ now_utc() - duration('PT10M') }}"`.
+A datetime cursor ends its window at the instant the run started, however long the run takes. To end it earlier, so records the API has not indexed yet are read by the next run, set `end` to the clock minus a span: `end: "{{ now_utc() - duration('PT10M') }}"`.
+
+`step` splits the time to read into windows. A window ends one `granularity` before the next one starts, so that an API that includes both ends does not send a record twice. When the records hold a finer time than that (`granularity: PT1S` and records with milliseconds), a record between the two instants is never read. Set `granularity: PT0S` for such an API: each window then ends where the next one starts.
+
+`format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor.
 
 ### 3. OAuth2 + Parent-Child `resolve`
 ```yaml
@@ -118,6 +122,18 @@ api_version: clyote/v1
 kind: manifest
 id: surveys-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    client_id:
+      type: string
+    client_secret:
+      type: string
+      secret: true
+  required:
+    - client_id
+    - client_secret
 base_url: https://api.example.com/v2/
 auth:
   type: oauth2_client_credentials
@@ -430,6 +446,25 @@ api_version: clyote/v1
 kind: manifest
 id: multi-auth-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    auth_mode:
+      type: string
+    jwt_secret:
+      type: string
+      secret: true
+    username:
+      type: string
+    password:
+      type: string
+      secret: true
+  required:
+    - auth_mode
+    - jwt_secret
+    - username
+    - password
 base_url: https://api.example.com/v1/
 auth:
   type: selective
@@ -481,6 +516,14 @@ api_version: clyote/v1
 kind: manifest
 id: dynamic-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    enable_users:
+      type: boolean
+  required:
+    - enable_users
 base_url: https://api.example.com/v1/
 stream_groups:
   - name: exclusive
@@ -510,6 +553,14 @@ api_version: clyote/v1
 kind: manifest
 id: session-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    user:
+      type: string
+  required:
+    - user
 base_url: https://api.example.com/v1/
 auth:
   type: session_token
@@ -597,6 +648,15 @@ api_version: clyote/v1
 kind: manifest
 id: artifact-api
 version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    api_token:
+      type: string
+      secret: true
+  required:
+    - api_token
 base_url: https://api.example.invalid/
 streams:
   - name: artifacts
@@ -875,8 +935,8 @@ partitions:
 
 ### The cursor ceiling (`incremental.beyond`)
 
-A datetime cursor does not move past its ceiling, the earlier of `incremental.end` (the run's clock
-when it is not set) and the run's clock, so a record dated far in the future cannot make later runs
+A datetime cursor does not move past its ceiling, the earlier of `incremental.end` and the instant the
+run started, so a record dated far in the future cannot make later runs
 skip real data. `beyond` says what a record dated after the ceiling does:
 
 | Value | What happens |
