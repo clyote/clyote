@@ -371,7 +371,8 @@ impl<'a> Arguments<'a> {
             "create_manifest" => &[("force", "from_registry")],
             "run" => &[("backfill", "stage")],
             "ops_clean" => &[("keep", "cache"), ("retention_days", "cache")],
-            "ops_repartition" => &[("stream", "out")],
+            // `--from-plan` takes what the plan file says.
+            "ops_repartition" => &[("stream", "out"), ("timeout_seconds", "out")],
             _ => &[],
         };
         for (argument, other) in needs {
@@ -538,8 +539,9 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
             // `create_manifest` writes with `from_registry`.
             let mut reads = !tool.class.has_effect()
                 && !(server.allow_effects && tool.name == "create_manifest");
-            let mut destructive =
-                tool.class.is_destructive() || tool.accepts_conditional_confirmation();
+            // A server without effects deletes nothing, whatever a tool can do with them.
+            let destructive = server.allow_effects
+                && (tool.class.is_destructive() || tool.accepts_conditional_confirmation());
             // Without effects, a tool that has a form that writes nothing is offered in that form.
             if !server.allow_effects
                 && !reads
@@ -550,7 +552,6 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
                     required.push(Value::from(only));
                 }
                 reads = true;
-                destructive = false;
             }
             let mut listed = json!({
                 "name": tool.name,

@@ -711,6 +711,7 @@ fn the_tools_and_the_resources_are_listed() {
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        assert_eq!(tool["annotations"]["destructiveHint"], false, "{tool}");
         assert!(!tool["description"].as_str().unwrap().is_empty(), "{tool}");
     }
     let resources = session.request("resources/list", json!({}));
