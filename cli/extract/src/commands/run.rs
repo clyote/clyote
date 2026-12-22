@@ -37,6 +37,8 @@ use super::resources::{self, ResourceArgs};
 use super::telemetry::{Telemetry, Timeline};
 use super::{configured_pipeline_digest, valid_idempotency_key};
 use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::view;
+use std::collections::BTreeMap;
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
@@ -48,7 +50,7 @@ pub(crate) struct RunArgs {
     #[arg(long)]
     idempotency_key: Option<String>,
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
     #[command(flatten)]
     resources: ResourceArgs,
     /// Run again, up to this many runs in all (1 to 1000), while each succeeds leaving
@@ -260,6 +262,10 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         args.max_runs
     };
     let mut runs = 0;
+    // What a person is told at the end: the rows of each stream over the chain, and how long the
+    // command took.
+    let started = std::time::Instant::now();
+    let mut rows = BTreeMap::new();
     // Every run of the chain, in order: `--json` prints one object for the chain, which lists them.
     let mut run_ids: Vec<String> = Vec::new();
     loop {
@@ -494,6 +500,11 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         let failure_exit = run_failure_exit_code(terminal_state, error_code);
         match result {
             Ok((manifest, reused)) => {
+                for output in &manifest.outputs {
+                    *rows
+                        .entry(clyote_core::commit::stream_label(&output.stream))
+                        .or_insert(0) += output.records;
+                }
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
                         print_run_result(
@@ -552,6 +563,16 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
                 if let Some(code) = failed_exit_code(outcome) {
                     return code;
                 }
+                if view::for_people() && !args.json && outcome == "succeeded" {
+                    let destination = (
+                        manifest.configuration.destination_type.as_str(),
+                        manifest.configuration.destination_bucket.as_str(),
+                    );
+                    let next = args.pipeline.as_deref().map(status_argument);
+                    for line in summary_lines(&rows, started.elapsed(), destination, next) {
+                        console.out(&line);
+                    }
+                }
             }
             Err(failure) => {
                 print_run_error_with_history(
@@ -571,6 +592,45 @@ pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The end of a run as a person reads it: the rows of each stream, the time, the destination and
+/// the next command.
+fn summary_lines(
+    rows: &BTreeMap<String, u64>,
+    elapsed: std::time::Duration,
+    (kind, place): (&str, &str),
+    next: Option<String>,
+) -> Vec<String> {
+    let mut lines: Vec<String> = rows
+        .iter()
+        .map(|(stream, count)| format!("  {stream}: {}", view::counted(*count, "row")))
+        .collect();
+    let destination = if place.is_empty() {
+        kind.to_owned()
+    } else {
+        format!("{kind} {place}")
+    };
+    lines.push(format!(
+        "Finished in {:.1} s. Destination: {destination}.",
+        elapsed.as_secs_f64()
+    ));
+    if let Some(next) = next {
+        lines.push(format!(
+            "Next: {} status {next}",
+            clyote_core::product::command::CLI
+        ));
+    }
+    lines
+}
+
+/// What the next command calls the pipeline at `path`: its name when it has one, else its file.
+fn status_argument(path: &std::path::Path) -> String {
+    clyote_runtime::pipeline_arg::Places::of_process()
+        .pipelines()
+        .into_iter()
+        .find(|(_, known)| known == path)
+        .map_or_else(|| path.display().to_string(), |(name, _)| name)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an

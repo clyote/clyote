@@ -345,6 +345,18 @@ The output is JSON Lines on stdout (`{"record":{"stream":...,"namespace":...,"da
 `{"state":{"streams":...}}`); schema observations, warnings and diagnostics go to stderr. Outbound
 requests use the same egress allow-list and hardened HTTP client as `clyote run`.
 
+## What a person at a terminal reads
+
+`run`, `sample` and `validate`, read at a terminal, print short lines for people and no JSON events: the
+progress of each stream, warnings, and for an error the cause with its file and key, what to do, then the
+code. A run ends with the rows of each stream, the time, the destination and the next command. Anywhere
+else, such as a pipe, a scheduler or with `--json`, standard error carries the same JSON lines as before.
+
+- `--log-format auto|human|json` chooses. `auto`, the default, also stays with JSON when a level of
+  events is named (`--log-level` or `CLYOTE_LOG_LEVEL`).
+- `--verbose` adds the hashes and memory estimates, which a program always gets.
+- Success, warning and error are words. Colour only repeats them, and `NO_COLOR` turns it off.
+
 ## Run output
 
 `clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>` when one was given. For a

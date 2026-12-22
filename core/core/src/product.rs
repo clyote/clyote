@@ -97,6 +97,17 @@ pub mod document {
     pub const VIEW_KIND: &str = "clyote-view";
 }
 
+/// The names of the structured events on stderr that code reads by name.
+pub mod event {
+    /// What every event name starts with.
+    pub const PREFIX: &str = "clyote_";
+    pub const RUN_PROGRESS: &str = "clyote_run_progress";
+    pub const RUN_LIFECYCLE: &str = "clyote_run_lifecycle";
+    pub const RUN_TERMINAL: &str = "clyote_run_terminal";
+    pub const RUN_START_FAILED: &str = "clyote_run_start_failed";
+    pub const RUN_RESOURCES: &str = "clyote_run_resources";
+}
+
 /// The names of HTTP headers and schema keywords the product defines.
 pub mod header {
     /// The header that carries the serve token of `clyote serve`, unless the operator names another.

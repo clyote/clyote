@@ -42,6 +42,7 @@ pub mod renamed;
 pub mod resources;
 pub mod result;
 pub mod telemetry;
+pub mod view;
 
 #[cfg(test)]
 #[path = "../tests/unit/tests.rs"]
