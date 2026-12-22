@@ -965,6 +965,19 @@ fn top_level_field(pointer: &str) -> Option<String> {
     (!segment.contains('/')).then(|| segment.replace("~1", "/").replace("~0", "~"))
 }
 
+/// The schema of the text column a declared property is stored as when its values are kept as JSON
+/// text (an array, an object or more than one type), or `None` for a property stored as its own
+/// type. `create stage` declares a transform's column with it.
+pub fn json_text_column(root: &Value, property: &Value) -> Option<Value> {
+    requires_json_encoding(root, property).then(|| {
+        if allows_null(root, property) {
+            serde_json::json!({"type": ["string", "null"]})
+        } else {
+            serde_json::json!({"type": "string"})
+        }
+    })
+}
+
 /// The scalar type of a declared property and whether it allows null, by the one rule the mapper
 /// compiles with: `{"type": T}`, `{"type": [T, "null"]}` and `{"type": T, "nullable": true}` name the
 /// same column. `None` when the property is not a scalar of one type.

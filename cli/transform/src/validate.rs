@@ -46,6 +46,8 @@ pub const PRIMARY_KEY_NOT_IN_OUTPUT: &str = "CLY-TRANSFORM-PRIMARY-KEY-NOT-IN-OU
 pub const ORDER_NOT_IN_OUTPUT: &str = "CLY-TRANSFORM-ORDER-NOT-IN-OUTPUT";
 /// The diagnostic of an `order_by` column whose SQL type is not an integer or a timestamp.
 pub const ORDER_TYPE_INVALID: &str = "CLY-TRANSFORM-ORDER-TYPE-INVALID";
+/// The diagnostic of an output column whose declared type no table column holds.
+pub const COLUMN_TYPE_UNSUPPORTED: &str = "CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED";
 /// The warning that the input columns are not declared, so the SQL was checked for syntax only.
 pub const INPUT_UNDECLARED: &str = "CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED";
 
@@ -214,6 +216,7 @@ pub fn check(args: &ValidateArgs) -> Result<Valid, Failure> {
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
     for spec in &plan.outputs {
+        failures.extend(column_type_findings(spec));
         match check_output(spec, &inputs) {
             Ok((report, warning)) => {
                 reports.push(report);
@@ -412,6 +415,60 @@ fn check_output(
             ))
         }
     }
+}
+
+/// The columns of an output's declared schema that give no table column, with the type each
+/// declares: what `run` refuses before it reads a row. Empty when the schema gives the table's
+/// columns, and one finding without a column when it does not for another reason.
+pub(crate) fn column_type_findings(spec: &OutputSpec) -> Vec<Finding> {
+    if clyote_formats::declared_table_schema(&spec.schema, false).is_ok() {
+        return Vec::new();
+    }
+    let at = format!("/transform/outputs/{}/schema", spec.table);
+    let finding = |path: String, detail: String| {
+        Finding::new(
+            COLUMN_TYPE_UNSUPPORTED,
+            path,
+            "The schema of an output declares a type that a table column cannot hold.",
+            detail,
+        )
+    };
+    let mut found: Vec<Finding> = spec
+        .schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, property)| {
+            let declared = match clyote_core::mapping::declared_scalar(&spec.schema, property) {
+                Some((kind, _))
+                    if matches!(kind.as_str(), "boolean" | "integer" | "number" | "string") =>
+                {
+                    return None;
+                }
+                Some((kind, _)) => kind,
+                None => "no single type".to_owned(),
+            };
+            let pointer = name.replace('~', "~0").replace('/', "~1");
+            Some(finding(
+                format!("{at}/properties/{pointer}"),
+                format!(
+                    "output `{}`: column `{name}` is declared as {declared}; declare `type: string` to keep its values as JSON text",
+                    spec.table
+                ),
+            ))
+        })
+        .collect();
+    if found.is_empty() {
+        found.push(finding(
+            at,
+            format!(
+                "output `{}`: the schema does not give table columns: declare an object whose `properties` are boolean, integer, number or string",
+                spec.table
+            ),
+        ));
+    }
+    found
 }
 
 /// The finding of a failure to parse or plan an output's SQL.
@@ -625,3 +682,7 @@ pub fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
 pub fn validate(args: &ValidateArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/validate.rs"]
+mod tests;

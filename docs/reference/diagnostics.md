@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-915 codes in 109 families.
+916 codes in 109 families.
 
 ## adapter
 
@@ -1399,6 +1399,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-TRANSFORM-CANCELLED` | A transform query was cancelled before any output committed. | Retry the run once the cancellation reason (such as shutdown) clears. |
+| `CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED` | The schema of an output declares a column as a type that a table column cannot hold, such as an array or an object. | Declare the column as string to keep its JSON text, or leave it out of the SQL and the schema. |
 | `CLY-TRANSFORM-DEADLINE-EXCEEDED` | The run deadline left too little time for the next output table, so the run stopped without committing it. | Raise the run deadline. Outputs already committed stay committed, and the next run reads the same window and skips them. |
 | `CLY-TRANSFORM-ENGINE-FAILED` | The SQL engine failed for a reason that is not the SQL or the input, so no output was written. | Retry the run; if it repeats, report the code with the pipeline document. |
 | `CLY-TRANSFORM-FIELD-ID-INVALID` | A destination table field has no Iceberg field ID, a non-positive or duplicate one, or one in the clyote reserved range. | Give every destination field a unique positive field ID below the clyote reserved range. |

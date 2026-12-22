@@ -114,12 +114,15 @@ impl OutputProducer for SqlProducer {
     fn prepare(&mut self, outputs: &[OutputSpec]) -> Result<(), ExecutionError> {
         self.targets.clear();
         for output in outputs {
-            let target = self.kind.declared_schema(&output.schema)
-            .map_err(|error| {
-                eprintln!(
-                    "transform output {}: its declared schema does not give table columns: {error:?}",
-                    output.table
-                );
+            let target = self.kind.declared_schema(&output.schema).map_err(|error| {
+                // Named as `validate` names them.
+                for finding in crate::validate::column_type_findings(output) {
+                    eprintln!(
+                        "{}: {}",
+                        finding.diagnostic.code,
+                        finding.detail.unwrap_or_default()
+                    );
+                }
                 error
             })?;
             self.targets.insert(output.table.clone(), target);
