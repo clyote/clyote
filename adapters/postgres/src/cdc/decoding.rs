@@ -99,10 +99,15 @@ pub(crate) fn parse_test_decoding_change(
         ("c", s)
     } else if let Some(s) = rest.strip_prefix("UPDATE: ") {
         // When REPLICA IDENTITY FULL is set, `old-key: ... new-tuple: ...` appears.
-        let tuple = s.split_once("new-tuple: ").map_or(s, |(old, new)| {
-            old_key = old.strip_prefix("old-key: ");
-            new
-        });
+        // The words are the server's only at the start and outside a quoted value: a text of
+        // the row may hold them too.
+        let tuple = s
+            .strip_prefix("old-key: ")
+            .and_then(split_at_new_tuple)
+            .map_or(s, |(old, new)| {
+                old_key = Some(old);
+                new
+            });
         ("u", tuple)
     } else {
         let s = rest.strip_prefix("DELETE: ")?;
@@ -129,6 +134,26 @@ pub(crate) fn parse_test_decoding_change(
         },
     );
     Some(Value::Object(obj))
+}
+
+/// The old key and the new row of an `UPDATE` that writes both, split at the first
+/// `new-tuple: ` that is inside no quoted value and no quoted name.
+fn split_at_new_tuple(text: &str) -> Option<(&str, &str)> {
+    let mut quote = None;
+    for (index, ch) in text.char_indices() {
+        match quote {
+            // A doubled quote closes and opens again, which leaves the state as it was.
+            Some(open) if ch == open => quote = None,
+            Some(_) => {}
+            None if ch == '\'' || ch == '"' => quote = Some(ch),
+            None => {
+                if let Some(new) = text[index..].strip_prefix("new-tuple: ") {
+                    return Some((&text[..index], new));
+                }
+            }
+        }
+    }
+    None
 }
 
 fn parse_decoding_columns(input: &str) -> Map<String, Value> {

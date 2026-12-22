@@ -1972,6 +1972,24 @@ mod tests {
     }
 
     #[test]
+    fn the_words_of_the_log_inside_a_value_do_not_cut_an_update() {
+        let read = |line: &str| parse_test_decoding_change(line, "0/1", None).unwrap();
+        let record = read("UPDATE: id[integer]:1 body[text]:'log: new-tuple: x'");
+        assert_eq!(record["id"], json!(1));
+        assert_eq!(record["body"], json!("log: new-tuple: x"));
+
+        // With an old row, the words in its values and in a quoted name are not the mark.
+        let record = read(
+            "UPDATE: old-key: id[integer]:1 \"new-tuple: \"[text]:'n' \
+             body[text]:'it''s new-tuple: id[integer]:9' \
+             new-tuple: id[integer]:2 body[text]:'old-key: y'",
+        );
+        assert_eq!(record["id"], json!(2));
+        assert_eq!(record["body"], json!("old-key: y"));
+        assert_eq!(record["new-tuple: "], json!("n"));
+    }
+
+    #[test]
     fn a_numeric_of_a_change_keeps_its_digits() {
         let record = parse_test_decoding_change(
             "INSERT: long[numeric]:123456789012345678.0123456789 cents[numeric]:-0.10 \
