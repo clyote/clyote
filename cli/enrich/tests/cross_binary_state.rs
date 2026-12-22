@@ -1,11 +1,11 @@
 //! One state, four executables. `clyote` writes an origin, `clyote enrich` reads it through the
-//! view source and writes its own table, `clyote transform` reads that table the same way, and
+//! view source and writes its own table, `clyote-transform` reads that table the same way, and
 //! `clyote ops history` audits every pipeline of the chain. Each tool opens the committed state
 //! through the ports and never through another tool's code; the test drives the built executables
 //! and links none of them.
 //!
 //! The executables are the ones beside this test's `clyote enrich`, built there on first use by
-//! `fixture::sibling_binary`, as the chain and batch tests do for `clyote transform`. The
+//! `fixture::sibling_binary`, as the chain and batch tests do for `clyote-transform`. The
 //! hosted group that runs this package builds none of them first.
 
 #[path = "support/fake_vertex.rs"]
@@ -260,7 +260,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
     );
     assert_eq!(enriched.len(), 2, "{enriched:?}");
 
-    // 3. `clyote transform` reads the enriched table the same way.
+    // 3. `clyote-transform` reads the enriched table the same way.
     let facts = write_transform_pipeline(&world, "surveys-cross");
     let output = run_in(
         &world,

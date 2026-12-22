@@ -819,7 +819,7 @@
       "$ref": "enrich.schema.json"
     },
     "transform": {
-      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` extracts and then runs them, and `clyote transform run --stage` runs one alone.",
+      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` extracts and then runs them, and `clyote run --stage` runs one alone.",
       "$ref": "transform-stage.schema.json"
     }
   }

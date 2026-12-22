@@ -1,11 +1,11 @@
-//! `clyote transform describe`: print what a `transform` stage reads and writes, offline.
+//! `clyote-transform describe`: print what a `transform` stage reads and writes, offline.
 //!
-//! The command loads the Pipeline as `clyote transform validate` does (the same documents, the same
+//! The command loads the Pipeline as `clyote-transform validate` does (the same documents, the same
 //! diagnostics) and prints, per stage: the stage id; each input with its relation name, its origin
 //! pipeline and its stream; and each output with its SQL file, primary key, `order_by`, declared
 //! schema and the id of its output pipeline. It does not plan the SQL, writes nothing, opens no
 //! store and exits `0`; a Pipeline that does not load exits `2` with the diagnostics of
-//! `clyote transform validate`.
+//! `clyote-transform validate`.
 //!
 
 use std::path::PathBuf;
@@ -27,14 +27,14 @@ const STAGE_NOT_FOUND: &str = "CLY-STAGE-NOT-FOUND";
 /// The joiner of a stage id and an output table name in an output pipeline id.
 const OUTPUT_ID_JOINER: &str = "--";
 
-/// The flags of `clyote transform describe`.
+/// The flags of `clyote-transform describe`.
 #[derive(clap::Args, Clone, Default)]
 pub struct DescribeArgs {
     /// Pipeline document that holds the `transform` stage. It names its source and destination
     /// documents itself.
     #[arg(long)]
     pub pipeline: Option<PathBuf>,
-    /// The stage to describe: its key under `transform`. Without it, every `clyote transform` stage of the
+    /// The stage to describe: its key under `transform`. Without it, every `transform` stage of the
     /// Pipeline is described.
     #[arg(long, value_name = "ID")]
     pub stage: Option<String>,
@@ -234,7 +234,7 @@ pub fn execute(args: &DescribeArgs, console: &mut dyn Console) -> u8 {
     }
 }
 
-/// The process entry of `clyote transform describe`.
+/// The process entry of `clyote-transform describe`.
 pub fn describe(args: &DescribeArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
 }

@@ -15,7 +15,7 @@
 //! What happens after the migration is proven here too, each through the binaries: the overwrite and
 //! both deduplicating modes write on a migrated view and `clyote ops clean` keeps everything a view or
 //! the history names and collects what nothing names; a destination with an archive of older history
-//! releases its superseded parts; a `clyote transform` stage over a migrated origin reads only the
+//! releases its superseded parts; a `transform` stage over a migrated origin reads only the
 //! records written after the migration, and its own pipeline and output are migrated by the same
 //! command; the runs of before the migration are listed and replayed. The scenario that needs a
 //! store this machine cannot run without a service (a repartition, which only Cloud Storage
@@ -54,7 +54,7 @@ use serde_json::{Value, json};
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PIPELINE: &str = "contract-items";
-/// The `clyote transform` stage of the derived pipeline, and the pipeline of its one output table.
+/// The `transform` stage of the derived pipeline, and the pipeline of its one output table.
 const STAGE: &str = "derived-items";
 const OUTPUT: &str = "derived-items--items_clean";
 
@@ -306,7 +306,7 @@ fn ops_binary() -> PathBuf {
     companion_binary::companion_binary("clyote-ops", "clyote-ops")
 }
 
-/// The `clyote transform` binary, built the same way.
+/// The `clyote-transform` binary, built the same way.
 fn transform_binary() -> PathBuf {
     companion_binary::companion_binary("clyote-transform-cli", "clyote-transform")
 }
@@ -964,7 +964,7 @@ fn a_destination_with_an_archive_is_migrated_its_superseded_parts_are_released_a
     );
 }
 
-/// The derived pipeline of a `clyote transform` stage over the raw destination: its own destination
+/// The derived pipeline of a `transform` stage over the raw destination: its own destination
 /// is `workspace.derived()`, its source the `clyote-view` document of the raw pipeline.
 fn write_derived(workspace: &Workspace) {
     workspace.write(
@@ -1020,7 +1020,7 @@ fn restore_parts(hidden: Vec<(PathBuf, PathBuf)>) {
     }
 }
 
-/// A `clyote transform` stage reads the origin through its view. After the origin is migrated, the
+/// A `transform` stage reads the origin through its view. After the origin is migrated, the
 /// stage reads only the records written after the migration (the cursor it took over the parts of
 /// before follows them as they are named now), and `clyote ops migrate` moves the stage's own
 /// pipeline and its output with it. The stage is refused before the migration, writing nothing.
@@ -1186,7 +1186,7 @@ fn a_transform_stage_over_a_migrated_origin_reads_only_new_records_and_its_outpu
 }
 
 /// A destination a newer build wrote (a version record above this build's) is read by a mixed
-/// fleet: a run, a `clyote transform` stage over it and `clyote ops migrate` refuse it, none of them
+/// fleet: a run, a `transform` stage over it and `clyote ops migrate` refuse it, none of them
 /// writes anything, and none of them sends the operator to `clyote ops migrate`, which would only
 /// make a newer destination look older. What the refusal says is the product's to word; what it
 /// does is asserted here.

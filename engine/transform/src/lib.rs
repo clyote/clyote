@@ -1,4 +1,4 @@
-//! `clyote transform`: named Arrow relations and one SQL query per output table go in; Arrow batches come out.
+//! `clyote-transform`: named Arrow relations and one SQL query per output table go in; Arrow batches come out.
 //!
 //! The library reads no file, writes no file, opens no network connection and talks to no catalog
 //! or message bus. The engine is internal (DataFusion, see `engine.rs`); the public interface does

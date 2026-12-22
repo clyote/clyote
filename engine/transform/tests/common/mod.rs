@@ -1,4 +1,4 @@
-//! Shared fixtures for the `clyote transform` tests. All data is synthetic.
+//! Shared fixtures for the `clyote-transform` tests. All data is synthetic.
 
 #![allow(dead_code)]
 

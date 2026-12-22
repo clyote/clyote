@@ -1,5 +1,5 @@
 //! The pipeline a command works on: the `[PIPELINE]` argument, `--pipeline`, or the only
-//! pipeline there is. `clyote`, `clyote transform` and `clyote enrich` share it.
+//! pipeline there is. `clyote`, `clyote-transform` and `clyote enrich` share it.
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`

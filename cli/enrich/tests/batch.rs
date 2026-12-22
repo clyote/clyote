@@ -426,7 +426,7 @@ fn transform_reads_the_batch_view_as_it_reads_the_online_one() {
     }
 }
 
-/// `clyote transform run` over the enriched view of `enriched`, and the rows of its table.
+/// `clyote-transform run` over the enriched view of `enriched`, and the rows of its table.
 fn transform_facts(world: &World, enriched: &str) -> Vec<Value> {
     let enriched_dir = world.dir.join("enriched");
     world.write_manifest(

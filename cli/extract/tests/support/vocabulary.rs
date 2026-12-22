@@ -1,6 +1,6 @@
 //! The vocabulary rule of `docs/reference/glossary.md`, as code. The `vocabulary` test of each
 //! command-line crate includes this file by path: a test can run only the binary of its own
-//! package, so `clyote-extract` (the extract-and-load commands of `clyote`), `clyote transform`,
+//! package, so `clyote-extract` (the extract-and-load commands of `clyote`), `clyote-transform`,
 //! `clyote enrich`, `clyote ops` and `clyote mcp` each check their own help with the one list below.
 //!
 //! The list holds the terms of the glossary's "Do not use" column that a program can tell apart
@@ -146,7 +146,7 @@ pub fn help_pages(binary: &Path) -> Vec<(String, String)> {
         );
         let text = String::from_utf8(output.stdout).expect("help is UTF-8");
         for subcommand in subcommands(&text) {
-            // `clyote transform --help` is the help of another executable, which its own vocabulary
+            // `clyote-transform --help` is the help of another executable, which its own vocabulary
             // test reads; the line that lists the word in `clyote --help` is checked here.
             if FORWARDERS.contains(&name.as_str())
                 && path.is_empty()

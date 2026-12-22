@@ -28,7 +28,7 @@ const REFUSED_NAMES: &[&str] = &[
     "", "A", "Surveys", "1a", "-", "a-b", "a b", "a.b", "a/b", " a", "a\n", "é",
 ];
 
-/// Whether `clyote transform` takes `name` as an input relation. Only its request check refuses a name, so a name that
+/// Whether `clyote-transform` takes `name` as an input relation. Only its request check refuses a name, so a name that
 /// passes it runs the query, which reads no relation and completes.
 fn transform_takes_relation(name: &str) -> bool {
     let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)]));
@@ -57,8 +57,8 @@ fn core_takes_stream_name(name: &str) -> bool {
     }
 }
 
-/// `clyote transform` and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
-/// also caps a name at 64 bytes, so every name the core takes, `clyote transform` takes too.
+/// `clyote-transform` and the core's check of a transform stage agree on relation names: both take a lower-case identifier. The core
+/// also caps a name at 64 bytes, so every name the core takes, `clyote-transform` takes too.
 #[test]
 fn transform_and_the_core_agree_on_relation_names() {
     for name in ACCEPTED_NAMES {

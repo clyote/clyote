@@ -1,5 +1,5 @@
-//! The `clyote transform` child of a serve project without running it: its command line, its share of the
-//! process memory, and how a refusal of `clyote transform validate` is reported.
+//! The `clyote-transform` child of a serve project without running it: its command line, its share of the
+//! process memory, and how a refusal of `clyote-transform validate` is reported.
 use super::*;
 use clyote_runtime::companion::LocationSource;
 
@@ -57,7 +57,7 @@ fn a_transform_run_gets_the_document_the_key_json_and_one_run_share_of_the_memor
             "268435456",
         ]
     );
-    // The share of memory_bytes is the child's instance memory, from which `clyote transform` sizes its stage.
+    // The share of memory_bytes is the child's instance memory, from which `clyote-transform` sizes its stage.
     assert_eq!(
         environment(&command, INSTANCE_MEMORY_ENV),
         Some(Some((256 * MIB).to_string()))

@@ -5,7 +5,7 @@
 //! committed view of the pipeline's own output table (a `clyote-view` source) and runs only that
 //! classification over it, from the same text. It writes its own table, `<operation>_v<N>`, keyed
 //! by the input's primary key and the taxonomy version, so the main table is never rewritten: a
-//! `clyote transform` model picks the newest version per key. Two documents are written, create-only: the
+//! `clyote-transform` model picks the newest version per key. Two documents are written, create-only: the
 //! Pipeline, beside the pipeline it backfills, with the same destination block, and the view
 //! manifest its source block names, in the `manifests` directory of the bundle.
 //!

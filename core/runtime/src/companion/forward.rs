@@ -1,4 +1,4 @@
-//! `clyote transform`, `clyote enrich`, `clyote ops` and `clyote mcp`, when this executable does not
+//! `clyote-transform`, `clyote enrich`, `clyote ops` and `clyote mcp`, when this executable does not
 //! run the surface itself: the process becomes another executable.
 //!
 //! The `clyote` binary runs a surface it holds in its own process. This module is for the two other

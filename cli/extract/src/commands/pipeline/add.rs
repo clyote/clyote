@@ -1,4 +1,4 @@
-//! `clyote create stage`: one stage of `clyote transform` or `clyote enrich` added to a Pipeline file that exists.
+//! `clyote create stage`: one stage of `clyote-transform` or `clyote enrich` added to a Pipeline file that exists.
 //!
 //! The file is never reformatted: the stage's lines are inserted, the result is written to a temporary
 //! file beside the Pipeline, checked as `validate` checks it (the Pipeline itself, then the tool's

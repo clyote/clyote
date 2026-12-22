@@ -104,9 +104,14 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
                 // A surface built in is part of the command list itself.
                 if !matches!(located.source, LocationSource::Own(_)) {
                     let commands = companion_commands(tool, &located).join(", ");
+                    // The transform stages have no command of their own, so none prints their help.
+                    let more = if tool.command == TRANSFORM.command {
+                        String::new()
+                    } else {
+                        format!("   run `{} help`", tool.command)
+                    };
                     lines.push(format!(
-                        "  {word:<9} {where_found} ({version})   commands: {commands}   run `{} help`",
-                        tool.command
+                        "  {word:<9} {where_found} ({version})   commands: {commands}{more}"
                     ));
                 }
                 infos.push(CompanionInfo {
@@ -118,10 +123,14 @@ fn inspect_companions() -> (Vec<CompanionInfo>, String) {
                 });
             }
             Err(_) => {
-                lines.push(format!(
-                    "  {word:<9} not found: use a clyote that builds it in, or set {} to a `{}` of the same release",
-                    tool.bin_env, tool.command
-                ));
+                lines.push(if tool.command == TRANSFORM.command {
+                    format!("  {word:<9} not found: use a clyote built with the feature `transform`")
+                } else {
+                    format!(
+                        "  {word:<9} not found: use a clyote that builds it in, or set {} to a `{}` of the same release",
+                        tool.bin_env, tool.command
+                    )
+                });
                 infos.push(CompanionInfo {
                     binary: tool.command.to_owned(),
                     available: false,

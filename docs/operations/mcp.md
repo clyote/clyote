@@ -300,7 +300,7 @@ A call the server refuses by itself has `status` `refused`, `cause` and `diagnos
 - The caller gives `confirm: <pipeline id>:enrich`; without it the call is the plan.
 - The caller gives `max_runs`, from 1 to 1000. The server gives it no default.
 - A Pipeline document that the server cannot read is refused before any of this, as an unreadable document (`CLY-MCP-ARGUMENT-INVALID`).
-- No `enrich` stage has an `audio` key (`CLY-MCP-AUDIO-REFUSED`). `clyote enrich` would read the audio files that the rows name, from places the document does not name.
+- No `enrich` stage has an `audio` key (`CLY-MCP-AUDIO-REFUSED`). The enrich stage would read the audio files that the rows name, from places the document does not name.
 - Where the rows go is what the document says. A `chat_completions` stage names its own endpoint. A `vertex` stage goes to Google's Vertex origin (`https://aiplatform.googleapis.com` or `https://<region>-aiplatform.googleapis.com`), or to another origin only with `allow_custom_endpoint`, which sends the Google token there (`CLY-MCP-ENDPOINT-REFUSED` without it). The plan names the host, and the digest below is the operator's approval of it.
 
 The operator reviews the `clyote enrich` Pipeline and sets its SHA-256 digest in `CLYOTE_ENRICH_MCP_PIPELINE_SHA256`, then starts MCP with `--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`. `clyote enrich` reports USD cost using the prices in those approved bytes; its limits are in tokens, not in USD. Reapprove the digest whenever the Pipeline changes.

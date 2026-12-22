@@ -1,4 +1,4 @@
-//! The typed error of the `clyote transform` library.
+//! The typed error of the `clyote-transform` library.
 
 use std::fmt;
 

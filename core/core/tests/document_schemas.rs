@@ -46,7 +46,7 @@ fn walk(dir: &Path, extension: &str, found: &mut Vec<PathBuf>) {
     for entry in entries {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            // A `transform/` or `transform-*/` folder is a `clyote transform` project; `clyote-transform-cli` tests validate it.
+            // A `transform/` or `transform-*/` folder is a `clyote-transform` project; `clyote-transform-cli` tests validate it.
             if path
                 .file_name()
                 .and_then(|name| name.to_str())

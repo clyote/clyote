@@ -1,4 +1,4 @@
-//! Runs `clyote transform validate` over the bundle that `docs/operations/transform.md` shows for `clyote transform` alone:
+//! Runs `clyote-transform validate` over the bundle that `docs/operations/transform.md` shows for `clyote-transform` alone:
 //! the `files` manifest, the Pipeline that holds the destination and the `transform` block, and the
 //! SQL file. Each block names its own path in its first line, and the test writes the blocks to
 //! those paths and checks the Pipeline offline, as the page says to.

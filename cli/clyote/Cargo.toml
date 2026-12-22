@@ -23,7 +23,7 @@ path = "src/main.rs"
 default = ["full", "http", "gcs", "localfs", "secrets", "otel-otlp", "s3", "azure", "bigquery", "postgres-destination", "mysql", "mssql"]
 # Every command surface beside extract and load.
 full = ["transform", "enrich", "ops", "mcp"]
-# `clyote transform`: Clyote Transform, with its SQL engine.
+# `clyote-transform`: Clyote Transform, with its SQL engine.
 transform = ["dep:clyote-transform-cli"]
 # `clyote enrich`: Clyote Enrich, with its model adapter.
 enrich = ["dep:clyote-enrich-cli"]

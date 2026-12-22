@@ -2,7 +2,7 @@
 //!
 //! An origin pipeline publishes PokeAPI-shaped rows, nested `abilities` and `types` arrays
 //! included, with the real object writer. A derived pipeline with a `transform` block reads that
-//! view through `clyote-view`: its input run captures the rows, `clyote transform` runs one SQL file per output
+//! view through `clyote-view`: its input run captures the rows, `clyote-transform` runs one SQL file per output
 //! table, and each output table is written by a nested run of its own. Origin, derived and every
 //! output share one in-memory control store, and every HTTP and object operation is in memory.
 //!
@@ -2603,13 +2603,13 @@ FROM pokemon"#;
         );
     }
 
-    // ---- the `clyote transform run` command, in process -----------------------------------------------------
+    // ---- the `clyote-transform run` command, in process -----------------------------------------------------
 
     use clyote_transform_cli::command::{
         self, Collect, RunArgs, StoreDestination, Stores, logical_run_id,
     };
 
-    /// The stores of `clyote transform run` in memory: the control state and the objects of every pipeline
+    /// The stores of `clyote-transform run` in memory: the control state and the objects of every pipeline
     /// share the one store, as the tests above share it.
     struct MemoryStores(Memory);
 
@@ -2644,7 +2644,7 @@ FROM pokemon"#;
         }
     }
 
-    /// Points the derived project at a GCS destination, the one `clyote transform run` runs.
+    /// Points the derived project at a GCS destination, the one `clyote-transform run` runs.
     fn use_gcs_destination(world: &World) {
         edit_destination(world, |destination| {
             destination["manifest"] = json!("gcs");
@@ -2677,7 +2677,7 @@ FROM pokemon"#;
         }
     }
 
-    /// Runs `clyote transform run` for `world` and returns its exit code and what it printed.
+    /// Runs `clyote-transform run` for `world` and returns its exit code and what it printed.
     fn transform_run(world: &World, args: &RunArgs) -> (u8, Collect) {
         transform_run_with(world, args, &NeverCancelled)
     }
@@ -2702,7 +2702,7 @@ FROM pokemon"#;
         serde_json::from_str(text.trim()).unwrap_or_else(|error| panic!("{error}: {text:?}"))
     }
 
-    /// A project that is ready for `clyote transform run`: the origin published two rows, the derived project
+    /// A project that is ready for `clyote-transform run`: the origin published two rows, the derived project
     /// has the two-output block, and its destination is GCS.
     fn transform_world(name: &str) -> World {
         let world = world(name);
@@ -2804,7 +2804,7 @@ FROM pokemon"#;
         assert!(third["run_record"].is_null(), "{third}");
         assert_ne!(third["run_id"], first["run_id"]);
         assert_eq!(table_rows(&world, "pokemon_abilities").len(), written);
-        // Idle outer `clyote transform run` writes no terminal record, run record, or history entry.
+        // Idle outer `clyote-transform run` writes no terminal record, run record, or history entry.
         let idle_run_id = third["run_id"].as_str().unwrap();
         let derived_pointer = {
             let guard = world.store.0.lock().unwrap();
@@ -4755,7 +4755,7 @@ FROM pokemon"#;
         VERSION_METADATA_KEY,
     };
 
-    /// The pipelines `clyote transform run` writes for `world`: the stage's own (the input run) and one
+    /// The pipelines `clyote-transform run` writes for `world`: the stage's own (the input run) and one
     /// per output table.
     fn stage_pipelines(world: &World) -> Vec<String> {
         vec![
