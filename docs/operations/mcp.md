@@ -27,7 +27,7 @@ On a laptop or small machine, substitute `--profile release-dev` for `--release`
 
 The server runs `clyote` and the other commands from the executable that holds it, so a default build needs no other file. It resolves each from the absolute path in `CLYOTE_BIN`, `CLYOTE_TRANSFORM_BIN`, `CLYOTE_ENRICH_BIN` or `CLYOTE_OPS_BIN` when that variable is set, then itself when it holds the command, then the file beside itself (a separately built `clyote mcp` needs `clyote` there). `PATH` is never searched. An explicit path is the only candidate. The server verifies each executable's product and version at start-up; one it cannot find leaves its tools out.
 
-The tools that reach a source or destination need the same build features as the `clyote` command they run. A `clyote` built with the defaults reads HTTP APIs and writes `gcs` and `local` destinations. The local database form of `status` requires a `clyote` built with the `duckdb` feature. See [build features](build-features.md).
+The tools that reach a source or destination need the same build features as the `clyote` command they run. A `clyote` built with the defaults reads HTTP APIs, files, PostgreSQL, MySQL, SQL Server and BigQuery, and writes `gcs` and `local` destinations. The local database form of `status` requires a `clyote` built with the `duckdb` feature. See [build features](build-features.md).
 
 ## What to ask
 

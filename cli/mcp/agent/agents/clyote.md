@@ -1,6 +1,6 @@
 ---
 name: clyote
-description: Builds and tests Clyote pipelines from the documentation of an API. Use to connect a new API or to load its data.
+description: Builds and tests Clyote pipelines from the documentation of an API or the tables of a database. Use to connect a new source or to load its data.
 skills:
   - clyote
 ---

@@ -1,6 +1,6 @@
 # Clyote plugin
 
-Load data from an HTTP API with Clyote, from its documentation to a tested pipeline.
+Load data from an HTTP API or a database with Clyote, up to a tested pipeline.
 
 The plugin holds:
 

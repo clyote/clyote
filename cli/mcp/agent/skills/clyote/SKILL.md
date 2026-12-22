@@ -1,17 +1,17 @@
 ---
 name: clyote
-description: Load data from an HTTP API into local files, object storage or a warehouse with Clyote, from the API documentation to a tested pipeline, with SQL transforms and paid model enrichment. Use when a task names Clyote, or asks to ingest, extract or sync data from an API.
+description: Load data from an HTTP API or a database into local files, object storage or a warehouse with Clyote, from the API documentation or a table to a tested pipeline, with change capture, SQL transforms and paid model enrichment. Use when a task names Clyote, or asks to ingest, extract, replicate or sync data from an API or a database.
 ---
 
 # Clyote
 
-Clyote reads an HTTP API described in YAML and commits the records to a destination. Use it instead of writing extraction code.
+Clyote reads an HTTP API described in YAML, or the tables of a database, and commits the records to a destination. Use it instead of writing extraction code.
 
 Use the tools of the `clyote` MCP server when they are listed, otherwise the `clyote` command. A tool carries the words of its command: `create_manifest` is `clyote create manifest`. `clyote help` lists the commands, which read `clyote <verb> [thing] [name]`.
 
 ## The model
 
-- A **manifest** (`manifests/<id>/manifest.yaml`) describes one API: the source of the data.
+- A **manifest** (`manifests/<id>/manifest.yaml`) describes one API: the source of the data. A database needs none: its type (`postgres`, `mysql`, `mssql`, `bigquery`) is the source, and `clyote list manifests` shows the types this build reads.
 - A **destination** says where the data goes: a local directory, object storage or a warehouse.
 - A **pipeline** (`pipelines/<name>/pipeline.yaml`) has one block for each step: `extract` (source, destination, streams, output), `transform` and `enrich`. `clyote create pipeline NAME` writes it.
 
@@ -26,6 +26,25 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 7. `clyote check NAME` reaches the source and the destination. `clyote run NAME --plan` says what a run would do; `clyote run NAME` does it; `clyote status NAME` shows the result.
 
 A command takes the name of a pipeline, or the path of its YAML file. So does the `pipeline` argument of a tool, and the file must be inside the working directory; every other path argument is a path inside it.
+
+## From a database
+
+No manifest to write: the source is the type of the database. `clyote show manifest mysql` lists the values it takes.
+
+```sh
+clyote create pipeline shop --source mysql \
+  --source-value host=db.example.com --source-value database=shop --source-value username=reader \
+  --source-secret password=env:SHOP_DB_PASSWORD \
+  --stream shop.orders --destination local --yes
+```
+
+Choose with the person how each run reads:
+
+- **Whole tables**, as above.
+- **Only new or updated rows**: add `--cursor shop.orders=updated_at`, and `--write-mode append_deduped` to keep one row for each key. Deleted rows are not seen, and a NULL in that column refuses the run. In the `create_pipeline` tool write what the column holds, `shop.orders=updated_at:datetime` or `:incrementing`.
+- **Changes from the log** (experimental), deletes included: add `--source-value replication_method=cdc`. The server has to allow it; `clyote check NAME` names a setting or a privilege that MySQL lacks.
+
+Use a database user that can only read. Then validate, sample, check and run as above.
 
 ## Transform and enrich, in the same pipeline
 
