@@ -1218,6 +1218,13 @@
           "help": "Maximum GET requests allowed (default 2, max 3)"
         },
         {
+          "long": "--force",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Replace the pagination a stream already declares"
+        },
+        {
           "long": "--plan",
           "value_type": "boolean",
           "required": false,
@@ -1330,6 +1337,13 @@
           "required": false,
           "repeatable": false,
           "help": "Maximum total records to sample (default 500, max 5000)"
+        },
+        {
+          "long": "--force",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Replace the schema a stream already declares"
         },
         {
           "long": "--plan",
