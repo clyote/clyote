@@ -176,6 +176,9 @@ impl<'a> SourceSink<'a> {
     }
 
     /// A protected stream takes no typed page: its source hands its rows over as records.
+    ///
+    /// The only sink that needs typed pages is a stage's input run, and no protected stream
+    /// reaches it: a Pipeline whose stage reads its source itself cannot protect.
     pub fn typed_page(&mut self, stream_index: usize, page: &dyn std::any::Any) -> Result<bool> {
         if self.protection.protects(stream_index) {
             return Ok(false);
