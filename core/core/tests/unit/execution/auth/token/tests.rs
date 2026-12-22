@@ -3,6 +3,7 @@
 //! `CANARY` value that must never reach an error or report.
 use super::super::jwt::pkcs8_rsa;
 use super::super::*;
+use super::named_credentials;
 use crate::execution::compile::compile;
 use crate::execution::{
     ExecutionOutcome, ExecutionPlan, HttpMethod, HttpResponse, Limits, Mode, SecretPort,
@@ -2828,4 +2829,19 @@ fn hmac_run_signs_every_attempt_and_every_page() {
         .err()
         .unwrap();
     assert_clean(&format!("{error:?} {error}"));
+}
+
+#[test]
+fn the_credentials_of_a_token_answer_are_named_by_their_key() {
+    let body = br#"{"access_token":"access-0001","token_type":"Bearer-JWT-type",
+        "refreshToken":"refresh-0001","data":{"session_id":"session-0001"},
+        "tokens":{"id":"nested-0001"},"refresh_token_expires_at":"2027-01-01T00:00:00Z",
+        "scope":"orders:read","api_token":"short"}"#;
+    let mut found = named_credentials(body);
+    found.sort();
+    assert_eq!(
+        found,
+        ["access-0001", "nested-0001", "refresh-0001", "session-0001"]
+    );
+    assert!(named_credentials(b"access_token=plain").is_empty());
 }

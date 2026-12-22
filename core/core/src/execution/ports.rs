@@ -128,6 +128,13 @@ pub trait HttpPort {
         timeout: Duration,
     ) -> Result<HttpResponse>;
 
+    /// A credential the run obtained through this transport: a token an authenticator got, or one a
+    /// token endpoint's answer holds. A recorder takes it out of what it writes and every other
+    /// transport ignores it. A transport that wraps another passes it on.
+    fn credential_obtained(&mut self, value: &str) {
+        let _ = value;
+    }
+
     /// Send `request` and hand back the body as a reader instead of buffering it. `timeout`
     /// bounds the whole exchange, body included. The default buffers through
     /// [`send`](Self::send), so a port that does not stream keeps working; the runner reads

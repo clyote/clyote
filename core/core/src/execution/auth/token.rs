@@ -24,6 +24,40 @@ pub(in crate::execution) const MAX_TOKEN_RESPONSE_BYTES: usize = 64 * 1024;
 /// The largest token request body or token Clyote sends, in bytes.
 pub(in crate::execution) const MAX_TOKEN_BYTES: usize = 16_384;
 
+/// The strings of a token endpoint's answer whose key names a credential: access, refresh and ID
+/// tokens and their like. A string under 8 bytes is a marker (`Bearer`), not one of these.
+fn named_credentials(body: &[u8]) -> Vec<String> {
+    fn walk(value: &Value, named: bool, found: &mut Vec<String>) {
+        match value {
+            Value::String(text) if named && text.len() >= crate::recording::MIN_SECRET_BYTES => {
+                found.push(text.clone());
+            }
+            Value::Array(items) => {
+                for item in items {
+                    walk(item, named, found);
+                }
+            }
+            Value::Object(map) => {
+                for (key, item) in map {
+                    let key = key.to_ascii_lowercase().replace(['_', '-'], "");
+                    let credential = ["token", "secret", "sessionid", "jwt", "apikey"]
+                        .iter()
+                        .any(|word| key.contains(word));
+                    // `token_type` and `refresh_token_expires_at` describe a token.
+                    let describes = key.ends_with("type") || key.contains("expir");
+                    walk(item, !describes && (named || credential), found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    if let Ok(answer) = serde_json::from_slice::<Value>(body) {
+        walk(&answer, false, &mut found);
+    }
+    found
+}
+
 /// A token held for the run. Never logged, reported, or persisted.
 #[derive(Clone)]
 pub(in crate::execution) struct Token {
@@ -436,6 +470,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             response_diagnostic(response.status, requests)
                                 .with_request_id(&response.headers),
                         ));
+                    }
+                    // An answer may hold more than the token it is read for.
+                    for credential in named_credentials(&response.body) {
+                        self.http.credential_obtained(&credential);
                     }
                     self.report.response_bytes += response.body.len();
                     let diagnostic = response_diagnostic(response.status, requests)

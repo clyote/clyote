@@ -8,9 +8,10 @@
 //! * a request keeps only the headers of [`REQUEST_HEADERS`]; every other header, the
 //!   `authorization` header among them, is dropped, not scrubbed;
 //! * a response drops the headers of [`DROPPED_RESPONSE_HEADERS`];
-//! * every secret value the run read, in its plain, percent-encoded, JSON-escaped and Base64
-//!   spellings, is replaced by [`REDACTED`] in every URL, body and header value, and a replay
-//!   serves that same word for every secret reference, so the requests still match;
+//! * every secret value the run read, and every token an authenticator obtained, is replaced by
+//!   [`REDACTED`] in every URL, body and header value: as it is or in Base64, with any of its bytes
+//!   percent-encoded, and with any JSON escape. A replay serves that same word for every secret
+//!   reference, so the requests still match;
 //! * a header value that is dropped and that also appears in an answer or in a URL (a token the
 //!   source handed out) refuses the recording;
 //! * a secret shorter than [`MIN_SECRET_BYTES`], or one that is still found in the finished
@@ -198,6 +199,8 @@ struct Captured {
 pub struct Recorder<H> {
     inner: H,
     captured: Vec<Captured>,
+    /// The tokens the run obtained, which no secret reference names.
+    obtained: Vec<String>,
     overflowed: bool,
 }
 
@@ -206,6 +209,7 @@ impl<H: HttpPort> Recorder<H> {
         Self {
             inner,
             captured: Vec::new(),
+            obtained: Vec::new(),
             overflowed: false,
         }
     }
@@ -238,7 +242,18 @@ impl<H: HttpPort> Recorder<H> {
                 "a secret of this run is shorter than {MIN_SECRET_BYTES} bytes and cannot be removed from a recording safely; record with a longer credential"
             )));
         }
-        let secrets = SecretForms::new(secrets);
+        if self
+            .obtained
+            .iter()
+            .any(|token| token.len() < MIN_SECRET_BYTES)
+        {
+            return Err(RecordingError::Refused(format!(
+                "a token the source handed out is shorter than {MIN_SECRET_BYTES} bytes and cannot be removed from a recording safely"
+            )));
+        }
+        let mut hidden = secrets.to_vec();
+        hidden.extend(self.obtained);
+        let secrets = SecretForms::new(&hidden);
         check_no_echoed_credential(&self.captured, &secrets)?;
 
         let mut exchanges = Vec::with_capacity(self.captured.len());
@@ -311,6 +326,13 @@ impl<H: HttpPort> HttpPort for Recorder<H> {
         self.inner.supports_transport_options(options)
     }
 
+    fn credential_obtained(&mut self, value: &str) {
+        if !value.is_empty() && !self.obtained.iter().any(|known| known == value) {
+            self.obtained.push(value.to_owned());
+        }
+        self.inner.credential_obtained(value);
+    }
+
     fn send(
         &mut self,
         request: &HttpRequest,
@@ -343,7 +365,8 @@ impl<H: HttpPort> HttpPort for Recorder<H> {
     }
 }
 
-/// The spellings of the secrets of a run, longest first.
+/// The secrets of a run, as they are and in Base64, longest first. [`SecretForms::redact`] also
+/// finds them percent-encoded and under JSON escapes.
 struct SecretForms {
     forms: Vec<String>,
 }
@@ -352,43 +375,102 @@ impl SecretForms {
     fn new(secrets: &[String]) -> Self {
         let mut forms = Vec::new();
         for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
-            let escaped = serde_json::to_string(secret).unwrap_or_default();
             forms.push(secret.clone());
-            forms.push(percent_encode(secret));
-            forms.push(escaped.trim_matches('"').to_owned());
             forms.push(STANDARD.encode(secret));
         }
         forms.sort();
         forms.dedup();
-        forms.retain(|form| !form.is_empty());
         forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
         Self { forms }
     }
 
     fn redact(&self, text: &str) -> String {
-        let mut text = text.to_owned();
-        for form in &self.forms {
-            text = text.replace(form.as_str(), REDACTED);
+        // A JSON string may spell any character as an escape (`\/`, `\u003d`), so each one that
+        // has an escape is read, redacted and written again. The others stay byte for byte.
+        let mut read = String::with_capacity(text.len());
+        let mut copied = 0;
+        let mut at = 0;
+        let bytes = text.as_bytes();
+        while let Some(open) = text
+            .get(at..)
+            .and_then(|rest| rest.find('"'))
+            .map(|found| at + found)
+        {
+            let mut end = open + 1;
+            let mut escaped = false;
+            while end < bytes.len() && bytes[end] != b'"' {
+                if bytes[end] == b'\\' {
+                    escaped = true;
+                    end += 1;
+                }
+                end += 1;
+            }
+            if end >= bytes.len() {
+                break;
+            }
+            if escaped && let Ok(spelled) = serde_json::from_str::<String>(&text[open..=end]) {
+                // A JSON text inside a string is read the same way.
+                let cleaned = self.redact(&spelled);
+                if cleaned != spelled {
+                    read.push_str(&text[copied..open]);
+                    read.push_str(&serde_json::to_string(&cleaned).unwrap_or_default());
+                    copied = end + 1;
+                }
+            }
+            at = end + 1;
         }
-        text
+        read.push_str(&text[copied..]);
+
+        let bytes = read.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut at = 0;
+        while at < bytes.len() {
+            let found = self
+                .forms
+                .iter()
+                .find_map(|form| spelling(&bytes[at..], form.as_bytes()));
+            match found {
+                Some(length) => {
+                    out.extend_from_slice(REDACTED.as_bytes());
+                    at += length;
+                }
+                None => {
+                    out.push(bytes[at]);
+                    at += 1;
+                }
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
     }
 
     fn found_in(&self, bytes: &[u8]) -> bool {
         let text = String::from_utf8_lossy(bytes);
-        self.forms.iter().any(|form| text.contains(form.as_str()))
+        self.redact(&text) != text
     }
 }
 
-fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
+/// The length of the spelling of `form` at the start of `text`, if one is there: each byte as it
+/// is or as `%XX` in either case, and a space also as `+`. Every URL and form encoder writes some
+/// such spelling, whatever set of characters it leaves alone.
+fn spelling(text: &[u8], form: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    for &byte in form {
+        let next = *text.get(at)?;
+        let encoded = next == b'%'
+            && text
+                .get(at + 1..at + 3)
+                .and_then(|pair| std::str::from_utf8(pair).ok())
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                == Some(byte);
+        if encoded {
+            at += 3;
+        } else if next == byte || (next == b'+' && byte == b' ') {
+            at += 1;
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            return None;
         }
     }
-    out
+    Some(at)
 }
 
 /// A body with the secrets taken out: text is replaced, and bytes that are not text are refused
