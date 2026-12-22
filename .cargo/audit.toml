@@ -3,7 +3,7 @@
 
 [advisories]
 # Every entry needs: advisory ID, crate, reason, review date (30 days), owner.
-# Reviewed 2026-11-26; review again by 2026-12-26. Owner: maintainers.
+# Reviewed 2026-12-22; review again by 2027-01-21. Owner: maintainers.
 ignore = [
   # No fixed release exists upstream; the crates are unmaintained.
   "RUSTSEC-2024-0436",
