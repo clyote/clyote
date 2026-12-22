@@ -668,6 +668,9 @@ fn validate_configuration_against_schema(schema: &Value, config: &Value) -> Vec<
         .collect()
 }
 
+/// What one source operation ends with.
+type Executed = Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError>;
+
 /// Dispatch one source operation through the selected registered adapter, or
 /// through the built-in plan when its adapter ID is selected. The hash key of `protect` is read
 /// here for a registered adapter, unless the caller already did; the built-in source reads it
@@ -676,10 +679,10 @@ pub fn execute_selected(
     built_in: &dyn SourceAdapter,
     selected_id: &str,
     mut context: SourceRunContext<'_>,
-) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError> {
+) -> Executed {
     if selected_id == built_in.source_type() {
         context.sink.set_shape(built_in.record_shape());
-        return built_in.execute(context);
+        return noting_unseen(built_in, context);
     }
     let adapter = registered(selected_id).ok_or(crate::execution::ExecutionError::Configuration)?;
     context.sink.set_shape(adapter.record_shape());
@@ -691,11 +694,29 @@ pub fn execute_selected(
             .sink
             .resolve_key(context.pins, &mut *context.secrets, context.limits.elapsed)?
     };
-    let mut outcome = adapter.execute(context)?;
+    let mut outcome = noting_unseen(adapter.as_ref(), context)?;
     if let Some(version) = version {
         outcome
             .secret_pins
             .insert(crate::protect::KEY_PIN.to_owned(), version);
+    }
+    Ok(outcome)
+}
+
+/// Run `adapter`, and note each protected field that none of its stream's records held: a
+/// misspelled or renamed one is written as the source sends it. A table source names its columns
+/// before its rows, so it cannot miss one this way.
+fn noting_unseen(adapter: &dyn SourceAdapter, context: SourceRunContext<'_>) -> Executed {
+    let protection = context.sink.protection().clone();
+    let watched = adapter.record_shape() != RecordShape::Table
+        && !matches!(context.mode, crate::execution::Mode::Discover);
+    // What a run that failed left behind is not this run's.
+    let _ = protection.take_unseen();
+    let outcome = adapter.execute(context)?;
+    if watched {
+        for (stream, field) in protection.take_unseen() {
+            crate::protect::note_unseen(stream, field);
+        }
     }
     Ok(outcome)
 }

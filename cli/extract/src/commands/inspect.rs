@@ -130,6 +130,7 @@ fn summary(loaded: &ValidatedConfiguration, secrets: &[String]) -> Value {
     let mut summary = serde_json::json!(
         {"kind": "pipeline", "selected_streams": loaded.report.selected_streams}
     );
+    super::protected::mark(&mut summary, loaded);
     if !loaded.normalized_config.is_null() {
         summary["config"] = loaded.normalized_config.clone();
     }
@@ -162,6 +163,7 @@ fn program_lines(loaded: &ValidatedConfiguration, secrets: &[String]) -> Vec<Str
     for (stream, checks) in quality.as_object().into_iter().flatten() {
         lines.push(format!("quality {stream}: {checks}"));
     }
+    lines.extend(super::protected::lines(loaded));
     lines
 }
 
@@ -181,6 +183,11 @@ fn terminal_lines(
     if !secrets.is_empty() {
         lines.push(table::clean(&format!("secrets: {}", secrets.join(", "))));
     }
+    lines.extend(
+        super::protected::lines(loaded)
+            .iter()
+            .map(|line| table::clean(line)),
+    );
     let quality = loaded.plan.quality().describe();
     for (stream, checks) in quality.as_object().into_iter().flatten() {
         let title = format!("quality {}", clyote_core::commit::stream_label(stream));

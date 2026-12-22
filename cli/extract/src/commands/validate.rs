@@ -26,6 +26,12 @@ struct ReportWithNotices<'a> {
     /// Present only when a stage's tables keep rows the source no longer has.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_rows_notice: Option<String>,
+    /// The streams with `protect`, and what is done to each field.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    protected: Vec<clyote_core::protect::ProtectedStream>,
+    /// Present only when the destination keeps no record a changed `protect` is compared with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    protect_notice: Option<String>,
 }
 
 /// The one line about the stages of `document` that `wanted` keeps and whose tables never lose a
@@ -290,7 +296,8 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                 && kept.is_none()
                 && loaded.plan.insecure_http_hosts().is_empty()
                 && loaded.plan.interval_shorter_than_deadline().is_none()
-                && !is_experimental(&loaded.destination_type) =>
+                && !is_experimental(&loaded.destination_type)
+                && loaded.plan.protection().is_empty() =>
         {
             println!(
                 "{}",
@@ -308,6 +315,8 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                     experimental_destination: experimental_report(&loaded.destination_type),
                     parallel_notice: held,
                     kept_rows_notice: kept,
+                    protected: super::protected::streams(&loaded),
+                    protect_notice: super::protected::unrecorded(&loaded),
                 })
                 .expect("report serializes")
             );
@@ -315,9 +324,17 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
         }
         Ok((loaded, held)) => {
             println!("{}", checked_line(pipeline, &loaded));
+            let protected = [
+                super::protected::lines(&loaded),
+                super::protected::warnings(&loaded),
+            ]
+            .concat();
             let report = loaded.report;
             println!("{} selected.", counted(report.selected_streams, "stream"));
             println!("Source type: {}", report.source_type);
+            for line in protected {
+                println!("{line}");
+            }
             if let Some(overlay) = &report.applied_overlay {
                 println!(
                     "Applied adaptation: {} ({})",

@@ -24,6 +24,7 @@ pub(crate) mod manifest;
 pub(crate) mod open;
 mod parallel;
 pub(crate) mod pipeline;
+mod protected;
 pub(crate) mod reset;
 pub(crate) mod show;
 pub(crate) use clyote_runtime::{limits, log, panic_hook, resources};

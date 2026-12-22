@@ -69,6 +69,8 @@ struct Exercised {
     report: ExecutionReport,
     shown: Vec<(usize, Value)>,
     streams: BTreeMap<usize, String>,
+    /// What the Pipeline protects: the rows read and shown are already without it.
+    protected: Vec<clyote_core::protect::ProtectedStream>,
 }
 
 /// The rows of each stream a person sees when `--show` names no number.
@@ -130,10 +132,13 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
     };
     let _ = clyote_core::more_pages::take();
     match execute_report(&exercise, Show::default()) {
-        Ok(outcome) => Ok(with_more_pages(
-            format_check_report(&outcome.report, args.json, view::reader()),
-            args,
-        )),
+        Ok(outcome) => {
+            super::protected::print_noted(args.json);
+            Ok(with_more_pages(
+                format_check_report(&outcome.report, args.json, view::reader()),
+                args,
+            ))
+        }
         Err(failure) => Err(refuse(failure, args.json)),
     }
 }
@@ -162,6 +167,7 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
                 format_sample_report(&outcome, json, show)
             };
             println!("{}", with_more_pages(report, exercise.args));
+            super::protected::print_noted(json);
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(failure) => refuse(failure, json),
@@ -296,6 +302,13 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         &limits,
     )
     .map_err(ExecutionFailure::Validation)?;
+    // A recording keeps the bytes as the source sent them, before anything is protected.
+    if args.record.is_some() && !loaded.plan.protection().is_empty() {
+        return Err(ExecutionFailure::Recording(Failure {
+            code: clyote_core::protect::CODE_RECORDING,
+            message: "A recording keeps what the source sent, before protect. Run without --record, or record test data with a Pipeline without protect.".to_owned(),
+        }));
+    }
     super::insecure_transport::warn_on_stderr(loaded.plan.insecure_http_hosts());
     let mut sink = ShowSink {
         limit: show.limit,
@@ -323,6 +336,7 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         report,
         shown: sink.records,
         streams,
+        protected: super::protected::streams(&loaded),
     })
 }
 
@@ -466,6 +480,9 @@ fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) ->
         if show.is_some() {
             value["shown_records"] = Value::Array(shown.collect());
         }
+        if !outcome.protected.is_empty() {
+            value["protected"] = json!(outcome.protected);
+        }
         return value.to_string();
     }
     let mut lines: Vec<String> = shown.map(|line| line.to_string()).collect();
@@ -499,7 +516,7 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
     lines.join("\n")
 }
 
-fn sample_summary(outcome: &Exercised) -> [String; 2] {
+fn sample_summary(outcome: &Exercised) -> Vec<String> {
     let report = &outcome.report;
     let mut summary = format!(
         "Read {} from {}.",
@@ -510,10 +527,14 @@ fn sample_summary(outcome: &Exercised) -> [String; 2] {
         summary.push(' ');
         summary.push_str(&schema);
     }
-    [
-        summary,
-        "Nothing was written. The destination was not checked.".to_owned(),
-    ]
+    let mut lines: Vec<String> = outcome
+        .protected
+        .iter()
+        .map(clyote_core::protect::ProtectedStream::line)
+        .collect();
+    lines.push(summary);
+    lines.push("Nothing was written. The destination was not checked.".to_owned());
+    lines
 }
 
 fn counted(count: usize, noun: &str) -> String {

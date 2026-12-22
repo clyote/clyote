@@ -98,9 +98,10 @@ impl Declared {
         }
     }
 
-    /// The columns one shared `output.schema` would lose: dropped by one stream, declared by
-    /// the source of another that keeps them. `selected` is every selected stream with the
-    /// source's schema of it. Read before [`Self::rewrite_destination`] removes the columns.
+    /// The columns one shared `output.schema` would take from a stream that keeps them: dropped
+    /// by another, or turned into text by another's hash. `selected` is every selected stream
+    /// with the source's schema of it; a stream with no schema may hold any column. Read before
+    /// [`Self::rewrite_destination`] changes them.
     pub(crate) fn shared_drops(
         &self,
         destination: &Value,
@@ -115,12 +116,17 @@ impl Declared {
                 .get("stream_schemas")
                 .is_some_and(|schemas| schemas.get(name).is_some())
         };
-        let drops = |name: &str, path: &[String]| {
+        // Whether the stream does to the column what `action` does, so that nothing changes
+        // for it.
+        let agrees = |name: &str, path: &[String], action: Action| {
             self.streams
                 .iter()
                 .filter(|stream| stream.stream.name == name)
                 .flat_map(|stream| &stream.fields)
-                .any(|field| field.action == Action::Drop && path.starts_with(&field.output))
+                .any(|field| {
+                    (field.action == Action::Drop && path.starts_with(&field.output))
+                        || (action == Action::Hash && field.output == path)
+                })
         };
         let mut errors = Vec::new();
         for stream in &self.streams {
@@ -129,32 +135,48 @@ impl Declared {
                 continue;
             }
             for field in &stream.fields {
-                if field.action != Action::Drop
-                    || schema::declares(shared, &field.output) != Some(true)
-                {
+                let Some(column) = schema::property(shared, &field.output) else {
+                    continue;
+                };
+                if field.action == Action::Hash && schema::is_text(column) {
                     continue;
                 }
+                // The source's schema names the field before a rename, the shared one after.
+                let may_hold = |declared: &Value| {
+                    [&field.output, &field.source]
+                        .into_iter()
+                        .any(|path| schema::declares(declared, path) != Some(false))
+                };
                 let keeper = selected.iter().find(|(other, declared)| {
                     !has_own(other)
-                        && !drops(other, &field.output)
-                        && declared.and_then(|declared| schema::declares(declared, &field.output))
-                            == Some(true)
+                        && !agrees(other, &field.output, field.action)
+                        && declared.is_none_or(&may_hold)
                 });
-                if let Some((keeper, _)) = keeper {
-                    errors.push(diagnostic(
-                        CODE_FIELD_IN_USE,
-                        "pipeline",
-                        format!(
-                            "/streams/{}/{FIELD}/{}",
-                            stream.position,
-                            pointer_segment(&field.path)
-                        ),
-                        format!(
-                            "{name} drops {} from the output.schema that {keeper} shares and keeps. Drop it in {keeper} too, or use two Pipelines.",
-                            field.path
-                        ),
-                    ));
-                }
+                let Some((keeper, declared)) = keeper else {
+                    continue;
+                };
+                let path = &field.path;
+                let message = match (field.action, declared) {
+                    (Action::Hash, _) => format!(
+                        "{name} hashes {path}, which makes the column text for {keeper} in output.schema too. Hash it there, or use two Pipelines."
+                    ),
+                    (Action::Drop, Some(_)) => format!(
+                        "{name} drops {path} from the output.schema that {keeper} shares. Drop it in {keeper} too, or use two Pipelines."
+                    ),
+                    (Action::Drop, None) => format!(
+                        "{keeper} declares no schema and shares output.schema, which loses {path}. Drop it in {keeper} too, or use two Pipelines."
+                    ),
+                };
+                errors.push(diagnostic(
+                    CODE_FIELD_IN_USE,
+                    "pipeline",
+                    format!(
+                        "/streams/{}/{FIELD}/{}",
+                        stream.position,
+                        pointer_segment(path)
+                    ),
+                    message,
+                ));
             }
         }
         errors

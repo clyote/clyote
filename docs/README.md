@@ -27,7 +27,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Short intervals, streaming reads and chaining](operations/near-real-time.md)
 - [Build features](operations/build-features.md): build only the adapters a deployment uses.
 - [Memory sizing](operations/memory-sizing.md)
-- [Personal data](operations/personal-data.md): where the data goes, how to collect less of it, and what erasing one person takes today.
+- [Personal data](operations/personal-data.md): where the data goes, how to collect less of it, how to hash or drop a field before it is written, and what erasing one person takes today.
 - [Egress](operations/egress.md) and [mutual TLS](operations/mutual-tls.md)
 - [Coordinating rotating OAuth credentials](operations/oauth-rotation.md)
 - [Shared request budgets](operations/shared-request-budgets.md)

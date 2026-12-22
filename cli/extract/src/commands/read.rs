@@ -89,6 +89,10 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
             result.partition_states_evicted
         );
     }
+    for stream in loaded.plan.protection().described() {
+        eprintln!("{}", stream.line());
+    }
+    super::protected::print_noted(false);
     for (key, record) in result.records {
         let (namespace, name) = decode_stream_key(&key);
         println!(

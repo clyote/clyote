@@ -150,6 +150,10 @@ fn capabilities() -> OperationCapabilities {
 struct KafkaDestinationContract;
 
 impl DestinationContract for KafkaDestinationContract {
+    fn records_protection(&self) -> bool {
+        false
+    }
+
     fn storage_requirements(&self) -> destinations::StorageRequirements {
         destinations::StorageRequirements {
             data: destinations::DataStorage::AdapterManaged,

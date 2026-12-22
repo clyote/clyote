@@ -86,9 +86,19 @@ extract:
 
     /// `clyote run` of the Pipeline, with `key` in the environment when there is one.
     fn run(&self, pipeline: &Path, attempt: &str, key: Option<&str>) -> Output {
+        self.clyote(
+            &["run", "--json", "--idempotency-key", attempt],
+            pipeline,
+            key,
+        )
+    }
+
+    /// `clyote` with `args` over the Pipeline.
+    fn clyote(&self, args: &[&str], pipeline: &Path, key: Option<&str>) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
-            .args(["run", "--json", "--idempotency-key", attempt, "--pipeline"])
+            .args(args)
+            .arg("--pipeline")
             .arg(pipeline)
             .env_remove("CLYOTE_CONTROL_BUCKET")
             .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -264,7 +274,8 @@ mod api {
     };
 
     use super::{
-        EMAILS, KEY, SSNS, Workspace, assert_clean, assert_protected, bytes_under, holds, rendered,
+        EMAILS, HASHES, KEY, SSNS, Workspace, assert_clean, assert_protected, bytes_under, holds,
+        rendered,
     };
 
     /// A loopback API that answers every request with the same two people.
@@ -376,6 +387,46 @@ streams:
         let (workspace, _api, pipeline) = workspace("api");
         let output = workspace.run(&pipeline, "api-1", Some(KEY));
         assert_protected(&workspace, &output);
+    }
+
+    #[test]
+    fn validate_and_sample_say_what_is_protected_and_a_recording_is_refused() {
+        const LINE: &str = "Protected: people: email (hash), ssn (drop); key env:PROTECT_E2E_KEY";
+        let (workspace, _api, pipeline) = workspace("api-surfaces");
+
+        // validate reads no secret.
+        let validated = workspace.clyote(&["validate"], &pipeline, None);
+        assert!(validated.status.success(), "{}", rendered(&validated));
+        assert!(
+            rendered(&validated).contains(LINE),
+            "{}",
+            rendered(&validated)
+        );
+        let validated = workspace.clyote(&["validate", "--json"], &pipeline, None);
+        let report: serde_json::Value = serde_json::from_slice(&validated.stdout)
+            .unwrap_or_else(|_| panic!("{}", rendered(&validated)));
+        assert_eq!(
+            report["protected"][0]["fields"],
+            serde_json::json!({"email": "hash", "ssn": "drop"})
+        );
+
+        let sampled = workspace.clyote(&["sample", "--show", "2"], &pipeline, Some(KEY));
+        let text = rendered(&sampled);
+        assert!(sampled.status.success(), "{text}");
+        assert!(text.contains(LINE) && text.contains(HASHES[0]), "{text}");
+        assert_clean(text.as_bytes(), "the output of sample");
+
+        let folder = workspace.0.join("recorded");
+        let refused = workspace.clyote(
+            &["sample", "--record", folder.to_str().unwrap()],
+            &pipeline,
+            Some(KEY),
+        );
+        let text = rendered(&refused);
+        assert!(!refused.status.success(), "{text}");
+        assert!(text.contains("CLY-PROTECT-RECORDING"), "{text}");
+        assert!(!folder.exists(), "a recording was written");
+        assert_clean(text.as_bytes(), "the output of sample --record");
     }
 
     #[test]

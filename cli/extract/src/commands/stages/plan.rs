@@ -138,6 +138,10 @@ pub(super) fn plan(
     let kept = crate::commands::validate::kept_rows_notice(&document, |id| {
         planned.iter().any(|planned| planned.step.id == id)
     });
+    // What the extraction protects, also where the plan names no extraction step (`files`).
+    let protected = (args.stage.is_none() && args.step.is_none_or(|one| one.tool().is_none()))
+        .then(|| crate::commands::load_selected_pipeline(Some(pipeline)).ok())
+        .flatten();
     let id = document["id"].as_str().unwrap_or_default();
     if args.json {
         let mut value = as_json(id, extraction, &planned);
@@ -147,6 +151,9 @@ pub(super) fn plan(
         if let Some(text) = kept {
             value["kept_rows_notice"] = json!(text);
         }
+        if let Some(loaded) = &protected {
+            crate::commands::protected::mark(&mut value, loaded);
+        }
         console.out(&value.to_string());
     } else {
         let shown = quoted(args.shown_pipeline.as_deref().unwrap_or(pipeline));
@@ -155,6 +162,16 @@ pub(super) fn plan(
         }
         if let Some(text) = kept {
             console.out(&format!("Notice: {text}"));
+        }
+        let lines = protected
+            .as_ref()
+            .map(crate::commands::protected::lines)
+            .unwrap_or_default();
+        for line in &lines {
+            console.out(line);
+        }
+        if !lines.is_empty() {
+            console.out(crate::commands::protected::UNCHANGED_ROWS);
         }
     }
     EXIT_SUCCESS

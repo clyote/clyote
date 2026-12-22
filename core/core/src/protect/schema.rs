@@ -81,6 +81,31 @@ fn hashed(property: &Value) -> Value {
     Value::Object(hashed)
 }
 
+/// The property `schema` declares at `path`.
+pub(crate) fn property<'a>(schema: &'a Value, path: &[String]) -> Option<&'a Value> {
+    if let Some(items) = schema.get("items") {
+        return property(items, path);
+    }
+    let properties = schema.get("properties")?;
+    let (head, rest) = path.split_first()?;
+    if rest.is_empty() {
+        return properties.get(head);
+    }
+    properties
+        .get(path.join("."))
+        .or_else(|| property(properties.get(head)?, rest))
+}
+
+/// Whether `property` is declared as a text and nothing else, which is what a hash is written as.
+pub(crate) fn is_text(property: &Value) -> bool {
+    let text = |kind: &Value| kind == "string" || kind == "null";
+    match property.get("type") {
+        Some(Value::Array(kinds)) => kinds.iter().all(text),
+        Some(kind) => text(kind),
+        None => false,
+    }
+}
+
 /// Whether `schema` declares `path`; `None` when a level on the way declares no properties.
 pub(crate) fn declares(schema: &Value, path: &[String]) -> Option<bool> {
     if let Some(items) = schema.get("items") {

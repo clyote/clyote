@@ -50,6 +50,11 @@ impl<'a> SourceSink<'a> {
         (self.inner, self.protection)
     }
 
+    /// The protection the rows pass, shared with every clone of it.
+    pub(crate) fn protection(&self) -> &Protection {
+        &self.protection
+    }
+
     pub(crate) fn set_shape(&mut self, shape: RecordShape) {
         self.shape = shape;
     }

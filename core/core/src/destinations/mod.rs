@@ -117,6 +117,12 @@ pub trait DestinationContract: Send + Sync {
         StorageRequirements::default()
     }
 
+    /// Whether a commit keeps a record of the `protect` its rows were written under, so that a
+    /// later run sees a change. A destination with a commit of its own keeps none.
+    fn records_protection(&self) -> bool {
+        true
+    }
+
     /// Validate the persisted data-storage identity (`destination_bucket` keeps
     /// its historical field name). Adapter-managed data has no object namespace.
     fn valid_data_storage(&self, namespace: &str) -> bool {
@@ -513,6 +519,11 @@ pub fn storage_requirements(destination_type: &str) -> Option<StorageRequirement
             .contract
             .storage_requirements(),
     )
+}
+
+/// Whether a later run to a destination of this type sees that a stream's `protect` changed.
+pub fn records_protection(destination_type: &str) -> bool {
+    registered(destination_type).is_none_or(|entry| entry.contract.records_protection())
 }
 
 /// Whether a destination of this type keeps its data as objects, and not as tables.

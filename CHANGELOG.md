@@ -7,6 +7,16 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- `protect` on a stream hashes or drops fields before anything is written. No table, file, raw copy, `_clyote_record_json`, sample, export, log or state holds the original. `hash` is HMAC-SHA-256 under the key that `output.protect_key` names as a secret reference. It is pseudonymization: whoever has the key can test guesses. See [Personal data](docs/operations/personal-data.md#protect-a-field-before-it-is-written).
+- `clyote validate`, `run --plan`, `show pipeline` and `sample` list the protected fields, also in their JSON output. `sample` and `check` refuse `--record` for a Pipeline with `protect`.
+
+### Changed
+
+- A change to `protect` or `protect_key` on a stream with written rows is refused unless an overwrite or a state reset takes it. Table destinations are not checked after a reset, and ClickHouse, Kafka, Pub/Sub and Google Sheets destinations are not checked at all.
+- A `drop` or `hash` that would remove or retype a column another stream keeps in a shared `output.schema` is refused.
+
 ## [0.3.0] - 2026-12-22
 
 One command, one name for each action, and one Pipeline file for extraction, transform and enrich.

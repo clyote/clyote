@@ -69,6 +69,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         report: sample,
         shown: Vec::new(),
         streams: [(0, "items".to_owned())].into(),
+        protected: Vec::new(),
     };
     assert_eq!(
         format_sample_report(&outcome, false, None),
@@ -226,6 +227,7 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
             ),
         ]
         .into(),
+        protected: Vec::new(),
     };
     let text = table_sample_report(&outcome, 80);
     let headings: Vec<&str> = text

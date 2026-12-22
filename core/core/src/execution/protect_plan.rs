@@ -121,9 +121,18 @@ impl ExecutionPlan {
             else {
                 continue;
             };
+            let mut fields = entry.fields;
+            for field in &mut fields {
+                field.undeclared = !self.forms(index).any(|stream| {
+                    stream
+                        .schema_document
+                        .as_deref()
+                        .is_some_and(|schema| declares(schema, &field.output) == Some(true))
+                });
+            }
             let stream = Rules {
                 stream: entry.stream.name.clone(),
-                fields: entry.fields,
+                fields,
             };
             let mut refusals = Refusals {
                 position: entry.position,
@@ -229,9 +238,17 @@ impl ExecutionPlan {
                         );
                     }
                 }
+                let mut fields = entry.fields.clone();
+                for field in &mut fields {
+                    field.undeclared = stream
+                        .json_schema
+                        .as_ref()
+                        .and_then(|schema| declares(schema, &field.output))
+                        != Some(true);
+                }
                 let bound = Rules {
                     stream: entry.stream.name.clone(),
-                    fields: entry.fields.clone(),
+                    fields,
                 };
                 if let Some(destination) = destination {
                     refuse_written(&bound, destination, &mut refusals);

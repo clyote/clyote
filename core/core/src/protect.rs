@@ -6,6 +6,7 @@
 //! be built without a [`Protection`].
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -13,14 +14,16 @@ use serde_json::{Map, Number, Value};
 
 use crate::execution::{ExecutionError, ProtectFault, SecretPort};
 use crate::hmac_sha2::{Hash, hmac, pbkdf2};
-use crate::schema_drift::StreamDefinition;
+use crate::schema_drift::{DriftDiagnostic, StreamDefinition, note_diagnostic};
 use crate::secrets::validate_pin;
 
 mod declared;
+mod report;
 mod schema;
 mod sink;
 
 pub(crate) use declared::Declared;
+pub use report::ProtectedStream;
 pub(crate) use schema::declares;
 pub use sink::SourceSink;
 
@@ -48,6 +51,9 @@ pub const CODE_SOURCE_UNSUPPORTED: &str = "CLY-PROTECT-SOURCE-UNSUPPORTED";
 pub const CODE_FIELD_MISMATCH: &str = "CLY-PROTECT-FIELD-MISMATCH";
 pub const CODE_CHANGED: &str = "CLY-PROTECT-CHANGED";
 pub const CODE_KEY_CHANGED: &str = "CLY-PROTECT-KEY-CHANGED";
+pub const CODE_FIELD_UNSEEN: &str = "CLY-PROTECT-FIELD-UNSEEN";
+pub const CODE_FIELD_UNDECLARED: &str = "CLY-PROTECT-FIELD-UNDECLARED";
+pub const CODE_RECORDING: &str = "CLY-PROTECT-RECORDING";
 
 const KEY_CHECK_ROUNDS: u32 = 100_000;
 
@@ -65,6 +71,9 @@ pub(crate) struct Field {
     /// The path after the stream's key renames: the name the schema, the key and the cursor use.
     pub(crate) output: Vec<String>,
     pub(crate) action: Action,
+    /// The stream's schema declares nothing at the field's level, so only a run checks its
+    /// spelling.
+    pub(crate) undeclared: bool,
 }
 
 impl Field {
@@ -75,6 +84,7 @@ impl Field {
             output: source.clone(),
             source,
             action,
+            undeclared: false,
         }
     }
 }
@@ -84,6 +94,22 @@ impl Field {
 pub(crate) struct Rules {
     pub(crate) stream: String,
     pub(crate) fields: Vec<Field>,
+}
+
+/// Note for the tool that started the run that no record of `stream` held `field`.
+pub(crate) fn note_unseen(stream: String, field: String) {
+    note_diagnostic(DriftDiagnostic {
+        code: CODE_FIELD_UNSEEN.to_owned(),
+        class: "protect".to_owned(),
+        message: format!("Stream {stream}: no record had the protected field {field}."),
+        stream,
+        field,
+        old_type: None,
+        new_type: None,
+        outcome: "reported".to_owned(),
+        action: "Check the spelling. If the source renamed the field, its value is not protected."
+            .to_owned(),
+    });
 }
 
 /// Whether `value` is a map whose values are all `hash` or `drop`.
@@ -107,6 +133,16 @@ pub struct Protection {
     key: Option<Arc<Vec<u8>>>,
     /// The check of `key`, made when it is first asked for.
     key_check: OnceLock<String>,
+    /// What the records of the run showed of each stream's fields, shared by every clone.
+    seen: Option<Arc<BTreeMap<usize, Seen>>>,
+}
+
+/// Which protected fields the records of one stream held.
+#[derive(Default)]
+struct Seen {
+    records: AtomicBool,
+    /// One bit for each field, as in [`Found`].
+    fields: AtomicU64,
 }
 
 impl Protection {
@@ -117,6 +153,7 @@ impl Protection {
             key_reference: None,
             key: None,
             key_check: OnceLock::new(),
+            seen: None,
         }
     }
 
@@ -125,8 +162,13 @@ impl Protection {
             .values()
             .flat_map(|rules| &rules.fields)
             .any(|field| field.action == Action::Hash);
+        let seen = streams
+            .keys()
+            .map(|&index| (index, Seen::default()))
+            .collect();
         Self {
             key_reference: key_reference.filter(|_| hashes).map(Arc::from),
+            seen: Some(Arc::new(seen)),
             streams: (!streams.is_empty()).then(|| Arc::new(streams)),
             key: None,
             key_check: OnceLock::new(),
@@ -261,7 +303,30 @@ impl Protection {
         Guard {
             rules: self.rules(stream_index),
             key: self.key.as_deref().map(Vec::as_slice),
+            seen: self.seen.as_ref().and_then(|seen| seen.get(&stream_index)),
         }
+    }
+
+    /// The protected fields that none of a stream's records held since the last call, by stream
+    /// and path. A stream that gave no record has none.
+    pub(crate) fn take_unseen(&self) -> Vec<(String, String)> {
+        let mut unseen = Vec::new();
+        for (index, seen) in self.seen.iter().flat_map(|seen| seen.iter()) {
+            let records = seen.records.swap(false, Ordering::Relaxed);
+            let found = seen.fields.swap(0, Ordering::Relaxed);
+            let Some(rules) = self.rules(*index).filter(|_| records) else {
+                continue;
+            };
+            unseen.extend(
+                rules
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .filter(|(position, _)| found & (1 << position) == 0)
+                    .map(|(_, field)| (rules.stream.clone(), field.path.clone())),
+            );
+        }
+        unseen
     }
 
     /// The declared schema of a protected stream, as its records are written.
@@ -303,6 +368,7 @@ impl Cleared {
 pub(crate) struct Guard<'a> {
     rules: Option<&'a Rules>,
     key: Option<&'a [u8]>,
+    seen: Option<&'a Seen>,
 }
 
 impl Guard<'_> {
@@ -310,6 +376,7 @@ impl Guard<'_> {
     pub(crate) const NONE: Self = Self {
         rules: None,
         key: None,
+        seen: None,
     };
 
     /// Hash and drop the protected fields of `record`, as the source sent it.
@@ -326,6 +393,10 @@ impl Guard<'_> {
                     found.0 |= 1 << position;
                 }
             }
+        }
+        if let Some(seen) = self.seen {
+            seen.records.store(true, Ordering::Relaxed);
+            seen.fields.fetch_or(found.0, Ordering::Relaxed);
         }
         Ok((Cleared(record), found))
     }

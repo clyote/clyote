@@ -252,6 +252,10 @@ fn capabilities() -> OperationCapabilities {
 struct PubSubDestinationContract;
 
 impl DestinationContract for PubSubDestinationContract {
+    fn records_protection(&self) -> bool {
+        false
+    }
+
     fn storage_requirements(&self) -> destinations::StorageRequirements {
         destinations::StorageRequirements {
             data: destinations::DataStorage::AdapterManaged,

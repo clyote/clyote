@@ -358,28 +358,47 @@ fn one_shared_schema_is_split_when_streams_protect_different_fields() {
 }
 
 #[test]
-fn a_shared_schema_refuses_a_drop_that_another_stream_keeps() {
+fn a_shared_schema_refuses_to_change_a_column_that_another_stream_keeps() {
     let column = json!({"type": "object", "properties": {"email": {"type": "string"}}});
-    let destination = json!({ "schema": column });
-    let selected = [("customers", Some(&column)), ("orders", Some(&column))];
-    let found = |streams: Value, per_stream: bool| {
+    let number = json!({"type": "object", "properties": {"email": {"type": "integer"}}});
+    let other = json!({"type": "object", "properties": {"total": {"type": "integer"}}});
+    let found = |streams: Value, shared: &Value, orders: Option<&Value>, per_stream: bool| {
         Declared::parse(&json!({"streams": streams, "output": {"protect_key": "env:HASH_KEY"}}))
             .unwrap()
-            .shared_drops(&destination, per_stream, &selected)
+            .shared_drops(
+                &json!({ "schema": shared }),
+                per_stream,
+                &[("customers", Some(shared)), ("orders", orders)],
+            )
+            .len()
     };
-    let one = json!([{"name": "customers", "protect": {"email": "drop"}}, {"name": "orders"}]);
-    assert_eq!(found(one.clone(), false).len(), 1);
-    assert_eq!(found(one, true).len(), 0);
-    let hashed = json!([
-        {"name": "customers", "protect": {"email": "drop"}},
-        {"name": "orders", "protect": {"email": "hash"}}
-    ]);
-    assert_eq!(found(hashed, false).len(), 1);
-    let both = json!([
-        {"name": "customers", "protect": {"email": "drop"}},
-        {"name": "orders", "protect": {"email": "drop"}}
-    ]);
-    assert_eq!(found(both, false).len(), 0);
+    let one = |action: &str| json!([{"name": "customers", "protect": {"email": action}}, {"name": "orders"}]);
+    let both = |first: &str, second: &str| {
+        json!([
+            {"name": "customers", "protect": {"email": first}},
+            {"name": "orders", "protect": {"email": second}}
+        ])
+    };
+    assert_eq!(found(one("drop"), &column, Some(&column), false), 1);
+    // A stream with no schema may hold the column; one whose schema lacks it does not.
+    assert_eq!(found(one("drop"), &column, None, false), 1);
+    assert_eq!(found(one("drop"), &column, Some(&other), false), 0);
+    assert_eq!(found(one("drop"), &column, Some(&column), true), 0);
+    assert_eq!(
+        found(both("drop", "hash"), &column, Some(&column), false),
+        1
+    );
+    assert_eq!(
+        found(both("drop", "drop"), &column, Some(&column), false),
+        0
+    );
+    // A hash changes a column only when it is not text already.
+    assert_eq!(found(one("hash"), &column, Some(&column), false), 0);
+    assert_eq!(found(one("hash"), &number, Some(&number), false), 1);
+    assert_eq!(
+        found(both("hash", "hash"), &number, Some(&number), false),
+        0
+    );
 }
 
 #[test]

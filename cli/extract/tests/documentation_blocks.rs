@@ -108,16 +108,28 @@ fn stand_in_manifest(pipeline: &Value) -> Value {
         .into_iter()
         .flatten()
         .map(|stream| {
+            let mut schema = json!({"type": "object", "properties": {
+                "id": {"type": "string"},
+                "updated_at": {"type": "string"},
+            }});
+            // The fields the Pipeline protects, as a source that sends them declares them.
+            for path in keys(stream.get("protect")) {
+                let mut field = &mut schema;
+                for name in path.split('.') {
+                    field["type"] = json!("object");
+                    field = &mut field["properties"][name];
+                }
+                if field.is_null() {
+                    *field = json!({"type": "string"});
+                }
+            }
             let mut declared = json!({
                 "name": stream["name"],
                 "path": stream["name"],
                 "method": "GET",
                 "records_path": ["data"],
                 "primary_key": ["id"],
-                "schema": {"type": "object", "properties": {
-                    "id": {"type": "string"},
-                    "updated_at": {"type": "string"},
-                }},
+                "schema": schema,
             });
             if stream["sync_mode"] == "incremental" {
                 declared["incremental"] = json!({
