@@ -1,7 +1,9 @@
+#[cfg(feature = "http")]
 use super::checked_line;
 
 /// The first line `validate` prints for a Pipeline with the pokeapi source and `blocks`, loaded
 /// from disk as the command loads it.
+#[cfg(feature = "http")]
 fn first_line(blocks: &str) -> String {
     let root = std::env::temp_dir().join(format!("clyote-validate-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(root.join("pipelines/pokeapi-raw")).unwrap();
@@ -35,6 +37,7 @@ streams: [{{name: pokemon, sync_mode: full_refresh}}]
     line
 }
 
+#[cfg(all(feature = "http", feature = "localfs"))]
 #[test]
 fn the_first_line_names_the_source_and_the_destination_the_load_checked() {
     assert_eq!(
@@ -46,6 +49,7 @@ output: {write_mode: append}"
     );
 }
 
+#[cfg(feature = "http")]
 #[test]
 fn the_first_line_of_a_pipeline_without_a_destination_claims_none() {
     assert_eq!(

@@ -592,7 +592,7 @@ fn a_pinned_project_runs_its_stage_and_refuses_another_digest() {
         workspace.write(
             "serve.yaml",
             &format!(
-                "api_version: clyote/v1\nkind: serve\nlimits: {LIMITS}\npipelines:\n  - pipeline: raw/pipeline.yaml\n    sha256: {digest}\n  - pipeline: raw/pipeline.yaml\n    stage: derived-items\n    after: raw-items\n    sha256: {stage_pin}\n"
+                "api_version: clyote/v1\nkind: serve\nlimits: {LIMITS}\npipelines:\n  - pipeline: raw/pipeline.yaml\n    sha256: \"{digest}\"\n  - pipeline: raw/pipeline.yaml\n    stage: derived-items\n    after: raw-items\n    sha256: \"{stage_pin}\"\n"
             ),
         )
     };

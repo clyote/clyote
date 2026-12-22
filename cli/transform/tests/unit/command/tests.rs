@@ -30,3 +30,77 @@ fn the_pipeline_limits_block_wins_over_the_table_defaults() {
     assert_eq!(limits.records, 5_000);
     assert_eq!(limits.total_bytes, 1 << 20);
 }
+
+/// A relative `local` directory is the Pipeline's directory's, whether or not a schema of the
+/// manifest is applied to the destination: a stage reads the same origin in every case.
+#[test]
+fn a_stage_reads_a_relative_local_directory_with_and_without_a_manifest_schema() {
+    let root = std::env::temp_dir().join(format!("clyote-stage-origin-{}", uuid::Uuid::new_v4()));
+    let pipeline_dir = root.join("pipelines/probe");
+    std::fs::create_dir_all(pipeline_dir.join("transform")).unwrap();
+    std::fs::create_dir_all(root.join("manifests/probe")).unwrap();
+    std::fs::write(
+        pipeline_dir.join("transform/item_count.sql"),
+        "SELECT count(*) AS items FROM items",
+    )
+    .unwrap();
+    let load = |manifest_schema: &str, output_schema: &str| {
+        std::fs::write(
+            root.join("manifests/probe/manifest.yaml"),
+            format!(
+                "api_version: clyote/v1
+kind: manifest
+id: probe
+version: 0.1.0
+base_url: https://example.invalid
+streams:
+  - name: items
+    path: /items
+    records_path: [items]
+{manifest_schema}"
+            ),
+        )
+        .unwrap();
+        let pipeline = pipeline_dir.join("pipeline.yaml");
+        std::fs::write(
+            &pipeline,
+            format!(
+                "api_version: clyote/v1
+kind: pipeline
+id: probe
+source: {{manifest: probe}}
+destination: {{manifest: local, config: {{format: parquet, path: data}}}}
+output: {{write_mode: append{output_schema}}}
+streams: [{{name: items, sync_mode: full_refresh}}]
+transform:
+  counted:
+    inputs: [{{stream: items}}]
+    outputs:
+      item_count:
+        sql: transform/item_count.sql
+        primary_key: [items]
+        schema: {{type: object, properties: {{items: {{type: integer}}}}, required: [items]}}
+"
+            ),
+        )
+        .unwrap();
+        super::load_documents_offline(Some(&pipeline), Some("counted"))
+            .unwrap_or_else(|failure| panic!("{}", failure.stderr_text()))
+    };
+    const SCHEMA: &str = "{type: object, properties: {name: {type: string}}}";
+    let from_manifest = load(&format!("    schema: {SCHEMA}\n"), "");
+    let from_pipeline = load("", &format!(", schema: {SCHEMA}"));
+    let from_neither = load("", "");
+    let directory = std::fs::canonicalize(&pipeline_dir).unwrap().join("data");
+    for loaded in [&from_manifest, &from_pipeline, &from_neither] {
+        let origin: serde_json::Value = serde_json::from_slice(&loaded.source_bytes).unwrap();
+        assert_eq!(origin["origin"]["path"], directory.to_str().unwrap());
+    }
+    // The same store gives the stage the same documents, so the same state.
+    assert_eq!(from_manifest.source_bytes, from_neither.source_bytes);
+    assert_eq!(
+        from_manifest.destination_bytes,
+        from_neither.destination_bytes
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}

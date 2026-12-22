@@ -430,8 +430,8 @@ fn collect_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// `text` with every item under `#[cfg(test)]` (or `cfg(all(test, ..))`) blanked, line for line, so
-/// the line numbers of what is left do not move. An item ends at the `}` or `};` that is indented
-/// like its attribute, or at its own `;` for `mod tests;` and `use`.
+/// the line numbers of what is left do not move. An item ends at the `}`, `};`, `];` or `);` that
+/// is indented like its attribute, or at its own `;` for `mod tests;` and `use`.
 fn without_test_code(text: &str) -> String {
     let attribute = Regex::new(r"^\s*#\[cfg\((?:test|all\(test,.*)\)\]\s*$").expect("cfg pattern");
     let lines: Vec<&str> = text.lines().collect();
@@ -456,7 +456,7 @@ fn without_test_code(text: &str) -> String {
             item
         } else {
             let pad = " ".repeat(indent);
-            let closing = [format!("{pad}}}"), format!("{pad}}};")];
+            let closing = ["}", "};", "];", ");"].map(|end| format!("{pad}{end}"));
             (item..lines.len())
                 .find(|&n| closing.iter().any(|close| lines[n] == close.as_str()))
                 .unwrap_or(lines.len() - 1)
@@ -1322,12 +1322,22 @@ mod tests {
 #[path = "../tests/unit/x.rs"]
 mod x_tests;
 
+#[cfg(test)]
+const FAKE_LIST: &[&str] = &[
+    "clyote_fake_list",
+];
+
+#[cfg(test)]
+static FAKE_CALL: Name = Name::of(
+    "clyote_fake_call",
+);
+
 fn after() { emit("clyote_after"); }
 "#,
     );
     assert!(kept.contains("clyote_real") && kept.contains("clyote_after"));
     assert!(!kept.contains("clyote_fake"));
-    assert_eq!(kept.lines().count(), 14, "the line numbers must not move");
+    assert_eq!(kept.lines().count(), 24, "the line numbers must not move");
 }
 
 #[test]
