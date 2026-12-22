@@ -149,7 +149,7 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     eprintln!("warning: {warning}");
                 }
                 println!(
-                    "Added stage {} to {}. Next: review it, run `clyote validate --pipeline {}`, then commit.",
+                    "Added stage {} to {}. Next: review it, run `clyote validate {}`, then commit.",
                     done.stage,
                     done.pipeline.display(),
                     done.pipeline.display()
