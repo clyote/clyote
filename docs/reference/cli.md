@@ -196,7 +196,8 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 them and the name are required. A manifest that already has the Pipeline's name is not written over
 without `--force`: at a terminal the command asks to use it. When the sample cannot be read, the command
 asks before it writes without one; without a terminal it exits 2 with `CLY-PIPELINE-SAMPLE-FAILED` and
-writes nothing.
+writes nothing. A URL that holds a credential (user information, or a key, token or signature in its
+query) is refused before any request and is not printed; a credential goes through `--auth`.
 | `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
@@ -356,23 +357,36 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
 - `clyote create manifest NAME --from-openapi FILE|URL` derives a draft manifest from the GET
   operations of an OpenAPI 3 document, a file or an `https://` address. What the draft could not carry
   over goes to stderr, one `openapi gap:` line each. It is written where the other form writes, under the
-  same `--dir`, `--out`, `--plan` and `--force`, and ends by naming the next command.
+  same `--dir`, `--out`, `--plan` and `--force`, and ends by naming the next command. An address that
+  holds a credential is not requested: download the document and give the file.
 - `clyote infer schema NAME` reads a bounded sample from the API of a manifest, infers each stream's
   JSON Schema and writes it to the manifest. `NAME` is its id under `manifests/`, or its file; `--plan`
   prints the manifest and writes nothing, and `--out` writes another file. A stream is keyed by namespace
   and name: `--stream` takes `NAME` or `NAMESPACE/NAME`, and streams of one name in different namespaces
   each get the schema of their own records. Each stream is sampled on its own: `--max-pages` bounds its
   pages, and `--max-records` is shared among the streams. A sample that reaches a bound uses what it
-  read and says that the source may have more.
+  read and says that the source may have more. A stream that already declares a schema (a file, a
+  `$ref` or named properties) is left as it is and not read; a schema without properties gets them
+  and keeps the rest of what it says.
 - `clyote detect pagination NAME` uses bounded HTTP GET probes to find the pagination of
   `--stream <name>`, or of every stream, and writes it to the manifest, with the same `--plan` and
-  `--out`. When streams of several namespaces share the name, `--stream` must be `NAMESPACE/NAME`; a bare
-  name exits 2 with `CLY-MANIFEST-STREAM-AMBIGUOUS` before any request.
+  `--out`. A stream that already declares `pagination` is left as it is and not probed. A query
+  parameter that the pagination sends moves into it (`page: "0"` becomes `start_page: 0`); when the
+  pagination cannot express its value, such as `offset: "100"`, the stream is left as it was. When no
+  stream changes, the file is not written. When streams of several namespaces share the name,
+  `--stream` must be `NAMESPACE/NAME`; a bare name exits 2 with `CLY-MANIFEST-STREAM-AMBIGUOUS` before
+  any request.
+
+Both commands complete a manifest and replace nothing: `--stream` on a stream that already declares
+what the command writes exits 2 with `CLY-MANIFEST-STREAM-DECLARED`, and `--force` replaces it. The
+added lines go into the file where they belong, so its comments and layout stay. A file that cannot
+be edited that way, such as one in flow style, is written whole when it has no comment; with comments
+the command exits 2 with `CLY-MANIFEST-EDIT-REFUSED`, and `--out FILE` writes a rewritten copy.
 
 Both commands need no Pipeline. What the manifest's `config_schema` requires comes from
 `--source-value NAME=VALUE` and `--source-secret NAME=REFERENCE`. Without those flags, when one
-Pipeline of the bundle (`--dir`) reads the manifest, its values, secrets and network settings are
-used, and the command says so. `--pipeline <file>` names the Pipeline instead, and then the manifest
+Pipeline of the bundle (`--dir`) reads that manifest file, its values, secrets and network settings
+are used, and the command says so. Another file with the same `id` gets none of them. `--pipeline <file>` names the Pipeline instead, and then the manifest
 is the one it reads; `infer schema` then samples the streams it selects.
 
 `clyote create stage [NAME] --pipeline <name|file> --kind transform|enrich` adds one stage to a Pipeline

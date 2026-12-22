@@ -873,7 +873,9 @@ ignoring that status). The data of the skipped partitions is not read until the 
 A stream with no `pagination` sends one request for each read. When its response says there is
 more (a `Link` header with `rel=next`, a next link or token, `has_more`, or a total above the
 records read), `clyote run` still succeeds and says so: one event for each stream, and at the end
-of the run a `Warning:` line. It is a warning only; the run reads what it read.
+of the run a `Warning:` line. It is a warning only; the run reads what it read. The body is read for
+this only when the records are in a field of it (`records_path`); a response that is itself the
+record says it only with its `Link` header.
 
 | Event | Severity | Fields |
 | --- | --- | --- |

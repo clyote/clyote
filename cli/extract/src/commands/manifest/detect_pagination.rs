@@ -22,6 +22,9 @@ pub(crate) struct DetectPaginationArgs {
     /// Maximum GET requests allowed (default 2, max 3).
     #[arg(long, default_value_t = 2)]
     pub(crate) max_requests: usize,
+    /// Replace the pagination a stream already declares.
+    #[arg(long)]
+    pub(crate) force: bool,
     /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
     pub(crate) plan: bool,
@@ -51,13 +54,35 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             .trim_end()
             .to_owned()
     })?;
+    let before = manifest.clone();
     let targets: Vec<String> = match &args.stream {
         Some(stream) => vec![stream.clone()],
         None => declared_streams(&manifest),
     };
+    // What a stream declares is kept: the command completes a manifest, and replaces only when told.
+    let mut wanted = Vec::new();
+    for target in &targets {
+        let (_, _, position) = super::locate_stream(&manifest, target)?;
+        if args.force
+            || super::stream_at(&manifest, position)
+                .get("pagination")
+                .is_none()
+        {
+            wanted.push(target);
+        } else if args.stream.is_some() {
+            return Err(super::already_declared(target, "a pagination"));
+        } else {
+            eprintln!(
+                "stream '{target}' already declares pagination: left as it is, and no request was sent for it"
+            );
+        }
+    }
+    if wanted.is_empty() && !targets.is_empty() {
+        eprintln!("Nothing to do: every stream already declares its pagination.");
+    }
     let mut gap_header = String::new();
     let mut failures = Vec::new();
-    for target in &targets {
+    for target in &wanted {
         match detect_stream(
             &source,
             &selected,
@@ -69,36 +94,37 @@ pub(crate) fn run(args: DetectPaginationArgs) -> Result<Option<PathBuf>, String>
             Ok(Some(gap)) => gap_header.push_str(&gap),
             Ok(None) => {}
             // With one stream the failure is the command's; with several, the others are tried.
-            Err(message) if targets.len() > 1 => {
+            Err(message) if wanted.len() > 1 => {
                 eprintln!("{message}");
                 failures.push(message);
             }
             Err(message) => return Err(message),
         }
     }
-    if !targets.is_empty() && failures.len() == targets.len() {
+    if !wanted.is_empty() && failures.len() == wanted.len() {
         return Err(failures.remove(0));
     }
 
-    let body_yaml = super::serialize_yaml_clean(&manifest)?;
-    let yaml_text = format!("{gap_header}{body_yaml}");
-    super::validate_manifest_offline(&yaml_text, &selected)?;
-    super::write_completed(&source, args.out, args.plan, &yaml_text)
+    super::write_completed(
+        &source,
+        args.out,
+        args.plan,
+        super::Completed {
+            before: &before,
+            after: &manifest,
+            header: &gap_header,
+        },
+        &selected,
+    )
 }
 
 /// Every declared stream, as `--stream` names it.
 fn declared_streams(manifest: &Value) -> Vec<String> {
-    manifest["streams"]
-        .as_array()
+    super::every_declared_stream(manifest)
         .into_iter()
-        .flatten()
-        .filter_map(|stream| {
-            let stream = super::resolve_local_ref(manifest, stream);
-            let name = stream["name"].as_str()?;
-            Some(match stream["namespace"].as_str() {
-                Some(namespace) => format!("{namespace}/{name}"),
-                None => name.to_owned(),
-            })
+        .map(|(namespace, name, _)| match namespace {
+            Some(namespace) => format!("{namespace}/{name}"),
+            None => name,
         })
         .collect()
 }
@@ -185,8 +211,21 @@ fn detect_stream(
                 .ok_or_else(|| {
                     format!("CLY-MANIFEST-STREAM-NOT-FOUND: stream '{target}' is not declared.")
                 })?;
-            stream_obj["pagination"] = found.paginator;
-            let moved = absorb_params(stream_obj);
+            let mut completed = stream_obj.clone();
+            completed["pagination"] = found.paginator;
+            let moved = match absorb_params(&mut completed) {
+                Ok(moved) => moved,
+                Err(why) => {
+                    eprintln!(
+                        "pagination '{}' was detected for stream '{target}', and {why}: the stream was left as it is",
+                        found.label
+                    );
+                    return Ok(Some(format!(
+                        "# GAP: pagination for stream '{target}' was not added: {why}\n"
+                    )));
+                }
+            };
+            *stream_obj = completed;
             eprintln!(
                 "detected pagination '{}' for stream '{target}' using {} GET request(s)",
                 found.label, http.requests_sent
@@ -198,7 +237,7 @@ fn detect_stream(
         }
         None => {
             eprintln!(
-                "pagination for stream '{target}' was not detected after {} GET request(s); emitted # GAP comment",
+                "pagination for stream '{target}' was not detected after {} GET request(s); tried: Link rel=\"next\" header, body next URL, body cursor token, offset/limit, page/total_pages",
                 http.requests_sent
             );
             Ok(Some(format!(
@@ -208,18 +247,19 @@ fn detect_stream(
     }
 }
 
-/// Takes out of a stream's `params` what its pagination now sends, which would collide with it:
-/// a page size becomes the paginator's `page_size`, and a first cursor its `start_cursor`.
-/// Returns the names taken out.
-fn absorb_params(stream: &mut Value) -> Vec<String> {
+/// Takes out of a stream's `params` what its pagination now sends, which would collide with it,
+/// and tells the pagination to start where the parameter did: a page size becomes `page_size`, a
+/// page number `start_page`, a first cursor `start_cursor`. Returns the names taken out. `Err`
+/// says which value a pagination cannot express; the stream is then not to be changed.
+fn absorb_params(stream: &mut Value) -> Result<Vec<String>, String> {
     let Some(fields) = stream.as_object_mut() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let Some(mut params) = fields.get("params").and_then(Value::as_object).cloned() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let Some(pagination) = fields.get_mut("pagination") else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut moved = Vec::new();
     for key in ["offset_param", "page_param", "limit_param", "param"] {
@@ -229,15 +269,23 @@ fn absorb_params(stream: &mut Value) -> Vec<String> {
         let Some(value) = params.remove(&name) else {
             continue;
         };
-        let text = value.as_str().unwrap_or_default();
-        if key == "limit_param"
-            && let Ok(size) = text.parse::<u64>()
-            && size > 0
-        {
-            pagination["page_size"] = json!(size);
-        }
-        if key == "param" && pagination["type"] == "cursor" && !text.is_empty() {
-            pagination["start_cursor"] = value.clone();
+        let text = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned);
+        let number = text.parse::<u64>().ok();
+        match (key, number) {
+            ("limit_param", Some(size)) if size > 0 => pagination["page_size"] = json!(size),
+            ("page_param", Some(page)) => pagination["start_page"] = json!(page),
+            // An offset starts at 0 and no setting moves it.
+            ("offset_param", Some(0)) => {}
+            ("param", _) if pagination["type"] == "cursor" && !text.is_empty() => {
+                pagination["start_cursor"] = value.clone();
+            }
+            _ => {
+                return Err(format!(
+                    "the pagination cannot express its parameter `{name}: {text}`"
+                ));
+            }
         }
         moved.push(name);
     }
@@ -246,7 +294,7 @@ fn absorb_params(stream: &mut Value) -> Vec<String> {
     } else {
         fields.insert("params".to_owned(), Value::Object(params));
     }
-    moved
+    Ok(moved)
 }
 
 fn ensure_get_only_stream(
@@ -685,7 +733,7 @@ mod tests {
             "params": {"limit": "100", "cursor": "*", "status": "open"},
             "pagination": {"type": "cursor", "param": "cursor", "limit_param": "limit"}
         });
-        assert_eq!(absorb_params(&mut stream), ["limit", "cursor"]);
+        assert_eq!(absorb_params(&mut stream).unwrap(), ["limit", "cursor"]);
         assert_eq!(stream["params"], json!({"status": "open"}));
         assert_eq!(stream["pagination"]["page_size"], 100);
         assert_eq!(stream["pagination"]["start_cursor"], "*");
@@ -694,8 +742,42 @@ mod tests {
             "params": {"page": "1"},
             "pagination": {"type": "page_number", "page_param": "page"}
         });
-        assert_eq!(absorb_params(&mut stream), ["page"]);
+        assert_eq!(absorb_params(&mut stream).unwrap(), ["page"]);
         assert!(stream.get("params").is_none());
+    }
+
+    #[test]
+    fn a_page_number_parameter_becomes_the_first_page() {
+        for start in [json!("0"), json!(0), json!("3")] {
+            let mut stream = json!({
+                "params": {"page": start},
+                "pagination": {"type": "page_number", "page_param": "page", "start_page": 1}
+            });
+            assert_eq!(absorb_params(&mut stream).unwrap(), ["page"]);
+            let expected: u64 = start.to_string().trim_matches('"').parse().unwrap();
+            assert_eq!(stream["pagination"]["start_page"], expected);
+        }
+    }
+
+    #[test]
+    fn a_parameter_the_pagination_cannot_express_is_said() {
+        for (params, named) in [
+            (json!({"offset": "100"}), "offset: 100"),
+            (json!({"limit": "0"}), "limit: 0"),
+            (json!({"limit": "all"}), "limit: all"),
+        ] {
+            let mut stream = json!({
+                "params": params,
+                "pagination": {"type": "offset", "offset_param": "offset", "limit_param": "limit"}
+            });
+            let why = absorb_params(&mut stream).unwrap_err();
+            assert!(why.contains(named), "{why}");
+        }
+        let mut stream = json!({
+            "params": {"offset": "0"},
+            "pagination": {"type": "offset", "offset_param": "offset"}
+        });
+        assert_eq!(absorb_params(&mut stream).unwrap(), ["offset"]);
     }
 
     #[test]

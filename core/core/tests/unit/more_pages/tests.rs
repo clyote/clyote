@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 
 fn said(body: Value, items: usize) -> Option<String> {
-    evidence(&BTreeMap::new(), &body, items)
+    evidence(&BTreeMap::new(), &body, items, true)
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn a_next_link_a_token_a_flag_or_a_larger_total_says_there_is_more() {
         "link".to_owned(),
         "<https://api.example.com/items?page=2>; rel=\"next\"".to_owned(),
     )]);
-    assert!(evidence(&link, &Value::Null, 30).is_some());
+    assert!(evidence(&link, &Value::Null, 30, true).is_some());
 }
 
 #[test]
@@ -43,5 +43,17 @@ fn a_last_page_says_nothing() {
         "link".to_owned(),
         "<https://api.example.com/items?page=1>; rel=\"prev\"".to_owned(),
     )]);
-    assert_eq!(evidence(&link, &Value::Null, 30), None);
+    assert_eq!(evidence(&link, &Value::Null, 30, true), None);
+}
+
+#[test]
+fn a_response_that_is_the_record_says_nothing_by_its_fields() {
+    let order = json!({"id": 1, "total": 5000, "next_page": 2, "has_more": true, "next": "/x"});
+    assert_eq!(evidence(&BTreeMap::new(), &order, 1, false), None);
+    // The header is the server's word about the list, whatever the body holds.
+    let link = BTreeMap::from([(
+        "link".to_owned(),
+        "<https://api.example.com/items?page=2>; rel=\"next\"".to_owned(),
+    )]);
+    assert!(evidence(&link, &order, 1, false).is_some());
 }

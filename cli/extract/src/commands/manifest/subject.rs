@@ -1,8 +1,10 @@
 //! The manifest `detect pagination` and `infer schema` work on, and what they read the API with.
 //!
 //! A manifest is enough: it is named by its id or its file, and its values come from the flags.
-//! When the flags give none and one Pipeline of the bundle reads it, that Pipeline's values and
-//! network settings are used, and the command says so. `--pipeline` names the Pipeline instead.
+//! When the flags give none and one Pipeline of the bundle reads that very file, that Pipeline's
+//! values and network settings are used, and the command says so. A file that only has the id of a
+//! manifest a Pipeline reads gets nothing of it: a secret goes to the host the manifest names.
+//! `--pipeline` names the Pipeline instead.
 use crate::commands::pipeline::{Problem, source_values_of_flags};
 use clyote_core::read_document_value;
 use serde_json::{Value, json};
@@ -134,6 +136,12 @@ fn every_stream(document: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// Whether both paths are one file, links followed.
+fn same_file(one: &Path, other: &Path) -> bool {
+    one.canonicalize()
+        .is_ok_and(|one| other.canonicalize().is_ok_and(|other| one == other))
+}
+
 /// Resolve what the command was given.
 pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
     if let Some(pipeline) = &args.pipeline {
@@ -163,15 +171,22 @@ pub(crate) fn open(args: &SubjectArgs) -> Result<Subject, String> {
     if args.source_value.is_empty() && args.source_secret.is_empty() {
         let readers = readers(&args.dir, &id);
         if let [only] = readers.as_slice() {
-            eprintln!("Using the values of {}", only.display());
-            let (_, mut merged) = super::pipeline_manifest(only)?;
-            // The command was given the manifest: every stream of it, not only those selected.
-            merged["streams"] = Value::Array(every_stream(&document));
-            return Ok(Subject {
-                manifest,
-                pipeline: merged,
-                pipeline_file: Some(only.clone()),
-            });
+            let (read, mut merged) = super::pipeline_manifest(only)?;
+            if same_file(&read, &manifest) {
+                eprintln!("Using the values of {}", only.display());
+                // The command was given the manifest: every stream of it, not only those selected.
+                merged["streams"] = Value::Array(every_stream(&document));
+                return Ok(Subject {
+                    manifest,
+                    pipeline: merged,
+                    pipeline_file: Some(only.clone()),
+                });
+            }
+            eprintln!(
+                "Not using the values of {}: it reads another file of the manifest id `{id}`, not {}. Give --source-value and --source-secret for this one.",
+                only.display(),
+                manifest.display()
+            );
         }
     }
     crate::register_for_validation().map_err(|failure| failure.to_string())?;

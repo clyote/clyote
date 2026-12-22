@@ -141,6 +141,32 @@ pub fn credential_name(name: &str) -> bool {
         || plain.ends_with("authorization")
 }
 
+/// Whether the address of a document carries a credential: user information, or a parameter of its
+/// query or fragment that is named like one, a signed link's signature among them. An address that
+/// does not parse and could hold one counts.
+pub fn address_holds_credential(address: &str) -> bool {
+    let Ok(url) = url::Url::parse(address) else {
+        return address.contains(['@', '?', '#']);
+    };
+    let named = |part: Option<&str>| {
+        part.is_some_and(|part| {
+            query_pairs(part).iter().any(|(name, _)| {
+                let lower = name.to_ascii_lowercase();
+                // A page token is a position in a list.
+                credential_name(name)
+                    || !lower.contains("page")
+                        && ["signature", "credential", "token"]
+                            .iter()
+                            .any(|word| lower.contains(word))
+            })
+        })
+    };
+    !url.username().is_empty()
+        || url.password().is_some()
+        || named(url.query())
+        || named(url.fragment())
+}
+
 /// The kind of reference a documentation entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReferenceKind {

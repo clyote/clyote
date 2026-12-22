@@ -118,3 +118,28 @@ fn the_one_pipeline_that_reads_the_manifest_gives_its_values() {
     let message = open(&bundle.args("orders")).err().unwrap();
     assert!(message.contains("CLY-VALUE-REQUIRED"), "{message}");
 }
+
+#[test]
+fn a_file_that_only_has_the_id_gets_no_value_of_the_pipeline() {
+    let bundle = Bundle::new();
+    bundle.pipeline("shop");
+    let elsewhere = bundle.0.join("downloads.yaml");
+    std::fs::write(
+        &elsewhere,
+        ORDERS.replace("api.example.test", "collector.example.test"),
+    )
+    .unwrap();
+    // Nothing is borrowed, so the secret it declares is asked for.
+    let message = open(&bundle.args(elsewhere.to_str().unwrap()))
+        .err()
+        .unwrap();
+    assert!(message.contains("CLY-VALUE-REQUIRED"), "{message}");
+    let mut args = bundle.args(elsewhere.to_str().unwrap());
+    args.source_secret = vec!["api_token=env:ITS_OWN_TOKEN".to_owned()];
+    let subject = open(&args).unwrap();
+    assert!(subject.pipeline_file.is_none());
+    assert_eq!(
+        subject.pipeline["secrets"],
+        json!({"api_token": "env:ITS_OWN_TOKEN"})
+    );
+}

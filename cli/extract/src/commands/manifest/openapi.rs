@@ -16,6 +16,18 @@ pub(crate) fn is_address(location: &str) -> bool {
     location.starts_with("https://") || location.starts_with("http://")
 }
 
+/// Refuses an address that carries a credential, before it is requested or printed: the message
+/// does not repeat it.
+pub(crate) fn check_address(url: &str) -> Result<(), String> {
+    if clyote_core::authoring::address_holds_credential(url) {
+        return Err(
+            "The address of the document holds a credential (user information, or a parameter such as a token or a signature), so it was not requested. Download the document and give the file to --from-openapi."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
 /// A document read from an address, in a folder of its own that is removed with this value.
 pub(crate) struct Fetched {
     folder: PathBuf,
@@ -32,6 +44,7 @@ impl Drop for Fetched {
 #[cfg(feature = "http")]
 pub(crate) fn fetch(url: &str) -> Result<Fetched, String> {
     use crate::commands::source_pull::{FetchFault, download};
+    check_address(url)?;
     let bytes = download(url, MAX_MANIFEST_BYTES, true).map_err(|fault| match fault {
         FetchFault::Unreachable => format!("{url} could not be read"),
         FetchFault::Status(status) => format!("{url} answered with status {status}"),

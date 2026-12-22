@@ -80,11 +80,14 @@ pub(crate) fn probes() -> ProbeSet {
     )
 }
 
-/// What in a response of `items` records says that there are more, if anything does.
+/// What in a response of `items` records says that there are more, if anything does. The body is
+/// looked at only when the records are in a field of it (`records_in_a_field`): in a response that
+/// is itself the record, `total` or `next` may be any field of that record.
 pub(crate) fn evidence(
     headers: &BTreeMap<String, String>,
     body: &Value,
     items: usize,
+    records_in_a_field: bool,
 ) -> Option<String> {
     // An empty page is the end, whatever else the response carries.
     if items == 0 {
@@ -100,6 +103,9 @@ pub(crate) fn evidence(
         .any(|(name, link)| name.eq_ignore_ascii_case("link") && next_relation(link))
     {
         return Some("a `Link` header with rel=next".to_owned());
+    }
+    if !records_in_a_field {
+        return None;
     }
     HOLDERS.iter().find_map(|holder| {
         let object = if holder.is_empty() {

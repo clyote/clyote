@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-905 codes in 107 families.
+907 codes in 107 families.
 
 ## adapter
 
@@ -760,6 +760,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-DYNAMIC-RESOLUTION-FAILED` | HTTP dynamic stream resolution failed within the configured bounds. | Check that the URL that resolves the streams answers within the configured bounds, then run again. |
 | `CLY-MANIFEST-DYNAMIC-RESOLUTION-REQUIRES-PORTS` | HTTP dynamic streams require the port-aware source loader. | Use a command that loads the source with its ports, such as clyote run, or declare the streams in the manifest. |
 | `CLY-MANIFEST-DYNAMIC-STREAM-INVALID` | Resolved dynamic streams require a non-empty name. | Make the resolver return a non-empty name for every dynamic stream. |
+| `CLY-MANIFEST-EDIT-REFUSED` | The manifest has comments and cannot be added to line by line, for example in flow style, so the file was left as it was. | Give --out FILE for a rewritten copy, or write the stream in block style and run it again. |
 | `CLY-MANIFEST-ID-AMBIGUOUS` | A manifest under manifests/ has the id of a manifest this binary ships, with other bytes. | Rename one of the two ids, or restore the local manifest to the shipped bytes. |
 | `CLY-MANIFEST-INFER-LIMIT` | The sample payload for schema inference exceeded the configured size or record limit. | Reduce the sample payload size or split the sample. |
 | `CLY-MANIFEST-INFER-NO-RECORDS` | Schema inference found no JSON object records at the stream record selector. | Check the stream record selector or provide a sample containing at least one object record. |
@@ -773,6 +774,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MANIFEST-SERIALIZE-FAILED` | The updated manifest could not be serialized to YAML. | Ensure all inferred schema values are valid YAML/JSON data. |
 | `CLY-MANIFEST-STREAM-AMBIGUOUS` | The stream name is declared in several namespaces of the manifest. | Name the stream as NAMESPACE/NAME. |
 | `CLY-MANIFEST-STREAM-CUSTOM-UNSUPPORTED` | A selected stream depends on a Custom component of the manifest (a custom Python class), which Clyote does not run. The other streams of the manifest still run. | Select only streams the manifest does not mark Custom. `clyote validate` lists the ignored streams and the Custom class each one reaches. |
+| `CLY-MANIFEST-STREAM-DECLARED` | detect pagination or infer schema was given --stream for a stream that already declares what it would write, so nothing was written. | Give --force to replace what the stream declares, or leave --stream out to complete the others. |
 | `CLY-MANIFEST-STREAM-DUPLICATE` | Source document contains a duplicate stream identity. | Remove or rename one of the streams that share an identity. |
 | `CLY-MANIFEST-STREAM-INVALID` | Source stream identity is invalid. | Give the stream a valid name and namespace. |
 | `CLY-MANIFEST-STREAM-METADATA-INVALID` | Source stream mode, cursor, or primary-key metadata is invalid. | Fix the sync mode, cursor field or primary key of the stream that the message names. |

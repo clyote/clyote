@@ -23,11 +23,13 @@ CLY-MANIFEST-DETECT-GET-ONLY	manifest	clyote-cli	Pagination detection only inspe
 CLY-MANIFEST-DETECT-LIMIT	manifest	clyote-cli	A sampled HTTP response for pagination detection exceeded the byte limit.	Use a smaller sample or adjust the pagination response size.
 CLY-MANIFEST-DETECT-NO-RESPONSE	manifest	clyote-cli	Pagination detection received no HTTP response or sample payload to inspect.	Pass a sample response file or ensure the endpoint returns a JSON response.
 CLY-MANIFEST-DETECT-NON-JSON	manifest	clyote-cli	Pagination detection received a non-JSON response payload.	Provide a JSON response body for pagination detection.
+CLY-MANIFEST-EDIT-REFUSED	manifest	clyote-cli	The manifest has comments and cannot be added to line by line, for example in flow style, so the file was left as it was.	Give --out FILE for a rewritten copy, or write the stream in block style and run it again.
 CLY-MANIFEST-ID-AMBIGUOUS	manifest	clyote-cli	A manifest under manifests/ has the id of a manifest this binary ships, with other bytes.	Rename one of the two ids, or restore the local manifest to the shipped bytes.
 CLY-MANIFEST-INFER-LIMIT	manifest	clyote-cli	The sample payload for schema inference exceeded the configured size or record limit.	Reduce the sample payload size or split the sample.
 CLY-MANIFEST-INFER-NO-RECORDS	manifest	clyote-cli	Schema inference found no JSON object records at the stream record selector.	Check the stream record selector or provide a sample containing at least one object record.
 CLY-MANIFEST-SERIALIZE-FAILED	manifest	clyote-cli	The updated manifest could not be serialized to YAML.	Ensure all inferred schema values are valid YAML/JSON data.
 CLY-MANIFEST-STREAM-AMBIGUOUS	manifest	clyote-cli	The stream name is declared in several namespaces of the manifest.	Name the stream as NAMESPACE/NAME.
+CLY-MANIFEST-STREAM-DECLARED	manifest	clyote-cli	detect pagination or infer schema was given --stream for a stream that already declares what it would write, so nothing was written.	Give --force to replace what the stream declares, or leave --stream out to complete the others.
 CLY-MANIFEST-STREAM-NOT-FOUND	manifest	clyote-cli	The requested stream name was not found in the manifest.	Pass a stream name that exists in the manifest streams list.
 CLY-MANIFEST-VALIDATE-IO	manifest	clyote-cli	The manifest or sample input file could not be read.	Check that the file path exists and is readable.
 CLY-MANIFEST-WRITE-FAILED	manifest	clyote-cli	The updated manifest could not be written to the output path.	Check that the output path directory exists and is writable.

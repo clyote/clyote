@@ -346,6 +346,7 @@ fn draft_from_openapi(
     prompter: &mut dyn Prompter,
 ) -> Result<Vec<u8>, Vec<Problem>> {
     let fetched = if openapi::is_address(location) {
+        openapi::check_address(location).map_err(refused)?;
         prompter.tell(&format!("Reading the OpenAPI document at {location}"));
         Some(openapi::fetch(location).map_err(refused)?)
     } else {
@@ -471,6 +472,12 @@ fn draft_from_url(
         report_json: false,
     };
     let manifest = manifest_create::build(&created)?;
+    // A signed link and the like, which the manifest's own rules do not name.
+    if clyote_core::authoring::address_holds_credential(url) {
+        return Err(refused(
+            "--url holds a credential, such as a signature, and a manifest holds none: take it out of the URL and give it with --auth.",
+        ));
+    }
     crate::commands::manifest::serialize_yaml_clean(&manifest)
         .map(String::into_bytes)
         .map_err(refused)
@@ -768,6 +775,7 @@ fn look_at_the_api(
                 subject: subject::SubjectArgs::of_pipeline(scratch.pipeline.clone()),
                 stream: Some(stream.clone()),
                 max_requests: 2,
+                force: false,
                 plan: false,
                 out: None,
             });
@@ -782,6 +790,7 @@ fn look_at_the_api(
                 stream: Some(stream.clone()),
                 max_pages: 3,
                 max_records: 500,
+                force: false,
                 plan: false,
                 out: None,
             });

@@ -17,6 +17,7 @@ struct Wrapper {
 struct Script {
     answers: Vec<(&'static str, Vec<&'static str>)>,
     asked: Vec<String>,
+    told: Vec<String>,
 }
 
 impl Script {
@@ -27,6 +28,7 @@ impl Script {
                 .map(|(name, given)| (*name, given.iter().rev().copied().collect()))
                 .collect(),
             asked: Vec::new(),
+            told: Vec::new(),
         }
     }
 }
@@ -44,7 +46,9 @@ impl Prompter for Script {
                 .to_owned(),
         )
     }
-    fn tell(&mut self, _line: &str) {}
+    fn tell(&mut self, line: &str) {
+        self.told.push(line.to_owned());
+    }
 }
 
 const TICKETS: &str = "\
@@ -513,4 +517,59 @@ fn the_field_that_holds_the_records_is_found_in_a_response() {
         found(json!({"orders": [{}], "users": [{}]})),
         Err(vec!["orders".to_owned(), "users".to_owned()])
     );
+}
+
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn a_credential_in_an_address_is_refused_before_any_request_and_not_repeated() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let bundle = Bundle::new();
+    for (flag, address) in [
+        (
+            "--from-openapi",
+            format!("http://reader:s3cret@127.0.0.1:{port}/openapi.yaml"),
+        ),
+        (
+            "--from-openapi",
+            format!("http://127.0.0.1:{port}/openapi.yaml?access_token=s3cret"),
+        ),
+        (
+            "--from-openapi",
+            format!("http://127.0.0.1:{port}/openapi.yaml?X-Amz-Signature=s3cret"),
+        ),
+        (
+            "--url",
+            format!("https://reader:s3cret@127.0.0.1:{port}/v1/orders"),
+        ),
+        (
+            "--url",
+            format!("https://127.0.0.1:{port}/v1/orders?api_key=s3cret"),
+        ),
+        (
+            "--url",
+            format!("https://127.0.0.1:{port}/v1/orders?X-Amz-Signature=s3cret"),
+        ),
+    ] {
+        let mut argv = vec!["shop", flag, address.as_str(), "--yes"];
+        if flag == "--url" {
+            argv.extend(["--stream", "orders"]);
+        }
+        let mut script = Script::new(&[]);
+        let text = refusal(create(bare(&bundle, &argv), &mut script, false));
+        assert!(!text.contains("s3cret"), "{address}: {text}");
+        assert!(
+            !script.told.iter().any(|line| line.contains("s3cret")),
+            "{:?}",
+            script.told
+        );
+        let asked = listener.accept().map(|_| ()).map_err(|error| error.kind());
+        assert_eq!(
+            asked,
+            Err(std::io::ErrorKind::WouldBlock),
+            "{address} was requested"
+        );
+    }
+    assert!(!bundle.0.join("manifests/shop").exists());
 }

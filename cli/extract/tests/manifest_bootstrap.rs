@@ -385,6 +385,8 @@ fn infer_schema_keeps_two_streams_of_one_name_in_different_namespaces_apart() {
         source.to_str().unwrap(),
         "--pipeline",
         conn.to_str().unwrap(),
+        // Both streams declare a schema; it is replaced only when told.
+        "--force",
         "--out",
         output.to_str().unwrap(),
     ])

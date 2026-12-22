@@ -297,7 +297,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "manifest_infer_schema",
         title: "Infer stream schemas",
-        description: "Run `clyote infer schema --pipeline <path>`: read a bounded sample of the source the Pipeline names and return its manifest YAML with the inferred JSON Schema of each stream. No file is written.",
+        description: "Run `clyote infer schema --pipeline <path>`: read a bounded sample of the source the Pipeline names and return its manifest YAML with the inferred JSON Schema of each stream that declares none. No file is written.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -325,7 +325,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "manifest_detect_pagination",
         title: "Detect pagination",
-        description: "Run `clyote detect pagination --pipeline <path> --stream <name>`: probe one stream of the source the Pipeline names with at most three GET requests and return its manifest YAML with the pagination found. No file is written.",
+        description: "Run `clyote detect pagination --pipeline <path> --stream <name>`: probe one stream of the source the Pipeline names with at most three GET requests and return its manifest YAML with the pagination found. A stream that already declares pagination is refused. No file is written.",
         class: Class::Read,
         network: true,
         companion: None,

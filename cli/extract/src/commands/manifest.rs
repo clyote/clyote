@@ -2,11 +2,13 @@
 //! `infer schema`.
 pub(crate) mod create;
 pub(crate) mod detect_pagination;
+mod edit;
 pub(crate) mod import;
 pub(crate) mod infer_schema;
 pub(crate) mod openapi;
 pub(crate) mod subject;
 
+use crate::commands::pipeline::Problem;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::path::Path;
 use std::process::ExitCode;
@@ -94,21 +96,62 @@ pub(super) fn write_or_print_manifest(
     Ok(())
 }
 
-/// Where `detect` and `infer` put the completed manifest: over the file it was read from, in the
-/// file `out` names, or with `plan` on standard output. `Ok` names the file written.
+/// What `detect` or `infer` made of a manifest.
+pub(super) struct Completed<'a> {
+    /// What the file said.
+    pub(super) before: &'a Value,
+    /// What it says now.
+    pub(super) after: &'a Value,
+    /// Comment lines for a copy of the manifest; the file itself is not annotated.
+    pub(super) header: &'a str,
+}
+
+/// Where `detect` and `infer` put the completed manifest: into the file it was read from, in the
+/// file `out` names, or with `plan` on standard output. The file read is not touched when nothing
+/// changed. The manifest is checked against `selected` first. `Ok` names the file written.
 pub(super) fn write_completed(
     source_path: &Path,
     out: Option<std::path::PathBuf>,
     plan: bool,
-    yaml_text: &str,
+    completed: Completed<'_>,
+    selected: &Value,
 ) -> Result<Option<std::path::PathBuf>, String> {
-    write_or_print_manifest(
-        source_path,
-        out.as_deref(),
-        !plan && out.is_none(),
-        yaml_text,
-    )?;
+    let Completed {
+        before,
+        after,
+        header,
+    } = completed;
+    let in_place = !plan && out.is_none();
+    if in_place && before == after {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(source_path)
+        .map_err(|_| format!("{} could not be read again.", source_path.display()))?;
+    let written = edit::rewrite(source_path, &text, before, after, in_place)?;
+    if before != after {
+        validate_manifest_offline(&written, selected)?;
+    }
+    let json = serde_json::from_str::<Value>(&written).is_ok();
+    let written = if in_place || json {
+        written
+    } else {
+        format!("{header}{written}")
+    };
+    write_or_print_manifest(source_path, out.as_deref(), in_place, &written)?;
     Ok((!plan).then(|| out.unwrap_or_else(|| source_path.to_path_buf())))
+}
+
+/// The refusal of `--stream` on a stream that declares `what` already.
+pub(super) fn already_declared(stream: &str, what: &str) -> String {
+    Problem::new(
+        "CLY-MANIFEST-STREAM-DECLARED",
+        "source",
+        "/streams",
+        format!(
+            "Stream `{stream}` already declares {what}; nothing was written. Give --force to replace it."
+        ),
+    )
+    .text()
 }
 
 /// The last line of `detect` and `infer`: the file written, or that nothing was.
@@ -233,6 +276,21 @@ impl serde::Serialize for CleanYamlValue<'_> {
 /// A declared stream: its namespace, its name and its position in `streams`.
 pub(super) type DeclaredStream = (Option<String>, String, usize);
 
+/// Every declared stream that has a name.
+pub(super) fn every_declared_stream(manifest: &Value) -> Vec<DeclaredStream> {
+    manifest["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(position, stream)| {
+            let stream = resolve_local_ref(manifest, stream);
+            let namespace = stream["namespace"].as_str().map(str::to_owned);
+            Some((namespace, stream["name"].as_str()?.to_owned(), position))
+        })
+        .collect()
+}
+
 /// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote sample --all --stream`
 /// writes it. Each is its namespace, its name and its position in `streams`. A name that streams
 /// of several namespaces share names all of them.
@@ -298,6 +356,11 @@ pub(super) fn resolve_local_ref<'a>(root: &'a Value, node: &'a Value) -> &'a Val
         current = target;
     }
     current
+}
+
+/// The declared stream at `position`, its `$ref` followed.
+pub(super) fn stream_at(manifest: &Value, position: usize) -> &Value {
+    resolve_local_ref(manifest, &manifest["streams"][position])
 }
 
 struct OfflineHttpPort;
