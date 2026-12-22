@@ -58,6 +58,8 @@ A Pipeline that ran in 0.2.0 can do something else in 0.3.0 with the same file. 
 - **A CSV column that would lose part of a value as a number is text:** cells such as `00123` or `+5`, and integers or decimals too long for a number. A table that already has the column as a number needs it declared in `columns`.
 - **A date or time that cannot be read** becomes null in a file destination, counted and warned about. It ended the run before. In a key, a cursor or a required column it still ends the run, and names the field.
 - **`add_fields` without `value_type`** keeps a text such as `123` or `true` as text when the column takes text.
+- **`serve` without a token** answers `403` to a request with an `Origin` header, which a browser adds. A page of yours that calls it needs [a token](deployment-contract.md).
+- **`run` outside a terminal** prints `Stream <name>: <n> records` for each stream. For a `local` destination it no longer prints `file://` addresses, which named no file. Read `run --json` in a script.
 
 ### Going back to 0.2.0
 

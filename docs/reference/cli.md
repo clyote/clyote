@@ -476,7 +476,7 @@ file, inserting its lines without changing the rest; `--stream` names a stream t
 `--plan` shows the lines and writes nothing. A transform stage takes `--stream` several times, as
 `STREAM`, `STAGE:TABLE` for a table another stage of this file writes, or `PIPELINE:STREAM` for
 another Pipeline of the bundle, with `=AS` to name the relation, and reads every selected stream
-without it. An enrich stage reads one stream, or one `STAGE:TABLE`.
+without it. Its default table is `<stream>_clean`; `--transform-table TABLE=RELATION` gives another name. An enrich stage reads one stream, or one `STAGE:TABLE`.
 A transform stage gets `output.write_mode: overwrite`, and the command says that its tables are
 replaced in each run, when [that is accepted](../operations/transform.md#replacing-the-tables-of-a-stage).
 
