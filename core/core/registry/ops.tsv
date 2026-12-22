@@ -89,7 +89,7 @@ repartition_stream_overrides_unsupported	repartition	clyote-ops	The operation do
 repartition_stream_required	repartition	clyote-ops	The pipeline selects multiple streams.	Specify the stream to repartition.
 repartition_target_policy_required	repartition	clyote-ops	The target partition policy is missing.	Configure the target partition policy before generating the plan.
 repartition_target_unsupported	repartition	clyote-ops	The target partition policy cannot be used.	Choose a supported partition policy and generate a fresh plan.
-repartition_unavailable	repartition	clyote-ops	Could not initialize repartition for the selected destination.	Check the Destination document and storage access.
+repartition_unavailable	repartition	clyote-ops	Could not initialize repartition for the selected destination.	Check destination.config and storage access.
 rows_mismatch	flat-parts	clyote-ops	The merged Parquet output has an unexpected number of rows.	Check the input files and merged output integrity before retrying.
 run_index_unavailable	history	clyote-ops	The run index is unavailable.	Check index storage access and retry.
 schema_mismatch	flat-parts	clyote-ops	The Parquet parts have incompatible schemas.	Compact compatible parts after resolving the schema mismatch.

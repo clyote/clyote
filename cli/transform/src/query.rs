@@ -297,12 +297,11 @@ fn not_loaded(console: &mut dyn Console, json: bool, failure: ValidationFailure)
     )
 }
 
-/// Prints the refusal as a transform stage prints one: the line that names what failed, then the
-/// diagnostic of the code, whose message is the registry's.
+/// Prints the refusal once: the diagnostic of the code, whose message is what this query met.
 fn refuse(console: &mut dyn Console, json: bool, refusal: Refusal) -> u8 {
-    console.err(&format!("query: {}", refusal.message));
-    let message = clyote_core::diagnostic_registry::lookup(refusal.code)
+    let summary = clyote_core::diagnostic_registry::lookup(refusal.code)
         .map_or("The query was refused.", |entry| entry.summary.as_str());
+    let message = clyote_core::dynamic_message(refusal.message, summary);
     let diagnostics = ValidationFailure(vec![Diagnostic {
         code: refusal.code,
         document: "query",

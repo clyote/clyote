@@ -909,6 +909,10 @@ pub fn print_run_error_in_chain(
     // the diagnostic lines and adds the registry action of each code and the `explain` command.
     // A person reads the cause first, then what to do, then the code.
     let people = view::for_people();
+    // A failure whose diagnostics carry its own code says it in them, so it is not said twice.
+    let said = details
+        .as_ref()
+        .is_some_and(|failure| failure.0.iter().any(|diagnostic| diagnostic.code == code));
     let details_text = details.as_ref().map(|failure| {
         if people {
             view::diagnostics_text(&failure.0)
@@ -938,7 +942,7 @@ pub fn print_run_error_in_chain(
     }
     if let Some(id) = run_id {
         console.err(&format!("Run {id}: {code}"));
-    } else {
+    } else if !said {
         console.err(code);
     }
     // The registry action of the code and the command that explains it, under the code. A commit
@@ -948,7 +952,7 @@ pub fn print_run_error_in_chain(
         if let Some(line) = clyote_core::diagnostic_explain_line(&[code]) {
             console.err(&line);
         }
-    } else {
+    } else if !said {
         for line in clyote_core::diagnostic_hint_lines(code) {
             console.err(&line);
         }

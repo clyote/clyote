@@ -123,6 +123,9 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 - Without `HOME`, the AWS credential files were looked for under the working folder. They are read only where `HOME` or `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` say.
 - `check --record` and `sample --record` said that nothing was written. They say what the folder holds.
 - `ops clean --cache` says in its question and its help that only the answers of `analysis` fields go.
+- Hints of errors could name a flag, a command or a document that is gone. The registry of codes names only what this version has.
+- The schema of a Pipeline for editors asked for a `schema` in each output of an enrich stage, which is optional.
+- An error of `query` was printed twice.
 - Two `append_deduped` streams of one Pipeline to BigQuery failed.
 - A released executable aborted or waited for ever when a variable meant for tests was set.
 - A CSV column with cells such as `00123`, `007.5`, `+5`, an integer beyond 64 bits or a decimal with more digits than a number can hold lost part of each value, and a text column was written from the parsed number (`10.50` as `10.5`). Such a column is text now, with each cell as the file writes it. It was a number before, so a table that already has it as a number needs the column declared in `columns`, and an incremental stream then needs a reset. A JSON integer beyond 64 bits is text too, no longer rounded.

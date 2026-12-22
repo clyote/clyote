@@ -199,7 +199,17 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Develop(args) => develop(&args),
         Command::Sample(args) => sample(&args),
-        Command::Query(args) => query(&args),
+        Command::Query(args) => {
+            // A person at a terminal reads the refusal alone: the events are for a program.
+            clyote_runtime::view::settle(clyote_runtime::view::Asked {
+                has_view: true,
+                json: args.json || cli.json,
+                level_named: cli.log_level.is_some()
+                    || std::env::var_os(clyote_core::product::env::TRANSFORM_LOG_LEVEL).is_some(),
+                ..Default::default()
+            });
+            query(&args)
+        }
         Command::Validate { name, mut args } => {
             let quiet = args.json || cli.quiet;
             match clyote_runtime::companion::receive_candidate().and_then(|candidate| {
