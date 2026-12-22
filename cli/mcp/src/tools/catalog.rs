@@ -784,7 +784,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "export",
         title: "Read committed rows",
-        description: "`clyote export`: committed rows as a JSON array; `rows` of `rows_total` are returned. Control columns are left out unless `control_columns`; a field outside the schema is kept.",
+        description: "`clyote export`: committed rows as a JSON array; `rows` of `rows_total` are returned. Control columns but a row's enrich status are left out unless `control_columns`; a field outside the schema is kept.",
         class: Class::Read,
         network: true,
         companion: None,

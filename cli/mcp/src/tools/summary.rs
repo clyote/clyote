@@ -473,7 +473,7 @@ fn usual_next(
     Some(match (status, name) {
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
         ("confirm_required", "enrich_taxonomy_propose") => {
-            "No model was called. Tell the person the `host`, `model`, `calls` and `estimated_usd` in `output` (at most; unknown with `cost_unknown`); with their yes, call again with `confirm` set to `confirm_required`."
+            "No model was called. Tell the person the `host`, `model`, about how many `calls` and about what `estimated_usd` in `output` (unknown with `cost_unknown`), and the `ceiling` of the stage there; with their yes, call again with `confirm` set to `confirm_required`."
         }
         ("ok", "enrich_taxonomy_propose") if planned => {
             "Nothing was written. Ask the person before the call without `plan`."

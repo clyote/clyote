@@ -256,6 +256,10 @@ fn a_plan_says_what_a_proposal_would_send_and_calls_nobody() {
         plan["cost_unknown"] == true,
         "{plan}"
     );
+    // The estimate is marked as one; the stage's token limit is the ceiling, said apart.
+    assert_eq!(plan["approximate"], true, "{plan}");
+    assert!(plan["ceiling"]["max_tokens"].as_u64().is_some(), "{plan}");
+    assert!(plan["ceiling"]["approximate"].is_boolean(), "{plan}");
     assert_eq!(generate_calls(&fake), 0, "nothing was called");
     assert!(!out.exists(), "nothing was written");
 

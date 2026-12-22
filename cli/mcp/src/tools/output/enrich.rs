@@ -236,6 +236,8 @@ fn propose() -> Value {
             "input_tokens": counter(),
             "max_output_tokens": counter(),
             "estimated_usd": number(),
+            "approximate": boolean(),
+            "ceiling": {"type": "object"},
             "calls": counter(),
             "parent_version": nullable_counter(),
             "labels": {"type": "array", "items": string()},

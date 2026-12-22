@@ -1,9 +1,11 @@
 //! `export`: the committed rows of a pipeline, few enough for an agent to read. The command
 //! reads and counts; this keeps the rows inside a size bound, leaves the control columns out
-//! unless the call asks for them, and says how many of how many are here.
+//! unless the call asks for them (by the rule of the command's tables, so
+//! `_clyote_enrich_status` stays), and says how many of how many are here.
 use std::ffi::{OsStr, OsString};
 
 use clyote_core::output_contract::{COLUMN_PREFIX, PAYLOAD_COLUMN};
+use clyote_runtime::table::leave_out_control_columns;
 use serde_json::{Map, Value};
 
 use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, words};
@@ -102,6 +104,13 @@ fn take_total(body: &mut Map<String, Value>) -> Option<u64> {
     total
 }
 
+/// Leave the columns the writer adds out of a row, as the command's tables do.
+fn leave_out_added(row: &mut Map<String, Value>) {
+    let mut shown: Vec<String> = row.keys().cloned().collect();
+    leave_out_control_columns(&mut shown);
+    row.retain(|name, _| shown.contains(name));
+}
+
 /// The row as the schema of its stream describes it. A field the schema does not declare is in
 /// the control column that keeps the whole record, so it is brought out of it first.
 fn without_control_columns(record: Value) -> Value {
@@ -112,7 +121,6 @@ fn without_control_columns(record: Value) -> Value {
         Some(Value::String(text)) => serde_json::from_str(text).ok(),
         other => other.cloned(),
     };
-    row.retain(|name, _| !name.starts_with(COLUMN_PREFIX));
     if let Some(Value::Object(whole)) = whole {
         for (name, value) in whole {
             if !name.starts_with(COLUMN_PREFIX) {
@@ -120,10 +128,11 @@ fn without_control_columns(record: Value) -> Value {
             }
         }
     }
+    leave_out_added(&mut row);
     Value::Object(row)
 }
 
-/// The rows a stage's sample prints, without the columns the product adds to a table.
+/// The rows a stage's sample prints, without the columns the writer adds to a table.
 pub(super) fn drop_sample_control_columns(body: &mut Value) {
     let Some(outputs) = body
         .pointer_mut("/output/outputs")
@@ -135,7 +144,7 @@ pub(super) fn drop_sample_control_columns(body: &mut Value) {
         let records = output.get_mut("records").and_then(Value::as_array_mut);
         for record in records.into_iter().flatten() {
             if let Some(row) = record.as_object_mut() {
-                row.retain(|name, _| !name.starts_with(COLUMN_PREFIX));
+                leave_out_added(row);
             }
         }
     }
@@ -191,9 +200,13 @@ mod tests {
     fn rows_are_an_array_without_control_columns_and_keep_every_field() {
         let mut result = reply(&[line(1), line(2)], Value::Null);
         shape(&mut result, DEFAULT_BYTES, false);
+        // `_clyote_enrich_status` stays: it says whether a row has its answers.
         assert_eq!(
             result.body["records"],
-            json!([{"id": 1, "extra": true}, {"id": 2, "extra": true}])
+            json!([
+                {"_clyote_enrich_status": "ok", "id": 1, "extra": true},
+                {"_clyote_enrich_status": "ok", "id": 2, "extra": true},
+            ])
         );
         assert_eq!(result.body["rows_total"], 2);
         assert!(result.body.get("output").is_none(), "{}", result.body);
@@ -206,10 +219,14 @@ mod tests {
     #[test]
     fn a_stage_sample_shows_rows_without_control_columns() {
         let mut body = json!({"output": {"outputs": [{"table": "t", "rows": 1, "records": [
-            {"id": 1, "_clyote_raw_id": "r", "_clyote_record_json": "{\"id\":1}"},
+            {"id": 1, "_clyote_raw_id": "r", "_clyote_record_json": "{\"id\":1}",
+             "_clyote_enrich_status": "failed"},
         ]}]}});
         drop_sample_control_columns(&mut body);
-        assert_eq!(body["output"]["outputs"][0]["records"], json!([{"id": 1}]));
+        assert_eq!(
+            body["output"]["outputs"][0]["records"],
+            json!([{"id": 1, "_clyote_enrich_status": "failed"}])
+        );
     }
 
     #[test]

@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clyote_enrich::{
-    CreateOutcome, DEFAULT_CHUNK_TOKENS, Diagnostic, MIN_CHUNK_TOKENS, ProposeRequest, Reason,
-    TaxonomyLockStore,
+    CreateOutcome, DEFAULT_CHUNK_TOKENS, Diagnostic, EnrichBlock, MIN_CHUNK_TOKENS, Period,
+    ProposeRequest, Provider, Reason, TaxonomyLockStore,
 };
 use clyote_runtime::limits;
 use clyote_runtime::result::{Console, start_failed};
@@ -316,6 +316,11 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
             }
             None => result["cost_unknown"] = json!(true),
         }
+        // The calls and the cost are counted from estimated tokens: neither is a limit.
+        result["approximate"] = json!(true);
+        if let Some(ceiling) = ceiling(block) {
+            result["ceiling"] = ceiling;
+        }
         return print_plan(console, json, &result);
     }
     if let Some(found) = models::unreadable_key(block) {
@@ -442,6 +447,50 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
     finish(console, args, &taxonomy_file, result, &text)
 }
 
+/// The most the stage's token limit allows, in the shape of the `ceiling` of `run --plan`: the
+/// limit counts the proposal with the runs of the stage.
+fn ceiling(block: &EnrichBlock) -> Option<Value> {
+    let budget = block.budget.as_ref()?;
+    let max_tokens = budget.max_tokens?;
+    let max_usd = block.model.pricing.map(|price| {
+        let highest = price.input_text.max(price.input_audio).max(price.output);
+        max_tokens as f64 * highest / 1_000_000.0
+    });
+    Some(json!({
+        "max_tokens": max_tokens,
+        "period": budget.period.map(Period::name),
+        "max_usd": max_usd,
+        "approximate": block.model.provider == Provider::ChatCompletions,
+    }))
+}
+
+/// The ceiling as a person reads it.
+fn ceiling_line(ceiling: &Value) -> String {
+    let each = ceiling["period"]
+        .as_str()
+        .map_or(String::new(), |period| format!(" each {period}"));
+    let approximate = ceiling["approximate"] == true;
+    let (most, no_more) = if approximate {
+        ("About", "about")
+    } else {
+        ("At most", "no more than")
+    };
+    let usd = ceiling["max_usd"].as_f64().map_or_else(
+        || ". Set model.pricing to see it in USD.".to_owned(),
+        |usd| format!(": {no_more} ${usd:.2} at the model's prices."),
+    );
+    let mut line = format!(
+        "{most} {} tokens{each} for the stage, this proposal and its runs together (budget.max_tokens){usd}",
+        ceiling["max_tokens"]
+    );
+    if approximate {
+        line.push_str(
+            " This provider's tokens are estimated before a call, so the total may pass the limit a little before a call is refused.",
+        );
+    }
+    line
+}
+
 /// Prints what `--plan` found. Nothing was called and nothing was written.
 fn print_plan(console: &mut dyn Console, json: bool, result: &Value) -> u8 {
     if json {
@@ -458,18 +507,21 @@ fn print_plan(console: &mut dyn Console, json: bool, result: &Value) -> u8 {
             "The draft of {id} is already in the store: a proposal would call no model."
         ));
     } else {
+        let cost = match result["estimated_usd"].as_f64() {
+            Some(usd) => format!("about {}", crate::cost::amount(usd, false)),
+            None => crate::cost::amount(0.0, true),
+        };
         console.out(&format!(
-            "Plan for the draft of {id}: {} of {} text(s) would go to {} at {}, in about {} call(s), at most {}.",
+            "Plan for the draft of {id}: {} of {} text(s) would go to {} at {}, in about {} call(s), {cost}.",
             result["items"],
             result["sample"]["texts_found"],
             result["model"].as_str().unwrap_or_default(),
             result["host"].as_str().unwrap_or_default(),
             result["calls"],
-            crate::cost::amount(
-                result["estimated_usd"].as_f64().unwrap_or(0.0),
-                result["cost_unknown"] == true,
-            ),
         ));
+        if let Some(ceiling) = result.get("ceiling") {
+            console.out(&ceiling_line(ceiling));
+        }
     }
     console.out("Nothing was called and nothing was written.");
     EXIT_SUCCESS

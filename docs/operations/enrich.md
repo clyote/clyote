@@ -596,8 +596,10 @@ clyote enrich taxonomy propose enrich/pipelines/herbarium-memos-enriched.yaml \
 file's version plus one, else 1.
 
 With `--plan` nothing is called and nothing is written. The command reads the input and takes the sample, and says
-the host, the model, the number of texts, about how many calls, and the most they may cost by `model.pricing`
-(`cost_unknown` without a price list).
+the host, the model, the number of texts, about how many calls and about what they cost by `model.pricing`
+(`cost_unknown` without a price list). The calls and the cost are estimates, marked `approximate` in `--json`. The
+limit is the stage's `budget.max_tokens`, which counts the proposal with the runs of the stage: the plan says it apart,
+as `ceiling`.
 
 The draft's name is create-only: a second `propose` for the same version reads the
 draft, makes no model call and changes nothing (`"status": "exists"`). `propose` writes `reason: initial`; the drift
