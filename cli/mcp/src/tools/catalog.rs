@@ -294,7 +294,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Texts {
                     max: MAX_DOCUMENTATION,
                 },
-                "What the manifest is written from: an `https://` URL (no user information, query or fragment) or a relative path. Recorded in `description`, never fetched.",
+                "What the manifest is written from: a plain `https://` URL or a relative path. Recorded in `description`, never fetched.",
             ),
             optional(
                 "from_openapi",
@@ -486,7 +486,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_runs",
         title: "List runs",
-        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads a `gcs`, `bigquery`, `duckdb` or `local` destination.",
+        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads what `status` reads.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -614,7 +614,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "infer_schema",
         title: "Infer stream schemas",
-        description: "`clyote infer schema`: sample the source and return the manifest YAML, comments kept, with a schema for each stream that declares none. Writes no file.",
+        description: "`clyote infer schema`: sample the source and return the manifest YAML with a schema for each stream that declares none. Writes no file.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -1102,7 +1102,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "enrich_taxonomy_propose",
         title: "",
-        description: "Draft a taxonomy with the approved Pipeline and token limits. This calls a paid model: without `confirm`, or with `plan`, it answers with the plan (host, model, calls, texts sent and cost) and calls nothing.",
+        description: "Draft a taxonomy with the approved Pipeline and token limits. Calls a paid model: without `confirm`, or with `plan`, it only answers with the plan (host, model, calls, texts, cost).",
         class: Class::Spends,
         network: true,
         companion: Some(Companion::Enrich),
