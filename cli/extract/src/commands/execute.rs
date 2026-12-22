@@ -48,7 +48,7 @@ pub(crate) struct SampleArgs {
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
     #[arg(long, value_name = "NAME", conflicts_with_all = ["pages", "all", "record", "replay"])]
     stage: Option<String>,
-    /// With --stage, run its SQL over this local Parquet file instead of the committed rows.
+    /// With --stage, run its SQL over this local file instead of the committed rows.
     #[arg(long, value_name = "FILE", requires = "stage")]
     input: Option<std::path::PathBuf>,
 }

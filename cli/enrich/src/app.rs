@@ -97,11 +97,7 @@ enum Command {
     Eval(Box<EvalArgs>),
     /// Manage the result cache of the analysis fields: `prune` lists the entries that no pipeline
     /// references and, with `--delete`, removes the old ones. Nothing is deleted without the flag.
-    #[command(
-        hide = true,
-        disable_help_subcommand = true,
-        arg_required_else_help = true
-    )]
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
     Cache {
         #[command(subcommand)]
         command: CacheCommand,
@@ -144,6 +140,14 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             effect: Effect::Spends,
             effect_flags: &[],
             reaches: &[Reach::Destination, Reach::Model],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["cache", "prune"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::None,
+            effect_flags: &[("--delete", Effect::Deletes)],
+            reaches: &[Reach::Destination],
             unavailable_feature: None,
         },
         Ann {
@@ -200,7 +204,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
 /// The commands the verbs of `clyote` run in a child process (`run`, `validate`, `sample`, `show`,
 /// `status` and `serve` of a stage). Help hides them: no one types them.
 #[cfg(test)]
-const INTERNAL: &[&str] = &["run", "plan", "status", "validate", "describe", "cache"];
+const INTERNAL: &[&str] = &["run", "plan", "status", "validate", "describe"];
 
 /// The telemetry of every leaf command of `clyote enrich`, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `enrich.` and its path with dots and `_`

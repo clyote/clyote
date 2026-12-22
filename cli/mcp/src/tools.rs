@@ -1575,14 +1575,7 @@ mod tests {
         ),
         (
             "clyote enrich",
-            &[
-                "run",
-                "plan",
-                "status",
-                "validate",
-                "describe",
-                "cache prune",
-            ],
+            &["run", "plan", "status", "validate", "describe"],
         ),
     ];
 
