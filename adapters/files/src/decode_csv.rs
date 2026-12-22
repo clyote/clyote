@@ -8,9 +8,7 @@ use serde_json::Value;
 
 use crate::columns::Declared;
 use crate::decode::{DecodeBudget, DecodeError};
-use crate::decode_tabular::{
-    TableData, parse_scalar_cell, table_to_batches, table_to_declared_batches,
-};
+use crate::decode_tabular::{TableData, table_to_batches, table_to_declared_batches};
 use crate::format::FormatOptions;
 
 pub(crate) fn decode_csv(
@@ -63,11 +61,15 @@ fn parse_csv(bytes: &[u8], delimiter: u8, budget: DecodeBudget) -> Result<TableD
         }
         let row: Vec<Value> = (0..headers.len())
             .map(|idx| match record.get(idx) {
-                Some(cell) => parse_scalar_cell(cell),
-                None => Value::Null,
+                Some(cell) if !cell.trim().is_empty() => Value::String(cell.to_owned()),
+                _ => Value::Null,
             })
             .collect();
         rows.push(row);
     }
-    Ok(TableData { headers, rows })
+    Ok(TableData {
+        headers,
+        rows,
+        cells_are_text: true,
+    })
 }

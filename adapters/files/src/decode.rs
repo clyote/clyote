@@ -273,7 +273,7 @@ fn cast_column(
 }
 
 /// The integers a binary64 holds exactly: those of magnitude 2^53 and below.
-const EXACT_INTEGER_LIMIT: i128 = 1 << 53;
+pub(crate) const EXACT_INTEGER_LIMIT: i128 = 1 << 53;
 
 /// Whether `column` is an integer column with a value a binary64 cannot hold exactly. A widening
 /// to `number` must not round, so a value past the limit stops the object, as a timestamp past the

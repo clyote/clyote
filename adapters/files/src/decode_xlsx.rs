@@ -572,7 +572,11 @@ fn parse_worksheet(
     }
 
     let headers = headers.ok_or(DecodeError::Unreadable)?;
-    Ok(TableData { headers, rows })
+    Ok(TableData {
+        headers,
+        rows,
+        cells_are_text: false,
+    })
 }
 
 /// A cell that carries no value: empty, or a string of white space only.

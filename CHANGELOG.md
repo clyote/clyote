@@ -90,6 +90,7 @@ One command, one name for each action, and one Pipeline file for extraction, tra
 
 ### Fixed
 
+- A CSV column with cells such as `00123`, `007.5`, `+5`, an integer beyond 64 bits or a decimal with more digits than a number can hold lost part of each value, and a text column was written from the parsed number (`10.50` as `10.5`). Such a column is text now, with each cell as the file writes it. It was a number before, so a table that already has it as a number needs the column declared in `columns`, and an incremental stream then needs a reset. A JSON integer beyond 64 bits is text too, no longer rounded.
 - A database source with a password or a token failed every `run` with `CLY-EXECUTION-LEASE` in 0.2.0 and loaded nothing, while `check` passed: `mysql`, `mssql`, `bigquery` with `access_token`, and a `files` source with a secret.
 - A transform or enrich stage over a database extraction could find no rows and say nothing: the tables are committed under their schema. It reads a table by its name now, and refuses with `CLY-VIEW-STREAM-AMBIGUOUS` when the Pipeline reads that name from two schemas.
 - Change capture of MySQL, SQL Server and PostgreSQL: a full refresh and a `sample` take and save no position of the log, and PostgreSQL creates no replication slot for them.

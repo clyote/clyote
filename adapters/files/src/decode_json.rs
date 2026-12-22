@@ -88,5 +88,9 @@ fn parse_json_objects(bytes: &[u8], budget: DecodeBudget) -> Result<TableData, D
                 .collect()
         })
         .collect();
-    Ok(TableData { headers, rows })
+    Ok(TableData {
+        headers,
+        rows,
+        cells_are_text: false,
+    })
 }

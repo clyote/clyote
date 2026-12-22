@@ -227,6 +227,19 @@ from that cursor, before it reads an object. Reset the stream with `clyote reset
 every object under the prefix again under the new declaration, and the deduplicated outputs converge. Putting
 the document back as it was lets the cursor work again. Declare `columns` before the first run to avoid it.
 
+### CSV columns
+
+A CSV file holds text, so a column takes its type from the cells of the first object a run reads:
+`integer`, `number` or `boolean` when every cell that is not blank reads as one without losing anything,
+else `string`, which holds each cell as the file writes it. A number with a `+` sign or a leading zero
+(`+5`, `00123`, `007.5`), an integer beyond 64 bits and a decimal with more digits than a number can hold
+are text, and so is a decimal column that also holds an integer beyond 2^53. `10.50`, `1e5` and
+`0.30000000000000004` are numbers. A
+blank cell is null. A later object whose cells do not fit the type stops the run with
+`CLY-FILES-SCHEMA-MISMATCH`. Each run takes the types again, so declare a column that holds codes, such as
+a ZIP code or an account number, in [`columns`](#declared-columns): `type: string` keeps the text, and
+`type: integer` or `type: number` reads `00123` as 123.
+
 ### Worksheet columns
 
 An `xlsx` worksheet takes its columns from its first row that holds a value. A later row that holds

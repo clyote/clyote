@@ -71,7 +71,11 @@ fn parse_avro(bytes: &[u8], budget: DecodeBudget) -> Result<TableData, DecodeErr
                 .collect()
         })
         .collect();
-    Ok(TableData { headers, rows })
+    Ok(TableData {
+        headers,
+        rows,
+        cells_are_text: false,
+    })
 }
 
 fn avro_to_json(value: AvroValue) -> Value {

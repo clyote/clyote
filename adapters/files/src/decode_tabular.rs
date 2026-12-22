@@ -4,6 +4,7 @@
 //! (headers + typed JSON cell values) and hand it here, so schema inference, declared-column
 //! projection, nullability enforcement and budget checks behave identically across every format.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -17,13 +18,16 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Map, Value};
 
 use crate::columns::{ColumnType, Declared};
-use crate::decode::{DecodeBudget, DecodeError};
+use crate::decode::{DecodeBudget, DecodeError, EXACT_INTEGER_LIMIT};
 
 /// Parsed row-oriented table produced by a format decoder.
 #[derive(Debug, Default)]
 pub(crate) struct TableData {
     pub headers: Vec<String>,
     pub rows: Vec<Vec<Value>>,
+    /// The cells are the file's own text, as in CSV: a text column keeps them as they are, and
+    /// any other column reads its value from them.
+    pub cells_are_text: bool,
 }
 
 /// Converts [`TableData`] into Arrow [`RecordBatch`]es, conforming to `stream` when an earlier
@@ -40,7 +44,7 @@ pub(crate) fn table_to_batches(
     if table.headers.is_empty() {
         return Err(DecodeError::Unreadable);
     }
-    let inferred = infer_schema(&table.headers, &table.rows);
+    let inferred = infer_schema(&table);
     let schema = match stream {
         Some(existing) => {
             check_schema_match(&inferred, existing)?;
@@ -48,7 +52,7 @@ pub(crate) fn table_to_batches(
         }
         None => inferred,
     };
-    let batch = build_batch(&schema, &table.headers, &table.rows, false)?;
+    let batch = build_batch(&schema, &table, false)?;
     let mem = held_bytes.saturating_add(batch.get_array_memory_size());
     if mem > budget.memory_bytes {
         return Err(DecodeError::Budget);
@@ -83,7 +87,7 @@ pub(crate) fn table_to_declared_batches(
             )));
         }
     }
-    let batch = build_batch(&declared.schema, &table.headers, &table.rows, true)?;
+    let batch = build_batch(&declared.schema, &table, true)?;
     let mem = held_bytes.saturating_add(batch.get_array_memory_size());
     if mem > budget.memory_bytes {
         return Err(DecodeError::Budget);
@@ -136,8 +140,9 @@ fn compatible_inferred(found: &DataType, expected: &DataType) -> bool {
         )
 }
 
-fn infer_schema(headers: &[String], rows: &[Vec<Value>]) -> SchemaRef {
-    let fields: Vec<Field> = headers
+fn infer_schema(table: &TableData) -> SchemaRef {
+    let fields: Vec<Field> = table
+        .headers
         .iter()
         .enumerate()
         .map(|(col_idx, name)| {
@@ -145,14 +150,32 @@ fn infer_schema(headers: &[String], rows: &[Vec<Value>]) -> SchemaRef {
             let mut has_float = false;
             let mut has_bool = false;
             let mut has_other = false;
-            for row in rows {
+            let mut has_wide_int = false;
+            for row in &table.rows {
                 let value = row.get(col_idx).unwrap_or(&Value::Null);
+                // A cell of a text file counts as a number or a boolean when reading it as
+                // one loses nothing, else it is the text it already is.
+                let scalar;
+                let value = match value {
+                    Value::String(text) if table.cells_are_text => match scalar_cell(text) {
+                        Some(found) if !(found.is_number() && number_loses_text(text.trim())) => {
+                            scalar = found;
+                            &scalar
+                        }
+                        _ => value,
+                    },
+                    value => value,
+                };
                 match value {
                     Value::Null => {}
                     Value::Bool(_) => has_bool = true,
                     Value::Number(n) => {
-                        if n.is_i64() {
+                        if let Some(integer) = n.as_i64() {
                             has_int = true;
+                            has_wide_int |= beyond_float(integer);
+                        } else if is_integer_text(&n.to_string()) {
+                            // Past 64 bits: the float next to it is another number.
+                            has_other = true;
                         } else {
                             has_float = true;
                         }
@@ -160,6 +183,8 @@ fn infer_schema(headers: &[String], rows: &[Vec<Value>]) -> SchemaRef {
                     Value::String(_) | Value::Array(_) | Value::Object(_) => has_other = true,
                 }
             }
+            // A float column would round an integer past 2^53 of a text file.
+            has_other |= table.cells_are_text && has_float && has_wide_int;
             let data_type = if has_other {
                 DataType::Utf8
             } else if has_bool && !has_int && !has_float {
@@ -179,11 +204,11 @@ fn infer_schema(headers: &[String], rows: &[Vec<Value>]) -> SchemaRef {
 
 fn build_batch(
     schema: &SchemaRef,
-    headers: &[String],
-    rows: &[Vec<Value>],
+    table: &TableData,
     strict_declared: bool,
 ) -> Result<RecordBatch, DecodeError> {
-    let header_index: BTreeMap<&str, usize> = headers
+    let header_index: BTreeMap<&str, usize> = table
+        .headers
         .iter()
         .enumerate()
         .map(|(idx, name)| (name.as_str(), idx))
@@ -196,23 +221,46 @@ fn build_batch(
                 field.name()
             )));
         };
-        let array = build_column(field, rows, col_idx, strict_declared)?;
+        let array = build_column(field, table, col_idx, strict_declared)?;
         columns.push(array);
     }
     RecordBatch::try_new_with_options(
         schema.clone(),
         columns,
-        &arrow::array::RecordBatchOptions::new().with_row_count(Some(rows.len())),
+        &arrow::array::RecordBatchOptions::new().with_row_count(Some(table.rows.len())),
     )
     .map_err(|_| DecodeError::Unreadable)
 }
 
+/// The cell of `row` as a column of `data_type` reads it. The text of a file stays text for a
+/// text column, and for an integer column when it is an integer, so that it is read whole or
+/// refused.
+fn cell<'a>(
+    row: &'a [Value],
+    col_idx: usize,
+    data_type: &DataType,
+    cells_are_text: bool,
+) -> Cow<'a, Value> {
+    match row.get(col_idx) {
+        Some(Value::String(text))
+            if cells_are_text
+                && !matches!(data_type, DataType::Utf8)
+                && !(matches!(data_type, DataType::Int64) && is_integer_text(text.trim())) =>
+        {
+            Cow::Owned(parse_scalar_cell(text))
+        }
+        Some(value) => Cow::Borrowed(value),
+        None => Cow::Owned(Value::Null),
+    }
+}
+
 fn build_column(
     field: &Field,
-    rows: &[Vec<Value>],
+    table: &TableData,
     col_idx: usize,
     strict_declared: bool,
 ) -> Result<ArrayRef, DecodeError> {
+    let rows = &table.rows;
     let check_null = |is_null: bool| -> Result<(), DecodeError> {
         if is_null && !field.is_nullable() {
             let reason = if strict_declared {
@@ -239,7 +287,8 @@ fn build_column(
         DataType::Utf8 => {
             let mut builder = StringBuilder::with_capacity(rows.len(), rows.len() * 16);
             for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
+                let value = cell(row, col_idx, field.data_type(), table.cells_are_text);
+                let value: &Value = &value;
                 if value.is_null() {
                     check_null(true)?;
                     builder.append_null();
@@ -257,7 +306,8 @@ fn build_column(
         DataType::Int64 => {
             let mut builder = Int64Builder::with_capacity(rows.len());
             for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
+                let value = cell(row, col_idx, field.data_type(), table.cells_are_text);
+                let value: &Value = &value;
                 if value.is_null() {
                     check_null(true)?;
                     builder.append_null();
@@ -271,12 +321,20 @@ fn build_column(
         DataType::Float64 => {
             let mut builder = Float64Builder::with_capacity(rows.len());
             for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
+                let value = cell(row, col_idx, field.data_type(), table.cells_are_text);
+                let value: &Value = &value;
                 if value.is_null() {
                     check_null(true)?;
                     builder.append_null();
                 } else {
                     let parsed = value_as_f64(value).ok_or_else(mismatch)?;
+                    // A later object whose integers the stream's float column would round.
+                    if table.cells_are_text
+                        && !strict_declared
+                        && value.as_i64().is_some_and(beyond_float)
+                    {
+                        return Err(mismatch());
+                    }
                     builder.append_value(parsed);
                 }
             }
@@ -285,7 +343,8 @@ fn build_column(
         DataType::Boolean => {
             let mut builder = BooleanBuilder::with_capacity(rows.len());
             for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
+                let value = cell(row, col_idx, field.data_type(), table.cells_are_text);
+                let value: &Value = &value;
                 if value.is_null() {
                     check_null(true)?;
                     builder.append_null();
@@ -299,7 +358,8 @@ fn build_column(
         DataType::Date32 => {
             let mut builder = Date32Builder::with_capacity(rows.len());
             for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
+                let value = cell(row, col_idx, field.data_type(), table.cells_are_text);
+                let value: &Value = &value;
                 if value.is_null() {
                     check_null(true)?;
                     builder.append_null();
@@ -313,7 +373,8 @@ fn build_column(
         DataType::Timestamp(TimeUnit::Microsecond, tz) => {
             let mut builder = TimestampMicrosecondBuilder::with_capacity(rows.len());
             for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
+                let value = cell(row, col_idx, field.data_type(), table.cells_are_text);
+                let value: &Value = &value;
                 if value.is_null() {
                     check_null(true)?;
                     builder.append_null();
@@ -332,7 +393,8 @@ fn build_column(
         DataType::Binary => {
             let mut builder = BinaryBuilder::with_capacity(rows.len(), rows.len() * 16);
             for row in rows {
-                let value = row.get(col_idx).unwrap_or(&Value::Null);
+                let value = cell(row, col_idx, field.data_type(), table.cells_are_text);
+                let value: &Value = &value;
                 if value.is_null() {
                     check_null(true)?;
                     builder.append_null();
@@ -351,6 +413,10 @@ fn build_column(
 fn value_as_i64(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) => n.as_i64().or_else(|| {
+            // An integer past 64 bits is refused: the float next to it is another number.
+            if is_integer_text(&n.to_string()) {
+                return None;
+            }
             let f = n.as_f64()?;
             (f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64)
                 .then_some(f as i64)
@@ -413,31 +479,92 @@ fn value_as_timestamp_micros(value: &Value) -> Option<i64> {
     None
 }
 
-/// Converts a CSV/text scalar string into a typed JSON [`Value`] for schema inference.
-pub(crate) fn parse_scalar_cell(raw: &str) -> Value {
+/// Whether `text` is written as an integer: digits, with an optional sign.
+fn is_integer_text(text: &str) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Whether a float column may round `integer`.
+fn beyond_float(integer: i64) -> bool {
+    i128::from(integer).abs() > EXACT_INTEGER_LIMIT
+}
+
+/// The digits of `mantissa` without the zeros that lead or trail them.
+fn significant_digits(mantissa: &str) -> String {
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    digits.trim_matches('0').to_owned()
+}
+
+/// Whether `text`, which reads as a number, says more than the number keeps: a `+` sign, a
+/// leading zero, an integer past 64 bits, or a decimal with more digits than a float holds.
+fn number_loses_text(text: &str) -> bool {
+    if text.starts_with('+') {
+        return true;
+    }
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let mantissa = unsigned.split(['e', 'E']).next().unwrap_or(unsigned);
+    if matches!(mantissa.as_bytes(), [b'0', b'0'..=b'9', ..]) {
+        return true;
+    }
+    if is_integer_text(text) {
+        return text.parse::<i64>().is_err();
+    }
+    let significant = significant_digits(mantissa);
+    if significant.is_empty() {
+        return false;
+    }
+    let Ok(number) = text.parse::<f64>() else {
+        return false;
+    };
+    // A number too small for a float reads as zero, or with fewer digits than it has.
+    if !number.is_normal() {
+        return true;
+    }
+    match significant.len() {
+        ..=15 => false,
+        // A float written by a common tool has up to 17 digits: it is that float when the
+        // float, written with as many, gives the same ones.
+        count @ (16 | 17) => {
+            let written = format!("{number:.*e}", count - 1);
+            let mantissa = written.split('e').next().unwrap_or(&written);
+            significant_digits(mantissa) != significant
+        }
+        _ => true,
+    }
+}
+
+/// What a column that is not text reads from a cell of a text file.
+fn parse_scalar_cell(raw: &str) -> Value {
+    scalar_cell(raw).unwrap_or_else(|| Value::String(raw.to_owned()))
+}
+
+/// The null, boolean or number a cell reads as; `None` when it is only text.
+fn scalar_cell(raw: &str) -> Option<Value> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Value::Null;
+        return Some(Value::Null);
     }
     if trimmed.eq_ignore_ascii_case("true") {
-        return Value::Bool(true);
+        return Some(Value::Bool(true));
     }
     if trimmed.eq_ignore_ascii_case("false") {
-        return Value::Bool(false);
+        return Some(Value::Bool(false));
     }
     if let Ok(i) = trimmed.parse::<i64>() {
-        // Keep leading-zero strings like "00123" as strings so codes/ZIPs are not mangled.
+        // With a leading zero it is read as a float below: `00123` is a number to a declared
+        // integer or number, and `01` is no boolean.
         if !(trimmed.len() > 1 && (trimmed.starts_with('0') || trimmed.starts_with("-0"))) {
-            return Value::Number(i.into());
+            return Some(Value::Number(i.into()));
         }
     }
     if let Ok(f) = trimmed.parse::<f64>()
         && f.is_finite()
         && let Some(num) = serde_json::Number::from_f64(f)
     {
-        return Value::Number(num);
+        return Some(Value::Number(num));
     }
-    Value::String(raw.to_owned())
+    None
 }
 
 /// Converts an Arrow [`RecordBatch`] into JSON object rows for standard Clyote sinks that do not
