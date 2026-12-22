@@ -550,6 +550,7 @@ fn apply<'a>(
             entries.push(Value::Object(entry));
             continue;
         }
+        let began = chrono::Utc::now();
         let ran = execute(
             step,
             program,
@@ -558,7 +559,7 @@ fn apply<'a>(
             args,
             host,
         );
-        let (code, answer) = match &ran {
+        let (code, mut answer) = match &ran {
             Ok(output) => (output.status.code(), answer(&output.stdout)),
             Err(error) => {
                 console.err(&format!("{} could not be started: {error}", name(step)));
@@ -569,6 +570,20 @@ fn apply<'a>(
         if code == Some(i32::from(EXIT_SUCCESS)) {
             if answer["outputs_written"] == false {
                 unwritten.insert(&step.id);
+            }
+            // The stage's own run commits no row: its tables do, each by a run of its own.
+            if answer["idle"] != true && answer["reused"] != true {
+                let outputs = super::status::stage_outputs(
+                    pipeline,
+                    step,
+                    began,
+                    chrono::Utc::now(),
+                    host.cancellation,
+                );
+                if !outputs.is_empty() {
+                    entry.insert("outputs".to_owned(), Value::Array(outputs.clone()));
+                    answer["outputs"] = Value::Array(outputs);
+                }
             }
             if !args.json {
                 console.out(&format!("{}: {}", name(step), summary(&answer)));

@@ -249,6 +249,11 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
         "{first} {stderr}"
     );
     assert_eq!(generate_calls(&bundle.model), 0);
+    assert_eq!(
+        first["stages"][0]["outputs"],
+        json!([{"stream": "species", "records": 2}]),
+        "{first}"
+    );
 
     // The same key extracts nothing again and reuses the transform; the model is called once a row.
     let (code, enriched, stderr) = bundle.run("key-1", &["--with-enrich"]);
@@ -261,6 +266,14 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
         "{enriched} {stderr}"
     );
     assert_eq!(generate_calls(&bundle.model), 2, "{enriched}");
+    assert_eq!(
+        enriched["stages"][1]["outputs"],
+        json!([{"stream": "species_notes", "records": 2}]),
+        "{enriched}"
+    );
+    let (code, status, stderr) = bundle.clyote(&["status"]);
+    assert_eq!(code, Some(0), "{status} {stderr}");
+    assert_eq!(status.matches("  rows 2  ").count(), 2, "{status}");
 
     let (code, again, stderr) = bundle.run("key-1", &["--with-enrich"]);
     assert_eq!(code, Some(0), "{again} {stderr}");

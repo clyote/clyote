@@ -483,3 +483,31 @@ fn a_stage_line_shows_its_last_run_or_that_it_has_none() {
     let never = serde_json::json!({"stage": "notes", "tool": "enrich", "last_run": null});
     assert_eq!(stage_line(&never), "Stage notes (enrich): no run yet");
 }
+
+/// A stage's own run commits no row, so its rows are those of the table runs within it.
+#[test]
+fn the_rows_of_a_stage_are_those_of_the_table_runs_within_it() {
+    let at = |second: u32| {
+        format!("2026-12-01T00:00:{second:02}Z")
+            .parse::<DateTime<Utc>>()
+            .unwrap()
+    };
+    let run = |second: u32, state: &'static str, rows: u64| clyote_core::commit::RunSummary {
+        run_id: format!("r{second}"),
+        attempt_id: "a".to_owned(),
+        state,
+        started_at: at(second),
+        finished_at: at(second + 1),
+        rows,
+        error_code: None,
+    };
+    let runs = [
+        run(20, "succeeded", 4000),
+        run(15, "failed", 9),
+        run(12, "succeeded", 53),
+        run(1, "succeeded", 7),
+    ];
+
+    assert_eq!(rows_between(&runs, at(10), at(30)), Some(4053));
+    assert_eq!(rows_between(&runs, at(30), at(40)), None);
+}
