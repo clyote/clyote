@@ -1131,9 +1131,7 @@ fn null_rows(
     let column = quote_identifier(field);
     let row = client
         .query_one(
-            &format!(
-                "SELECT COUNT(*) FROM {from_sql} AS clyote_table WHERE clyote_table.{column} IS NULL"
-            ),
+            &format!("SELECT COUNT(*) FROM {from_sql} AS counted WHERE counted.{column} IS NULL"),
             &[],
         )
         .map_err(|_| ExecutionError::Http)?;

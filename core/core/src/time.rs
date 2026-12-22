@@ -1,7 +1,7 @@
 //! The time readers the crate shares: the ISO 8601 duration grammar, and the offset-free
 //! timestamp and time-of-day readers. Each reader owns one rule. A caller keeps the branches
 //! around it (an offset, a date-only form, a zone) and their order.
-use chrono::{NaiveDateTime, NaiveTime};
+use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
 
 /// A span of time: calendar months (`isodate` years and months) and exact microseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +119,19 @@ pub fn parse_naive_timestamp(text: &str) -> Option<NaiveDateTime> {
     NAIVE_TIMESTAMP_FORMATS
         .iter()
         .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())
+}
+
+/// The time a database column is read or compared as: RFC 3339, or an offset-free `T` form taken as
+/// UTC.
+pub fn parse_datetime(text: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|value| value.to_utc())
+        .or_else(|| {
+            NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
+                .ok()
+                .map(|value| value.and_utc())
+        })
 }
 
 /// A time of day with an optional fraction of a second: `%H:%M:%S%.f`.

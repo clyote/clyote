@@ -1,7 +1,9 @@
 //! Native PostgreSQL contracts shared with the source adapter.
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::Value;
+
+pub use crate::time::parse_datetime;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PostgresSslMode {
@@ -74,17 +76,6 @@ impl CursorValue {
             _ => false,
         }
     }
-}
-
-pub fn parse_datetime(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text)
-        .ok()
-        .map(|value| value.to_utc())
-        .or_else(|| {
-            NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
-                .ok()
-                .map(|value| value.and_utc())
-        })
 }
 
 /// JSON representation produced by PostgreSQL's row_to_json.

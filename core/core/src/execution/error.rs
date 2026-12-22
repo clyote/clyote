@@ -997,7 +997,12 @@ pub fn retry_class(
         ) => "transient",
         Some("configuration_invalid" | CODE_OUTPUT_ROWS_INVALID) => "input",
         // The column, its rows or a server setting stays until somebody changes it.
-        Some(code) if code.starts_with("CLY-SOURCE-CURSOR-") => "input",
+        Some(
+            super::CURSOR_NEEDS_DATETIME_CODE
+            | super::CURSOR_NEEDS_INCREMENTING_CODE
+            | super::CURSOR_NULL_CODE
+            | super::CURSOR_TYPE_CODE,
+        ) => "input",
         Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
         Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",

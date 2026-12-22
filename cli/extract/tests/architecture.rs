@@ -4779,6 +4779,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "events",
     "execution::bounded_json",
     "execution::continuation",
+    "execution::database_cursor",
     "execution::destination_secret",
     "execution::error",
     "execution::execute_commit",

@@ -111,7 +111,7 @@ pub fn entry_cursor_is_datetime(entry: &Value) -> Option<bool> {
 /// A committed value or a row's value of a date cursor: RFC 3339, a time without a zone taken as
 /// UTC, or a date taken as its midnight.
 pub fn parse_cursor_time(value: &str) -> Option<DateTime<Utc>> {
-    crate::postgres_contract::parse_datetime(value).or_else(|| {
+    crate::time::parse_datetime(value).or_else(|| {
         NaiveDate::parse_from_str(value, "%Y-%m-%d")
             .ok()?
             .and_hms_opt(0, 0, 0)
