@@ -481,6 +481,7 @@ impl ExecutionPlan {
             partition_retry: BTreeMap::new(),
             quality: Default::default(),
             schema_validation: Default::default(),
+            resume_from: None,
         })
     }
 
