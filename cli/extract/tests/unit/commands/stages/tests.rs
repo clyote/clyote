@@ -295,6 +295,10 @@ fn a_child_event_reaches_a_person_as_words_or_not_at_all() {
         said("transform output pokemon: already committed by run 0b7c"),
         None
     );
+    assert_eq!(
+        said("enrich output pokemon_enriched: committed by run 0b7c"),
+        None
+    );
     let failed = "transform output pokemon: run 0b7c did not start: storage_failed";
     assert_eq!(said(failed), Some(failed.to_owned()));
 }

@@ -720,7 +720,8 @@ fn described(
         let enrich = if reply.is_error {
             EnrichStages::default()
         } else {
-            EnrichStages::of(tool.name, server.workdir.root(), arguments)
+            let root = server.workdir.root();
+            EnrichStages::of(tool.name, root, arguments, run::approved_pin(server))
         };
         summarize(
             tool.name,
@@ -2828,6 +2829,46 @@ mod tests {
         changed.push_str("    model:\n      pricing: {input_text: 0, input_audio: 0, output: 0}\n");
         std::fs::write(&capped, changed).unwrap();
         assert!(check_enrich_pipeline(&capped, "/a", Some(&pin)).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stage_that_is_not_there_is_said_whatever_the_source_is() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-nostage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("manifests/m")).unwrap();
+        std::fs::create_dir_all(dir.join("pipelines")).unwrap();
+        std::fs::write(
+            dir.join("manifests/m/manifest.yaml"),
+            "api_version: clyote/v1\nkind: manifest\nid: m\n",
+        )
+        .unwrap();
+        let pipeline = "kind: pipeline\nid: c\nsource:\n  manifest: m\ndestination:\n  manifest: local\n  config:\n    path: data\n";
+        std::fs::write(dir.join("pipelines/bare.yaml"), pipeline).unwrap();
+        std::fs::write(
+            dir.join("pipelines/staged.yaml"),
+            format!("{pipeline}transform:\n  counted: {{}}\n"),
+        )
+        .unwrap();
+        let mut server = plain_server();
+        server.workdir = Workdir::open(&dir).unwrap();
+        server.allow_effects = true;
+        for name in ["run", "sample", "status", "validate"] {
+            for (file, said) in [
+                ("pipelines/bare.yaml", "it holds no stage"),
+                ("pipelines/staged.yaml", "Its stages: `counted`"),
+            ] {
+                let arguments = json!({"pipeline": file, "stage": "nothing"});
+                let (called, label) =
+                    dispatch(&server, name, arguments.as_object().unwrap(), &json!(1));
+                let Called::Reply(reply) = called else {
+                    panic!("a refusal is a reply")
+                };
+                assert_eq!(label, ARGUMENT_INVALID, "{name} {file}: {}", reply.body);
+                let message = reply.body["diagnostics"][0]["message"].as_str().unwrap();
+                assert!(message.contains(said), "{name} {file}: {message}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

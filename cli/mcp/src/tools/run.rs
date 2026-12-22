@@ -134,12 +134,16 @@ pub(super) fn reset_state(
 }
 
 pub(super) fn approved_enrich(server: &Server, path: &Path) -> Result<String, Stop> {
-    let pin = server.environment.iter().find_map(|(name, value)| {
+    check_enrich_pipeline(path, &pointer("pipeline"), approved_pin(server))
+}
+
+/// The digest the server has as the operator's approval of an enrich Pipeline.
+pub(super) fn approved_pin(server: &Server) -> Option<&str> {
+    server.environment.iter().find_map(|(name, value)| {
         (name == clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256)
             .then_some(value)
             .and_then(|value| value.to_str())
-    });
-    check_enrich_pipeline(path, &pointer("pipeline"), pin)
+    })
 }
 
 /// Check the budget and the operator-approved digest against the same Pipeline bytes.

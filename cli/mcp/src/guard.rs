@@ -884,6 +884,28 @@ fn known_stage(pipeline: &Path, arguments: &Arguments<'_>) -> Result<(), Refusal
     .with_hint("Give one of the stage ids the message names."))
 }
 
+/// A call about a `stage` of a Pipeline that holds none is told that, not what the source of the
+/// Pipeline is: the types a stage reads are judged only where there is a stage.
+fn no_stage(pipeline: &Path, arguments: &Arguments<'_>, refusal: Refusal) -> Refusal {
+    if refusal.code != SOURCE_TYPE_REFUSED || arguments.text("stage").is_none() {
+        return refusal;
+    }
+    let holds_one = clyote_core::read_document_value(pipeline, "pipeline").is_ok_and(|document| {
+        clyote_core::transform::Tool::ALL
+            .into_iter()
+            .any(|tool| !clyote_core::transform::stages(&document, tool).is_empty())
+    });
+    if holds_one {
+        return refusal;
+    }
+    Refusal::new(
+        ARGUMENT_INVALID,
+        &pointer("stage"),
+        "The Pipeline has no such stage: it holds no stage.",
+    )
+    .with_hint("Call without `stage`, or add one with `create_stage`.")
+}
+
 /// Let a call through, or refuse it before anything starts.
 pub(crate) fn admit(
     server: &Server,
@@ -991,7 +1013,10 @@ pub(crate) fn admit(
                 let path = server.workdir.file(text, &argument)?;
                 let uses = uses(tool, arguments, usage);
                 for usage in &uses {
-                    server.workdir.pipeline(&path, &argument, *usage)?;
+                    server
+                        .workdir
+                        .pipeline(&path, &argument, *usage)
+                        .map_err(|refusal| no_stage(&path, arguments, refusal))?;
                 }
                 allowed(server, &path, &argument)?;
                 if asks_a_model(tool, arguments) {

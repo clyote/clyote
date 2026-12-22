@@ -20,6 +20,8 @@ pub(super) const DETAILS: &str = "details";
 const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
 /// The code of a run of an enrich stage that was not allowed to spend.
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
+/// The codes of a secret that the command could not read.
+const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTION-SECRET"];
 /// The code a failed `sample` of a stage gets when its command names none.
 const STAGE_SAMPLE_FAILED: &str = "CLY-MCP-STAGE-SAMPLE-FAILED";
 
@@ -30,13 +32,23 @@ pub(super) struct EnrichStages {
     ids: Vec<String>,
     /// Each classification of those whose labels are not written: the stage and the operation.
     unlabelled: Vec<(String, String)>,
+    /// A call that pays their model would be refused: the server has no approved digest of the
+    /// Pipeline as it is.
+    unapproved: bool,
 }
 
 impl EnrichStages {
-    /// Read them from the Pipeline of a call of tool `name`, a file below `root`. None for a tool
-    /// whose `next` does not depend on them, or a Pipeline that cannot be read.
-    pub(super) fn of(name: &str, root: &Path, arguments: &Map<String, Value>) -> Self {
-        let wanted = matches!(name, "validate" | "create_stage" | "run")
+    /// Read them from the Pipeline of a call of tool `name`, a file below `root`; `pin` is the
+    /// digest the server has as the operator's approval. None for a tool whose `next` does not
+    /// depend on them, or a Pipeline that cannot be read.
+    pub(super) fn of(
+        name: &str,
+        root: &Path,
+        arguments: &Map<String, Value>,
+        pin: Option<&str>,
+    ) -> Self {
+        let pays = matches!(name, "run" | "enrich_taxonomy_propose");
+        let wanted = (pays || matches!(name, "validate" | "create_stage"))
             && arguments.get("no_stages") != Some(&Value::Bool(true));
         let path = arguments
             .get("pipeline")
@@ -66,7 +78,26 @@ impl EnrichStages {
                     .push((stage.id.to_owned(), operation.to_owned()));
             }
         }
+        found.unapproved = pays
+            && !found.ids.is_empty()
+            && !std::fs::read(&path).is_ok_and(|bytes| {
+                let digest = clyote_core::digest::sha256_hex(&bytes);
+                pin.is_some_and(|pin| pin.eq_ignore_ascii_case(&digest))
+            });
         found
+    }
+
+    /// What comes before a person is asked to consent to a call the server would refuse: said by
+    /// the plan of such a call and by the answer that waits for `confirm`.
+    fn approval_first(&self, status: &str, arguments: &Map<String, Value>) -> Option<String> {
+        let asks = status == "confirm_required"
+            || (status == "ok" && arguments.get("plan") == Some(&Value::Bool(true)));
+        (self.unapproved && asks).then(|| {
+            let variable = clyote_core::product::env::ENRICH_MCP_PIPELINE_SHA256;
+            format!(
+                "Do not ask the person for consent yet: the confirmed call would be refused, as the server has no approved digest of this Pipeline. The operator sets {variable} to the SHA-256 of the reviewed Pipeline and starts the server with `--pass-env {variable}`."
+            )
+        })
     }
 
     /// The sentence that says whose labels come first, and what drafts them.
@@ -141,6 +172,10 @@ pub(super) fn summarize(
         &reply.body,
         enrich,
     );
+    let next = match enrich.approval_first(status, arguments) {
+        Some(first) => Some(next.map_or_else(|| first.clone(), |next| format!("{first} {next}"))),
+        None => next,
+    };
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
@@ -369,7 +404,14 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
         }),
     };
     if let Some(fix) = fix {
-        cause["fix"] = Value::from(fix);
+        // The server gives its children only the variables its start names.
+        cause["fix"] = if SECRET_UNREAD.contains(&code) {
+            Value::from(format!(
+                "{fix} The server passes a variable on only when it is started with `--secret-env NAME`, once for each name an `env:` reference gives."
+            ))
+        } else {
+            Value::from(fix)
+        };
     }
     Some(cause)
 }
@@ -795,10 +837,12 @@ mod tests {
         let labelled = EnrichStages {
             ids: vec!["notes".to_owned()],
             unlabelled: Vec::new(),
+            unapproved: false,
         };
         let waiting = EnrichStages {
             ids: vec!["notes".to_owned()],
             unlabelled: vec![("notes".to_owned(), "topic".to_owned())],
+            unapproved: false,
         };
         for (name, arguments) in [
             ("create_stage", json!({"kind": "enrich"})),
@@ -841,6 +885,64 @@ mod tests {
             fix.contains("call run with `stage`") && !fix.contains("stderr"),
             "{result}"
         );
+    }
+
+    #[test]
+    fn a_consent_that_would_be_refused_for_the_digest_is_not_asked_for() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-approval-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = "kind: pipeline\nid: c\nenrich:\n  notes: {}\n";
+        std::fs::write(dir.join("c.yaml"), text).unwrap();
+        std::fs::write(dir.join("t.yaml"), "kind: pipeline\nid: t\n").unwrap();
+        let pin = clyote_core::digest::sha256_hex(text.as_bytes());
+        let next = |name: &str, arguments: Value, waits: bool, pin: Option<&str>| {
+            let arguments = arguments.as_object().unwrap().clone();
+            let mut body = json!({"exit_code": 0, "output": {}});
+            if waits {
+                body["confirm_required"] = Value::from("c:enrich");
+            }
+            let mut reply = Reply {
+                body,
+                is_error: false,
+            };
+            let enrich = EnrichStages::of(name, &dir, &arguments, pin);
+            summarize(name, true, true, &arguments, &enrich, &mut reply);
+            reply.body["next"].as_str().unwrap_or_default().to_owned()
+        };
+        let variable = "--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256";
+        let other = "0".repeat(64);
+        for name in ["run", "enrich_taxonomy_propose"] {
+            let plan = json!({"pipeline": "c.yaml", "plan": true});
+            let consent = json!({"pipeline": "c.yaml"});
+            for pin in [None, Some(other.as_str())] {
+                assert!(next(name, plan.clone(), false, pin).contains(variable));
+                assert!(next(name, consent.clone(), true, pin).contains(variable));
+            }
+            assert!(!next(name, plan, false, Some(&pin)).contains(variable));
+            assert!(!next(name, consent.clone(), true, Some(&pin)).contains(variable));
+            // A call that ran was not refused, and a Pipeline with no enrich stage pays nothing.
+            assert!(!next(name, consent, false, None).contains(variable));
+            let free = json!({"pipeline": "t.yaml", "plan": true});
+            assert!(!next(name, free, false, None).contains(variable));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_secret_that_cannot_be_read_names_the_option_that_passes_it_on() {
+        for code in SECRET_UNREAD {
+            let body = json!({"exit_code": 2, "diagnostics": [{"code": code, "hint": "Set it."}]});
+            let result = summarized("run", json!({}), body, true);
+            let fix = result["cause"]["fix"].as_str().unwrap();
+            assert!(
+                fix.starts_with("Set it.") && fix.contains("`--secret-env NAME`"),
+                "{fix}"
+            );
+        }
+        let body = json!({"exit_code": 2, "diagnostics": [{"code": "CLY-X", "hint": "Set it."}]});
+        let result = summarized("run", json!({}), body, true);
+        assert_eq!(result["cause"]["fix"], "Set it.");
     }
 
     #[test]

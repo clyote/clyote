@@ -628,8 +628,9 @@ fn finish_steps<C: CommitControlPort + 'static>(
         let run_id = match key {
             Key::Done(manifest) => {
                 eprintln!(
-                    "transform output {}: already committed by run {}",
-                    output.table, manifest.run_id
+                    "{}: already committed by run {}",
+                    block.output_label(&output.table),
+                    manifest.run_id
                 );
                 let remaining = publication_time(progress, context)?;
                 if let Some(retry) = stage.retry_pending.as_mut() {
@@ -673,14 +674,14 @@ fn finish_steps<C: CommitControlPort + 'static>(
         match result {
             Ok(manifest) if manifest.status == TerminalStatus::Succeeded => {
                 eprintln!(
-                    "transform output {}: committed by run {run_id}",
-                    output.table
+                    "{}: committed by run {run_id}",
+                    block.output_label(&output.table)
                 );
             }
             Ok(manifest) => {
                 eprintln!(
-                    "transform output {}: run {run_id} {}",
-                    output.table,
+                    "{}: run {run_id} {}",
+                    block.output_label(&output.table),
                     manifest
                         .safe_error_code
                         .as_deref()
@@ -694,8 +695,8 @@ fn finish_steps<C: CommitControlPort + 'static>(
             }
             Err(failure) => {
                 eprintln!(
-                    "transform output {}: run {run_id} did not start: {}",
-                    output.table,
+                    "{}: run {run_id} did not start: {}",
+                    block.output_label(&output.table),
                     failure.safe_code()
                 );
                 return Err(
