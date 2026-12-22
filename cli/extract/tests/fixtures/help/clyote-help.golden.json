@@ -1544,7 +1544,81 @@
         "source",
         "destination"
       ],
-      "arguments": []
+      "arguments": [
+        {
+          "long": "--serve-project",
+          "value_name": "SERVE_PROJECT",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "A serve project (`kind: serve`) that lists several Pipeline documents to host in this process, each on its own cadence. Its `limits` replace `--max-active-runs`"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Pipeline document; it names its source and destination"
+        },
+        {
+          "long": "--bind",
+          "value_name": "BIND",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Bind address. Defaults to `0.0.0.0` when `K_SERVICE` is set, as on a container platform, and `127.0.0.1` otherwise. Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`"
+        },
+        {
+          "long": "--port",
+          "value_name": "PORT",
+          "value_type": "integer",
+          "default": "8080",
+          "required": false,
+          "repeatable": false
+        },
+        {
+          "long": "--max-active-runs",
+          "value_name": "MAX_ACTIVE_RUNS",
+          "value_type": "integer",
+          "default": "1",
+          "required": false,
+          "repeatable": false,
+          "help": "Extraction runs this process executes at once; a request beyond it is answered 503",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        {
+          "long": "--memory-limit-bytes",
+          "value_name": "MEMORY_LIMIT_BYTES",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "Estimated heap one run may retain at once, in bytes [default a quarter of the instance memory, 72 to 256 MiB; 256 MiB when no instance limit is known; at most 64 GiB]. It must be at least 8 times the batch and record sizes together (72 MiB with their defaults). It is not process memory: leave room for the allocator, TLS and destination engines. When one process runs several runs at once, this budget is divided among them"
+        },
+        {
+          "long": "--webhook-bind",
+          "value_name": "WEBHOOK_BIND",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Address the webhook listener binds, for a pipeline that declares a webhook stream. Defaults to 127.0.0.1. A non-loopback address (`0.0.0.0`, a public interface) exposes the listener to the network and is a deliberate choice; put a reverse proxy that terminates TLS in front of it"
+        },
+        {
+          "long": "--webhook-port",
+          "value_name": "WEBHOOK_PORT",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
+        }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "--serve-project"
+        ]
+      ]
     },
     {
       "path": [

@@ -1234,10 +1234,16 @@ fn discover_checks_the_stream_selection_like_validate() {
             "pipeline.yaml",
             format!("id: local-test\nstreams:\n{selection}").as_bytes(),
         );
-        let destination = dir.write("destination.yaml", DESTINATION.as_bytes());
-        let output = command_with_triple("discover", &(source, pipeline, destination), &[])
-            .output()
-            .unwrap();
+        let output = command_with_documents(vec![
+            "list".to_owned(),
+            "streams".to_owned(),
+            "--source".to_owned(),
+            source.to_string_lossy().into_owned(),
+            "--pipeline".to_owned(),
+            pipeline.to_string_lossy().into_owned(),
+        ])
+        .output()
+        .unwrap();
         let shown = format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),

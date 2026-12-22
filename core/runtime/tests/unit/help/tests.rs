@@ -232,3 +232,71 @@ fn subtree_and_text_help_reject_hidden_and_unknown_paths() {
     assert_eq!(hidden.valid_prefix, Vec::<String>::new());
     assert_eq!(hidden.unknown, "hidden-stub");
 }
+
+#[derive(Parser)]
+#[command(
+    name = "host",
+    version = "0.1.0",
+    disable_help_subcommand = true,
+    arg_required_else_help = true,
+    about = "A command with arguments of its own and a command below it"
+)]
+struct HostCli {
+    #[command(subcommand)]
+    command: HostCommand,
+}
+
+#[derive(Subcommand)]
+enum HostCommand {
+    /// Run the service.
+    #[command(args_conflicts_with_subcommands = true)]
+    Serve {
+        #[command(subcommand)]
+        command: Option<HostServe>,
+        /// Port to listen on.
+        #[arg(long)]
+        port: Option<u16>,
+    },
+}
+
+#[derive(Subcommand)]
+enum HostServe {
+    /// Print a digest.
+    Digest {
+        /// Read the value from this variable.
+        #[arg(long)]
+        from_env: Option<String>,
+    },
+}
+
+#[test]
+fn a_command_with_arguments_and_commands_below_it_lists_its_arguments() {
+    let annotation = |path: &'static [&'static str]| CommandAnnotation {
+        path,
+        takes_documents: &[],
+        effect: Effect::None,
+        effect_flags: &[],
+        reaches: &[],
+        unavailable_feature: None,
+    };
+    let annotations = [annotation(&["serve"]), annotation(&["serve", "digest"])];
+    let tree = verify_tree(&HostCli::command(), &annotations).expect("the tree matches");
+    let listed: Vec<(String, Vec<&str>)> = tree
+        .commands
+        .iter()
+        .map(|entry| {
+            let longs = entry
+                .arguments
+                .iter()
+                .filter_map(|argument| argument.long.as_deref());
+            (entry.path.join(" "), longs.collect())
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("serve".to_owned(), vec!["--port"]),
+            ("serve digest".to_owned(), vec!["--from-env"]),
+        ]
+    );
+}

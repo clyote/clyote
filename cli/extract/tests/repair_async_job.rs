@@ -693,7 +693,11 @@ streams:
             "P1D",
             "--json",
         ];
-        args.extend((operation == "plan").then_some("--plan"));
+        args.push(if operation == "plan" {
+            "--plan"
+        } else {
+            "--yes"
+        });
         self.exec(&args)
     }
 }

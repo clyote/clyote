@@ -95,7 +95,7 @@ transform:
 and `pipelines/pokeapi-raw/sql/pokemon.sql` holds a query to edit: rename, cast and filter the columns of the relation `pokemon`, which is the raw rows.
 
 ```sql
--- clyote transform starter for stream `pokemon`. Edit freely: rename, cast and filter columns.
+-- Starter SQL of a transform stage for stream `pokemon`. Edit freely: rename, cast and filter columns.
 -- `pokemon` is the raw relation: the rows the raw pipeline committed.
 SELECT
   "name",

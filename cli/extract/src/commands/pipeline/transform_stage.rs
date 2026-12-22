@@ -93,7 +93,7 @@ fn starter_sql(relation: &str, columns: &[String]) -> String {
         .map(|column| format!("  {}", quoted(column)))
         .collect();
     format!(
-        "-- `clyote transform` starter for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
+        "-- Starter SQL of a transform stage for stream `{relation}`. Edit freely: rename, cast and filter columns.\n\
          -- `{relation}` is the raw relation: the rows the raw pipeline committed.\n\
          SELECT\n{}\nFROM {relation}\n",
         list.join(",\n")
