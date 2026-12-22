@@ -10513,7 +10513,7 @@ fn unsupported_min_max_datetime_formats_reject_during_compilation() {
     ));
 }
 #[test]
-fn dry_run_sampling_and_check_never_call_sink() {
+fn a_sample_hands_its_records_over_to_be_shown_and_a_check_calls_no_sink() {
     let (mut s, c) = documents();
     s["streams"][0]["reader"]["paging_rule"] = paginator("PageNumberPaging");
     let plan = compile(&s, &c).unwrap();
@@ -10522,7 +10522,20 @@ fn dry_run_sampling_and_check_never_call_sink() {
         let (result, sink) = run(&plan, &mut http, mode, &Limits::default());
         let report = result.unwrap().report;
         assert_eq!(http.requests.len(), 1);
-        assert!(sink.pages.is_empty());
+        // Only `sample` runs in sample mode, with a sink that keeps the rows to print.
+        let handed = sink
+            .pages
+            .iter()
+            .map(|(_, records)| records.len())
+            .sum::<usize>();
+        assert_eq!(
+            handed,
+            if matches!(mode, Mode::Sample { .. }) {
+                2
+            } else {
+                0
+            }
+        );
         assert_eq!(
             report.incomplete_sampling,
             matches!(mode, Mode::Sample { .. })

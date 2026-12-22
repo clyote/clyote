@@ -77,8 +77,8 @@ fn removed_location_flags_exit_64_with_replacement_and_help_path() {
             "expected stderr to name removed flag {flag} for {args:?}; stderr:\n{stderr}"
         );
         assert!(
-            stderr.contains("--pipeline"),
-            "expected stderr to name replacement --pipeline for {args:?}; stderr:\n{stderr}"
+            stderr.contains("name the pipeline instead"),
+            "expected stderr to name the replacement for {args:?}; stderr:\n{stderr}"
         );
         assert!(
             stderr.contains(help_path),

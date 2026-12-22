@@ -511,3 +511,38 @@ fn the_rows_of_a_stage_are_those_of_the_table_runs_within_it() {
     assert_eq!(rows_between(&runs, at(10), at(30)), Some(4053));
     assert_eq!(rows_between(&runs, at(30), at(40)), None);
 }
+
+#[test]
+fn at_a_terminal_a_run_is_its_start_its_length_its_state_and_its_rows() {
+    let mut value = listed_runs();
+    value["runs"][0]["started_at"] = serde_json::json!("2026-12-01T10:00:00.617882857Z");
+    value["runs"][0]["finished_at"] = serde_json::json!("2026-12-01T10:00:00.992419866Z");
+    value["streams"] = serde_json::json!([
+        {"stream": "items", "last_progress_at": "2026-12-01T10:05:00.892419866Z", "last_progress_run_id": "run-3"}
+    ]);
+    value["stages"] = serde_json::json!([{
+        "stage": "species",
+        "tool": "transform",
+        "last_run": {"run_id": "r-1", "started_at": "2026-12-01T10:00:00Z", "finished_at": "2026-12-01T10:02:05Z", "state": "succeeded", "rows": 2, "exit_code": 0},
+    }]);
+    let lines = person_run_lines(&value);
+    let text = lines.join("\n");
+    assert!(
+        lines[2].starts_with("2026-12-01 10:00:00Z  0.3 s"),
+        "{text}"
+    );
+    assert!(lines[2].ends_with("120   run-3"), "{text}");
+    assert!(text.contains("5 min 0 s"), "{text}");
+    assert!(
+        text.contains(
+            "Stage species (transform): succeeded at 2026-12-01 10:02:05Z, took 2 min 5 s, rows 2"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("Stream items: last progress 2026-12-01 10:05:00Z"),
+        "{text}"
+    );
+    assert!(!text.contains("exit"), "{text}");
+    assert!(!text.contains(".617"), "{text}");
+}

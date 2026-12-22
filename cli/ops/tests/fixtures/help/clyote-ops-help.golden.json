@@ -43,12 +43,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built"
+          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built",
+          "deprecated": true
         },
         {
           "long": "--stream",
@@ -147,6 +156,12 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
       ]
     },
     {
@@ -167,12 +182,21 @@
       "feature": "http",
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built"
+          "help": "The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read from it, and any other type is refused before a client is built",
+          "deprecated": true
         },
         {
           "long": "--stream",
@@ -318,6 +342,12 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
       ]
     },
     {
@@ -412,12 +442,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
+          "help": "The Pipeline document, as `run` takes it",
+          "deprecated": true
         },
         {
           "long": "--prune",
@@ -463,6 +502,12 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
       ]
     },
     {
@@ -479,8 +524,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -492,7 +537,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix cleaned come from it and the documents it links"
+          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix cleaned come from it and the documents it links",
+          "deprecated": true
         },
         {
           "long": "--plan",
@@ -591,7 +637,7 @@
         ],
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ],
         [
           "--plan",
@@ -614,12 +660,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline whose destination holds the run history"
+          "help": "The Pipeline whose destination holds the run history",
+          "deprecated": true
         },
         {
           "long": "--timeout-seconds",
@@ -636,6 +691,12 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
       ]
     },
     {
@@ -643,26 +704,41 @@
         "history",
         "index"
       ],
-      "about": "Build the run index of the archive chain in one walk and swap the pointer to it; with --remove, write the pointer back without the index (both refused while a run holds the lease); with --collect, list the objects under the pipeline's run-index/ prefix that the pointer's index does not reach and, with --apply, delete those older than a safety age",
+      "about": "Build the run index of the archive chain in one walk and swap the pointer to it; with --remove, write the pointer back without the index (both refused while a run holds the lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the pointer's index does not reach and that are older than a safety age. --plan writes nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "none",
+      "effect": "changes_state",
       "effect_flags": {
-        "--apply": "changes_state",
-        "--remove": "changes_state"
+        "--collect": "deletes"
       },
       "reaches": [
         "destination"
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline whose destination holds the run history"
+          "help": "The Pipeline whose destination holds the run history",
+          "deprecated": true
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say what would be written or deleted, and write nothing"
         },
         {
           "long": "--remove",
@@ -676,14 +752,14 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Find the run index objects the pointer's index does not reach (superseded by later archive batches). Counts and bytes only, unless --apply. Needs a pointer at schema version 9 or later; a run may hold the lease meanwhile"
+          "help": "Delete the run index objects the pointer's index does not reach (superseded by later archive batches): at most --max-deletes, oldest first; run again to continue. Needs a pointer at schema version 9 or later; a run may hold the lease meanwhile"
         },
         {
-          "long": "--apply",
+          "long": "--yes",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "With --collect, delete the objects found (at most --max-deletes, oldest first); run again to continue"
+          "help": "With --collect: delete without asking. Needed without a terminal"
         },
         {
           "long": "--min-age-hours",
@@ -710,7 +786,7 @@
           "default": "1000",
           "required": false,
           "repeatable": false,
-          "help": "With --collect --apply, the most objects one run deletes (1 to 1000000)"
+          "help": "With --collect, the most objects one run deletes (1 to 1000000)"
         },
         {
           "long": "--max-objects",
@@ -741,6 +817,14 @@
         [
           "--collect",
           "--remove"
+        ],
+        [
+          "--pipeline",
+          "name"
+        ],
+        [
+          "--plan",
+          "--yes"
         ]
       ]
     },
@@ -760,12 +844,21 @@
       "feature": "iceberg",
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Pipeline document; it names its source and destination",
+          "deprecated": true
         },
         {
           "long": "--retain-snapshots",
@@ -795,6 +888,10 @@
       ],
       "conflicts": [
         [
+          "--pipeline",
+          "name"
+        ],
+        [
           "--plan",
           "--yes"
         ]
@@ -814,12 +911,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline whose destination is migrated"
+          "help": "The Pipeline whose destination is migrated",
+          "deprecated": true
         },
         {
           "long": "--plan",
@@ -853,6 +959,10 @@
       ],
       "conflicts": [
         [
+          "--pipeline",
+          "name"
+        ],
+        [
           "--plan",
           "--yes"
         ]
@@ -872,8 +982,8 @@
       ],
       "arguments": [
         {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
+          "positional": "name",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -885,7 +995,8 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
+          "help": "The Pipeline document, as `run` takes it",
+          "deprecated": true
         },
         {
           "long": "--plan",
@@ -1034,7 +1145,7 @@
         ],
         [
           "--pipeline",
-          "pipeline_name"
+          "name"
         ],
         [
           "--plan",

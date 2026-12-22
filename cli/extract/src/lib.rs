@@ -136,7 +136,7 @@ enum Command {
         #[command(flatten)]
         name: PipelineName,
         /// Pipeline document; it names its source and destination.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         pipeline: Option<PathBuf>,
         /// Emit the report/diagnostics as JSON.
         #[arg(long)]
@@ -171,6 +171,13 @@ enum Command {
     Serve {
         #[command(subcommand)]
         command: Option<ServeCommand>,
+        /// Its name or its file; not needed when there is only one pipeline.
+        #[arg(
+            id = "name",
+            value_name = "NAME",
+            conflicts_with_all = ["pipeline", "serve_project"]
+        )]
+        name: Option<String>,
         #[command(flatten)]
         args: Box<ServeArgs>,
         #[command(flatten)]
@@ -211,7 +218,7 @@ enum Command {
     },
     /// Evaluate models, propose labels and release budget.
     Enrich {
-        /// Arguments of `clyote enrich`, as `clyote enrich eval --pipeline FILE` passes `eval --pipeline FILE`
+        /// Arguments of `clyote enrich`, as `clyote enrich eval NAME` passes `eval NAME`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -229,7 +236,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Serve Clyote to an AI agent over MCP on stdio.
+    /// Serve AI agents over MCP; `mcp install` adds it to AI clients.
     Mcp {
         /// Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`
         #[arg(
@@ -790,11 +797,13 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     dispatch(cli)
 }
 
-/// Who reads this process: `run`, `sample` and `validate` have a view for a person at a terminal.
+/// Who reads this process: `run`, `sample`, `check` and `validate` have a view for a person at a
+/// terminal.
 fn settle_view(cli: &Cli) {
     let (has_view, json) = match &cli.command {
         Command::Run { args, .. } => (true, args.json),
         Command::Sample { args, .. } => (true, args.execution.json),
+        Command::Check { args, .. } => (true, args.execution.json),
         Command::Validate { json, .. } => (true, *json),
         _ => (false, false),
     };
@@ -892,10 +901,16 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Err(code) => code,
             }
         }
-        Command::Serve { args, events, .. } if events.asked() => {
-            commands::serve::events::listen(&args, &events)
-        }
-        Command::Serve { args, .. } => commands::serve::serve(*args),
+        Command::Serve {
+            name,
+            mut args,
+            events,
+            ..
+        } => match args.name_pipeline(PipelineName { name }, cli.json) {
+            Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
+            Ok(()) => commands::serve::serve(*args),
+            Err(code) => code,
+        },
         Command::Transform { .. }
         | Command::Enrich { .. }
         | Command::Ops { .. }

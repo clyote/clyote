@@ -7,6 +7,7 @@ use clyote_core::commit::{
 };
 use clyote_runtime::exit::EXIT_SUCCESS;
 use clyote_runtime::result::{Console, Process};
+use clyote_runtime::table;
 use serde_json::{Value, json};
 
 use super::PipelineArgs;
@@ -24,7 +25,7 @@ pub(crate) struct ListArgs {
 }
 
 impl ListArgs {
-    /// The `--pipeline` of the command, for the `[PIPELINE]` argument to settle.
+    /// The `--pipeline` of the command, for the `[NAME]` argument to settle.
     pub(crate) fn pipeline_mut(&mut self) -> &mut Option<std::path::PathBuf> {
         &mut self.target.pipeline
     }
@@ -94,7 +95,12 @@ fn execute(mut args: ListArgs, console: &mut dyn Console) -> u8 {
             .to_string(),
         );
     } else {
-        for line in list_lines(
+        let lines = if table::at_terminal() {
+            table_lines
+        } else {
+            list_lines
+        };
+        for line in lines(
             &loaded.pipeline_id,
             &entries,
             active.as_deref(),
@@ -151,13 +157,7 @@ fn list_lines(
     active: Option<&str>,
     windows_total: &dyn Fn(&RepairEntry) -> Option<u64>,
 ) -> Vec<String> {
-    let mut lines = vec![match active {
-        Some(id) => format!(
-            "Repairs of {pipeline_id}: {} (running now: {id})",
-            entries.len()
-        ),
-        None => format!("Repairs of {pipeline_id}: {}", entries.len()),
-    }];
+    let mut lines = vec![heading(pipeline_id, entries.len(), active)];
     for entry in entries {
         let total = windows_total(entry).map_or_else(|| "?".to_owned(), |total| total.to_string());
         lines.push(format!(
@@ -174,5 +174,59 @@ fn list_lines(
             entry.counts.rows_written,
         ));
     }
+    lines
+}
+
+fn heading(pipeline_id: &str, count: usize, active: Option<&str>) -> String {
+    match active {
+        Some(id) => format!("Repairs of {pipeline_id}: {count} (running now: {id})"),
+        None => format!("Repairs of {pipeline_id}: {count}"),
+    }
+}
+
+/// [`list_lines`] as a person reads it at a terminal: the same facts in aligned columns.
+pub(super) fn table_lines(
+    pipeline_id: &str,
+    entries: &[&RepairEntry],
+    active: Option<&str>,
+    windows_total: &dyn Fn(&RepairEntry) -> Option<u64>,
+) -> Vec<String> {
+    let mut lines = vec![heading(pipeline_id, entries.len(), active)];
+    if entries.is_empty() {
+        return lines;
+    }
+    let rows = entries
+        .iter()
+        .map(|entry| {
+            let total =
+                windows_total(entry).map_or_else(|| "?".to_owned(), |total| total.to_string());
+            vec![
+                entry.id.clone(),
+                stream_label(&entry.stream),
+                status_text(entry.status).to_owned(),
+                rfc(entry.from),
+                rfc(entry.to),
+                rfc(entry.done_through),
+                format!("{} of {total}", entry.windows_committed),
+                entry.last_step.clone(),
+                entry.counts.rows_written.to_string(),
+            ]
+        })
+        .collect();
+    lines.extend(table::listing(
+        &[
+            "ID",
+            "STREAM",
+            "STATUS",
+            "FROM",
+            "TO",
+            "DONE THROUGH",
+            "WINDOWS",
+            "STEP",
+            "ROWS WRITTEN",
+        ],
+        rows,
+        true,
+    ));
     lines
 }

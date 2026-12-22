@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 #[derive(clap::Args, Debug, Clone)]
 pub(crate) struct SubjectArgs {
     /// The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`.
-    #[arg(value_name = "MANIFEST", required_unless_present = "pipeline")]
+    #[arg(value_name = "NAME", required_unless_present = "pipeline")]
     pub(crate) name: Option<String>,
     /// A Pipeline that reads the manifest: its values, secrets and network settings are used.
     #[arg(long)]

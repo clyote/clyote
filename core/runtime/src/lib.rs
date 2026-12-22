@@ -41,6 +41,7 @@ pub mod progress;
 pub mod renamed;
 pub mod resources;
 pub mod result;
+pub mod table;
 pub mod telemetry;
 pub mod view;
 

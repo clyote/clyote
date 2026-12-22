@@ -106,7 +106,7 @@ The owner of the data now wants everything since `2025-10-01`. Edit `start_date`
 the pipeline, then ask for a plan. A repair never edits the document; it reads the start date from it.
 
 ```sh
-clyote repair --plan --pipeline pipelines/example-items/pipeline.yaml --stream items
+clyote repair pipelines/example-items/pipeline.yaml --plan --stream items
 ```
 
 ```text
@@ -125,7 +125,7 @@ Days with few rows (below half of the median, 1180): 2026-03-13 (212), 2026-03-1
 Gaps: 2025-10-01T00:00:00Z to 2026-01-01T00:00:00Z; 2026-03-13T00:00:00Z to 2026-03-16T00:00:00Z.
 
 Run this repair with:
-  clyote repair --pipeline pipelines/example-items/pipeline.yaml --stream items \
+  clyote repair pipelines/example-items/pipeline.yaml --stream items \
     --from 2025-10-01T00:00:00Z --to 2026-11-28T06:14:09Z --dedup skip_existing --step P1D
 ```
 
@@ -134,9 +134,9 @@ date, so the repair asks the API again for 424 days. To spend fewer requests, pl
 those:
 
 ```sh
-clyote repair --plan --pipeline pipelines/example-items/pipeline.yaml --stream items \
+clyote repair pipelines/example-items/pipeline.yaml --plan --stream items \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z
-clyote repair --pipeline pipelines/example-items/pipeline.yaml --stream items \
+clyote repair pipelines/example-items/pipeline.yaml --stream items \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z --dedup skip_existing --step P1D
 ```
 
@@ -162,14 +162,14 @@ date (`rows_before_start_date`), and they stay where they are.
 
 ## Commands
 
-All four commands take the pipeline as `clyote run` does (`--pipeline <file>`) and print text, or one JSON
+All four commands take the pipeline as `clyote run` does (by name or file, right after the command) and print text, or one JSON
 document with `--json`. Text and arguments name a stream by its name, or `namespace/name`. Exit codes are those
 of [the CLI reference](cli.md#exit-codes).
 
 ### `clyote repair --plan`
 
 ```text
-clyote repair --plan --pipeline <file> --stream <name>
+clyote repair <file> --plan --stream <name>
     [--from <instant>] [--to <instant>] [--dedup replace|skip_existing|when_changed]
     [--step <duration>] [--allow-before-start-date] [--client-side-range]
     [--count metadata|data|source] [--low-ratio <number>] [--json]
@@ -230,7 +230,7 @@ How `--count metadata` reads the view:
 ### `clyote repair`
 
 ```text
-clyote repair --pipeline <file> --stream <name>
+clyote repair <file> --stream <name>
     --from <instant> --to <instant> [--dedup replace|skip_existing|when_changed] --step <duration>
     [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--yes] [--json]
     [limit flags] [resource flags]
@@ -241,7 +241,7 @@ the command is refused with exit 64 and nothing is read or written.
 
 Run extracts and commits. `--from`, `--to` and `--step` are required, and so is `--dedup` for an `append` stream whose
 default you do not want: copy the arguments from the plan's `run_arguments`, which lists `--dedup` for an `append`
-stream and leaves it out for an `append_deduped` one. The same `--pipeline`, `--stream`, `--from`, `--to` and
+stream and leaves it out for an `append_deduped` one. The same pipeline, `--stream`, `--from`, `--to` and
 `--dedup` name the same repair, so the same command continues it. A different range or deduplication is a different
 repair. `--step` may change
 between runs of one repair; the next window starts at the last committed boundary.
@@ -267,7 +267,7 @@ claim; 3 when the run started and failed, or found the pipeline active; 4 when i
 ### `clyote list repairs`
 
 ```text
-clyote list repairs --pipeline <file> [--json]
+clyote list repairs <file> [--json]
 ```
 
 Lists the open and complete repairs of the pipeline, with their progress, and the repair that holds the lease
@@ -277,7 +277,7 @@ Exit 0, or 2 when the pipeline has no commit pointer (`pipeline_not_found`).
 ### `clyote repair --abandon`
 
 ```text
-clyote repair --abandon --pipeline <file> <id> [--plan] [--yes] [--json]
+clyote repair <file> --abandon <id> [--plan] [--yes] [--json]
 ```
 
 It asks first; without a terminal it needs `--yes`. `--plan` says which repair would end, and writes nothing.
@@ -693,8 +693,8 @@ A file placed directly in the raw folder under a `part-…` name is deleted by `
 maintenance tick, because it is not in the stream's list.
 
 ```sh
-clyote ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt
-clyote ops flat-parts --pipeline pipelines/example-items/pipeline.yaml --adopt --apply
+clyote ops flat-parts pipelines/example-items/pipeline.yaml --adopt
+clyote ops flat-parts pipelines/example-items/pipeline.yaml --adopt --apply
 ```
 
 Without `--apply`, adoption checks each file and prints the result; it writes nothing. With `--apply`, it takes

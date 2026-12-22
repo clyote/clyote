@@ -1,0 +1,83 @@
+use serde_json::json;
+
+use super::{aligned, boxed, listing, of_records};
+
+fn strings(cells: &[&str]) -> Vec<String> {
+    cells.iter().map(|cell| (*cell).to_owned()).collect()
+}
+
+#[test]
+fn records_give_one_column_for_each_key_and_an_empty_cell_for_a_missing_one() {
+    let first = json!({"id": 1, "name": "a\nb"});
+    let second = json!({"id": 2, "tags": ["x"], "name": null});
+    let (columns, rows) = of_records(&[&first, &second]);
+    assert_eq!(columns, strings(&["id", "name", "tags"]));
+    assert_eq!(
+        rows,
+        [strings(&["1", "a b", ""]), strings(&["2", "", "[\"x\"]"])]
+    );
+}
+
+#[test]
+fn a_key_or_a_value_of_a_source_sends_no_escape_sequence_to_the_terminal() {
+    let record = json!({"na\u{1b}[31mme": "a\u{9b}2Jb"});
+    let (columns, rows) = of_records(&[&record]);
+    assert_eq!(columns, strings(&["na [31mme"]));
+    assert_eq!(rows, [strings(&["a 2Jb"])]);
+
+    let raw = vec![strings(&["na\u{1b}me"])];
+    for lines in [boxed(&raw[0], &raw, 40), aligned(&raw)] {
+        assert!(
+            lines.iter().all(|line| !line.contains('\u{1b}')),
+            "{lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_table_fits_the_width_and_marks_what_it_cut() {
+    let columns = strings(&["name", "url"]);
+    let rows = vec![strings(&[
+        "bulbasaur",
+        "https://pokeapi.co/api/v2/pokemon/1/",
+    ])];
+    let lines = boxed(&columns, &rows, 30);
+    assert!(
+        lines.iter().all(|line| line.chars().count() <= 30),
+        "{lines:#?}"
+    );
+    assert!(lines[3].contains("bulbasaur"), "{lines:#?}");
+    assert!(lines[3].contains('…'), "{lines:#?}");
+
+    let whole = boxed(&columns, &rows, 200);
+    assert!(
+        whole[3].contains("https://pokeapi.co/api/v2/pokemon/1/"),
+        "{whole:#?}"
+    );
+}
+
+#[test]
+fn columns_that_cannot_fit_are_left_out_and_counted() {
+    let columns: Vec<String> = (0..12).map(|at| format!("column{at}")).collect();
+    let rows = vec![columns.clone()];
+    let lines = boxed(&columns, &rows, 40);
+    assert!(
+        lines.iter().all(|line| line.chars().count() <= 40),
+        "{lines:#?}"
+    );
+    assert!(lines[1].contains("+10 more"), "{lines:#?}");
+}
+
+#[test]
+fn a_listing_is_aligned_at_a_terminal_and_tab_separated_elsewhere() {
+    let rows = vec![strings(&["a", "x"]), strings(&["longer_id", "y"])];
+    assert_eq!(
+        listing(&["ID", "SOURCE"], rows.clone(), true),
+        ["ID         SOURCE", "a          x", "longer_id  y"]
+    );
+    assert_eq!(
+        listing(&["ID", "SOURCE"], rows, false),
+        ["ID\tSOURCE", "a\tx", "longer_id\ty"]
+    );
+    assert_eq!(aligned(&[]), Vec::<String>::new());
+}

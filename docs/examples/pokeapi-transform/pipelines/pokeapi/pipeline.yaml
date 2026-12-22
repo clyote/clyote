@@ -1,7 +1,7 @@
 # Extract the list of Pokémon and number it, in one file. No account and no key: PokeAPI is public
 # and the destination is a directory.
 #
-#   clyote run --pipeline pipelines/pokeapi/pipeline.yaml
+#   clyote run pipelines/pokeapi/pipeline.yaml
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi

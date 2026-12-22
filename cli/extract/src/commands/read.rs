@@ -14,7 +14,7 @@ const MAX_READ_STATE_BYTES: u64 = 1024 * 1024;
 #[derive(clap::Args)]
 pub(crate) struct ReadArgs {
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// State JSON that an earlier full read of this pipeline printed.
     #[arg(long)]

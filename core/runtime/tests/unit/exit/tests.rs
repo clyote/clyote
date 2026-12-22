@@ -156,3 +156,26 @@ fn format_cli_error_names_help_path_for_text_and_json_refusals() {
     assert!(!to_stderr);
     assert!(text.contains("Usage: demo"), "{text}");
 }
+
+#[test]
+fn a_mistyped_command_names_the_one_it_meant() {
+    let command = clap::Command::new("clyote")
+        .subcommand(clap::Command::new("run"))
+        .subcommand(clap::Command::new("list").subcommand(clap::Command::new("streams")));
+    let text = |words: &[&str]| {
+        let args: Vec<std::ffi::OsString> = words.iter().map(Into::into).collect();
+        let error = command
+            .clone()
+            .try_get_matches_from(&args)
+            .expect_err("no such command");
+        format_cli_error(&command, &args, &error).2
+    };
+    assert!(
+        text(&["clyote", "rnu"]).contains("did you mean `run`?"),
+        "{}",
+        text(&["clyote", "rnu"])
+    );
+    assert!(!text(&["clyote", "deploy"]).contains("did you mean"));
+    assert_eq!(slips("rnu", "run"), 1);
+    assert_eq!(slips("stremas", "streams"), 1);
+}

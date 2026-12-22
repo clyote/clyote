@@ -56,7 +56,6 @@ with DAG(
         image=CLYOTE_IMAGE,
         arguments=[
             "run",
-            "--pipeline",
             "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml",
             "--idempotency-key",
             "airflow-{{ dag.dag_id[:40] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.try_number }}",

@@ -24,6 +24,7 @@ use clyote_core::destinations::{
 use clyote_core::diagnostic_registry::with_hint;
 use clyote_core::output_contract::CONTRACT_VERSION;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::{self, PipelineName};
 use clyote_runtime::{consent, log, telemetry};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -32,9 +33,11 @@ use std::time::Duration;
 
 #[derive(clap::Args)]
 pub(crate) struct MigrateArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// The Pipeline whose destination is migrated.
-    #[arg(long)]
-    pipeline: PathBuf,
+    #[arg(long, hide = true)]
+    pipeline: Option<PathBuf>,
     /// Report what would be rewritten or renamed, and write, rename and delete nothing.
     #[arg(long, conflicts_with = "yes")]
     plan: bool,
@@ -201,7 +204,17 @@ fn unavailable(stage: &'static str) -> Failure {
 }
 
 pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
-    let loaded = match super::load_pipeline(Some(&args.pipeline)) {
+    const COMMAND: &str = "ops migrate";
+    let mut pipeline = args.pipeline.clone();
+    let pipeline = match args
+        .name
+        .apply(&mut pipeline, COMMAND, args.json)
+        .and_then(|()| pipeline_arg::require(pipeline, COMMAND))
+    {
+        Ok(path) => path,
+        Err(code) => return code,
+    };
+    let loaded = match super::load_pipeline(Some(&pipeline)) {
         Ok(loaded) => loaded,
         Err(failure) => {
             return finish(
@@ -214,7 +227,7 @@ pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
         }
     };
     // Every pipeline of every stage is found, and every document loads, before the first write.
-    let found = match migrate_stages::find(&args.pipeline, &loaded) {
+    let found = match migrate_stages::find(&pipeline, &loaded) {
         Ok(found) => found,
         Err(failure) => {
             return finish(
@@ -232,7 +245,7 @@ pub(crate) fn migrate(args: MigrateArgs) -> ExitCode {
              version {CONTRACT_VERSION}; --plan says what would change. Continue?",
             loaded.pipeline_id
         );
-        if let Err(exit) = consent::require(args.yes, &question, "ops migrate", args.json) {
+        if let Err(exit) = consent::require(args.yes, &question, COMMAND, args.json) {
             return exit.0;
         }
     }
@@ -503,16 +516,17 @@ fn versionless_tables(
 }
 
 fn table_line(table: &clyote_core::destinations::TableRename, dry_run: bool) -> String {
+    let stream = clyote_runtime::table::clean(&table.stream);
     if table.missing {
         return format!(
             "Stream {}: table {} does not exist yet.",
-            table.stream, table.table
+            stream, table.table
         );
     }
     if table.renamed.is_empty() {
         return format!(
             "Stream {}: table {} already has the current column names.",
-            table.stream, table.table
+            stream, table.table
         );
     }
     let names = table
@@ -521,10 +535,11 @@ fn table_line(table: &clyote_core::destinations::TableRename, dry_run: bool) -> 
         .map(|(from, to)| format!("{from} to {to}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let names = clyote_runtime::table::clean(&names);
     let verb = if dry_run { "would rename" } else { "renamed" };
     format!(
         "Stream {}: {verb} {names} in table {}.",
-        table.stream, table.table
+        stream, table.table
     )
 }
 
@@ -920,21 +935,22 @@ fn objects(
 }
 
 fn object_line(stream: &commit::StreamMigration, dry_run: bool) -> String {
+    let name = clyote_runtime::table::clean(&stream.stream);
     if stream.already_current {
         return format!(
             "Stream {}: already at the current version ({} parts, {} records).",
-            stream.stream, stream.parts, stream.records
+            name, stream.parts, stream.records
         );
     }
     if dry_run {
         return format!(
             "Stream {}: would rewrite {} parts ({} records, {} bytes).",
-            stream.stream, stream.parts, stream.records, stream.bytes
+            name, stream.parts, stream.records, stream.bytes
         );
     }
     let mut line = format!(
         "Stream {}: rewrote {} parts ({} records), deleted {} superseded parts.",
-        stream.stream, stream.parts_rewritten, stream.records, stream.parts_deleted
+        name, stream.parts_rewritten, stream.records, stream.parts_deleted
     );
     if stream.parts_kept > 0 {
         line.push_str(&format!(

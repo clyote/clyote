@@ -1,6 +1,7 @@
 //! The `transform` stage `create stage --kind transform` writes: the streams it reads, one output table
 //! for each with a starter SQL file, the primary key, and the table's schema.
 use super::{Built, Problem, StreamInfo};
+use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 
@@ -50,12 +51,6 @@ fn valid_table(name: &str) -> bool {
 
 fn quoted(identifier: &str) -> String {
     format!("\"{}\"", identifier.replace('"', "\"\""))
-}
-
-/// A name as a `--` comment holds it: names come from the source's own keys, and a line break would
-/// end the comment and leave the rest of the name as SQL.
-fn in_comment(name: &str) -> String {
-    name.replace(char::is_control, " ")
 }
 
 fn property_names(schema: &Value) -> Vec<String> {
@@ -122,14 +117,16 @@ fn starter_sql(relation: &str, columns: &[String], texts: &[String]) -> String {
     } else {
         let names: Vec<String> = texts
             .iter()
-            .map(|name| format!("`{}`", in_comment(name)))
+            .map(|name| format!("`{}`", clean(name)))
             .collect();
         format!(
             "-- {}: arrays, objects and mixed types arrive as JSON text, and the schema declares them as strings.\n",
             names.join(", ")
         )
     };
-    let shown = in_comment(relation);
+    // Names come from the source's own keys: a line break would end a `--` comment and leave
+    // the rest of the name as SQL.
+    let shown = clean(relation);
     let from = if valid_table(relation) {
         relation.to_owned()
     } else {

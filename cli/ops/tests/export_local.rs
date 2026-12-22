@@ -516,7 +516,13 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
             "limit={limit}, stderr={}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(output.stderr.is_empty());
+        // Rows that are not printed are counted on standard error, with how to get them.
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).trim(),
+            format!(
+                "Printed {limit} of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR."
+            )
+        );
         let rows: Vec<Value> = String::from_utf8(output.stdout)
             .unwrap()
             .lines()
@@ -527,6 +533,15 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
         let expected: Vec<i64> = (1..=limit as i64).collect();
         assert_eq!(ids, expected);
     }
+
+    let program = fixture.export(&["--jsonl", "--json", "--max-records", "2"]);
+    let notice: Value = serde_json::from_slice(&program.stderr).unwrap();
+    assert_eq!(
+        (&notice["printed"], &notice["total"]),
+        (&json!(2), &json!(5))
+    );
+    let all = fixture.export(&["--jsonl", "--max-records", "5"]);
+    assert!(all.stderr.is_empty());
 
     let zero = fixture.export(&["--jsonl", "--max-records", "0"]);
     assert_eq!(zero.status.code(), Some(64));

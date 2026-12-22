@@ -59,3 +59,15 @@ fn an_old_option_is_answered_with_its_new_name() {
     assert_eq!(find_option(&args(&["ops", "migrate", "--plan"])), None);
     assert_eq!(find_option(&args(&["check", "--dry-run"])), None);
 }
+
+#[test]
+fn the_option_that_applied_a_collection_is_answered_with_collect() {
+    let line = ["ops", "history", "index", "orders", "--collect", "--apply"];
+    assert_eq!(
+        find_option(&args(&line)),
+        Some((
+            "ops history index --apply".to_owned(),
+            "ops history index --collect".to_owned(),
+        ))
+    );
+}

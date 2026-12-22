@@ -796,7 +796,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Maximum records to return."
             )
         ],
-        [],
+        ["pipeline"],
         ["--jsonl"]
     ),
     REPAIR,
@@ -882,7 +882,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Committed part format."
             )
         ],
-        [],
+        ["pipeline"],
         []
     ),
     command_tool!(
@@ -917,7 +917,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "An origin permitted for attachment downloads."
             ),
         ],
-        [],
+        ["pipeline"],
         []
     ),
     Tool {
@@ -978,39 +978,39 @@ pub(crate) const TOOLS: &[Tool] = &[
         Some(Companion::Ops),
         ["history", "audit"],
         [DESTINATION_PIPELINE, TIMEOUT],
-        [],
+        ["pipeline"],
         ["--json"]
     ),
-    command_tool!(
-        "ops_history_index",
-        "Rebuild, remove or collect the committed run index.",
-        Class::Writes("changes_state"),
-        true,
-        Some(Companion::Ops),
-        ["history", "index"],
-        [
+    Tool {
+        name: "ops_history_index",
+        title: "",
+        description: "Build the run index of a Pipeline's commit history, with `remove` take it away, or with `collect` delete the index objects nothing points to, which needs `confirm`: `<pipeline id>:history_index`. With `plan` it says what would be done and writes nothing.",
+        class: Class::Writes("changes_state"),
+        network: true,
+        companion: Some(Companion::Ops),
+        one_of: &[],
+        properties: &[
             DESTINATION_PIPELINE,
             TIMEOUT,
             optional(
                 "collect",
                 Kind::Boolean,
-                "List index objects eligible for collection."
-            ),
-            optional(
-                "apply",
-                Kind::Boolean,
-                "Delete listed objects. Requires collect."
+                "Delete the index objects nothing points to.",
             ),
             optional(
                 "remove",
                 Kind::Boolean,
-                "Remove the index from the commit pointer."
+                "Remove the index from the commit pointer.",
+            ),
+            optional(
+                "plan",
+                Kind::Boolean,
+                "Say what would be done, and write nothing.",
             ),
             OPTIONAL_CONFIRM,
         ],
-        [],
-        ["--json"]
-    ),
+        call: ops_history_index,
+    },
     Tool {
         name: "ops_migrate",
         title: "",
@@ -1080,7 +1080,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Maximum number of texts sampled."
             ),
         ],
-        [],
+        ["pipeline"],
         ["--json"]
     ),
     command_tool!(
@@ -1101,7 +1101,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             required("by", Kind::Text, "Approver name."),
             TYPED_CONFIRM,
         ],
-        [],
+        ["pipeline"],
         ["--json"]
     ),
     command_tool!(
@@ -1121,7 +1121,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Days of statistics to examine."
             ),
         ],
-        [],
+        ["pipeline"],
         ["--json"]
     ),
 ];

@@ -167,7 +167,10 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
 
     let (code, lines) = ended(&succeeds, false);
     assert_eq!(code, EXIT_SUCCESS);
-    assert_eq!(lines[3], "Next: clyote status orders", "{lines:?}");
+    assert_eq!(
+        lines[3], "Next: clyote export orders --max-records 10",
+        "{lines:?}"
+    );
 
     // A failed stage comes before a waiting one.
     let (code, lines) = ended(Path::new("/bin/false"), true);
@@ -285,7 +288,7 @@ fn a_stage_without_its_taxonomy_file_names_the_propose_command() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
         said[0].contains("needs approved labels for topic")
-            && said[0].contains("enrich taxonomy propose --pipeline ")
+            && said[0].contains("enrich taxonomy propose ")
             && said[0].contains("--stage tag --operation topic"),
         "{said:?}"
     );

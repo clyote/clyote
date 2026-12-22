@@ -82,6 +82,6 @@ def test_the_repair_dag_has_no_schedule_and_runs_repair_run(dagbag: DagBag) -> N
     dag = _dag(dagbag, "clyote_repair")
     assert dag.schedule_interval is None
     args = dag.get_task("clyote_repair_run").overrides["container_overrides"][0]["args"]
-    assert args[:2] == ["repair", "--pipeline"]
+    assert args[0] == "repair" and not args[1].startswith("-")
     assert "--yes" in args
     assert "--idempotency-key" not in args

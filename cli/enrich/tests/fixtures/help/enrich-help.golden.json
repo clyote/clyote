@@ -43,12 +43,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself"
+          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
+          "deprecated": true
         },
         {
           "long": "--stage",
@@ -106,7 +115,13 @@
           "help": "Print the report as JSON"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
+      ]
     },
     {
       "path": [
@@ -126,6 +141,20 @@
           "help": "The ledger entry whose reservations are taken back: the name of its record, without `.json`, as `clyote enrich run` prints it on standard error when it starts"
         },
         {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say how many tokens would be released, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Release without asking. Needed without a terminal"
+        },
+        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -133,7 +162,13 @@
           "help": "Print the result as JSON"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
+      ]
     },
     {
       "path": [
@@ -151,12 +186,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself"
+          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
+          "deprecated": true
         },
         {
           "long": "--stage",
@@ -245,7 +289,13 @@
           "help": "Print the result as JSON"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
+      ]
     },
     {
       "path": [
@@ -262,12 +312,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself"
+          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
+          "deprecated": true
         },
         {
           "long": "--stage",
@@ -317,7 +376,13 @@
           "help": "Print the result as JSON"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
+      ]
     },
     {
       "path": [
@@ -335,12 +400,21 @@
       ],
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself"
+          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
+          "deprecated": true
         },
         {
           "long": "--stage",
@@ -410,7 +484,13 @@
           "help": "Print the result as JSON"
         }
       ],
-      "experimental": true
+      "experimental": true,
+      "conflicts": [
+        [
+          "--pipeline",
+          "name"
+        ]
+      ]
     },
     {
       "path": [

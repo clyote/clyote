@@ -17,7 +17,7 @@ pub(crate) struct CleanArgs {
     name: PipelineName,
     /// The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix
     /// cleaned come from it and the documents it links.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
     /// List what would be removed, and remove nothing.
     #[arg(long, conflicts_with = "yes")]

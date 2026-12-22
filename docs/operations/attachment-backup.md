@@ -10,7 +10,7 @@ The source must use a direct, permissive unmapped Avro, Parquet, CSV, ORC or JSO
 
 ```sh
 clyote ops attachments sync \
-  --pipeline PIPELINE_FILE --stream STREAM \
+  PIPELINE_FILE --stream STREAM \
   --pointer-generation GENERATION --format parquet --descriptor descriptor.json \
   --target-bucket TARGET_BUCKET --target-prefix raw/provider/attachments \
   --allowed-origin https://reviewed-download-origin.example \

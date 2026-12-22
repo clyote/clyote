@@ -4,14 +4,18 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clyote_runtime::pipeline_arg::PipelineName;
+
 #[cfg(feature = "iceberg-rest")]
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 
 #[derive(clap::Args)]
 #[cfg_attr(not(feature = "iceberg-rest"), allow(dead_code))]
 pub(crate) struct IcebergArgs {
+    #[command(flatten)]
+    name: PipelineName,
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
     /// Newest snapshots kept, by sequence number. Every ref's snapshot (`main`, other branches,
     /// tags) is kept as well. `main` counts among the newest when it is one of them. At least 1.
@@ -36,7 +40,10 @@ pub(crate) fn iceberg(_args: IcebergArgs, json: bool) -> ExitCode {
 }
 
 #[cfg(feature = "iceberg-rest")]
-pub(crate) fn iceberg(args: IcebergArgs, json: bool) -> ExitCode {
+pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
+    if let Err(code) = args.name.apply(&mut args.pipeline, "ops iceberg", json) {
+        return code;
+    }
     let loaded = match super::load_pipeline(args.pipeline.as_deref()) {
         Ok(loaded) => loaded,
         Err(failure) => {

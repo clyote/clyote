@@ -39,16 +39,16 @@ enrichment, configure the credentials and access required by the pipeline.
 ## Validate and run
 
 ```powershell
-& $clyote validate --pipeline $raw
-& $clyote run --pipeline $raw --idempotency-key 'pokemon-2026-11-28' --json
+& $clyote validate $raw
+& $clyote run $raw --idempotency-key 'pokemon-2026-11-28' --json
 $runExit = $LASTEXITCODE
 
-& $clyote validate --pipeline $project
-& $clyote run --pipeline $project --idempotency-key 'pokemon-transform-2026-11-28' --json
+& $clyote validate $project
+& $clyote run $project --idempotency-key 'pokemon-transform-2026-11-28' --json
 
-& $clyote validate --pipeline $enrich
-& $clyote run --plan --pipeline $enrich --json
-& $clyote run --with-enrich --pipeline $enrich --idempotency-key 'calls-2026-11-28' --json
+& $clyote validate $enrich
+& $clyote run $enrich --plan --json
+& $clyote run $enrich --with-enrich --idempotency-key 'calls-2026-11-28' --json
 ```
 
 Run validation successfully before starting the corresponding run. `clyote run --plan`
@@ -75,7 +75,7 @@ $pipeline = 'PIPELINE_FILE'
 $runId = '00000000-0000-0000-0000-000000000001'
 
 & $clyote show run $runId --pipeline $pipeline --json
-& $clyote ops history audit --pipeline $pipeline --json
+& $clyote ops history audit $pipeline --json
 & $clyote ops clean $raw --plan --json
 ```
 
@@ -85,11 +85,11 @@ needs `--yes` without a terminal.
 If you use a DuckDB destination, use executables built with the `duckdb`
 feature. For dynamically linked executables, copy the matching Windows x86_64
 `duckdb.dll` into the executable directory before running them. Pass the DuckDB
-Pipeline document to `--pipeline`:
+Pipeline document to the command (`show run` takes it with `--pipeline`):
 
 ```powershell
 & $clyote show run $runId --pipeline $pipeline --json
-& $clyote ops history audit --pipeline $pipeline --json
+& $clyote ops history audit $pipeline --json
 ```
 
 See the [CLI reference](cli.md#exit-codes) for process exit codes.

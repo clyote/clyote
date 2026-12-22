@@ -266,7 +266,7 @@ webhook pipeline run through it fails with `CLY-RUN-WEBHOOK-NOT-CONFIGURED`.
 ## Under `clyote serve`
 
 ```sh
-clyote serve --pipeline pipeline.yaml --port 8080 \
+clyote serve pipeline.yaml --port 8080 \
   --webhook-bind 127.0.0.1 --webhook-port 9000
 ```
 

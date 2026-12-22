@@ -102,6 +102,8 @@ mod repair_async_job;
 mod repair_stream_shapes;
 #[path = "repository_hygiene.rs"]
 mod repository_hygiene;
+#[path = "sample_shows_rows.rs"]
+mod sample_shows_rows;
 #[path = "schema_drift_local.rs"]
 mod schema_drift_local;
 #[path = "serve_multi.rs"]

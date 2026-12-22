@@ -21,6 +21,7 @@ use clap::Subcommand;
 use clyote_enrich::{
     Classification, Diagnostic, EnrichBlock, Operation, OperationKind, TaxonomyRef,
 };
+use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::result::{Console, Process};
 
 use crate::validate::{Failure, ValidateArgs};
@@ -62,9 +63,11 @@ pub enum TaxonomyCommand {
 /// The documents of a pipeline, as every `clyote enrich` command names them.
 #[derive(clap::Args, Clone, Default)]
 pub struct Documents {
+    #[command(flatten)]
+    pub name: PipelineName,
     /// Pipeline document that holds the `enrich` stage. It names its source and
     /// destination documents itself.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pub pipeline: Option<PathBuf>,
     /// The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds
     /// more than one.
@@ -78,6 +81,26 @@ impl Documents {
             pipeline: self.pipeline.clone(),
             stage: self.stage.clone(),
             json: false,
+        }
+    }
+}
+
+impl TaxonomyCommand {
+    /// The documents the command reads, and whether it prints JSON.
+    pub fn documents(&mut self) -> (&mut Documents, bool) {
+        match self {
+            Self::Propose(args) => (&mut args.documents, args.json),
+            Self::Approve(args) => (&mut args.documents, args.json),
+            Self::Drift(args) => (&mut args.documents, args.json),
+        }
+    }
+
+    /// The words of the command.
+    pub fn words(&self) -> &'static str {
+        match self {
+            Self::Propose(_) => "enrich taxonomy propose",
+            Self::Approve(_) => "enrich taxonomy approve",
+            Self::Drift(_) => "enrich taxonomy drift",
         }
     }
 }

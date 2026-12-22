@@ -6,7 +6,7 @@ It wraps two things of this folder as Dagster objects, with nothing else added:
 
 | Object | What it is | Source of the rule |
 |---|---|---|
-| `ClyoteResource` | Runs `clyote run --pipeline <file> --idempotency-key <key> --json` with `Popen`, forwards SIGTERM and waits before it kills, waits and keeps the key on `pipeline_active` | the key and retry rules of [Orchestrators](../../../docs/operations/orchestrators.md) |
+| `ClyoteResource` | Runs `clyote run <file> --idempotency-key <key> --json` with `Popen`, forwards SIGTERM and waits before it kills, waits and keeps the key on `pipeline_active` | the key and retry rules of [Orchestrators](../../../docs/operations/orchestrators.md) |
 | `raise_unless_succeeded` | Turns an outcome that is not a success into a `Failure`: no retry for a refused input or an unknown outcome, a retry (with the next key) for a failed, cancelled or panicked run | the same page |
 | `clyote_assets(pipeline_path=..., streams=[...])` | One multi-asset: one `clyote run` is one step, each selected stream is one asset, with the records and bytes of its `outputs[]` as metadata. Not partitioned: a run reads from the committed cursor to now | the same page |
 | `dagster_clyote.result` | A copy of [`lib/clyote_result.py`](../lib/clyote_result.py) (`classify`, `next_idempotency_key`, `run_id`); a test fails when the two differ | [`lib/`](../lib/) |

@@ -351,7 +351,7 @@ fn history_audit() -> Value {
 }
 
 /// `clyote ops history index`: `RunIndexReport` for a build or a removal, `CollectReport` with
-/// `collect`.
+/// `collect`. With `plan`, either says what would be done, and `applied` is false.
 fn history_index() -> Value {
     note(
         object(
@@ -362,7 +362,7 @@ fn history_index() -> Value {
                     "status",
                     note(
                         text(),
-                        "Without `collect`: `indexed`, `current`, `not_archived`, `removed` or `not_indexed`.",
+                        "Without `collect`: `indexed`, `current`, `not_archived`, `removed` or `not_indexed`; with `plan`, what would be so.",
                     ),
                 ),
                 ("head_sequence", nullable_counter()),
@@ -371,7 +371,10 @@ fn history_index() -> Value {
                 ("elapsed_ms", counter()),
                 (
                     "applied",
-                    note(flag(), "With `collect`: whether objects were deleted."),
+                    note(
+                        flag(),
+                        "With `collect` or `plan`: whether anything was deleted or written.",
+                    ),
                 ),
                 ("reachable_objects", counter()),
                 ("reachable_bytes", counter()),

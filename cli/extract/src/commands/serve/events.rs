@@ -18,7 +18,7 @@ pub(crate) struct CommitEvents {
     /// Run the pipeline's transform stage when a commit of an upstream pipeline matches a rule of
     /// this JSON file, in place of running the pipeline on request. The listener reads the
     /// `CLYOTE_TRANSFORM_SERVE_*` variables.
-    #[arg(long, value_name = "FILE", requires = "pipeline",
+    #[arg(long, value_name = "FILE",
           conflicts_with_all = ["serve_project", "max_active_runs", "memory_limit_bytes"])]
     rules: Option<PathBuf>,
     /// With --rules: the stage that listens. Needed only when the pipeline has several.
@@ -39,7 +39,9 @@ pub(crate) fn listen(args: &ServeArgs, events: &CommitEvents) -> ExitCode {
         ExitCode::from(EXIT_NOT_STARTED)
     };
     let (Some(pipeline), Some(rules)) = (args.pipeline.as_deref(), events.rules.as_deref()) else {
-        return refused("clyote serve --rules needs --pipeline.".to_owned());
+        return refused(
+            "clyote serve --rules needs a pipeline: name one, or give its file.".to_owned(),
+        );
     };
     let pipeline = config_dir::resolve_pipeline(pipeline);
     let snapshot = match config_snapshot::load(&pipeline) {

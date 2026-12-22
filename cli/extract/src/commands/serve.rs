@@ -1,6 +1,7 @@
 //! `clyote serve`: authenticated on-demand HTTP run requests for a Cloud Run
 //! Service. Each accepted request runs a child `clyote run`.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::PipelineName;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -59,7 +60,7 @@ pub(crate) struct ServeArgs {
     #[arg(long, conflicts_with = "pipeline")]
     serve_project: Option<PathBuf>,
     /// Pipeline document; it names its source and destination.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
     /// Bind address. Defaults to `0.0.0.0` when `K_SERVICE` is set, as on a container platform, and `127.0.0.1` otherwise.
     /// Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`.
@@ -77,6 +78,17 @@ pub(crate) struct ServeArgs {
     /// The address and port of the listener a webhook stream needs; see `clyote run --help`.
     #[command(flatten)]
     webhook: super::webhook::WebhookArgs,
+}
+
+impl ServeArgs {
+    /// Takes the pipeline as every command does: by position, or the only one there is. A serve
+    /// project lists its own.
+    pub(crate) fn name_pipeline(&mut self, name: PipelineName, json: bool) -> Result<(), ExitCode> {
+        if self.serve_project.is_some() {
+            return Ok(());
+        }
+        name.apply(&mut self.pipeline, "serve", json)
+    }
 }
 
 type RunRunner = dyn Fn(&str, &ServeArgs) -> (u16, Vec<u8>) + Send + Sync;

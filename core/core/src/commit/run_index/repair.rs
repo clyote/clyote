@@ -200,6 +200,66 @@ fn index_for<S: CommitControlPort + ?Sized>(
         .map(|(reference, _)| reference)
 }
 
+/// Whether the index `pointer` references is a readable one that covers the chain at `head`.
+fn covers<S: CommitControlPort + ?Sized>(
+    store: &mut S,
+    pipeline_id: &str,
+    pointer: &CommitPointer,
+    head: &ArchiveRef,
+    timeout: std::time::Duration,
+    history: &mut HistoryReadContext<'_>,
+) -> Result<bool, CommitError> {
+    let Some(index) = pointer
+        .run_index
+        .as_ref()
+        .filter(|index| index.covers_through_sequence == head.sequence)
+    else {
+        return Ok(false);
+    };
+    match read_root(store, pipeline_id, index, timeout, history) {
+        Ok(root) => Ok(root.head == *head),
+        Err(error) if super::stops(&error) => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Whether `pointer` is one the release before the index reads, so that there is nothing to remove.
+fn without_index(pointer: &CommitPointer) -> bool {
+    pointer.run_index.is_none() && pointer.schema_version < POINTER_SCHEMA_VERSION_RUN_INDEX
+}
+
+/// What [`index_run_history`], or with `remove` [`remove_run_index`], would do now, writing
+/// nothing. The report describes the pointer as it was read; `Indexed` and `Removed` say what the
+/// write would make of it. `None` when the pipeline has no pointer.
+///
+/// # Errors
+/// `LeaseAlreadyHeld` while a run holds the pipeline, and index and store errors.
+pub fn plan_run_index<S: CommitControlPort + ?Sized>(
+    store: &mut S,
+    pipeline_id: &str,
+    remove: bool,
+    timeout: std::time::Duration,
+    history: &mut HistoryReadContext<'_>,
+) -> Result<Option<RunIndexReport>, CommitError> {
+    if !crate::commit::valid_segment(pipeline_id) {
+        return Err(CommitError::InvalidPipelineId);
+    }
+    let Some((generation, pointer)) = read_idle_pointer(store, pipeline_id, timeout, history)?
+    else {
+        return Ok(None);
+    };
+    let status = match &pointer.archive_head {
+        _ if remove && without_index(&pointer) => RunIndexStatus::NotIndexed,
+        _ if remove => RunIndexStatus::Removed,
+        None => RunIndexStatus::NotArchived,
+        Some(head) if covers(store, pipeline_id, &pointer, head, timeout, history)? => {
+            RunIndexStatus::Current
+        }
+        Some(_) => RunIndexStatus::Indexed,
+    };
+    Ok(Some(report(status, &pointer, generation, history)))
+}
+
 /// Build the run index of a pipeline's whole archive chain, walking it once, and swap the pointer
 /// to reference it. `None` when the pipeline has no pointer.
 ///
@@ -230,23 +290,13 @@ pub fn index_run_history<S: CommitControlPort + ?Sized>(
                 history,
             )));
         };
-        if let Some(index) = pointer
-            .run_index
-            .as_ref()
-            .filter(|index| index.covers_through_sequence == head.sequence)
-        {
-            match read_root(store, pipeline_id, index, timeout, history) {
-                Ok(root) if root.head == head => {
-                    return Ok(Some(report(
-                        RunIndexStatus::Current,
-                        &pointer,
-                        generation,
-                        history,
-                    )));
-                }
-                Err(error) if super::stops(&error) => return Err(error),
-                _ => {}
-            }
+        if covers(store, pipeline_id, &pointer, &head, timeout, history)? {
+            return Ok(Some(report(
+                RunIndexStatus::Current,
+                &pointer,
+                generation,
+                history,
+            )));
         }
         let index = index_for(store, pipeline_id, &head, built.take(), timeout, history)?;
         built = Some((head, index.clone()));
@@ -287,8 +337,7 @@ pub fn remove_run_index<S: CommitControlPort + ?Sized>(
         else {
             return Ok(None);
         };
-        if pointer.run_index.is_none() && pointer.schema_version < POINTER_SCHEMA_VERSION_RUN_INDEX
-        {
+        if without_index(&pointer) {
             return Ok(Some(report(
                 RunIndexStatus::NotIndexed,
                 &pointer,

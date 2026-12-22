@@ -516,14 +516,11 @@ fn quoted(value: &str) -> String {
     }
 }
 
-/// `--pipeline` and `--stage` as a command names them.
+/// The Pipeline and `--stage` as a command names them.
 fn documents_named(pipeline: Option<&std::path::Path>, stage: Option<&str>) -> String {
-    let mut named = format!(
-        "--pipeline {}",
-        pipeline.map_or_else(
-            || "PIPELINE".to_owned(),
-            |path| quoted(&path.display().to_string())
-        )
+    let mut named = pipeline.map_or_else(
+        || "PIPELINE".to_owned(),
+        |path| quoted(&path.display().to_string()),
     );
     if let Some(stage) = stage {
         named.push_str(&format!(" --stage {}", quoted(stage)));

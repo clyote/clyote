@@ -43,7 +43,6 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "run"
-            - "--pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
             - "--idempotency-key"
             - "{{workflow.name}}-r{{retries}}"

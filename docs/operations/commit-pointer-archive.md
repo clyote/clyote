@@ -73,7 +73,7 @@ Run a complete archive-chain check without claiming, recovering, materializing a
 manifest or writing any control object. The check is `clyote ops history audit`, an operator command:
 
 ```sh
-clyote ops history audit --pipeline <pipeline-file> --json
+clyote ops history audit <pipeline-file> --json
 ```
 
 `--timeout-seconds` sets one total audit bound (60 seconds by default, from 1 to
@@ -191,9 +191,11 @@ fail their checks is dropped from the pointer. Such a pipeline walks until an
 operator builds its index:
 
 ```sh
-clyote ops history index --pipeline <pipeline-file> --json
-clyote ops history index --pipeline <pipeline-file> --remove --json
+clyote ops history index <pipeline-file> --json
+clyote ops history index <pipeline-file> --remove --json
 ```
+
+Both write. With `--plan` they say what would be done and write nothing.
 
 `history index` reads the pointer, walks the chain once, writes the index objects, and
 swaps the pointer to reference them with a compare-and-swap on the generation it read.
@@ -243,12 +245,13 @@ the store holds the pointer's generation and the one before it.
 (the root, its pages, its directory chunks) and reports the rest, by count and bytes:
 
 ```sh
-clyote ops history index --pipeline <pipeline-file> --collect --json
-clyote ops history index --pipeline <pipeline-file> --collect --apply \
+clyote ops history index <pipeline-file> --collect --plan --json
+clyote ops history index <pipeline-file> --collect --yes \
   --lease-ttl-seconds <longest lease in use> --json
 ```
 
-- **Dry run by default.** Without `--apply` nothing is deleted. The report lists the
+- **Asks before it deletes.** At a terminal it asks; without one it needs `--yes`. With
+  `--plan` nothing is deleted. The report lists the
   reachable, listed, unrecognized (names the index does not write: kept), too young and
   eligible objects with their bytes. Exit 0.
 - **The safety age.** `--min-age-hours` (24 by default, 1 to 8760) is counted from the
@@ -261,7 +264,7 @@ clyote ops history index --pipeline <pipeline-file> --collect --apply \
   finds a deleted object missing, falls back to the full archive walk, and fails closed
   if the walk cannot finish, so a deletion can cost that claim a retry and never gives a
   wrong answer.
-- **Bounded and resumable.** `--apply` deletes at most `--max-deletes` objects (1,000 by
+- **Bounded and resumable.** A run with `--collect` deletes at most `--max-deletes` objects (1,000 by
   default, oldest first) in batches of 16, each at exactly the generation listed (an
   object rewritten since is kept), within `--timeout-seconds`; the report says how many
   remain and the summary says to run again. A listing over `--max-objects` (200,000 by

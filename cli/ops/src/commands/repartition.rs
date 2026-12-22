@@ -17,7 +17,7 @@ pub(crate) struct RepartitionArgs {
     #[command(flatten)]
     name: PipelineName,
     /// The Pipeline document, as `run` takes it.
-    #[arg(long)]
+    #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
     /// Inspect the current committed view and say what would be rewritten, writing nothing to the
     /// destination; --out saves the plan.

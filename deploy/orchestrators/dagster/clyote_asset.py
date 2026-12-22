@@ -115,7 +115,6 @@ def run_extract(
     cmd = [
         config.clyote_bin,
         "run",
-        "--pipeline",
         config.pipeline_path,
         "--idempotency-key",
         idempotency_key,
