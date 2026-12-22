@@ -1,14 +1,16 @@
-<h1>
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/clyote-logo-dark.svg">
     <img src="docs/assets/clyote-logo-light.svg" alt="Clyote" width="300">
   </picture>
 </h1>
 
-**Describe the API. Load the data.**
+<p align="center"><strong>Describe the API. Load the data.</strong></p>
 
-[![Gate workflow status](https://github.com/clyote/clyote-cli/actions/workflows/gate.yml/badge.svg?branch=main)](https://github.com/clyote/clyote-cli/actions/workflows/gate.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml"><img src="https://github.com/clyote/clyote-cli/actions/workflows/gate.yml/badge.svg?branch=main" alt="Gate workflow status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+</p>
 
 Clyote is an open source command-line tool that loads data from APIs into storage you own. You describe the API in a YAML manifest: how to log in, how to page, where the records are. `clyote run` does the rest and exits, so it runs in cron, Kubernetes, Cloud Run or any scheduler you already have. It also reads databases and files.
 
@@ -84,24 +86,31 @@ For your own API, run `clyote create pipeline <name>` with no options: it asks w
 
 ## One file, from the API to the table
 
-Extraction, transformation and enrichment live in the same pipeline file:
+Extraction, transformation and enrichment live in the same pipeline file. The source lands as it came, and each stage reads tables that are already there and writes new ones beside them:
+
+```text
+pokeapi ──> pokemon ──> clean ──> species ──> describe ──> species_described
+ source      as it       SQL       clean        model         with answers
+             came
+```
 
 ```yaml
 api_version: clyote/v1
 kind: pipeline
 id: pokeapi-local
-source: {manifest: pokeapi}
-destination: {manifest: local, config: {format: parquet, path: data}}
+source: {manifest: pokeapi}                # which API: the name of its manifest
+destination:                               # which type of storage, and its settings
+  manifest: local                          # or gcs; `clyote list destinations` shows the types
+  config: {format: parquet, path: data}
 streams: [{name: pokemon, sync_mode: full_refresh}]
 output: {write_mode: overwrite}
-schedule: "0 6 * * *"
 
 transform:
-  species:
-    inputs: [{stream: pokemon}]
+  clean:
+    inputs: [{stream: pokemon}]            # the rows as they came
     outputs:
       species:
-        sql: sql/species.sql
+        sql: sql/species.sql               # SELECT name, url FROM pokemon LIMIT 40
         primary_key: [name]
         schema:
           type: object
@@ -109,7 +118,24 @@ transform:
           properties:
             name: {type: string}
             url: {type: string}
+
+enrich:
+  describe:
+    input: {pipeline: clean--species, stream: species}   # what `clean` wrote
+    # input: {stream: pokemon}             # or straight from the rows as they came
+    model:
+      provider: chat_completions
+      endpoint: http://127.0.0.1:8080/v1   # the model server you run or pay for
+      name: local-model
+    budget: {max_tokens: 2000000}          # the stage stops here
+    outputs:
+      species_described:
+        primary_key: [name]
+        operations:
+          summary: {kind: summary, from: input.name}
 ```
+
+Every table stays in the destination of the pipeline. `clyote export --out DIR` writes the extracted ones as plain files, one folder for each table, and `--stage clean` or `--stage describe` those of a stage. Stages run on a `local` or `gcs` destination; other destinations take the extraction alone.
 
 | Command | What it does with that file |
 |---|---|
