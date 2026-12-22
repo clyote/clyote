@@ -20,14 +20,14 @@ fn help_succeeds_and_invalid_arguments_are_usage_errors() {
 #[test]
 fn invalid_log_level_exits_with_not_started_and_writes_to_stderr() {
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
-        .args(["--log-level", "invalid", "--json", "gc", "--help"])
+        .args(["--log-level", "invalid", "--json", "clean", "--help"])
         .output()
         .unwrap();
     // --help short-circuits in clap; test with a real subcommand invocation
     let _ = output;
 
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
-        .args(["--log-level", "invalid", "--json", "gc"])
+        .args(["--log-level", "invalid", "--json", "clean"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));

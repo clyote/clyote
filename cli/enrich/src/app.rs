@@ -95,9 +95,12 @@ enum Command {
     /// model's agreement with the labels and what it cost. This calls the models and counts against the
     /// token limits; it writes no output table.
     Eval(Box<EvalArgs>),
-    /// Manage the result cache of the analysis fields: `prune` lists the entries that no pipeline
-    /// references and, with `--delete`, removes the old ones. Nothing is deleted without the flag.
-    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    // The child that `clyote ops clean --cache` starts; it is not typed by a person.
+    #[command(
+        hide = true,
+        disable_help_subcommand = true,
+        arg_required_else_help = true
+    )]
     Cache {
         #[command(subcommand)]
         command: CacheCommand,
@@ -140,14 +143,6 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             effect: Effect::Spends,
             effect_flags: &[],
             reaches: &[Reach::Destination, Reach::Model],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["cache", "prune"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::None,
-            effect_flags: &[("--delete", Effect::Deletes)],
-            reaches: &[Reach::Destination],
             unavailable_feature: None,
         },
         Ann {
@@ -223,7 +218,6 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     ),
     (&["describe"], observed("enrich.describe")),
     (&["eval"], CommandTelemetry::Own),
-    (&["cache", "prune"], observed("enrich.cache.prune")),
     (&["ledger", "release"], observed("enrich.ledger.release")),
     (
         &["taxonomy", "propose"],
@@ -303,7 +297,10 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Describe(args) => describe(&args),
         Command::Taxonomy { command } => taxonomy(&command),
-        Command::Cache { command } => cache(&command),
+        // Hidden, so the wrapper does not observe it: it keeps its span here.
+        Command::Cache { command } => {
+            clyote_runtime::telemetry::command("enrich.cache.prune", || cache(&command))
+        }
         Command::Ledger { command } => ledger(&command),
         Command::Completions { shell } => {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());

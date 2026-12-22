@@ -34,6 +34,7 @@ pub(crate) mod quality;
 pub(crate) mod read;
 mod read_sink;
 mod recording;
+pub(crate) mod remove;
 pub(crate) mod repair;
 pub(crate) mod run;
 pub(crate) mod schema_validation;

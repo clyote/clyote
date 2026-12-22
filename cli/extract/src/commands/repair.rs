@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clyote_core::commit::RepairDedup;
+use clyote_runtime::consent;
 use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::resources::ResourceArgs;
 
@@ -52,15 +53,29 @@ pub(crate) struct RepairArgs {
     #[arg(long, default_value_t = 1, conflicts_with_all = ["plan", "abandon"])]
     max_runs: u32,
     /// Resolve the range and every default, print them with the command that runs it, and write
-    /// nothing.
-    #[arg(long, conflicts_with = "abandon")]
+    /// nothing. With --abandon: say which repair would end, and write nothing.
+    #[arg(long)]
     plan: bool,
+    /// Repair, or end a repair, without asking. Needed without a terminal.
+    #[arg(long, conflicts_with = "plan")]
+    yes: bool,
     /// With --plan: where the counts per day come from.
-    #[arg(long, value_enum, default_value = "metadata", requires = "plan")]
+    #[arg(
+        long,
+        value_enum,
+        default_value = "metadata",
+        requires = "plan",
+        conflicts_with = "abandon"
+    )]
     count: plan::CountArg,
     /// With --plan: a day with rows is `low` under this fraction of the median of the days that
     /// have rows.
-    #[arg(long, default_value_t = 0.5, requires = "plan")]
+    #[arg(
+        long,
+        default_value_t = 0.5,
+        requires = "plan",
+        conflicts_with = "abandon"
+    )]
     low_ratio: f64,
     /// End the repair ID instead: its committed windows stay, its range is released.
     #[arg(long, value_name = "ID", conflicts_with_all = ["stream", "from", "to", "step"])]
@@ -122,6 +137,7 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
         client_side_range,
         max_runs,
         plan,
+        yes,
         count,
         low_ratio,
         abandon,
@@ -132,7 +148,15 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
         return code;
     }
     if let Some(id) = abandon {
-        return abandon::run(abandon::AbandonArgs { target, id, json });
+        if !plan && let Err(exit) = consent::require(yes, &abandon_question(&id), "repair", json) {
+            return exit.0;
+        }
+        return abandon::run(abandon::AbandonArgs {
+            target,
+            id,
+            plan,
+            json,
+        });
     }
     // Clap requires the stream without `--abandon`, and the range without `--plan`.
     let stream = stream.unwrap_or_default();
@@ -152,11 +176,16 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
             resources,
         });
     }
+    let range = (from.unwrap_or_default(), to.unwrap_or_default());
+    let question = run_question(&stream, &range.0, &range.1, dedup);
+    if let Err(exit) = consent::require(yes, &question, "repair", json) {
+        return exit.0;
+    }
     run::run(run::RunArgs {
         target,
         stream,
-        from: from.unwrap_or_default(),
-        to: to.unwrap_or_default(),
+        from: range.0,
+        to: range.1,
         dedup,
         step: step.unwrap_or_default(),
         allow_before_start_date,
@@ -165,6 +194,23 @@ pub(crate) fn repair(args: RepairArgs) -> ExitCode {
         json,
         resources,
     })
+}
+
+/// What a person is asked before a repair runs.
+fn run_question(stream: &str, from: &str, to: &str, dedup: Option<DedupArg>) -> String {
+    let rows = match dedup {
+        Some(DedupArg::SkipExisting) => "It adds the rows that are missing",
+        _ => "Rows of that range can be replaced",
+    };
+    format!("Repair {stream} from {from} to {to}? {rows}. --plan shows the windows first.")
+}
+
+/// What a person is asked before a repair is ended.
+fn abandon_question(id: &str) -> String {
+    format!(
+        "End the repair {id}? The windows it committed stay, and what it staged and did not \
+         commit is deleted."
+    )
 }
 
 #[cfg(test)]

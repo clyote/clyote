@@ -553,6 +553,156 @@
     },
     {
       "path": [
+        "remove",
+        "pipeline"
+      ],
+      "about": "Remove a pipeline's file. Its data and state at the destination stay",
+      "takes_documents": [
+        "pipeline:writes"
+      ],
+      "effect": "deletes",
+      "arguments": [
+        {
+          "positional": "target",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": true,
+          "repeatable": false,
+          "help": "The pipeline, by name or file"
+        },
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say what would be removed and what stays, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Remove without asking. Needed without a terminal"
+        }
+      ],
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "remove",
+        "manifest"
+      ],
+      "about": "Remove a manifest of the bundle that no pipeline uses",
+      "takes_documents": [
+        "source_manifest:writes",
+        "pipeline:reads"
+      ],
+      "effect": "deletes",
+      "arguments": [
+        {
+          "positional": "id",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": true,
+          "repeatable": false,
+          "help": "The id of a manifest under `manifests/`"
+        },
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say what would be removed and what stays, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Remove without asking. Needed without a terminal"
+        }
+      ],
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "remove",
+        "stage"
+      ],
+      "about": "Remove one transform or enrich stage from a pipeline, without reformatting its file",
+      "takes_documents": [
+        "pipeline:writes"
+      ],
+      "effect": "deletes",
+      "arguments": [
+        {
+          "positional": "id",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": true,
+          "repeatable": false,
+          "help": "The id of the stage"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "The pipeline of the stage, by name or file; not needed when there is only one"
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say what would be removed and what stays, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Remove without asking. Needed without a terminal"
+        }
+      ],
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
+      ]
+    },
+    {
+      "path": [
         "list",
         "pipelines"
       ],
@@ -1743,7 +1893,14 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Resolve the range and every default, print them with the command that runs it, and write nothing"
+          "help": "Resolve the range and every default, print them with the command that runs it, and write nothing. With --abandon: say which repair would end, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Repair, or end a repair, without asking. Needed without a terminal"
         },
         {
           "long": "--count",
@@ -1802,6 +1959,10 @@
         ],
         [
           "--abandon",
+          "--count"
+        ],
+        [
+          "--abandon",
           "--dedup"
         ],
         [
@@ -1810,11 +1971,11 @@
         ],
         [
           "--abandon",
-          "--max-runs"
+          "--low-ratio"
         ],
         [
           "--abandon",
-          "--plan"
+          "--max-runs"
         ],
         [
           "--abandon",
@@ -1835,6 +1996,10 @@
         [
           "--pipeline",
           "pipeline_name"
+        ],
+        [
+          "--plan",
+          "--yes"
         ]
       ]
     },
@@ -1946,7 +2111,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
+          "help": "Arguments of `clyote ops`, as `clyote ops clean orders` passes `clean orders`"
         }
       ]
     },

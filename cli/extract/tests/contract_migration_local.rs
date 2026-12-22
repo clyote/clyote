@@ -13,7 +13,7 @@
 //! like (`support/contract_version_two.rs`).
 //!
 //! What happens after the migration is proven here too, each through the binaries: the overwrite and
-//! both deduplicating modes write on a migrated view and `clyote ops gc` keeps everything a view or
+//! both deduplicating modes write on a migrated view and `clyote ops clean` keeps everything a view or
 //! the history names and collects what nothing names; a destination with an archive of older history
 //! releases its superseded parts; a `clyote transform` stage over a migrated origin reads only the
 //! records written after the migration, and its own pipeline and output are migrated by the same
@@ -331,6 +331,8 @@ fn migrate_pipeline(
         .args(["migrate", "--json", "--pipeline"])
         .arg(pipeline)
         .args(extra)
+        // No test has a terminal to agree at.
+        .args((!extra.contains(&"--plan")).then_some("--yes"))
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .current_dir(&workspace.0)
         .output()
@@ -355,16 +357,16 @@ fn stage_entry<'a>(report: &'a Value, pipeline_id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no entry for {pipeline_id} in {report}"))
 }
 
-/// `clyote ops gc` of the raw destination: staged objects older than an hour, listed or deleted.
+/// `clyote ops clean` of the raw destination: staged objects older than an hour, listed or deleted.
 fn gc(workspace: &Workspace, binary: &Path, extra: &[&str]) -> Value {
     let output = Command::new(binary)
-        .args(["gc", "--json", "--min-age-hours", "1", "--pipeline"])
+        .args(["clean", "--json", "--min-age-hours", "1", "--pipeline"])
         .arg(bundle_pipeline(workspace))
         .args(extra)
         .env_remove("CLYOTE_CONTROL_BUCKET")
         .current_dir(&workspace.0)
         .output()
-        .expect("run clyote ops gc");
+        .expect("run clyote ops clean");
     assert_eq!(output.status.code(), Some(0), "{}", rendered(&output));
     json_of(&output)
 }
@@ -635,7 +637,7 @@ fn a_version_2_destination_is_refused_migrated_and_then_written_by_a_run() {
 
     // 3. A dry run reports the plan and writes nothing.
     let ops = ops_binary();
-    let planned = migrate(&workspace, &ops, &["--dry-run"]);
+    let planned = migrate(&workspace, &ops, &["--plan"]);
     assert_eq!(planned.status.code(), Some(0), "{}", rendered(&planned));
     let plan = json_of(&planned);
     assert_eq!(plan["status"], "planned", "{plan}");
@@ -702,7 +704,7 @@ fn a_version_2_destination_is_refused_migrated_and_then_written_by_a_run() {
 
 /// What a migrated view does under one write mode: a run overwrites it or merges into it by key,
 /// the runs of before the migration are listed with when their stream last made progress, and
-/// `clyote ops gc` collects what nothing names (a staged part under a migrated name too) and none
+/// `clyote ops clean` collects what nothing names (a staged part under a migrated name too) and none
 /// of what a view or the history names.
 fn a_migrated_destination_takes_a_run_in_mode(sync_mode: &str, write_mode: &str) {
     let workspace = Workspace::new();
@@ -803,7 +805,7 @@ fn a_migrated_destination_takes_a_run_in_mode(sync_mode: &str, write_mode: &str)
         .map(|part| part.path)
         .collect();
     let before = listing(&root);
-    let found = gc(&workspace, &ops, &[]);
+    let found = gc(&workspace, &ops, &["--plan"]);
     let listed_paths = staged_paths(&found, "found");
     assert!(
         orphans.is_subset(&listed_paths),
@@ -814,7 +816,7 @@ fn a_migrated_destination_takes_a_run_in_mode(sync_mode: &str, write_mode: &str)
         "{write_mode}: gc lists a part a view or the history names: {found}"
     );
     assert_eq!(listing(&root), before, "a listing deleted");
-    let deleted = gc(&workspace, &ops, &["--delete"]);
+    let deleted = gc(&workspace, &ops, &["--yes"]);
     assert!(
         orphans.is_subset(&staged_paths(&deleted, "deleted")),
         "{write_mode}: {deleted}"
@@ -947,7 +949,7 @@ fn a_destination_with_an_archive_is_migrated_its_superseded_parts_are_released_a
     succeeded(&clyote_run(&workspace, "third"));
     assert_eq!(view_rows(&workspace.store()).len(), 6);
     age_objects(&workspace.store(), Duration::from_secs(2 * 3600));
-    let found = gc(&workspace, &ops, &[]);
+    let found = gc(&workspace, &ops, &["--plan"]);
     let named: BTreeSet<String> = named_parts(&workspace.store(), PIPELINE)
         .into_iter()
         .map(|part| part.path)
@@ -1073,7 +1075,7 @@ fn a_transform_stage_over_a_migrated_origin_reads_only_new_records_and_its_outpu
     migrated_with(&migrate(&workspace, &ops, &[]), "migrated");
     let derived_file = workspace.0.join("derived-pipeline.yaml");
     let planned = migrated_with(
-        &migrate_pipeline(&workspace, &ops, &derived_file, &["--dry-run"]),
+        &migrate_pipeline(&workspace, &ops, &derived_file, &["--plan"]),
         "planned",
     );
     assert_eq!(
@@ -1230,7 +1232,7 @@ fn a_destination_of_a_newer_contract_version_is_refused_by_a_run_a_stage_and_the
     refused(&clyote_run(&workspace, "raw-2"));
     refused(&transform_run(&workspace, &transform, "derived-2"));
     let ops = ops_binary();
-    for extra in [&[][..], &["--dry-run"][..]] {
+    for extra in [&[][..], &["--plan"][..]] {
         let output = migrate(&workspace, &ops, extra);
         refused(&output);
         assert_eq!(output.status.code(), Some(2), "{}", rendered(&output));

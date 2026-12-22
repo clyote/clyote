@@ -76,11 +76,11 @@ $runId = '00000000-0000-0000-0000-000000000001'
 
 & $clyote show run $runId --pipeline $pipeline --json
 & $clyote ops history audit --pipeline $pipeline --json
-& $clyote ops gc --pipeline $raw --json
+& $clyote ops clean $raw --plan --json
 ```
 
-Garbage collection lists candidates by default; it deletes nothing without
-`--delete`.
+With `--plan`, `ops clean` lists the candidates and deletes nothing; without it, it asks first, and
+needs `--yes` without a terminal.
 
 If you use a DuckDB destination, use executables built with the `duckdb`
 feature. For dynamically linked executables, copy the matching Windows x86_64

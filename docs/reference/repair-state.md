@@ -360,7 +360,7 @@ A record that cannot be read or does not match the pipeline fails the settle wit
 | `clyote show run repair-r7-2` | The run as for any run, with `repair_id`. | Nothing. |
 | `clyote reset state` | Unchanged. It clears the live cursor and may release the view identity; it leaves `repairs` as they are. The next repair run then refuses with `CLY-REPAIR-NO-LIVE-CURSOR` or `CLY-REPAIR-IDENTITY-MISMATCH`, and the operator abandons the repair. | Unchanged. |
 | `clyote run` | It sees `active_run.repair_id` when its claim finds a repair holding the lease. | `repair-yield.json` in that case only. Never `repairs`. |
-| `clyote ops gc` | Unchanged. Repair objects are in the view and the history like any committed object. | Unchanged. |
+| `clyote ops clean` | Unchanged. Repair objects are in the view and the history like any committed object. | Unchanged. |
 
 No command exports state: `clyote reset state` is the one command that changes it, and a pointer that holds
 `repairs` keeps them, at version 11, through a reset. `clyote export` reads the objects

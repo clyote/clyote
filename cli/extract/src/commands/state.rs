@@ -23,18 +23,16 @@ pub(crate) struct ResetStateArgs {
 
 /// Whether the person at the terminal typed the name of the stream back; `None` without a terminal.
 fn typed_back(stream: &str) -> Option<bool> {
-    use std::io::{BufRead, IsTerminal, Write};
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
-        return None;
-    }
-    eprint!(
+    use clyote_runtime::consent::{Answer, Expect, answer};
+    let question = format!(
         "This releases the committed state of stream {stream}; its source data may be read and \
-         written again. Type the stream name to reset it: "
+         written again. Type the stream name to reset it:"
     );
-    let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    std::io::stdin().lock().read_line(&mut answer).ok()?;
-    Some(answer.trim() == stream)
+    match answer(&question, Expect::Word(stream)) {
+        Answer::Agreed => Some(true),
+        Answer::Declined => Some(false),
+        Answer::NoTerminal => None,
+    }
 }
 
 pub(crate) fn reset_state(args: ResetStateArgs) -> ExitCode {

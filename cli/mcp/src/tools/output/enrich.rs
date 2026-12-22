@@ -619,7 +619,7 @@ fn status() -> Value {
     shape
 }
 
-/// What `clyote enrich cache prune --json` prints: `summary` in `cache_prune.rs`.
+/// What `clyote ops clean --cache --json` prints: `summary` in `cache_prune.rs`.
 fn cache_prune() -> Value {
     object(
         json!({

@@ -3,54 +3,24 @@ use clap::Parser;
 
 #[test]
 fn command_accepts_plan_and_apply_without_source_execution() {
-    assert!(
-        crate::Cli::try_parse_from([
-            "clyote",
-            "repartition",
-            "plan",
-            "--pipeline",
-            "pipeline.yaml",
-            "--plan",
-            "plan.json",
-            "--stream",
-            "items"
-        ])
-        .is_ok()
-    );
-    assert!(
-        crate::Cli::try_parse_from([
-            "clyote",
-            "repartition",
-            "plan",
-            "--pipeline",
-            "pipeline.yaml",
-            "--plan",
-            "plan.json"
-        ])
-        .is_ok()
-    );
-    assert!(
-        crate::Cli::try_parse_from([
-            "clyote",
-            "repartition",
-            "apply",
-            "--pipeline",
-            "pipeline.yaml",
-            "--plan",
-            "plan.json"
-        ])
-        .is_ok()
-    );
-    assert!(
-        crate::Cli::try_parse_from([
-            "clyote",
-            "repartition",
-            "apply",
-            "--pipeline",
-            "pipeline.yaml"
-        ])
-        .is_err()
-    );
+    let parsed = |arguments: &[&str]| {
+        crate::Cli::try_parse_from(["clyote", "repartition", "orders"].iter().chain(arguments))
+            .is_ok()
+    };
+    assert!(parsed(&[
+        "--plan",
+        "--out",
+        "plan.json",
+        "--stream",
+        "items"
+    ]));
+    assert!(parsed(&["--plan"]));
+    assert!(parsed(&["--from-plan", "plan.json", "--yes"]));
+    // A plan is saved only by planning, and a saved plan takes no other limits.
+    assert!(!parsed(&["--out", "plan.json"]));
+    assert!(!parsed(&["--plan", "--from-plan", "plan.json"]));
+    assert!(!parsed(&["--from-plan", "plan.json", "--max-objects", "1"]));
+    assert!(!parsed(&["--plan", "--yes"]));
 }
 
 #[test]

@@ -45,9 +45,9 @@ fn with_january_missing(name: &str, backend: Backend) -> Scenario {
 fn repair(scenario: &Scenario, operation: &str, args: &[&str]) -> Outcome {
     let words: &[&str] = match operation {
         "plan" => &["repair", "--plan"],
-        "run" => &["repair"],
+        "run" => &["repair", "--yes"],
         "list" => &["list", "repairs"],
-        "abandon" => &["repair", "--abandon"],
+        "abandon" => &["repair", "--yes", "--abandon"],
         other => panic!("no command for the repair operation {other}"),
     };
     let mut all = words.to_vec();

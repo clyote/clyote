@@ -17,7 +17,7 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against the floci-gcp emulator (the `staging` layout in full, the `flat_parts` layout for the cases the evidence table lists). See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
-| Operations | `status`: yes. `reset state`: yes. `gc` (`clyote ops gc`): yes. `repartition` (`clyote ops repartition`): yes, Avro or Parquet, one stream in the same namespace. |
+| Operations | `status`: yes. `reset state`: yes. `ops clean`: yes. `repartition` (`clyote ops repartition`): yes, Avro or Parquet, one stream in the same namespace. |
 | Required settings | `bucket`, `format` |
 | Against a live service | A live proof ran through an operator-run smoke script. No scheduled live test runs in this repository. |
 

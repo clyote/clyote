@@ -243,7 +243,7 @@ fn a_signal_that_ends_the_sibling_ends_the_command_the_same_way() {
     // exit code.
     let install = Install::new("signal");
     install.sibling("clyote-ops", "kill -TERM $$\nsleep 5\n");
-    let output = install.clyote(&["ops", "gc"]).output().unwrap();
+    let output = install.clyote(&["ops", "clean"]).output().unwrap();
     assert_eq!(output.status.signal(), Some(15), "{:?}", output.status);
     assert_eq!(output.status.code(), None);
 }

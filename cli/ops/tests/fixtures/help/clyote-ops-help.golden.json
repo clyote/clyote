@@ -443,6 +443,13 @@
           "help": "With --compact: the most bytes one day's files may hold together (1 MiB to 4 GiB)"
         },
         {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --prune or --compact: delete without asking. Needed without a terminal"
+        },
+        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -452,27 +459,46 @@
     },
     {
       "path": [
-        "gc"
+        "clean"
       ],
-      "about": "List, or delete with --delete, staged objects no commit references",
+      "about": "Remove staged objects, raw files or cache entries nothing references",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "none",
-      "effect_flags": {
-        "--delete": "deletes"
-      },
+      "effect": "deletes",
       "reaches": [
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix collected come from it and the documents it links"
+          "help": "The Pipeline document, as `run` takes it: the pipeline ID, bucket and prefix cleaned come from it and the documents it links"
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "List what would be removed, and remove nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Remove without asking. Needed without a terminal"
         },
         {
           "long": "--min-age-hours",
@@ -506,14 +532,30 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Also collect landed raw files (`raw/<raw_path>/_files/`) that no committed row of the pipeline references. Only files last updated at least 7 days ago (or `--min-age-hours` when that is longer) are considered, and nothing is deleted unless every committed part was read to the end. Without `--delete` the files are only listed"
+          "help": "Also collect landed raw files (`raw/<raw_path>/_files/`) that no committed row of the pipeline references. Only files last updated at least 7 days ago (or `--min-age-hours` when that is longer) are considered, and nothing is removed unless every committed part was read to the end"
         },
         {
-          "long": "--delete",
+          "long": "--cache",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Delete the objects found; without it they are only listed"
+          "help": "Clean the result cache of the analysis fields instead: the entries that neither this pipeline nor a `--keep` one references. Name every pipeline that shares the destination; a project pipeline that shares it and is not named refuses the command"
+        },
+        {
+          "long": "--keep",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": true,
+          "help": "With --cache: another pipeline of the same destination, whose entries stay. Repeatable"
+        },
+        {
+          "long": "--retention-days",
+          "value_name": "DAYS",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --cache: an unreferenced entry is removed only when it was stored more than this many days ago (30 by default)"
         },
         {
           "long": "--json",
@@ -521,6 +563,32 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--cache",
+          "--files"
+        ],
+        [
+          "--cache",
+          "--max-objects"
+        ],
+        [
+          "--cache",
+          "--min-age-hours"
+        ],
+        [
+          "--cache",
+          "--timeout-seconds"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {
@@ -701,14 +769,34 @@
           "help": "Newest snapshots kept, by sequence number. Every ref's snapshot (`main`, other branches, tags) is kept as well. `main` counts among the newest when it is one of them. At least 1",
           "minimum": 1,
           "maximum": 4294967295
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say how many snapshots of each table would expire, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Expire without asking. Needed without a terminal"
         }
+      ],
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {
       "path": [
         "migrate"
       ],
-      "about": "Move a destination's data to the current output contract version, in place; --dry-run writes nothing",
+      "about": "Move a destination's data to the current output contract version, in place; --plan writes nothing",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -726,11 +814,18 @@
           "help": "The Pipeline whose destination is migrated"
         },
         {
-          "long": "--dry-run",
+          "long": "--plan",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Report what would be rewritten or renamed, and write, rename and delete nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Migrate without asking. Needed without a terminal"
         },
         {
           "long": "--timeout-seconds",
@@ -747,22 +842,35 @@
           "required": false,
           "repeatable": false
         }
+      ],
+      "conflicts": [
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {
       "path": [
-        "repartition",
-        "plan"
+        "repartition"
       ],
-      "about": "Inspect the current committed view and write a create-only local plan",
+      "about": "Rewrite a committed object stream from a saved plan, without reading the source",
       "takes_documents": [
         "pipeline:reads"
       ],
-      "effect": "writes_files",
+      "effect": "changes_state",
       "reaches": [
         "destination"
       ],
       "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
         {
           "long": "--pipeline",
           "value_name": "PIPELINE",
@@ -773,11 +881,33 @@
         },
         {
           "long": "--plan",
-          "value_name": "PLAN",
-          "value_type": "path",
-          "required": true,
+          "value_type": "boolean",
+          "required": false,
           "repeatable": false,
-          "help": "Local path to create; an existing file is never overwritten"
+          "help": "Inspect the current committed view and say what would be rewritten, writing nothing to the destination; --out saves the plan"
+        },
+        {
+          "long": "--out",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --plan: the local file to save the plan in; an existing file is never overwritten"
+        },
+        {
+          "long": "--from-plan",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Revalidate a saved plan against the destination and execute it"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --from-plan: rewrite without asking. Needed without a terminal"
         },
         {
           "long": "--stream",
@@ -856,43 +986,52 @@
           "required": false,
           "repeatable": false
         }
-      ]
-    },
-    {
-      "path": [
-        "repartition",
-        "apply"
       ],
-      "about": "Revalidate and execute a previously saved maintenance plan",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "changes_state",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it"
-        },
-        {
-          "long": "--plan",
-          "value_name": "PLAN",
-          "value_type": "path",
-          "required": true,
-          "repeatable": false
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        }
+      "conflicts": [
+        [
+          "--from-plan",
+          "--max-input-bytes"
+        ],
+        [
+          "--from-plan",
+          "--max-object-bytes"
+        ],
+        [
+          "--from-plan",
+          "--max-objects"
+        ],
+        [
+          "--from-plan",
+          "--max-output-objects"
+        ],
+        [
+          "--from-plan",
+          "--max-records"
+        ],
+        [
+          "--from-plan",
+          "--memory-bytes"
+        ],
+        [
+          "--from-plan",
+          "--plan"
+        ],
+        [
+          "--from-plan",
+          "--stream"
+        ],
+        [
+          "--from-plan",
+          "--timeout-seconds"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
       ]
     },
     {

@@ -85,6 +85,10 @@ pub mod telemetry {
     pub const NAMESPACE: &str = "clyote.";
     /// The event of an enrich stage that `clyote serve` will not run.
     pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
+    /// The spans of `clyote remove`.
+    pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
+    pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
+    pub const REMOVE_STAGE: &str = "clyote.remove.stage";
 }
 
 /// The identifiers of the documents a user writes.

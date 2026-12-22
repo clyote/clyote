@@ -87,6 +87,8 @@ with DAG(
                         "--step",
                         "{{ params.step }}",
                         "--json",
+                        # There is no terminal to ask at: the person who triggers the DAG agrees.
+                        "--yes",
                     ],
                 }
             ],

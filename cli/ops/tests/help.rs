@@ -26,8 +26,7 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
         &["history"][..],
         &["history", "audit"][..],
         &["repartition"][..],
-        &["repartition", "plan"][..],
-        &["gc"][..],
+        &["clean"][..],
     ] {
         let mut help_args = vec!["help"];
         help_args.extend_from_slice(path);
@@ -72,10 +71,10 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
         "{err}"
     );
 
-    let missing_arg = ops(&["--json", "repartition", "apply"]);
+    let missing_arg = ops(&["--json", "repartition", "--from-plan"]);
     assert_eq!(missing_arg.status.code(), Some(64));
     let parsed: Value = serde_json::from_str(&stderr(&missing_arg)).expect("JSON error");
-    assert_eq!(parsed["help"], serde_json::json!(["repartition", "apply"]));
+    assert_eq!(parsed["help"], serde_json::json!(["repartition"]));
 
     let bash = ops(&["completions", "bash"]);
     assert_eq!(bash.status.code(), Some(0));
@@ -84,7 +83,7 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
         "attachments",
         "export",
         "flat-parts",
-        "gc",
+        "clean",
         "history",
         "migrate",
         "repartition",

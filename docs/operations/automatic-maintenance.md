@@ -5,7 +5,7 @@ someone called them; with the `maintenance` block they run inside the service, o
 
 | Collector | Removes | By hand |
 | --- | --- | --- |
-| Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops gc --delete` |
+| Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops clean` |
 | Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index --collect --apply` |
 | Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]raw/<raw_path>/<raw_name>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
 
@@ -101,18 +101,18 @@ jq -c 'select(.event == "clyote_maintenance_pass") | {pipeline_id, stopped_by, f
 
 | `reason` | What it means | What to do |
 | --- | --- | --- |
-| `history_deadline_exceeded` | A reference check or listing of the collector outlasted the pass budget. Nothing was deleted. | Raise `time_budget_seconds` (at most 3600 and below `interval_seconds`). If it keeps happening, the pipeline's history is large: run `clyote ops gc --delete` once by hand. |
+| `history_deadline_exceeded` | A reference check or listing of the collector outlasted the pass budget. Nothing was deleted. | Raise `time_budget_seconds` (at most 3600 and below `interval_seconds`). If it keeps happening, the pipeline's history is large: run `clyote ops clean` once by hand. |
 | `storage_failed` | A storage call failed (a listing, a read or a deletion), including a timeout. The next pass tries again. | Check the bucket, the service account's permissions and the status of the storage service. A single pass is not an incident; a failure on every pass is. |
-| `gc_object_limit_exceeded` | A listing held more than 200000 objects, or the run index collector reached its cap of 10000 deletions in one pass. The first deletes nothing. | Run `clyote ops gc --max-objects` by hand with a larger limit; the second continues on the next pass. |
+| `gc_object_limit_exceeded` | A listing held more than 200000 objects, or the run index collector reached its cap of 10000 deletions in one pass. The first deletes nothing. | Run `clyote ops clean --max-objects` by hand with a larger limit; the second continues on the next pass. |
 | `budget_exhausted` | The pass budget ran out. A collector with this reason finished early and left the rest for the next pass; one that is `not_attempted` never started. | Raise `time_budget_seconds` if every pass ends this way; one pass is normal on a large pipeline. |
 | `cancelled` | The service was told to stop during the pass. | Nothing: the next pass after the restart continues. |
-| `other` | Any other class: control state that cannot be read, a flat parts publication still pending, a deletion that failed for a reason the store did not name. | Run `clyote ops gc` and `clyote ops flat-parts --prune` by hand to read the full diagnostic. |
+| `other` | Any other class: control state that cannot be read, a flat parts publication still pending, a deletion that failed for a reason the store did not name. | Run `clyote ops clean` and `clyote ops flat-parts --prune` by hand to read the full diagnostic. |
 
 `listed` of a collector that failed as a whole is the number of objects its listing held before the failure,
 for every collector: a listing that ran out its time or failed part way reports what it had listed, and a
 failure in a later step (the reference check, a pointer read, a deletion call) reports the whole listing. A
 failure before the first object reports `0`. The same holds for the staging collection of the Amazon S3 and
-Azure Blob Storage destinations (`clyote ops gc`), whose clients now count the objects they listed. For flat
+Azure Blob Storage destinations (`clyote ops clean`), whose clients now count the objects they listed. For flat
 parts, the objects the failed or pending prune of a stream had listed are added to `listed`. Only the count
 is reported, never an object name. A collector that stopped early still reports what it listed and deleted.
 
@@ -136,8 +136,11 @@ nothing.
 ## When to still run the commands by hand
 
 The tick lists at most 200000 objects per collector; a pipeline with more fails that collector before
-any deletion, reported in `errors`. Run `clyote ops gc --max-objects` for a larger one. Compaction
+any deletion, reported in `errors`. Run `clyote ops clean --max-objects` for a larger one. Compaction
 (`clyote ops flat-parts --compact`) is not part of the tick.
+
+By hand, `clyote ops flat-parts --prune` and `--compact` ask before they delete. A scheduler has no terminal to
+ask at, so it passes `--yes`.
 
 ## Empty views with `layout: flat_parts` (`empty_part: true`)
 

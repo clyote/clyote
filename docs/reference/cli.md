@@ -30,6 +30,9 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest from flags; `--from-openapi FILE` derives it from an OpenAPI 3 document instead. | standard output, or `--out` |
 | `clyote create manifest <name>[@<version>] --from-registry [--dir DIR] [--force]` | Downloads one published version of an official manifest into the bundle. See [`clyote create manifest --from-registry`](#clyote-create-manifest---from-registry). | `manifests/<name>/manifest.yaml` |
 | `clyote create stage [name] --pipeline P --kind transform\|enrich` | Adds one stage to a Pipeline. | the Pipeline, and a transform's SQL files |
+| `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
+| `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
+| `clyote remove stage <name> --pipeline P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
 | `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
 | `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. A local manifest under a shipped id with other bytes is marked as shadowing the shipped one. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
@@ -456,12 +459,15 @@ command, and a missing subcommand is an error (exit 64):
 | Command | What it does |
 | --- | --- |
 | `clyote repair --plan --pipeline <file> --stream <name> [--from] [--to] [--dedup] [--step] [--client-side-range] [--count] [--low-ratio] [--json]` | Resolves the defaults, prints the repair and its `run` arguments, and writes nothing. The only command that resolves a default. |
-| `clyote repair --pipeline <file> --stream <name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
+| `clyote repair --pipeline <file> --stream <name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--yes] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
 | `clyote list repairs --pipeline <file> [--json]` | Lists the repairs of the pipeline with their progress. |
-| `clyote repair --abandon --pipeline <file> <id> [--json]` | Ends a repair and keeps the windows it committed. |
+| `clyote repair --abandon --pipeline <file> <id> [--plan] [--yes] [--json]` | Ends a repair and keeps the windows it committed. |
 
 `plan` and `run` take the limit and resource flags of `clyote run`. A refusal exits 2 and names a
 `CLY-REPAIR-*` code; `run` exits 3 when its run failed and 4 when it was cancelled.
+
+A repair and `--abandon` ask before they write. Without a terminal they need `--yes`, and `--plan` says what
+would happen and writes nothing.
 
 `clyote repair` works for every incremental stream with a datetime cursor: a child, a stream with a partition router, a stream whose partitions share one cursor and an asynchronous job stream included (see [Streams with partitions](repair.md#streams-with-partitions)). `--client-side-range` is for an API that takes no window start or end: each partition is read to the present in one window and only the rows of the range are kept. Incrementing and sync-token cursors, full refresh, `files` blocks and sources that are not APIs are refused with `CLY-REPAIR-CURSOR-UNSUPPORTED` or `CLY-REPAIR-STREAM-UNSUPPORTED`.
 
@@ -499,8 +505,9 @@ The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage 
 
 ## Operator commands
 
-`clyote ops` (`clyote ops`) provides `export`, `history`, `gc`, `repartition`, `migrate`, `attachments`,
-and `flat-parts`.
+`clyote ops` (`clyote ops`) provides `clean`, `export`, `history`, `repartition`, `migrate`, `iceberg`,
+`attachments`, and `flat-parts`. A command that deletes or rewrites asks first at a terminal and needs `--yes`
+elsewhere.
 
 With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote transform` and `clyote enrich` except `help` and
 `completions` is one span, one count and one `clyote_command_finished` event, once: a command that failed carries its exit code by
@@ -543,16 +550,17 @@ destination recorded as version 2 is refused by runs, repairs and the companions
 
 ```sh
 # Report what would change; writes nothing
-clyote ops migrate --pipeline pipeline.yaml --dry-run
+clyote ops migrate --pipeline pipeline.yaml --plan
 
-# Migrate, and print the report as one JSON object
-clyote ops migrate --pipeline pipeline.yaml --json
+# Migrate without being asked, and print the report as one JSON object
+clyote ops migrate --pipeline pipeline.yaml --yes --json
 ```
 
 | Flag | Contract |
 |---|---|
 | `--pipeline PATH` | Required. Path to the Pipeline document. A stage the document declares (`transform` for `clyote transform`, `enrich` for `clyote enrich`) is migrated with it: the stage's own pipeline `<stage>` and the output pipeline `<stage>--<table>` of each of its output tables. Give the file that declares the stage; there is no flag for a stage. |
-| `--dry-run` | Open the destination for reading, report what each stream would get, and write nothing: no part, no pointer, no version record, no rename. |
+| `--plan` | Open the destination for reading, report what each stream would get, and write nothing: no part, no pointer, no version record, no rename. |
+| `--yes` | Migrate without asking. Without it the command asks at a terminal, and without a terminal it exits `64`. |
 | `--timeout-seconds N` | Deadline of each storage call, from `1` to `604800` (default: `3600`). |
 | `--json` | Print the report as one JSON object: `status`, `from_version`, `to_version`, `mode`, `steps` (one entry per version step with its streams, and `parts_settled`, the number of superseded parts of an earlier attempt that the step deleted, only when it is more than zero) and `steps_remaining` for the Pipeline's own destination, and `stages`, a list with one object of the same fields for each pipeline of each stage, with `tool` (`transform` or `enrich`), `stage`, `table` (`null` for the stage's own pipeline) and `pipeline_id`. A stage whose destination type no stage writes to has `status` `skipped` and its `code`. The list is empty when the document declares no stage. |
 
@@ -561,7 +569,7 @@ column renamed under a new commit, publishing the pointer atomically, recording 
 deleting the old parts last. Tables (DuckDB, PostgreSQL, MySQL, SQL Server, BigQuery, Snowflake,
 Redshift, ClickHouse, Databricks) are migrated with `ALTER TABLE … RENAME COLUMN`, and a Google Sheets
 tab by renaming its header cell. The command is idempotent and resumable:
-run it again after a crash and it finishes what is left. `status` is `migrated`, `planned` (dry run),
+run it again after a crash and it finishes what is left. `status` is `migrated`, `planned` (`--plan`),
 `current` (nothing to do) or `new` (the destination holds nothing and is created as the current
 version). See [Existing data](output-contract.md#existing-data) for each destination type and for
 the destinations that are refused with `CLY-CONTRACT-MIGRATION-UNSUPPORTED`.
