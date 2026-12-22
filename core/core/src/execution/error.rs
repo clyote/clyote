@@ -1008,6 +1008,10 @@ pub fn retry_class(
         ) => "input",
         Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
+        // The SQL names what it names until somebody writes it another way.
+        Some(
+            "CLY-QUERY-SQL-INVALID" | "CLY-QUERY-TABLE-AMBIGUOUS" | "CLY-QUERY-TABLE-UNKNOWN",
+        ) => "input",
         Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",
         // The stage's refusals: a deadline or a cancellation may pass the next time; a limit or a
         // destination setting stays until it is changed; the SQL and the rows stay until fixed.

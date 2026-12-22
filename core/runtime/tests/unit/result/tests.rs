@@ -550,3 +550,36 @@ fn a_piped_run_says_the_rows_of_each_stream_and_only_paths_that_exist() {
     assert!(!said.contains("Committed output"), "{said}");
     assert!(said.contains("Stored in: "), "{said}");
 }
+
+/// A refusal whose diagnostic carries the failure's own code is printed once.
+#[test]
+fn a_failure_said_by_its_own_diagnostic_is_not_said_twice() {
+    let code = "CLY-QUERY-SQL-INVALID";
+    let failure = ValidationFailure(vec![clyote_core::diagnostic(
+        code,
+        "query",
+        "",
+        "There is no column `nme`.",
+    )]);
+    let mut console = Collect::default();
+    print_run_error(&mut console, false, None, None, code, Some(failure));
+    let said = console.stderr;
+    assert!(
+        said.starts_with(&format!("{code} [query] There is no column `nme`.\n")),
+        "{said}"
+    );
+    assert_eq!(said.matches("Action: ").count(), 1, "{said}");
+}
+
+#[test]
+fn a_table_name_the_query_cannot_take_is_not_retryable() {
+    for code in [
+        "CLY-QUERY-SQL-INVALID",
+        "CLY-QUERY-TABLE-AMBIGUOUS",
+        "CLY-QUERY-TABLE-UNKNOWN",
+    ] {
+        let value = run_error_value(None, None, code, None, None);
+        assert_eq!(value["retry_class"], "input", "{value}");
+        assert_eq!(value["retryable"], false, "{value}");
+    }
+}
