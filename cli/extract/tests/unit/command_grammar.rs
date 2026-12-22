@@ -1,0 +1,292 @@
+//! The grammar of the `clyote` command, proven on the tree a person sees: a verb first, one verb per
+//! action, no synonym, no vendor name, one meaning per option, and an answer for each old name.
+//!
+//! The tree of `clyote` comes from the parser. The commands another surface runs come from that
+//! surface's golden `help --json`, filtered as `help` filters them.
+use std::collections::{BTreeMap, BTreeSet};
+
+use clap::CommandFactory;
+use serde_json::Value;
+
+use crate::{COMMAND_ANNOTATIONS, Cli};
+
+/// The first word of every command.
+const VERBS: &[&str] = &[
+    "create",
+    "list",
+    "show",
+    "detect",
+    "infer",
+    "validate",
+    "check",
+    "sample",
+    "run",
+    "serve",
+    "status",
+    "export",
+    "repair",
+    "reset",
+    "enrich",
+    "ops",
+    "mcp",
+    "explain",
+    "completions",
+    "help",
+];
+
+/// Words that would say again what a verb says.
+const SYNONYMS: &[&str] = &[
+    "delete",
+    "describe",
+    "inspect",
+    "add",
+    "import",
+    "prune",
+    "gc",
+    "pull",
+    "uninstall",
+    "discover",
+    "dry-run",
+];
+
+/// Commands that still carry such a word, until one `ops` command takes both.
+const PENDING: &[&str] = &["ops gc", "enrich cache prune"];
+
+/// Vendors, clouds and storage formats, which shared help does not name. A command may say its own
+/// words.
+const VENDORS: &[&str] = &[
+    "Amazon",
+    "Anthropic",
+    "Avro",
+    "AWS",
+    "Azure",
+    "BigQuery",
+    "ClickHouse",
+    "Claude",
+    "Cloud Run",
+    "Cloud Storage",
+    "Databricks",
+    "DuckDB",
+    "GCP",
+    "GCS",
+    "Google",
+    "Iceberg",
+    "Kafka",
+    "MySQL",
+    "OpenAI",
+    "ORC",
+    "Parquet",
+    "PostgreSQL",
+    "Postgres",
+    "Pub/Sub",
+    "Redshift",
+    "S3",
+    "Snowflake",
+    "SQL Server",
+    "Vertex",
+];
+
+/// The options rule 6 names, and `--pipeline`: each takes the same kind of value everywhere.
+const SHARED: &[&str] = &[
+    "--pipeline",
+    "--stream",
+    "--stage",
+    "--plan",
+    "--yes",
+    "--force",
+    "--json",
+    "--show",
+];
+
+/// Where one of them is written another way: `--stream NAME=PATH` declares a stream of a new
+/// manifest, and `create pipeline` still takes the new pipeline's name as `--pipeline`.
+const WRITTEN_APART: &[(&str, &str)] = &[
+    ("create manifest", "--stream"),
+    ("create pipeline", "--pipeline"),
+    // The file of a repartition plan, until `ops` takes `--plan` as the rest do.
+    ("ops repartition plan", "--plan"),
+    ("ops repartition apply", "--plan"),
+];
+
+/// Commands whose second word is a thing that is spelled like a verb: one run.
+const THINGS: &[&str] = &["show run"];
+
+/// One command: its words, and what `help --json` says of it.
+struct Entry {
+    words: Vec<String>,
+    about: String,
+    arguments: Vec<Value>,
+}
+
+impl Entry {
+    fn path(&self) -> String {
+        self.words.join(" ")
+    }
+}
+
+fn entries(surface: Option<&str>, tree: &Value, listed: impl Fn(&[String]) -> bool) -> Vec<Entry> {
+    tree["commands"]
+        .as_array()
+        .expect("commands")
+        .iter()
+        .filter_map(|command| {
+            let path: Vec<String> = command["path"]
+                .as_array()
+                .expect("a path")
+                .iter()
+                .map(|word| word.as_str().expect("a word").to_owned())
+                .collect();
+            listed(&path).then(|| Entry {
+                words: surface.map(str::to_owned).into_iter().chain(path).collect(),
+                about: command["about"].as_str().unwrap_or_default().to_owned(),
+                arguments: command["arguments"].as_array().cloned().unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+fn tree() -> Vec<Entry> {
+    let built = clyote_runtime::help::build_tree(&Cli::command(), COMMAND_ANNOTATIONS)
+        .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let built = serde_json::to_value(&built).expect("a tree serializes");
+    let mut all = entries(None, &built, |_| true);
+    let ops: Value = serde_json::from_str(include_str!(
+        "../../../ops/tests/fixtures/help/clyote-ops-help.golden.json"
+    ))
+    .expect("the golden of ops");
+    all.extend(entries(Some("ops"), &ops, |path| {
+        !matches!(path[0].as_str(), "completions" | "help" | "export")
+    }));
+    let enrich: Value = serde_json::from_str(include_str!(
+        "../../../enrich/tests/fixtures/help/enrich-help.golden.json"
+    ))
+    .expect("the golden of enrich");
+    all.extend(entries(Some("enrich"), &enrich, |path| {
+        matches!(path[0].as_str(), "eval" | "taxonomy" | "ledger" | "cache")
+    }));
+    all
+}
+
+#[test]
+fn every_command_starts_with_a_verb_of_the_grammar() {
+    for entry in tree() {
+        assert!(VERBS.contains(&entry.words[0].as_str()), "{}", entry.path());
+    }
+}
+
+#[test]
+fn no_command_says_a_verb_with_another_word() {
+    let mut found = BTreeSet::new();
+    for entry in tree() {
+        if entry
+            .words
+            .iter()
+            .any(|word| SYNONYMS.contains(&word.as_str()))
+        {
+            found.insert(entry.path());
+        }
+    }
+    let pending: BTreeSet<String> = PENDING.iter().map(|path| (*path).to_owned()).collect();
+    assert_eq!(found, pending);
+}
+
+#[test]
+fn a_verb_is_in_one_place() {
+    for entry in tree() {
+        if THINGS.contains(&entry.path().as_str()) {
+            continue;
+        }
+        for word in &entry.words[1..] {
+            assert!(
+                !VERBS.contains(&word.as_str()),
+                "`{}` repeats the verb `{word}`",
+                entry.path()
+            );
+        }
+    }
+}
+
+/// Whether `text` says `name` as a word of its own.
+fn names(text: &str, name: &str) -> bool {
+    let joins = |character: Option<char>| character.is_some_and(char::is_alphanumeric);
+    text.match_indices(name).any(|(at, _)| {
+        !joins(text[..at].chars().next_back()) && !joins(text[at + name.len()..].chars().next())
+    })
+}
+
+#[test]
+fn shared_help_names_no_vendor_and_no_format() {
+    let mut found = Vec::new();
+    for entry in tree() {
+        let texts = std::iter::once(entry.about.as_str()).chain(
+            entry
+                .arguments
+                .iter()
+                .filter_map(|argument| argument["help"].as_str()),
+        );
+        for text in texts {
+            for vendor in VENDORS {
+                let own = entry
+                    .words
+                    .iter()
+                    .any(|word| word.eq_ignore_ascii_case(vendor));
+                if !own && names(text, vendor) {
+                    found.push(format!("`{}` names {vendor}: {text}", entry.path()));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn a_shared_option_has_one_meaning() {
+    let mut kinds: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for entry in tree() {
+        for argument in &entry.arguments {
+            let Some(long) = argument["long"].as_str() else {
+                continue;
+            };
+            if !SHARED.contains(&long) || WRITTEN_APART.contains(&(entry.path().as_str(), long)) {
+                continue;
+            }
+            let kind = argument["value_type"].as_str().unwrap_or_default();
+            // A file and its name are one meaning.
+            let kind = if long == "--pipeline" { "path" } else { kind };
+            kinds
+                .entry(long.to_owned())
+                .or_default()
+                .entry(kind.to_owned())
+                .or_insert_with(|| entry.path());
+        }
+    }
+    for (long, found) in kinds {
+        assert_eq!(found.len(), 1, "{long}: {found:?}");
+    }
+}
+
+#[test]
+fn each_old_name_answers_with_a_command_that_exists() {
+    let paths: BTreeSet<String> = tree().iter().map(Entry::path).collect();
+    // A word that only groups others, such as `show`, is a command too.
+    let exists = |words: &[&str]| {
+        let path = words.join(" ");
+        paths
+            .iter()
+            .any(|known| *known == path || known.starts_with(&format!("{path} ")))
+    };
+    for (old, new) in clyote_runtime::renamed::RENAMED {
+        let words: Vec<&str> = new
+            .split_whitespace()
+            .take_while(|word| !word.starts_with('-'))
+            .collect();
+        assert!(
+            exists(&words),
+            "`{old}` answers `{new}`, which is no command"
+        );
+        assert!(
+            !paths.contains(*old),
+            "`{old}` is in the table and is still a command"
+        );
+    }
+}

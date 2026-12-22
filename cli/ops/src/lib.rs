@@ -59,7 +59,7 @@ enum Command {
     Export(ExportArgs),
     /// Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names.
     FlatParts(FlatPartsArgs),
-    /// List, or delete with --delete, staged GCS objects no commit references.
+    /// List, or delete with --delete, staged objects no commit references.
     Gc(GcArgs),
     /// Verify a pipeline's pointer and archive chain, or repair its run index.
     History(HistoryArgs),

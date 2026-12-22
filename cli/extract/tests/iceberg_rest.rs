@@ -1355,7 +1355,7 @@ fn iceberg_publishes_each_stream_to_its_own_table() {
     assert_eq!(commits("ice_orders").len(), 2);
 }
 
-// The maintenance command, `clyote iceberg maintain`, over the same in-memory REST catalog. A run
+// The maintenance command, `clyote ops iceberg`, over the same in-memory REST catalog. A run
 // publishes generations through the append path, so the table holds real snapshots to expire.
 
 /// The table the maintenance tests publish to, and the path its commits go to.
@@ -1471,7 +1471,7 @@ fn publish_generations(
     }
 }
 
-/// `clyote iceberg maintain` over the REST fake, with the given retention: everything it reports.
+/// `clyote ops iceberg` over the REST fake, with the given retention: everything it reports.
 fn maintain_report(
     catalog: &Tables,
     loaded: &ValidatedConfiguration,

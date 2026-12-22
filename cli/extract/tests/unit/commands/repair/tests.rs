@@ -125,7 +125,7 @@ fn the_command_repeats_the_arguments_exactly() {
     let mut arguments = arguments();
     assert_eq!(
         arguments.command(),
-        "clyote repair run --pipeline 'pipelines/example items/pipeline.yaml' --stream items \\\n    --from 2026-01-01T00:00:00Z --to 2026-01-31T00:00:00Z --dedup replace --step P10D"
+        "clyote repair 'pipelines/example items/pipeline.yaml' --stream items \\\n    --from 2026-01-01T00:00:00Z --to 2026-01-31T00:00:00Z --dedup replace --step P10D"
     );
     arguments.allow_before_start_date = true;
     assert!(
@@ -470,7 +470,7 @@ fn the_plan_says_which_repair_its_arguments_continue() {
             "Windows: 3 windows of P10D (the manifest's step), on cursor field updated_at"
         )
     );
-    assert!(text.contains("Run this repair with:\n  clyote repair run --pipeline"));
+    assert!(text.contains("Run this repair with:\n  clyote repair "));
 }
 
 #[test]

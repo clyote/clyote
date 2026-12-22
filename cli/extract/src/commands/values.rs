@@ -1,5 +1,5 @@
 //! What a manifest's `config_schema` asks a Pipeline to fill, as `source describe` and
-//! `destination describe` print it and as `pipeline create` reads it. One reading of the schema
+//! `destination describe` print it and as `create pipeline` reads it. One reading of the schema
 //! serves both, so the flags the describe output names are the flags the creation command takes.
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;

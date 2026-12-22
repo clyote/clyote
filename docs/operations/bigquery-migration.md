@@ -8,9 +8,9 @@ not a production-support claim.
 
 ## Configure a project
 
-Start from `clyote pipeline create --pipeline pokeapi-bigquery-example --source pokeapi
+Start from `clyote create pipeline --pipeline pokeapi-bigquery-example --source pokeapi
 --destination bigquery` with `--destination-value` for `project_id`, `dataset_id` and `location`
-(see [`clyote pipeline create`](../reference/cli.md#clyote-pipeline-create)), then set the write
+(see [`clyote create pipeline`](../reference/cli.md#clyote-create-pipeline)), then set the write
 mode and `output.table_prefix` in the generated `pipeline.yaml` to the intended BigQuery resources.
 The Pipeline below holds the same values. The PokeAPI example
 writes the `name` and `url` fields returned by the list endpoint.
@@ -129,7 +129,7 @@ any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a t
 written under an earlier naming scheme and a changed `project_id`,
 `dataset_id`, or `table_prefix`. Clyote never renames, migrates, or silently
 re-points such a stream: keeping its cursor would move it onto an empty table
-and lose history. The only adoption step is `clyote state reset` for the
+and lose history. The only adoption step is `clyote reset state` for the
 stream. It clears the cursor and the committed table reference together, and
 the next run re-syncs into the deployment-and-pipeline-scoped table. The old
 table is left untouched.

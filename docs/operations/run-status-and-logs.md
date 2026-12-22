@@ -1,16 +1,16 @@
 # Run status and Cloud Run logs
 
-`clyote status` is a read-only lookup scoped to the pipeline's commit pointer. It
-requires the Pipeline document (`--pipeline`) and, to look up one run, its logical Run ID (`--run-id`).
-Without `--run-id` it lists the newest runs instead (see [the list](#listing-the-newest-runs)).
+`clyote status` shows the last run of a pipeline, `clyote show run <run-id>` one run by its logical
+Run ID, and `clyote list runs` the newest ones (see [the list](#listing-the-newest-runs)). All three are
+read-only lookups scoped to the pipeline's commit pointer, and take the Pipeline by name or file.
 The pipeline ID and control location (GCS bucket and prefix, BigQuery control bucket,
 or local DuckDB database path) are read from the Pipeline document. A pipeline with no commit
 pointer there is refused with `pipeline_not_found` (exit 2), never reported as an unknown run:
 
 ```sh
-cargo run --locked -p clyote -- status \
+cargo run --locked -p clyote -- show run \
+  00000000-0000-5000-8000-000000000000 \
   --pipeline PIPELINE_FILE \
-  --run-id 00000000-0000-5000-8000-000000000000 \
   --json
 ```
 
@@ -158,7 +158,7 @@ for the compatibility and replay guidance.
 ## Listing the newest runs
 
 ```sh
-clyote status --pipeline PIPELINE_FILE --limit 20 --json
+clyote list runs --pipeline PIPELINE_FILE --limit 20 --json
 ```
 
 The list holds up to `--limit` runs (1 to 100, default 10), newest first, each with `run_id`,
@@ -168,7 +168,7 @@ terminal record of each listed run, and the archive segments only when the point
 holds fewer runs than asked for. A run that found nothing new stores no record, so it is not listed.
 `exit_code` is derived from the stored outcome (`succeeded` 0, `failed` 3, `cancelled` 4) and is not
 a stored field. For the committed state of each stream (the last run, the output schema and the
-cursor) use `clyote state show --pipeline PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
+cursor) use `clyote show state --pipeline PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
 
 ## Runs with nothing new
 
@@ -569,7 +569,7 @@ that ends on a mapping code counts under `error_class` `other` (see
 
 ## Reset one stream cursor
 
-Use `clyote state reset` only when you intend to replay an incremental stream, or to let it continue under a
+Use `clyote reset state` only when you intend to replay an incremental stream, or to let it continue under a
 new identity (see [Continuing under a new identity](#continuing-under-a-new-identity)). The stored key is the
 JSON tuple `[namespace-or-null, stream-name]`; the confirmation value must exactly match that serialized key.
 Reset refuses any pipeline with an active run, including one whose lease deadline has passed.
@@ -588,10 +588,10 @@ exact stream key, and timestamp in the same generation-fenced update, without re
 value.
 
 ```sh
-cargo run --locked -p clyote -- state reset \
+cargo run --locked -p clyote -- reset state \
   --pipeline PIPELINE_FILE \
-  --stream-key items \
-  --confirm items
+  --stream items \
+  --yes
 ```
 
 The command prints what the reset cleared for the stream, for the audit record:

@@ -59,9 +59,10 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         dir,
     } = args;
     if flags.id.is_none() && from_openapi.is_none() {
+        let cli = clyote_core::product::command::CLI;
         eprintln!(
-            "error: `{} create manifest` needs a NAME.",
-            clyote_core::product::command::CLI
+            "error: `{cli} create manifest` needs a NAME.\n\nRun '{cli} help create manifest' \
+             for its arguments."
         );
         return ExitCode::from(EXIT_USAGE);
     }

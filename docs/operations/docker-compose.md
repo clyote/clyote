@@ -11,7 +11,7 @@
 | Service | What it does |
 | --- | --- |
 | `postgres` | PostgreSQL 17 with the database `clyote`, the role `clyote` and a volume for its data. It is ready when `pg_isready` answers. |
-| `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `clyote pipeline create`, then exits. |
+| `create` | Writes the Pipeline `pokeapi-postgres` into the `bundle` volume with `clyote create pipeline`, then exits. |
 | `run` | Runs `clyote run` on that Pipeline once the `create` service has completed, then exits. |
 
 `create` and `run` use one image, built from `deploy/Dockerfile` with `CLYOTE_FEATURES=http,postgres-destination`, the slim binary with extract and load alone: the [HTTP source](../reference/sources/api.md) and the [PostgreSQL destination](../reference/destinations/postgres.md), which are separate [build features](build-features.md). The image runs as the user `clyote` and holds the bundled manifests under `/usr/share/clyote/manifests/`, so `--source pokeapi` finds the PokeAPI manifest ([release image](release-image.md)).

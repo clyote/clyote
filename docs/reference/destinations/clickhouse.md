@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: refused; removal: refused; widening: refused. See [schema drift](../schema-drift.md). |
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: reads the control table. `state reset`: not verified for this destination. `gc`: no. `repartition`: no. |
+| Operations | `status`: reads the control table. `reset state`: not verified for this destination. `gc`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
 | Against a live service | Tested against statement-recording fakes and not run against a ClickHouse server in this release candidate. |
 

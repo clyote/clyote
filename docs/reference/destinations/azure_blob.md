@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against the floci-az emulator; not run against Azure Blob Storage. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
-| Operations | `status`: yes. `state reset`: yes. `gc` (`clyote ops gc`): no. `repartition` (`clyote ops repartition`): no. |
+| Operations | `status`: yes. `reset state`: yes. `gc` (`clyote ops gc`): no. `repartition` (`clyote ops repartition`): no. |
 | Required settings | `container`, `format`, `account` |
 | Against a live service | Tested against the floci-az emulator. Not run against Microsoft Azure. |
 

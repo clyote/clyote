@@ -358,7 +358,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Write each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file under this directory, grouped in one folder per stream. Refuses to overwrite an existing file"
+          "help": "Write each committed part as a plain file, in its own format, under this directory, grouped in one folder per stream. Refuses to overwrite an existing file"
         },
         {
           "long": "--jsonl",
@@ -423,7 +423,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Also compact each closed day of each stream into one Parquet file"
+          "help": "Also compact each closed day of each stream into one file"
         },
         {
           "long": "--closed-before",
@@ -454,7 +454,7 @@
       "path": [
         "gc"
       ],
-      "about": "List, or delete with --delete, staged GCS objects no commit references",
+      "about": "List, or delete with --delete, staged objects no commit references",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -625,7 +625,7 @@
           "default": "3600",
           "required": false,
           "repeatable": false,
-          "help": "With --collect, the longest lease any run of the pipeline can hold (1 to 604800 seconds): a DuckDB or BigQuery run holds its run deadline plus a minute, an object run 90 seconds. Set it to the longest in use"
+          "help": "With --collect, the longest lease any run of the pipeline can hold (1 to 604800 seconds): a run into a table destination holds its run deadline plus a minute, an object run 90 seconds. Set it to the longest in use"
         },
         {
           "long": "--max-deletes",

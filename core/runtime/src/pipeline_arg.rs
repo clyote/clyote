@@ -129,8 +129,7 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
 /// The `kind` the document at `path` declares; `None` when it cannot be read or declares none.
 #[must_use]
 pub fn declared_kind(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
-    let document = clyote_core::parse_config_yaml(&bytes).ok()?;
+    let document = clyote_core::documents::read_document_value(path, "pipeline").ok()?;
     Some(document.get("kind")?.as_str()?.to_owned())
 }
 
@@ -156,7 +155,7 @@ fn refuse_unknown(name: &str, names: &[String], json: bool) {
     let message = if names.is_empty() {
         format!(
             "no pipeline named `{name}`: there is none in {PIPELINES}/ or in the configuration \
-             directory. Create one with `{} pipeline create`, or pass the path of its file.",
+             directory. Create one with `{} create pipeline`, or pass the path of its file.",
             clyote_core::product::command::CLI
         )
     } else {

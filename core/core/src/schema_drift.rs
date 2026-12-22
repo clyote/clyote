@@ -36,7 +36,7 @@ pub const POLICY_FIELD: &str = "schema_drift";
 
 /// What the operator does about a refused change of the stream's key or cursor, or a breaking
 /// type change.
-const BREAKING_ACTION: &str = "Reset the stream with clyote state reset --pipeline <file> --stream-key <key> --confirm <key> and run it as a refresh, or write it under a new stream name.";
+const BREAKING_ACTION: &str = "Reset the stream with clyote reset state <pipeline> --stream <key> and run it as a refresh, or write it under a new stream name.";
 
 /// How a difference between the committed schema and the current one is classified.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -735,7 +735,7 @@ impl Change {
                     self.field,
                     new.unwrap_or("unknown")
                 ),
-                "Set schema_drift.additive to apply, or reset the stream with clyote state reset --pipeline <file> --stream-key <key> --confirm <key> and run it as a refresh.".to_owned(),
+                "Set schema_drift.additive to apply, or reset the stream with clyote reset state <pipeline> --stream <key> and run it as a refresh.".to_owned(),
             ),
             (DriftClass::Removal, false) => (
                 format!(
@@ -751,7 +751,7 @@ impl Change {
                     self.field,
                     old.unwrap_or("unknown")
                 ),
-                "Declare the field again, set schema_drift.removal to keep (a destination that lists it), or reset the stream with clyote state reset --pipeline <file> --stream-key <key> --confirm <key> and run it as a refresh.".to_owned(),
+                "Declare the field again, set schema_drift.removal to keep (a destination that lists it), or reset the stream with clyote reset state <pipeline> --stream <key> and run it as a refresh.".to_owned(),
             ),
             (DriftClass::Widening, false) => (
                 format!(
@@ -771,7 +771,7 @@ impl Change {
                     new.unwrap_or("unknown"),
                     self.widening_exactness()
                 ),
-                "Set schema_drift.widening to apply (a destination that supports it), declare the old type again, or reset the stream with clyote state reset --pipeline <file> --stream-key <key> --confirm <key> and run it as a refresh.".to_owned(),
+                "Set schema_drift.widening to apply (a destination that supports it), declare the old type again, or reset the stream with clyote reset state <pipeline> --stream <key> and run it as a refresh.".to_owned(),
             ),
             (DriftClass::Breaking, _) => {
                 let what = match (old, new) {
@@ -917,7 +917,7 @@ impl UndeclaredFields {
             outcome: if refused { "refused" } else { "reported" }.to_owned(),
             message,
             action: if refused {
-                "Declare the fields in the stream's schema (clyote manifest infer-schema --write reads them from a sample), or set schema_drift.undeclared to warn or ignore.".to_owned()
+                "Declare the fields in the stream's schema (clyote infer schema --write reads them from a sample), or set schema_drift.undeclared to warn or ignore.".to_owned()
             } else {
                 String::new()
             },

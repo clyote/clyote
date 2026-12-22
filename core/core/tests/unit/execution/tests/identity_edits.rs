@@ -391,7 +391,11 @@ fn a_changed_cursor_field_that_still_reads_the_stored_value_continues_and_says_s
         "{}",
         warned[0].message
     );
-    assert!(warned[0].action.contains("clyote repair plan"));
+    assert!(
+        warned[0]
+            .action
+            .contains("clyote repair <pipeline.yaml> --plan")
+    );
     let changed = crate::commit::identity_change::take_changed();
     let changed_stream = changed
         .iter()

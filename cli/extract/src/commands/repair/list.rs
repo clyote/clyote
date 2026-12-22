@@ -39,7 +39,7 @@ fn execute(mut args: ListArgs, console: &mut dyn Console) -> u8 {
     let _snapshot = match snapshot_pipeline(&mut args.target.pipeline) {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            console.err(&format!("clyote repair list configuration: {error}"));
+            console.err(&format!("clyote list repairs configuration: {error}"));
             return clyote_runtime::exit::EXIT_NOT_STARTED;
         }
     };

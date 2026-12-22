@@ -85,7 +85,7 @@ struct Type {
     checkpoint: &'static str,
     /// Whether the rows it writes carry the control columns.
     control_columns: bool,
-    /// Whether the adapter publishes a connection specification (`clyote destination describe`).
+    /// Whether the adapter publishes a connection specification (`clyote show destination`).
     specification: bool,
     /// Whether an incremental stream needs a `control` location in the document.
     needs_control_for_incremental: bool,
@@ -459,7 +459,7 @@ fn compiled_native_specs_validate_independent_configuration_fixtures() {
     let fixture = Fixture::new();
     for kind in compiled_types() {
         let id = kind.id;
-        let output = cli(&["destination", "describe", id, "--json"]);
+        let output = cli(&["show", "destination", id, "--json"]);
         assert!(output.status.success(), "{id}: {:?}", output.stderr);
         let described: Value = serde_json::from_slice(&output.stdout).unwrap();
         let spec = described["specification"].clone();
@@ -748,7 +748,7 @@ fn every_output_format_of_an_object_destination_has_the_same_write_mode_contract
 }
 
 /// Every directory of `destinations/` names a destination type some documented build writes to:
-/// `clyote destination describe` reports it available when its feature is compiled. A type the release
+/// `clyote show destination` reports it available when its feature is compiled. A type the release
 /// reports as unavailable has no writer in any build, so it is checked separately below. A
 /// descriptor with no writer behind it fails here.
 #[test]
@@ -775,7 +775,7 @@ fn every_shipped_destination_directory_names_a_type_with_a_writer() {
         let descriptor = std::fs::read_to_string(root.join(kind).join("manifest.yaml")).unwrap();
         assert!(descriptor.contains(&format!("\nid: {kind}\n")), "{kind}");
         if compiled {
-            let output = cli(&["destination", "describe", kind, "--json"]);
+            let output = cli(&["show", "destination", kind, "--json"]);
             assert!(
                 output.status.success(),
                 "{kind}: {}",
@@ -794,7 +794,7 @@ fn every_shipped_destination_directory_names_a_type_with_a_writer() {
             descriptor.contains(&format!("\nmessage: {message}\n")),
             "{kind}"
         );
-        let output = cli(&["destination", "describe", kind, "--json"]);
+        let output = cli(&["show", "destination", kind, "--json"]);
         assert!(output.status.success(), "{kind}: describe still answers");
         let described: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(

@@ -1,9 +1,9 @@
 #![cfg(all(feature = "http", feature = "localfs"))]
-//! `clyote manifest create` through the binary: the manifest it writes goes the whole way a first
+//! `clyote create manifest` through the binary: the manifest it writes goes the whole way a first
 //! connector goes, against a local server that answers on `127.0.0.1` (the Pipeline lists that
-//! host in `network.insecure_http_hosts`, as a test of plain HTTP must): `pipeline create` with a
-//! local destination, `manifest detect-pagination`, `manifest infer-schema`, `validate`, `check`
-//! and `read`. Every command runs under a hard timeout.
+//! host in `network.insecure_http_hosts`, as a test of plain HTTP must): `create pipeline` with a
+//! local destination, `detect pagination`, `infer schema`, `validate`, `check`
+//! and `sample --all`. Every command runs under a hard timeout.
 //!
 //! The API, its host and its fields are invented.
 
@@ -239,11 +239,10 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     let created = clyote(
         &workspace,
         &[
-            "manifest",
             "create",
-            "--id",
+            "manifest",
             "orders-api",
-            "--base-url",
+            "--url",
             "https://api.example.test/v1/",
             "--auth",
             "bearer",
@@ -260,7 +259,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
             "--report-json",
         ],
     );
-    let text = succeeded(&created, "manifest create");
+    let text = succeeded(&created, "create manifest");
     let report: Value = serde_json::from_str(text.trim()).unwrap();
     assert_eq!(report["status"], "ok");
     assert_eq!(report["secrets"], serde_json::json!(["api_token"]));
@@ -281,11 +280,10 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     let again = clyote(
         &workspace,
         &[
-            "manifest",
             "create",
-            "--id",
+            "manifest",
             "orders-api",
-            "--base-url",
+            "--url",
             "https://api.example.test/v1/",
             "--stream",
             "orders=orders",
@@ -301,8 +299,8 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     let pipeline = clyote(
         &workspace,
         &[
-            "pipeline",
             "create",
+            "pipeline",
             "--pipeline",
             "orders",
             "--source",
@@ -320,7 +318,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
             "--yes",
         ],
     );
-    succeeded(&pipeline, "pipeline create");
+    succeeded(&pipeline, "create pipeline");
     assert!(server.requests().is_empty(), "creating contacted the API");
 
     // The test API is plain HTTP on loopback: the Pipeline lists it, as a test must.
@@ -346,8 +344,8 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     let detected = clyote(
         &workspace,
         &[
-            "manifest",
-            "detect-pagination",
+            "detect",
+            "pagination",
             "--pipeline",
             PIPELINE,
             "--stream",
@@ -355,7 +353,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
             "--write",
         ],
     );
-    succeeded(&detected, "manifest detect-pagination");
+    succeeded(&detected, "detect pagination");
     assert_eq!(
         yaml(&workspace.read(MANIFEST))["streams"][0]["pagination"]["type"],
         "cursor"
@@ -363,15 +361,9 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
 
     let inferred = clyote(
         &workspace,
-        &[
-            "manifest",
-            "infer-schema",
-            "--pipeline",
-            PIPELINE,
-            "--write",
-        ],
+        &["infer", "schema", "--pipeline", PIPELINE, "--write"],
     );
-    succeeded(&inferred, "manifest infer-schema");
+    succeeded(&inferred, "infer schema");
     let schema = &yaml(&workspace.read(MANIFEST))["streams"][0]["schema"];
     assert_eq!(
         schema["properties"]["order_id"]["type"], "integer",
@@ -384,8 +376,8 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     succeeded(&validated, "validate");
     let checked = clyote(&workspace, &["check", "--pipeline", PIPELINE, "--json"]);
     succeeded(&checked, "check");
-    let read = clyote(&workspace, &["read", "--pipeline", PIPELINE]);
-    let output = succeeded(&read, "read");
+    let read = clyote(&workspace, &["sample", "--all", "--pipeline", PIPELINE]);
+    let output = succeeded(&read, "sample --all");
     let records = String::from_utf8_lossy(&read.stdout)
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -436,11 +428,10 @@ fn a_refusal_writes_nothing_and_names_the_field() {
     let refused = clyote(
         &workspace,
         &[
-            "manifest",
             "create",
-            "--id",
+            "manifest",
             "Orders",
-            "--base-url",
+            "--url",
             "http://api.example.test/",
             "--stream",
             "orders=orders",
@@ -481,11 +472,10 @@ fn a_refusal_writes_nothing_and_names_the_field() {
     let text = clyote(
         &workspace,
         &[
-            "manifest",
             "create",
-            "--id",
+            "manifest",
             "orders",
-            "--base-url",
+            "--url",
             "https://api.example.test/",
             "--stream",
             "orders=orders",
@@ -504,11 +494,10 @@ fn without_out_the_manifest_goes_to_stdout_and_nothing_is_contacted() {
     let created = clyote(
         &workspace,
         &[
-            "manifest",
             "create",
-            "--id",
+            "manifest",
             "orders-api",
-            "--base-url",
+            "--url",
             "https://api.example.test/v1/",
             "--stream",
             "orders=orders",
@@ -520,7 +509,7 @@ fn without_out_the_manifest_goes_to_stdout_and_nothing_is_contacted() {
             "key",
         ],
     );
-    succeeded(&created, "manifest create");
+    succeeded(&created, "create manifest");
     let manifest = yaml(&String::from_utf8_lossy(&created.stdout));
     assert_eq!(manifest["auth"]["param"], "key");
     assert_eq!(manifest["streams"].as_array().unwrap().len(), 2);
@@ -572,11 +561,10 @@ fn every_authentication_choice_validates_through_a_pipeline() {
         let id = format!("orders-{index}");
         let manifest = format!("manifests/{id}/manifest.yaml");
         let mut create = vec![
-            "manifest",
             "create",
-            "--id",
+            "manifest",
             &id,
-            "--base-url",
+            "--url",
             "https://api.example.test/v1/",
             "--stream",
             "orders=orders",
@@ -586,12 +574,12 @@ fn every_authentication_choice_validates_through_a_pipeline() {
             &manifest,
         ];
         create.extend_from_slice(place);
-        succeeded(&clyote(&workspace, &create), "manifest create");
+        succeeded(&clyote(&workspace, &create), "create manifest");
         let store = workspace.path("out");
         let store = format!("path={}", store.display());
         let mut pipeline = vec![
-            "pipeline",
             "create",
+            "pipeline",
             "--pipeline",
             "orders",
             "--source",
@@ -607,7 +595,7 @@ fn every_authentication_choice_validates_through_a_pipeline() {
             "--yes",
         ];
         pipeline.extend_from_slice(given);
-        succeeded(&clyote(&workspace, &pipeline), "pipeline create");
+        succeeded(&clyote(&workspace, &pipeline), "create pipeline");
         let validated = clyote(
             &workspace,
             &["validate", "--pipeline", "pipelines/orders/pipeline.yaml"],

@@ -81,7 +81,7 @@ The checks judge the records of one commit unit:
 
 A stream read as a stream (a `streaming` block, see [Streaming HTTP sources](../streaming-sources.md)) is checked per micro-batch. Each micro-batch is committed as one normal run, so it is one commit unit: `min_records.count` is the least records of each batch, and a batch that fails stops before it commits, with the position of the last committed batch left as it was. Batches committed earlier stay committed. A run that finds no new event, such as the one that follows the last batch of a stream that has ended, has zero records and does not pass `min_records` or `freshness`; use `on_fail: warn` where a quiet stream is normal. Each micro-batch writes its own `clyote_quality_checks` event. A [webhook stream](streaming-webhooks.md) commits its micro-batches the same way, so a batch that fails a check is a batch that did not commit, and its senders get the retryable answer and post again. The end-to-end tests cover a failed and a warned micro-batch of a streaming HTTP source on the local destination; the webhook form has no test of its own for this.
 
-Only a committed extraction runs under the checks. The commands that read without committing (`clyote read`, `clyote discover`, `clyote sample` and `clyote check`) do not evaluate them.
+Only a committed extraction runs under the checks. The commands that read without committing (`clyote sample --all`, `clyote list streams`, `clyote sample` and `clyote check`) do not evaluate them.
 
 ## Memory
 
@@ -107,9 +107,9 @@ They appear in four places:
 - **The run result.** `clyote run --json` carries them as `quality` for a run that committed, a warning included. The text output prints one line per result that did not pass and the count of those that passed.
 - **The event.** Every run that evaluated checks writes one `clyote_quality_checks` event with the same results, at severity `ERROR` for a failure, `WARNING` for a warning and `INFO` otherwise. It is the place to read the results of a run that a check stopped. The event holds counts, field paths and timestamps, never a record or a value of a record.
 - **The control store.** A run records `CLY-QUALITY-CHECK-FAILED` as its terminal error code when a check stops publication. The object-store commit path stores the check results next to the run record at `quality/<pipeline>/<run>/<attempt>.json` with outcome `committed` or `stopped`. The shared table execution path also attempts to store a `stopped` report. The result write is best effort. Where a destination cannot store the report, read the run result and the `clyote_quality_checks` event.
-- **`clyote status`.** With `--run-id`, `clyote status` adds a `quality` object: `configured`, the checks of the Pipeline as they are now, and `result`, the record the run kept.
+- **`clyote show run`.** The status of one run adds a `quality` object: `configured`, the checks of the Pipeline as they are now, and `result`, the record the run kept.
 
-`clyote inspect --file <pipeline>` lists the configured checks of each stream, with the manifest defaults applied, as `quality` in `--json` and one `quality <stream>:` line in text.
+`clyote show manifest <pipeline>` lists the configured checks of each stream, with the manifest defaults applied, as `quality` in `--json` and one `quality <stream>:` line in text.
 
 ## Diagnostics
 

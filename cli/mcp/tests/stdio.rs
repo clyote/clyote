@@ -2161,11 +2161,11 @@ fn enrich_run_runs_the_real_enrich_and_returns_its_configuration_refusal_before_
 }
 
 /// T28: `state_reset` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
-/// state reset` with its real flags (`--pipeline`, `--stream-key`, `--confirm`), not
+/// reset state` with its real flags (`--pipeline`, `--stream`, `--yes`), not
 /// removed location flags. The destination is a local directory, so the command stops at its own
 /// refusal and nothing leaves this machine.
 #[test]
-fn state_reset_with_allow_effects_reaches_clyote_state_reset_with_its_real_flags() {
+fn state_reset_with_allow_effects_reaches_clyote_reset_state_with_its_real_flags() {
     let dir = scenario_dir("state-reset-effects");
     let work = dir.join("work");
     write_reset_project(&work);
@@ -2181,12 +2181,12 @@ fn state_reset_with_allow_effects_reaches_clyote_state_reset_with_its_real_flags
     let exit_code = reset["structuredContent"]["exit_code"].as_i64();
     assert!(
         exit_code.is_some(),
-        "the typed confirmation must let the call reach clyote state reset: {reset}"
+        "the typed confirmation must let the call reach clyote reset state: {reset}"
     );
     assert_ne!(
         exit_code,
         Some(64),
-        "clyote state reset must parse the flags (not a usage error): {reset}"
+        "clyote reset state must parse the flags (not a usage error): {reset}"
     );
     session.finish();
 }
@@ -2604,7 +2604,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
 // ---------------------------------------------------------------------------------------------
 
 /// A Pipeline `orders` over a local directory in `work`, for the tests of the guard that must
-/// reach `clyote state reset` without leaving this machine.
+/// reach `clyote reset state` without leaving this machine.
 fn write_reset_project(work: &Path) {
     write(
         work,

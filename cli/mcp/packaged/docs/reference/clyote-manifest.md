@@ -650,7 +650,7 @@ The Pipeline maps each key: `secrets: {token_a: env:POOL_A, token_b: env:POOL_B,
 - `remap`: `field` and `values`, a map from the old value to the new one, or a template that yields such a map. A value the map does not name stays as it is.
 - `remove_fields`: dotted paths to take out.
 
-A key renamed for compatibility is an `add_fields` that reads the old key when the new one is missing, and a `remove_fields` of the old one; a default is an `add_fields` that runs when the key is missing. A rule never reads a secret, and a secret reference is not part of the normalized config. `clyote inspect --file <pipeline>` prints the normalized config (every value its schema marks secret as `[redacted]`) and the names of the Pipeline's secret references.
+A key renamed for compatibility is an `add_fields` that reads the old key when the new one is missing, and a `remove_fields` of the old one; a default is an `add_fields` that runs when the key is missing. A rule never reads a secret, and a secret reference is not part of the normalized config. `clyote show manifest <pipeline>` prints the normalized config (every value its schema marks secret as `[redacted]`) and the names of the Pipeline's secret references.
 
 ```yaml
 config_normalization:
@@ -1151,7 +1151,7 @@ pagination:
 - A response header that appears more than once reaches `headers` joined with `, `, in the order it
   arrived. A header whose own values hold a comma (a date, a quoted string) cannot be told from
   two values; `Link` is parsed as a list and keeps each `rel`.
-- `clyote manifest detect-pagination` suggests a pagination from a sample of the API's responses.
+- `clyote detect pagination` suggests a pagination from a sample of the API's responses.
   It is a heuristic: read what it proposes and run a `sample` before relying on it.
 
 ### Rotating refresh tokens

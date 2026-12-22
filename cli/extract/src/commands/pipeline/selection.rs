@@ -1,4 +1,4 @@
-//! Stream choices of `clyote pipeline create`.
+//! Stream choices of `clyote create pipeline`.
 
 /// One discovered stream, reduced to what a selection needs.
 #[derive(Clone, Debug, PartialEq)]

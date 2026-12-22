@@ -405,7 +405,7 @@ fn a_linked_source_or_destination_document_is_refused_as_retired() {
             .find(|d| d.code == "CLY-DOCUMENT-KIND-RETIRED" && d.path == "/source")
             .unwrap_or_else(|| panic!("{link}: {diagnostics:?}"));
         assert!(
-            found.message.contains("clyote pipeline create"),
+            found.message.contains("clyote create pipeline"),
             "{found:?}"
         );
     }

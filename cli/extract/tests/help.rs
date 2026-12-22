@@ -24,12 +24,12 @@ fn stderr(output: &Output) -> String {
 fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
     for path in [
         &[][..],
-        &["destination"][..],
-        &["destination", "check"][..],
-        &["manifest"][..],
-        &["manifest", "import"][..],
-        &["state"][..],
-        &["state", "reset"][..],
+        &["list"][..],
+        &["check"][..],
+        &["create"][..],
+        &["create", "manifest"][..],
+        &["reset"][..],
+        &["reset", "state"][..],
         &["validate"][..],
         &["help"][..],
     ] {
@@ -121,14 +121,14 @@ fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
         );
     }
     assert!(
-        expected_top.contains("destination") && expected_top.contains("inspect"),
-        "top-level commands must include destination and inspect: {expected_top:?}"
+        expected_top.contains("list") && expected_top.contains("show"),
+        "top-level commands must include list and show: {expected_top:?}"
     );
 }
 
 #[test]
 fn u12_t19_help_json_subtree_filtering_and_unknown_help_path() {
-    let group = clyote(&["help", "destination", "--json"]);
+    let group = clyote(&["help", "create", "--json"]);
     assert_eq!(group.status.code(), Some(0), "stderr: {}", stderr(&group));
     let tree: Value = serde_json::from_str(&stdout(&group)).expect("valid JSON");
     let paths: Vec<Vec<&str>> = tree["commands"]
@@ -147,20 +147,20 @@ fn u12_t19_help_json_subtree_filtering_and_unknown_help_path() {
     assert_eq!(
         paths,
         vec![
-            vec!["destination", "list"],
-            vec!["destination", "describe"],
-            vec!["destination", "check"]
+            vec!["create", "pipeline"],
+            vec!["create", "manifest"],
+            vec!["create", "stage"]
         ]
     );
 
-    let leaf = clyote(&["help", "destination", "check", "--json"]);
+    let leaf = clyote(&["help", "show", "destination", "--json"]);
     assert_eq!(leaf.status.code(), Some(0), "stderr: {}", stderr(&leaf));
     let leaf_tree: Value = serde_json::from_str(&stdout(&leaf)).expect("valid JSON");
     let leaf_commands = leaf_tree["commands"].as_array().unwrap();
     assert_eq!(leaf_commands.len(), 1);
     assert_eq!(
         leaf_commands[0]["path"],
-        serde_json::json!(["destination", "check"])
+        serde_json::json!(["show", "destination"])
     );
 
     // Unknown path in `clyote help` exits 64 and names the deepest valid help path.
@@ -172,21 +172,21 @@ fn u12_t19_help_json_subtree_filtering_and_unknown_help_path() {
         stderr(&unknown_root)
     );
 
-    let unknown_verb = clyote(&["help", "destination", "no-such-verb"]);
+    let unknown_verb = clyote(&["help", "show", "no-such-verb"]);
     assert_eq!(unknown_verb.status.code(), Some(64));
     assert!(
-        stderr(&unknown_verb).contains("Run 'clyote help destination' for its arguments."),
+        stderr(&unknown_verb).contains("Run 'clyote help show' for its arguments."),
         "stderr: {}",
         stderr(&unknown_verb)
     );
 
-    // Hidden stubs are left out of `help`.
-    let hidden = clyote(&["help", "gc"]);
-    assert_eq!(hidden.status.code(), Some(64));
+    // An old name has no help of its own: the refusal says the new one.
+    let old = clyote(&["help", "gc"]);
+    assert_eq!(old.status.code(), Some(64));
     assert!(
-        stderr(&hidden).contains("Run 'clyote help' for its arguments."),
+        stderr(&old).contains("`gc` is now `ops gc`"),
         "stderr: {}",
-        stderr(&hidden)
+        stderr(&old)
     );
 }
 
@@ -204,7 +204,6 @@ fn u12_t20_golden_help_json() {
     assert_eq!(actual["binary"], "clyote");
     assert_eq!(actual["version"], env!("CARGO_PKG_VERSION"));
 
-    #[cfg(not(feature = "iceberg-rest"))]
     {
         let mut actual_commands = actual.clone();
         actual_commands
@@ -250,20 +249,20 @@ fn u12_t20_golden_help_json() {
             .unwrap_or_else(|| panic!("missing command {path:?} in help --json"))
     };
 
-    let create = find(&["pipeline", "create"]);
+    let create = find(&["create", "pipeline"]);
     assert_eq!(create["effect"], "writes_files");
     let create_conflicts = create["conflicts"]
         .as_array()
-        .expect("pipeline create has conflicts");
+        .expect("create pipeline has conflicts");
     assert!(
         create_conflicts.contains(&serde_json::json!(["--interactive", "--yes"])),
-        "pipeline create conflicts should include [--interactive, --yes]: {create_conflicts:?}"
+        "create pipeline conflicts should include [--interactive, --yes]: {create_conflicts:?}"
     );
     let create_args = create["arguments"].as_array().unwrap();
     let mode = create_args
         .iter()
         .find(|a| a["long"] == "--mode")
-        .expect("pipeline create --mode");
+        .expect("create pipeline --mode");
     assert_eq!(mode["value_type"], "string");
     assert_eq!(mode["default"], "full_refresh");
     assert_eq!(
@@ -273,12 +272,12 @@ fn u12_t20_golden_help_json() {
     let value = create_args
         .iter()
         .find(|a| a["long"] == "--source-value")
-        .expect("pipeline create --source-value");
+        .expect("create pipeline --source-value");
     assert_eq!(value["value_name"], "NAME=VALUE");
     assert_eq!(value["value_type"], "key_value");
     assert_eq!(value["repeatable"], true);
 
-    let import = find(&["manifest", "import"]);
+    let import = find(&["create", "manifest"]);
     assert_eq!(import["effect"], "none");
     assert_eq!(import["effect_flags"]["--out"], "writes_files");
 
@@ -313,7 +312,7 @@ fn u12_t20_golden_help_json() {
         );
     }
 
-    let state_reset = find(&["state", "reset"]);
+    let state_reset = find(&["reset", "state"]);
     assert_eq!(state_reset["effect"], "changes_state");
 
     let validate = find(&["validate"]);
@@ -330,10 +329,10 @@ fn u12_t20_golden_help_json() {
 fn u12_t21_missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
     // Missing required argument on nested and top-level commands.
     for (args, expected_path) in [
-        (&["destination", "check"][..], "destination check"),
-        (&["inspect"][..], "inspect"),
-        (&["state", "reset"][..], "state reset"),
-        (&["manifest", "import"][..], "manifest import"),
+        (&["show", "destination"][..], "show destination"),
+        (&["show", "manifest"][..], "show manifest"),
+        (&["reset", "state"][..], "reset state"),
+        (&["create", "manifest"][..], "create manifest"),
         (&["explain"][..], "explain"),
     ] {
         let out = clyote(args);
@@ -354,10 +353,7 @@ fn u12_t21_missing_argument_unknown_argument_and_missing_verb_name_the_help_path
     for (args, expected_cmd) in [
         (&["--definitely-invalid"][..], "clyote help"),
         (&["validate", "--no-such-flag"][..], "clyote help validate"),
-        (
-            &["destination", "check", "--no-such-flag"][..],
-            "clyote help destination check",
-        ),
+        (&["check", "--no-such-flag"][..], "clyote help check"),
     ] {
         let out = clyote(args);
         assert_eq!(out.status.code(), Some(64), "{args:?}");
@@ -376,10 +372,7 @@ fn u12_t21_missing_argument_unknown_argument_and_missing_verb_name_the_help_path
     // Unknown command at root and under a group.
     for (args, expected_cmd) in [
         (&["no-such-command"][..], "clyote help"),
-        (
-            &["destination", "no-such-verb"][..],
-            "clyote help destination",
-        ),
+        (&["show", "no-such-verb"][..], "clyote help show"),
     ] {
         let out = clyote(args);
         assert_eq!(out.status.code(), Some(64), "{args:?}");
@@ -393,12 +386,25 @@ fn u12_t21_missing_argument_unknown_argument_and_missing_verb_name_the_help_path
 
     // Missing verb on every group prints its verbs with one line each, exits 64, and names help.
     for (group, verbs) in [
-        ("destination", &["list", "describe", "check"][..]),
+        ("create", &["pipeline", "manifest", "stage"][..]),
         (
-            "manifest",
-            &["import", "infer-schema", "detect-pagination"][..],
+            "list",
+            &[
+                "pipelines",
+                "manifests",
+                "destinations",
+                "streams",
+                "runs",
+                "repairs",
+            ][..],
         ),
-        ("state", &["show", "reset"][..]),
+        (
+            "show",
+            &["pipeline", "manifest", "destination", "state", "run"][..],
+        ),
+        ("detect", &["pagination"][..]),
+        ("infer", &["schema"][..]),
+        ("reset", &["state"][..]),
     ] {
         let out = clyote(&[group]);
         assert_eq!(out.status.code(), Some(64), "group `{group}`");
@@ -419,17 +425,14 @@ fn u12_t21_missing_argument_unknown_argument_and_missing_verb_name_the_help_path
     // JSON refusals include `"help": [...]` with the command path.
     for (args, expected_help) in [
         (
-            &["--json", "destination", "check"][..],
-            serde_json::json!(["destination", "check"]),
+            &["--json", "show", "destination"][..],
+            serde_json::json!(["show", "destination"]),
         ),
         (
-            &["destination", "check", "--no-such-flag", "--json"][..],
-            serde_json::json!(["destination", "check"]),
+            &["check", "--no-such-flag", "--json"][..],
+            serde_json::json!(["check"]),
         ),
-        (
-            &["--json", "destination"][..],
-            serde_json::json!(["destination"]),
-        ),
+        (&["--json", "show"][..], serde_json::json!(["show"])),
         (&["--json", "no-such-command"][..], serde_json::json!([])),
     ] {
         let out = clyote(args);
@@ -556,10 +559,4 @@ fn exported_argument_ranges_match_the_parser_boundaries() {
         }
     }
     assert!(checked.contains(&(vec!["serve"], "--max-active-runs")));
-    #[cfg(feature = "iceberg-rest")]
-    assert!(
-        checked
-            .iter()
-            .any(|(_, flag)| *flag == "--retain-snapshots")
-    );
 }

@@ -490,7 +490,7 @@ fn a_breaking_change_is_refused_under_every_policy_with_what_to_do() {
         let message = found[0]["message"].as_str().unwrap();
         assert!(message.contains("Nothing was written"), "{message}");
         let action = found[0]["action"].as_str().unwrap();
-        assert!(action.contains("clyote state reset"), "{action}");
+        assert!(action.contains("clyote reset state"), "{action}");
         assert!(action.contains("new stream name"), "{action}");
         assert_eq!(flow.committed(), committed);
         assert_eq!(flow.api.request_count(), requests);
@@ -544,7 +544,7 @@ fn a_primary_key_change_is_breaking_where_the_key_decides_what_is_stored() {
     );
     assert!(message.contains("Nothing was written"), "{message}");
     let action = found[0]["action"].as_str().unwrap();
-    assert!(action.contains("clyote state reset"), "{action}");
+    assert!(action.contains("clyote reset state"), "{action}");
     assert!(action.contains("new stream name"), "{action}");
     assert_eq!(flow.committed(), committed);
     assert_eq!(flow.api.request_count(), requests);
@@ -579,8 +579,11 @@ fn a_cursor_change_is_not_drift_and_the_run_continues_and_names_the_change() {
         "{message}"
     );
     let action = warned[0]["action"].as_str().unwrap();
-    assert!(action.contains("clyote repair plan"), "{action}");
-    assert!(action.contains("clyote state reset"), "{action}");
+    assert!(
+        action.contains("clyote repair <pipeline.yaml> --plan"),
+        "{action}"
+    );
+    assert!(action.contains("clyote reset state"), "{action}");
     // Every object the stream had committed is still in its view, in place.
     let after = flow.committed();
     let held = before["streams"]

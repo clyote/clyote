@@ -2,6 +2,9 @@
 //! destination registration, and command dispatch. Each command lives in `commands`, and [`run`] is
 //! the whole of it.
 #[cfg(test)]
+#[path = "../tests/unit/command_grammar.rs"]
+mod command_grammar_tests;
+#[cfg(test)]
 #[path = "../tests/unit/command_telemetry.rs"]
 mod command_telemetry_tests;
 mod commands;
@@ -125,7 +128,7 @@ enum Command {
         #[command(flatten)]
         args: CheckArgs,
     },
-    /// Read a few pages and check them against the schema, writing nothing.
+    /// Read a few pages and check their schema, writing nothing.
     Sample {
         #[command(flatten)]
         name: PipelineName,

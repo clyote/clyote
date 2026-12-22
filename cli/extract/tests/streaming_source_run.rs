@@ -2913,7 +2913,7 @@ streams:
         let message = found[0]["message"].as_str().unwrap_or_default();
         assert!(message.contains("Nothing was written"), "{message}");
         let action = found[0]["action"].as_str().unwrap_or_default();
-        assert!(action.contains("clyote state reset"), "{action}");
+        assert!(action.contains("clyote reset state"), "{action}");
         assert_eq!(flow.token().as_deref(), Some("4"), "the position moved");
         assert_eq!(flow.rows(), before, "the refused run committed rows");
 

@@ -58,7 +58,7 @@ pub(crate) struct AddArgs {
     /// The output table's key, COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "enrich-key", value_name = "COLUMNS")]
     enrich_key: Option<String>,
-    /// The Vertex model, PROJECT/LOCATION/NAME.
+    /// The model, PROJECT/LOCATION/NAME.
     #[arg(long = "enrich-model", value_name = "P/L/N")]
     enrich_model: Option<String>,
     /// The most tokens, input plus output, the stage may use.
@@ -328,7 +328,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         let target = directory.join(relative);
         if target.exists() {
             return Err(vec![Problem::refused(format!(
-                "{} exists: `pipeline add` writes no file over another",
+                "{} exists: `create stage` writes no file over another",
                 target.display()
             ))]);
         }

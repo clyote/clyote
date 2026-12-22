@@ -178,11 +178,11 @@ fn finish_run(store: &mut impl CommitControlPort, fence: u64) {
 fn clyote_status(pipeline: &Path, envs: &[(&str, &str)]) -> (Output, Value) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.args([
-        "status",
+        "show",
+        "run",
+        RUN_ID,
         "--pipeline",
         pipeline.to_str().unwrap(),
-        "--run-id",
-        RUN_ID,
         "--json",
     ])
     .env_remove("CLYOTE_CONTROL_BUCKET")
@@ -190,7 +190,7 @@ fn clyote_status(pipeline: &Path, envs: &[(&str, &str)]) -> (Output, Value) {
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    let output = cmd.output().expect("run clyote status");
+    let output = cmd.output().expect("run clyote show run");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let json = serde_json::from_str::<Value>(&stdout).unwrap_or_else(|_| {
@@ -460,21 +460,20 @@ streams:
 fn clyote_state_reset(pipeline: &Path, stream_key: &str, envs: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.args([
-        "state",
         "reset",
+        "state",
         "--pipeline",
         pipeline.to_str().unwrap(),
-        "--stream-key",
+        "--stream",
         stream_key,
-        "--confirm",
-        stream_key,
+        "--yes",
     ])
     .env_remove("CLYOTE_CONTROL_BUCKET")
     .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT");
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    cmd.output().expect("run clyote state reset")
+    cmd.output().expect("run clyote reset state")
 }
 
 #[cfg(feature = "localfs")]
@@ -563,7 +562,7 @@ fn seed_cursor(store: &mut impl CommitControlPort) {
     }
 }
 
-/// While a run holds the lease `clyote state reset` is refused with `pipeline_active`; once the run
+/// While a run holds the lease `clyote reset state` is refused with `pipeline_active`; once the run
 /// is over it succeeds and clears the cursor that `seed_cursor` wrote.
 #[allow(dead_code)]
 fn assert_reset_obeys_lease(
@@ -824,7 +823,7 @@ fn state_reset_works_on_databricks_and_obeys_lease() {
 }
 
 /// `clyote status` shows the run `pending` while it holds the lease and `failed` after it, and
-/// `clyote state reset` follows the lease the same way, against a live SQL destination.
+/// `clyote reset state` follows the lease the same way, against a live SQL destination.
 #[allow(dead_code)]
 fn assert_status_and_reset_follow_the_lease(
     store: &mut impl CommitControlPort,

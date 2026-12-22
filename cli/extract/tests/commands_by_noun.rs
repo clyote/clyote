@@ -1,6 +1,6 @@
-//! The commands by noun that
-//! read (`source list|describe`, `destination list|describe`), and the removed commands that leave a
-//! `CLY-COMMAND-MOVED` stub naming the new path. Golden text and `--json` of each reading command.
+//! The commands that list and show manifests, destinations and pipelines (`list manifests`,
+//! `show manifest`, `list destinations`, `show destination`, `list pipelines`), and the old names
+//! that are refused with the new one. Golden text and `--json` of each reading command.
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -117,13 +117,13 @@ fn json_of(output: &Output) -> Value {
 #[test]
 fn u7_t16_source_list_text_and_json() {
     let empty = Scratch::new("empty");
-    let output = clyote(&empty.0, &["source", "list"]);
+    let output = clyote(&empty.0, &["list", "manifests"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
         "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\npokeapi\t0.1.0\tmanifest\tshipped\t-\t0.1.0\n"
     );
-    let output = clyote(&empty.0, &["--json", "source", "list"]);
+    let output = clyote(&empty.0, &["--json", "list", "manifests"]);
     assert_eq!(
         json_of(&output),
         json!({
@@ -136,14 +136,14 @@ fn u7_t16_source_list_text_and_json() {
     );
 
     let bundle = bundle();
-    let output = clyote(&bundle.0, &["source", "list"]);
+    let output = clyote(&bundle.0, &["list", "manifests"]);
     assert_eq!(
         stdout(&output),
         "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n\
          pokeapi\t0.1.0\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0\n\
          tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\n"
     );
-    let output = clyote(&bundle.0, &["--json", "source", "list"]);
+    let output = clyote(&bundle.0, &["--json", "list", "manifests"]);
     assert_eq!(
         json_of(&output),
         json!({
@@ -168,7 +168,7 @@ fn u7_t16_a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
         "manifests/pokeapi/manifest.yaml",
         &shipped_pokeapi(),
     );
-    let output = clyote(&scratch.0, &["--json", "source", "list"]);
+    let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
     assert_eq!(
         json_of(&output)["sources"],
         json!([{"id": "pokeapi", "version": "0.1.0", "kind": "manifest", "origin": "local",
@@ -185,8 +185,8 @@ fn u7_t16_source_list_reads_the_bundle_that_dir_names() {
         &elsewhere.0,
         &[
             "--json",
-            "source",
             "list",
+            "manifests",
             "--dir",
             bundle.0.to_str().unwrap(),
         ],
@@ -203,7 +203,7 @@ fn u7_t16_source_list_reads_the_bundle_that_dir_names() {
 #[test]
 fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
     let bundle = bundle();
-    let output = clyote(&bundle.0, &["--json", "source", "describe", "tickets"]);
+    let output = clyote(&bundle.0, &["--json", "show", "manifest", "tickets"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         json_of(&output),
@@ -240,7 +240,7 @@ fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
 #[test]
 fn u7_t16_source_describe_text() {
     let bundle = bundle();
-    let output = clyote(&bundle.0, &["source", "describe", "tickets"]);
+    let output = clyote(&bundle.0, &["show", "manifest", "tickets"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
@@ -261,7 +261,7 @@ fn u7_t16_source_describe_text() {
 #[test]
 fn u7_t16_a_shipped_source_describes_offline() {
     let empty = Scratch::new("shipped");
-    let output = clyote(&empty.0, &["--json", "source", "describe", "pokeapi"]);
+    let output = clyote(&empty.0, &["--json", "show", "manifest", "pokeapi"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let described = json_of(&output);
     assert_eq!(described["origin"], "shipped");
@@ -281,7 +281,7 @@ fn u7_t16_a_shipped_source_describes_offline() {
 #[test]
 fn u7_t16_an_unknown_source_id_is_refused_with_the_code() {
     let empty = Scratch::new("unknown");
-    let output = clyote(&empty.0, &["source", "describe", "nothing"]);
+    let output = clyote(&empty.0, &["show", "manifest", "nothing"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(
         stderr(&output).contains("CLY-MANIFEST-NOT-FOUND"),
@@ -293,7 +293,7 @@ fn u7_t16_an_unknown_source_id_is_refused_with_the_code() {
 #[test]
 fn u7_t16_destination_list_and_describe() {
     let empty = Scratch::new("destinations");
-    let output = clyote(&empty.0, &["--json", "destination", "list"]);
+    let output = clyote(&empty.0, &["--json", "list", "destinations"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let listed = json_of(&output);
     assert_eq!(listed["schema_version"], 1);
@@ -324,7 +324,7 @@ fn u7_t16_destination_list_and_describe() {
             );
         }
     }
-    let text = clyote(&empty.0, &["destination", "list"]);
+    let text = clyote(&empty.0, &["list", "destinations"]);
     assert!(
         stdout(&text).starts_with("ID\tDESTINATION TYPE\tAVAILABLE\tSTABILITY\n"),
         "{}",
@@ -337,7 +337,7 @@ fn u7_t16_destination_list_and_describe() {
     );
     assert!(stdout(&text).contains("\tstable\n"), "{}", stdout(&text));
 
-    let output = clyote(&empty.0, &["--json", "destination", "describe", "local"]);
+    let output = clyote(&empty.0, &["--json", "show", "destination", "local"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let described = json_of(&output);
     assert_eq!(described["role"], "destination");
@@ -381,7 +381,7 @@ fn u7_t16_destination_list_and_describe() {
 #[test]
 fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
     let empty = Scratch::new("postgres");
-    let output = clyote(&empty.0, &["--json", "destination", "describe", "postgres"]);
+    let output = clyote(&empty.0, &["--json", "show", "destination", "postgres"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let described = json_of(&output);
     let password = described["values"]
@@ -401,7 +401,7 @@ fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
 #[test]
 fn u7_t16_an_unknown_destination_id_is_refused_with_the_code() {
     let empty = Scratch::new("no-destination");
-    let output = clyote(&empty.0, &["destination", "describe", "nothing"]);
+    let output = clyote(&empty.0, &["show", "destination", "nothing"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(
         stderr(&output).contains("CLY-MANIFEST-NOT-FOUND"),
@@ -410,44 +410,64 @@ fn u7_t16_an_unknown_destination_id_is_refused_with_the_code() {
     );
 }
 
-/// One refusal test per removed command: exit 2, the registered code, the new path.
+/// One refusal test per removed command: exit 64 and the new name, with nothing run.
 #[test]
 fn u7_t17_removed_commands_leave_a_stub_that_names_the_new_path() {
     let empty = Scratch::new("removed");
-    let cases: &[(&[&str], &str)] = &[
+    let cases: &[(&[&str], &str, &str, &str)] = &[
         (
             &["destination", "spec", "--type", "gcs"],
-            "CLY-COMMAND-MOVED: destination spec moved to clyote destination describe <id>\n",
+            "destination spec",
+            "show destination",
+            "show destination",
         ),
         (
             &["manifest", "config-schema", "--source", "manifest.yaml"],
-            "CLY-COMMAND-MOVED: manifest config-schema moved to clyote source describe <id>\n",
+            "manifest config-schema",
+            "show manifest",
+            "show manifest",
         ),
         (
             &["init", "--source", "pokeapi", "--destination", "local"],
-            "CLY-COMMAND-MOVED: init moved to clyote pipeline create (clyote source list for --list-sources, clyote manifest import for --manifest and --openapi)\n",
+            "init",
+            "create pipeline",
+            "create pipeline",
         ),
         (
             &["read", "--source", "manifest.yaml", "--stream", "items"],
-            "CLY-COMMAND-MOVED: read --source moved to clyote pipeline create, then clyote read --pipeline <file>\n",
+            "read",
+            "sample --all",
+            "sample",
         ),
         (
             &["read", "--source", "official:pokeapi"],
-            "CLY-COMMAND-MOVED: read --source moved to clyote pipeline create, then clyote read --pipeline <file>\n",
+            "read",
+            "sample --all",
+            "sample",
         ),
         (
             &["destination", "check", "--destination", "destination.yaml"],
-            "CLY-COMMAND-MOVED: destination check --destination moved to clyote destination check --pipeline <file>\n",
+            "destination check",
+            "check",
+            "check",
         ),
         (
             &["init", "--list-sources"],
-            "CLY-COMMAND-MOVED: init moved to clyote pipeline create (clyote source list for --list-sources, clyote manifest import for --manifest and --openapi)\n",
+            "init",
+            "create pipeline",
+            "create pipeline",
         ),
     ];
-    for (args, message) in cases {
+    for (args, old, new, help) in cases {
         let output = clyote(&empty.0, args);
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
-        assert_eq!(stderr(&output), *message, "{args:?}");
+        assert_eq!(output.status.code(), Some(64), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            format!(
+                "error: `{old}` is now `{new}`\n\nRun 'clyote help {help}' for its arguments.\n"
+            ),
+            "{args:?}"
+        );
         assert_eq!(stdout(&output), "", "{args:?}");
     }
 }
@@ -472,12 +492,12 @@ fn pipelines_bundle() -> Scratch {
 #[test]
 fn u7_t16_pipeline_list_text_and_json() {
     let empty = Scratch::new("no-pipelines");
-    let output = clyote(&empty.0, &["pipeline", "list"]);
+    let output = clyote(&empty.0, &["list", "pipelines"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stdout(&output), "ID\tSOURCE\tDESTINATION\tSTREAMS\tPATH\n");
 
     let scratch = pipelines_bundle();
-    let output = clyote(&scratch.0, &["pipeline", "list"]);
+    let output = clyote(&scratch.0, &["list", "pipelines"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let text = stdout(&output);
     let lines: Vec<&str> = text.lines().collect();
@@ -496,7 +516,7 @@ fn u7_t16_pipeline_list_text_and_json() {
         "a folder with no pipeline.yaml is not listed: {text}"
     );
 
-    let output = clyote(&scratch.0, &["--json", "pipeline", "list"]);
+    let output = clyote(&scratch.0, &["--json", "list", "pipelines"]);
     let listed = json_of(&output);
     assert_eq!(listed["schema_version"], 1);
     let pipelines = listed["pipelines"].as_array().unwrap();
@@ -523,7 +543,7 @@ fn u7_t16_pipeline_list_reads_the_bundle_that_dir_names() {
     let scratch = pipelines_bundle();
     let elsewhere = Scratch::new("elsewhere");
     let dir = scratch.0.to_str().unwrap();
-    let output = clyote(&elsewhere.0, &["pipeline", "list", "--dir", dir]);
+    let output = clyote(&elsewhere.0, &["list", "pipelines", "--dir", dir]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(stdout(&output).contains("pokemon\tpokeapi\tlocal"));
 }
