@@ -1,5 +1,13 @@
 //! Every `clyote ...` command and option that the documentation writes exists in this executable
 //! (`dev/scripts/check-doc-commands.py`, which takes any `clyote` binary as its argument).
+//! The documentation describes the executable that holds every surface, so only that build is asked.
+
+#![cfg(all(
+    feature = "transform",
+    feature = "enrich",
+    feature = "ops",
+    feature = "mcp"
+))]
 
 use std::process::Command;
 

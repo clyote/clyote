@@ -45,6 +45,7 @@ impl Bundle {
         }
     }
 
+    #[cfg(feature = "http")]
     fn pipeline(&self, name: &str) {
         let folder = self.0.join("pipelines").join(name);
         std::fs::create_dir_all(&folder).unwrap();
