@@ -1,6 +1,8 @@
 {
   "name": "clyote",
+  "version": "0.2.0",
   "description": "Load data from HTTP APIs with Clyote: its MCP server, a skill and an agent. Needs the clyote command on PATH.",
+  "author": { "name": "Clyote" },
   "homepage": "https://github.com/clyote/clyote-cli",
   "license": "Apache-2.0"
 }

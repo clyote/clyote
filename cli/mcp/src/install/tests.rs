@@ -562,3 +562,11 @@ fn nothing_but_the_files_of_the_client_is_written() {
         }
     }
 }
+
+#[test]
+fn the_plugin_has_the_version_of_the_release_and_an_author() {
+    let plugin: Value =
+        serde_json::from_str(include_str!("../../agent/.claude-plugin/plugin.json")).unwrap();
+    assert_eq!(plugin["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(plugin["author"]["name"], "Clyote");
+}
