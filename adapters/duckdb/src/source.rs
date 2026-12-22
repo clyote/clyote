@@ -13,7 +13,7 @@ use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome,
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use duckdb::types::{TimeUnit, ValueRef};
 use duckdb::{AccessMode, Config as DuckConfig, Connection};
@@ -429,15 +429,26 @@ fn parse_cursor_kind(
         )),
         (Some(v), true) => match v.as_str() {
             Some("incrementing") => Ok(Some(CursorKind::Incrementing)),
-            Some("datetime") => Ok(Some(CursorKind::Datetime)),
+            Some("datetime") => Err(datetime_cursor_refused("source", stream_path)),
             _ => Err(diag(
                 "CLY-DUCKDB-CURSOR-KIND-INVALID",
                 "source",
                 format!("{stream_path}/cursor_kind"),
-                "cursor_kind must be incrementing or datetime.",
+                "cursor_kind must be incrementing.",
             )),
         },
     }
+}
+
+/// A date cursor would read past the rows that share the last instant and arrive later, so the
+/// DuckDB source takes an integer cursor only.
+fn datetime_cursor_refused(document: &'static str, stream_path: &str) -> clyote_core::Diagnostic {
+    diag(
+        "CLY-DUCKDB-CURSOR-KIND-INVALID",
+        document,
+        format!("{stream_path}/cursor_kind"),
+        "cursor_kind datetime is not supported by the DuckDB source. Use an integer cursor_field, or read the stream with sync_mode full_refresh.",
+    )
 }
 
 fn parse_selection(
@@ -636,10 +647,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = match context.mode {
-        Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let batch_byte_limit = context
         .limits
         .response_bytes
@@ -714,6 +722,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             (format!("SELECT {select_list} FROM {table_sql}"), None)
         };
 
+        let mut sample = TableSample::of(context.mode, context.limits);
+        let sql = match sample.row_limit() {
+            Some(rows) => format!("{sql} LIMIT {rows}"),
+            None => sql,
+        };
+
         let mut stmt = conn.prepare(&sql).map_err(|_| ExecutionError::Http)?;
         let mut rows = match &bound_param {
             Some(param) => stmt
@@ -732,6 +746,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let mut max_cursor: Option<CursorValue> = None;
 
         while let Some(row) = rows.next().map_err(|_| ExecutionError::Http)? {
+            if sample.full() {
+                outcome.report.incomplete_sampling = true;
+                break;
+            }
             if records_used >= context.limits.records {
                 return Err(ExecutionError::Budget);
             }
@@ -785,6 +803,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
+                if sample.full() {
+                    outcome.report.incomplete_sampling = true;
+                    break;
+                }
             }
             batch.push(record);
             records_used += 1;
@@ -804,6 +827,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 outcome.report.pages += 1;
                 pages_used += 1;
                 batch_bytes = 0;
+                sample.page_sent();
             }
         }
 
@@ -909,6 +933,9 @@ fn compile_dynamic_document(
                 format!("{path}/cursor_field"),
                 "cursor_field must be a safe SQL identifier.",
             ));
+        }
+        if entry.get("cursor_kind").and_then(Value::as_str) == Some("datetime") {
+            return Err(datetime_cursor_refused("pipeline", &path));
         }
         let cursor_kind = cursor_field
             .as_ref()
@@ -1103,11 +1130,10 @@ fn value_ref_to_json(val: ValueRef<'_>) -> Value {
         }
         ValueRef::Double(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
         ValueRef::Decimal(d) => {
+            // The number keeps the digits of the text: a double holds about 16 of them.
             let text = d.to_string();
-            text.parse::<f64>()
-                .ok()
-                .and_then(serde_json::Number::from_f64)
-                .map_or_else(|| Value::String(text), Value::Number)
+            text.parse::<serde_json::Number>()
+                .map_or_else(|_| Value::String(text), Value::Number)
         }
         ValueRef::Text(bytes) => Value::String(String::from_utf8_lossy(bytes).into_owned()),
         ValueRef::Blob(bytes) => {
@@ -1352,6 +1378,172 @@ mod tests {
         assert!(second.next_cursor_states.contains_key(&0));
 
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    /// A database of the named tables, a source over all of them and its compiled plan.
+    fn tables(
+        name: &str,
+        setup: &str,
+        streams: Value,
+        entries: Value,
+    ) -> (std::path::PathBuf, Map<String, Value>, SourceDocumentPlan) {
+        let _ = register_source();
+        let db_path = std::env::temp_dir().join(format!(
+            "clyote-duckdb-source-{name}-{}.duckdb",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&db_path);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(setup)
+            .unwrap();
+        let document = json!({ "api_version": "clyote/v1", "kind": "duckdb", "streams": streams });
+        let pipeline = json!({
+            "config": { "path": db_path.to_str().unwrap() },
+            "streams": entries,
+        });
+        let plan = compile_document(&document, &pipeline).expect("compile");
+        let config = pipeline["config"].as_object().unwrap().clone();
+        (db_path, config, plan)
+    }
+
+    fn read(
+        config: &Map<String, Value>,
+        plan: &SourceDocumentPlan,
+        mode: Mode,
+        committed: BTreeMap<usize, Value>,
+    ) -> (ExecutionOutcome, BTreeMap<usize, Vec<Value>>) {
+        let limits = Limits::default();
+        let mut sink = CollectSink::default();
+        let outcome = execute(SourceRunContext {
+            config,
+            secret_references: &BTreeMap::new(),
+            selected_streams: plan
+                .selected_streams
+                .iter()
+                .map(|selected| SelectedStreamDescriptor {
+                    source_index: selected.source_index,
+                    stream_key: plan.streams[selected.source_index].name.clone(),
+                    source_mode: selected.sync_mode,
+                    primary_key_paths: Vec::new(),
+                    cursor_field: plan.streams[selected.source_index].cursor_field.clone(),
+                })
+                .collect(),
+            adapter_plan: Some(&plan.adapter_plan),
+            committed_cursor_states: committed,
+            limits: &limits,
+            mode,
+            allow_incremental: matches!(mode, Mode::Extract),
+            pins: &BTreeMap::new(),
+            http: &mut NoHttp,
+            secrets: &mut NoSecrets,
+            clock: &mut FixedClock,
+            sink: &mut sink,
+            lease_supervisor: None,
+            cancellation: None,
+        })
+        .expect("read");
+        (outcome, sink.0)
+    }
+
+    #[test]
+    fn a_decimal_keeps_every_digit_in_a_full_and_an_incremental_read() {
+        let (path, config, plan) = tables(
+            "decimal",
+            "CREATE TABLE amounts (id BIGINT, amount DECIMAL(38,10));
+             INSERT INTO amounts VALUES
+               (1, CAST('123456789012345678.9012345678' AS DECIMAL(38,10))),
+               (2, CAST('-0.0120000000' AS DECIMAL(38,10)));",
+            json!([{ "name": "amounts", "cursor_field": "id", "cursor_kind": "incrementing" }]),
+            json!([{ "name": "amounts", "sync_mode": "incremental" }]),
+        );
+        let digits = |records: &[Value]| -> Vec<String> {
+            records
+                .iter()
+                .map(|record| record["amount"].to_string())
+                .collect()
+        };
+        let exact = ["123456789012345678.9012345678", "-0.0120000000"];
+        let (_, full) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(digits(&full[&0]), exact);
+        let (outcome, first) = read(&config, &plan, Mode::Extract, BTreeMap::new());
+        assert_eq!(digits(&first[&0]), exact);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO amounts VALUES
+                   (3, CAST('9999999999999999999999999999.0000000001' AS DECIMAL(38,10)));",
+            )
+            .unwrap();
+        let (_, next) = read(
+            &config,
+            &plan,
+            Mode::Extract,
+            outcome.next_cursor_states.clone(),
+        );
+        assert_eq!(
+            digits(&next[&0]),
+            ["9999999999999999999999999999.0000000001"]
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_sample_takes_its_page_of_each_table_and_succeeds() {
+        let (path, config, plan) = tables(
+            "sample",
+            "CREATE TABLE rows_a AS SELECT range AS id FROM range(600);
+             CREATE TABLE rows_b AS SELECT range AS id FROM range(600);
+             CREATE TABLE rows_c AS SELECT range AS id FROM range(512);",
+            json!([{ "name": "rows_a" }, { "name": "rows_b" }, { "name": "rows_c" }]),
+            json!([{ "name": "rows_a" }, { "name": "rows_b" }, { "name": "rows_c" }]),
+        );
+        let (outcome, records) = read(&config, &plan, Mode::Sample { pages: 1 }, BTreeMap::new());
+        for stream in 0..3 {
+            assert_eq!(records[&stream].len(), 512, "stream {stream}");
+        }
+        assert_eq!(outcome.report.pages, 3);
+        assert_eq!(outcome.report.records, 1_536);
+        assert!(outcome.report.incomplete_sampling);
+
+        // A run reads the whole tables.
+        let (outcome, records) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(records[&0].len(), 600);
+        assert!(!outcome.report.incomplete_sampling);
+
+        // Two pages hold the 600 rows: nothing is left out.
+        let (outcome, records) = read(&config, &plan, Mode::Sample { pages: 2 }, BTreeMap::new());
+        assert_eq!(records[&1].len(), 600);
+        assert!(!outcome.report.incomplete_sampling);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_datetime_cursor_is_refused_before_any_read() {
+        let _ = register_source();
+        let pipeline = |entry: Value| {
+            json!({
+                "config": { "path": "/tmp/clyote-cursor-kind.duckdb" },
+                "streams": [entry],
+            })
+        };
+        let declared = json!({
+            "api_version": "clyote/v1",
+            "kind": "duckdb",
+            "streams": [{ "name": "orders", "cursor_field": "updated_at", "cursor_kind": "datetime" }],
+        });
+        let error = compile_document(&declared, &pipeline(json!({ "name": "orders" })))
+            .expect_err("declared stream");
+        assert_eq!(error.code, "CLY-DUCKDB-CURSOR-KIND-INVALID");
+        let undeclared = json!({ "api_version": "clyote/v1", "kind": "duckdb" });
+        let entry = json!({
+            "name": "orders",
+            "sync_mode": "incremental",
+            "cursor_field": "updated_at",
+            "cursor_kind": "datetime",
+        });
+        let error = compile_document(&undeclared, &pipeline(entry)).expect_err("pipeline stream");
+        assert_eq!(error.code, "CLY-DUCKDB-CURSOR-KIND-INVALID");
     }
 
     #[test]
