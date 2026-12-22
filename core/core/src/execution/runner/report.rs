@@ -164,7 +164,8 @@ pub struct ExecutionReport {
     pub(crate) more_pages_by_stream: BTreeMap<usize, (String, crate::more_pages::Ended)>,
     pub incomplete_sampling: bool,
     /// The streams a sample read pages of, by source index; the parents read to find partitions
-    /// are not among them. The result of `sample` names them.
+    /// are not among them. The result of `sample` names them: the HTTP runner fills this, and
+    /// the command adds the streams of any other source that handed it a page.
     #[serde(skip)]
     pub sampled_streams: BTreeSet<usize>,
     /// A checkpointed stream read the windows its run could hold and left the rest for the

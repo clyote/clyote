@@ -5,7 +5,11 @@ use crate::commands::manifest::subject::detect_words;
 use clyote_core::commit::stream_label;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::{table, view};
-use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use clyote_core::execution::{
     Clock, ExecutionError, ExecutionReport, HttpPort, Limits, Mode, RecordSink, SecretPort,
@@ -80,10 +84,21 @@ struct ShowSink {
     /// Whether `limit` is of each stream.
     per_stream: bool,
     records: Vec<(usize, Value)>,
+    /// The streams that handed a page over, by source index.
+    streams: BTreeSet<usize>,
+}
+
+impl ShowSink {
+    /// Add to the streams `report` says were read the ones that handed a page over: every source
+    /// does that here, while only the HTTP runner fills the report by itself.
+    fn name_streams(&self, report: &mut ExecutionReport) {
+        report.sampled_streams.extend(&self.streams);
+    }
 }
 
 impl RecordSink for ShowSink {
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<(), ExecutionError> {
+        self.streams.insert(stream_index);
         let kept = if self.per_stream {
             self.records
                 .iter()
@@ -301,8 +316,9 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         limit: show.limit,
         per_stream: show.per_stream,
         records: Vec::new(),
+        streams: BTreeSet::new(),
     };
-    let report = exercise_loaded_with_pins(
+    let mut report = exercise_loaded_with_pins(
         &loaded,
         http,
         secrets,
@@ -313,6 +329,7 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         &mut sink,
     )
     .map_err(ExecutionFailure::Runtime)?;
+    sink.name_streams(&mut report);
     let streams = loaded
         .plan
         .selected_stream_descriptors()
@@ -463,7 +480,11 @@ fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) ->
     });
     if json {
         let mut value = serde_json::to_value(report).expect("report serializes");
-        value["streams_read"] = json!(streams_read(outcome).collect::<Vec<_>>());
+        // Left out rather than empty where no stream is known to have been read.
+        let read: Vec<&String> = streams_read(outcome).collect();
+        if !read.is_empty() {
+            value["streams_read"] = json!(read);
+        }
         if show.is_some() {
             value["shown_records"] = Value::Array(shown.collect());
         }
