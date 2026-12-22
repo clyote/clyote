@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::{DataType, FieldRef, SchemaRef};
@@ -39,6 +39,7 @@ use crate::batch::{BatchStage, Step, Unaccounted, Waiting};
 use crate::models::ModelFactory;
 use crate::notice::{self, Concern, Stop};
 use crate::plans::{BATCH_ROWS, Skips, TablePlan, Window, WindowFilter, input_count, item_limit};
+use crate::progress::Progress;
 use crate::spend::Journal;
 use clyote_core::destinations::DestinationStore;
 
@@ -228,6 +229,8 @@ pub struct EnrichProducer {
     batch: Option<(Arc<BatchStage>, SharedWaiting)>,
     /// `--backfill`: the analysis fields to fill in. Only the rows that lack one of them are asked.
     pub backfill: Option<Vec<String>>,
+    /// A person reads the run: say on standard error how far it is.
+    pub progress: bool,
     /// The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
@@ -257,6 +260,7 @@ impl EnrichProducer {
             targets: BTreeMap::new(),
             batch: None,
             backfill: None,
+            progress: false,
             global: None,
             limit: SharedLimit::default(),
         }
@@ -478,6 +482,15 @@ impl EnrichProducer {
             let mut visited = false;
             let mut all_retryable = true;
             let mut done_items = 0u64;
+            let mut progress = self.progress.then(|| {
+                Progress::new(
+                    &table,
+                    window_items,
+                    self.block.rate.requests_per_minute,
+                    self.block.rate.tokens_per_minute,
+                    Instant::now(),
+                )
+            });
             for window in replay_chunks.chain(online_chunks) {
                 let Window { items, skipped } = window?;
                 self.totals.lock().skips.add(&skipped);
@@ -490,8 +503,19 @@ impl EnrichProducer {
                     continue;
                 }
                 visited = true;
-                let outcome = executor_session.run(&items, &mut |_: &Checkpoint| {
+                let calls_before = self.totals.get().provider_calls;
+                let outcome = executor_session.run(&items, &mut |at: &Checkpoint| {
                     let _ = sender.try_send(());
+                    if let Some(line) = progress.as_mut().and_then(|progress| {
+                        progress.line(
+                            done_items + at.items_done,
+                            calls_before + at.provider_calls,
+                            at,
+                            Instant::now(),
+                        )
+                    }) {
+                        eprintln!("{line}");
+                    }
                     Ok(())
                 });
                 self.totals.lock().add(&outcome.stats);

@@ -2121,7 +2121,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Decode committed records and print them as JSON Lines on standard output; what a terminal gets without --out. A pipe or a file needs one of the two"
+          "help": "Decode committed records and print them as JSON Lines on standard output. A terminal that is given neither gets the first rows as a table; a pipe or a file needs one of the two"
         },
         {
           "long": "--max-records",

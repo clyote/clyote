@@ -103,11 +103,12 @@ fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
                             (clyote_core::commit::stream_label(&stream.stream_key), mode)
                         })
                         .collect::<Vec<_>>();
-                    let document =
-                        serde_saphyr::from_str(&String::from_utf8_lossy(&loaded.pipeline_bytes))
-                            .unwrap_or_default();
-                    for line in overview_lines(&document, &streams) {
-                        println!("{line}");
+                    match overview(file, &streams) {
+                        Ok(lines) => lines.iter().for_each(|line| println!("{line}")),
+                        Err(failure) => {
+                            eprint!("{}", failure.stderr_text());
+                            return ExitCode::from(EXIT_NOT_STARTED);
+                        }
                     }
                 } else {
                     println!("kind: pipeline");
@@ -147,6 +148,16 @@ fn inspect_pipeline(file: &std::path::Path, json: bool) -> ExitCode {
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }
+}
+
+/// [`overview_lines`] of the Pipeline file as it is written. The bytes a load keeps are the
+/// merged configuration, which holds none of the keys the lines read.
+fn overview(
+    file: &std::path::Path,
+    streams: &[(String, String)],
+) -> Result<Vec<String>, clyote_core::ValidationFailure> {
+    let document = clyote_core::read_document_value(file, "pipeline")?;
+    Ok(overview_lines(&document, streams))
 }
 
 /// What a pipeline is, as a person reads it: where it reads from and writes to, how, which
@@ -213,32 +224,33 @@ fn secret_names(pipeline_bytes: &[u8]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::overview_lines;
+    use super::overview;
 
     #[test]
-    fn a_pipeline_is_shown_with_its_ends_its_streams_and_its_stages() {
-        let document = serde_json::json!({
-            "id": "pokemon",
-            "source": {"manifest": "pokeapi"},
-            "destination": {"manifest": "local", "config": {"path": "data"}},
-            "transform": {"short_names": {"inputs": [{"stream": "pokemon"}], "outputs": {}}},
-        });
-        let lines = overview_lines(
-            &document,
-            &[("pokemon".to_owned(), "full_refresh".to_owned())],
-        );
+    fn a_pipeline_file_is_shown_with_its_ends_its_streams_and_its_stages() {
+        let file = std::env::temp_dir().join(format!("overview-{}.yaml", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &file,
+            "api_version: clyote/v1\nkind: pipeline\nid: pokemon\nsource:\n  manifest: pokeapi\ndestination:\n  manifest: local\n  config: {path: data}\noutput:\n  write_mode: overwrite\ntransform:\n  short_names:\n    inputs: [{stream: pokemon}]\n    outputs: {}\n",
+        )
+        .unwrap();
+
+        let lines = overview(&file, &[("pokemon".to_owned(), "full_refresh".to_owned())]).unwrap();
+
         assert_eq!(
             lines,
             [
                 "pipeline: pokemon",
                 "source: pokeapi",
                 "destination: local",
-                "write mode: append",
+                "write mode: overwrite",
                 "streams:",
                 "  pokemon  full_refresh",
                 "stages:",
                 "  short_names  transform",
             ]
         );
+        std::fs::remove_file(&file).unwrap();
+        assert!(overview(&file, &[]).is_err());
     }
 }

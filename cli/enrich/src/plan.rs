@@ -601,6 +601,15 @@ fn report(
     console.out(&format!(
         "  {calls} model call(s), {hits} result(s) already in the cache."
     ));
+    // A batch is sent as jobs, which the rates of the stage do not hold.
+    if block.mode != clyote_enrich::Mode::Batch
+        && let Some(line) = crate::progress::least_time(
+            found.iter().map(|table| table.estimate.calls()),
+            block.rate.requests_per_minute,
+        )
+    {
+        console.out(&format!("  {line}"));
+    }
     for line in waiting_note(args, standing) {
         console.out(&line);
     }

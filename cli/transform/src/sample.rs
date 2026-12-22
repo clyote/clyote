@@ -306,6 +306,7 @@ fn print(args: &SampleArgs, found: &Found, console: &mut dyn Console) -> u8 {
                 .fields()
                 .iter()
                 .map(|field| field.name().clone())
+                .filter(|name| table::shown_to_people(name))
                 .collect();
             let cells: Vec<Vec<String>> = records
                 .iter()

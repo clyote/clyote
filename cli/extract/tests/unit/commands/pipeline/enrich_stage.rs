@@ -24,7 +24,7 @@ fn all_the_missing_options_are_named_at_once() {
         "--enrich-max-tokens N",
         "--enrich-key COLUMN",
         "For example, add: --enrich-input text:name --enrich-model my-project/",
-        "--enrich-key name",
+        "--enrich-key COLUMN",
     ] {
         assert!(
             problem.message.contains(part),
@@ -34,6 +34,36 @@ fn all_the_missing_options_are_named_at_once() {
     }
     assert!(
         !problem.message.contains("--stream NAME"),
+        "{}",
+        problem.message
+    );
+}
+
+/// The example reads the column that says something and takes the column that looks like a key.
+#[test]
+fn the_example_reads_a_text_without_a_format_and_keys_on_id() {
+    let stream = StreamInfo {
+        name: "characters".to_owned(),
+        schema: Some(json!({
+            "type": "object",
+            "properties": {
+                "created": {"type": "string", "format": "date-time"},
+                "gender": {"type": "string"},
+                "id": {"type": "integer"},
+                "name": {"type": "string"},
+            },
+        })),
+        primary_key: Vec::new(),
+    };
+
+    let Err(problem) = check_required(&[stream], &["characters".to_owned()], &Flags::default())
+    else {
+        panic!("every option is missing");
+    };
+
+    assert!(
+        problem.message.contains("--enrich-input text:name ")
+            && problem.message.ends_with("--enrich-key id"),
         "{}",
         problem.message
     );

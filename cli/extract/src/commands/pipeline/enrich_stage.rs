@@ -1,6 +1,7 @@
 //! The `clyote enrich` stage `create stage --kind enrich` writes: one classification operation over a text
 //! column or a landed file of one stream, one output table, the model, and the token limit. The
 //! output declares no schema: the engine computes its columns from the operations.
+use super::transform_stage::suggested_key;
 use super::{Built, Problem, StreamInfo};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -71,6 +72,21 @@ fn is_text(schema: &Value) -> bool {
     }
 }
 
+/// The column an example gives the model to read: a text without a `format`, preferably one named
+/// for what it says.
+fn text_example(columns: &Map<String, Value>) -> &str {
+    let plain = |schema: &Value| is_text(schema) && schema.get("format").is_none();
+    ["name", "title", "description", "text"]
+        .into_iter()
+        .find_map(|name| {
+            columns
+                .get_key_value(name)
+                .filter(|(_, schema)| plain(schema))
+        })
+        .or_else(|| columns.iter().find(|(_, schema)| plain(schema)))
+        .map_or("COLUMN", |(name, _)| name.as_str())
+}
+
 /// The taxonomy file a person supplies: it exists, is a taxonomy and is approved.
 fn check_taxonomy(directory: &Path, file: &str) -> Result<(), Problem> {
     let path = directory.join(file);
@@ -117,9 +133,7 @@ fn check_required(
     let columns = stream
         .and_then(|stream| stream.schema.as_ref())
         .and_then(|schema| schema["properties"].as_object());
-    let text = columns
-        .and_then(|columns| columns.iter().find(|(_, schema)| is_text(schema)))
-        .map_or("COLUMN", |(name, _)| name.as_str());
+    let text = columns.map_or("COLUMN", text_example);
     // Each missing option: how to write it, and what the example gives it.
     let mut missing: Vec<(&str, String)> = Vec::new();
     if flags.stream.is_none() && only.is_none() {
@@ -158,12 +172,13 @@ fn check_required(
         stream.primary_key.is_empty() || stream.primary_key.iter().any(|path| path.len() != 1)
     });
     if flags.key.is_none() && keyless {
-        let first = columns
-            .and_then(|columns| columns.keys().next())
-            .map_or("COLUMN", String::as_str);
+        let names: Vec<String> = columns
+            .into_iter()
+            .flat_map(|columns| columns.keys().cloned())
+            .collect();
         missing.push((
             "--enrich-key COLUMN (the stream has no primary key)",
-            format!("--enrich-key {first}"),
+            format!("--enrich-key {}", suggested_key(&names)),
         ));
     }
     if missing.is_empty() {
@@ -306,8 +321,16 @@ pub(super) fn build(
                 })
                 .collect();
             if columns.is_empty() || columns.len() != stream.primary_key.len() {
+                let names: Vec<String> = stream
+                    .schema
+                    .as_ref()
+                    .and_then(|schema| schema["properties"].as_object())
+                    .into_iter()
+                    .flat_map(|columns| columns.keys().cloned())
+                    .collect();
                 return Err(Problem::refused(format!(
-                    "stream {stream_name:?} has no primary key: name the key with --enrich-key COLUMN"
+                    "stream {stream_name:?} has no primary key: name the key with --enrich-key {}",
+                    suggested_key(&names)
                 )));
             }
             json!(columns)

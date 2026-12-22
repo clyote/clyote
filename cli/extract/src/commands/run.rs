@@ -788,6 +788,14 @@ fn summary_lines(
             format!("  {stream}: {}", view::counted(*count, "row"))
         })
         .collect();
+    let place = if kind == "local" {
+        std::env::current_dir().map_or_else(
+            |_| place.to_owned(),
+            |here| shown_place(&here, std::path::Path::new(place)),
+        )
+    } else {
+        place.to_owned()
+    };
     let destination = if place.is_empty() {
         kind.to_owned()
     } else {
@@ -801,6 +809,15 @@ fn summary_lines(
         lines.push(format!("Next: {next}"));
     }
     lines
+}
+
+/// A local directory as the summary names it: relative when it is inside `here`.
+fn shown_place(here: &std::path::Path, place: &std::path::Path) -> String {
+    match place.strip_prefix(here) {
+        Ok(inside) if inside.as_os_str().is_empty() => ".".to_owned(),
+        Ok(inside) => inside.display().to_string(),
+        Err(_) => place.display().to_string(),
+    }
 }
 
 /// What a person does after a run in which nothing failed: look at the first rows where they can
@@ -828,11 +845,7 @@ pub(super) fn status_command(path: &std::path::Path) -> String {
 
 /// What the next command calls the pipeline at `path`: its name when it has one, else its file.
 pub(super) fn status_argument(path: &std::path::Path) -> String {
-    clyote_runtime::pipeline_arg::Places::of_process()
-        .pipelines()
-        .into_iter()
-        .find(|(_, known)| known == path)
-        .map_or_else(|| path.display().to_string(), |(name, _)| name)
+    clyote_runtime::pipeline_arg::shown(path)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an

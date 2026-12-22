@@ -1,6 +1,8 @@
 use serde_json::json;
 
-use super::{aligned, boxed, listing, of_records};
+use super::{
+    aligned, boxed, column_lines, listing, of_records, of_records_for_people, schema_lines,
+};
 
 fn strings(cells: &[&str]) -> Vec<String> {
     cells.iter().map(|cell| (*cell).to_owned()).collect()
@@ -80,4 +82,46 @@ fn a_listing_is_aligned_at_a_terminal_and_tab_separated_elsewhere() {
         ["ID\tSOURCE", "a\tx", "longer_id\ty"]
     );
     assert_eq!(aligned(&[]), Vec::<String>::new());
+}
+
+#[test]
+fn a_person_sees_the_columns_of_the_source_and_the_status_of_a_row() {
+    let record = serde_json::json!({
+        "_clyote_raw_id": "one",
+        "_clyote_enrich_digest": "d",
+        "_clyote_enrich_status": "succeeded",
+        "id": 7,
+    });
+
+    let (columns, rows) = of_records_for_people(&[&record]);
+
+    assert_eq!(columns, ["_clyote_enrich_status", "id"]);
+    assert_eq!(rows, [["succeeded", "7"]]);
+}
+
+#[test]
+fn a_table_schema_is_one_line_for_each_column() {
+    let schema = serde_json::json!({
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+            "id": {"type": "integer"},
+            "at": {"type": "string", "format": "date-time"},
+            "note": {"type": ["string", "null"]},
+        },
+    });
+
+    assert_eq!(
+        schema_lines(&schema, true)[..2],
+        ["Columns:", "  at    string (date-time)  may be null"]
+    );
+    assert_eq!(schema_lines(&schema, false)[..2], ["Schema:", "  {"]);
+    assert_eq!(
+        column_lines(&schema),
+        [
+            "at    string (date-time)  may be null",
+            "id    integer",
+            "note  string              may be null",
+        ]
+    );
 }

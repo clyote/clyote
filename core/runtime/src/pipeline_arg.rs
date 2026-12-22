@@ -240,6 +240,23 @@ fn entries(directory: &Path) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// What a hint calls the Pipeline at `path`: its name when `places` finds that file under it,
+/// else the path.
+#[must_use]
+pub fn shown_in(places: &Places, path: &Path) -> String {
+    places
+        .pipelines()
+        .into_iter()
+        .find(|(_, known)| known == path)
+        .map_or_else(|| path.display().to_string(), |(name, _)| name)
+}
+
+/// [`shown_in`] the places of this process: the one way a hint names a Pipeline.
+#[must_use]
+pub fn shown(path: &Path) -> String {
+    shown_in(&Places::of_process(), path)
+}
+
 /// What a command's `[NAME]` argument, or its absence, selects.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Selection {

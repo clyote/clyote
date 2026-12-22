@@ -3,6 +3,7 @@
 
 use std::io::IsTerminal;
 
+use clyote_core::output_contract::{COLUMN_PREFIX, ENRICH_COLUMN_PREFIX};
 use serde_json::Value;
 
 /// The width of a table when neither the terminal nor `COLUMNS` says one.
@@ -58,6 +59,80 @@ pub fn of_records(records: &[&Value]) -> (Vec<String>, Vec<Vec<String>>) {
         .map(|record| columns.iter().map(|key| cell(&record[key])).collect())
         .collect();
     (cleaned(&columns), rows)
+}
+
+/// [`of_records`] without the control columns: a person looks at what the source gave, and at the
+/// status of an enriched row. `--json` and `--jsonl` keep every column.
+#[must_use]
+pub fn of_records_for_people(records: &[&Value]) -> (Vec<String>, Vec<Vec<String>>) {
+    let (columns, rows) = of_records(records);
+    let shown: Vec<usize> = (0..columns.len())
+        .filter(|at| shown_to_people(&columns[*at]))
+        .collect();
+    if shown.len() == columns.len() || shown.is_empty() {
+        return (columns, rows);
+    }
+    let pick =
+        |cells: &[String]| -> Vec<String> { shown.iter().map(|at| cells[*at].clone()).collect() };
+    (pick(&columns), rows.iter().map(|row| pick(row)).collect())
+}
+
+/// Whether a table for people shows the column `name`.
+#[must_use]
+pub fn shown_to_people(name: &str) -> bool {
+    !name.starts_with(COLUMN_PREFIX) || name.strip_prefix(ENRICH_COLUMN_PREFIX) == Some("status")
+}
+
+/// The `Schema:` block of a description: one line for each column when a person reads it at a
+/// terminal, the JSON schema elsewhere.
+#[must_use]
+pub fn schema_lines(schema: &Value, terminal: bool) -> Vec<String> {
+    let body = if terminal {
+        column_lines(schema)
+    } else {
+        serde_json::to_string_pretty(schema)
+            .expect("a JSON value serializes")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let title = if terminal { "Columns:" } else { "Schema:" };
+    std::iter::once(title.to_owned())
+        .chain(body.into_iter().map(|line| format!("  {line}")))
+        .collect()
+}
+
+/// The columns of a table's JSON schema, one line each: the name, its type, and whether it may
+/// be null. A column that is not required, or whose type allows `null`, may be.
+#[must_use]
+pub fn column_lines(schema: &Value) -> Vec<String> {
+    let required = schema["required"].as_array();
+    let rows: Vec<Vec<String>> = schema["properties"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, property)| {
+            let mut kinds: Vec<&str> = match &property["type"] {
+                Value::String(kind) => vec![kind.as_str()],
+                Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            let nullable = kinds.contains(&"null")
+                || !required.is_some_and(|names| names.iter().any(|one| one == name.as_str()));
+            kinds.retain(|kind| *kind != "null");
+            let mut kind = if kinds.is_empty() {
+                "any".to_owned()
+            } else {
+                kinds.join(" or ")
+            };
+            if let Some(format) = property["format"].as_str() {
+                kind = format!("{kind} ({format})");
+            }
+            let null = if nullable { "may be null" } else { "" };
+            vec![name.clone(), kind, null.to_owned()]
+        })
+        .collect();
+    aligned(&rows)
 }
 
 /// A value as one line of a cell: text as it is, nothing for `null`, anything else as JSON.

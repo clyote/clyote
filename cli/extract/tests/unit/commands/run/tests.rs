@@ -5973,6 +5973,19 @@ fn a_run_ends_with_its_rows_time_destination_and_next_command() {
     );
 }
 
+#[test]
+fn a_local_destination_inside_this_directory_is_named_from_it() {
+    let here = std::path::Path::new("/work/project");
+    let shown = |place: &str| shown_place(here, std::path::Path::new(place));
+
+    assert_eq!(
+        shown("/work/project/pipelines/orders/data"),
+        "pipelines/orders/data"
+    );
+    assert_eq!(shown("/work/project"), ".");
+    assert_eq!(shown("/work/other/data"), "/work/other/data");
+}
+
 #[cfg(feature = "localfs")]
 #[test]
 fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {

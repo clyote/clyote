@@ -16,6 +16,7 @@ use chrono::Utc;
 use clyote_enrich::{EnrichBlock, Operation, OperationKind, Provider, Source};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
+use clyote_runtime::table;
 use serde_json::{Value, json};
 
 use crate::cost::OperationCost;
@@ -361,10 +362,8 @@ fn describe_text(
                 ));
             }
             if let Some(schema) = schema_of(stage.valid, output) {
-                console.out("    Schema:");
-                let text = serde_json::to_string_pretty(&schema).expect("schema serializes");
-                for line in text.lines() {
-                    console.out(&format!("      {line}"));
+                for line in table::schema_lines(&schema, table::at_terminal()) {
+                    console.out(&format!("    {line}"));
                 }
             }
         }

@@ -7,6 +7,8 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
     let stream = StreamInfo {
         name: "characters".to_owned(),
         schema: Some(json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": true,
             "type": "object",
             "required": ["id", "episode"],
             "properties": {
@@ -40,6 +42,8 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
             "either": {"type": "string"},
         })
     );
+    assert!(schema.get("$schema").is_none(), "{schema}");
+    assert!(schema.get("additionalProperties").is_none(), "{schema}");
     #[cfg(any(feature = "gcs", feature = "localfs"))]
     {
         let columns = clyote_formats::declared_table_schema(schema, false).expect("table columns");
@@ -78,4 +82,16 @@ fn a_name_with_a_line_break_or_a_quote_stays_a_name() {
         sql.ends_with("SELECT\n  \"a\r\nDROP TABLE \"\"t\"\"\"\nFROM \"odd\nname\"\n"),
         "{sql}"
     );
+}
+
+/// A stream without a key is refused with the column that looks like one.
+#[test]
+fn the_key_proposed_is_the_column_that_looks_like_one() {
+    let names = |columns: &[&str]| -> Vec<String> {
+        columns.iter().map(|name| (*name).to_owned()).collect()
+    };
+
+    assert_eq!(suggested_key(&names(&["created", "id", "uuid"])), "id");
+    assert_eq!(suggested_key(&names(&["created", "userid"])), "userid");
+    assert_eq!(suggested_key(&names(&["created", "name"])), "COLUMN");
 }

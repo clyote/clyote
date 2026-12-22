@@ -60,6 +60,16 @@ fn property_names(schema: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The column a refusal proposes as the key: `id`, else the first one whose name ends in `id`,
+/// else the placeholder `COLUMN`.
+pub(super) fn suggested_key(columns: &[String]) -> &str {
+    columns
+        .iter()
+        .find(|column| column.as_str() == "id")
+        .or_else(|| columns.iter().find(|column| column.ends_with("id")))
+        .map_or("COLUMN", String::as_str)
+}
+
 /// The deduplication key of a table: the source's primary key, or else the schema's required
 /// columns, which the `bool` says it is.
 fn key_columns(stream: &StreamInfo, columns: &[String]) -> Option<(Vec<String>, bool)> {
@@ -103,6 +113,13 @@ fn table_schema(stream_schema: &Value) -> (Value, Vec<String>) {
             }
         }
         schema["type"] = json!("object");
+    }
+    // Neither says anything about a table: its columns are the properties.
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("$schema");
+        if object.get("additionalProperties") == Some(&Value::Bool(true)) {
+            object.remove("additionalProperties");
+        }
     }
     (schema, texts)
 }
@@ -269,7 +286,8 @@ pub(super) fn build(
             None => {
                 let (key, required) = key_columns(stream, &columns).ok_or_else(|| {
                     Problem::refused(format!(
-                        "stream {relation:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}=COLUMN"
+                        "stream {relation:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}={}",
+                        suggested_key(&columns)
                     ))
                 })?;
                 if required {

@@ -24,8 +24,8 @@ pub(crate) struct ExportArgs {
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(long, value_name = "DIR", conflicts_with = "jsonl")]
     out: Option<PathBuf>,
-    /// Decode committed records and print them as JSON Lines on standard output; what a terminal
-    /// gets without --out. A pipe or a file needs one of the two.
+    /// Decode committed records and print them as JSON Lines on standard output. A terminal that is
+    /// given neither gets the first rows as a table; a pipe or a file needs one of the two.
     #[arg(long, conflicts_with = "out")]
     jsonl: bool,
     /// Maximum number of records to print (default: 100).
@@ -48,6 +48,12 @@ fn prints_rows(jsonl: bool, out: bool, terminal: bool) -> Option<bool> {
         (false, true) => Some(false),
         (false, false) => terminal.then_some(true),
     }
+}
+
+/// How the operator surface prints the rows: the table a person reads when neither `--jsonl` nor
+/// `--json` asked for the records.
+fn rows_option(jsonl: bool, json: bool) -> &'static str {
+    if jsonl || json { "--jsonl" } else { "--table" }
 }
 
 fn refuse_neither(json: bool) -> ExitCode {
@@ -95,7 +101,7 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
         command.arg("--out").arg(out);
     }
     if jsonl {
-        command.arg("--jsonl");
+        command.arg(rows_option(args.jsonl, globals.json));
     }
     if let Some(max) = args.max_records {
         command.arg(format!("--max-records={max}"));
@@ -114,7 +120,7 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::prints_rows;
+    use super::{prints_rows, rows_option};
 
     #[test]
     fn a_terminal_gets_rows_and_a_pipe_has_to_say_what_it_wants() {
@@ -122,5 +128,12 @@ mod tests {
         assert_eq!(prints_rows(false, false, false), None);
         assert_eq!(prints_rows(true, false, false), Some(true));
         assert_eq!(prints_rows(false, true, true), Some(false));
+    }
+
+    #[test]
+    fn a_terminal_that_names_no_form_gets_a_table() {
+        assert_eq!(rows_option(false, false), "--table");
+        assert_eq!(rows_option(true, false), "--jsonl");
+        assert_eq!(rows_option(false, true), "--jsonl");
     }
 }
