@@ -254,3 +254,21 @@ fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
     );
     std::fs::remove_file(blocked).unwrap();
 }
+
+/// At a terminal the lines for people come from the parent: a child's events are not printed as
+/// JSON between them.
+#[test]
+fn a_child_event_reaches_a_person_as_words_or_not_at_all() {
+    let said = |line: &str| for_a_person(line);
+
+    assert_eq!(
+        said(r#"{"severity":"INFO","event":"clyote_enrich_started","message":"x"}"#),
+        None
+    );
+    assert_eq!(
+        said(r#"{"severity":"WARNING","event":"clyote_enrich_warning","reason":"no prices"}"#)
+            .map(|line| line.contains("enrich warning: no prices") && !line.contains('{')),
+        Some(true)
+    );
+    assert_eq!(said("plain text"), Some("plain text".to_owned()));
+}

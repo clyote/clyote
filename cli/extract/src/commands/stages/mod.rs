@@ -31,7 +31,7 @@ pub(crate) fn surface_of(tool: Tool) -> &'static companion::Tool {
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -46,6 +46,7 @@ use clyote_runtime::exit::{
 };
 use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::result::{self, Console};
+use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -776,12 +777,36 @@ fn execute(
     }
 }
 
-/// Runs `command` with its standard error on this process's, and passes a cancellation on to it.
+/// A line the child of a stage wrote on standard error, as a person reads it: an event as this
+/// process words it, or not at all when it says nothing to a person, and any other text as it is.
+fn for_a_person(line: &str) -> Option<String> {
+    match serde_json::from_str::<Value>(line) {
+        Ok(event) if event["severity"].is_string() => view::line_of(&event),
+        _ => Some(line.to_owned()),
+    }
+}
+
+/// Runs `command` and passes a cancellation on to it. Its standard error is this process's; for a
+/// person, this process writes it, since a child writes its events as a program reads them.
 fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::Result<Output> {
+    let people = view::for_people();
     let mut child = command
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(if people {
+            Stdio::piped()
+        } else {
+            Stdio::inherit()
+        })
         .spawn()?;
+    let relay = child.stderr.take().map(|stderr| {
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+                if let Some(line) = for_a_person(&String::from_utf8_lossy(&line)) {
+                    eprintln!("{line}");
+                }
+            }
+        })
+    });
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -799,6 +824,9 @@ fn wait(command: &mut Command, cancellation: &dyn CancellationPort) -> std::io::
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    if let Some(relay) = relay {
+        let _ = relay.join();
+    }
     Ok(Output {
         status,
         stdout: reader.join().unwrap_or_default(),

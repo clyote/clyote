@@ -63,8 +63,7 @@ pub(super) fn plan(
             if !args.backfill.is_empty() {
                 child.arg("--backfill").arg(args.backfill.join(","));
             }
-            child.stderr(Stdio::inherit());
-            match child.output() {
+            match super::wait(&mut child, host.cancellation) {
                 Ok(output) if output.status.success() => {
                     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
                 }
