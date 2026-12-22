@@ -1,6 +1,6 @@
 //! The `transform` stage `create stage --kind transform` writes: what it reads, one output table for
-//! each stream of the source, or for the first table of a stage when it reads no stream, with a
-//! starter SQL file, the primary key, and the table's schema.
+//! each stream of the source (`<stream>_clean`), or for the first table of a stage when it reads no
+//! stream, with a starter SQL file, the primary key, and the table's schema.
 use super::{Built, Problem, StageTable, StreamInfo, key_example};
 use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
@@ -192,6 +192,17 @@ fn as_stream(written: &StageTable) -> StreamInfo {
     }
 }
 
+/// The default table of a stream, named apart from it so that `query` finds each. A name that
+/// cannot take the suffix stays as it is.
+fn default_table(relation: &str) -> String {
+    let named = format!("{relation}_clean");
+    if valid_table(&named) {
+        named
+    } else {
+        relation.to_owned()
+    }
+}
+
 /// `name`, or `name_2`, `name_3` and so on when a stage of the file writes a table of that name.
 fn unused_table(name: &str, tables: &[StageTable]) -> String {
     let written = |wanted: &str| tables.iter().any(|table| table.table == wanted);
@@ -296,7 +307,11 @@ pub(super) fn build(
         tables = inputs
             .iter()
             .filter(|input| input.own())
-            .map(|input| (input.relation.clone(), input.relation.clone()))
+            .map(|input| {
+                let table = default_table(&input.relation);
+                let table = unused_table(&table, &flags.stage_tables);
+                (table, input.relation.clone())
+            })
             .collect();
     }
     // A stage that reads no stream starts from the first table of a stage it reads. Its output

@@ -154,8 +154,8 @@ impl Refresh {
 
     /// The token request: the standard fields, then `scopes` (one pair per
     /// scope), then `refresh_request_body` extras the standard fields do not
-    /// already set.
-    fn request(&self, context: &Context<'_>) -> Result<HttpRequest> {
+    /// already set. Beside it, the assertion it signed, a credential until it expires.
+    fn request(&self, context: &Context<'_>) -> Result<(HttpRequest, Option<String>)> {
         let credential = |key: &str| {
             if key.is_empty() {
                 return Ok(String::new());
@@ -170,9 +170,9 @@ impl Refresh {
                     self.grant_type_name.clone(),
                     "urn:ietf:params:oauth:grant-type:jwt-bearer".to_owned(),
                 ),
-                ("assertion".to_owned(), signed.value),
+                ("assertion".to_owned(), signed.value.clone()),
             ];
-            return self.form_request(context, &pairs);
+            return Ok((self.form_request(context, &pairs)?, Some(signed.value)));
         }
         let mut pairs = vec![(self.grant_type_name.clone(), self.grant_type().to_owned())];
         if let Some((name, key)) = &self.refresh_token {
@@ -190,7 +190,7 @@ impl Refresh {
                 pairs.push((name.clone(), template.render(context)?));
             }
         }
-        self.form_request(context, &pairs)
+        Ok((self.form_request(context, &pairs)?, None))
     }
 
     /// The token request carrying `pairs` as a form, with the declared headers.
@@ -935,7 +935,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             state: &empty,
             now: self.now,
         });
-        let request = match request {
+        let (request, signed) = match request {
             Ok(request) => request,
             Err(error) => {
                 if let Some((secret, key)) = &rotation {
@@ -945,6 +945,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 return Err(error);
             }
         };
+        // Told before it is sent: a recording keeps the body that carries it.
+        if let Some(signed) = &signed {
+            self.http.credential_obtained(signed);
+        }
         // A pending stop (cancelled, lease lost, deadline passed) comes back beside the answer,
         // and wins over every error but a failed rotation write.
         let (response, attempts, stop) = if rotation.is_some() {

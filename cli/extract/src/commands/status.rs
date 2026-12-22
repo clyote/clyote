@@ -419,10 +419,12 @@ pub(super) fn open_read_only(
     (u8, serde_json::Value),
 > {
     let loaded = super::load_pipeline(path).map_err(|failure| {
-        (
-            EXIT_NOT_STARTED,
-            clyote_runtime::load::operator_configuration_refusal(&failure),
-        )
+        // With no Pipeline named there is nothing to validate: say that one is missing.
+        let refusal = match path {
+            None => serde_json::json!({"code": "CLY-CLI-PIPELINE-REQUIRED"}),
+            Some(_) => clyote_runtime::load::operator_configuration_refusal(&failure),
+        };
+        (EXIT_NOT_STARTED, refusal)
     })?;
     let mut secrets = clyote_runtime::composition::LazySecrets::default();
     let request = clyote_core::destinations::ControlRequest {
@@ -438,7 +440,7 @@ pub(super) fn open_read_only(
             serde_json::json!({
                 "code": PIPELINE_NOT_FOUND,
                 "message": format!(
-                    "no commit pointer for pipeline {}: the destination control store has not been initialized yet",
+                    "nothing is committed yet for pipeline {}: no run has written to this destination",
                     loaded.pipeline_id
                 ),
             }),
@@ -531,6 +533,7 @@ pub(super) fn print_failure(json: bool, exit_code: u8, value: &serde_json::Value
         Some("CLY-STATUS-RUN-NOT-FOUND") => "CLY-STATUS-RUN-NOT-FOUND",
         Some("CLY-STATUS-RUN-ID-INVALID") => "CLY-STATUS-RUN-ID-INVALID",
         Some("CLY-CONFIGURATION-INVALID") => "CLY-CONFIGURATION-INVALID",
+        Some("CLY-CLI-PIPELINE-REQUIRED") => "CLY-CLI-PIPELINE-REQUIRED",
         Some("CLY-PIPELINE-DESTINATION-REQUIRED") => "CLY-PIPELINE-DESTINATION-REQUIRED",
         _ => "CLY-STATUS-UNAVAILABLE",
     };

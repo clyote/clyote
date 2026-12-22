@@ -5,17 +5,17 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Duration, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
-    DiscoveredStream, ExecutionError, ExecutionOutcome, HttpMethod, Mode, SyncMode,
+    DiscoveredStream, ExecutionError, ExecutionOutcome, HttpMethod, SyncMode,
 };
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
+    SourceStreamDefinition, TableSample,
 };
 use serde_json::{Map, Value, json};
 
-use crate::source::{run_query_job, send_json, valid_bq_ident, valid_bq_project};
+use crate::source::{limit_query, run_query_job, send_json, valid_bq_ident, valid_bq_project};
 
 /// Compile a BigQuery source when `streams` is omitted from the source manifest.
 pub(crate) fn compile_dynamic_document(
@@ -302,14 +302,15 @@ pub(crate) fn snapshot_statement(
     )
 }
 
-/// The statement for one half-open change interval `[start, end)`.
+/// The statement for one half-open change interval `[start, end)`. Changes of one instant come in
+/// the order of their type, so that the delete of a key comes before a row that takes it again.
 pub(crate) fn changes_statement(
     fq_table: &str,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
 ) -> String {
     format!(
-        "SELECT * FROM CHANGES(TABLE {fq_table}, {}, {}) ORDER BY _CHANGE_TIMESTAMP ASC",
+        "SELECT * FROM CHANGES(TABLE {fq_table}, {}, {}) ORDER BY _CHANGE_TIMESTAMP ASC, _CHANGE_TYPE ASC",
         timestamp_literal(start),
         timestamp_literal(end)
     )
@@ -358,10 +359,7 @@ pub(crate) fn execute_cdc(
     let now = context.clock.now();
     let now = DateTime::<Utc>::from_timestamp_micros(now.timestamp_micros()).unwrap_or(now);
     let horizon = now - SETTLE_MARGIN;
-    let page_limit = match context.mode {
-        Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let selected_streams = context.selected_streams.clone();
     let mut pages_used = 0usize;
     let mut records_used = 0usize;
@@ -420,6 +418,9 @@ pub(crate) fn execute_cdc(
         };
         let is_snapshot = committed.is_none();
         let sink_index = selected.source_index;
+        // A sample keeps no position, so it reads the snapshot. A page of it is 512 rows.
+        let sample = TableSample::of(context.mode, context.limits);
+        let mut sampled = 0usize;
         let mut reached: Option<DateTime<Utc>> = None;
 
         for (sql, upper) in statements {
@@ -431,6 +432,7 @@ pub(crate) fn execute_cdc(
             if let Some(loc) = location {
                 req["location"] = Value::String(loc.to_owned());
             }
+            limit_query(&mut req, sample.row_limit());
             let upper_text = bookmark_text(upper);
             run_query_job(
                 context,
@@ -447,10 +449,27 @@ pub(crate) fn execute_cdc(
                     }
                     let mut page_records = Vec::with_capacity(rows.len());
                     for wire_row in rows {
+                        if sample.rows().is_some_and(|most| sampled >= most) {
+                            outcome.report.incomplete_sampling = true;
+                            break;
+                        }
+                        sampled += 1;
+                        let mut record = decode_bq_row(wire_row, schema_fields)?;
+                        // The service gives an updated row twice: the old row as a DELETE, marked
+                        // as part of an update, and the new one as an UPDATE. The mark is on every
+                        // change row, whatever columns are listed, and is not a column of the table.
+                        if !is_snapshot
+                            && record
+                                .as_object_mut()
+                                .and_then(|row| row.remove("_CHANGE_IS_FOR_UPDATE"))
+                                .and_then(|mark| mark.as_bool())
+                                == Some(true)
+                        {
+                            continue;
+                        }
                         if records_used >= context.limits.records {
                             return Err(ExecutionError::Budget);
                         }
-                        let mut record = decode_bq_row(wire_row, schema_fields)?;
                         let mut position_time = None;
                         if let Some(obj) = record.as_object_mut() {
                             if is_snapshot {
@@ -510,6 +529,10 @@ pub(crate) fn execute_cdc(
                             .iter()
                             .filter_map(|field| field.get("name").and_then(Value::as_str)),
                     )?;
+                    // A page of the service can hold nothing but the old rows of updates.
+                    if emitted == 0 {
+                        return Ok(());
+                    }
                     context.sink.owned_page(sink_index, page_records)?;
                     outcome.report.records += emitted;
                     outcome.report.pages += 1;
@@ -604,14 +627,14 @@ pub(crate) fn decode_bq_row(wire_row: &Value, fields: &[Value]) -> Result<Value,
             .and_then(Value::as_str)
             .ok_or(ExecutionError::Response)?;
         let val = cell.get("v").unwrap_or(&Value::Null);
-        obj.insert(name.to_owned(), decode_bq_cell(val, field));
+        obj.insert(name.to_owned(), decode_bq_cell(val, field)?);
     }
     Ok(Value::Object(obj))
 }
 
-fn decode_bq_cell(val: &Value, field: &Value) -> Value {
+fn decode_bq_cell(val: &Value, field: &Value) -> Result<Value, ExecutionError> {
     if val.is_null() {
-        return Value::Null;
+        return Ok(Value::Null);
     }
     let mode = field
         .get("mode")
@@ -623,58 +646,57 @@ fn decode_bq_cell(val: &Value, field: &Value) -> Value {
             obj.insert("mode".to_owned(), json!("NULLABLE"));
         }
         if let Some(items) = val.as_array() {
-            return Value::Array(
-                items
-                    .iter()
-                    .map(|item| decode_bq_cell(item.get("v").unwrap_or(item), &scalar_field))
-                    .collect(),
-            );
+            return items
+                .iter()
+                .map(|item| decode_bq_cell(item.get("v").unwrap_or(item), &scalar_field))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Value::Array);
         }
-        return Value::Array(Vec::new());
+        return Ok(Value::Array(Vec::new()));
     }
     let bq_type = field
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or("STRING");
-    match bq_type.to_ascii_uppercase().as_str() {
+    Ok(match bq_type.to_ascii_uppercase().as_str() {
         "INTEGER" | "INT64" => val
             .as_i64()
             .or_else(|| val.as_str().and_then(|s| s.parse::<i64>().ok()))
             .map_or_else(|| val.clone(), |n| json!(n)),
-        "FLOAT" | "FLOAT64" | "NUMERIC" | "BIGNUMERIC" => val
+        "FLOAT" | "FLOAT64" => val
             .as_f64()
             .or_else(|| val.as_str().and_then(|s| s.parse::<f64>().ok()))
             .and_then(serde_json::Number::from_f64)
+            .map_or_else(|| val.clone(), Value::Number),
+        // The number keeps the digits of the text: a double holds about 16 of them.
+        "NUMERIC" | "BIGNUMERIC" => val
+            .as_str()
+            .and_then(|s| s.parse::<serde_json::Number>().ok())
             .map_or_else(|| val.clone(), Value::Number),
         "BOOLEAN" | "BOOL" => val
             .as_bool()
             .or_else(|| val.as_str().and_then(|s| s.parse::<bool>().ok()))
             .map_or_else(|| val.clone(), Value::Bool),
+        // Whole microseconds, as the request asks. Another form is refused, never guessed at.
         "TIMESTAMP" => val
             .as_str()
-            .and_then(|s| s.parse::<f64>().ok())
-            .and_then(|secs| {
-                let whole = secs.floor() as i64;
-                let nanos = ((secs - secs.floor()) * 1_000_000_000.0).round() as u32;
-                DateTime::<Utc>::from_timestamp(whole, nanos)
-            })
-            .map_or_else(
-                || val.clone(),
-                |dt| Value::String(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
-            ),
+            .and_then(|s| s.parse::<i64>().ok())
+            .and_then(DateTime::<Utc>::from_timestamp_micros)
+            .map(|dt| Value::String(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)))
+            .ok_or(ExecutionError::Response)?,
         "JSON" => val
             .as_str()
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_else(|| val.clone()),
         "RECORD" | "STRUCT" => {
             if let Some(children) = field.get("fields").and_then(Value::as_array) {
-                decode_bq_row(val, children).unwrap_or(Value::Null)
+                decode_bq_row(val, children)?
             } else {
                 val.clone()
             }
         }
         _ => val.clone(),
-    }
+    })
 }
 
 #[cfg(test)]

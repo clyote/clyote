@@ -261,6 +261,9 @@ pub fn plan_write(
     })
 }
 
+/// Every temporary table a write plan creates.
+const TEMP_TABLES: [&str; 2] = ["_clyote_replacement", "_clyote_delta_keys"];
+
 /// Combine validated per-stream plans into one BigQuery query job so target
 /// mutations for all selected streams commit or roll back together.
 pub fn combine_transaction_plans(plans: &[QueryPlan]) -> Result<String, SchemaError> {
@@ -278,11 +281,10 @@ pub fn combine_transaction_plans(plans: &[QueryPlan]) -> Result<String, SchemaEr
     let mut sql = String::from("BEGIN TRANSACTION;\n");
     for (index, plan) in plans.iter().enumerate() {
         // BigQuery temporary tables are scoped to a query job, so each stream
-        // must use a distinct name in the combined multi-statement script.
-        let body = plan.body.replace(
-            "`_clyote_replacement`",
-            &format!("`_clyote_replacement_{index}`"),
-        );
+        // must use distinct names in the combined multi-statement script.
+        let body = TEMP_TABLES.iter().fold(plan.body.clone(), |body, table| {
+            body.replace(&format!("`{table}`"), &format!("`{table}_{index}`"))
+        });
         sql.push_str(&body);
         sql.push('\n');
     }

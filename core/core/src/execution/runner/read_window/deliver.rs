@@ -36,6 +36,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             mut originals,
             dropped_after_reset,
             outside_range,
+            client_filtered,
         } = batch;
         let mut records = records.into_values();
         if outside_range > 0 {
@@ -48,15 +49,21 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // Records dated after the cursor's ceiling are held to it, or dropped, before anything
         // reads the cursor; the paginator still counts the ones dropped.
         let ceiling = self.cursor_ceiling(window)?;
-        let dropped_beyond = match ceiling {
-            Some((at, beyond)) => {
-                self.hold_to_ceiling(window, at, beyond, &mut records, &mut originals.values)?
-            }
+        let dropped_beyond = match &ceiling {
+            Some(ceiling) => self.hold_to_ceiling(
+                window,
+                ceiling.future,
+                ceiling.beyond,
+                &mut records,
+                &mut originals.values,
+            )?,
             None => 0,
         };
         // What the record selector yielded, as the paginator and pagination
         // tracker count it, with the records a split reset re-sent.
         let page_records = records.len() + dropped_after_reset + dropped_beyond;
+        // The records removed before this point were read to be removed.
+        let removed_read = dropped_after_reset + dropped_beyond + client_filtered;
         if !parent && let Some(sample_limit) = self.sample_max_records {
             let remaining = sample_limit.saturating_sub(self.sample_records_taken);
             if records.len() > remaining {
@@ -112,6 +119,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
         });
         crate::sources::failure::set_step("cursor_candidate");
+        let cursor_values = self.observe_cursor_values(window, &records)?;
+        let cursor_values = cursor_values.with_removed(removed_read);
         let (page_cursor_candidate, evictions) = self
             .page_cursor_candidate(
                 index,
@@ -120,7 +129,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 partition,
                 &records,
                 carried,
-                ceiling.map(|(at, _)| at),
+                ceiling.map(|ceiling| ceiling.commit),
             )
             .map_err(|error| error.into_execution_error(&mut *self.sink, index))?;
         self.report.record_partition_evictions(index, evictions);
@@ -261,16 +270,28 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             page_records,
             record_count,
             cursor_candidate,
+            cursor_values,
         })
     }
 }
 
+/// The limits of one window's datetime cursor.
+#[derive(Clone, Copy)]
+struct Ceiling {
+    /// A record dated after this is in the future: `beyond` says what happens to it. The earlier
+    /// of `incremental.end` and the clock as the page is delivered.
+    future: DateTime<Utc>,
+    /// The cursor the run commits never passes this: the earlier of `incremental.end` and the
+    /// start of the run.
+    commit: DateTime<Utc>,
+    beyond: Beyond,
+}
+
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
-    /// The latest date this window's datetime cursor may take, with what a record dated after it
-    /// does: the earlier of the window end (`incremental.end`, else the run's clock) and the run's
-    /// clock, read as the page is delivered. `None` where the cursor is not read from the records (a parent, a repair, a stream
-    /// not read incrementally, a cursor of another kind) or the stream says `beyond: allow`.
-    fn cursor_ceiling(&self, window: &Window<'_>) -> Result<Option<(DateTime<Utc>, Beyond)>> {
+    /// The limits of this window's datetime cursor. `None` where the cursor is not read from the
+    /// records (a parent, a repair, a stream not read incrementally, a cursor of another kind) or
+    /// the stream says `beyond: allow`.
+    fn cursor_ceiling(&self, window: &Window<'_>) -> Result<Option<Ceiling>> {
         if window.parent
             || window.repair.is_some()
             || !matches!(self.mode, Mode::Extract | Mode::Read)
@@ -300,13 +321,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             now: self.now,
         };
         // The clock is read as the page is delivered: a record dated while the run was reading
-        // is not in the future, so it moves the cursor as it always did.
+        // is not in the future, so `beyond` does not apply to it. The cursor still stops at the
+        // start of the run: a row dated before such a record can appear on a page already read.
         let clock = self.clock.now();
         let end = match &cursor.end {
-            Some(end) => end.resolve(&context)?,
-            None => clock,
+            Some(end) => Some(end.resolve(&context)?),
+            None => None,
         };
-        Ok(Some((end.min(clock), cursor.beyond)))
+        Ok(Some(Ceiling {
+            future: end.map_or(clock, |end| end.min(clock)),
+            commit: end.map_or(self.now, |end| end.min(self.now)),
+            beyond: cursor.beyond,
+        }))
     }
 
     /// Apply `beyond` to the records of one batch dated after `ceiling`: `clamp` counts them (the

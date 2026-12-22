@@ -141,3 +141,40 @@ fn an_unobserved_command_runs_as_it_is_and_an_observed_one_returns_its_exit_code
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(ran.get(), 3);
 }
+
+/// A hint is followed as it is written, so none names a flag or a command that is gone.
+#[test]
+fn no_hint_of_the_registry_names_a_removed_flag_or_command() {
+    let flags: Vec<&str> = crate::limits::REMOVED_LIMIT_FLAGS
+        .iter()
+        .chain(crate::resources::REMOVED_RESOURCE_FLAGS)
+        .map(|(flag, _)| *flag)
+        .collect();
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    for entry in clyote_core::diagnostic_registry::registry() {
+        for text in [&entry.summary, &entry.action] {
+            for word in text.split(|c| !part(c)) {
+                // `export` has a `--max-records` of its own.
+                assert!(
+                    !flags.contains(&word) || text.contains("clyote export"),
+                    "{}: {word}",
+                    entry.code
+                );
+            }
+            // No Source or Destination document exists: a Pipeline holds both as blocks.
+            let said = text.to_lowercase();
+            assert!(
+                !said.contains("destination document") && !said.contains("source document"),
+                "{}: {text}",
+                entry.code
+            );
+            for (old, new) in crate::renamed::RENAMED {
+                let typed = format!("clyote {old}");
+                let named = text
+                    .match_indices(&typed)
+                    .any(|(at, _)| !text[at + typed.len()..].starts_with(part));
+                assert!(!named, "{}: {typed} is now clyote {new}", entry.code);
+            }
+        }
+    }
+}

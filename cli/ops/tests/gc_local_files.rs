@@ -37,6 +37,17 @@ struct Workspace {
 }
 
 impl Workspace {
+    /// Points the destination at `folder` of this workspace.
+    fn use_destination(&self, folder: &str, format: &str) {
+        self.write(
+            "destination.yaml",
+            &format!(
+                "type: local\npath: {}\nformat: {format}\nwrite_mode: append\nschema: {{type: object, properties: {{id: {{type: string}}, surveyId: {{type: string}}}}}}\n",
+                self.dir.join(folder).display()
+            ),
+        );
+    }
+
     fn new(format: &str) -> Self {
         let dir = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "clyote-ops-gc-local-{}-{}",
@@ -48,13 +59,7 @@ impl Workspace {
         let workspace = Self { dir };
         workspace.write("source.yaml", SOURCE);
         workspace.write("pipeline.yaml", PIPELINE_DOCUMENT);
-        workspace.write(
-            "destination.yaml",
-            &format!(
-                "type: local\npath: {}\nformat: {format}\nwrite_mode: append\nschema: {{type: object, properties: {{id: {{type: string}}, surveyId: {{type: string}}}}}}\n",
-                workspace.store().display()
-            ),
-        );
+        workspace.use_destination("store", format);
         workspace
     }
 
@@ -381,6 +386,43 @@ fn a_young_orphan_survives_delete_until_the_floor_has_passed() {
     assert!(workspace.file("young.opus").exists());
     let output = workspace.gc(&["--files", "--yes", "--json"]);
     assert_eq!(names(&report(&output)["files"]["deleted"]), ["young.opus"]);
+}
+
+#[test]
+fn a_moved_destination_keeps_the_files_its_rows_name() {
+    let workspace = story("parquet");
+    std::fs::rename(workspace.store(), workspace.dir.join("moved")).unwrap();
+    workspace.use_destination("moved", "parquet");
+
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(names(&report(&output)["files"]["deleted"]), ["old.opus"]);
+    let files = workspace
+        .dir
+        .join(format!("moved/raw/{PIPELINE}/_files/{STREAM}"));
+    for name in ["r1.opus", "r2.opus", "young.opus"] {
+        assert!(files.join(name).exists(), "{name} stays");
+    }
+}
+
+#[test]
+fn rows_that_name_no_file_here_delete_nothing_and_say_why() {
+    let workspace = story("parquet");
+    for name in ["r1.opus", "r2.opus"] {
+        std::fs::remove_file(workspace.file(name)).unwrap();
+    }
+
+    let output = workspace.gc(&["--files", "--yes", "--json"]);
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let files = &report(&output)["files"];
+    assert_eq!(files["stopped"], "gc_files_not_under_path");
+    assert_eq!(names(&files["found"]), Vec::<String>::new());
+    assert_eq!(names(&files["deleted"]), Vec::<String>::new());
+    assert!(workspace.file("old.opus").exists());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("gc_files_not_under_path"), "{said}");
 }
 
 /// A table of a stage may hold the path of a file under a column of any name, after the extracted

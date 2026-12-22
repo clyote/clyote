@@ -27,7 +27,7 @@
 //! with files `0600`, named from a digest of the run and attempt ids, the process id and a
 //! number of the session in the process, and the
 //! subdirectory is removed when the sink is dropped: after success, failure or cancellation.
-use super::dedup::primary_key_bytes;
+use super::dedup::{KeyColumns, primary_key_bytes};
 use super::retained::RetainedMeter;
 use clyote_core::dedup::{CursorColumn, WinnerRank};
 use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
@@ -396,6 +396,7 @@ pub(crate) type NextCandidate<'a> =
 pub(crate) fn deduplicate_spilled(
     next: &mut NextCandidate<'_>,
     primary_key: &[Vec<String>],
+    columns: &KeyColumns,
     cursor: Option<&CursorColumn>,
     max_records: usize,
     max_bytes: usize,
@@ -428,7 +429,7 @@ pub(crate) fn deduplicate_spilled(
             return Err(ExecutionError::Budget);
         }
         let record: Value = serde_json::from_slice(&json).map_err(|_| ExecutionError::Sink)?;
-        let key = primary_key_bytes(&record, primary_key)?;
+        let key = primary_key_bytes(&record, primary_key, columns)?;
         // Every row is ranked, so an unparseable cursor fails the run even when its key never
         // competes, as in the in-memory merge.
         let rank = WinnerRank::of(&record, cursor, current_run, position)?;
@@ -658,6 +659,7 @@ impl SpillState {
         &mut self,
         stream: usize,
         primary_key: &[Vec<String>],
+        columns: &KeyColumns,
         cursor: Option<&CursorColumn>,
         max_records: usize,
         meter: &mut RetainedMeter,
@@ -699,6 +701,7 @@ impl SpillState {
         let winners = deduplicate_spilled(
             &mut next,
             primary_key,
+            columns,
             cursor,
             max_records,
             usize::MAX,

@@ -364,6 +364,9 @@
           },
           "table": "memo_enrichment"
         }
+      ],
+      "sends": [
+        "the audio file"
       ]
     }
   ],

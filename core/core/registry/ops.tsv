@@ -45,6 +45,7 @@ export_output_path_invalid	export	clyote-ops	A stream name could not be mapped t
 export_schema_unavailable	export	clyote-ops	The committed schema document could not be read.	Check that the pipeline's committed schema exists and matches the destination.
 export_stream_unknown	export	clyote-ops	The requested stream is not present in the commit pointer.	Pass one of the committed stream names listed in the error message.
 files_not_configured	gc	clyote-ops	File collection was requested for a pipeline without file configuration.	Select a pipeline that configures file storage or omit file collection.
+gc_files_not_under_path	gc	clyote-ops	Committed rows name files and none of them is under the destination path, so no file was deleted.	Point the destination at the folder or prefix that holds those files, and check raw_path.
 gc_object_limit_exceeded	gc	clyote-ops	The garbage collection inventory exceeded its object limit.	Narrow the collection scope or raise the object limit before retrying.
 gc_scope_invalid	gc	clyote-ops	The garbage collection scope is invalid.	Specify a valid pipeline and control store scope.
 gc_unavailable	gc	clyote-ops	Garbage collection could not access the configured storage.	Check the storage configuration and credentials.
@@ -88,7 +89,7 @@ repartition_stream_overrides_unsupported	repartition	clyote-ops	The operation do
 repartition_stream_required	repartition	clyote-ops	The pipeline selects multiple streams.	Specify the stream to repartition.
 repartition_target_policy_required	repartition	clyote-ops	The target partition policy is missing.	Configure the target partition policy before generating the plan.
 repartition_target_unsupported	repartition	clyote-ops	The target partition policy cannot be used.	Choose a supported partition policy and generate a fresh plan.
-repartition_unavailable	repartition	clyote-ops	Could not initialize repartition for the selected destination.	Check the Destination document and storage access.
+repartition_unavailable	repartition	clyote-ops	Could not initialize repartition for the selected destination.	Check destination.config and storage access.
 rows_mismatch	flat-parts	clyote-ops	The merged Parquet output has an unexpected number of rows.	Check the input files and merged output integrity before retrying.
 run_index_unavailable	history	clyote-ops	The run index is unavailable.	Check index storage access and retry.
 schema_mismatch	flat-parts	clyote-ops	The Parquet parts have incompatible schemas.	Compact compatible parts after resolving the schema mismatch.

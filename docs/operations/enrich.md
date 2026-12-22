@@ -116,8 +116,11 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
   counted as `no_file`. `list` and `pick` go together, and with them the single-file columns (`path`, `sha256`,
   `content_type`, `size`, `status`) are not named. The cache key and the operation digest do not change: they come
   from the model and the operation, and the audio is keyed by its own SHA-256.
-- A row that fails for a reason that is not retryable (a blocked answer, an unsupported file) is committed with
-  `_clyote_enrich_status` `failed` or `partial` and the error in `_clyote_enrich_errors_json`.
+- A row that fails is committed with `_clyote_enrich_status` `failed` or `partial` and the error in
+  `_clyote_enrich_errors_json`. That holds for an error a repeat cannot fix (a blocked answer, an unsupported file), and
+  also for one it could (a model that is overloaded) when other rows of the window succeeded: the cursor moves on, so
+  the next run does not ask for that row again. Look at `_clyote_enrich_status` after a run, and use `--backfill` to ask
+  again.
 - Every column `clyote enrich` adds to a row starts with `_clyote_enrich_`. An operation name starts with a lower-case letter, so no
   operation can take the name of a row column.
 - The run fails with exit code 3, commits nothing and leaves the cursor where it was when `enrich.<stage>.limits.max_calls_per_run`
@@ -258,6 +261,10 @@ destination keeps them as plain files, which only a loopback fake server reads (
 `file://` URI. A failure recorded for a call is final for that exact request; change the prompt, the model or the
 taxonomy (the digest), or delete `failures/<call_key>.json`, to ask again.
 
+**Clyote never deletes `input/<id>.jsonl` and `output/<id>/`.** The input holds the text of the rows as it was sent to
+the model, personal data included, and the output holds the answers. Once a job is collected its answers are in the
+cache, so you can delete both folders for it. [Personal data](personal-data.md) lists every place a row stays.
+
 The GCS path is covered offline: `cli/enrich/tests/batch_gcs.rs` runs a batch against the fake Vertex and the fake Cloud
 Storage of the `clyote-gcs-client` tests (`providers/gcp/gcs-client/tests/support/fake_gcs.rs`, a loopback bucket that keeps
 many objects, lists and reads exact generations). It checks the create-only input upload, the output the provider
@@ -397,25 +404,7 @@ Pick the model for each task from your own labelled sample, not from its name. A
 
 **What changes when an override changes.** The model is part of the operation's digest ([The result cache](#the-result-cache)), so editing one operation's `model:` makes new calls for that operation, and for any operation that reads its answer. The results of an operation that does not read it stay cached. Run `clyote run --plan --stage tickets-enrich` before the run to see the calls and the cache hits per operation. In batch mode each job uses one model, so operations with different models are submitted in separate jobs.
 
-**What `describe --with-usage` prints.** The text form names the stage's model and does not name the operations' models; the JSON form (`--json`) names the model each operation resolves to, so use it to check an override. The lines below follow the golden files of the herbarium example (`cli/enrich/tests/golden/describe_herbarium_memos_usage.txt` and `.json`). Their figures are those of a stage with nothing spent yet and `<LEDGER>` stands for the ledger directory, as in the golden. They are not measurements of this recipe, and the order of the `Operation` lines is the order the tool prints, which may differ from the document's.
-
-```text
-Stage tickets-enrich
-  Input stream: tickets
-  Mode: online
-  Model: vertex gemini-2.5-flash (example-project, us-central1)
-  Limits:
-    Per call: input not limited, output at most 8,192 tokens a call.
-    Stage (enrich.tickets-enrich.budget.max_tokens): 50,000,000 tokens, period day; used 0, remaining 50,000,000.
-    Installation (CLYOTE_TOKEN_LIMIT): 1,000,000 tokens, period month, ledger <LEDGER>; used 0, remaining 1,000,000.
-  Output tickets_enriched -> pipeline tickets-enrich--tickets_enriched
-    Primary key: id
-    Order by: _clyote_enrich_enriched_at
-    Operation topic (classification) reads input.body
-    Operation summary (summary) reads input.body
-    Schema:
-      ...
-```
+**Which model each operation uses.** `clyote show pipeline <name> --stage tickets-enrich --json` names the model each operation resolves to, in `stages[].outputs[].operations`. An operation that sets no `model` shows the stage's:
 
 ```json
 {
@@ -425,8 +414,6 @@ Stage tickets-enrich
   "reads": "input.body"
 }
 ```
-
-The JSON object above is one entry of `stages[].outputs[].operations`, with the keys `instructions` and `prompt` left out (both `null` here); the `summary` entry has the same keys with `"model": "gemini-2.5-flash"`, the stage's model, because it sets none.
 
 **What `plan` prints.** `plan` does not print a model name. It prints the stage's totals, then one line per operation, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
 
@@ -445,6 +432,13 @@ Plan for <pipeline id>:
 **Prices with two models.** `enrich.<stage>.model.pricing` is one list for the whole stage ([above](#the-model)), so the USD figures of `plan` and of the reports price every operation with the same three rates, whichever model it ran. With two models they are therefore not the cost of either. The token counts are what the model reported and are not affected. To keep the dollar figure an upper bound, put in `pricing` the highest of the rates of the models you use for each of the three prices, and take the real bill from your provider's invoice. A separate price per model is not yet a feature.
 
 The column `_clyote_enrich_model` of each row lists the distinct model names that produced its results, in alphabetical order separated by commas (here `gemini-2.5-flash,gemini-2.5-flash-lite`); `_clyote_enrich_model_version` holds only the first reported version.
+
+## What a stage sends
+
+`clyote show pipeline <file> --stage NAME` and `clyote run --plan` list what of each row goes to the model, and to which host;
+with `--json` the list is `sends`. It holds the names of columns, `the audio file` for an operation that reads audio, or
+`every column` when a prompt template takes the row as a whole (`{{ input }}`, or a loop over it). With `allow_input` it names only
+what that list lets through. Read it before the first run over rows that hold personal data.
 
 ## Sending less to the model: `allow_input`
 
@@ -761,7 +755,7 @@ spend records, so the next run counts it. `clyote enrich taxonomy drift` drafts 
 calls no model, so it spends no tokens and no limit stops it.
 
 **The stage total.** A stage sets its total at `enrich.<stage>.budget.max_tokens` in the Pipeline document. A refusal
-names it at the pointer `/enrich/<stage>/budget/max_tokens`, and `run`, `plan`, `describe` and `status` print the same
+names it at the pointer `/enrich/<stage>/budget/max_tokens`, and `run`, `run --plan` and `status` print the same
 key, with the stage's id in place of `<stage>`. The spend records and the ledger records are keyed by the stage id.
 
 ## Run stats, the spend records and the drift check

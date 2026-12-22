@@ -582,7 +582,7 @@ pub(crate) fn validate_secret_references(pipeline: &Value, errors: &mut Vec<Diag
                     "CLY-SECRET-REFERENCE-INVALID",
                     "pipeline",
                     "/secrets",
-                    "Secret reference is not valid for any secret backend this build supports.",
+                    "Secret reference is not valid for any secret backend this build supports; an environment variable is env:NAME.",
                 ));
             }
         }

@@ -9,7 +9,8 @@ use serde_json::Value;
 /// Keep the replay metadata below the pointer's bounded cursor-state allowance.
 pub(crate) const MAX_BOUNDARY_RECORD_DIGESTS: usize = 256;
 
-pub(crate) const MAX_SYNC_TOKEN_BYTES: usize = 16_384;
+/// The longest sync token a checkpoint keeps.
+pub const MAX_SYNC_TOKEN_BYTES: usize = 16_384;
 
 /// The longest `ETag` or `Last-Modified` value a checkpoint keeps. A server whose validator is
 /// longer is read without conditional requests: the commit stores no validators for it.

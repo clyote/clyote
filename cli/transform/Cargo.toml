@@ -54,7 +54,11 @@ clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.3.0", default-
 clyote-view = { path = "../../adapters/clyote-view", version = "=0.3.0" }
 clyote-files = { path = "../../adapters/files", version = "=0.3.0" }
 base64.workspace = true
-tiny_http.workspace = true
+# The HTTP server of `serve`, the one `clyote serve` runs.
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+tokio = { workspace = true, features = ["net", "macros", "sync"] }
 clap.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
@@ -74,6 +78,8 @@ parquet = { version = "59.2.0", default-features = false, features = ["arrow", "
 opentelemetry = { version = "0.33.0", default-features = false, features = ["metrics"] }
 opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["metrics", "testing"] }
 prost = "0.14.6"
+# The object store and the collector the tests share serve over it.
+tiny_http.workspace = true
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }
 clyote-local = { path = "../../adapters/local" }
 clyote-gcs = { path = "../../providers/gcp/gcs", default-features = false }

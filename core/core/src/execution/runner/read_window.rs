@@ -125,6 +125,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.report.partitions += 1;
         // A stream the server keeps open is read one micro-batch per call, not page by page.
         if let Some(streaming) = stream.streaming.as_deref() {
+            if !auxiliary && matches!(self.mode, Mode::Sample { .. }) {
+                self.report.sampled_streams.insert(index);
+            }
             return self.read_streaming_window(window, interval, collected, &streaming.settings);
         }
         // A full-refresh stream that continues starts after the last page an earlier attempt
@@ -145,12 +148,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let chunks_count = stream
                 .property_chunks()
                 .map_or(1, |(chunks, _)| chunks.len());
-            if !auxiliary
-                && let Mode::Sample { pages } = self.mode
-                && !self.usage.reserve_sample_pages(chunks_count, pages)
-            {
-                self.report.incomplete_sampling = true;
-                return Ok(WindowRead::Stop);
+            // A parent is read to find the partitions: it takes none of a sample's pages.
+            if !auxiliary && let Mode::Sample { pages } = self.mode {
+                if !self.usage.reserve_sample_pages(index, chunks_count, pages) {
+                    self.report.incomplete_sampling = true;
+                    return Ok(WindowRead::Stop);
+                }
+                self.report.sampled_streams.insert(index);
             }
             if chunks_count > 1 {
                 self.usage.reserve_pages(chunks_count, self.limits.pages)?;
@@ -633,7 +637,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             page_records,
             record_count,
             cursor_candidate,
+            cursor_values,
         } = self.deliver_records(window, interval, split, &view, extracted_records, collected)?;
+        cursor_values.require_readable(window)?;
         if let Some(candidate) = cursor_candidate {
             self.cursor_candidates.insert(window.index, candidate);
         }
@@ -915,6 +921,8 @@ pub(super) struct Delivered {
     pub(super) record_count: usize,
     /// The stream's cursor after this batch, to adopt once the page is complete.
     pub(super) cursor_candidate: Option<Value>,
+    /// What the cursor values of the batch were, judged over the whole page.
+    pub(super) cursor_values: super::cursor_values::PageCursor,
 }
 
 /// The destination's schema for the records `window` delivers, or the stream's own where no
@@ -1000,6 +1008,7 @@ impl Judge<'_> {
         // Only a split reset reads the record as the API sent it, after transformations.
         let original = splits_by_cursor.then(|| record.value().clone());
         let outside_range = std::cell::Cell::new(0usize);
+        let client_filtered = std::cell::Cell::new(0usize);
         let keep_record = |record: &Value| -> Result<bool> {
             // A repair keeps the records of its window: one outside the range is counted, one
             // elsewhere in the range belongs to another window, and one without a date the
@@ -1027,6 +1036,7 @@ impl Judge<'_> {
                 && let Ok(at) = parse_cursor_datetime(cursor, value)
                 && !(from <= at && at <= to)
             {
+                client_filtered.set(client_filtered.get() + 1);
                 return Ok(false);
             }
             let Some(filter) = &stream.record_filter else {
@@ -1072,12 +1082,14 @@ impl Judge<'_> {
             transform(&mut record)?;
             if !keep_record(record.value())? {
                 batch.outside_range += outside_range.get();
+                batch.client_filtered += client_filtered.get();
                 return Ok(());
             }
             original
         } else {
             if !keep_record(record.value())? {
                 batch.outside_range += outside_range.get();
+                batch.client_filtered += client_filtered.get();
                 return Ok(());
             }
             let original = snapshot(record.value())?;
@@ -1171,6 +1183,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             originals: OriginalSidecar::default(),
             dropped_after_reset: 0,
             outside_range: 0,
+            client_filtered: 0,
         };
         {
             let context = Context {

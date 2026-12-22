@@ -8,6 +8,7 @@
 //! `clyote ops flat-parts`.
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
+use clyote_core::product::env::crash_point;
 use clyote_gcs::GcsObjectStore;
 use clyote_gcs::flat_parts::{
     EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, PublishedObjectPort,
@@ -37,9 +38,10 @@ const HOLD_AFTER_UPLOAD_PREFIX: &str = "after_upload:";
 pub const HOLD_MESSAGE: &str = "clyote_test_hold";
 
 /// Stop the process at `point` when [`ABORT_ENV`] names it. Test only: a crash that no handler
-/// sees, so what the run left behind is what a killed instance leaves.
+/// sees, so what the run left behind is what a killed instance leaves. A release build reads no
+/// variable here (see `crash_point`).
 pub fn abort_at(point: &str) {
-    if std::env::var(ABORT_ENV).is_ok_and(|value| value == point) {
+    if crash_point(ABORT_ENV).is_some_and(|value| value == point) {
         eprintln!(
             "{}",
             serde_json::json!({"severity":"WARNING","message":"clyote_test_abort","point":point})
@@ -62,7 +64,7 @@ fn hold_at(point: &str) -> ! {
 
 /// The staged part after which [`HOLD_ENV`] makes the process wait: the `N` of `after_upload:N`.
 fn hold_after_upload() -> Option<u64> {
-    let value = std::env::var(HOLD_ENV).ok()?;
+    let value = crash_point(HOLD_ENV)?;
     let count = value
         .strip_prefix(HOLD_AFTER_UPLOAD_PREFIX)?
         .parse::<u64>()
@@ -87,7 +89,7 @@ impl<O> AbortAfterUpload<O> {
     pub fn new(inner: O) -> Self {
         Self {
             inner,
-            armed: std::env::var(ABORT_ENV).is_ok_and(|value| value == ABORT_AFTER_UPLOAD),
+            armed: crash_point(ABORT_ENV).is_some_and(|value| value == ABORT_AFTER_UPLOAD),
             hold_after: hold_after_upload(),
         }
     }

@@ -16,7 +16,7 @@ use clyote_core::execution::{
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
@@ -28,6 +28,8 @@ const SOURCE_TYPE: &str = "bigquery";
 const BIGQUERY_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/bigquery.readonly";
 const MAX_STREAMS: usize = 256;
 const DEFAULT_MAX_RESULTS: u64 = 1_000;
+/// The query parameter of `jobs.getQueryResults` for the form of a TIMESTAMP.
+const INT64_TIMESTAMPS: &str = "formatOptions.useInt64Timestamp=true";
 
 pub struct BigQuerySource;
 
@@ -540,7 +542,7 @@ fn parse_selection(
                 "CLY-BIGQUERY-SELECTION-INVALID",
                 "pipeline",
                 format!("{path}/name"),
-                "Selected stream is not declared in the BigQuery source document.",
+                "Selected stream is not declared in the BigQuery manifest.",
             )
         })?;
         if !seen.insert(source_index) {
@@ -693,10 +695,14 @@ pub(crate) fn run_query_job(
     token: &str,
     location: Option<&str>,
     max_results: u64,
-    body: Value,
+    mut body: Value,
     requests_used: &mut usize,
     mut on_page: impl FnMut(&mut SourceRunContext<'_>, &[Value], &[Value]) -> Result<(), ExecutionError>,
 ) -> Result<(), ExecutionError> {
+    // A TIMESTAMP comes as whole microseconds. The default form is seconds with a fraction, which
+    // is exact to the microsecond only when it is never read as a floating-point number. Every
+    // request that returns rows asks for it.
+    body["formatOptions"] = json!({ "useInt64Timestamp": true });
     let query_url = format!("{api_root}/projects/{project}/queries");
     let mut response = send_json(
         context,
@@ -724,8 +730,9 @@ pub(crate) fn run_query_job(
     // what the service sends for a finished job.
     while response.get("jobComplete").and_then(Value::as_bool) == Some(false) {
         let jid = job_id.as_deref().ok_or(ExecutionError::Response)?;
-        let mut poll_url =
-            format!("{api_root}/projects/{project}/queries/{jid}?maxResults={max_results}");
+        let mut poll_url = format!(
+            "{api_root}/projects/{project}/queries/{jid}?maxResults={max_results}&{INT64_TIMESTAMPS}"
+        );
         if let Some(loc) = &job_location {
             poll_url.push_str(&format!("&location={}", query_component(loc)));
         }
@@ -761,7 +768,7 @@ pub(crate) fn run_query_job(
         };
         let jid = job_id.as_deref().ok_or(ExecutionError::Response)?;
         let mut next_url = format!(
-            "{api_root}/projects/{project}/queries/{jid}?maxResults={max_results}&pageToken={}",
+            "{api_root}/projects/{project}/queries/{jid}?maxResults={max_results}&{INT64_TIMESTAMPS}&pageToken={}",
             query_component(next_token)
         );
         if let Some(loc) = &job_location {
@@ -940,10 +947,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = match context.mode {
-        Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
 
     let mut pages_used = 0usize;
     let mut records_used = 0usize;
@@ -1051,6 +1055,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             location.as_deref(),
             clyote_core::sources::columns::from_plan(query)?.as_deref(),
         )?;
+        // A page of a sample is 512 rows, whatever a page of the service holds.
+        let sample = TableSample::of(context.mode, context.limits);
+        limit_query(&mut body, sample.row_limit());
+        let mut sampled = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
         let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
             let committed = match &committed_cursor {
@@ -1082,6 +1090,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 }
                 let mut page_records = Vec::with_capacity(rows.len());
                 for wire_row in rows {
+                    if sample.rows().is_some_and(|most| sampled >= most) {
+                        outcome.report.incomplete_sampling = true;
+                        break;
+                    }
+                    sampled += 1;
                     if records_used >= context.limits.records {
                         return Err(ExecutionError::Budget);
                     }
@@ -1134,6 +1147,9 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                         .iter()
                         .filter_map(|field| field.get("name").and_then(Value::as_str)),
                 )?;
+                if emitted == 0 && sample.rows().is_some() {
+                    return Ok(());
+                }
                 context.sink.owned_page(sink_index, page_records)?;
                 outcome.report.records += emitted;
                 outcome.report.pages += 1;
@@ -1216,6 +1232,14 @@ fn time_parameter(column_type: &str, at: DateTime<Utc>) -> (&'static str, String
             at.naive_utc().format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
         ),
         _ => ("TIMESTAMP", at.to_rfc3339_opts(SecondsFormat::Micros, true)),
+    }
+}
+
+/// Add the row limit of a sample to the statement of a query request.
+pub(crate) fn limit_query(body: &mut Value, row_limit: Option<usize>) {
+    if let (Some(rows), Some(sql)) = (row_limit, body["query"].as_str()) {
+        let limited = format!("{sql} LIMIT {rows}");
+        body["query"] = Value::String(limited);
     }
 }
 
@@ -1378,7 +1402,7 @@ mod tests {
                             { "v": "10" },
                             { "v": "Alice" },
                             { "v": [{ "v": "vip" }, { "v": "br" }] },
-                            { "v": "1767261600" }
+                            { "v": "1767261600000000" }
                         ]
                     }]
                 })
@@ -1391,7 +1415,7 @@ mod tests {
                             { "v": "11" },
                             { "v": "Bob" },
                             { "v": [] },
-                            { "v": "1767348000" }
+                            { "v": "1767348000000000" }
                         ]
                     }]
                 })
@@ -1510,6 +1534,113 @@ mod tests {
             outcome.secret_pins,
             BTreeMap::from([("access_token".to_owned(), "v1".to_owned())])
         );
+    }
+
+    /// Answers every query with the first 513 rows of a table of 600, as a statement with the row
+    /// limit of a sample gets them.
+    #[derive(Default)]
+    struct SampledHttp {
+        statements: Vec<Value>,
+    }
+
+    impl HttpPort for SampledHttp {
+        fn send(
+            &mut self,
+            request: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            let body: Value = serde_json::from_slice(request.body.as_deref().unwrap()).unwrap();
+            self.statements.push(body);
+            let rows: Vec<Value> = (0..513)
+                .map(|id| json!({ "f": [{ "v": id.to_string() }] }))
+                .collect();
+            let payload = json!({
+                "jobComplete": true,
+                "jobReference": { "jobId": "job-1", "location": "US" },
+                "schema": { "fields": [{ "name": "id", "type": "INT64", "mode": "REQUIRED" }] },
+                "rows": rows,
+            });
+            Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: serde_json::to_vec(&payload).unwrap(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_sample_takes_512_rows_of_each_table_and_succeeds() {
+        let _ = register_source();
+        let doc = json!({
+            "api_version": "clyote/v1",
+            "kind": "bigquery",
+            "streams": [{ "name": "orders" }, { "name": "events" }]
+        });
+        let conn_doc = json!({
+            "config": {
+                "project": "acme-data",
+                "dataset": "sales",
+                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+            },
+            "secrets": { "access_token": "env:BQ_TOKEN" },
+            "streams": [{ "name": "orders" }, { "name": "events" }]
+        });
+        let plan = compile_document(&doc, &conn_doc).expect("compile");
+        let cfg = conn_doc["config"].as_object().unwrap().clone();
+        let secret_refs = BTreeMap::from([(
+            "access_token".into(),
+            clyote_core::secrets::SecretRef::from_backend("env:BQ_TOKEN".into()),
+        )]);
+        let selected: Vec<SelectedStreamDescriptor> = (0..2)
+            .map(|source_index| SelectedStreamDescriptor {
+                source_index,
+                stream_key: format!("stream-{source_index}"),
+                source_mode: SourceSyncMode::FullRefresh,
+                primary_key_paths: Vec::new(),
+                cursor_field: None,
+            })
+            .collect();
+        let limits = Limits::default();
+        let mut http = SampledHttp::default();
+        let mut sink = CollectSink::default();
+        let outcome = execute(SourceRunContext {
+            config: &cfg,
+            secret_references: &secret_refs,
+            selected_streams: selected,
+            adapter_plan: Some(&plan.adapter_plan),
+            committed_cursor_states: BTreeMap::new(),
+            limits: &limits,
+            mode: Mode::Sample { pages: 1 },
+            allow_incremental: false,
+            pins: &BTreeMap::new(),
+            http: &mut http,
+            secrets: &mut FixedSecret,
+            clock: &mut FixedClock,
+            sink: clyote_core::protect::SourceSink::new(&mut sink, &Default::default()),
+            lease_supervisor: None,
+            cancellation: None,
+        })
+        .expect("sample");
+        assert_eq!(sink.0[&0].len(), 512);
+        assert_eq!(sink.0[&1].len(), 512);
+        assert!(outcome.report.incomplete_sampling);
+        assert_eq!(outcome.report.records, 1_024);
+        let statements: Vec<&str> = http
+            .statements
+            .iter()
+            .map(|body| body["query"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            statements,
+            [
+                "SELECT * FROM `acme-data.sales.orders` LIMIT 513",
+                "SELECT * FROM `acme-data.sales.events` LIMIT 513",
+            ]
+        );
+        for body in &http.statements {
+            assert_eq!(body["formatOptions"]["useInt64Timestamp"], json!(true));
+        }
     }
 
     #[test]

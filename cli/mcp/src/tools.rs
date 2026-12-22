@@ -739,6 +739,7 @@ fn described(
             &enrich,
             reply,
         );
+        summary::status_for_the_person(server.workdir.root(), arguments, reply);
     }
 }
 

@@ -21,6 +21,10 @@ Writes tables into one DuckDB database file. It needs the pinned DuckDB library;
 | Required settings | `path` |
 | Against a live service | Runs against a DuckDB file with the pinned library. No service is involved. |
 
+## Size of a deduplicated table
+
+A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
+
 ## Schema widening
 
 With `schema_drift: {widening: apply}` the destination changes a column to the wider type inside the run's transaction (`ALTER TABLE ... ALTER COLUMN ... SET DATA TYPE ... USING CAST(...)`), after it drops the unique key index of a deduplicating table, which the same run builds again. It applies the pairs listed in [Schema drift](../schema-drift.md#mysql-and-duckdb): an integer to a double, a wider decimal or text, a decimal to a wider decimal, a date to a local timestamp or to text. Any other pair the drift check approves, such as a decimal to text, fails the run with `schema_type_conflict` and leaves the table as it was. The DuckDB widening tests have not been run (unverified).

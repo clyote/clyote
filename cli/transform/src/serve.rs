@@ -1,9 +1,12 @@
 //! HTTP delivery of commit notifications to one configured `clyote-transform` pipeline.
 
+mod listener;
+
 use std::io::Read;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 use base64::Engine;
@@ -16,11 +19,14 @@ use clyote_core::serve_auth::{
 use clyote_core::serve_contract::{ServeTriggerRequest, ServeTriggerResponse};
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use hyper::Method;
+use hyper::header::{AUTHORIZATION, HeaderMap};
+use hyper::http::request::Parts;
 use serde_json::Value;
-use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::command::{self, Collect, ProcessStores, RunArgs};
 use crate::telemetry;
+use listener::{Answer, Gate, Listener};
 
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const TOKEN_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN;
@@ -99,17 +105,13 @@ impl ServeAuth {
         )
     }
 
-    fn authorizes(&self, request: &Request) -> bool {
-        fn value<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
-            request
-                .headers()
-                .iter()
-                .find(|header| header.field.as_str().as_str().eq_ignore_ascii_case(name))
-                .map(|header| header.value.as_str())
+    fn authorizes(&self, headers: &HeaderMap) -> bool {
+        fn value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+            headers.get(name).and_then(|value| value.to_str().ok())
         }
         self.tokens.verify_request(
-            value(request, "Authorization"),
-            value(request, &self.header),
+            value(headers, AUTHORIZATION.as_str()),
+            value(headers, &self.header),
         )
     }
 }
@@ -245,18 +247,6 @@ fn emit_event(event: &Value) {
     clyote_runtime::log::emit(event);
 }
 
-/// Answer `request` with `code` and `body`. A `401` carries `WWW-Authenticate: Bearer`.
-fn respond(request: Request, code: u16, body: String) {
-    let mut response = Response::from_string(body)
-        .with_status_code(StatusCode(code))
-        .with_header(Header::from_bytes("Content-Type", "application/json").expect("valid header"));
-    if code == 401 {
-        response = response
-            .with_header(Header::from_bytes("WWW-Authenticate", "Bearer").expect("valid header"));
-    }
-    let _ = request.respond(response);
-}
-
 #[derive(clap::Args)]
 pub struct ServeArgs {
     /// Transform pipeline document.
@@ -318,7 +308,15 @@ fn serve_inner(args: &ServeArgs) -> Result<(), String> {
 
     cancellation::reset();
     cancellation::install_signal_handler().map_err(|_| "signal_handler_unavailable".to_owned())?;
-    let server = Server::http(args.listen).map_err(|_| "serve_bind_failed".to_owned())?;
+    let socket = TcpListener::bind(args.listen).map_err(|_| "serve_bind_failed".to_owned())?;
+    let (jobs, queue) = channel();
+    let gate = Gate {
+        auth,
+        rules,
+        pipeline_id: loaded.pipeline_id.clone(),
+        jobs,
+    };
+    let server = Listener::start(socket, gate).map_err(|_| "serve_bind_failed".to_owned())?;
     let mut run = RunArgs {
         pipeline: Some(args.pipeline.clone()),
         stage: args.stage.clone(),
@@ -326,58 +324,44 @@ fn serve_inner(args: &ServeArgs) -> Result<(), String> {
         ..RunArgs::default()
     };
     while !cancellation::is_cancelled() {
-        let received = match server.recv_timeout(Duration::from_millis(250)) {
-            Ok(received) => received,
-            Err(_) => {
+        match queue.recv_timeout(Duration::from_millis(250)) {
+            Ok(job) => {
+                run.idempotency_key = job.trigger.idempotency_key;
+                // A caller that is gone gets no answer; its delivery is repeated.
+                let _ = job.reply.send(run_once(&run));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
                 telemetry::receive_failed();
                 emit_event(&receive_failed_event(&loaded.pipeline_id));
                 return Err("serve_receive_failed".to_owned());
             }
-        };
-        let Some(mut request) = received else {
-            continue;
-        };
-        let (code, response) = match route(&mut request, auth.as_ref(), &rules) {
-            Ok(Some(trigger)) => {
-                run.idempotency_key = trigger.idempotency_key;
-                let mut console = Collect::default();
-                let operation = clyote_runtime::telemetry::Operation::start("transform.run", &[]);
-                let exit =
-                    command::execute(&run, &ProcessStores, &SignalCancellation, &mut console);
-                operation.finish_exit(ExitCode::from(exit));
-                let parsed: Option<ServeTriggerResponse> = console
-                    .stdout
-                    .lines()
-                    .last()
-                    .and_then(|line| serde_json::from_str(line).ok());
-                // A terminal manifest is replayed under the same key. A delivery that
-                // never reached a terminal result should be retried by the transport.
-                match parsed {
-                    Some(result) => (200, result),
-                    None if exit == EXIT_SUCCESS => (200, status("succeeded")),
-                    None => (503, status("run_failed")),
-                }
-            }
-            Ok(None) => (204, status("ignored")),
-            Err((code, reason)) => {
-                observe_rejection(
-                    code,
-                    reason,
-                    request.method(),
-                    request.url(),
-                    &loaded.pipeline_id,
-                );
-                (code, status(reason))
-            }
-        };
-        let body = if code == 204 {
-            String::new()
-        } else {
-            serde_json::to_string(&response).expect("serve response is serializable")
-        };
-        respond(request, code, body);
+        }
     }
+    // Jobs still queued are answered as failed, so that the sender delivers them again.
+    drop(queue);
+    server.stop();
     Ok(())
+}
+
+/// One run of the pipeline, and the answer of the request that asked for it.
+fn run_once(run: &RunArgs) -> Answer {
+    let mut console = Collect::default();
+    let operation = clyote_runtime::telemetry::Operation::start("transform.run", &[]);
+    let exit = command::execute(run, &ProcessStores, &SignalCancellation, &mut console);
+    operation.finish_exit(ExitCode::from(exit));
+    let parsed: Option<ServeTriggerResponse> = console
+        .stdout
+        .lines()
+        .last()
+        .and_then(|line| serde_json::from_str(line).ok());
+    // A terminal manifest is replayed under the same key. A delivery that never reached a
+    // terminal result should be retried by the transport.
+    match parsed {
+        Some(result) => (200, result),
+        None if exit == EXIT_SUCCESS => (200, status("succeeded")),
+        None => (503, status("run_failed")),
+    }
 }
 
 fn status(status: &str) -> ServeTriggerResponse {
@@ -389,41 +373,48 @@ fn status(status: &str) -> ServeTriggerResponse {
 
 type Rejection = (u16, &'static str);
 
-fn route(
-    request: &mut Request,
-    auth: Option<&ServeAuth>,
-    rules: &[DownstreamRule],
-) -> Result<Option<ServeTriggerRequest>, Rejection> {
-    let header = |name: &'static str| {
-        request
-            .headers()
-            .iter()
-            .find(|header| header.field.equiv(name))
-            .map(|header| header.value.as_str())
-    };
-    // The caller of `route` counts and logs every refusal it returns.
-    if auth.is_some_and(|auth| !auth.authorizes(request)) {
-        return Err((401, "unauthorized"));
+/// What a request is refused for before its body is read, so that a refusal never waits for one.
+/// `announced` is the length the request declares.
+fn admit(parts: &Parts, announced: u64, auth: Option<&ServeAuth>) -> Result<(), Rejection> {
+    // The caller counts and logs every refusal.
+    match auth {
+        Some(auth) if !auth.authorizes(&parts.headers) => return Err((401, "unauthorized")),
+        // Without a token only the address says who calls, and a page open in a browser on this
+        // machine reaches it too. A browser names that page in `Origin`.
+        None if parts.headers.contains_key(hyper::header::ORIGIN) => {
+            return Err((403, "origin_refused"));
+        }
+        _ => {}
     }
-    if request.url() != "/commit" {
+    if parts.uri.path_and_query().map(|path| path.as_str()) != Some("/commit") {
         return Err((404, "not_found"));
     }
-    if request.method() != &Method::Post {
+    if parts.method != Method::POST {
         return Err((405, "method_not_allowed"));
     }
-    let event_type = header("ce-type").map(str::to_owned);
-    let version = header("ce-specversion").map(str::to_owned);
-    if request
-        .body_length()
-        .is_some_and(|length| length as u64 > MAX_REQUEST_BYTES)
-    {
+    if announced > MAX_REQUEST_BYTES {
         return Err((413, "body_too_large"));
     }
-    let body = read_body(request.as_reader())?;
-    let Some(commit) = decode_commit(event_type.as_deref(), version.as_deref(), &body)? else {
-        return Ok(None);
+    Ok(())
+}
+
+/// The run an admitted request asks for with its `body`, or `None` when no rule asks for one.
+fn route_body(
+    parts: &Parts,
+    body: &[u8],
+    rules: &[DownstreamRule],
+) -> Result<Option<ServeTriggerRequest>, Rejection> {
+    let header = |name: &str| {
+        parts
+            .headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
     };
-    trigger_for(&commit, rules)
+    let commit = decode_commit(header("ce-type"), header("ce-specversion"), body)?;
+    match commit {
+        Some(commit) => trigger_for(&commit, rules),
+        None => Ok(None),
+    }
 }
 
 fn read_body(reader: impl Read) -> Result<Vec<u8>, Rejection> {
@@ -595,31 +586,133 @@ mod tests {
         plain(Some(CURRENT), Some(PREVIOUS), None).unwrap().unwrap()
     }
 
-    /// Serve one request on a loopback socket through `route` and `respond`, and return what the
-    /// client reads.
-    fn answer(raw_request: &str) -> String {
-        use std::io::{Read, Write};
-        let server = Server::http("127.0.0.1:0").unwrap();
-        let address = server.server_addr().to_ip().unwrap();
-        let handle = std::thread::spawn(move || {
-            let mut request = server.recv().unwrap();
-            let rules = [DownstreamRule {
+    /// A listener on a loopback port behind the tokens of [`auth`], with a thread that answers each
+    /// run as succeeded.
+    fn serving() -> (SocketAddr, Listener) {
+        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap();
+        let (jobs, queue) = channel();
+        let gate = Gate {
+            auth: Some(auth()),
+            rules: vec![DownstreamRule {
                 source_pipeline: "raw".into(),
                 required_streams: vec![],
                 target_pipeline: "derived".into(),
-            }];
-            let (code, body) = match route(&mut request, Some(&auth()), &rules) {
-                Err((code, reason)) => (code, reason.to_owned()),
-                Ok(_) => (200, "routed".to_owned()),
-            };
-            respond(request, code, body);
+            }],
+            pipeline_id: "derived".into(),
+            jobs,
+        };
+        let server = Listener::start(socket, gate).unwrap();
+        std::thread::spawn(move || {
+            for job in queue {
+                let _ = job.reply.send((200, status("succeeded")));
+            }
         });
+        (address, server)
+    }
+
+    /// A connection that has sent `raw_request`. A read that waits ten seconds fails the test.
+    fn sent(address: SocketAddr, raw_request: &str) -> std::net::TcpStream {
+        use std::io::Write;
         let mut stream = std::net::TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
         stream.write_all(raw_request.as_bytes()).unwrap();
+        stream
+    }
+
+    /// Everything the server writes before it closes the connection.
+    fn read_all(mut stream: std::net::TcpStream) -> String {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
-        handle.join().unwrap();
         response
+    }
+
+    /// Serve one request and return what the client reads.
+    fn answer(raw_request: &str) -> String {
+        let (address, server) = serving();
+        let response = read_all(sent(address, raw_request));
+        server.stop();
+        response
+    }
+
+    /// Without a token, a page open in a browser on the same machine reaches the loopback port;
+    /// the `Origin` its browser adds is refused.
+    #[test]
+    fn without_a_token_a_request_from_a_web_page_is_refused() {
+        let request = |origin: Option<&str>| {
+            let mut request = hyper::Request::post("/commit");
+            if let Some(origin) = origin {
+                request = request.header("Origin", origin);
+            }
+            request.body(()).unwrap().into_parts().0
+        };
+        assert_eq!(admit(&request(None), 0, None), Ok(()));
+        assert_eq!(
+            admit(&request(Some("https://page.example")), 0, None),
+            Err((403, "origin_refused"))
+        );
+    }
+
+    #[test]
+    fn a_commit_that_matches_a_rule_is_run_and_answered() {
+        let body = json!({"pipeline_id":"raw","run_id":"run-1","streams":["surveys"]}).to_string();
+        let response = answer(&format!(
+            "POST /commit HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {CURRENT}\r\n\
+             ce-type: {RUN_COMMITTED_EVENT_TYPE}\r\nce-specversion: 1.0\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ));
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains(r#""status":"succeeded""#), "{response}");
+    }
+
+    #[test]
+    fn a_huge_or_unfinished_request_neither_blocks_the_next_one_nor_ends_the_server() {
+        let (address, server) = serving();
+        let next = || {
+            let request = format!(
+                "GET /other HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {CURRENT}\r\nConnection: close\r\n\r\n"
+            );
+            let response = read_all(sent(address, &request));
+            assert!(response.starts_with("HTTP/1.1 404"), "{response}");
+        };
+        // No token and no byte of the announced body: answered and closed at once.
+        for (length, code) in [
+            ("100000", "401"),
+            ("1000000000000000", "401"),
+            ("18446744073709551615", "431"),
+        ] {
+            let held = sent(
+                address,
+                &format!(
+                    "POST /commit HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n"
+                ),
+            );
+            next();
+            let response = read_all(held);
+            assert!(
+                response.starts_with(&format!("HTTP/1.1 {code}")),
+                "{length}: {response}"
+            );
+        }
+        // A head that never ends, and a caller with the token whose body never comes.
+        let half = sent(address, "POST /commit HTTP/1.1\r\nHost: local");
+        let waiting = sent(
+            address,
+            &format!(
+                "POST /commit HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {CURRENT}\r\nContent-Length: 100\r\n\r\n"
+            ),
+        );
+        next();
+        drop((half, waiting));
+        // With the token, a length over the bound is refused before any of it arrives.
+        let response = answer(&format!(
+            "POST /commit HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {CURRENT}\r\nContent-Length: 1000000000000000\r\n\r\n"
+        ));
+        assert!(response.starts_with("HTTP/1.1 413"), "{response}");
+        server.stop();
     }
 
     fn get_with(headers: &str) -> String {
@@ -670,7 +763,7 @@ mod tests {
         let unauthorized = rejection(401, "unauthorized").unwrap();
         let log = rejection_event(
             &unauthorized,
-            &Method::Post,
+            &Method::POST,
             &format!("/{CURRENT}?access={CURRENT}"),
             "derived",
             0,
@@ -680,7 +773,7 @@ mod tests {
         assert_eq!(event["message"], "clyote_transform_serve_unauthorized");
         assert_eq!(event["route"], "other");
         let known =
-            rejection_event(&unauthorized, &Method::Post, "/commit?a=b", "derived", 0).to_string();
+            rejection_event(&unauthorized, &Method::POST, "/commit?a=b", "derived", 0).to_string();
         assert!(known.contains(r#""route":"/commit""#), "{known}");
         for end in 4..=CURRENT.len() {
             let prefix = &CURRENT[..end];
@@ -725,7 +818,7 @@ mod tests {
         let rejected = rejection(401, "unauthorized").unwrap();
         let events: Vec<Value> = (0..200)
             .filter_map(|_| {
-                limited_rejection_event(&limiter, start, &rejected, &Method::Post, &url, "derived")
+                limited_rejection_event(&limiter, start, &rejected, &Method::POST, &url, "derived")
             })
             .collect();
         assert_eq!(events.len(), 5);
@@ -734,7 +827,7 @@ mod tests {
             &limiter,
             start + Duration::from_secs(1),
             &rejected,
-            &Method::Post,
+            &Method::POST,
             &url,
             "derived",
         )
@@ -812,7 +905,7 @@ mod tests {
     fn a_400_event_is_a_warning_with_component_step_and_reason_and_holds_no_request_text() {
         let rejected = rejection(400, "invalid_commit_event").unwrap();
         let url = format!("/commit?access={CURRENT}");
-        let event = rejection_event(&rejected, &Method::Post, &url, "derived", 0);
+        let event = rejection_event(&rejected, &Method::POST, &url, "derived", 0);
         assert_eq!(event["severity"], "WARNING");
         assert_eq!(event["message"], "clyote_transform_serve_rejected");
         assert_eq!(event["component"], "serve");

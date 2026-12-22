@@ -44,19 +44,7 @@ const DOLLAR_PATH_ALLOWLIST: &[(&str, &str)] = &[(
 
 /// Codes the docs name but no source prints. Each needs a reason. A code that becomes registered,
 /// or that no doc names any more, must leave this list.
-/// The reason of every code that only the specification of `clyote repair` names.
-const REPAIR_SPECIFIED: &str =
-    "specified in docs/reference/repair.md and not implemented; it is registered with the command";
-
-const DOCS_ONLY_ALLOWLIST: &[(&str, &str)] = &[
-    ("CLY-ADOPT-FILE-CHANGED", REPAIR_SPECIFIED),
-    ("CLY-ADOPT-FORMAT-UNSUPPORTED", REPAIR_SPECIFIED),
-    ("CLY-ADOPT-IDENTITY-MISMATCH", REPAIR_SPECIFIED),
-    ("CLY-ADOPT-LOCATION-INVALID", REPAIR_SPECIFIED),
-    ("CLY-ADOPT-PARTITION-MISMATCH", REPAIR_SPECIFIED),
-    ("CLY-ADOPT-RAW-ID-INVALID", REPAIR_SPECIFIED),
-    ("CLY-ADOPT-SCHEMA-MISMATCH", REPAIR_SPECIFIED),
-];
+const DOCS_ONLY_ALLOWLIST: &[(&str, &str)] = &[];
 
 // Rows whose summary is still `TODO`, per file. Each change that writes summaries lowers one of
 // these. A higher count means a new unwritten row.

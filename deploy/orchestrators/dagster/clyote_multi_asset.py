@@ -22,7 +22,7 @@
 
 # No `from __future__ import annotations` here on purpose: Dagster reads the `config` or resource
 # annotation of the step function when it decorates it, and a postponed annotation is a string that
-# Dagster 1.9 cannot resolve (DagsterInvalidConfigDefinitionError).
+# Dagster cannot resolve (checked with 1.9 and 1.13).
 
 import os
 import signal
@@ -55,7 +55,7 @@ class ClyotePipelineConfig(Config):
     retry_policy=RetryPolicy(max_retries=2, delay=60),
 )
 def clyote_streams(context: AssetExecutionContext, config: ClyotePipelineConfig):
-    key = next_idempotency_key(f"dagster-{context.run_id}", context.retry_number)
+    key = next_idempotency_key(f"dagster-{context.run.run_id}", context.retry_number)
     cmd = [config.clyote_bin, "run", config.pipeline_path, "--idempotency-key", key, "--json"]
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=os.environ.copy()

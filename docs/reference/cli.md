@@ -13,7 +13,7 @@ and the MCP server. Transform stages run under `clyote run`; the other three are
 | 0 | Command succeeded. |
 | 1 | A non-run operation was unsuccessful or returned a negative result, such as an operator lookup that found nothing or a failed `clyote sample --stage` command. |
 | 2 | Invalid configuration or a command refused before it could start. |
-| 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. It also covers `clyote run` when the extraction committed and a stage failed (`CLY-RUN-STAGE-FAILED`); the same key runs only what did not finish. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
+| 3 | A run or run-like operation started and failed. It also covers a run whose outcome is unknown (`commit_outcome_unknown`): the exit code does not tell the two apart, so read `status` in the `--json` result. It also covers `clyote run` when the extraction committed and a stage failed (`CLY-RUN-STAGE-FAILED`): the `status` of the result is then still `succeeded`, because the rows of the extraction are committed, so read `code` and the status of each stage. The same key runs only what did not finish. A failed run needs a new idempotency key; an unknown outcome needs the same key again, after `clyote status` shows what the commit did. A failed `clyote run --json` says in `retryable` and `retry_class` whether running it again can end differently ([Can this failure be retried](../operations/run-status-and-logs.md#can-this-failure-be-retried)); the code is the same either way. |
 | 4 | A run was cancelled. |
 | 64 | The argument parser rejected the command line. |
 | 75 | A run was refused because another run holds the pipeline (`pipeline_active`): nothing started, so retry later with the same idempotency key. |
@@ -39,7 +39,7 @@ the verb acts on a pipeline. Every command takes the global `--json`.
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
 | `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
-| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. Offline; a file path works too. | nothing |
+| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. `--json` has the names of the `source`, `streams`, `stages` and `destination`. Offline; a file path works too. | nothing |
 | `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. A manifest that `validate` refuses is refused, not described. Offline. | nothing |
 | `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
@@ -370,8 +370,9 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
 
 - `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a native manifest
   to `manifests/NAME/manifest.yaml` of the bundle (`--dir`, default the current directory), and reads
-  the API to complete it, as said below. `--stream` is repeatable and at least one is required;
-  `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
+  the API to complete it, as said below. `--stream` is repeatable. Without it, `--url` is the address of
+  one list: `--url https://<host>/v1/orders` writes the stream `orders` over the base URL `https://<host>/v1`,
+  and says so. A URL with no path is refused then. `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
   named stream holds. A stream path may end in a query (`orders=orders?status=open`);
   `--param KEY=VALUE` adds a query parameter to every stream and `--header NAME=VALUE` a header to every
   request, each sent as written. A name that carries a credential is refused: use `--auth`.
@@ -475,7 +476,7 @@ file, inserting its lines without changing the rest; `--stream` names a stream t
 `--plan` shows the lines and writes nothing. A transform stage takes `--stream` several times, as
 `STREAM`, `STAGE:TABLE` for a table another stage of this file writes, or `PIPELINE:STREAM` for
 another Pipeline of the bundle, with `=AS` to name the relation, and reads every selected stream
-without it. An enrich stage reads one stream, or one `STAGE:TABLE`.
+without it. Its default table is `<stream>_clean`; `--transform-table TABLE=RELATION` gives another name. An enrich stage reads one stream, or one `STAGE:TABLE`.
 A transform stage gets `output.write_mode: overwrite`, and the command says that its tables are
 replaced in each run, when [that is accepted](../operations/transform.md#replacing-the-tables-of-a-stage).
 
@@ -518,9 +519,10 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 
 ## Run output
 
-`clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>` when one was given. For a
-`gcs` or `local` destination it then prints `Run record: <URI>` and one `Committed output: <URI>`
-line per object; with `--json` the same URI is the `run_record` field.
+`clyote run` prints `Run <id>: <status>`, then `Idempotency key: <key>`: the one you gave, or outside a terminal the one Clyote made.
+Outside a terminal it then prints `Stream <name>: <n> records` for each stream. For a `gcs` destination, `Run record: <URI>` and one
+`Committed output: <URI>` line per object follow; with `--json` the same URI is the `run_record` field. A `local` destination keeps its
+objects under names of its own, so the line is `Stored in:` with the directory, and `clyote export` writes the rows out as files.
 
 At a terminal the answer is shorter: the first block of the run ID, the rows of each stream, the time,
 the destination and the next command. The key, the run record, the object paths and the schema
@@ -543,7 +545,7 @@ says so, and stays a success (exit code 0). `--json` adds `progress: false` and 
 line for each incremental stream with `stream`, `progress: false`, `cursor_advanced: false`, `reason` and
 a `hint`. The `reason` is `caught_up` (the source had nothing new: the ordinary idle run, which is not a
 warning), `stepped_window` (the stream's `incremental.step` leaves a window to read, yet the run read
-none to its end: shorten the `step` or raise `--deadline-seconds`) or `parent_window` (the stream reads a
+none to its end: shorten the `step` or raise `limits.deadline_seconds`) or `parent_window` (the stream reads a
 parent with a stepped cursor whose window did not close: do the same for the parent). For the last two the
 result also carries `warning` with the code `CLY-RUN-NO-PROGRESS`, its `hint` and the `streams`; the text
 output prints the warning on stderr; the run writes the WARNING event `clyote_run_no_progress` for each
@@ -681,12 +683,12 @@ would happen and writes nothing.
 
 `clyote sample` and `clyote check` take two flags that keep a source's HTTP exchanges as files, so a manifest can be tested again with no network and no credential. They are experimental and their tests have not been run (unverified).
 
-- `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote mcp` does not pass it.
+- `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The last line of the command says that it holds the records the source returned. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote mcp` does not pass it.
 - `--replay <folder>` runs the same command against the recording: nothing leaves the machine, and secrets are answered with a placeholder. The run fails with `CLY-RECORDING-UNMATCHED` when it sends a request the recording does not hold, and with `CLY-RECORDING-UNUSED` when it leaves an exchange unasked for. A request matches on method, URL and body; the order of the query parameters and a fragment decide nothing, and headers are not compared. Each exchange answers once.
 - The two flags cannot be used together.
 - `--record` is refused for a Pipeline with [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) (`CLY-PROTECT-RECORDING`): a recording keeps what the source sent.
 
-A recording is made to be committed, so the credentials are removed by construction, not by review. Only the `accept` and `content-type` request headers are kept, response headers that set cookies or carry credentials are dropped, and every value of every secret the run read is replaced by `redacted` in URLs and bodies, in its raw, percent-encoded, JSON-escaped and Base64 spellings. A secret shorter than 8 bytes cannot be removed safely, and the recording is refused. So is a recording of a source whose answer echoes a credential, a run that sends more than 64 requests, a body over 256 KiB or a recording over 2 MiB. Nothing is written when a recording is refused. The codes are `CLY-RECORDING-REFUSED`, `CLY-RECORDING-INVALID`, `CLY-RECORDING-IO`, `CLY-RECORDING-UNMATCHED` and `CLY-RECORDING-UNUSED`; see the [diagnostic codes](diagnostics.md).
+**A recording holds the records of the source as they came, personal data included.** Record against test data, or read the files before you commit them. The credentials are removed by construction, not by review. Only the `accept` and `content-type` request headers are kept, response headers that set cookies or carry credentials are dropped, and every value of every secret the run read, and every token the run obtained with one (a login, an OAuth grant, a signed assertion), is replaced by `redacted` in URLs and bodies, in its raw, percent-encoded, JSON-escaped and Base64 spellings. A secret or a token shorter than 8 bytes cannot be removed safely, and the recording is refused. So is a recording of a source whose answer echoes a credential, a run that sends more than 64 requests, a body over 256 KiB or a recording over 2 MiB. Nothing is written when a recording is refused. The codes are `CLY-RECORDING-REFUSED`, `CLY-RECORDING-INVALID`, `CLY-RECORDING-IO`, `CLY-RECORDING-UNMATCHED` and `CLY-RECORDING-UNUSED`; see the [diagnostic codes](diagnostics.md).
 
 Limits. Only HTTP sources can be recorded: a source that reads over gRPC, a WebSocket or a client identity, or a database, a file or a Google API, is refused or out of scope. A request URL or body that depends on the clock (a date range that ends today, a timestamp) never matches a later replay. A credential in a URL that no secret reference covers cannot be detected: read the files before committing them. A recording written by hand is marked with a `note` in its index and is unverified until a live run has recorded it.
 
@@ -702,7 +704,7 @@ The verbs cover the `transform` and `enrich` stages of a Pipeline, and `--stage 
 | `clyote run --plan` | Says what would run and the most the `enrich` stages may cost. Nothing is written and no model is called. |
 | `clyote validate` | Checks the stages offline. |
 | `clyote sample --stage NAME` | Runs a `transform` stage and prints the result, writing nothing; `--input FILE` reads a local Parquet file. |
-| `clyote show pipeline <file> --stage NAME` | Shows the stage and the columns it writes. |
+| `clyote show pipeline <file> --stage NAME` | Shows the stage, the columns it writes and, for an `enrich` stage, [what it sends to the model](../operations/enrich.md#what-a-stage-sends). |
 | `clyote status` | Lists each stage's last run; with `--stage NAME`, the state of that stage. |
 | `clyote serve --rules FILE` | Runs a `transform` stage when an upstream pipeline commits. |
 
@@ -810,8 +812,8 @@ clyote ops migrate pipeline.yaml --yes --json
 | `--timeout-seconds N` | Deadline of each storage call, from `1` to `604800` (default: `3600`). |
 | `--json` | Print the report as one JSON object: `status`, `from_version`, `to_version`, `mode`, `steps` (one entry per version step with its streams, and `parts_settled`, the number of superseded parts of an earlier attempt that the step deleted, only when it is more than zero) and `steps_remaining` for the Pipeline's own destination, and `stages`, a list with one object of the same fields for each pipeline of each stage, with `tool` (`transform` or `enrich`), `stage`, `table` (`null` for the stage's own pipeline) and `pipeline_id`. A stage whose destination type no stage writes to has `status` `skipped` and its `code`. The list is empty when the document declares no stage. |
 
-Object stores (local, GCS, S3, Azure Blob) are migrated by rewriting each committed part with the
-column renamed under a new commit, publishing the pointer atomically, recording the version, and
+Object stores (local, GCS, S3, Azure Blob) are migrated by rewriting each committed part under a new
+commit, publishing the pointer atomically, recording the version, and
 deleting the old parts last. Tables (DuckDB, PostgreSQL, MySQL, SQL Server, BigQuery, Snowflake,
 Redshift, ClickHouse, Databricks) are migrated with `ALTER TABLE … RENAME COLUMN`, and a Google Sheets
 tab by renaming its header cell. The command is idempotent and resumable:

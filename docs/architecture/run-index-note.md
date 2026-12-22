@@ -251,7 +251,7 @@ runs. Read counts below are control reads on the in-memory store, exact.
   normal load, `measure_claim_growth` and `measure_index_collection` with `RUNS=100000`): building
   the history takes 18.7 s without collection and 25.2 s with the comparison runs included; 18,025
   index objects (2,411,360 KiB) are stored before collection, the pointer reaches 37 (6,420 KiB),
-  and the writer's automatic collection stores 12,457 KiB. `history index --collect` lists the
+  and the writer's automatic collection stores 12,457 KiB. `clyote ops history index --collect` lists the
   18,025 objects in under 10 ms (dry run, 17,988 eligible), deletes 17,988 in 0.45 s (none failed,
   none remaining) and leaves 37 objects and 6,420 KiB, exactly the reachable set. Two readers on
   other threads (one on the current pointer, one holding the reference of the generation before it)

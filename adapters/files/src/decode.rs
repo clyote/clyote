@@ -273,7 +273,7 @@ fn cast_column(
 }
 
 /// The integers a binary64 holds exactly: those of magnitude 2^53 and below.
-const EXACT_INTEGER_LIMIT: i128 = 1 << 53;
+pub(crate) const EXACT_INTEGER_LIMIT: i128 = 1 << 53;
 
 /// Whether `column` is an integer column with a value a binary64 cannot hold exactly. A widening
 /// to `number` must not round, so a value past the limit stops the object, as a timestamp past the
@@ -391,7 +391,7 @@ pub fn decode_declared_format(
             crate::decode_csv::decode_csv_declared(bytes, declared, options, budget)
         }
         crate::format::Format::Json | crate::format::Format::Jsonl => {
-            crate::decode_json::decode_json_declared(bytes, declared, options, budget)
+            crate::decode_json::decode_json_declared(bytes, declared, budget)
         }
         crate::format::Format::Avro => {
             crate::decode_avro::decode_avro_declared(bytes, declared, budget)

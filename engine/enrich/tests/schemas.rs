@@ -33,6 +33,18 @@ fn the_enrich_schema_accepts_the_example_block() {
 }
 
 #[test]
+fn the_enrich_schema_takes_an_output_without_its_column_schema() {
+    let validator = validator("enrich.schema.json");
+    let pipeline = edited(|c| {
+        c["enrich"][STAGE]["outputs"]["memo_enrichment"]
+            .as_object_mut()
+            .unwrap()
+            .remove("schema");
+    });
+    assert!(validator.is_valid(&pipeline["enrich"]));
+}
+
+#[test]
 fn the_enrich_schema_rejects_an_unknown_key_at_each_level() {
     let validator = validator("enrich.schema.json");
     for pointer in [

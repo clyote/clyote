@@ -6,6 +6,7 @@
 //! credential is never a value here: it is a `config_schema` entry marked secret, so that
 //! `clyote create pipeline` asks for it as a reference.
 use super::look::{self, Api};
+use crate::commands::pipeline::create::{split_url, stream_name_of};
 use crate::commands::pipeline::{Problem, manifest_yaml};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -27,13 +28,15 @@ pub(crate) struct CreateArgs {
     /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
     #[arg(id = "name", value_name = "NAME")]
     pub(crate) id: Option<String>,
-    /// The base URL of the API, `https://` only, without user information, query or fragment. With
-    /// --from-openapi it replaces the servers of the document.
+    /// The base URL of the API, `https://` only, without user information, query or fragment.
+    /// Without --stream it may be the address of one list: see --stream. With --from-openapi it
+    /// replaces the servers of the document.
     #[arg(long = "url", value_name = "URL")]
     pub(crate) base_url: Option<String>,
     /// One stream, NAME=PATH: its name and its request path relative to the base URL, which may
-    /// end in a query (`orders=orders?status=open`). Repeatable; at least one. With
-    /// --from-openapi, NAME alone: only that stream of the document is written.
+    /// end in a query (`orders=orders?status=open`). Repeatable. Without it, the last part of the
+    /// path of --url is the one stream and names it. With --from-openapi, NAME alone: only that
+    /// stream of the document is written.
     #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
     /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without
@@ -244,9 +247,29 @@ pub(super) fn given(args: &CreateArgs, problems: &mut Vec<Problem>) -> Given {
     }
 }
 
-pub(crate) fn run(args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Result<(), String> {
+/// Without `--stream`, `--url` is the address of one list, as `create pipeline --url` reads it:
+/// everything up to its last part is the base URL, and that part is the stream. The stream's name,
+/// or nothing when the flags are left as given.
+fn stream_from_url(args: &mut CreateArgs) -> Option<String> {
+    if !args.stream.is_empty() {
+        return None;
+    }
+    let (base_url, path) = split_url(args.base_url.as_deref()?)?;
+    let name = stream_name_of(&path);
+    args.stream.push(format!("{name}={path}"));
+    args.base_url = Some(base_url);
+    Some(name)
+}
+
+pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Result<(), String> {
     let report_json = args.report_json;
+    let named = stream_from_url(&mut args);
     let manifest = build(&args).map_err(|problems| render(&problems, report_json))?;
+    if let Some(name) = named.filter(|_| !report_json) {
+        eprintln!(
+            "The stream is named `{name}`, after the path of --url; --stream NAME=PATH gives another."
+        );
+    }
     let yaml = manifest_yaml(&manifest);
     if clyote_core::parse_config_yaml(yaml.as_bytes())
         .as_ref()
@@ -330,6 +353,13 @@ pub(crate) fn build(args: &CreateArgs) -> Result<Value, Vec<Problem>> {
         &base_url
     };
     let streams = streams(args, path_base, &mut problems);
+    if args.stream.is_empty() {
+        problems.push(refusal(
+            STREAM_INVALID,
+            "/streams",
+            "--url has no path to name a stream after; add --stream NAME=PATH, for example --stream orders=v1/orders.",
+        ));
+    }
     let headers = headers(&args.header, &mut problems);
     let (auth, config_schema) = match auth(args) {
         Ok(found) => found,

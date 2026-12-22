@@ -113,7 +113,7 @@ pub fn check_values(
                     "CLY-SECRET-REFERENCE-INVALID",
                     "pipeline",
                     path,
-                    "A secret is a reference (a name the secret store resolves), never the secret itself.",
+                    "A secret is a reference that names where it is kept, such as env:NAME, never the secret itself.",
                 ),
             );
             continue;

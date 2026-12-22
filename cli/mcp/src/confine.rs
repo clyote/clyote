@@ -84,6 +84,24 @@ fn holds_stages(document: &Value) -> bool {
         .any(|tool| !stages(document, tool).is_empty())
 }
 
+/// Whether `status` refuses a destination of the Pipeline at `path`: one of a type that is not in
+/// [`STATUS_DESTINATIONS`]. `false` for a file that cannot be read.
+pub(crate) fn status_refuses(path: &Path) -> bool {
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return false;
+    };
+    document
+        .get("destination")
+        .into_iter()
+        .chain(stage_destinations(&document))
+        .any(|block| {
+            let holder = serde_json::json!({ "destination": block });
+            clyote_core::resolve_pipeline_blocks(path, &holder)
+                .and_then(|blocks| blocks.destination_type)
+                .is_some_and(|kind| !STATUS_DESTINATIONS.contains(&kind.as_str()))
+        })
+}
+
 /// The `destination` blocks the stages of `document` name.
 pub(crate) fn stage_destinations(document: &Value) -> Vec<&Value> {
     use clyote_core::transform::{Tool, stages};
@@ -345,14 +363,17 @@ impl Workdir {
                                 if !COMPANION_SOURCES.contains(&source_type)
                                     && !holds_stages(&document) =>
                             {
+                                // Over such a source only a stage of the Pipeline can run, and it
+                                // has none: that is the cause a person can act on.
                                 return Err(Refusal::new(
                                     SOURCE_TYPE_REFUSED,
                                     argument,
                                     format!(
-                                        "The source type is `{source_type}`. Stages run here only on a source of type {}.",
+                                        "The Pipeline has no stage for this to run. Its source type is `{source_type}`, and without a stage only a source of type {} is taken.",
                                         quoted(&COMPANION_SOURCES)
                                     ),
-                                ));
+                                )
+                                .with_hint("Add a stage with `create_stage`, or call the tool without `stage`, `step` and `with_enrich`."));
                             }
                             _ => {}
                         }
@@ -1006,10 +1027,15 @@ mod tests {
         let (dir, workdir) = sandbox("companion-types");
         for manifest in [API, "kind: postgres\n"] {
             let path = bundle(&dir, "", "", manifest, LOCAL);
-            assert_eq!(
-                code(workdir.pipeline(&path, "/c", Use::Companion)),
-                SOURCE_TYPE_REFUSED,
-                "{manifest}"
+            let refused = workdir.pipeline(&path, "/c", Use::Companion).unwrap_err();
+            assert_eq!(refused.code, SOURCE_TYPE_REFUSED, "{manifest}");
+            // The cause is that there is no stage, and the message starts with it.
+            assert!(
+                refused
+                    .message
+                    .starts_with("The Pipeline has no stage for this to run."),
+                "{}",
+                refused.message
             );
         }
         for destination in [

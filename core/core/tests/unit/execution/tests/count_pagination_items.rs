@@ -226,3 +226,55 @@ fn a_native_count_pagination_takes_a_stop_condition() {
     assert_eq!(http.requests.len(), 2);
     assert_eq!(ids(&sink), vec![1, 2, 3, 4]);
 }
+
+/// A check or a sample stops early, so it says from the total of the first page that a run would
+/// reach its page limit; a run that reaches it names the limit, its value and the next one.
+#[test]
+fn a_total_above_the_page_limit_is_said_by_a_sample_and_a_check_and_named_by_a_run() {
+    let mut source = documents().0;
+    source["streams"][0]["reader"]["paging_rule"] = paginator("PageNumberPaging");
+    let plan = compile(&source, &documents().1).unwrap();
+    // Two records a page and 500 in all: 250 pages, where a run reads 100.
+    for mode in [Mode::Sample { pages: 1 }, Mode::Check] {
+        let mut http = Http::new(vec![(
+            200,
+            json!({"total": 500, "items": parents(1, &[0, 0])}),
+        )]);
+        run(&plan, &mut http, mode, &Limits::default()).0.unwrap();
+        let said = crate::more_pages::take_over_limit().expect("a warning");
+        assert!(said.contains("about 250 pages"), "{said}");
+        assert!(said.contains("`total` is 500, 2 on a page"), "{said}");
+        assert!(said.contains("limits.max_pages (100)"), "{said}");
+        assert!(said.contains("limits.max_requests (100)"), "{said}");
+    }
+    // A total that fits says nothing.
+    let mut http = Http::new(vec![(
+        200,
+        json!({"total": 4, "items": parents(1, &[0, 0])}),
+    )]);
+    run(
+        &plan,
+        &mut http,
+        Mode::Sample { pages: 1 },
+        &Limits::default(),
+    )
+    .0
+    .unwrap();
+    assert_eq!(crate::more_pages::take_over_limit(), None);
+
+    let limits = Limits {
+        pages: 1,
+        requests: 1,
+        ..Limits::default()
+    };
+    let mut http = Http::new(vec![(200, json!({"items": parents(1, &[0, 0])}))]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &limits);
+    assert_eq!(result.err(), Some(ExecutionError::Budget));
+    let [refusal] = sink.refusals.as_slice() else {
+        panic!("one refusal: {:?}", sink.refusals);
+    };
+    assert_eq!(
+        refusal.remedy(),
+        "The run reached limits.max_pages (1), and limits.max_requests allows no more. Raise both (at most 10000 each) or raise the provider's page size"
+    );
+}

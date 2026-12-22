@@ -576,6 +576,65 @@ fn local_postgres_snapshot_and_incremental_resume() {
         &Limits::default(),
     );
     assert_eq!(failed.err(), Some(ExecutionError::Unsupported));
+
+    sample_reads_one_page_of_each_table(&mut client);
+}
+
+#[derive(Default)]
+struct RecordsByStream(BTreeMap<usize, usize>);
+impl clyote_core::execution::RecordSink for RecordsByStream {
+    fn page(&mut self, stream: usize, records: &[Value]) -> Result<(), ExecutionError> {
+        *self.0.entry(stream).or_default() += records.len();
+        Ok(())
+    }
+}
+
+/// `sample --pages 1` of two tables of 600 rows: one page of each, and success.
+fn sample_reads_one_page_of_each_table(client: &mut postgres::Client) {
+    client.batch_execute("DROP TABLE IF EXISTS public.clyote_sample_a, public.clyote_sample_b; CREATE TABLE public.clyote_sample_a (id BIGINT PRIMARY KEY); CREATE TABLE public.clyote_sample_b (id BIGINT PRIMARY KEY); INSERT INTO public.clyote_sample_a SELECT generate_series(1, 600); INSERT INTO public.clyote_sample_b SELECT generate_series(1, 600);").unwrap();
+    let stream = |name: &str, table: &str| json!({"name":name,"schema":"public","table":table,"primary_key":["id"],"json_schema":{"type":"object"}});
+    let source = json!({"kind":"postgres","streams":[stream("a", "clyote_sample_a"), stream("b", "clyote_sample_b")]});
+    let mut pipeline = support::pipeline();
+    pipeline["streams"] =
+        json!([{"name":"a","sync_mode":"full_refresh"},{"name":"b","sync_mode":"full_refresh"}]);
+    let plan = compile_document(&source, &pipeline).unwrap();
+    let mut sink = RecordsByStream::default();
+    let outcome = PostgresSource
+        .execute(SourceRunContext {
+            config: pipeline["config"].as_object().unwrap(),
+            secret_references: &BTreeMap::from([(
+                "password".into(),
+                SecretRef::from_backend("local/disposable-postgres".into()),
+            )]),
+            selected_streams: plan
+                .selected_streams
+                .iter()
+                .map(
+                    |selected| clyote_core::execution::SelectedStreamDescriptor {
+                        source_index: selected.source_index,
+                        stream_key: format!("public.{}", plan.streams[selected.source_index].name),
+                        source_mode: clyote_core::commit::SourceSyncMode::FullRefresh,
+                        primary_key_paths: vec![vec!["id".into()]],
+                        cursor_field: None,
+                    },
+                )
+                .collect(),
+            adapter_plan: Some(&plan.adapter_plan),
+            committed_cursor_states: BTreeMap::new(),
+            limits: &Limits::default(),
+            mode: Mode::Sample { pages: 1 },
+            allow_incremental: false,
+            pins: &BTreeMap::new(),
+            http: &mut NoHttp,
+            secrets: &mut TestSecret,
+            clock: &mut SystemClock::default(),
+            sink: clyote_core::protect::SourceSink::new(&mut sink, &Default::default()),
+            lease_supervisor: None,
+            cancellation: None,
+        })
+        .unwrap();
+    assert_eq!(sink.0, BTreeMap::from([(0, 512), (1, 512)]));
+    assert!(outcome.report.incomplete_sampling);
 }
 
 fn column_documents() -> (Value, Value) {

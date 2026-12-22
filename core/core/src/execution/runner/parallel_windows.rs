@@ -337,7 +337,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 unmerged_reports
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(position, window_report_snapshot(&report));
+                    .insert(position, report.clone());
                 let cursor_candidate = worker.cursor_candidates.remove(&window.index);
                 drop(worker);
                 if let Some(error) = pages.error() {
@@ -374,35 +374,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             records,
                         )
                     }
-                    Event::Complete(output) => {
+                    Event::Complete(mut output) => {
                         unmerged_reports
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .remove(&output.position);
-                        coordinator.report.requests += output.report.requests;
                         coordinator
                             .sink
                             .api_pages(window.index, output.report.pages);
-                        coordinator.report.pages += output.report.pages;
-                        coordinator.report.records += output.report.records;
-                        coordinator.report.response_bytes += output.report.response_bytes;
-                        coordinator.report.partitions += output.report.partitions;
-                        coordinator.report.retries += output.report.retries;
-                        coordinator.report.merge_credentials(&output.report);
-                        coordinator.report.merge_ignored(&output.report);
-                        coordinator.report.schemas_validated += output.report.schemas_validated;
-                        coordinator.report.merge_schema_observations(&output.report);
                         coordinator
                             .report
-                            .merge_nulled_values(&output.report.nulled_values);
-                        for (&stream, &evictions) in &output.report.partition_evictions_by_stream {
-                            coordinator
-                                .report
-                                .record_partition_evictions(stream, evictions);
-                        }
-                        for (&stream, &beyond) in &output.report.cursor_beyond_by_stream {
-                            coordinator.report.record_cursor_beyond(stream, beyond);
-                        }
+                            .merge_worker(std::mem::take(&mut output.report));
                         coordinator.take_window(window, output)
                     }
                 }
@@ -413,23 +395,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
-            self.report.requests += report.requests;
-            self.report.pages += report.pages;
-            self.report.records += report.records;
-            self.report.response_bytes += report.response_bytes;
-            self.report.partitions += report.partitions;
-            self.report.retries += report.retries;
-            self.report.merge_credentials(&report);
-            self.report.merge_ignored(&report);
-            self.report.schemas_validated += report.schemas_validated;
-            self.report.merge_schema_observations(&report);
-            self.report.merge_nulled_values(&report.nulled_values);
-            for (stream, evictions) in report.partition_evictions_by_stream {
-                self.report.record_partition_evictions(stream, evictions);
-            }
-            for (stream, beyond) in report.cursor_beyond_by_stream {
-                self.report.record_cursor_beyond(stream, beyond);
-            }
+            self.report.merge_worker(report);
         }
         self.report.records = self.report.records.saturating_sub(replayed_records);
         self.cursor_candidates = std::mem::take(&mut coordinator.cursor_candidates);
@@ -467,30 +433,5 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.checkpoint_interval(window.index, window.stream, window.partition, &interval)?;
         }
         Ok(())
-    }
-}
-
-// Reports from later workers still count even when their records are discarded.
-pub(super) fn window_report_snapshot(report: &ExecutionReport) -> ExecutionReport {
-    ExecutionReport {
-        requests: report.requests,
-        pages: report.pages,
-        records: report.records,
-        response_bytes: report.response_bytes,
-        partitions: report.partitions,
-        retries: report.retries,
-        schemas_validated: report.schemas_validated,
-        source_schema_observations: report.source_schema_observations.clone(),
-        nulled_values: report.nulled_values.clone(),
-        coerced_values: report.coerced_values.clone(),
-        files: report.files.clone(),
-        partition_states_evicted: report.partition_states_evicted,
-        partition_states_evicted_by_stream: report.partition_states_evicted_by_stream.clone(),
-        partition_evictions_by_stream: report.partition_evictions_by_stream.clone(),
-        cursor_beyond_by_stream: report.cursor_beyond_by_stream.clone(),
-        ignored_responses: report.ignored_responses,
-        ignored_responses_by_stream: report.ignored_responses_by_stream.clone(),
-        more_pages_by_stream: report.more_pages_by_stream.clone(),
-        ..ExecutionReport::default()
     }
 }

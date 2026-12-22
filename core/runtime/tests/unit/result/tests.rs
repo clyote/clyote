@@ -290,6 +290,7 @@ fn a_start_failure_has_a_closed_class_by_its_code() {
         ("deadline_invalid", false, "arguments"),
         ("CLY-RUN-MAX-RUNS-INVALID", false, "arguments"),
         ("CLY-SECRET-BACKEND-UNAVAILABLE", false, "secrets"),
+        ("CLY-SECRET-BACKEND-UNAVAILABLE", true, "secrets"),
         ("CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE", false, "secrets"),
         ("CLY-RUN-WEBHOOK-NOT-CONFIGURED", false, "webhook"),
         ("CLY-RUN-WEBHOOK-LISTENER-FAILED", false, "webhook"),
@@ -459,8 +460,8 @@ fn a_person_reads_a_short_result_and_a_program_reads_every_line() {
             |_| None,
             |_| {
                 vec![
-                    "Run record: file:///data/runs/pipeline-a/run.json".to_owned(),
-                    "Committed output: file:///data/part-00000.jsonl".to_owned(),
+                    "Run record: gs://data/runs/pipeline-a/run.json".to_owned(),
+                    "Committed output: gs://data/part-00000.jsonl".to_owned(),
                     "Committed DuckDB table: main.items".to_owned(),
                 ]
             },
@@ -497,11 +498,88 @@ fn a_person_reads_a_short_result_and_a_program_reads_every_line() {
     for line in [
         "Run dcd70cc5-86e4-5669-8693-0aa25023ab48: succeeded",
         "Idempotency key: same-key",
-        "Run record: file:///data/runs/pipeline-a/run.json",
-        "Committed output: file:///data/part-00000.jsonl",
+        "Run record: gs://data/runs/pipeline-a/run.json",
+        "Committed output: gs://data/part-00000.jsonl",
         "Source schema observations: {\"items\":{\"examined\":200,\"matching\":197,\"mismatching\":3}}",
     ] {
         assert!(program.contains(line), "{line}: {program}");
     }
     assert!(!program.contains("Warning:"), "{program}");
+}
+
+/// A pipe gets the rows of each stream, and no `file://` path that names no file.
+#[test]
+fn a_piped_run_says_the_rows_of_each_stream_and_only_paths_that_exist() {
+    let mut manifest = terminal_manifest(TerminalStatus::Succeeded);
+    manifest.outputs = [2, 1]
+        .into_iter()
+        .map(|records| clyote_core::commit::ManifestOutput {
+            stream: "items".to_owned(),
+            uri: "file:///nowhere/part-00000.parquet".to_owned(),
+            generation: 1,
+            sha256: "3".repeat(64),
+            bytes: 10,
+            records,
+        })
+        .collect();
+    let there = std::env::temp_dir();
+    let mut console = Collect::default();
+    print_run_result_to(
+        crate::view::Reader {
+            people: false,
+            details: true,
+        },
+        &mut console,
+        &manifest,
+        false,
+        false,
+        None,
+        false,
+        |_| None,
+        |_| {
+            vec![
+                format!("Run record: file://{}", there.display()),
+                "Committed output: file:///nowhere/part-00000.parquet".to_owned(),
+            ]
+        },
+        |_| {},
+    );
+    let said = console.stdout;
+    assert!(said.contains("Stream items: 3 records"), "{said}");
+    assert!(said.contains("Run record: file://"), "{said}");
+    assert!(!said.contains("Committed output"), "{said}");
+    assert!(said.contains("Stored in: "), "{said}");
+}
+
+/// A refusal whose diagnostic carries the failure's own code is printed once.
+#[test]
+fn a_failure_said_by_its_own_diagnostic_is_not_said_twice() {
+    let code = "CLY-QUERY-SQL-INVALID";
+    let failure = ValidationFailure(vec![clyote_core::diagnostic(
+        code,
+        "query",
+        "",
+        "There is no column `nme`.",
+    )]);
+    let mut console = Collect::default();
+    print_run_error(&mut console, false, None, None, code, Some(failure));
+    let said = console.stderr;
+    assert!(
+        said.starts_with(&format!("{code} [query] There is no column `nme`.\n")),
+        "{said}"
+    );
+    assert_eq!(said.matches("Action: ").count(), 1, "{said}");
+}
+
+#[test]
+fn a_table_name_the_query_cannot_take_is_not_retryable() {
+    for code in [
+        "CLY-QUERY-SQL-INVALID",
+        "CLY-QUERY-TABLE-AMBIGUOUS",
+        "CLY-QUERY-TABLE-UNKNOWN",
+    ] {
+        let value = run_error_value(None, None, code, None, None);
+        assert_eq!(value["retry_class"], "input", "{value}");
+        assert_eq!(value["retryable"], false, "{value}");
+    }
 }

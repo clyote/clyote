@@ -22,6 +22,8 @@ struct Planned<'a> {
     ceiling: Option<Ceiling>,
     /// The host the rows go to, when a run of the stage sends them out.
     host: Option<String>,
+    /// What of each row goes there, as the stage's own description lists it.
+    sends: Vec<String>,
     /// Where the stage writes, when it names a destination of its own.
     destination: Option<Own<'a>>,
     /// What the kind counted over the rows committed now: its text, or its JSON object.
@@ -113,16 +115,18 @@ pub(super) fn plan(
                 }
             }
         });
+        // Only a kind that calls a model sends rows out; its own description says where and what.
+        let (host, sends) = if kind.costs_money {
+            sent_to(&mut child(step, &program, kind.show, pipeline))
+        } else {
+            (None, Vec::new())
+        };
         planned.push(Planned {
             step,
             runs: stages.runs(step, args),
             ceiling: (kind.ceiling)(block),
-            // Only a kind that calls a model sends rows out; its own description says where.
-            host: if kind.costs_money {
-                host_of(&mut child(step, &program, kind.show, pipeline))
-            } else {
-                None
-            },
+            host,
+            sends,
             destination: Own::of(block),
             estimate,
         });
@@ -177,14 +181,28 @@ pub(super) fn plan(
     EXIT_SUCCESS
 }
 
-/// The host the description of a stage names for its model, when `describe` could give one.
-fn host_of(describe: &mut Command) -> Option<String> {
-    let output = describe.arg("--json").stderr(Stdio::null()).output().ok()?;
-    let description: Value = serde_json::from_slice(&output.stdout).ok()?;
-    description
-        .pointer("/stages/0/model/host")?
-        .as_str()
-        .map(str::to_owned)
+/// The host the description of a stage names for its model, and what it sends there, as far as
+/// `describe` could give them.
+fn sent_to(describe: &mut Command) -> (Option<String>, Vec<String>) {
+    let description: Value = describe
+        .arg("--json")
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .and_then(|output| serde_json::from_slice(&output.stdout).ok())
+        .unwrap_or_default();
+    let host = description
+        .pointer("/stages/0/model/host")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let sends = description
+        .pointer("/stages/0/sends")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|sent| Some(sent.as_str()?.to_owned()))
+        .collect();
+    (host, sends)
 }
 
 /// The streams the extraction reads, each with its sync mode.
@@ -224,6 +242,9 @@ fn as_json(id: &str, extraction: Option<&Value>, planned: &[Planned<'_>]) -> Val
             });
             if let Some(host) = &planned.host {
                 entry["host"] = json!(host);
+            }
+            if !planned.sends.is_empty() {
+                entry["sends"] = json!(planned.sends);
             }
             if let Some(ceiling) = &planned.ceiling {
                 entry["ceiling"] = ceiling.json();
@@ -283,6 +304,9 @@ fn as_text(
         }
         if let Some(host) = &planned.host {
             lines.push(format!("  Its rows go to {host}."));
+        }
+        if !planned.sends.is_empty() {
+            lines.push(format!("  Sent of each row: {}.", planned.sends.join(", ")));
         }
         if let Some(ceiling) = &planned.ceiling {
             lines.push(format!("  {}", ceiling.line()));

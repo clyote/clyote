@@ -321,7 +321,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The base URL of the API, `https://` only, without user information, query or fragment. With --from-openapi it replaces the servers of the document"
+          "help": "The base URL of the API, `https://` only, without user information, query or fragment. Without --stream it may be the address of one list: see --stream. With --from-openapi it replaces the servers of the document"
         },
         {
           "long": "--stream",
@@ -329,7 +329,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable; at least one. With --from-openapi, NAME alone: only that stream of the document is written"
+          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable. Without it, the last part of the path of --url is the one stream and names it. With --from-openapi, NAME alone: only that stream of the document is written"
         },
         {
           "long": "--records-path",
@@ -612,7 +612,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "The output table of an input, TABLE=RELATION. Repeatable. Default one table named after each input"
+          "help": "The output table of an input, TABLE=RELATION. Repeatable. Default `<stream>_clean` for each stream it reads"
         },
         {
           "long": "--transform-key",
@@ -1610,7 +1610,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them"
+          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
         },
         {
           "long": "--replay",
@@ -1700,7 +1700,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them"
+          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
         },
         {
           "long": "--replay",

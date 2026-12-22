@@ -666,6 +666,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 .deduplicate_stream(
                     stream_index,
                     primary_key,
+                    &dedup::KeyColumns::of(self.destination.schema_of(stream_index)),
                     input.cursors.get(&stream_index),
                     input.max_records,
                     &mut self.retained,

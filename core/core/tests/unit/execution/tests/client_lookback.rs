@@ -346,13 +346,14 @@ fn data_feed_keeps_paging_when_the_last_cursor_is_unreadable() {
         ),
         (200, json!({"items":[{"id":1}],"next":"p3"})),
         (200, json!({"items":[{"id":2,"date":null}],"next":"p4"})),
+        // A page needs one value that can be read; an old record, filtered out, is one.
         (
             200,
-            json!({"items":[{"id":3,"date":"not-a-date"}],"next":"p5"}),
+            json!({"items":[{"id":90,"date":"2026-09-01"},{"id":3,"date":"not-a-date"}],"next":"p5"}),
         ),
         (
             200,
-            json!({"items":[{"id":4,"date":"09/25/2026"}],"next":"p6"}),
+            json!({"items":[{"id":91,"date":"2026-09-01"},{"id":4,"date":"09/25/2026"}],"next":"p6"}),
         ),
         (200, json!({"items":[],"next":"p7"})),
         (200, json!({"items":[{"id":26,"date":"2026-09-26"}]})),

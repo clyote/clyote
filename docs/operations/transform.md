@@ -282,7 +282,7 @@ which narrows them to one stage. A name that is no stage is refused (`CLY-STAGE-
 checks every stage, with the tool's own offline check as a child for each when the tool is installed.
 `clyote create stage --pipeline FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
-fails. A column of an output table is a boolean, an integer, a number or a string (with `date`, `time`, `date-time`
+fails. The table of a stream is `<stream>_clean`, unless `--transform-table` names it. A column of an output table is a boolean, an integer, a number or a string (with `date`, `time`, `date-time`
 or `decimal` formats): a stream's arrays and objects reach the SQL as JSON text, and the written schema declares them
 as strings. `clyote validate` refuses any other type with `CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED`, naming the column. In a serve project, an entry with `stage: <stage id>` runs that stage.
 
@@ -612,6 +612,13 @@ The default socket is `127.0.0.1:8080`. Set `CLYOTE_TRANSFORM_SERVE_TOKEN` to re
 `Authorization: Bearer` token, or `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256` (from `clyote serve token-digest`) to keep only its SHA-256 digest in the process. The token or its digest is required for non-loopback binds.
 Use an authenticated HTTPS ingress for external delivery.
 
+One run goes at a time, and a commit that arrives meanwhile waits for it. The service takes 64
+connections at once and answers `503` to one more. A body may have 1 MiB (`413`) and must arrive
+within 30 seconds (`408`). A request without the token is answered `401` and closed before its body
+is read. Where the service has no token, a request that carries an `Origin` header is answered `403`
+(`origin_refused`): a page open in a browser on the same machine reaches the port, and its browser adds
+that header.
+
 ## Checking a stage
 
 ```sh
@@ -796,8 +803,8 @@ registered code and a pointer that names the output (and column):
 
 - Each output's SQL runs on its own, and its result is checked against the table's declared schema: names and types,
   and no null in a column the schema requires (`CLY-TRANSFORM-SCHEMA-MISMATCH`). The values are what count, not what
-  the query could return: a line on standard error names the column and the primary key of the first row that holds a
-  null. A SQL error is `CLY-TRANSFORM-SQL-INVALID`, followed on standard error by a line with the
+  the query could return: a line on standard error names the output, the column and the number of rows that
+  hold a null, and gives the SQL that finds them. It holds no value of a row. A SQL error is `CLY-TRANSFORM-SQL-INVALID`, followed on standard error by a line with the
   engine's planning message (columns, functions and SQL fragments; printable, at most 512 bytes), or, when the error was
   raised while the query ran over the input, only its class (`cast error`, `parse error`, ...): the engine's own text can
   quote a cell, so no value of the input reaches the diagnostic, standard error, the structured log or the run outcome.

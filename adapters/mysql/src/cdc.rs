@@ -10,6 +10,10 @@
 //! - Capture needs full row images and full JSON values. The server settings are
 //!   checked before any read, and the decoder refuses an event that still omits a
 //!   column or carries a partial JSON update instead of writing a null.
+//! - A row of the log carries its values by position. [`crate::table_layout`] says which column
+//!   each one belongs to, and refuses the row when an `ALTER TABLE` has made that uncertain.
+//! - The position never passes a change that was not delivered. [`crate::cdc_log`] says what
+//!   each event of the log means and where the next run may start.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,18 +27,24 @@ use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
+    SourceStreamDefinition, TableSample,
 };
 use futures_util::StreamExt;
-use mysql_async::binlog::events::{EventData, RowsEventData};
+use mysql_async::binlog::events::RowsEventData;
+use mysql_async::binlog::jsonb::{JsonContainer, JsonDom, JsonNumber, JsonScalar};
 use mysql_async::binlog::row::BinlogRow;
 use mysql_async::binlog::value::BinlogValue;
 use mysql_async::prelude::Queryable;
 use mysql_async::{BinlogStreamRequest, Conn, Opts, Row, Value as MysqlValue};
 use serde_json::{Map, Value, json};
 
-use crate::source::{bit_value, mysql_type_to_json_schema, row_to_json};
+use crate::cdc_log::{self, Change, LogReading};
+use crate::charset;
+use crate::source::{
+    bit_value, count_nulled, exact_decimal, mysql_type_to_json_schema, row_to_json,
+};
 use crate::sql;
+use crate::table_layout::{self, Saved};
 
 const PAGE_ROWS: usize = 512;
 
@@ -312,7 +322,8 @@ struct BinlogCoord {
     pos: u64,
 }
 
-fn parse_binlog_coord(state: &Value) -> Result<BinlogCoord, ExecutionError> {
+/// The saved position and the columns the table had there.
+fn parse_binlog_coord(state: &Value) -> Result<(BinlogCoord, Saved), ExecutionError> {
     let token_str = state
         .get("token")
         .and_then(Value::as_str)
@@ -330,7 +341,8 @@ fn parse_binlog_coord(state: &Value) -> Result<BinlogCoord, ExecutionError> {
         .get("pos")
         .and_then(Value::as_u64)
         .ok_or(ExecutionError::SourceCursorInvalid)?;
-    Ok(BinlogCoord { file, pos })
+    let saved = table_layout::saved_columns(&parsed)?;
+    Ok((BinlogCoord { file, pos }, saved))
 }
 
 /// The statements snapshot and preflight send, behind a seam a test can record.
@@ -339,8 +351,8 @@ pub(crate) trait CaptureSession {
     fn execute(&mut self, statement: &str) -> Result<(), ExecutionError>;
     /// Read every row with each cell as text.
     fn text_rows(&mut self, statement: &str) -> Result<Vec<Vec<Option<String>>>, ExecutionError>;
-    /// Read every row as a JSON object.
-    fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError>;
+    /// Read every row as a JSON object, with the columns written as null ([`row_to_json`]).
+    fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError>;
 }
 
 pub(crate) struct ConnSession<'a> {
@@ -389,7 +401,7 @@ impl CaptureSession for ConnSession<'_> {
             .collect()
     }
 
-    fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError> {
+    fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
         // Prepared, so the server sends typed values as it does for a table read: the text
         // protocol would give every number and time of a snapshot as a string.
         let rows: Vec<Row> = self
@@ -414,6 +426,11 @@ const PRE_8_4_BINLOG_STATUS_SQL: &str = "SHOW MASTER STATUS";
 const SETTINGS_CODE: &str = "CLY-MYSQL-CDC-SETTINGS";
 /// The account lacks a privilege that change capture needs.
 const PRIVILEGE_CODE: &str = "CLY-MYSQL-CDC-PRIVILEGE";
+/// A stream names a table the server does not have.
+const TABLE_MISSING_CODE: &str = "CLY-MYSQL-CDC-TABLE-MISSING";
+/// A stream names a view, or another relation that is not a base table.
+const RELATION_CODE: &str = "CLY-MYSQL-CDC-RELATION-UNSUPPORTED";
+const FOLDS_NAMES_SQL: &str = "SELECT @@lower_case_table_names";
 
 fn refused(code: &'static str, detail: String) -> ExecutionError {
     ExecutionError::SourceRefused(SourceRefusal { code, detail })
@@ -605,6 +622,13 @@ fn read_binlog_status(session: &mut dyn CaptureSession) -> Result<BinlogCoord, E
     Ok(BinlogCoord { file, pos })
 }
 
+/// A table as it was at one coordinate of the binlog.
+struct Snapshot {
+    coord: BinlogCoord,
+    columns: Vec<(String, String)>,
+    rows: Vec<(Value, Vec<String>)>,
+}
+
 /// Read one table as a consistent snapshot together with the binlog coordinate it ends at.
 ///
 /// The global read lock is the write barrier: no commit can land between the moment the
@@ -612,20 +636,32 @@ fn read_binlog_status(session: &mut dyn CaptureSession) -> Result<BinlogCoord, E
 /// the snapshot or after the coordinate. The lock is released as soon as both exist, before the
 /// table is read; the open transaction keeps the snapshot. This is the statement order the
 /// vendor's own dump tool uses for a consistent dump with a coordinate. The account needs the
-/// privilege to take the global read lock (`RELOAD` or `FLUSH_TABLES`).
+/// privilege to take the global read lock (`RELOAD` or `FLUSH_TABLES`). `row_limit` bounds the
+/// read of a sample.
 fn snapshot_table(
     session: &mut dyn CaptureSession,
-    table_sql: &str,
+    database: &str,
+    table: &str,
     select_list: &str,
-) -> Result<(BinlogCoord, Vec<Value>), ExecutionError> {
+    row_limit: Option<usize>,
+) -> Result<Snapshot, ExecutionError> {
+    let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
     session.execute(LOCK_SQL)?;
-    let opened = open_snapshot(session);
+    // The barrier also holds back `ALTER TABLE`, so these are the columns at the coordinate.
+    let opened = open_snapshot(session).and_then(|coord| {
+        load_column_metadata(session, database, table).map(|columns| (coord, columns))
+    });
     // Always release the barrier, also when establishing the snapshot failed.
     let unlocked = session.execute(UNLOCK_SQL);
-    let read = opened.and_then(|coord| {
+    let read = opened.and_then(|(coord, columns)| {
         unlocked?;
-        let rows = session.rows(&format!("SELECT {select_list} FROM {table_sql}"))?;
-        Ok((coord, rows))
+        let limit = row_limit.map_or_else(String::new, |rows| format!(" LIMIT {rows}"));
+        let rows = session.rows(&format!("SELECT {select_list} FROM {table_sql}{limit}"))?;
+        Ok(Snapshot {
+            coord,
+            columns,
+            rows,
+        })
     });
     // The snapshot transaction ends in every case: the rows are read, or a failure must not leave
     // it open on the connection.
@@ -641,21 +677,217 @@ fn open_snapshot(session: &mut dyn CaptureSession) -> Result<BinlogCoord, Execut
     read_binlog_status(session)
 }
 
+/// Each column of a table with its declared type, in the order a row of the log holds them.
+/// Generated and invisible columns are among them. The type of a text column carries its
+/// character set ([`charset::declared`]).
 fn load_column_metadata(
-    runtime: &tokio::runtime::Runtime,
-    conn: &mut Conn,
+    session: &mut dyn CaptureSession,
     database: &str,
     table: &str,
 ) -> Result<Vec<(String, String)>, ExecutionError> {
-    runtime
-        .block_on(conn.exec(
-            "SELECT column_name, column_type \
-             FROM information_schema.columns \
-             WHERE table_schema = ? AND table_name = ? \
-             ORDER BY ordinal_position",
-            (database, table),
-        ))
-        .map_err(|_| ExecutionError::Http)
+    let rows = session.text_rows(&format!(
+        "SELECT column_name, column_type, character_set_name FROM information_schema.columns \
+         WHERE table_schema = {} AND table_name = {} ORDER BY ordinal_position",
+        text_literal(database),
+        text_literal(table)
+    ))?;
+    rows.into_iter()
+        .map(|row| {
+            let mut cells = row.into_iter();
+            match (cells.next().flatten(), cells.next().flatten()) {
+                (Some(name), Some(column_type)) => {
+                    let set = cells.next().flatten();
+                    Ok((name, charset::declared(column_type, set.as_deref())))
+                }
+                _ => Err(ExecutionError::Response),
+            }
+        })
+        .collect()
+}
+
+/// The database and the table of one selected stream, and the columns the pipeline lists for it.
+pub(crate) fn stream_table(
+    plan: &[Value],
+    source_index: usize,
+) -> Result<(&str, &str, Option<Vec<String>>), ExecutionError> {
+    let query = plan
+        .get(source_index)
+        .ok_or(ExecutionError::Configuration)?;
+    let database = query["database"]
+        .as_str()
+        .filter(|s| sql::valid_identifier(s))
+        .ok_or(ExecutionError::Configuration)?;
+    let table = query["table"]
+        .as_str()
+        .filter(|s| valid_identifier(s))
+        .ok_or(ExecutionError::Configuration)?;
+    let columns = clyote_core::sources::columns::from_plan(query)?;
+    Ok((database, table, columns))
+}
+
+/// What the table of a stream needs before anything is read, and its database and name as the
+/// server stores them: the log names them so, while a server that folds case answers to any
+/// spelling. A table the server does not have is refused, not read as one without changes, and so
+/// is a view: the log holds the changes of the tables behind it, under their names. A stream that
+/// is not incremental takes a snapshot, which the server converts, and reads no log.
+pub(crate) fn require_captured_table(
+    session: &mut dyn CaptureSession,
+    database: &str,
+    table: &str,
+    listed: Option<&[String]>,
+    incremental: bool,
+) -> Result<(String, String), ExecutionError> {
+    let found: Vec<(String, String, String)> = session
+        .text_rows(&format!(
+            "SELECT table_schema, table_name, table_type FROM information_schema.tables \
+             WHERE table_schema = {} AND table_name = {}",
+            text_literal(database),
+            text_literal(table)
+        ))?
+        .into_iter()
+        .filter_map(|row| {
+            let mut cells = row.into_iter();
+            Some((cells.next()??, cells.next()??, cells.next()??))
+        })
+        .collect();
+    let (schema, name, kind) = found
+        .iter()
+        .find(|(schema, name, _)| schema == database && name == table)
+        .or_else(|| found.first())
+        .cloned()
+        .ok_or_else(|| {
+            refused(
+                TABLE_MISSING_CODE,
+                format!("Table {database}.{table} is not on the server."),
+            )
+        })?;
+    if kind != "BASE TABLE" {
+        let what = if kind == "VIEW" {
+            "a view"
+        } else {
+            "not a base table"
+        };
+        return Err(refused(
+            RELATION_CODE,
+            format!(
+                "{database}.{table} is {what}, so the binary log holds no change under its name."
+            ),
+        ));
+    }
+    if incremental {
+        let columns = load_column_metadata(session, database, table)?;
+        charset::require_decodable(&format!("{database}.{table}"), &columns, listed)?;
+    }
+    Ok((schema, name))
+}
+
+/// Whether the server compares table names without their letter case.
+fn folds_table_names(session: &mut dyn CaptureSession) -> Result<bool, ExecutionError> {
+    let rows = session.text_rows(FOLDS_NAMES_SQL)?;
+    let setting = rows.first().and_then(|row| row.first()).cloned().flatten();
+    Ok(setting.ok_or(ExecutionError::Response)? != "0")
+}
+
+/// Whether an event of the log is of the table `stored` names.
+fn is_table(stored: &(String, String), folds: bool, database: &str, table: &str) -> bool {
+    if folds {
+        stored.0.eq_ignore_ascii_case(database) && stored.1.eq_ignore_ascii_case(table)
+    } else {
+        stored.0 == database && stored.1 == table
+    }
+}
+
+/// What the run has delivered, counted against its limits.
+#[derive(Default)]
+struct Delivered {
+    records: usize,
+    pages: usize,
+    bytes: usize,
+}
+
+/// Give the sink the records gathered for a stream.
+fn flush(
+    batch: &mut Vec<Value>,
+    delivered: &mut Delivered,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+    source_index: usize,
+) -> Result<(), ExecutionError> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    if delivered.pages >= TableSample::run_pages(context.mode, context.limits) {
+        return Err(ExecutionError::Budget);
+    }
+    let emitted = batch.len();
+    context
+        .sink
+        .owned_page(source_index, std::mem::take(batch))?;
+    outcome.report.records += emitted;
+    outcome.report.pages += 1;
+    delivered.pages += 1;
+    Ok(())
+}
+
+/// Add a record to the batch of its stream, and send the batch when it is a page long.
+fn deliver(
+    record: Value,
+    batch: &mut Vec<Value>,
+    delivered: &mut Delivered,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+    source_index: usize,
+) -> Result<(), ExecutionError> {
+    if delivered.records >= context.limits.records {
+        return Err(ExecutionError::Budget);
+    }
+    let bytes = serde_json::to_vec(&record)
+        .map_err(|_| ExecutionError::Response)?
+        .len();
+    if delivered.bytes.saturating_add(bytes) > context.limits.total_bytes {
+        return Err(ExecutionError::Budget);
+    }
+    delivered.records += 1;
+    delivered.bytes += bytes;
+    batch.push(record);
+    if batch.len() >= PAGE_ROWS {
+        flush(batch, delivered, context, outcome, source_index)?;
+    }
+    Ok(())
+}
+
+/// Delivers the rows of a first read, marked with its binlog coordinate. A sample takes its pages
+/// of the table and leaves the rest unread.
+fn deliver_snapshot(
+    rows: Vec<(Value, Vec<String>)>,
+    cursor: &str,
+    delivered: &mut Delivered,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+    source_index: usize,
+) -> Result<(), ExecutionError> {
+    let mut sample = TableSample::of(context.mode, context.limits);
+    let mut batch = Vec::with_capacity(PAGE_ROWS);
+    for (row, nulled) in rows {
+        if sample.full() {
+            outcome.report.incomplete_sampling = true;
+            break;
+        }
+        count_nulled(outcome, source_index, &nulled);
+        let mut val = row;
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
+            obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor));
+            obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
+        }
+        context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
+        let pages = delivered.pages;
+        deliver(val, &mut batch, delivered, context, outcome, source_index)?;
+        if delivered.pages > pages {
+            sample.page_sent();
+        }
+    }
+    flush(&mut batch, delivered, context, outcome, source_index)
 }
 
 /// Execute native MySQL Binlog CDC across selected streams.
@@ -671,27 +903,27 @@ pub(crate) fn execute_cdc(
     let _cdc = clyote_core::sources::CdcRead::start();
     require_full_row_images(&mut ConnSession { runtime, conn })?;
 
-    let mut records_used = 0usize;
-    let mut pages_used = 0usize;
-    let mut total_bytes = 0usize;
+    let mut delivered = Delivered::default();
     let selected_streams = context.selected_streams.clone();
 
-    for selected in selected_streams {
-        let query = plan
-            .get(selected.source_index)
-            .ok_or(ExecutionError::Configuration)?;
-        let database = query["database"]
-            .as_str()
-            .filter(|s| sql::valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
-        let table = query["table"]
-            .as_str()
-            .filter(|s| valid_identifier(s))
-            .ok_or(ExecutionError::Configuration)?;
+    // Every stream is looked at before any is read, so a refusal comes before any data.
+    let folds = folds_table_names(&mut ConnSession { runtime, conn })?;
+    let mut stored_names = Vec::with_capacity(selected_streams.len());
+    for selected in &selected_streams {
+        let (database, table, listed) = stream_table(plan, selected.source_index)?;
+        stored_names.push(require_captured_table(
+            &mut ConnSession { runtime, conn },
+            database,
+            table,
+            listed.as_deref(),
+            selected.source_mode == SourceSyncMode::Incremental,
+        )?);
+    }
 
+    for (selected, stored) in selected_streams.into_iter().zip(stored_names) {
         // The columns the pipeline lists for the stream. The snapshot selects only them; a binlog
-        // row image carries every column, so the others are dropped after decoding.
-        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
+        // row image carries every column, so only they are decoded from it.
+        let (database, table, selected_columns) = stream_table(plan, selected.source_index)?;
         let select_list =
             clyote_core::sources::columns::select_list(selected_columns.as_deref(), &sql::quote);
         // Only an incremental stream of a run that keeps positions has one. A full refresh, a
@@ -705,17 +937,15 @@ pub(crate) fn execute_cdc(
             .map(parse_binlog_coord)
             .transpose()?;
 
-        if context.sink.needs_columns(selected.source_index) {
-            let columns = load_column_metadata(runtime, conn, database, table)?;
+        if let Some((start, saved)) = committed {
+            let columns =
+                load_column_metadata(&mut ConnSession { runtime, conn }, database, table)?;
+            // The rows are placed under these names, so `protect` is held against them.
             context
                 .sink
                 .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
-        }
-
-        if let Some(start) = committed {
-            let columns = load_column_metadata(runtime, conn, database, table)?;
-            let mut cur_file = start.file.clone();
-            let mut cur_pos = start.pos;
+            let label = format!("{database}.{table}");
+            let mut log = LogReading::new(start.file.clone(), start.pos);
             let mut batch = Vec::with_capacity(PAGE_ROWS);
 
             let stream_conn = runtime
@@ -729,189 +959,161 @@ pub(crate) fn execute_cdc(
                 .block_on(stream_conn.get_binlog_stream(request))
                 .map_err(|_| ExecutionError::Http)?;
 
-            while let Some(item) = runtime.block_on(binlog_stream.next()) {
-                let event = item.map_err(|_| ExecutionError::Http)?;
-                let next_pos = u64::from(event.header().log_pos());
-                let event_ts = event.header().timestamp();
-                let Ok(Some(data)) = event.read_data() else {
-                    if next_pos > 0 {
-                        cur_pos = next_pos;
+            loop {
+                // The library that reads the stream panics on some events it cannot parse.
+                let item = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime.block_on(binlog_stream.next())
+                }))
+                .map_err(|_| {
+                    cdc_log::unreadable(&format!(
+                        "The event after {} could not be decoded",
+                        log.place()
+                    ))
+                })?;
+                let Some(item) = item else {
+                    break;
+                };
+                let event = item.map_err(|error| cdc_log::stream_error(&error, &log.place()))?;
+                let event_time =
+                    || DateTime::<Utc>::from_timestamp(i64::from(event.header().timestamp()), 0);
+                let re = match log.read(&event, database, table)? {
+                    Change::Nothing => continue,
+                    Change::Truncate => {
+                        // A marker row: the table was emptied here. It has no column values.
+                        let marker = json!({
+                            (CDC_OP_COLUMN): "t",
+                            (CDC_CURSOR_COLUMN): log.place(),
+                            (CDC_DELETED_AT_COLUMN): null,
+                        });
+                        context.observe_cdc(Some("t"), event_time);
+                        deliver(
+                            marker,
+                            &mut batch,
+                            &mut delivered,
+                            context,
+                            outcome,
+                            selected.source_index,
+                        )?;
+                        continue;
                     }
+                    Change::Rows(re) => re,
+                };
+                let Some(tme) = binlog_stream.get_tme(re.table_id()) else {
+                    cdc_log::require_no_rows(&re, &log.place())?;
                     continue;
                 };
-                match data {
-                    EventData::RotateEvent(rot) => {
-                        let name = rot.name().into_owned();
-                        if !name.is_empty() {
-                            cur_file = name;
-                            cur_pos = rot.position();
-                        }
-                    }
-                    EventData::RowsEvent(re) => {
-                        if next_pos > 0 {
-                            cur_pos = next_pos;
-                        }
-                        let Some(tme) = binlog_stream.get_tme(re.table_id()) else {
-                            continue;
-                        };
-                        if tme.database_name() != database || tme.table_name() != table {
-                            continue;
-                        }
-                        let op = match &re {
-                            RowsEventData::WriteRowsEvent(_)
-                            | RowsEventData::WriteRowsEventV1(_) => "c",
-                            RowsEventData::UpdateRowsEvent(_)
-                            | RowsEventData::UpdateRowsEventV1(_)
-                            | RowsEventData::PartialUpdateRowsEvent(_) => "u",
-                            RowsEventData::DeleteRowsEvent(_)
-                            | RowsEventData::DeleteRowsEventV1(_) => "d",
-                        };
-                        let cursor_str = format!("{cur_file}:{cur_pos}");
-                        let deleted_at = if op == "d" {
-                            DateTime::<Utc>::from_timestamp(i64::from(event_ts), 0)
-                                .map(|dt| Value::String(dt.to_rfc3339()))
-                                .unwrap_or(Value::Null)
-                        } else {
-                            Value::Null
-                        };
-                        for pair in re.rows(tme) {
-                            let (before, after) = pair.map_err(|_| ExecutionError::Response)?;
-                            let row_img = match op {
-                                "d" => before,
-                                _ => after.or(before),
-                            };
-                            let Some(row_img) = row_img else {
-                                continue;
-                            };
-                            if records_used >= context.limits.records {
-                                return Err(ExecutionError::Budget);
-                            }
-                            let mut obj = binlog_row_to_map(row_img, &columns)?;
-                            if let Some(listed) = &selected_columns {
-                                clyote_core::sources::columns::retain_record(&mut obj, listed);
-                            }
-                            obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
-                            obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
-                            obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
-                            let record = Value::Object(obj);
-                            let rec_bytes = serde_json::to_vec(&record)
-                                .map_err(|_| ExecutionError::Response)?
-                                .len();
-                            if total_bytes.saturating_add(rec_bytes) > context.limits.total_bytes {
-                                return Err(ExecutionError::Budget);
-                            }
-                            records_used += 1;
-                            total_bytes += rec_bytes;
-                            context.observe_cdc(Some(op), || {
-                                DateTime::<Utc>::from_timestamp(i64::from(event_ts), 0)
-                            });
-                            batch.push(record);
-                            if batch.len() >= PAGE_ROWS {
-                                if pages_used >= context.limits.pages {
-                                    return Err(ExecutionError::Budget);
-                                }
-                                let emitted = batch.len();
-                                context.sink.owned_page(
-                                    selected.source_index,
-                                    std::mem::take(&mut batch),
-                                )?;
-                                outcome.report.records += emitted;
-                                outcome.report.pages += 1;
-                                pages_used += 1;
-                            }
-                        }
-                    }
-                    _ => {
-                        if next_pos > 0 {
-                            cur_pos = next_pos;
-                        }
-                    }
+                if !is_table(&stored, folds, &tme.database_name(), &tme.table_name()) {
+                    continue;
+                }
+                let op = match &re {
+                    RowsEventData::WriteRowsEvent(_) | RowsEventData::WriteRowsEventV1(_) => "c",
+                    RowsEventData::UpdateRowsEvent(_)
+                    | RowsEventData::UpdateRowsEventV1(_)
+                    | RowsEventData::PartialUpdateRowsEvent(_) => "u",
+                    RowsEventData::DeleteRowsEvent(_) | RowsEventData::DeleteRowsEventV1(_) => "d",
+                };
+                let width =
+                    usize::try_from(tme.columns_count()).map_err(|_| ExecutionError::Response)?;
+                let names = table_layout::event_column_names(tme)?;
+                let slots = table_layout::place(&label, &columns, &saved, width, names.as_deref())?;
+                let cursor_str = log.place();
+                let deleted_at = if op == "d" {
+                    event_time()
+                        .map(|dt| Value::String(dt.to_rfc3339()))
+                        .unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                };
+                let undecoded = || {
+                    cdc_log::unreadable(&format!(
+                        "A row event at {cursor_str} could not be decoded"
+                    ))
+                };
+                let at = format!("table {label} at {cursor_str}");
+                for pair in re.rows(tme) {
+                    let (before, after) = pair.map_err(|_| undecoded())?;
+                    let row_img = match op {
+                        "d" => before,
+                        _ => after.or(before),
+                    };
+                    let row_img = row_img.ok_or_else(undecoded)?;
+                    let (mut obj, nulled) = binlog_row_to_map(
+                        row_img,
+                        &columns,
+                        &slots,
+                        width,
+                        selected_columns.as_deref(),
+                        &at,
+                    )?;
+                    obj.insert(CDC_OP_COLUMN.to_owned(), json!(op));
+                    obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
+                    obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), deleted_at.clone());
+                    context.observe_cdc(Some(op), event_time);
+                    count_nulled(outcome, selected.source_index, &nulled);
+                    deliver(
+                        Value::Object(obj),
+                        &mut batch,
+                        &mut delivered,
+                        context,
+                        outcome,
+                        selected.source_index,
+                    )?;
                 }
             }
+            log.finish()?;
             let _ = runtime.block_on(binlog_stream.close());
 
-            if !batch.is_empty() {
-                if pages_used >= context.limits.pages {
-                    return Err(ExecutionError::Budget);
-                }
-                let emitted = batch.len();
-                context.sink.owned_page(selected.source_index, batch)?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
+            // An `ALTER TABLE` while the log was read: rows were placed under the columns read
+            // before it. No position is proposed, and the next run reads the new columns.
+            if load_column_metadata(&mut ConnSession { runtime, conn }, database, table)? != columns
+            {
+                return Err(table_layout::columns_changed(
+                    &label,
+                    "the columns changed while the log was read",
+                ));
             }
-            let token = json!({
-                "mode": "cdc",
-                "file": cur_file,
-                "pos": cur_pos,
-            });
+            flush(
+                &mut batch,
+                &mut delivered,
+                context,
+                outcome,
+                selected.source_index,
+            )?;
+            let (file, pos) = log.position();
+            let token = table_layout::position_token(file, pos, &columns);
             outcome.set_cursor_candidate(
                 selected.source_index,
                 CursorStateKind::SyncToken,
-                json!({ "state_type": "sync_token", "token": token.to_string() }),
+                json!({ "state_type": "sync_token", "token": token }),
             )?;
         } else {
             // Consistent initial snapshot with its binlog coordinate, taken under one barrier.
-            let table_sql = format!("{}.{}", sql::quote(database), sql::quote(table));
             let mut session = ConnSession { runtime, conn };
             require_snapshot_engine(&mut session, database, table)?;
-            let (coord, rows) = snapshot_table(&mut session, &table_sql, &select_list)?;
+            let row_limit = TableSample::of(context.mode, context.limits).row_limit();
+            let Snapshot {
+                coord,
+                columns,
+                rows,
+            } = snapshot_table(&mut session, database, table, &select_list, row_limit)?;
+            context
+                .sink
+                .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
             let cursor_str = format!("{}:{}", coord.file, coord.pos);
-
-            let mut batch = Vec::with_capacity(PAGE_ROWS);
-            for row in rows {
-                if records_used >= context.limits.records {
-                    return Err(ExecutionError::Budget);
-                }
-                let mut val = row;
-                if let Some(obj) = val.as_object_mut() {
-                    obj.insert(CDC_OP_COLUMN.to_owned(), json!("r"));
-                    obj.insert(CDC_CURSOR_COLUMN.to_owned(), json!(cursor_str));
-                    obj.insert(CDC_DELETED_AT_COLUMN.to_owned(), Value::Null);
-                }
-                let rec_bytes = serde_json::to_vec(&val)
-                    .map_err(|_| ExecutionError::Response)?
-                    .len();
-                if total_bytes.saturating_add(rec_bytes) > context.limits.total_bytes {
-                    return Err(ExecutionError::Budget);
-                }
-                records_used += 1;
-                total_bytes += rec_bytes;
-                context.observe_cdc(val[CDC_OP_COLUMN].as_str(), || None);
-                batch.push(val);
-                if batch.len() >= PAGE_ROWS {
-                    if pages_used >= context.limits.pages {
-                        return Err(ExecutionError::Budget);
-                    }
-                    let emitted = batch.len();
-                    context
-                        .sink
-                        .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                    outcome.report.records += emitted;
-                    outcome.report.pages += 1;
-                    pages_used += 1;
-                }
-            }
-            if !batch.is_empty() {
-                if pages_used >= context.limits.pages {
-                    return Err(ExecutionError::Budget);
-                }
-                let emitted = batch.len();
-                context.sink.owned_page(selected.source_index, batch)?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-            }
+            deliver_snapshot(
+                rows,
+                &cursor_str,
+                &mut delivered,
+                context,
+                outcome,
+                selected.source_index,
+            )?;
             if tracked {
-                let token = json!({
-                    "mode": "cdc",
-                    "file": coord.file,
-                    "pos": coord.pos,
-                });
+                let token = table_layout::position_token(&coord.file, coord.pos, &columns);
                 outcome.set_cursor_candidate(
                     selected.source_index,
                     CursorStateKind::SyncToken,
-                    json!({ "state_type": "sync_token", "token": token.to_string() }),
+                    json!({ "state_type": "sync_token", "token": token }),
                 )?;
             }
         }
@@ -922,35 +1124,67 @@ pub(crate) fn execute_cdc(
 
 /// Build a record from one binlog row image, refusing an image that is not complete.
 ///
-/// A column the event left out of its image (a minimal or no-blob row image) is not a null, and
-/// a partial JSON update is not a value, so either one fails the run and the binlog position is
-/// not proposed. A column the table gained after the event was written is outside the event's
-/// width and stays null.
+/// `slots` says where in the image the value of each of `columns` is ([`table_layout::place`]);
+/// a column without a place was added after the row was written and stays null. A column the
+/// event left out of its image (a minimal or no-blob row image) is not a null, and a partial JSON
+/// update is not a value, so either one fails the run and the binlog position is not proposed.
+/// Only the columns of `listed` are decoded, when the pipeline lists some. `at` names the table
+/// and the position, for a value that cannot be read.
 fn binlog_row_to_map(
     mut row: BinlogRow,
     columns: &[(String, String)],
-) -> Result<Map<String, Value>, ExecutionError> {
-    let width = row.len();
-    let mut map = Map::with_capacity(columns.len());
-    for (idx, (col_name, col_type)) in columns.iter().enumerate() {
-        let val = match row.take(idx) {
-            Some(BinlogValue::JsonDiff(_)) => return Err(ExecutionError::Response),
-            Some(bv) => binlog_value_to_json(bv, col_type)?,
-            None if idx < width => return Err(ExecutionError::Response),
-            None => Value::Null,
-        };
-        map.insert(col_name.clone(), val);
+    slots: &[Option<usize>],
+    width: usize,
+    listed: Option<&[String]>,
+    at: &str,
+) -> Result<(Map<String, Value>, Vec<String>), ExecutionError> {
+    // An image holds only the columns it carries, so one that leaves some out is shorter than
+    // the table map's width, and its positions are not the table's.
+    if row.len() != width {
+        return Err(ExecutionError::Response);
     }
-    Ok(map)
+    let mut map = Map::with_capacity(columns.len());
+    // Values the row holds that JSON cannot: a zero date, or one that no calendar has.
+    let mut nulled = Vec::new();
+    for ((col_name, col_type), slot) in columns.iter().zip(slots) {
+        let wanted = listed.is_none_or(|listed| listed.contains(col_name));
+        let val = match slot {
+            None => Value::Null,
+            Some(index) => match row.take(*index) {
+                Some(BinlogValue::JsonDiff(_)) | None => return Err(ExecutionError::Response),
+                Some(bv) if wanted => {
+                    let sent = matches!(&bv, BinlogValue::Value(v) if *v != MysqlValue::NULL);
+                    let value = binlog_value_to_json(bv, col_type).map_err(|why| {
+                        cdc_log::unreadable(&format!(
+                            "The value of column {col_name} of {at} {why}"
+                        ))
+                    })?;
+                    if sent && value.is_null() {
+                        nulled.push(col_name.clone());
+                    }
+                    value
+                }
+                Some(_) => continue,
+            },
+        };
+        if wanted {
+            map.insert(col_name.clone(), val);
+        }
+    }
+    Ok((map, nulled))
 }
 
 /// One value of a row image as a table read gives it. The log carries the stored form: an
 /// `enum` as its number, a `set` as its bits, a `timestamp` as seconds since 1970 and a `binary`
 /// without its trailing zeros.
-fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, ExecutionError> {
+/// The error is why the value cannot be read, as the end of a sentence about it.
+fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, &'static str> {
     let lower = col_type.to_ascii_lowercase();
     Ok(match bv {
-        BinlogValue::Jsonb(j) => serde_json::Value::try_from(j).unwrap_or(Value::Null),
+        BinlogValue::Jsonb(j) => json_value(
+            j.parse()
+                .map_err(|_| "is a JSON document that could not be read")?,
+        ),
         // Refused in `binlog_row_to_map` before a value is built.
         BinlogValue::JsonDiff(_) => Value::Null,
         BinlogValue::Value(v) => match v {
@@ -959,7 +1193,7 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
                 if lower == "tinyint(1)" {
                     Value::Bool(n != 0)
                 } else if lower.starts_with("enum(") {
-                    Value::String(enum_label(col_type, n)?)
+                    Value::String(enum_label(col_type, n).map_err(|_| "is no label of its type")?)
                 } else {
                     json!(n)
                 }
@@ -973,20 +1207,18 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
             }
             MysqlValue::Bytes(bytes) => {
                 if lower.starts_with("decimal") || lower.starts_with("numeric") {
-                    let s = String::from_utf8_lossy(&bytes);
-                    s.parse::<f64>()
-                        .ok()
-                        .and_then(serde_json::Number::from_f64)
-                        .map_or_else(|| Value::String(s.into_owned()), Value::Number)
+                    exact_decimal(&bytes)
                 } else if lower.starts_with("set(") {
-                    Value::String(set_labels(col_type, &bytes)?)
+                    Value::String(
+                        set_labels(col_type, &bytes).map_err(|_| "is no set of its labels")?,
+                    )
                 } else if lower.starts_with("timestamp") {
-                    epoch_timestamp(&bytes)?
+                    epoch_timestamp(&bytes).map_err(|_| "is not a time")?
                 } else if lower.starts_with("year") {
                     let year: u16 = std::str::from_utf8(&bytes)
                         .ok()
                         .and_then(|text| text.parse().ok())
-                        .ok_or(ExecutionError::Response)?;
+                        .ok_or("is not a year")?;
                     // The decoder adds 1900 to the stored byte, also to the zero year's.
                     json!(if year == 1900 { 0 } else { year })
                 } else if lower.starts_with("bit") {
@@ -1008,7 +1240,10 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
                 {
                     Value::String(base64::engine::general_purpose::STANDARD.encode(&bytes))
                 } else {
-                    Value::String(String::from_utf8_lossy(&bytes).into_owned())
+                    Value::String(
+                        charset::text(bytes, col_type)
+                            .ok_or("is not valid text of the column's character set")?,
+                    )
                 }
             }
             MysqlValue::Date(y, m, d, hh, mm, ss, us) => {
@@ -1040,8 +1275,29 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, Ex
     })
 }
 
+/// A JSON document of the log as a table read gives it. A decimal, a date or a time inside one is
+/// stored as its MySQL type: the decimal keeps its digits and the others are written as the
+/// server writes them.
+fn json_value(document: JsonDom) -> Value {
+    match document {
+        JsonDom::Container(JsonContainer::Array(items)) => {
+            Value::Array(items.into_iter().map(json_value).collect())
+        }
+        JsonDom::Container(JsonContainer::Object(fields)) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, json_value(value)))
+                .collect(),
+        ),
+        JsonDom::Scalar(JsonScalar::Number(JsonNumber::Decimal(decimal))) => {
+            exact_decimal(decimal.to_string().as_bytes())
+        }
+        JsonDom::Scalar(scalar) => scalar.into(),
+    }
+}
+
 /// The labels of an `enum(...)` or `set(...)` column type, in the order the type declares them.
-fn type_labels(column_type: &str) -> Vec<String> {
+pub(crate) fn type_labels(column_type: &str) -> Vec<String> {
     let mut labels = Vec::new();
     let mut chars = column_type.chars().peekable();
     while let Some(c) = chars.next() {
@@ -1134,6 +1390,13 @@ mod tests {
         grants: Vec<&'static str>,
         engine: Option<&'static str>,
         fail_on: Option<&'static str>,
+        /// Name, declared type and character set; none means the one column `id int`.
+        columns: Vec<(&'static str, &'static str, Option<&'static str>)>,
+        /// The names of the tables of `app` the server answers with.
+        tables: Vec<&'static str>,
+        /// The `table_type` of those tables; a base table without one.
+        table_type: Option<&'static str>,
+        folds: Option<&'static str>,
     }
 
     impl FakeSession {
@@ -1171,6 +1434,33 @@ mod tests {
                         .map(|engine| vec![vec![Some(engine.to_owned())]])
                         .unwrap_or_default()
                 }
+                columns if columns.starts_with("SELECT column_name, column_type") => self
+                    .columns
+                    .iter()
+                    .map(|(name, column_type, charset)| {
+                        vec![
+                            Some((*name).to_owned()),
+                            Some((*column_type).to_owned()),
+                            charset.map(str::to_owned),
+                        ]
+                    })
+                    .chain(
+                        self.columns
+                            .is_empty()
+                            .then(|| vec![Some("id".to_owned()), Some("int".to_owned()), None]),
+                    )
+                    .collect(),
+                FOLDS_NAMES_SQL => vec![vec![Some(self.folds.unwrap_or("0").to_owned())]],
+                names if names.starts_with("SELECT table_schema, table_name, table_type") => self
+                    .tables
+                    .iter()
+                    .map(|name| {
+                        let kind = self.table_type.unwrap_or("BASE TABLE");
+                        ["app", name, kind]
+                            .map(|cell| Some(cell.to_owned()))
+                            .to_vec()
+                    })
+                    .collect(),
                 "SHOW BINARY LOG STATUS" | "SHOW MASTER STATUS" => {
                     vec![vec![
                         Some("binlog.000007".to_owned()),
@@ -1180,16 +1470,20 @@ mod tests {
                 other => panic!("unexpected statement: {other}"),
             })
         }
-        fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError> {
+        fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
             self.note(statement)?;
-            Ok(vec![json!({ "id": 1 })])
+            Ok(vec![(json!({ "id": 1 }), Vec::new())])
         }
     }
 
     #[test]
     fn snapshot_and_coordinate_are_taken_under_one_write_barrier() {
         let mut session = FakeSession::default();
-        let (coord, rows) = snapshot_table(&mut session, "`app`.`orders`", "*").expect("snapshot");
+        let Snapshot {
+            coord,
+            columns,
+            rows,
+        } = snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
         assert_eq!(
             session.statements,
             vec![
@@ -1197,13 +1491,16 @@ mod tests {
                 "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
                 "START TRANSACTION WITH CONSISTENT SNAPSHOT",
                 "SHOW BINARY LOG STATUS",
+                "SELECT column_name, column_type, character_set_name FROM information_schema.columns \
+                 WHERE table_schema = 'app' AND table_name = 'orders' ORDER BY ordinal_position",
                 "UNLOCK TABLES",
                 "SELECT * FROM `app`.`orders`",
                 "COMMIT",
             ]
         );
         assert_eq!((coord.file.as_str(), coord.pos), ("binlog.000007", 4242));
-        assert_eq!(rows, vec![json!({ "id": 1 })]);
+        assert_eq!(rows, vec![(json!({ "id": 1 }), Vec::new())]);
+        assert_eq!(columns, vec![("id".to_owned(), "int".to_owned())]);
     }
 
     #[test]
@@ -1212,15 +1509,12 @@ mod tests {
             fail_on: Some("SHOW BINARY LOG STATUS"),
             ..FakeSession::default()
         };
-        snapshot_table(&mut session, "`app`.`orders`", "*").expect("snapshot");
+        snapshot_table(&mut session, "app", "orders", "*", None).expect("snapshot");
         assert_eq!(
-            session.statements[3..6],
-            [
-                "SHOW BINARY LOG STATUS",
-                "SHOW MASTER STATUS",
-                "UNLOCK TABLES"
-            ]
+            session.statements[3..5],
+            ["SHOW BINARY LOG STATUS", "SHOW MASTER STATUS"]
         );
+        assert_eq!(session.statements[6], "UNLOCK TABLES");
     }
 
     #[test]
@@ -1229,7 +1523,7 @@ mod tests {
             fail_on: Some("START TRANSACTION WITH CONSISTENT SNAPSHOT"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "`app`.`orders`", "*").is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
         assert_eq!(
             session.statements[session.statements.len() - 2..],
             ["UNLOCK TABLES", "ROLLBACK"]
@@ -1246,7 +1540,7 @@ mod tests {
         // Both status statements fail: the second one is the fallback.
         session.fail_on = Some("SHOW MASTER STATUS");
         let mut failing = FailBoth(session);
-        assert!(snapshot_table(&mut failing, "`app`.`orders`", "*").is_err());
+        assert!(snapshot_table(&mut failing, "app", "orders", "*", None).is_err());
         assert_eq!(
             failing.0.statements.last().map(String::as_str),
             Some("ROLLBACK"),
@@ -1271,7 +1565,7 @@ mod tests {
             }
             self.0.text_rows(statement)
         }
-        fn rows(&mut self, statement: &str) -> Result<Vec<Value>, ExecutionError> {
+        fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
             self.0.rows(statement)
         }
     }
@@ -1377,7 +1671,7 @@ mod tests {
             fail_on: Some("FLUSH TABLES WITH READ LOCK"),
             ..FakeSession::default()
         };
-        assert!(snapshot_table(&mut session, "`app`.`orders`", "*").is_err());
+        assert!(snapshot_table(&mut session, "app", "orders", "*", None).is_err());
         assert_eq!(session.statements, vec!["FLUSH TABLES WITH READ LOCK"]);
     }
 
@@ -1449,21 +1743,51 @@ mod tests {
         ]
     }
 
+    /// The places of the values of a row written under [`two_columns`].
+    const BOTH: [Option<usize>; 2] = [Some(0), Some(1)];
+    const AT: &str = "table app.orders at binlog.000001:4";
+
     #[test]
     fn decoder_keeps_a_real_null_and_refuses_a_column_missing_from_the_image() {
         let full = image(vec![
             Some(BinlogValue::Value(MysqlValue::Int(7))),
             Some(BinlogValue::Value(MysqlValue::NULL)),
         ]);
-        let map = binlog_row_to_map(full, &two_columns()).expect("full image");
+        let (map, _) =
+            binlog_row_to_map(full, &two_columns(), &BOTH, 2, None, AT).expect("full image");
         assert_eq!(map["id"], json!(7));
         assert_eq!(map["doc"], Value::Null);
 
-        let minimal = image(vec![Some(BinlogValue::Value(MysqlValue::Int(7))), None]);
-        assert!(matches!(
-            binlog_row_to_map(minimal, &two_columns()),
-            Err(ExecutionError::Response)
-        ));
+        // An image that leaves a column out holds fewer values than the event's width.
+        for minimal in [
+            image(vec![Some(BinlogValue::Value(MysqlValue::Int(7))), None]),
+            image(vec![Some(BinlogValue::Value(MysqlValue::Int(7)))]),
+        ] {
+            assert!(matches!(
+                binlog_row_to_map(minimal, &two_columns(), &BOTH, 2, None, AT),
+                Err(ExecutionError::Response)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_date_that_does_not_exist_is_counted_and_a_real_null_is_not() {
+        let columns = [
+            ("made".to_owned(), "date".to_owned()),
+            ("seen".to_owned(), "timestamp".to_owned()),
+            ("gone".to_owned(), "datetime".to_owned()),
+        ];
+        let row = image(vec![
+            Some(BinlogValue::Value(MysqlValue::Date(
+                2026, 2, 30, 0, 0, 0, 0,
+            ))),
+            Some(BinlogValue::Value(MysqlValue::Bytes(b"0".to_vec()))),
+            Some(BinlogValue::Value(MysqlValue::NULL)),
+        ]);
+        let slots = [Some(0), Some(1), Some(2)];
+        let (map, nulled) = binlog_row_to_map(row, &columns, &slots, 3, None, AT).unwrap();
+        assert!(map.values().all(Value::is_null));
+        assert_eq!(nulled, ["made", "seen"]);
     }
 
     #[test]
@@ -1473,9 +1797,264 @@ mod tests {
             Some(BinlogValue::JsonDiff(Vec::new())),
         ]);
         assert!(matches!(
-            binlog_row_to_map(partial, &two_columns()),
+            binlog_row_to_map(partial, &two_columns(), &BOTH, 2, None, AT),
             Err(ExecutionError::Response)
         ));
+    }
+
+    fn bytes_image(bytes: &[u8]) -> BinlogRow {
+        image(vec![Some(BinlogValue::Value(MysqlValue::Bytes(
+            bytes.to_vec(),
+        )))])
+    }
+
+    #[test]
+    fn text_of_the_log_is_read_in_the_character_set_of_its_column() {
+        let column = |charset: &str| {
+            let column_type = charset::declared("varchar(20)".to_owned(), Some(charset));
+            [("name".to_owned(), column_type)]
+        };
+        let read = |columns: &[(String, String)], bytes: &[u8]| {
+            binlog_row_to_map(bytes_image(bytes), columns, &[Some(0)], 1, None, AT)
+        };
+        assert_eq!(
+            read(&column("latin1"), b"caf\xE9").unwrap().0["name"],
+            json!("café")
+        );
+        assert_eq!(
+            read(&column("utf8mb4"), "café".as_bytes()).unwrap().0["name"],
+            json!("café")
+        );
+        let Err(ExecutionError::SourceRefused(refusal)) = read(&column("utf8mb4"), b"caf\xE9")
+        else {
+            panic!("bytes that are no text were read");
+        };
+        assert_eq!(
+            refusal.detail,
+            "The value of column name of table app.orders at binlog.000001:4 is not valid text \
+             of the column's character set."
+        );
+        // A column the pipeline does not list is not decoded at all.
+        let listed = ["other".to_owned()];
+        let map = binlog_row_to_map(
+            bytes_image(b"\xE9"),
+            &column("utf8mb4"),
+            &[Some(0)],
+            1,
+            Some(&listed),
+            AT,
+        );
+        assert!(map.unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn a_character_set_that_is_not_read_is_refused_before_an_incremental_read() {
+        let check = |incremental: bool| {
+            let mut session = FakeSession {
+                columns: vec![("id", "int", None), ("title", "varchar(20)", Some("sjis"))],
+                tables: vec!["orders"],
+                ..FakeSession::default()
+            };
+            require_captured_table(&mut session, "app", "orders", None, incremental).map(|_| ())
+        };
+        assert!(refused_with(check(true), charset::CHARSET_CODE));
+        // A snapshot is converted by the server.
+        check(false).unwrap();
+    }
+
+    #[test]
+    fn a_json_document_keeps_its_decimals_dates_and_times() {
+        use mysql_async::binlog::jsonb::{OpaqueValue, Value as Jsonb};
+        use mysql_async::consts::ColumnType;
+
+        let opaque = |kind: ColumnType, data: Vec<u8>| Jsonb::Opaque(OpaqueValue::new(kind, data));
+        let read = |document: Jsonb<'static>| {
+            binlog_value_to_json(BinlogValue::Jsonb(document), "json")
+                .expect("a document")
+                .to_string()
+        };
+        // 9.90 as MySQL packs it: precision 3, scale 2, then the digits with the sign bit set.
+        let price = opaque(ColumnType::MYSQL_TYPE_NEWDECIMAL, vec![3, 2, 0x89, 0x5A]);
+        assert_eq!(read(price.clone()), "9.90");
+        // 2026-01-02 03:04:05.000006 as MySQL packs it.
+        let day: i64 = ((2026 * 13 + 1) << 5) | 2;
+        let time: i64 = (3 << 12) | (4 << 6) | 5;
+        let packed = (((day << 17) | time) << 24) | 6;
+        for (kind, text) in [
+            (
+                ColumnType::MYSQL_TYPE_DATETIME,
+                "\"2026-01-02 03:04:05.000006\"",
+            ),
+            (ColumnType::MYSQL_TYPE_DATE, "\"2026-01-02\""),
+        ] {
+            assert_eq!(read(opaque(kind, packed.to_le_bytes().to_vec())), text);
+        }
+        // Inside a container too.
+        let nested = JsonDom::Container(JsonContainer::Array(vec![price.parse().unwrap()]));
+        assert_eq!(json_value(nested).to_string(), "[9.90]");
+        // A document that cannot be read is an error, never a null.
+        let broken = opaque(ColumnType::MYSQL_TYPE_DATETIME, vec![1, 2]);
+        assert_eq!(
+            binlog_value_to_json(BinlogValue::Jsonb(broken), "json"),
+            Err("is a JSON document that could not be read")
+        );
+    }
+
+    #[test]
+    fn a_table_is_known_by_the_name_the_server_stores() {
+        // A server that folds case answers to the spelling of the stream with its own.
+        let mut session = FakeSession {
+            tables: vec!["orders"],
+            folds: Some("1"),
+            ..FakeSession::default()
+        };
+        let stored = require_captured_table(&mut session, "app", "Orders", None, false).unwrap();
+        assert_eq!(stored, ("app".to_owned(), "orders".to_owned()));
+        let folds = folds_table_names(&mut session).unwrap();
+        assert!(folds);
+        assert!(is_table(&stored, folds, "app", "orders"));
+        // Stored as written and logged in lower case (lower_case_table_names 2).
+        let written = ("app".to_owned(), "Orders".to_owned());
+        assert!(is_table(&written, true, "app", "orders"));
+        assert!(!is_table(&written, false, "app", "orders"));
+        assert!(!is_table(&stored, true, "app", "orders_old"));
+    }
+
+    #[test]
+    fn a_table_the_server_does_not_have_is_refused_before_any_read() {
+        for incremental in [false, true] {
+            let mut session = FakeSession::default();
+            let Err(ExecutionError::SourceRefused(refusal)) =
+                require_captured_table(&mut session, "app", "gone", None, incremental)
+            else {
+                panic!("a missing table was read");
+            };
+            assert_eq!(refusal.code, TABLE_MISSING_CODE);
+            assert_eq!(refusal.detail, "Table app.gone is not on the server.");
+            assert_eq!(session.statements.len(), 1, "nothing else was asked");
+        }
+    }
+
+    #[test]
+    fn a_view_is_refused_before_any_read() {
+        for (kind, words) in [
+            ("VIEW", "is a view"),
+            ("SYSTEM VIEW", "is not a base table"),
+        ] {
+            for incremental in [false, true] {
+                let mut session = FakeSession {
+                    tables: vec!["orders"],
+                    table_type: Some(kind),
+                    ..FakeSession::default()
+                };
+                let Err(ExecutionError::SourceRefused(refusal)) =
+                    require_captured_table(&mut session, "app", "orders", None, incremental)
+                else {
+                    panic!("a view was captured");
+                };
+                assert_eq!(refusal.code, RELATION_CODE);
+                assert!(refusal.detail.contains(words), "{}", refusal.detail);
+                assert_eq!(session.statements.len(), 1, "nothing else was asked");
+            }
+        }
+    }
+
+    /// Stands for the ports a first read does not use, and counts the rows of each stream.
+    #[derive(Default)]
+    struct Unused(BTreeMap<usize, usize>);
+
+    impl RecordSink for Unused {
+        fn page(&mut self, stream: usize, records: &[Value]) -> Result<(), ExecutionError> {
+            *self.0.entry(stream).or_default() += records.len();
+            Ok(())
+        }
+    }
+    impl HttpPort for Unused {
+        fn send(
+            &mut self,
+            _: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            Err(ExecutionError::Http)
+        }
+    }
+    impl SecretPort for Unused {
+        fn access(&mut self, _: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+            Err(ExecutionError::Configuration)
+        }
+    }
+    impl Clock for Unused {
+        fn now(&self) -> DateTime<Utc> {
+            DateTime::default()
+        }
+        fn elapsed(&self) -> Duration {
+            Duration::ZERO
+        }
+        fn sleep(&mut self, _: Duration) {}
+    }
+
+    /// Delivers the first read of two tables of `rows` rows each, in `mode`: the rows of each
+    /// stream and the report.
+    fn first_read(rows: usize, mode: Mode) -> (BTreeMap<usize, usize>, ExecutionOutcome) {
+        let (limits, config) = (Limits::default(), Map::new());
+        let (secret_references, pins) = (BTreeMap::new(), BTreeMap::new());
+        let (mut http, mut secrets, mut clock) =
+            (Unused::default(), Unused::default(), Unused::default());
+        let mut sink = Unused::default();
+        let mut context = SourceRunContext {
+            config: &config,
+            secret_references: &secret_references,
+            selected_streams: Vec::new(),
+            adapter_plan: None,
+            committed_cursor_states: BTreeMap::new(),
+            limits: &limits,
+            mode,
+            allow_incremental: false,
+            pins: &pins,
+            http: &mut http,
+            secrets: &mut secrets,
+            clock: &mut clock,
+            sink: clyote_core::protect::SourceSink::new(&mut sink, &Default::default()),
+            lease_supervisor: None,
+            cancellation: None,
+        };
+        let mut outcome = ExecutionOutcome::new();
+        let mut delivered = Delivered::default();
+        for source_index in [0, 1] {
+            let table = (0..rows)
+                .map(|id| (json!({ "id": id }), Vec::new()))
+                .collect();
+            deliver_snapshot(
+                table,
+                "binlog.000007:4242",
+                &mut delivered,
+                &mut context,
+                &mut outcome,
+                source_index,
+            )
+            .expect("first read");
+        }
+        (sink.0, outcome)
+    }
+
+    #[test]
+    fn a_sample_takes_its_page_of_each_captured_table_and_a_run_reads_it_whole() {
+        for (rows, incomplete) in [(600, true), (512, false)] {
+            let (delivered, outcome) = first_read(rows, Mode::Sample { pages: 1 });
+            assert_eq!(delivered, BTreeMap::from([(0, 512), (1, 512)]));
+            assert_eq!(outcome.report.pages, 2);
+            assert_eq!(outcome.report.incomplete_sampling, incomplete);
+        }
+        let (delivered, outcome) = first_read(600, Mode::Extract);
+        assert_eq!(delivered, BTreeMap::from([(0, 600), (1, 600)]));
+        assert!(!outcome.report.incomplete_sampling);
+
+        // The statement of a sample asks for one row more than it takes, and no other has a limit.
+        let mut session = FakeSession::default();
+        snapshot_table(&mut session, "app", "orders", "*", Some(513)).expect("snapshot");
+        let select = "SELECT * FROM `app`.`orders` LIMIT 513".to_owned();
+        assert!(session.statements.contains(&select));
     }
 
     #[test]
@@ -1498,6 +2077,9 @@ mod tests {
             json!("2026-01-02T03:04:05.500000Z")
         );
         assert_eq!(value(bytes(b"0"), "timestamp"), Value::Null);
+        let long = "123456789012345678.0123456789";
+        let exact = value(bytes(long.as_bytes()), "decimal(28,10)");
+        assert_eq!(exact.to_string(), long);
         assert_eq!(value(bytes(b"2026"), "year"), json!(2026));
         assert_eq!(value(bytes(&[1]), "bit(1)"), json!(true));
         assert_eq!(value(bytes(&[1, 0]), "bit(16)"), json!(256));
@@ -1508,10 +2090,42 @@ mod tests {
     }
 
     #[test]
-    fn decoder_leaves_a_column_added_after_the_event_null() {
+    fn decoder_takes_each_value_from_its_place() {
         let narrow = image(vec![Some(BinlogValue::Value(MysqlValue::Int(7)))]);
-        let map = binlog_row_to_map(narrow, &two_columns()).expect("narrow event");
+        let (map, _) = binlog_row_to_map(narrow, &two_columns(), &[Some(0), None], 1, None, AT)
+            .expect("a column added after the event");
+        assert_eq!(map["id"], json!(7));
         assert_eq!(map["doc"], Value::Null);
+
+        // The value of a dropped column has no place and reaches no other column.
+        let wider = image(vec![
+            Some(BinlogValue::Value(MysqlValue::Int(1))),
+            Some(BinlogValue::Value(MysqlValue::Int(7))),
+        ]);
+        let one = [("id".to_owned(), "bigint".to_owned())];
+        let (map, _) =
+            binlog_row_to_map(wider, &one, &[Some(1)], 2, None, AT).expect("a dropped column");
+        assert_eq!(map.len(), 1);
+        assert_eq!(map["id"], json!(7));
+    }
+
+    #[test]
+    fn a_saved_position_gives_its_columns_back() {
+        let state = |token: String| json!({ "state_type": "sync_token", "token": token });
+        let columns = two_columns();
+        let token = table_layout::position_token("binlog.000002", 120, &columns);
+        let (coord, saved) = parse_binlog_coord(&state(token)).expect("position");
+        assert_eq!((coord.file.as_str(), coord.pos), ("binlog.000002", 120));
+        assert_eq!(
+            saved,
+            Saved::Columns(vec![
+                ("id".to_owned(), String::new()),
+                ("doc".to_owned(), String::new()),
+            ])
+        );
+        let earlier = r#"{"mode":"cdc","file":"binlog.000002","pos":120}"#.to_owned();
+        let (_, saved) = parse_binlog_coord(&state(earlier)).expect("an earlier position");
+        assert_eq!(saved, Saved::Unknown);
     }
 
     #[test]

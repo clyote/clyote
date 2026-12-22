@@ -906,6 +906,27 @@ impl UndeclaredFields {
         }
     }
 
+    /// Add what another worker saw of the same unit. The first record stays the earliest one.
+    pub(crate) fn merge(&mut self, other: Self) {
+        for name in other.names {
+            if self.names.contains(&name) {
+                continue;
+            }
+            if self.names.len() < UNDECLARED_NAMES_LISTED {
+                self.names.insert(name);
+            } else {
+                self.others = self.others.saturating_add(1);
+            }
+        }
+        self.others = self.others.saturating_add(other.others);
+        self.records = self.records.saturating_add(other.records);
+        if let Some(first) = other.first
+            && self.first.as_ref().is_none_or(|mine| first.0 < mine.0)
+        {
+            self.first = Some(first);
+        }
+    }
+
     /// The ordinal of the first record that carried one and the name of its first field.
     pub fn first(&self) -> Option<(usize, &str)> {
         self.first

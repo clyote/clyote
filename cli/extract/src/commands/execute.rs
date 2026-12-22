@@ -5,7 +5,11 @@ use crate::commands::manifest::subject::detect_words;
 use clyote_core::commit::stream_label;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::{table, view};
-use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use clyote_core::execution::{
     Clock, ExecutionError, ExecutionReport, HttpPort, Limits, Mode, RecordSink, SecretPort,
@@ -26,11 +30,23 @@ pub(crate) struct ExecutionArgs {
     #[arg(long)]
     pub(crate) json: bool,
     /// Write the requests and answers of this run to a new folder, without a credential in them.
+    /// The folder holds the records the source returned: use a test account.
     #[arg(long, conflicts_with = "replay")]
     record: Option<PathBuf>,
     /// Serve this run from a folder made with `--record`, with no network; an unmatched request fails.
     #[arg(long)]
     pub(crate) replay: Option<PathBuf>,
+}
+
+impl ExecutionArgs {
+    /// The last line of a command that made a recording: what the folder holds.
+    pub(crate) fn recording_note(&self) -> Option<String> {
+        let folder = self.record.as_ref()?;
+        Some(format!(
+            "The folder {} holds the records the source returned.",
+            folder.display()
+        ))
+    }
 }
 
 #[derive(clap::Args)]
@@ -71,6 +87,8 @@ struct Exercised {
     streams: BTreeMap<usize, String>,
     /// What the Pipeline protects: the rows read and shown are already without it.
     protected: Vec<clyote_core::protect::ProtectedStream>,
+    /// Whether `--record` wrote what the source returned to a folder.
+    recorded: bool,
 }
 
 /// The rows of each stream a person sees when `--show` names no number.
@@ -82,10 +100,21 @@ struct ShowSink {
     /// Whether `limit` is of each stream.
     per_stream: bool,
     records: Vec<(usize, Value)>,
+    /// The streams that handed a page over, by source index.
+    streams: BTreeSet<usize>,
+}
+
+impl ShowSink {
+    /// Add to the streams `report` says were read the ones that handed a page over: every source
+    /// does that here, while only the HTTP runner fills the report by itself.
+    fn name_streams(&self, report: &mut ExecutionReport) {
+        report.sampled_streams.extend(&self.streams);
+    }
 }
 
 impl RecordSink for ShowSink {
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<(), ExecutionError> {
+        self.streams.insert(stream_index);
         let kept = if self.per_stream {
             self.records
                 .iter()
@@ -131,11 +160,12 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
         pages: 1,
     };
     let _ = clyote_core::more_pages::take();
+    let _ = clyote_core::sources::warnings::take();
     match execute_report(&exercise, Show::default()) {
         Ok(outcome) => {
             super::protected::print_noted(args.json);
-            Ok(with_more_pages(
-                format_check_report(&outcome.report, args.json, view::reader()),
+            Ok(with_warnings(
+                format_check_report(&outcome.report, args.json, view::reader(), outcome.recorded),
                 args,
             ))
         }
@@ -153,6 +183,7 @@ struct Show {
 fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
     let json = exercise.args.json;
     let _ = clyote_core::more_pages::take();
+    let _ = clyote_core::sources::warnings::take();
     // A person at a terminal sees the first rows of each stream without asking for them.
     let table = !json && table::at_terminal();
     let kept = Show {
@@ -166,8 +197,16 @@ fn finish(exercise: &Exercise<'_>, show: Option<usize>) -> ExitCode {
             } else {
                 format_sample_report(&outcome, json, show)
             };
-            println!("{}", with_more_pages(report, exercise.args));
+            println!("{}", with_warnings(report, exercise.args));
             super::protected::print_noted(json);
+            if let Some(note) = exercise.args.recording_note() {
+                // Beside `--json`, standard output stays one JSON document.
+                if json {
+                    eprintln!("{note}");
+                } else {
+                    println!("{note}");
+                }
+            }
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(failure) => refuse(failure, json),
@@ -225,8 +264,9 @@ fn execute_report(exercise: &Exercise<'_>, show: Show) -> Result<Exercised, Exec
     };
     let mut http = Recorder::new(live);
     let mut secrets = RecordingSecrets::new(secrets);
-    let outcome = exercise_pipeline(exercise, show, &mut http, &mut secrets)?;
+    let mut outcome = exercise_pipeline(exercise, show, &mut http, &mut secrets)?;
     save_recording(exercise, dir, http, secrets.seen())?;
+    outcome.recorded = true;
     Ok(outcome)
 }
 
@@ -314,8 +354,9 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         limit: show.limit,
         per_stream: show.per_stream,
         records: Vec::new(),
+        streams: BTreeSet::new(),
     };
-    let report = exercise_loaded_with_pins(
+    let mut report = exercise_loaded_with_pins(
         &loaded,
         http,
         secrets,
@@ -325,7 +366,17 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         &loaded.resolver_secret_pins,
         &mut sink,
     )
-    .map_err(ExecutionFailure::Runtime)?;
+    .map_err(|error| {
+        // A secret read from the environment is refused by its name, not only by its code.
+        if matches!(error.primary_error(), ExecutionError::Secret)
+            && let Some(failure) =
+                super::composition::unset_env_secret(&loaded.plan, "CLY-EXECUTION-SECRET")
+        {
+            return ExecutionFailure::Validation(failure);
+        }
+        ExecutionFailure::Runtime(error)
+    })?;
+    sink.name_streams(&mut report);
     let streams = loaded
         .plan
         .selected_stream_descriptors()
@@ -337,6 +388,7 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
         shown: sink.records,
         streams,
         protected: super::protected::streams(&loaded),
+        recorded: false,
     })
 }
 
@@ -412,14 +464,23 @@ pub(super) fn exercise_loaded_with_pins(
     Ok(report)
 }
 
-fn format_check_report(report: &ExecutionReport, json: bool, reader: view::Reader) -> String {
+fn format_check_report(
+    report: &ExecutionReport,
+    json: bool,
+    reader: view::Reader,
+    recorded: bool,
+) -> String {
     if json {
         return serde_json::to_string(report).expect("report serializes");
     }
     let mut summary = format!(
-        "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s). No data persisted.",
+        "Source check passed: {} request(s), {} page(s), {} record(s), {} schema validation(s).",
         report.requests, report.pages, report.records, report.schemas_validated
     );
+    // A recording keeps what the source returned.
+    if !recorded {
+        summary.push_str(" No data persisted.");
+    }
     if reader.details && !report.source_schema_observations.is_empty() {
         summary.push_str("\nSource schema observations by source index: ");
         summary.push_str(
@@ -445,15 +506,21 @@ fn format_check_report(report: &ExecutionReport, json: bool, reader: view::Reade
     summary
 }
 
-/// `report` with the warnings of the streams that do not paginate and whose response said there
-/// is more: lines after it, or its `warnings` with `--json`.
-fn with_more_pages(report: String, args: &ExecutionArgs) -> String {
+/// `report` with its warnings: the streams that do not paginate and whose response said there is
+/// more, a limit a run would meet, and what a database source noted. They are lines after it, or
+/// its `warnings` with `--json`.
+fn with_warnings(report: String, args: &ExecutionArgs) -> String {
     let found = clyote_core::more_pages::take();
-    if found.is_empty() {
+    let mut warnings = Vec::new();
+    if !found.is_empty() {
+        let subject = detect_words(args.pipeline.as_deref());
+        warnings.extend(found.iter().map(|one| one.message(&subject)));
+    }
+    warnings.extend(clyote_core::more_pages::take_over_limit());
+    warnings.extend(clyote_core::sources::warnings::take());
+    if warnings.is_empty() {
         return report;
     }
-    let subject = detect_words(args.pipeline.as_deref());
-    let warnings: Vec<String> = found.iter().map(|one| one.message(&subject)).collect();
     if args.json
         && let Ok(mut value) = serde_json::from_str::<Value>(&report)
     {
@@ -477,6 +544,11 @@ fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) ->
     });
     if json {
         let mut value = serde_json::to_value(report).expect("report serializes");
+        // Left out rather than empty where no stream is known to have been read.
+        let read: Vec<&String> = streams_read(outcome).collect();
+        if !read.is_empty() {
+            value["streams_read"] = json!(read);
+        }
         if show.is_some() {
             value["shown_records"] = Value::Array(shown.collect());
         }
@@ -516,10 +588,27 @@ fn table_sample_report(outcome: &Exercised, width: usize) -> String {
     lines.join("\n")
 }
 
+/// The streams the sample read pages of, as the source names them, in source order.
+fn streams_read(outcome: &Exercised) -> impl Iterator<Item = &String> {
+    outcome
+        .report
+        .sampled_streams
+        .iter()
+        .filter_map(|index| outcome.streams.get(index))
+}
+
 fn sample_summary(outcome: &Exercised) -> Vec<String> {
     let report = &outcome.report;
+    let names: Vec<String> = streams_read(outcome)
+        .map(|name| format!("`{}`", table::clean(&stream_label(name))))
+        .collect();
+    let of_streams = match names.as_slice() {
+        [] => String::new(),
+        [name] => format!(" of stream {name}"),
+        names => format!(" of streams {}", names.join(", ")),
+    };
     let mut summary = format!(
-        "Read {} from {}.",
+        "Read {} from {}{of_streams}.",
         counted(report.records, "record"),
         counted(report.pages, "page")
     );
@@ -527,13 +616,18 @@ fn sample_summary(outcome: &Exercised) -> Vec<String> {
         summary.push(' ');
         summary.push_str(&schema);
     }
+    let closing = if outcome.recorded {
+        "The destination was not written or checked."
+    } else {
+        "Nothing was written. The destination was not checked."
+    };
     let mut lines: Vec<String> = outcome
         .protected
         .iter()
         .map(clyote_core::protect::ProtectedStream::line)
         .collect();
     lines.push(summary);
-    lines.push("Nothing was written. The destination was not checked.".to_owned());
+    lines.push(closing.to_owned());
     lines
 }
 

@@ -107,6 +107,10 @@ where
         (*self.inner).streams_bodies()
     }
 
+    fn credential_obtained(&mut self, value: &str) {
+        (*self.inner).credential_obtained(value);
+    }
+
     fn open_socket(
         &mut self,
         url: &str,

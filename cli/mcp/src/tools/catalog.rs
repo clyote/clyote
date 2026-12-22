@@ -233,7 +233,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest from a URL and streams, or from an OpenAPI 3 file (other arguments then say what differs). Writes and sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the bundle instead: that writes and uses the network.",
+        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Writes and sends nothing; takes no credential value. With `from_registry`, download the published manifest `name` into the bundle: that writes and uses the network.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -252,7 +252,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, `NAME=PATH` for each stream: the path is relative to the base URL and may end in a query. With `from_openapi`, only the names of the wanted streams.",
+                "With `url`, `NAME=PATH` for each stream: the path is relative to the base URL and may end in a query. Default: the last part of the path of `url`. With `from_openapi`, only names.",
             ),
             optional(
                 "param",
@@ -294,7 +294,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Texts {
                     max: MAX_DOCUMENTATION,
                 },
-                "What the manifest is written from: an `https://` URL (no user information, query or fragment) or a relative path. Recorded in `description`, never fetched.",
+                "What the manifest is written from: a plain `https://` URL or a relative path. Recorded in `description`, never fetched.",
             ),
             optional(
                 "from_openapi",
@@ -319,7 +319,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_stage",
         title: "Add a stage to a pipeline",
-        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, write nothing and say what would be written.",
+        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, only say what would be written.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -344,7 +344,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "transform_table",
                 Kind::Texts { max: 16 },
-                "The output tables, each `TABLE=RELATION`. Default one table named after each input.",
+                "The output tables, each `TABLE=RELATION`. Default `<stream>_clean`.",
             ),
             optional(
                 "transform_key",
@@ -486,7 +486,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "list_runs",
         title: "List runs",
-        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads a `gcs`, `bigquery`, `duckdb` or `local` destination.",
+        description: "`clyote list runs`: the newest runs of a pipeline, with outcome, rows and exit code. Reads what `status` reads.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -582,7 +582,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "detect_pagination",
         title: "Detect pagination",
-        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML, comments kept, with the pagination found. A stream that declares one is kept, or refused when named, unless `force`. Writes no file.",
+        description: "`clyote detect pagination`: probe streams with a few GET requests and return the manifest YAML with the pagination found. A stream that declares one is kept, or refused when named, unless `force`. Writes no file.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -614,7 +614,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "infer_schema",
         title: "Infer stream schemas",
-        description: "`clyote infer schema`: sample the source and return the manifest YAML, comments kept, with a schema for each stream that declares none. Writes no file.",
+        description: "`clyote infer schema`: sample the source and return the manifest YAML with a schema for each stream that declares none. Writes no file.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -686,7 +686,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "sample",
         title: "Read without writing",
-        description: "`clyote sample`: read a few pages and check them against the schema; writes and saves nothing. With `all`, read every record: a large stream is refused with CLY-RUN-BUDGET, so sample pages first. With `stage` alone, what that stage gives over the committed rows.",
+        description: "`clyote sample`: read a few pages and check them against the schema; writes and saves nothing. With `all`, read every record: a large stream is refused (CLY-RUN-BUDGET), so sample pages first. With `stage`, what that stage gives over the committed rows.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -778,7 +778,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "status",
         title: "Status of a pipeline",
-        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, and what an enrich stage holds (batch jobs, token use).",
+        description: "`clyote status`: the last run of a pipeline and of each stage. With `stage`: its last run, batch jobs and token use. Reads `gcs`, `bigquery`, `duckdb` and `local` destinations.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -989,7 +989,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "ops_clean",
         title: "",
-        description: "Remove what nothing references: staged objects of failed or replaced runs, with `files` also raw files, or with `cache` cached model answers. Without `delete` it only lists. `delete` needs `confirm`: `<pipeline id>:gc`, or `<pipeline id>:cache_prune` with `cache`.",
+        description: "Remove what nothing references: staged objects of failed runs, with `files` also raw files, or with `cache` the cached answers of `analysis` fields no Pipeline here names. Without `delete` it only lists. `delete` needs `confirm`: `<pipeline id>:gc`, or `<pipeline id>:cache_prune` with `cache`.",
         class: Class::Read,
         network: true,
         companion: Some(Companion::Ops),
@@ -1102,7 +1102,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "enrich_taxonomy_propose",
         title: "",
-        description: "Draft a taxonomy with the approved Pipeline and token limits. This calls a paid model: without `confirm`, or with `plan`, it answers with the plan (host, model, calls, texts sent and cost) and calls nothing.",
+        description: "Draft a taxonomy with the approved Pipeline and token limits. Calls a paid model: without `confirm`, or with `plan`, it only answers with the plan (host, model, calls, texts, cost).",
         class: Class::Spends,
         network: true,
         companion: Some(Companion::Enrich),

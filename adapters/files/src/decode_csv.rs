@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::columns::Declared;
 use crate::decode::{DecodeBudget, DecodeError};
 use crate::decode_tabular::{
-    TableData, parse_scalar_cell, table_to_batches, table_to_declared_batches,
+    Cell, Columns, RowSink, TableReader, table_to_batches, table_to_declared_batches,
 };
 use crate::format::FormatOptions;
 
@@ -19,9 +19,8 @@ pub(crate) fn decode_csv(
     options: &FormatOptions,
     budget: DecodeBudget,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), DecodeError> {
-    let held = bytes.len();
-    let table = parse_csv(&bytes, options, budget)?;
-    table_to_batches(table, stream, held, budget)
+    let table = CsvTable::new(&bytes, options.delimiter, budget)?;
+    table_to_batches(&table, stream, &options.text, bytes.len(), budget)
 }
 
 pub(crate) fn decode_csv_declared(
@@ -30,55 +29,63 @@ pub(crate) fn decode_csv_declared(
     options: &FormatOptions,
     budget: DecodeBudget,
 ) -> Result<Vec<RecordBatch>, DecodeError> {
-    let held = bytes.len();
-    let table = parse_csv(&bytes, options, budget)?;
-    table_to_declared_batches(table, declared, held, budget)
+    let table = CsvTable::new(&bytes, options.delimiter, budget)?;
+    table_to_declared_batches(&table, declared, bytes.len(), budget)
 }
 
-fn parse_csv(
-    bytes: &[u8],
-    options: &FormatOptions,
-    budget: DecodeBudget,
-) -> Result<TableData, DecodeError> {
-    if bytes.len() > budget.max_bytes {
-        return Err(DecodeError::Budget);
-    }
-    // Strip optional UTF-8 BOM so spreadsheets exported from Excel/Office parse cleanly.
-    let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let mut reader = csv::ReaderBuilder::new()
-        .delimiter(options.delimiter)
-        .has_headers(true)
-        .flexible(true)
-        .from_reader(Cursor::new(slice));
-    let headers: Vec<String> = reader
-        .headers()
-        .map_err(|_| DecodeError::Unreadable)?
-        .iter()
-        .map(|h| h.trim().to_owned())
-        .collect();
-    if headers.is_empty() || headers.iter().any(String::is_empty) {
-        return Err(DecodeError::Unreadable);
-    }
-    let verbatim: Vec<bool> = headers
-        .iter()
-        .map(|header| options.text.contains(header))
-        .collect();
-    let mut rows = Vec::new();
-    for record in reader.records() {
-        let record = record.map_err(|_| DecodeError::Unreadable)?;
-        if rows.len() >= budget.max_records {
+struct CsvTable<'a> {
+    text: &'a [u8],
+    delimiter: u8,
+}
+
+impl<'a> CsvTable<'a> {
+    fn new(bytes: &'a [u8], delimiter: u8, budget: DecodeBudget) -> Result<Self, DecodeError> {
+        if bytes.len() > budget.max_bytes {
             return Err(DecodeError::Budget);
         }
-        let row: Vec<Value> = (0..headers.len())
-            .map(|idx| match record.get(idx) {
-                Some(cell) if verbatim[idx] && !cell.trim().is_empty() => {
-                    Value::String(cell.to_owned())
-                }
-                Some(cell) => parse_scalar_cell(cell),
-                None => Value::Null,
-            })
-            .collect();
-        rows.push(row);
+        // Strip optional UTF-8 BOM so spreadsheets exported from Excel/Office parse cleanly.
+        let text = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+        Ok(Self { text, delimiter })
     }
-    Ok(TableData { headers, rows })
+}
+
+impl TableReader for CsvTable<'_> {
+    fn cells_are_text(&self) -> bool {
+        true
+    }
+
+    fn read(&self, columns: &mut Columns<'_>, row: &mut RowSink<'_>) -> Result<(), DecodeError> {
+        let mut reader = csv::ReaderBuilder::new()
+            .delimiter(self.delimiter)
+            .has_headers(true)
+            .flexible(true)
+            .from_reader(Cursor::new(self.text));
+        let headers = reader.headers().map_err(|_| DecodeError::Unreadable)?;
+        if headers.is_empty() {
+            return Err(DecodeError::Unreadable);
+        }
+        let width = headers.len();
+        for header in headers {
+            let name = header.trim();
+            if name.is_empty() {
+                return Err(DecodeError::Unreadable);
+            }
+            columns.push(name.to_owned())?;
+        }
+        let mut record = csv::StringRecord::new();
+        let mut cells = Vec::new();
+        while reader
+            .read_record(&mut record)
+            .map_err(|_| DecodeError::Unreadable)?
+        {
+            cells.clear();
+            for (position, cell) in record.iter().take(width).enumerate() {
+                if columns.wants(position) && !cell.trim().is_empty() {
+                    cells.push((position, Cell::Value(Value::String(cell.to_owned()))));
+                }
+            }
+            row(&cells)?;
+        }
+        Ok(())
+    }
 }

@@ -116,10 +116,8 @@ value: a date that is not a date, a time zone on a `timestamp without time zone`
 a `numeric` column, a NUL character in text or inside `jsonb`.
 
 Decimals are exact: a `numeric` column takes the decimal text of the value without rounding, and a
-`numeric(p,s)` column holds what the server rounds to its scale. A JSON number is read by the
-source as a double before the destination sees it, so a number with more digits than a double
-holds reaches the destination already rounded; a source that sends such values as strings, under a
-`string` or `number` schema that accepts them, keeps every digit.
+`numeric(p,s)` column holds what the server rounds to its scale. A JSON number keeps its digits
+from the source to the column, however many it has.
 
 ## Write modes
 
@@ -295,7 +293,7 @@ to temporary files.
 * A failed run keeps the closed outcome of every destination (`execution_failed` or
   `commit_failed`); the cause is the diagnostic printed beside it, see
   [Refusals](#refusals). A run record read later by `clyote status` carries only the closed outcome.
-* `clyote status` does not read the PostgreSQL control table. The terminal record of each run is
-  a row of `clyote_control_objects` and the run's output lists the tables.
+* The terminal record of each run is a row of `clyote_control_objects`, which `clyote status`
+  reads, and the run's output lists the tables.
 * The role needs `CREATE` on the database when the target schema does not exist, `CREATE` on the
   schema when a table does not exist, and `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the tables.

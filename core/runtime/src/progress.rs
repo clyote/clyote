@@ -677,7 +677,7 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         event["code"] = Value::String("CLY-RUN-BUDGET".into());
         event["stream_index"] = serde_json::json!(stream_index);
         event["limit"] = Value::String(refusal.limit.name().into());
-        event["remedy"] = Value::String(refusal.limit.remedy().into());
+        event["remedy"] = Value::String(refusal.remedy());
         event["page_size"] = serde_json::json!(refusal.page_size);
         event["memory_limit_bytes"] = serde_json::json!(refusal.memory_limit_bytes);
         event["memory_held_bytes"] = serde_json::json!(refusal.memory_held_bytes);

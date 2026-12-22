@@ -187,13 +187,9 @@ impl OriginPlan {
 }
 
 fn compile_document(document: &Value) -> Result<SourceDocumentPlan, Diagnostic> {
-    let object = document.as_object().ok_or_else(|| {
-        diag(
-            "CLY-VIEW-SOURCE-INVALID",
-            "",
-            "Source document must be an object.",
-        )
-    })?;
+    let object = document
+        .as_object()
+        .ok_or_else(|| diag("CLY-VIEW-SOURCE-INVALID", "", "Manifest must be an object."))?;
     reject_unknown(object, &["api_version", "kind", "origin", "streams"], "")?;
     if object.get("api_version").and_then(Value::as_str) != Some(API_VERSION) {
         return Err(diag(
@@ -1092,7 +1088,7 @@ fn reject_unknown(
         Some(key) => Err(diag(
             "CLY-VIEW-FIELD-UNKNOWN",
             format!("{path}/{key}"),
-            "Source document has a field that clyote-view does not accept.",
+            "Manifest has a field that clyote-view does not accept.",
         )),
         None => Ok(()),
     }

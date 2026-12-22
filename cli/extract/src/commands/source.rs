@@ -61,8 +61,7 @@ fn foreign_kind(_document: &Value) -> String {
 /// readers. This table is the one place that says what each is; the commands ask it and spell no
 /// type.
 pub(crate) struct SourceTypeEntry {
-    /// The type, the `kind` of its manifest and, but for `files`, which every build reads, the
-    /// Cargo feature that compiles it.
+    /// The type, the `kind` of its manifest and the Cargo feature that compiles it.
     id: &'static str,
     built: bool,
     manifest: &'static [u8],
@@ -99,7 +98,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
     },
     SourceTypeEntry {
         id: "files",
-        built: true,
+        built: clyote_destinations::READS_FILES,
         manifest: include_bytes!("../../packaged/sources/files/manifest.yaml"),
         tables: false,
         dotted_tables: false,

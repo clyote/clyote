@@ -1218,6 +1218,212 @@ fn a_tool_that_writes_is_refused_unless_the_server_was_started_with_the_option()
 
 /// What an agent wrote with `run` it reads back: the status tools take a local destination inside
 /// the working directory, and refuse one that leaves it, by name or through a link.
+/// The two prompts, followed as an agent follows them and without a model: the calls of
+/// `create_manifest` and then of `explore_data`, against an API of two streams with a Pipeline that
+/// selects one. Each answer holds what the next call needs.
+#[test]
+fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
+    let dir = scenario_dir("follow-prompts");
+    let work = dir.join("work");
+    let source = MockSource::start();
+    let host = format!("127.0.0.1:{}", source.port());
+    let transform = companion_binary("clyote-transform");
+    let mut session = Session::start(
+        &dir,
+        &["--allow-effects"],
+        &[("CLYOTE_TRANSFORM_BIN", transform.to_str().unwrap())],
+    );
+    fn prompt(session: &mut Session, name: &str, arguments: Value, tools: &[&str]) {
+        let got = session.request("prompts/get", json!({"name": name, "arguments": arguments}));
+        let text = got["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{got}"));
+        for tool in tools {
+            assert!(text.contains(&format!("`{tool}`")), "{name} names {tool}");
+        }
+    }
+    fn answer(session: &mut Session, tool: &str, arguments: Value) -> Value {
+        let result = session.call(tool, arguments);
+        assert_eq!(result["isError"], false, "{tool}: {result}");
+        result["structuredContent"].clone()
+    }
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .unwrap_or_else(|| panic!("no text: {value}"))
+            .to_owned()
+    };
+
+    prompt(
+        &mut session,
+        "create_manifest",
+        json!({"name": "shop"}),
+        &[
+            "create_manifest",
+            "create_pipeline",
+            "detect_pagination",
+            "infer_schema",
+            "validate",
+            "sample",
+            "check",
+            "list_streams",
+        ],
+    );
+    // A URL alone is one stream, named after the last part of its path.
+    let one = answer(
+        &mut session,
+        "create_manifest",
+        json!({"name": "shop", "url": "https://api.example.test/api/v2/items"}),
+    );
+    assert!(text(&one["manifest"]).contains("name: items"), "{one}");
+    let written = answer(
+        &mut session,
+        "create_manifest",
+        json!({
+            "name": "shop",
+            "url": "https://api.example.test/api/v2",
+            "stream": ["items=items", "recent=items?limit=5"],
+            "records_path": ["items=results", "recent=results"],
+            "primary_key": ["items=id", "recent=id"],
+        }),
+    );
+    assert!(
+        text(&written["next"]).contains("manifests/shop/manifest.yaml"),
+        "{written}"
+    );
+    write(
+        &work,
+        "manifests/shop/manifest.yaml",
+        &text(&written["manifest"]),
+    );
+
+    let planned = answer(
+        &mut session,
+        "create_pipeline",
+        json!({
+            "name": "shop",
+            "source": "shop",
+            "destination": "local",
+            "destination_value": ["path=data", "format=parquet"],
+            "stream": ["items"],
+            "plan": true,
+        }),
+    );
+    assert!(
+        text(&planned["next"]).contains("save it yourself"),
+        "{planned}"
+    );
+    // The test stands where the API is: the manifest is pointed at the loopback source.
+    let content = text(&planned["output"]["content"]);
+    assert!(content.contains("    manifest: shop\n"), "{content}");
+    write(
+        &work,
+        "pipelines/shop/pipeline.yaml",
+        &content.replacen(
+            "    manifest: shop\n",
+            &format!(
+                "    manifest: shop\n    network:\n      insecure_http_hosts: [\"{host}\"]\n      allow_hosts: [\"127.0.0.1\"]\n"
+            ),
+            1,
+        ),
+    );
+    edit(
+        &work.join("manifests/shop/manifest.yaml"),
+        "https://api.example.test",
+        &format!("http://{host}"),
+    );
+
+    let pipeline = "pipelines/shop/pipeline.yaml";
+    let this = json!({"pipeline": pipeline});
+    answer(
+        &mut session,
+        "detect_pagination",
+        json!({"pipeline": pipeline, "stream": "items"}),
+    );
+    let inferred = answer(&mut session, "infer_schema", this.clone());
+    write(
+        &work,
+        "manifests/shop/manifest.yaml",
+        &text(&inferred["manifest"]),
+    );
+    for tool in ["validate", "sample", "check"] {
+        answer(&mut session, tool, this.clone());
+    }
+    let listed = answer(&mut session, "list_streams", this.clone());
+    assert_eq!(
+        listed["output"]["streams"].as_array().map(Vec::len),
+        Some(2),
+        "{listed}"
+    );
+
+    prompt(
+        &mut session,
+        "explore_data",
+        json!({"pipeline": pipeline}),
+        &[
+            "show_pipeline",
+            "status",
+            "sample",
+            "run",
+            "query",
+            "create_stage",
+        ],
+    );
+    let shown = answer(&mut session, "show_pipeline", this.clone());
+    assert_eq!(shown["output"]["streams"], json!(["items"]), "{shown}");
+    // Nothing is committed yet: the answer says so and what to do, and the sample shows rows.
+    let before = session.call("status", this.clone());
+    assert!(
+        text(&before["structuredContent"]["next"]).starts_with("Nothing is committed yet"),
+        "{before}"
+    );
+    answer(
+        &mut session,
+        "sample",
+        json!({"pipeline": pipeline, "show": 5}),
+    );
+    answer(&mut session, "run", this.clone());
+    answer(&mut session, "status", this.clone());
+    let rows = answer(
+        &mut session,
+        "query",
+        json!({"pipeline": pipeline, "sql": "SELECT * FROM items LIMIT 5"}),
+    );
+    assert!(rows["rows_total"].as_u64() > Some(0), "{rows}");
+
+    // The stage is over the one selected stream, in a table `query` finds beside the stream's.
+    let stage = json!({"pipeline": pipeline, "kind": "transform", "plan": true});
+    let plan = answer(&mut session, "create_stage", stage);
+    let added = text(&plan["output"]["content"]);
+    assert!(
+        added.contains("items_clean") && !added.contains("recent"),
+        "{added}"
+    );
+    answer(
+        &mut session,
+        "create_stage",
+        json!({"pipeline": pipeline, "kind": "transform"}),
+    );
+    let shown = answer(&mut session, "show_pipeline", this.clone());
+    assert_eq!(
+        shown["output"]["stages"][0]["id"], "shop-transform",
+        "{shown}"
+    );
+    answer(&mut session, "run", this.clone());
+    let cleaned = answer(
+        &mut session,
+        "query",
+        json!({"pipeline": pipeline, "sql": "SELECT * FROM items_clean LIMIT 5"}),
+    );
+    assert_eq!(cleaned["rows_total"], rows["rows_total"], "{cleaned}");
+    answer(
+        &mut session,
+        "run",
+        json!({"pipeline": pipeline, "plan": true, "with_enrich": true}),
+    );
+    session.finish();
+}
+
 #[test]
 fn the_status_tools_read_the_local_destination_a_run_wrote() {
     let dir = scenario_dir("status-local");
@@ -3421,6 +3627,19 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
     }
     let reply = session.call("run", json!({"pipeline": "pipelines/other-pipeline.yaml"}));
     assert_eq!(refusal_codes(&reply), ["CLY-MCP-NOT-ALLOWED"], "{reply}");
+    assert_no_child_ran(&reply);
+    // A listed bucket name behind an endpoint of its own is another place.
+    write(
+        &work,
+        "pipelines/s3-pipeline.yaml",
+        &pipeline.replace(
+            "  manifest: local\n  config:\n    path: data\n",
+            "  manifest: s3\n  config:\n    bucket: team-bucket\n    endpoint: https://store.example\n",
+        ),
+    );
+    let reply = session.call("run", json!({"pipeline": "pipelines/s3-pipeline.yaml"}));
+    assert_eq!(refusal_codes(&reply), ["CLY-MCP-NOT-ALLOWED"], "{reply}");
+    assert!(reply.to_string().contains("`endpoint`"), "{reply}");
     assert_no_child_ran(&reply);
     session.finish();
     let mut session = Session::start(&dir, &["--allow-destination-location", "other-bucket"], &[]);

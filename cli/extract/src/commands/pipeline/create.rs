@@ -12,6 +12,7 @@ use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
 mod database;
 mod guided;
+pub(crate) use guided::{split_url, stream_name_of};
 
 use crate::commands::{
     assets,

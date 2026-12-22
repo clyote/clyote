@@ -51,6 +51,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         limit: 5,
         per_stream: false,
         records: Vec::new(),
+        streams: Default::default(),
     };
     exercise_loaded_with_pins(
         &loaded,
@@ -70,16 +71,21 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         shown: Vec::new(),
         streams: [(0, "items".to_owned())].into(),
         protected: Vec::new(),
+        recorded: false,
     };
     assert_eq!(
         format_sample_report(&outcome, false, None),
-        "Read 1 record from 1 page. It matches the schema.\nNothing was written. The destination was not checked."
+        "Read 1 record from 1 page of stream `items`. It matches the schema.\nNothing was written. The destination was not checked."
     );
     let json = format_sample_report(&outcome, true, None);
     assert!(!json.contains("shown_records"), "{json}");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&json).unwrap()["incomplete_sampling"],
         true
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()["streams_read"],
+        serde_json::json!(["items"])
     );
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&json).unwrap()["source_schema_observations"]["0"],
@@ -136,7 +142,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
     observation.mismatching = 3;
     assert!(
         format_sample_report(&outcome, false, None).starts_with(
-            "Read 200 records from 2 pages. 3 of 200 compared did not match the schema: 3 in stream `items`."
+            "Read 200 records from 2 pages of stream `items`. 3 of 200 compared did not match the schema: 3 in stream `items`."
         )
     );
 
@@ -165,6 +171,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
             people: true,
             details: false,
         },
+        false,
     );
     assert!(
         person.contains("Warning: 1 of 1 records did not match"),
@@ -179,6 +186,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
             people: false,
             details: true,
         },
+        false,
     );
     assert!(check_output.starts_with("Source check passed:"));
     assert!(check_output.contains("No data persisted."));
@@ -191,6 +199,42 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
 struct ExecutionCli {
     #[command(flatten)]
     args: ExecutionArgs,
+}
+
+/// A recording keeps what the source returned, so the command that made one says so, and never
+/// that nothing was persisted or written.
+#[test]
+fn a_command_that_records_says_what_the_folder_holds() {
+    let parse = |line: &[&str]| {
+        <ExecutionCli as clap::Parser>::try_parse_from(line)
+            .unwrap()
+            .args
+    };
+    assert_eq!(parse(&["clyote"]).recording_note(), None);
+    assert_eq!(
+        parse(&["clyote", "--record", "answers"])
+            .recording_note()
+            .as_deref(),
+        Some("The folder answers holds the records the source returned.")
+    );
+
+    let reader = view::Reader {
+        people: false,
+        details: false,
+    };
+    let checked = format_check_report(&ExecutionReport::default(), false, reader, true);
+    assert!(checked.starts_with("Source check passed:"), "{checked}");
+    assert!(!checked.contains("persisted"), "{checked}");
+
+    let outcome = Exercised {
+        report: ExecutionReport::default(),
+        shown: Vec::new(),
+        streams: Default::default(),
+        protected: Vec::new(),
+        recorded: true,
+    };
+    let sampled = format_sample_report(&outcome, false, None);
+    assert!(!sampled.contains("Nothing was written"), "{sampled}");
 }
 
 #[test]
@@ -208,6 +252,7 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
     let mut report = ExecutionReport::default();
     report.records = 2;
     report.pages = 2;
+    report.sampled_streams = [0, 1].into();
     report.source_schema_observations.insert(
         1,
         serde_json::from_value(serde_json::json!({"examined": 1, "matching": 0, "mismatching": 1}))
@@ -228,6 +273,7 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
         ]
         .into(),
         protected: Vec::new(),
+        recorded: false,
     };
     let text = table_sample_report(&outcome, 80);
     let headings: Vec<&str> = text
@@ -240,6 +286,10 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
         "{text}"
     );
     assert!(text.contains("1 in stream `show/listepisodes`."), "{text}");
+    assert!(
+        text.contains("pages of streams `listcharacters`, `show/listepisodes`."),
+        "{text}"
+    );
     // For a program the key stays as it is stored.
     let json = format_sample_report(&outcome, true, Some(1));
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -247,4 +297,92 @@ fn a_sample_of_several_streams_names_each_as_a_person_types_it() {
         value["shown_records"][0]["stream"],
         "[null,\"listcharacters\"]"
     );
+}
+
+/// A database source builds its own report: the streams it names are the ones whose pages the
+/// sink of the sample took.
+#[cfg(feature = "duckdb")]
+#[test]
+fn a_sample_of_a_database_names_the_streams_it_read() {
+    let fixture = FixtureDir::new();
+    // `write` gives the path; the empty file is removed, for DuckDB to make the database there.
+    let database = fixture.write("source.duckdb", "");
+    std::fs::remove_file(&database).unwrap();
+    clyote_duckdb::open(&database)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE alpha (id BIGINT); INSERT INTO alpha VALUES (1);
+             CREATE TABLE beta (id BIGINT); INSERT INTO beta VALUES (2);",
+        )
+        .unwrap();
+    let source = fixture.write(
+        "manifest.json",
+        r#"{"api_version":"clyote/v1","kind":"duckdb","streams":[{"name":"alpha"},{"name":"beta"}]}"#,
+    );
+    let pipeline = fixture.write(
+        "pipeline.yaml",
+        &serde_json::json!({
+            "id": "synthetic",
+            "config": {"path": database},
+            "streams": [
+                {"name": "alpha", "sync_mode": "full_refresh"},
+                {"name": "beta", "sync_mode": "full_refresh"}
+            ]
+        })
+        .to_string(),
+    );
+    let destination_document = if cfg!(feature = "gcs") {
+        "type: gcs\nbucket: example-bucket\nformat: avro\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
+    } else {
+        "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
+    };
+    let destination = fixture.write("destination.yaml", destination_document);
+    let loaded = load_files(&source, &pipeline, &destination).unwrap();
+    let mut sink = ShowSink {
+        limit: 0,
+        per_stream: false,
+        records: Vec::new(),
+        streams: Default::default(),
+    };
+    let mut report = exercise_loaded_with_pins(
+        &loaded,
+        &mut Replies { calls: 0 },
+        &mut NoSecrets,
+        &mut FixedClock,
+        &Limits::default(),
+        mode(false, 2),
+        &Default::default(),
+        &mut sink,
+    )
+    .unwrap();
+    sink.name_streams(&mut report);
+    let mut outcome = Exercised {
+        report,
+        shown: Vec::new(),
+        streams: loaded
+            .plan
+            .selected_stream_descriptors()
+            .into_iter()
+            .map(|stream| (stream.source_index, stream.stream_key))
+            .collect(),
+        protected: Vec::new(),
+        recorded: false,
+    };
+    let text = format_sample_report(&outcome, false, None);
+    assert!(
+        text.starts_with("Read 2 records from 2 pages of streams `"),
+        "{text}"
+    );
+    assert!(text.contains("alpha") && text.contains("beta"), "{text}");
+    let json: serde_json::Value =
+        serde_json::from_str(&format_sample_report(&outcome, true, None)).unwrap();
+    assert_eq!(json["streams_read"].as_array().unwrap().len(), 2, "{json}");
+
+    // With no stream known to have been read, the result says nothing of streams.
+    outcome.report.sampled_streams.clear();
+    let text = format_sample_report(&outcome, false, None);
+    assert!(text.starts_with("Read 2 records from 2 pages."), "{text}");
+    let json: serde_json::Value =
+        serde_json::from_str(&format_sample_report(&outcome, true, None)).unwrap();
+    assert!(json.get("streams_read").is_none(), "{json}");
 }

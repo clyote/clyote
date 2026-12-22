@@ -47,6 +47,19 @@ fn unsupported(path: impl Into<String>, message: &'static str) -> Diagnostic {
     diagnostic("CLY-MANIFEST-UNSUPPORTED", "source", path, message)
 }
 
+/// Whether a template of `value` reads the end of the request window.
+fn reads_window_end(value: &Value) -> bool {
+    match value {
+        Value::String(text) => {
+            text.contains("end_time")
+                && (text.contains("stream_interval") || text.contains("stream_slice"))
+        }
+        Value::Array(items) => items.iter().any(reads_window_end),
+        Value::Object(fields) => fields.values().any(reads_window_end),
+        _ => false,
+    }
+}
+
 /// Validate the parsed native document and lower it to the compiler's declarative graph.
 /// The loader resolves the generated local stream references and hydrates bundled schemas.
 pub fn lower(document: &Value) -> Result<Value, ValidationFailure> {
@@ -670,6 +683,17 @@ fn lower_stream(
     }
     if let Some(incremental) = stream.get("incremental") {
         lowered["cursor_sync"] = lower_incremental(incremental, &format!("{path}/incremental"))?;
+        // Every window would send the same request: without the end of the window, sent to the
+        // source or applied by a template here, each one reads the same records again.
+        if incremental.get("step").is_some()
+            && incremental.get("end_param").is_none()
+            && !reads_window_end(stream)
+        {
+            return Err(invalid(
+                format!("{path}/incremental/end_param"),
+                "A step without end_param reads the same records once for each window: set end_param, or remove step and granularity.",
+            ));
+        }
         if let Some(split) = incremental.get("split_window") {
             for key in ["step", "start_param", "end_param"] {
                 if incremental.get(key).is_none() {

@@ -355,9 +355,11 @@ fn the_report_adds_its_collectors() {
     assert_eq!(KEY, "[null,\"items\"]");
 }
 
+/// The landed files a part names: its lines that are paths. The parts of the helpers hold none.
 fn lines(_: &str, bytes: &[u8]) -> Result<Vec<String>, ()> {
     Ok(String::from_utf8_lossy(bytes)
         .lines()
+        .filter(|line| line.starts_with("gs://"))
         .map(str::to_owned)
         .collect())
 }

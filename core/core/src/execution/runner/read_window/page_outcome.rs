@@ -2,6 +2,7 @@
 //! next page.
 use super::super::report::status_class;
 use super::*;
+use crate::more_pages::Ended;
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
     /// The API refused the page as too big (`REDUCE_PAGE_SIZE`): wait, then ask for the same
@@ -135,7 +136,22 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             self.report
                 .more_pages_by_stream
-                .insert(window.index, (evidence, false));
+                .insert(window.index, (evidence, Ended::NotPaginated));
+        }
+        // A check or a sample stops early: keep how many pages the source says it has.
+        if stream.pagination.is_some()
+            && !parent
+            && stream.async_retriever.is_none()
+            && matches!(self.mode, Mode::Check | Mode::Sample { .. })
+        {
+            crate::more_pages::note_pages(
+                &stream.metric_stream,
+                page.json,
+                page.items,
+                stream.extraction.field_path(),
+                self.limits.pages,
+                self.limits.requests,
+            );
         }
         if (matches!(self.mode, Mode::Check) && !parent) || (schema_sample && !collected.is_empty())
         {
@@ -223,19 +239,27 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // Asked before the page is counted, with the size its request asked for.
         let short = p.ends_short(page_state, page.items);
         if !p.next_page(page_state, &context, response, !reset_at_limit)? {
-            if short
-                && !parent
-                && !self.report.more_pages_by_stream.contains_key(&window.index)
-                && let Some(evidence) = crate::more_pages::short_page_evidence(
-                    page.headers,
-                    page.json,
-                    page_state.items_read(),
-                    stream.extraction.field_path(),
-                )
-            {
-                self.report
-                    .more_pages_by_stream
-                    .insert(window.index, (evidence, true));
+            if !parent && !self.report.more_pages_by_stream.contains_key(&window.index) {
+                let read = page_state.items_read();
+                let records = stream.extraction.field_path();
+                let found = if short {
+                    crate::more_pages::short_page_evidence(page.headers, page.json, read, records)
+                        .map(|evidence| (evidence, Ended::ShortPage))
+                } else if p.ended_without_token(page_state) {
+                    crate::more_pages::token_end_evidence(
+                        page.headers,
+                        page.json,
+                        page.items,
+                        read,
+                        records,
+                    )
+                    .map(|evidence| (evidence, Ended::NoToken))
+                } else {
+                    None
+                };
+                if let Some(found) = found {
+                    self.report.more_pages_by_stream.insert(window.index, found);
+                }
             }
             return Ok(PageFlow::Done);
         }

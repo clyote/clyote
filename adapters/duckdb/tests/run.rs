@@ -128,6 +128,16 @@ fn load_with(
     database: &std::path::Path,
     extra_destination: &str,
 ) -> clyote_core::ValidatedConfiguration {
+    load_requiring(workspace, database, "[id, name]", extra_destination)
+}
+
+/// As [`load_with`], with the destination schema requiring `required`.
+fn load_requiring(
+    workspace: &Workspace,
+    database: &std::path::Path,
+    required: &str,
+    extra_destination: &str,
+) -> clyote_core::ValidatedConfiguration {
     clyote_duckdb::register().unwrap();
     let source = workspace.dir.join("source.yaml");
     let pipeline = workspace.dir.join("pipeline.yaml");
@@ -141,7 +151,7 @@ fn load_with(
     std::fs::write(
         &destination,
         format!(
-            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: overwrite\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n  required: [id, name]\n{extra_destination}",
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: overwrite\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n  required: {required}\n{extra_destination}",
             database.to_string_lossy()
         ),
     )
@@ -953,7 +963,7 @@ fn a_run_that_leaves_windows_never_moves_the_cursor_past_the_last_window_it_read
 
 #[test]
 fn a_backfill_without_an_end_bound_still_moves_on_over_runs_that_leave_windows() {
-    // Requests carry only their start, and only the first day has a record: each run that
+    // The cursor sends only the start of a window, and only the first day has a record: each run that
     // leaves windows still ends at its last window, so the next reads new windows instead of
     // the same ones.
     let workspace = Workspace::new("checkpoint-no-end-bound");
@@ -966,7 +976,13 @@ fn a_backfill_without_an_end_bound_still_moves_on_over_runs_that_leave_windows()
     )
     .unwrap();
     let source = workspace.dir.join("events-source.yaml");
-    let without_end = INCREMENTAL_SOURCE.replace("      end_param: end\n", "");
+    // A template sends the end of the window, so the cursor has no bound of its own.
+    let without_end = INCREMENTAL_SOURCE
+        .replace("      end_param: end\n", "")
+        .replace(
+            "    path: events\n",
+            "    path: events\n    params: {until: \"{{ stream_interval.end_time }}\"}\n",
+        );
     assert_ne!(without_end, INCREMENTAL_SOURCE);
     std::fs::write(&source, without_end).unwrap();
     let loaded = fixture_pipeline::load(
@@ -2237,7 +2253,8 @@ fn conforms_to_output_contract() {
     use clyote_core::output_contract::conformance;
     let workspace = Workspace::new("conformance");
     let database = workspace.dir.join("out.duckdb");
-    let loaded = load(&workspace, &database);
+    // One conformance record holds an explicit null `name`.
+    let loaded = load_requiring(&workspace, &database, "[id]", "");
     let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let before = chrono::Utc::now().timestamp_micros();
     let (manifest, _) = clyote_duckdb::run_duckdb_with_ports(
@@ -2276,7 +2293,7 @@ fn a_retried_attempt_writes_the_raw_ids_of_a_run_that_was_not_retried() {
     let raw_ids = |attempt: &str| {
         let workspace = Workspace::new("conformance-retry");
         let database = workspace.dir.join("out.duckdb");
-        let loaded = load(&workspace, &database);
+        let loaded = load_requiring(&workspace, &database, "[id]", "");
         let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
         clyote_duckdb::run_duckdb_with_ports(
             &loaded,

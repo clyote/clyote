@@ -48,6 +48,7 @@ pub mod stats;
 mod taxonomy;
 mod yaml;
 
+pub use allow::sent_columns;
 pub use analysis::{
     FIELD_SCOPE, PendingUnit, PlannedUnit, PruneEntry, PrunePlan, analysis_units, answer_entries,
     field_key, prune_plan, requested_units, resolve_instructions, values_of,

@@ -121,6 +121,18 @@ fn service_http_trigger_forwards_explicit_key_and_uses_parameterized_config() {
     assert!(response.contains("\"run_id\":\"run-1\""));
 }
 
+/// Without a token, a page open in a browser on the same machine reaches the loopback port; the
+/// `Origin` its browser adds is refused.
+#[test]
+fn without_a_token_a_request_from_a_web_page_starts_nothing() {
+    let response = service_response(
+        "POST /run HTTP/1.1\r\nHost: localhost\r\nOrigin: https://page.example\r\nContent-Length: 0\r\n\r\n",
+        |_, _| panic!("a request of a web page must not run"),
+    );
+    assert!(response.starts_with("HTTP/1.1 403 Forbidden"), "{response}");
+    assert!(response.contains("origin_refused"), "{response}");
+}
+
 #[test]
 fn service_rejects_invalid_key_without_starting_execution() {
     let response = service_response(

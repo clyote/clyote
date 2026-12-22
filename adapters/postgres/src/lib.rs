@@ -16,7 +16,7 @@ use clyote_core::postgres_contract::{
 };
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use postgres::Config;
 use postgres::config::SslMode;
@@ -553,7 +553,7 @@ fn compile_document(
                 "CLY-POSTGRES-SELECTION-INVALID",
                 "pipeline",
                 "/streams",
-                "Incremental mode requires a cursor_field in the source document.",
+                "Incremental mode requires a cursor_field in the manifest.",
             ));
         }
         selected_streams.push(SelectedSourceStream {
@@ -775,6 +775,15 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             let query_plan = plan
                 .get(selected.source_index)
                 .ok_or(ExecutionError::Configuration)?;
+            if cdc_enabled
+                && selected.source_mode == clyote_core::commit::SourceSyncMode::Incremental
+            {
+                let (schema, table) = cdc::stream_table(plan, selected.source_index)?;
+                if !cdc::require_captured_table(&mut client, schema, table)? {
+                    let listed = sources::columns::from_plan(query_plan)?;
+                    cdc::warn_of_left_out_values(&mut client, schema, table, listed.as_deref())?;
+                }
+            }
             let statements = check_statements(query_plan, cdc_enabled)?;
             if let (Some(all_columns), Some(selected)) =
                 (&statements.all_columns, &statements.selected)
@@ -806,10 +815,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
     let mut pages_used = 0usize;
     let mut records_used = 0usize;
     let mut total_bytes = 0usize;
-    let page_limit = match context.mode {
-        clyote_core::execution::Mode::Sample { pages } => context.limits.pages.min(pages),
-        _ => context.limits.pages,
-    };
+    let page_limit = TableSample::run_pages(context.mode, context.limits);
     let selected_streams = context.selected_streams.clone();
     for selected in selected_streams {
         check_run_control(&mut context)?;
@@ -935,9 +941,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         } else {
             ""
         };
-        let sql = format!(
+        let mut sql = format!(
             "SELECT CASE WHEN octet_length(encoded_row) <= {max_record_bytes} THEN encoded_row ELSE NULL END, octet_length(encoded_row)::bigint, octet_length(encoded_row) <= {max_record_bytes}, cursor_value FROM ({source_rows_sql}) AS clyote_rows{order}"
         );
+        let mut sample = TableSample::of(context.mode, context.limits);
+        if let Some(rows) = sample.row_limit() {
+            sql.push_str(&format!(" LIMIT {rows}"));
+        }
         let refs = params
             .iter()
             .map(|param| param.as_ref())
@@ -971,6 +981,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .is_some_and(|signal| signal.is_cancelled())
             {
                 return Err(ExecutionError::Cancelled);
+            }
+            if sample.full() {
+                outcome.report.incomplete_sampling = true;
+                break;
             }
             if records_used >= context.limits.records {
                 return Err(ExecutionError::Budget);
@@ -1038,6 +1052,11 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 pages_used += 1;
                 batch.clear();
                 batch_bytes = 0;
+                sample.page_sent();
+                if sample.full() {
+                    outcome.report.incomplete_sampling = true;
+                    break;
+                }
             }
             batch.push(record);
             records_used += 1;
@@ -1054,6 +1073,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 pages_used += 1;
                 batch.clear();
                 batch_bytes = 0;
+                sample.page_sent();
             }
         }
         if !batch.is_empty() {

@@ -5,7 +5,7 @@
     "pipeline": "/work/pipelines/pokemon/pipeline.yaml",
     "stage": "pokemon-transform",
     "files": [
-      "transform/pokemon.sql"
+      "transform/pokemon_clean.sql"
     ],
     "warning": "clyote enrich is not installed: the output schema of the stage is the placeholder."
   }

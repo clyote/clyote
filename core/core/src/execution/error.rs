@@ -658,6 +658,12 @@ pub enum ExecutionError {
     /// and the run's clock) and the stream says `incremental.beyond: fail`: the run fails rather
     /// than move the cursor past the ceiling or deliver the record.
     CursorBeyondCeiling,
+    /// A response page held records and not one cursor value that could be read, at least one of
+    /// them in another form: the run fails rather than keep a cursor that no longer moves.
+    CursorUnreadable {
+        stream: String,
+        field: String,
+    },
     /// A committed source cursor cannot be read: it is corrupt, or it names another schema version.
     /// The run refuses to start from it; resetting the stream's state reads the origin again.
     SourceCursorInvalid,
@@ -783,7 +789,9 @@ impl ExecutionError {
             | Self::RefreshTokenUpdater => FailureKind::Auth,
             Self::Sink | Self::FileLanding(_) => FailureKind::Sink,
             Self::Protect(_) => FailureKind::Configuration,
-            Self::SourceCursorInvalid | Self::CursorBeyondCeiling => FailureKind::SourceCursor,
+            Self::SourceCursorInvalid
+            | Self::CursorBeyondCeiling
+            | Self::CursorUnreadable { .. } => FailureKind::SourceCursor,
             Self::SourceHttp(_) => FailureKind::Http,
             Self::SourceObjectIntegrity => FailureKind::SourceIntegrity,
             Self::SourceOriginMismatch => FailureKind::SourceOriginMismatch,
@@ -877,6 +885,7 @@ impl ExecutionError {
             Self::BudgetGroupMismatch => "CLY-EXECUTION-BUDGET-GROUP-MISMATCH",
             Self::SourceObjectIntegrity => "CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY",
             Self::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
+            Self::CursorUnreadable { .. } => "CLY-EXECUTION-CURSOR-UNREADABLE",
             Self::SourceCursorInvalid => "CLY-EXECUTION-SOURCE-CURSOR-INVALID",
             Self::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
             // `primary_error` never returns a wrapper.
@@ -981,6 +990,11 @@ impl std::fmt::Display for ExecutionError {
                 "{}: the committed rows of a folder could not be read, so the window was not deduplicated and nothing of it was committed. Run the repair again.",
                 self.code()
             ),
+            Self::CursorUnreadable { stream, field } => write!(
+                f,
+                "{}: no record of a response page of stream `{stream}` has a readable cursor value in `{field}`. Add the form the source sends to incremental.read_formats.",
+                self.code()
+            ),
             Self::RepairCursorMissing => write!(
                 f,
                 "{}: a record has no cursor value inside the repair's date format, so the repair cannot place it in a window. Nothing of that window was committed; the windows before it were. Run the repair again after the source's data is fixed, or abandon it.",
@@ -1035,12 +1049,19 @@ pub fn retry_class(
             super::CURSOR_NEEDS_DATETIME_CODE
             | super::CURSOR_NEEDS_INCREMENTING_CODE
             | super::CURSOR_NULL_CODE
-            | super::CURSOR_TYPE_CODE,
+            | super::CURSOR_TYPE_CODE
+            // A position of change capture stays unusable until the stream is reset.
+            | "CLY-SOURCE-CDC-COLUMNS-CHANGED"
+            | "CLY-SOURCE-CDC-LOG-UNREADABLE",
         ) => "input",
         Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
         Some("CLY-PROTECT-KEY-INVALID") => "config",
         Some("CLY-PROTECT-FIELD-MISMATCH") => "input",
+        // The SQL names what it names until somebody writes it another way.
+        Some(
+            "CLY-QUERY-SQL-INVALID" | "CLY-QUERY-TABLE-AMBIGUOUS" | "CLY-QUERY-TABLE-UNKNOWN",
+        ) => "input",
         Some("CLY-EXECUTION-SECRET" | "CLY-EXECUTION-EGRESS-REFUSED") => "config",
         // The stage's refusals: a deadline or a cancellation may pass the next time; a limit or a
         // destination setting stays until it is changed; the SQL and the rows stay until fixed.

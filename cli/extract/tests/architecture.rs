@@ -4095,7 +4095,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        241,
+        240,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4767,6 +4767,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "attachments",
     "candidate",
     "commit",
+    "cursor_notes",
     "date_partitioning",
     "dedup",
     "destinations",
@@ -4982,6 +4983,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::documents",
     "clyote_core::digest",
     "clyote_core::downstream_trigger",
+    "clyote_core::dynamic_message",
     "clyote_core::events",
     "clyote_core::execution",
     "clyote_core::file_download",

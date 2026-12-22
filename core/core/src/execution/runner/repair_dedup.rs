@@ -153,8 +153,8 @@ impl StoredShape {
                 continue;
             };
             let replacement = match stored {
-                Stored::Instant => stored_instant(text),
-                Stored::Time => stored_time(text),
+                Stored::Instant => crate::time::stored_instant(text),
+                Stored::Time => crate::time::stored_time(text),
                 Stored::Plain => None,
             };
             if let Some(replacement) = replacement {
@@ -163,25 +163,6 @@ impl StoredShape {
         }
         Value::Object(object)
     }
-}
-
-/// An instant as the Parquet reader returns it: UTC, microseconds, `Z`. An instant without an
-/// offset is read as UTC, as storage keeps it.
-fn stored_instant(text: &str) -> Option<String> {
-    let at = chrono::DateTime::parse_from_rfc3339(text)
-        .map(|at| at.with_timezone(&chrono::Utc))
-        .ok()
-        .or_else(|| crate::time::parse_naive_timestamp(text).map(|naive| naive.and_utc()))?;
-    chrono::DateTime::from_timestamp_micros(at.timestamp_micros())
-        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true))
-}
-
-/// A time of day as the Parquet reader returns it: microseconds.
-fn stored_time(text: &str) -> Option<String> {
-    use chrono::Timelike;
-    let time = crate::time::parse_naive_time(text)?;
-    time.with_nanosecond(time.nanosecond() / 1_000 * 1_000)
-        .map(|time| time.to_string())
 }
 
 /// The deduplication state of the repair this run performs.

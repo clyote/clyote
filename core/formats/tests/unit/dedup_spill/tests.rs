@@ -67,6 +67,7 @@ fn spilled_with(
     let result = deduplicate_spilled(
         &mut |_| Ok(candidates.next()),
         primary_key,
+        &crate::dedup::KeyColumns::default(),
         cursor,
         max_records,
         max_bytes,
@@ -545,6 +546,7 @@ fn a_committed_object_spills_and_merges_the_same_winners_in_every_format() {
             .deduplicate_stream(
                 0,
                 &id_key(),
+                &crate::dedup::KeyColumns::default(),
                 None,
                 1_000,
                 &mut meter,
@@ -567,4 +569,41 @@ fn a_committed_object_spills_and_merges_the_same_winners_in_every_format() {
     }
     let first = first.unwrap();
     assert_eq!(first, rows);
+}
+
+#[test]
+fn the_spill_merge_reads_a_key_by_its_column_type() {
+    let schema = json!({"type": "object", "properties": {
+        "at": {"type": "string", "format": "date-time"}
+    }});
+    let root = scratch_root();
+    let config = DedupSpill {
+        dir: root.clone(),
+        max_bytes: 1 << 30,
+    };
+    let mut session = SpillSession::create(&config, "typed-key").unwrap();
+    let mut meter = RetainedMeter::new(usize::MAX);
+    let mut candidates = [
+        (json!({"at": "2026-01-01T00:00:00Z"}), false),
+        (json!({"at": "2026-01-01T02:00:00.000+02:00"}), true),
+    ]
+    .into_iter()
+    .map(|(row, current_run)| (serde_json::to_vec(&row).unwrap(), current_run));
+    let winners = deduplicate_spilled(
+        &mut |_| Ok(candidates.next()),
+        &[vec!["at".to_owned()]],
+        &crate::dedup::KeyColumns::of(&schema),
+        None,
+        10,
+        1 << 20,
+        &mut session,
+        &mut meter,
+        &mut NoopDeduplicationProgress,
+        TINY,
+        &mut |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(winners, 1);
+    drop(session);
+    fs::remove_dir_all(&root).unwrap();
 }

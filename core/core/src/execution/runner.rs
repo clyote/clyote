@@ -26,6 +26,7 @@ mod async_retriever;
 mod buffer;
 mod checkpoints;
 mod continuation;
+mod cursor_values;
 mod file_landing;
 mod helpers;
 mod parallel_partitions;
@@ -52,7 +53,7 @@ mod window;
 mod window_partial;
 pub(super) use async_cleanup::{AsyncCleanupRequest, run_async_cleanups};
 use helpers::{deep_merge_json, replace_json_path, value_at_path};
-pub use report::{CursorBeyondCeiling, PartitionEvictions};
+pub use report::{CursorBeyondCeiling, CursorValues, PartitionEvictions};
 pub use report::{ExecutionReport, PARTITION_STATE_EVICTION_WARNING, RepairRunReport, RepairStop};
 use shared_lease::SharedLease;
 
@@ -388,33 +389,12 @@ impl ExecutionPlan {
                         buffer::Event::Complete(output) => {
                             http_sink.api_pages(output.boundary.0, output.report.pages);
                             boundary.insert(output.boundary.0, output.boundary.1);
-                            report.requests += output.report.requests;
-                            report.pages += output.report.pages;
-                            report.records += output.report.records;
-                            report.response_bytes += output.report.response_bytes;
-                            report.partitions += output.report.partitions;
-                            report.retries += output.report.retries;
-                            report.merge_credentials(&output.report);
-                            report.merge_conditional(&output.report);
-                            report.merge_ignored(&output.report);
-                            report.incomplete_sampling |= output.report.incomplete_sampling;
-                            report.checked_streams += output.report.checked_streams;
-                            report.schemas_validated += output.report.schemas_validated;
-                            report.merge_schema_observations(&output.report);
-                            report.merge_nulled_values(&output.report.nulled_values);
-                            for (stream, evictions) in output.report.partition_evictions_by_stream {
-                                report.record_partition_evictions(stream, evictions);
-                            }
-                            for (stream, beyond) in output.report.cursor_beyond_by_stream {
-                                report.record_cursor_beyond(stream, beyond);
-                            }
                             // The worker's sink is its buffer: a stream that stopped at its soft
                             // stop tells the run's own sink here.
-                            for (stream, windows_left) in output.report.soft_stops {
-                                report.soft_stops.insert(stream, windows_left);
-                                report.windows_remaining = true;
+                            for &stream in output.report.soft_stops.keys() {
                                 http_sink.windows_remaining(stream);
                             }
+                            report.merge_worker(output.report);
                             for (index, state) in output.cursor_candidates {
                                 cursor_candidates.insert(index, state);
                             }
@@ -1133,9 +1113,6 @@ impl ExecutionPlan {
                     if matches!(mode, Mode::Check) {
                         runner.report.checked_streams += 1;
                     }
-                    if runner.report.incomplete_sampling && !matches!(mode, Mode::Check) {
-                        break;
-                    }
                 }
                 if let (Some(dest), Some(src)) = (
                     repair_source_count.as_mut(),
@@ -1251,14 +1228,17 @@ impl ExecutionPlan {
                 sink.partition_states_evicted(*index, evictions.total());
                 sink.partition_state_evictions(*index, *evictions);
             }
+            for (&index, seen) in &report.cursor_values_by_stream {
+                self.note_cursor_values(index, seen, &cursor_states_for_kinds, now);
+            }
             for (index, beyond) in &report.cursor_beyond_by_stream {
                 sink.cursor_beyond_ceiling(*index, *beyond);
             }
-            for (&index, (evidence, short_page)) in &report.more_pages_by_stream {
+            for (&index, (evidence, ended)) in &report.more_pages_by_stream {
                 crate::more_pages::note(crate::more_pages::MorePages {
                     stream: self.streams[index].metric_stream.clone(),
                     evidence: evidence.clone(),
-                    short_page: *short_page,
+                    ended: *ended,
                 });
             }
             for (index, classes) in &report.ignored_responses_by_stream {

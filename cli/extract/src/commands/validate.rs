@@ -32,6 +32,19 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination keeps no record a changed `protect` is compared with.
     #[serde(skip_serializing_if = "Option::is_none")]
     protect_notice: Option<String>,
+    /// Present only when the declared formats of a cursor show records lost or written again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
+}
+
+/// What the cursor formats of `loaded` already show, in the words of a run's warnings.
+fn cursor_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
+    loaded
+        .plan
+        .cursor_format_warnings()
+        .iter()
+        .map(clyote_core::cursor_notes::CursorNote::message)
+        .collect()
 }
 
 /// The one line about the stages of `document` that `wanted` keeps and whose tables never lose a
@@ -297,7 +310,8 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                 && loaded.plan.insecure_http_hosts().is_empty()
                 && loaded.plan.interval_shorter_than_deadline().is_none()
                 && !is_experimental(&loaded.destination_type)
-                && loaded.plan.protection().is_empty() =>
+                && loaded.plan.protection().is_empty()
+                && cursor_warnings(&loaded).is_empty() =>
         {
             println!(
                 "{}",
@@ -317,6 +331,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                     kept_rows_notice: kept,
                     protected: super::protected::streams(&loaded),
                     protect_notice: super::protected::unrecorded(&loaded),
+                    warnings: cursor_warnings(&loaded),
                 })
                 .expect("report serializes")
             );
@@ -329,6 +344,7 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                 super::protected::warnings(&loaded),
             ]
             .concat();
+            let warnings = cursor_warnings(&loaded);
             let report = loaded.report;
             println!("{} selected.", counted(report.selected_streams, "stream"));
             println!("Source type: {}", report.source_type);
@@ -397,6 +413,9 @@ pub(crate) fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>)
                 println!(
                     "Warning: interval_seconds ({interval}s) is shorter than the run deadline ({deadline}s); starts while a previous run is still active will be skipped."
                 );
+            }
+            for warning in warnings {
+                println!("Warning: {warning}");
             }
             if is_experimental(&loaded.destination_type) {
                 println!("Notice: {}", experimental_notice(&loaded.destination_type));

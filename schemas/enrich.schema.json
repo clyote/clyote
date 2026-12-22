@@ -508,8 +508,7 @@
             "additionalProperties": false,
             "required": [
               "primary_key",
-              "operations",
-              "schema"
+              "operations"
             ],
             "properties": {
               "primary_key": {

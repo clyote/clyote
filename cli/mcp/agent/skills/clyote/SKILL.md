@@ -21,8 +21,8 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 2. Write the manifest: `clyote create manifest NAME --from-openapi <file or URL>` when there is an OpenAPI 3 document, else `clyote create manifest NAME --url <base URL> --stream orders=orders`. Pass `--offline`: without it the command reads the API at once, and the person has not yet seen the hosts. It never replaces an existing manifest without `--force`. The `create_manifest` tool returns the YAML instead: save it at the path above, and ask before you save over a manifest that exists.
 3. Connect it: `clyote create pipeline NAME --source <manifest> --destination <destination>`. At a terminal it asks what is missing. A secret is a reference such as `env:API_TOKEN`, never a value.
 4. When the person has agreed to the hosts, `clyote detect pagination <manifest>`, then `clyote infer schema <manifest>`. Each completes the manifest: it adds what a stream lacks, keeps what one declares and keeps your comments. `--force` replaces; use it only when the person asks. The tools of these names take `pipeline`, or `manifest` with its `source_value` and `source_secret`, and write nothing: save what they return.
-5. `clyote validate NAME`, then `clyote sample NAME`. A sample reads from the API and writes nothing to the destination.
-6. Compare the record count with what the API documents. A count equal to one page usually means pagination is missing.
+5. `clyote validate NAME`, then `clyote sample NAME`. A sample reads from the API and writes nothing to the destination. It reads one page by default, so its count is not the number of records the API holds; `--pages 2` shows whether a second page is read.
+6. After a run, compare the record count with what the API documents. A count equal to one page usually means pagination is missing.
 7. `clyote check NAME` reaches the source and the destination. `clyote run NAME --plan` says what a run would do; `clyote run NAME` does it; `clyote status NAME` shows the result.
 
 A command takes the name of a pipeline, or the path of its YAML file. So does the `pipeline` argument of a tool, and the file must be inside the working directory; every other path argument is a path inside it.
@@ -86,6 +86,10 @@ enrich:
 ## When something fails
 
 Read the code, the file, the key (a path such as `/streams/0/path`) and the hint (a tool gives them in `cause`), change that key, and validate again. `clyote explain <CODE>` says what a code means. Do not repeat a failed run unchanged, and do not replay a run whose commit outcome is unknown.
+
+## What reaches your context
+
+`sample` with `show`, `export` and `query` put real rows, which may hold personal data, in the context of the model you run on. Ask the person before you read rows of data that may be personal, read no more than the question needs, and prefer a count or a sum to the rows.
 
 ## Ask the person first
 

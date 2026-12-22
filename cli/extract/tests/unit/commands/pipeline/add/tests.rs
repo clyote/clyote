@@ -95,6 +95,25 @@ fn a_planned_stage_works_on_a_folder_that_cannot_be_written() {
 }
 
 #[test]
+fn a_stage_reads_only_the_streams_the_pipeline_selects() {
+    let bundle = Bundle::new();
+    // A second stream of the source that the Pipeline does not select, with no primary key.
+    let manifest = bundle.0.join("manifests/pokeapi/manifest.yaml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    text.push_str(
+        "  - name: berry\n    path: berry\n    method: GET\n    records_path:\n      - results\n    schema:\n      type: object\n",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    std::fs::remove_file(bundle.0.join("product.lock")).unwrap();
+
+    let done = add(&arguments(&["--plan"]), &bundle.pipeline()).map_err(|p| p[0].text());
+
+    let lines = done.unwrap().planned.expect("a plan holds the lines");
+    assert!(lines.contains("stream: pokemon"), "{lines}");
+    assert!(!lines.contains("berry"), "{lines}");
+}
+
+#[test]
 fn a_written_stage_leaves_no_temporary_file() {
     let bundle = Bundle::new();
     let mut expected: Vec<PathBuf> = listing(&bundle.0).into_keys().collect();

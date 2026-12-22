@@ -10,7 +10,8 @@ use std::io::IsTerminal;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clyote_core::product::event::{
-    MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES, RUN_START_FAILED, RUN_TERMINAL,
+    CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
+    RUN_START_FAILED, RUN_TERMINAL,
 };
 use clyote_core::{Diagnostic, diagnostic_explain_line, diagnostic_registry};
 use serde_json::Value;
@@ -157,8 +158,9 @@ fn paint(word: &str, tone: Tone, colour: bool) -> String {
 }
 
 /// The events whose content the command's own output already says.
-const SAID_BY_THE_COMMAND: [&str; 5] = [
+const SAID_BY_THE_COMMAND: [&str; 6] = [
     MORE_PAGES,
+    CURSOR_WARNING,
     RUN_LIFECYCLE,
     RUN_TERMINAL,
     RUN_START_FAILED,
@@ -201,11 +203,16 @@ pub fn line_of(event: &Value) -> Option<String> {
         .filter_map(text)
         .collect();
     let label = painted(label, tone, std::io::stderr().is_terminal());
-    Some(if why.is_empty() {
+    let mut line = if why.is_empty() {
         format!("{label} {what}")
     } else {
         format!("{label} {what}: {}", why.join(", "))
-    })
+    };
+    // An event that says what to change, such as the limit a run stopped at.
+    if let Some(remedy) = text("remedy") {
+        line.push_str(&format!("\n  What to do: {remedy}"));
+    }
+    Some(line)
 }
 
 /// `1 record`, `2 records`.

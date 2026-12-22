@@ -288,7 +288,7 @@ It is read-only and never starts a run (unlike `POST /run`). It has the same aut
 
 ## What the hosted job checks
 
-[`.github/workflows/orchestrators.yml`](../../.github/workflows/orchestrators.yml) runs on a hosted runner when a file under `deploy/orchestrators/`, the example files it names, this page or [dbt](dbt.md) changes. It has ten jobs.
+[`.github/workflows/orchestrators.yml`](../../.github/workflows/orchestrators.yml) runs on a hosted runner when a file under `deploy/orchestrators/`, the example files it names, this page or [dbt](dbt.md) changes. It has ten jobs. The examples are written for, and checked with, Airflow 3.4.1, Dagster 1.13.35 and Prefect 3.9.8. The Airflow files import from `airflow.sdk`, which Airflow 2 does not have.
 
 | Job | What it shows |
 |---|---|

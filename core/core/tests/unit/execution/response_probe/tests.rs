@@ -88,3 +88,25 @@ fn insert_sparse_builds_and_merges_objects_along_a_path() {
     insert_sparse(&mut scalar, &path(&["a"]), json!(1));
     assert_eq!(scalar, json!({"a": 1}));
 }
+
+#[test]
+fn paths_laid_over_an_envelope_keep_both() {
+    let trie = ProbeSet::new(vec![path(&["meta", "next"]), path(&["links"])])
+        .with_envelope(1)
+        .trie();
+    let ProbeNode::Paths { named, rest } = &trie else {
+        panic!("{trie:?}");
+    };
+    // A path that ends at a key keeps it whole; one that goes on keeps the envelope beside it.
+    assert_eq!(named["links"], ProbeNode::Capture);
+    assert!(matches!(&**rest, ProbeNode::Envelope(Some(_))));
+    let ProbeNode::Paths { named, rest } = &named["meta"] else {
+        panic!("{trie:?}");
+    };
+    assert_eq!(named["next"], ProbeNode::Capture);
+    // Its other keys are walked as the envelope was, one level further down.
+    assert_eq!(
+        **rest,
+        ProbeNode::Envelope(Some(Box::new(ProbeNode::Envelope(None))))
+    );
+}

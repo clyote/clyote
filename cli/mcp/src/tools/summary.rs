@@ -18,6 +18,8 @@ pub(super) const DETAILS: &str = "details";
 
 /// The code of a run whose extraction committed and a stage failed.
 const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code of `status` and its like where no run has written yet.
+const NOTHING_COMMITTED: &str = "pipeline_not_found";
 /// The code of a run of an enrich stage that was not allowed to spend.
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
 /// The codes of a secret that the command could not read.
@@ -197,6 +199,40 @@ pub(super) fn summarize(
     }
 }
 
+/// Where `next` sends the agent to `status` and that tool does not read the destination, name the
+/// command the person runs instead.
+pub(super) fn status_for_the_person(
+    root: &Path,
+    arguments: &Map<String, Value>,
+    reply: &mut Reply,
+) {
+    let Some(pipeline) = arguments.get("pipeline").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(body) = reply.body.as_object_mut() else {
+        return;
+    };
+    let asks_status = body
+        .get("next")
+        .and_then(Value::as_str)
+        .is_some_and(|next| next.contains("Call status"));
+    if !asks_status || !crate::confine::status_refuses(&root.join(pipeline)) {
+        return;
+    }
+    let first = if body.get("status") == Some(&Value::from("timed_out")) {
+        "Do not run again yet, as the run may have written. The person checks it"
+    } else {
+        "The person sees what is committed"
+    };
+    let cli = clyote_core::product::binary::CLI;
+    body.insert(
+        "next".to_owned(),
+        Value::from(format!(
+            "{first} with `{cli} status {pipeline}`: the `status` tool does not read this destination."
+        )),
+    );
+}
+
 /// Name each stream of a run or a sample as `stream` arguments take it, in place of the key its
 /// commit record holds: where it is a value, and where it names an entry. The rows are the
 /// Pipeline's own and are left as they are.
@@ -239,7 +275,8 @@ fn label_keys(value: &mut Value) {
 }
 
 /// What the agent decides on of each stage of a run or of its plan: its status or ceiling, the
-/// code of a failure, the host its rows go to and the command that continues it.
+/// code of a failure, the host its rows go to, what of a row it sends and the command that
+/// continues it.
 fn stages(body: &Value) -> Option<Value> {
     let listed: Vec<Value> = body["output"]["stages"]
         .as_array()?
@@ -255,6 +292,7 @@ fn stages(body: &Value) -> Option<Value> {
                 ("runs", "runs"),
                 ("ceiling", "ceiling"),
                 ("host", "host"),
+                ("sends", "sends"),
                 ("command", "command"),
             ] {
                 if let Some(value) = entry.get(from).filter(|value| !value.is_null()) {
@@ -500,7 +538,9 @@ fn next(
     }
     let usual = usual?;
     Some(match arguments.get("name").and_then(Value::as_str) {
-        Some(manifest) if name == "create_manifest" => usual.replace("<name>", manifest),
+        Some(named) if matches!(name, "create_manifest" | "create_pipeline") => {
+            usual.replace("<name>", named)
+        }
         _ => usual.to_owned(),
     })
 }
@@ -525,16 +565,21 @@ fn usual_next(
             "Nothing was written. Ask the person before the call without `plan`."
         }
         ("confirm_required", _) if approximate(body) => {
-            "Nothing ran. Tell the person the host in `stages` and that it may cost about the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+            "Nothing ran. Tell the person the host in `stages`, what each row `sends` there and that it may cost about the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
         }
         ("confirm_required", _) => {
-            "Nothing ran. Tell the person the host in `stages` and that it may cost at most the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
+            "Nothing ran. Tell the person the host in `stages`, what each row `sends` there and that it may cost at most the `ceiling` there; with their yes, call again with `confirm` set to `confirm_required`, and `max_runs`."
         }
         ("busy", _) => {
             "Another run holds a stage, so it did not run here. Call run again later, with `stage` naming it."
         }
         ("failed", "run") if any_stage(body, "failed") => {
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
+        }
+        ("failed", "status" | "list_runs" | "show_state")
+            if output_codes(body).contains(&NOTHING_COMMITTED) =>
+        {
+            "Nothing is committed yet: no run has written to this destination. A run writes: validate and sample first, then ask the person."
         }
         ("failed", _) => "Fix the cause, then call this tool again.",
         ("ok", "export") if body["not_reached"].is_array() => {
@@ -599,7 +644,7 @@ fn usual_next(
             "Nothing was written. Call again without `plan` to create the pipeline."
         }
         ("ok", "create_pipeline") if planned => {
-            "Nothing was written. `content` holds the Pipeline: the person creates it with create pipeline."
+            "Nothing was written. `content` holds the Pipeline: save it yourself with your file tools as pipelines/<name>/pipeline.yaml, or the person creates it with create pipeline."
         }
         ("ok", "create_pipeline" | "create_stage") => "Call validate, then sample.",
         ("ok", "validate") => "Call sample.",
@@ -689,11 +734,12 @@ mod tests {
             "plan": true,
             "stages": [{"stage": "b", "tool": "enrich", "runs": true,
                         "ceiling": {"max_tokens": 10, "max_usd": 1.0},
-                        "host": "models.example"}],
+                        "host": "models.example", "sends": ["plan", "email"]}],
         }});
         let result = summarized("run", json!({"with_enrich": true}), plan.clone(), false);
         assert_eq!(result["status"], "confirm_required");
         assert_eq!(result["stages"][0]["host"], "models.example");
+        assert_eq!(result["stages"][0]["sends"], json!(["plan", "email"]));
         let next = result["next"].as_str().unwrap();
         assert!(next.starts_with("Nothing ran."), "{result}");
         assert!(next.contains("at most"), "{result}");
@@ -735,7 +781,63 @@ mod tests {
     }
 
     #[test]
+    fn status_before_a_first_run_says_that_nothing_is_committed() {
+        let body = json!({"exit_code": 2, "output": {"code": "pipeline_not_found"}});
+        let read = summarized("status", json!({}), body, true);
+        let next = read["next"].as_str().unwrap();
+        assert!(next.starts_with("Nothing is committed yet"), "{next}");
+    }
+
+    #[test]
+    fn a_destination_status_does_not_read_is_checked_by_the_person() {
+        let dir = std::env::temp_dir().join(format!("clyote-mcp-next-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, destination) in [("remote.yaml", "postgres"), ("local.yaml", "local")] {
+            std::fs::write(
+                dir.join(file),
+                format!("destination: {{manifest: {destination}}}\n"),
+            )
+            .unwrap();
+        }
+        let after = |file: &str, status: &str| {
+            let mut reply = Reply {
+                body: json!({"status": status, "next": "Call status before running again."}),
+                is_error: false,
+            };
+            let arguments = json!({ "pipeline": file });
+            status_for_the_person(&dir, arguments.as_object().unwrap(), &mut reply);
+            reply.body["next"].as_str().unwrap().to_owned()
+        };
+        let refused = after("remote.yaml", "timed_out");
+        assert!(refused.contains("status remote.yaml`"), "{refused}");
+        assert!(refused.starts_with("Do not run again yet"), "{refused}");
+        assert_eq!(
+            after("local.yaml", "ok"),
+            "Call status before running again."
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_planned_stage_says_that_nothing_was_written() {
+        // Without effects the agent has the whole document and says where it goes.
+        let mut reply = Reply {
+            body: json!({"exit_code": 0, "output": {"plan": true, "content": "id: shop"}}),
+            is_error: false,
+        };
+        summarize(
+            "create_pipeline",
+            false,
+            false,
+            json!({"name": "shop", "plan": true}).as_object().unwrap(),
+            &EnrichStages::default(),
+            &mut reply,
+        );
+        let next = reply.body["next"].as_str().unwrap().to_owned();
+        assert!(
+            next.contains("save it yourself") && next.contains("pipelines/shop/pipeline.yaml"),
+            "{next}"
+        );
         let body = json!({"exit_code": 0, "output": {"plan": true, "content": "transform:"}});
         let planned = summarized("create_stage", json!({"plan": true}), body.clone(), false);
         assert!(

@@ -246,9 +246,8 @@ fn response_wait_refuses_unknown_fields() {
         panic!("an unknown wait field was admitted");
     };
     assert!(
-        errors
-            .iter()
-            .any(|e| e.code == "CLY-MANIFEST-INVALID" && e.path == "/streams/0/retry/backoff/0"),
+        errors.iter().any(|e| e.code == "CLY-MANIFEST-INVALID"
+            && e.path == "/streams/0/retry/backoff/0/from_response/unknown_wait_field"),
         "{errors:?}"
     );
 }

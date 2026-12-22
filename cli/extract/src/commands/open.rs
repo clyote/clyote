@@ -81,6 +81,20 @@ fn start(code: &str) -> OpenFailure {
     }
 }
 
+/// A start refused by the secret preflight, naming the variable when one is missing.
+fn secret_start(code: &str, plan: &clyote_core::execution::ExecutionPlan) -> OpenFailure {
+    let details = match code {
+        "CLY-SECRET-BACKEND-UNAVAILABLE" => {
+            super::composition::unset_env_secret(plan, "CLY-SECRET-BACKEND-UNAVAILABLE")
+        }
+        _ => None,
+    };
+    OpenFailure::Start {
+        code: code.to_owned(),
+        details,
+    }
+}
+
 /// Everything a run is built from.
 pub(crate) struct Opened<'a> {
     pub(crate) loaded: ValidatedConfiguration,
@@ -152,7 +166,7 @@ pub(crate) fn open_pipeline<'a>(open: &Open<'a>) -> Result<Opened<'a>, OpenFailu
     if (secrets.is_local() || control_database.is_some())
         && let Err(code) = secrets.preflight(&offline.plan)
     {
-        return Err(start(code));
+        return Err(secret_start(code, &offline.plan));
     }
     let runtime = clyote_core::destinations::runtime(&offline.destination_type);
     // The control bucket a run without a database names, as the runtime's rule reads it. A refused
@@ -208,7 +222,9 @@ pub(crate) fn open_pipeline<'a>(open: &Open<'a>) -> Result<Opened<'a>, OpenFailu
     } else {
         offline
     };
-    secrets.preflight(&loaded.plan).map_err(start)?;
+    secrets
+        .preflight(&loaded.plan)
+        .map_err(|code| secret_start(code, &loaded.plan))?;
     if let Some(runtime) = &runtime {
         runtime
             .verify_loaded(&loaded, prepared.as_ref())

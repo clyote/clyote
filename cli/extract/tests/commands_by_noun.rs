@@ -122,7 +122,7 @@ fn built_types() -> Vec<&'static str> {
     [
         ("bigquery", cfg!(feature = "bigquery")),
         ("duckdb", cfg!(feature = "duckdb")),
-        ("files", true),
+        ("files", clyote_destinations::READS_FILES),
         ("mssql", cfg!(feature = "mssql")),
         ("mysql", cfg!(feature = "mysql")),
         ("postgres", cfg!(feature = "postgres")),
@@ -663,5 +663,6 @@ fn a_local_manifest_of_a_source_type_shadows_it_only_with_another_kind() {
         shadows(&shipped.replace("orders", "invoices")),
         json!(false)
     );
-    assert_eq!(shadows(TICKETS), json!(true));
+    // A build without the files source ships no `files` manifest to shadow.
+    assert_eq!(shadows(TICKETS), json!(clyote_destinations::READS_FILES));
 }

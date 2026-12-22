@@ -202,8 +202,9 @@ pub use schema_observation::{
 };
 
 pub use runner::{
-    CursorBeyondCeiling, ExecutionOutcome, ExecutionReport, PARTITION_STATE_EVICTION_WARNING,
-    PartitionEvictions, RepairRunReport, RepairStop, SourceSampleOutcome,
+    CursorBeyondCeiling, CursorValues, ExecutionOutcome, ExecutionReport,
+    PARTITION_STATE_EVICTION_WARNING, PartitionEvictions, RepairRunReport, RepairStop,
+    SourceSampleOutcome,
 };
 pub use source_job::{
     AsyncPollResult, JobStatusMap, SourceJobIdentity, SourceJobRecord, SourceJobStatus,

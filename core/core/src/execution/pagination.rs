@@ -93,6 +93,8 @@ pub(super) struct PageState {
     reductions: u32,
     /// Times the same page was asked for again at the minimum size.
     floor_retries: u32,
+    /// The `stop_condition` of a cursor pagination ended it.
+    ended_by_stop: bool,
     /// The last [`TRAIL_DIGESTS`] token digests in arrival order: what a saved position keeps of
     /// `seen`, so a resumed run still refuses a short token loop.
     trail: Vec<[u8; 32]>,
@@ -154,6 +156,7 @@ impl PageState {
             size: None,
             reductions: 0,
             floor_retries: 0,
+            ended_by_stop: false,
             trail: Vec::new(),
         }
     }
@@ -593,6 +596,17 @@ impl Pagination {
         })
     }
 
+    /// Whether the pages are followed by a token each response gives.
+    pub(super) fn reads_tokens(&self) -> bool {
+        matches!(self.strategy, Strategy::Cursor { .. })
+    }
+
+    /// Whether the read of `state` ended because its response gave no next token: a cursor
+    /// pagination that its `stop_condition` did not end.
+    pub(super) fn ended_without_token(&self, state: &PageState) -> bool {
+        self.reads_tokens() && !state.ended_by_stop
+    }
+
     /// Whether the paginator counts pages of a size, so that a shorter page ends the read.
     pub(super) fn counts_by_size(&self) -> bool {
         matches!(self.strategy, Strategy::Increment { .. }) && self.size.is_some()
@@ -859,6 +873,7 @@ impl Pagination {
         if let Some(stop) = stop
             && stop_holds(&stop.page_value(context, &page)?)
         {
+            state.ended_by_stop = true;
             return Ok(false);
         }
         let token = value.page_value(context, &page)?;

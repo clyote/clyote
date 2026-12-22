@@ -320,7 +320,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
         "the stage the guide shows is not in the file:\n{pipeline}"
     );
     assert_eq!(
-        scratch.document("pipelines/pokeapi-raw/sql/pokemon.sql"),
+        scratch.document("pipelines/pokeapi-raw/sql/pokemon_clean.sql"),
         blocks(derived, "sql")[0]
     );
 
