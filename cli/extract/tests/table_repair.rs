@@ -20,7 +20,7 @@
 //!
 //! Every backend runs the same scenario:
 //! 1. A live run seeds six days of two rows each and sets the live cursor.
-//! 2. `repair plan --count metadata` counts the rows per day in the table, with no request.
+//! 2. `repair --plan --count metadata` counts the rows per day in the table, with no request.
 //! 3. A repair of the middle day with `--dedup replace` replaces that day only: a row the source no
 //!    longer has goes, a changed row changes, a new row arrives, and the other days stay.
 //! 4. The same repair again changes nothing.
@@ -567,10 +567,9 @@ output:
     }
 
     /// The arguments of a repair of an `append_deduped` stream, which takes no `--dedup`.
-    fn merge_args<'a>(verb: &'a str, from: &'a str, to: &'a str) -> Vec<&'a str> {
-        vec![
+    fn merge_args<'a>(operation: &str, from: &'a str, to: &'a str) -> Vec<&'a str> {
+        let mut args = vec![
             "repair",
-            verb,
             "--pipeline",
             "pipelines/table-repair/pipeline.yaml",
             "--stream",
@@ -582,13 +581,19 @@ output:
             "--step",
             "P1D",
             "--json",
-        ]
+        ];
+        args.extend((operation == "plan").then_some("--plan"));
+        args
     }
 
-    fn repair_args<'a>(verb: &'a str, from: &'a str, to: &'a str, dedup: &'a str) -> Vec<&'a str> {
-        vec![
+    fn repair_args<'a>(
+        operation: &str,
+        from: &'a str,
+        to: &'a str,
+        dedup: &'a str,
+    ) -> Vec<&'a str> {
+        let mut args = vec![
             "repair",
-            verb,
             "--pipeline",
             "pipelines/table-repair/pipeline.yaml",
             "--stream",
@@ -602,7 +607,9 @@ output:
             "--step",
             "P1D",
             "--json",
-        ]
+        ];
+        args.extend((operation == "plan").then_some("--plan"));
+        args
     }
 }
 
@@ -647,7 +654,7 @@ fn run_scenario(db: &mut dyn Db) {
     let requests = api.requests();
     let (code, plan, err) = ws.exec(&[
         "repair",
-        "plan",
+        "--plan",
         "--pipeline",
         "pipelines/table-repair/pipeline.yaml",
         "--stream",
@@ -686,8 +693,8 @@ fn run_scenario(db: &mut dyn Db) {
         "{label}: {repair} {err} rows={:?} list={:?}",
         db.rows(),
         ws.exec(&[
-            "repair",
             "list",
+            "repairs",
             "--pipeline",
             "pipelines/table-repair/pipeline.yaml",
             "--json"
@@ -866,11 +873,11 @@ fn run_scenario(db: &mut dyn Db) {
     );
 }
 
-/// The `repair list --json` entries of the pipeline.
+/// The `list repairs --json` entries of the pipeline.
 fn listed(ws: &Workspace) -> Value {
     ws.exec(&[
-        "repair",
         "list",
+        "repairs",
         "--pipeline",
         "pipelines/table-repair/pipeline.yaml",
         "--json",
@@ -942,10 +949,10 @@ fn run_recovery_scenario(db: &mut dyn Db) {
     let id = entries[0]["id"].as_str().expect("repair id").to_owned();
     let (code, abandoned, err) = ws.exec(&[
         "repair",
-        "abandon",
+        "--abandon",
+        &id,
         "--pipeline",
         "pipelines/table-repair/pipeline.yaml",
-        &id,
         "--json",
     ]);
     assert_eq!(code, Some(0), "{label}: abandon: {abandoned} {err}");
@@ -2067,7 +2074,7 @@ fn duckdb_repair_of_an_append_deduped_stream_merges_each_window_by_the_streams_o
     // The plan takes no row filter for this write mode, and says where its default comes from.
     let (code, plan, err) = ws.exec(&[
         "repair",
-        "plan",
+        "--plan",
         "--pipeline",
         "pipelines/table-repair/pipeline.yaml",
         "--stream",
@@ -2588,10 +2595,10 @@ fn proof_plan_list_abandon(db: &mut dyn Db) {
 
     let (code, abandoned, err) = ws.exec(&[
         "repair",
-        "abandon",
+        "--abandon",
+        &id,
         "--pipeline",
         "pipelines/table-repair/pipeline.yaml",
-        &id,
         "--json",
     ]);
     assert_eq!(code, Some(0), "{label}: abandon: {abandoned} {err}");

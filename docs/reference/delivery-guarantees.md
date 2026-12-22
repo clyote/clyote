@@ -836,7 +836,7 @@ Cells read yes, no, or condition. A condition names what must hold.
 | `state` (reset) | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) | yes (`--pipeline`) |
 | `serve` | yes | yes (readiness checks only; maintenance passes are Cloud Storage only) | yes (as for S3) | yes (as for S3) |
 
-`status`, `state reset`, `history` (`audit`, `index`) and `serve` open the commit
+`status`, `reset state`, `history` (`audit`, `index`) and `serve` open the commit
 control store through the destination contract (`open_control`) for every registered destination
 type (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`, `postgres`, `mysql`,
 `mssql`, `snowflake` and `redshift`) in builds that compile that adapter. `bigquery` and `databricks` read their control
@@ -905,7 +905,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   after `lease_deadline`; the next run starts from the state that the commit
   pointer holds.
 - **`clyote status` reads every compiled destination through `--pipeline`.** `clyote status`,
-  `clyote state reset`, `clyote serve`, and `clyote ops history` open the
+  `clyote reset state`, `clyote serve`, and `clyote ops history` open the
   destination's commit control store through the destination contract for every adapter compiled
   into the binary (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`,
   `postgres`, `mysql`, `mssql`, `snowflake`, and `redshift`).
@@ -929,7 +929,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   would read the delivered page again. The run fails before it reads the halves
   and ends with `CLY-EXECUTION-REQUEST-WINDOW-SPLIT-AFTER-DELIVERY`. This holds
   for every write mode, including `append_deduped` and `overwrite_deduped`, and
-  for `clyote read`. A deduplicating mode reduces by the primary key of the
+  for `clyote sample --all`. A deduplicating mode reduces by the primary key of the
   destination. The request interval does not decide that key, so the repeat is
   not known to be absorbed. A window that the source splits before it delivers a
   page is split and read as usual. To fix the failure, narrow the request window

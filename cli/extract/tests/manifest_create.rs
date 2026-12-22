@@ -1,8 +1,9 @@
 #![cfg(all(feature = "http", feature = "localfs"))]
 //! `clyote create manifest` through the binary: the manifest it writes goes the whole way a first
 //! connector goes, against a local server that answers on `127.0.0.1` (the Pipeline lists that
-//! host in `network.insecure_http_hosts`, as a test of plain HTTP must): `pipeline create` with a
-//! local destination, `detect pagination`, `infer schema`, `validate`, `check` and `sample`. Every command runs under a hard timeout.
+//! host in `network.insecure_http_hosts`, as a test of plain HTTP must): `create pipeline` with a
+//! local destination, `detect pagination`, `infer schema`, `validate`, `check`
+//! and `sample --all`. Every command runs under a hard timeout.
 //!
 //! The API, its host and its fields are invented.
 
@@ -364,7 +365,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     let checked = clyote(&workspace, &["check", "--pipeline", PIPELINE, "--json"]);
     succeeded(&checked, "check");
     let read = clyote(&workspace, &["sample", "--all", "--pipeline", PIPELINE]);
-    let output = succeeded(&read, "sample");
+    let output = succeeded(&read, "sample --all");
     let records = String::from_utf8_lossy(&read.stdout)
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())

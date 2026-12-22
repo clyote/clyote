@@ -70,14 +70,14 @@ A rerun with the same `--idempotency-key` returns the stored outcome (`"reused":
 
 ## Export committed data
 
-Because a local store keeps objects under hashed names with a 20-byte header, use `clyote ops export` to inspect or extract committed rows without modifying the store. It is part of the `clyote` executable (`clyote ops export` is the same command), run from the same bundle:
+Because a local store keeps objects under hashed names with a 20-byte header, use `clyote export` to inspect or extract committed rows without modifying the store. It is part of the `clyote` executable (`clyote export` is the same command), run from the same bundle:
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
-clyote ops export --pipeline pipelines/pokeapi-raw/pipeline.yaml --jsonl --max-records 5
+clyote export --pipeline pipelines/pokeapi-raw/pipeline.yaml --jsonl --max-records 5
 
 # Copy each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file, one folder per stream
-clyote ops export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exported
+clyote export --pipeline pipelines/pokeapi-raw/pipeline.yaml --out ./exported
 ```
 
 `--stream <name>` limits either mode to one committed stream (an unknown stream exits 64 and lists the streams that exist). `--out` verifies each part's generation, size, and SHA-256 digest, strips the store header, refuses to overwrite an existing file, and prints a summary of streams, parts, bytes, and committed records. Use an output directory outside the store. `--jsonl` writes only JSON Lines to standard output in a stable order. A pipeline with no commit yet exits 1 (`pipeline_not_found`), which is what both commands print before step 3 has run.
@@ -272,9 +272,9 @@ The argument is written out in the [crate documentation](../../adapters/local/sr
   missing or behind its objects, and a damaged object file, instead of guessing.
 - **A store, not a tree.** Objects are kept under hashed file names so that any object name is a safe file name on
   every file system. The `file://` URIs name objects; they are not paths to open in other tools. Read the data with
-  `clyote ops export` or with `clyote transform`.
+  `clyote export` or with `clyote transform`.
 - **Throughput.** Each write syncs the file and the directory, so a local run is bound by the speed of `fsync`, not
   of the network.
 - **Not supported for a local destination:** Iceberg tables, domain events and `clyote ops repartition`. `clyote status`,
-  `clyote state reset` and `clyote ops gc` work on it; the [destination page](../reference/destinations/local.md) lists
+  `clyote reset state` and `clyote ops gc` work on it; the [destination page](../reference/destinations/local.md) lists
   the operations. Staged objects of an interrupted run stay in the directory until `clyote ops gc --delete` removes them.

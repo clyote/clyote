@@ -135,7 +135,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote enrich help` | `enrich_help` |
 | `clyote ops attachments inventory` | `ops_attachments_inventory` |
 | `clyote ops attachments sync` | `ops_attachments_sync` |
-| `clyote ops export` | `ops_export` |
+| `clyote export` | `ops_export` |
 | `clyote ops flat-parts` | `ops_flat_parts` |
 | `clyote ops gc` | `ops_gc` |
 | `clyote ops history audit` | `ops_history_audit` |

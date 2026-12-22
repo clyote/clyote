@@ -19,29 +19,49 @@ and the MCP server. The last four are `clyote transform ...`, `clyote enrich ...
 | 75 | A run was refused because another run holds the pipeline (`pipeline_active`): nothing started, so retry later with the same idempotency key. |
 | 101 | An uncaught panic on the main thread. It writes `clyote_panic` on standard error and stores no outcome; the run's lease expires and a later run recovers it. |
 
-## Commands by noun
+## The commands
 
-Reading and creating are separate commands, grouped by the noun they act on. Each operation has one
-path. Every command below takes the global `--json`.
+A command is `clyote <verb> [thing] [name] [options]`: one verb for each action, and without a thing
+the verb acts on a pipeline. Every command takes the global `--json`.
 
 | Command | What it does | Writes |
 |---|---|---|
-| `clyote source list [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. A local manifest under a shipped id with other bytes is marked as shadowing the shipped one. | nothing |
-| `clyote source describe <id> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. Offline. | nothing |
-| `clyote create manifest <id>[@<version>] --from-registry [--dir DIR] [--force] [--plan]` | Download one published version of an official manifest into `manifests/<id>/manifest.yaml` of the bundle. See [`create manifest --from-registry`](#clyote-create-manifest---from-registry). | `manifests/<id>/manifest.yaml` |
-| `clyote destination list` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
-| `clyote destination describe <id>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
-| `clyote destination check --pipeline <file> [--timeout-seconds N]` | Loads the Pipeline as `validate` does, then checks access to the destination it names without publishing records. | nothing |
-| `clyote pipeline list [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
-| `clyote create pipeline [NAME]` | Connects a source to a destination (below). Offline for a manifest that exists; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml`, `product.lock` |
+| `clyote create pipeline [NAME]` | Connects a source to a destination ([below](#clyote-create-pipeline)). Offline for a manifest that exists; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml`, `product.lock` |
+| `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest from flags; `--from-openapi FILE\|URL` derives it from an OpenAPI 3 document instead. | `manifests/<name>/manifest.yaml`, or `--out` |
+| `clyote create manifest <name>[@<version>] --from-registry [--dir DIR] [--force] [--plan]` | Downloads one published version of an official manifest into the bundle. See [`clyote create manifest --from-registry`](#clyote-create-manifest---from-registry). | `manifests/<name>/manifest.yaml` |
+| `clyote create stage [name] --pipeline P --kind transform\|enrich` | Adds one stage to a Pipeline; `--plan` writes nothing. | the Pipeline, and a transform's SQL files |
+| `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the bundle: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
+| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the bundle. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one and `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list). With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`). The versions come from the index this binary embeds; the command sends no request. A local manifest under a shipped id with other bytes is marked as shadowing the shipped one. | nothing |
+| `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
+| `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes. It reads the source. | nothing |
+| `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
+| `clyote list repairs [pipeline]` | The open and complete repairs of a pipeline ([repair](repair.md)). | nothing |
+| `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, and the checks. Offline; a file path works too. | nothing |
+| `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. Offline. | nothing |
+| `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
+| `clyote show state [pipeline]` | The committed state of each stream. | nothing |
+| `clyote show run <run-id> [--pipeline P]` | One run; the file of a run record works too. | nothing |
+| `clyote detect pagination <name> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
+| `clyote infer schema <name>` | Infers each stream's schema from a sample of the API of a manifest; `--plan` writes nothing. | the manifest |
+| `clyote validate [pipeline\|file]` | Checks documents, offline. | nothing |
+| `clyote check [pipeline] [--only source\|destination] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. | nothing |
+| `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
+| `clyote run [pipeline]` | Runs a pipeline. | the destination |
+| `clyote serve` | Runs pipelines on their schedule, or when a request asks. | the destination |
+| `clyote status [pipeline]` | The last run of a pipeline. | nothing |
+| `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
+| `clyote repair [pipeline] --stream S --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
+| `clyote reset state [pipeline] --stream S` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. | the state |
 
 The bundle is the directory `--dir` names, default the current directory, with `manifests/` and
-`pipelines/` as its children.
+`pipelines/` as its children. An old command name, such as `pipeline create` or `dry-run`, is refused
+with exit code 64 and the command that replaces it.
 
 ## Naming a pipeline
 
-`run`, `validate`, `sample`, `check`, `discover`, `read`, `status`, `transform run`, `transform validate`,
-`enrich plan`, `enrich run` and `enrich validate` take the pipeline as an argument:
+`run`, `validate`, `check`, `sample`, `status`, `export`, `repair`, `reset state`, `show pipeline`,
+`show state`, `list streams`, `list runs` and `list repairs` take the pipeline as an argument, as do the
+`transform` and `enrich` commands that read one:
 
 ```sh
 clyote run orders
@@ -77,7 +97,7 @@ The word after `clyote` selects the surface; the process then is that command, w
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
 An option written before the word (`clyote --json transform ...`) is read by `clyote`, not passed on, and exits 64.
 
-`clyote --help` lists the commands under Start, Check, Run, Look, Operate and Agents. `clyote help --json`
+`clyote --help` lists the commands under Describe, Check, Run, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`transform run`), and marks
 with `experimental` a command that may change or go away. The `enrich` commands are experimental.
 
@@ -110,7 +130,7 @@ step, and its last line is ``Run `clyote explain <code>` for what this code mean
 when the error holds more than one code). A code that is not registered gets neither line. The JSON forms
 do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
 
-`clyote inspect --file <path>` prints what a manifest, a Pipeline or a run record holds, offline. For a
+`clyote show manifest <path>` prints what a manifest, a Pipeline or a run record holds, offline. For a
 Pipeline it prints the number of selected streams, the config as the source manifest's
 `config_normalization` leaves it (the normalized form that the checks and the run read, with every
 value that the manifest's `config_schema` marks secret shown as `[redacted]`) and the names of the
@@ -118,12 +138,9 @@ Pipeline's secret references; with `--json` these are the `config` and `secrets`
 reference itself is never printed.
 
 With an OpenTelemetry endpoint set, every command above except `help`, `completions`, `explain` and the four of the other surfaces (each of those reports for itself) is one span
-`clyote.<command path>` (`clyote.sample`, `clyote.state.show`), one `clyote.commands` count with its `operation`,
+`clyote.<command path>` (`clyote.sample`, `clyote.show.state`), one `clyote.commands` count with its `operation`,
 `outcome` and, for a failure, `code`, and one `clyote_command_finished` event; `run`, `serve` and `create manifest --from-registry`
-keep their own. `read`, `sample`, `check` and `discover` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
-
-A command that earlier versions had under another path (or in `clyote ops`: `history`, `gc`, `repartition`, `attachments`) leaves a hidden stub: it
-exits 2 with `CLY-COMMAND-MOVED` and names the path above that replaces it.
+keep their own, and `export` reports as `clyote ops`. `sample`, `check` and `list streams` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
 
 ## clyote create pipeline
 
@@ -200,7 +217,7 @@ What the command checks, before any file is written:
   with `CLY-VALUE-INVALID`.
 - **Every missing required value is named.** Without a terminal, or with `--yes`, each one is reported as
   `CLY-VALUE-REQUIRED` with the flag that gives it. With `--json` each diagnostic carries a `value` object
-  in the shape of the `values` of `source describe --json`.
+  in the shape of the `values` of `show manifest --json`.
 - **A secret is never raw on the command line.** `--source-value` or `--destination-value` naming a
   property the schema marks `secret: true` exits 2 with `CLY-INLINE-SECRET` and names the `--...-secret`
   flag to use. A `--...-secret` whose text is not a reference exits 2 with `CLY-SECRET-REFERENCE-INVALID`. Neither message repeats the
@@ -258,8 +275,7 @@ clyote validate --pipeline ./pipelines-repo/pipelines/pokemon/pipeline.yaml
 ## clyote create manifest --from-registry
 
 Every official source manifest is published in versions that never change, and the version of a manifest
-moves independently of the version of Clyote. `create manifest --from-registry` downloads one of them into
-the bundle:
+moves independently of the version of Clyote. `create manifest --from-registry` downloads one of them into the bundle:
 
 ```sh
 clyote create manifest pokeapi --from-registry                 # the newest version this binary supports
@@ -298,7 +314,7 @@ clyote create manifest pokeapi --from-registry --force       # replace the manif
   ` with <name>, ...` when the version has more files than the manifest. With `--json`: `schema_version`,
   `id`, `version`, `files` (`path` and `sha256` of each, the manifest first), `replaced`,
   `previous_version` and `unchanged`.
-- **Telemetry.** The command starts the OpenTelemetry providers like `run`, `check`, `read` and `serve`: one
+- **Telemetry.** The command starts the OpenTelemetry providers like `run`, `check`, `sample` and `serve`: one
   span `clyote.source.pull` per call, one `clyote.commands` count with the outcome, and on a failure
   `clyote.start_failures` with the class of the refusal (see
   [observability](../operations/observability.md#source-pull-events)).
@@ -363,19 +379,19 @@ is the one it reads; `infer schema` then samples the streams it selects.
 file, inserting its lines without changing the rest; `--stream` names the stream an enrich stage reads,
 and `--plan` shows the lines and writes nothing.
 
-## clyote read
+## clyote sample --all
 
-Sample records from the source of a Pipeline without writing to any destination, taking any lease,
+Read every record from the source of a Pipeline without writing to any destination, taking any lease,
 or storing any state:
 
 ```sh
-clyote read --pipeline <file> [--state <file>]
+clyote sample --all --pipeline <file> [--state <file>]
 ```
 
 | Flag | Contract |
 |---|---|
 | `--pipeline <file>` | Pipeline document (`kind: pipeline`). |
-| `--state <file>` | State JSON from an earlier `read` of this Pipeline. |
+| `--state <file>` | State JSON from an earlier `sample --all` of this Pipeline. |
 
 The output is JSON Lines on stdout (`{"record":{"stream":...,"namespace":...,"data":...}}` followed by
 `{"state":{"streams":...}}`); schema observations, warnings and diagnostics go to stderr. Outbound
@@ -408,7 +424,7 @@ such stream, counts them in `clyote.run.no_progress` and marks its span `clyote.
 nothing. A full-refresh stream that read no row is not a run without progress: when the run wrote no record
 at all, `--json` lists such streams in `empty_streams` and the text output prints
 `Empty at the source: <stream>`. A run that commits also stores the assessment in its run record as
-`run_progress` (`progress`, `streams` and `empty_streams`, the same fields). `clyote inspect --file <run
+`run_progress` (`progress`, `streams` and `empty_streams`, the same fields). `clyote show manifest <run
 record>` shows it, `clyote status --run` adds the same `progress` fields to its result, and a stored
 outcome returned for the same idempotency key reports it. A record without `run_progress` was written
 before the field existed, or by a destination whose record does not keep it, and its progress is
@@ -464,7 +480,7 @@ neither reads the pipeline's data.
   stream that moves nothing. `last_progress_at` is null when that run's record is no longer readable, and both are
   null for a stream no run has committed. The text output prints one `Last progress:` line for each stream. A run that found nothing new
   stores no record and is not listed. With `--run-id` the command is unchanged: one run.
-- `clyote state show --pipeline <file> [--redact-cursors] [--json]` prints the committed state of
+- `clyote show state --pipeline <file> [--redact-cursors] [--json]` prints the committed state of
   each stream: the last committed run (`run_id`, `attempt_id`, write and source mode), the output
   schema and format digests (the schema version of what the stream wrote), and the cursor (kind,
   sync mode, the manifest version it was saved under, its definition digest prefix, and its value),
@@ -479,7 +495,7 @@ arguments the parser refuses.
 
 ## State
 
-- `clyote state reset --pipeline <pipeline.yaml> --stream-key <stream> --confirm <stream>`
+- `clyote reset state --pipeline <pipeline.yaml> --stream <stream> --yes`
   clears the state of one stream. `<stream>` is the stream's name, or `namespace/name`.
 
 ## clyote repair
@@ -490,10 +506,10 @@ command, and a missing subcommand is an error (exit 64):
 
 | Command | What it does |
 | --- | --- |
-| `clyote repair plan --pipeline <file> --stream <name> [--from] [--to] [--dedup] [--step] [--client-side-range] [--count] [--low-ratio] [--json]` | Resolves the defaults, prints the repair and its `run` arguments, and writes nothing. The only command that resolves a default. |
-| `clyote repair run --pipeline <file> --stream <name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
-| `clyote repair list --pipeline <file> [--json]` | Lists the repairs of the pipeline with their progress. |
-| `clyote repair abandon --pipeline <file> <id> [--json]` | Ends a repair and keeps the windows it committed. |
+| `clyote repair --plan --pipeline <file> --stream <name> [--from] [--to] [--dedup] [--step] [--client-side-range] [--count] [--low-ratio] [--json]` | Resolves the defaults, prints the repair and its `run` arguments, and writes nothing. The only command that resolves a default. |
+| `clyote repair --pipeline <file> --stream <name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
+| `clyote list repairs --pipeline <file> [--json]` | Lists the repairs of the pipeline with their progress. |
+| `clyote repair --abandon --pipeline <file> <id> [--json]` | Ends a repair and keeps the windows it committed. |
 
 `plan` and `run` take the limit and resource flags of `clyote run`. A refusal exits 2 and names a
 `CLY-REPAIR-*` code; `run` exits 3 when its run failed and 4 when it was cancelled.
@@ -531,7 +547,7 @@ With an OpenTelemetry endpoint set, every command of `clyote ops`, `clyote trans
 `completions` is one span, one count and one `clyote_command_finished` event, once: a command that failed carries its exit code by
 name as `code`. See [observability](../operations/observability.md#companion-commands) for each span name.
 
-### clyote ops export
+### clyote export
 
 Read-only export of the committed parts or decoded records that a pipeline's commit pointer
 references. It takes no lease, lists no staging prefixes, and writes nothing to the destination store.
@@ -539,10 +555,10 @@ Supported destination types are `local` and `gcs` (when compiled with their feat
 
 ```sh
 # Print at most five committed rows as JSON Lines on standard output
-clyote ops export --pipeline pipeline.yaml --jsonl --max-records 5
+clyote export --pipeline pipeline.yaml --jsonl --max-records 5
 
 # Export committed Parquet, Avro, CSV, ORC or JSON Lines parts as plain files, grouped in one folder per stream
-clyote ops export --pipeline pipeline.yaml --out ./exported
+clyote export --pipeline pipeline.yaml --out ./exported
 ```
 
 | Flag | Contract |
@@ -634,7 +650,7 @@ Prints the digest of a serve token for `CLYOTE_SERVE_AUTH_TOKEN_SHA256` and its 
 
 ## MCP server
 
-The `clyote mcp` binary serves `validate`, `explain`, `discover`, `sample`, `check`, `read`, the
-`manifest` helpers and `status` to an AI agent as Model Context Protocol tools over stdio, and
-`run` and `state reset` only when started with `--allow-effects`. It runs `clyote` for each
+The `clyote mcp` binary serves `validate`, `explain`, `list streams`, `sample`, `check`, the
+manifest helpers and the status of runs to an AI agent as Model Context Protocol tools over stdio, and
+`run` and `reset state` only when started with `--allow-effects`. It runs `clyote` for each
 command. See [MCP server](../operations/mcp.md).

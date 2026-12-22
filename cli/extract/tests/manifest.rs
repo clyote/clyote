@@ -161,6 +161,10 @@ fn manifest_import_refuses_an_id_the_manifest_schema_does_not_accept() {
         let output = import(&input, &[id]);
         assert_eq!(output.status.code(), Some(2), "{id:?}");
         assert!(output.stdout.is_empty(), "{id:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("a manifest id is a lowercase letter"),
+            "{id:?}"
+        );
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

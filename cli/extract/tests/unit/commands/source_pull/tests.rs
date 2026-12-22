@@ -257,7 +257,7 @@ fn a_file_that_does_not_match_the_index_is_never_written() {
         "CLY-SOURCE-PULL-HASH-MISMATCH"
     );
     assert!(!bundle.0.join("manifests").exists(), "nothing was created");
-    // The same refusal applies when the bundle already holds a manifest and --replace is given.
+    // The same refusal applies when the bundle already holds a manifest and --force is given.
     bundle.put("items", "kept\n");
     assert_eq!(
         code(pull_from(&answers, "items", &bundle, true)),
@@ -562,7 +562,7 @@ fn a_differing_sidecar_needs_replace_and_a_missing_one_is_added() {
         fs::read(bundle.0.join("manifests/pairs/pairs.pb")).unwrap(),
         SIDECAR
     );
-    // A sidecar that is missing is written without --replace.
+    // A sidecar that is missing is written without --force.
     fs::remove_file(bundle.0.join("manifests/pairs/pairs.pb")).unwrap();
     let completed = pull_from(&pairs_mirror(), "pairs", &bundle, false).unwrap();
     assert!(!completed.replaced && !completed.unchanged);

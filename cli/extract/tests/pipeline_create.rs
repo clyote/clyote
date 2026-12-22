@@ -382,7 +382,7 @@ fn every_missing_required_value_is_named_with_its_flag() {
     }
     assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 4, "{text}");
     assert!(!workspace.repo().join("pipelines").exists());
-    // With --json the list has the shape of `source describe --json` values.
+    // With --json the list has the shape of `show manifest --json` values.
     let output = workspace.create(&[
         "support",
         "--source",
@@ -942,10 +942,10 @@ fn azure_blob_names_the_missing_secret_unless_an_identity_method_is_chosen() {
 fn every_shipped_source_and_every_available_destination_create_and_validate() {
     let binary = env!("CARGO_BIN_EXE_clyote-extract");
     let run = |args: &[&str]| Command::new(binary).args(args).output().unwrap();
-    let listed = run(&["destination", "list", "--json"]);
+    let listed = run(&["list", "destinations", "--json"]);
     success(&listed);
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
-    let sources = run(&["source", "list", "--json"]);
+    let sources = run(&["list", "manifests", "--json"]);
     success(&sources);
     let sources: Value = serde_json::from_slice(&sources.stdout).unwrap();
     let mut pairs = 0;
@@ -959,7 +959,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
                 continue;
             }
             let id = destination["id"].as_str().unwrap();
-            let described = run(&["destination", "describe", id, "--json"]);
+            let described = run(&["show", "destination", id, "--json"]);
             success(&described);
             let described: Value = serde_json::from_slice(&described.stdout).unwrap();
             let mut flags = vec![
@@ -1039,29 +1039,34 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
     let report: Value = serde_json::from_slice(&validated_json.stdout).unwrap();
     assert_eq!(report["destination_sha256"], "");
 
-    let discovered = run(&["discover", "--pipeline", path.to_str().unwrap(), "--json"]);
+    let discovered = run(&[
+        "list",
+        "streams",
+        "--pipeline",
+        path.to_str().unwrap(),
+        "--json",
+    ]);
     success(&discovered);
 
     let pipeline_arg = path.to_str().unwrap();
     for args in [
         vec!["run", "--pipeline", pipeline_arg, "--json"],
         vec![
-            "status",
+            "show",
+            "run",
+            "00000000-0000-4000-8000-000000000001",
             "--pipeline",
             pipeline_arg,
-            "--run-id",
-            "00000000-0000-4000-8000-000000000001",
             "--json",
         ],
         vec![
-            "state",
             "reset",
+            "state",
             "--pipeline",
             pipeline_arg,
-            "--stream-key",
+            "--stream",
             "pokemon",
-            "--confirm",
-            "pokemon",
+            "--yes",
             "--json",
         ],
         vec!["serve", "--pipeline", pipeline_arg],
@@ -1087,7 +1092,7 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
 }
 
 /// A document of a built-in source kind (here `kind: postgres`) under `manifests/` is not an HTTP
-/// manifest and needs no gate for one: its `config_schema` is what `source describe` and
+/// manifest and needs no gate for one: its `config_schema` is what `show manifest` and
 /// `create pipeline` read, in the build that reads Clyote manifests only as in any other.
 /// `create pipeline` then writes the Pipeline when the build has the source type, and refuses
 /// without writing anything when it has not.
@@ -1100,7 +1105,7 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
     .unwrap();
     workspace.manifest("local-postgres", &postgres);
     let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["--json", "source", "describe", "local-postgres", "--dir"])
+        .args(["--json", "show", "manifest", "local-postgres", "--dir"])
         .arg(workspace.repo())
         .env_remove("CLYOTE_CONFIG_DIR")
         .output()

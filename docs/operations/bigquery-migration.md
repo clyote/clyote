@@ -129,7 +129,7 @@ any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a t
 written under an earlier naming scheme and a changed `project_id`,
 `dataset_id`, or `table_prefix`. Clyote never renames, migrates, or silently
 re-points such a stream: keeping its cursor would move it onto an empty table
-and lose history. The only adoption step is `clyote state reset` for the
+and lose history. The only adoption step is `clyote reset state` for the
 stream. It clears the cursor and the committed table reference together, and
 the next run re-syncs into the deployment-and-pipeline-scoped table. The old
 table is left untouched.

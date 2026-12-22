@@ -246,7 +246,7 @@ fn validate_refuses_a_path_written_two_ways_a_bucket_and_the_cloud_fields() {
 #[test]
 fn the_destination_description_is_the_local_one() {
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["destination", "describe", "local", "--json"])
+        .args(["show", "destination", "local", "--json"])
         .output()
         .expect("run clyote");
     assert!(output.status.success(), "{}", rendered(&output));
@@ -274,8 +274,8 @@ fn destination_check_creates_the_directory_and_refuses_one_it_cannot_use() {
         // The command takes the Pipeline alone; the destination it names is the one checked.
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(document_args::expand(&[
-                "destination".to_owned(),
                 "check".to_owned(),
+                "--only=destination".to_owned(),
                 "--source".to_owned(),
                 source.to_string_lossy().into_owned(),
                 "--pipeline".to_owned(),
@@ -743,9 +743,14 @@ fn a_csv_destination_runs_twice_through_the_binary() {
 
     let (_, pipeline) = document_args::last_documents().expect("the Pipeline used for the run");
     let status = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["status", "--pipeline"])
+        .args([
+            "show",
+            "run",
+            second["run_id"].as_str().unwrap(),
+            "--pipeline",
+        ])
         .arg(&pipeline)
-        .args(["--run-id", second["run_id"].as_str().unwrap(), "--json"])
+        .arg("--json")
         .output()
         .unwrap();
     assert!(status.status.success(), "{}", rendered(&status));
@@ -754,9 +759,9 @@ fn a_csv_destination_runs_twice_through_the_binary() {
     assert_eq!(status["run_id"], second["run_id"]);
 
     let reset = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["state", "reset", "--pipeline"])
+        .args(["reset", "state", "--pipeline"])
         .arg(&pipeline)
-        .args(["--stream-key", "items", "--confirm", "items"])
+        .args(["--stream", "items", "--yes"])
         .output()
         .unwrap();
     assert!(reset.status.success(), "{}", rendered(&reset));

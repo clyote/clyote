@@ -70,9 +70,9 @@ fn sample(
     )
 }
 
-/// Runs the file-based `read` against `url_base`, with the strict hook set.
+/// Runs the file-based `sample --all` against `url_base`, with the strict hook set.
 fn file_read(name: &str, url_base: &str, allow_hosts: Option<&str>) -> (Output, Duration) {
-    run_cli(name, url_base, allow_hosts, true, &["read"])
+    run_cli(name, url_base, allow_hosts, true, &["sample", "--all"])
 }
 
 /// Runs the command `args` with a source and a pipeline written from the arguments.

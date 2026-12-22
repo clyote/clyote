@@ -1,6 +1,5 @@
-//! Stage insertion: `clyote create
-//! stage` inserts one stage into a Pipeline file that exists, keeps every byte outside the inserted
-//! lines, and refuses before it writes anything.
+//! Stage insertion: `clyote create stage` inserts one stage into a Pipeline file that exists, keeps
+//! every byte outside the inserted lines, and refuses before it writes anything.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
 use serde_json::Value;
 use std::collections::BTreeMap;

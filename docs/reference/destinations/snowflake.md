@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a statement-recording fake inside this repository has run it, never a Snowflake account. See [repair](../repair.md#repair-on-table-destinations). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `state reset`: yes, through the control table. `gc`: no. `repartition`: no. |
+| Operations | `status`: yes. `reset state`: yes, through the control table. `gc`: no. `repartition`: no. |
 | Required settings | `account`, `database` |
 | Against a live service | Written against the SQL API v2 description and tested against a statement-recording fake. Never run against a Snowflake account. |
 
@@ -195,7 +195,7 @@ cover the statements and how a window is composed, and the run-level tests of `a
 drive a repair through the runtime against an in-memory stand-in for the SQL API (the order of a window's statements,
 the pointer fence, a lost answer, the re-run, the counts of the plan). They do not show how Snowflake answers the
 statements. It stays experimental until a repair runs end to end against a Snowflake account. No test through the
-binary covers a resume after a kill, `repair abandon` or the repair's telemetry on this destination. `--dedup replace`
+binary covers a resume after a kill, `repair --abandon` or the repair's telemetry on this destination. `--dedup replace`
 refuses a window bound the cursor column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`, as on the other table
 destinations; a `DATE` column holds midnights only); the refusal runs against the stand-in, not through the binary.
 

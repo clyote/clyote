@@ -235,8 +235,8 @@ fn a_pinned_version_is_written_and_json_reports_it() {
             "--json",
             "create",
             "manifest",
-            "items@0.2.0",
             "--from-registry",
+            "items@0.2.0",
             "--force",
             "--dir",
         ])
@@ -350,7 +350,7 @@ fn an_unknown_id_and_an_unknown_version_are_refused_with_their_own_codes() {
 }
 
 #[test]
-fn a_manifest_in_the_bundle_is_replaced_only_with_replace_and_other_files_stay() {
+fn a_manifest_in_the_bundle_is_replaced_only_with_force_and_other_files_stay() {
     let mirror = Mirror::start();
     let bundle = Bundle::new();
     bundle.put("manifests/items/manifest.yaml", OLD);

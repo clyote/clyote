@@ -748,10 +748,11 @@ impl Workspace {
         self.exec(&["run", "--pipeline", PIPELINE_FILE, "--json"])
     }
 
-    /// The arguments of `repair <verb>` over `[from, to)` in windows of one day.
+    /// The arguments of `repair` over `[from, to)` in windows of one day, with `--plan` for the
+    /// operation `plan`.
     fn repair_args<'a>(
         &self,
-        verb: &'a str,
+        operation: &str,
         from: &'a str,
         to: &'a str,
         dedup: &'a str,
@@ -759,7 +760,6 @@ impl Workspace {
     ) -> Vec<&'a str> {
         let mut args = vec![
             "repair",
-            verb,
             "--pipeline",
             PIPELINE_FILE,
             "--stream",
@@ -775,6 +775,7 @@ impl Workspace {
             "--json",
         ];
         args.extend_from_slice(extra);
+        args.extend((operation == "plan").then_some("--plan"));
         args
     }
 }

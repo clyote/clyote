@@ -178,11 +178,11 @@ fn finish_run(store: &mut impl CommitControlPort, fence: u64) {
 fn clyote_status(pipeline: &Path, envs: &[(&str, &str)]) -> (Output, Value) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.args([
-        "status",
+        "show",
+        "run",
+        RUN_ID,
         "--pipeline",
         pipeline.to_str().unwrap(),
-        "--run-id",
-        RUN_ID,
         "--json",
     ])
     .env_remove("CLYOTE_CONTROL_BUCKET")
@@ -190,7 +190,7 @@ fn clyote_status(pipeline: &Path, envs: &[(&str, &str)]) -> (Output, Value) {
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    let output = cmd.output().expect("run clyote status");
+    let output = cmd.output().expect("run clyote show run");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let json = serde_json::from_str::<Value>(&stdout).unwrap_or_else(|_| {
@@ -460,14 +460,13 @@ streams:
 fn clyote_state_reset(pipeline: &Path, stream_key: &str, envs: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.args([
-        "state",
         "reset",
+        "state",
         "--pipeline",
         pipeline.to_str().unwrap(),
-        "--stream-key",
+        "--stream",
         stream_key,
-        "--confirm",
-        stream_key,
+        "--yes",
     ])
     .env_remove("CLYOTE_CONTROL_BUCKET")
     .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT");

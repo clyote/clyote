@@ -30,185 +30,8 @@
   "commands": [
     {
       "path": [
-        "destination",
-        "list"
-      ],
-      "about": "List the destinations compiled into the catalog, and whether this build can run each",
-      "takes_documents": [
-        "destination_manifest:reads"
-      ],
-      "effect": "none",
-      "arguments": []
-    },
-    {
-      "path": [
-        "destination",
-        "describe"
-      ],
-      "about": "Describe one destination: its write modes, formats and every value its config_schema asks for",
-      "takes_documents": [
-        "destination_manifest:reads"
-      ],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "id",
-          "value_name": "ID",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "A destination id `destination list` shows"
-        }
-      ]
-    },
-    {
-      "path": [
-        "destination",
-        "check"
-      ],
-      "about": "Check access to the destination a Pipeline names, without publishing records",
-      "takes_documents": [
-        "pipeline:reads",
-        "destination_manifest:reads"
-      ],
-      "effect": "none",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document; the destination block it carries is the one checked"
-        },
-        {
-          "long": "--timeout-seconds",
-          "value_name": "TIMEOUT_SECONDS",
-          "value_type": "integer",
-          "default": "30",
-          "required": false,
-          "repeatable": false
-        }
-      ]
-    },
-    {
-      "path": [
-        "source",
-        "list"
-      ],
-      "about": "List the manifests this binary ships and the ones under the bundle's manifests folder",
-      "takes_documents": [
-        "source_manifest:reads"
-      ],
-      "effect": "none",
-      "arguments": [
-        {
-          "long": "--dir",
-          "value_name": "DIR",
-          "value_type": "path",
-          "default": ".",
-          "required": false,
-          "repeatable": false,
-          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
-        }
-      ]
-    },
-    {
-      "path": [
-        "source",
-        "describe"
-      ],
-      "about": "Describe one manifest: its streams and every value its config_schema asks for",
-      "takes_documents": [
-        "source_manifest:reads"
-      ],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "id",
-          "value_name": "ID",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "A manifest id `source list` shows"
-        },
-        {
-          "long": "--dir",
-          "value_name": "DIR",
-          "value_type": "path",
-          "default": ".",
-          "required": false,
-          "repeatable": false,
-          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
-        }
-      ]
-    },
-    {
-      "path": [
-        "source",
-        "pull"
-      ],
-      "about": "Download one published version of an official manifest into the bundle's manifests folder",
-      "takes_documents": [
-        "source_manifest:writes"
-      ],
-      "effect": "writes_files",
-      "arguments": [
-        {
-          "help": "A manifest id `source list` shows, optionally followed by `@` and a version: `pokeapi@0.1.0`",
-          "positional": "id",
-          "repeatable": false,
-          "required": true,
-          "value_name": "ID[@VERSION]",
-          "value_type": "string"
-        },
-        {
-          "default": ".",
-          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`",
-          "long": "--dir",
-          "repeatable": false,
-          "required": false,
-          "value_name": "DIR",
-          "value_type": "path"
-        },
-        {
-          "help": "Replace the manifest of the bundle when it differs from the one pulled",
-          "long": "--replace",
-          "repeatable": false,
-          "required": false,
-          "value_type": "boolean"
-        }
-      ]
-    },
-    {
-      "path": [
-        "pipeline",
-        "list"
-      ],
-      "about": "List the Pipeline files under the bundle's pipelines folder, without contacting anything",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "none",
-      "arguments": [
-        {
-          "long": "--dir",
-          "value_name": "DIR",
-          "value_type": "path",
-          "default": ".",
-          "required": false,
-          "repeatable": false,
-          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
-        }
-      ]
-    },
-    {
-      "path": [
-        "pipeline",
-        "create"
+        "create",
+        "pipeline"
       ],
       "about": "Connect a source to a destination; at a terminal, asks for what is missing",
       "takes_documents": [
@@ -449,10 +272,183 @@
     },
     {
       "path": [
-        "pipeline",
-        "add"
+        "create",
+        "manifest"
       ],
-      "about": "Add one `clyote transform` or `clyote enrich` stage to a Pipeline file, inserting its lines without reformatting the rest",
+      "about": "Write a source manifest from flags, an OpenAPI document or the published ones",
+      "takes_documents": [
+        "source_manifest:writes"
+      ],
+      "effect": "none",
+      "effect_flags": {
+        "--from-registry": "writes_files",
+        "--out": "writes_files"
+      },
+      "arguments": [
+        {
+          "positional": "id",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With --from-openapi it defaults to the file's name"
+        },
+        {
+          "long": "--url",
+          "value_name": "URL",
+          "value_type": "string",
+          "default": "",
+          "required": false,
+          "repeatable": false,
+          "help": "The base URL of the API, `https://` only, without user information, query or fragment"
+        },
+        {
+          "long": "--stream",
+          "value_name": "NAME=PATH",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL. Repeatable; at least one"
+        },
+        {
+          "long": "--records-path",
+          "value_name": "NAME=FIELD[.FIELD...]",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without it the response is read as the records"
+        },
+        {
+          "long": "--primary-key",
+          "value_name": "NAME=FIELD[,FIELD...]",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key. Repeatable"
+        },
+        {
+          "long": "--auth",
+          "value_name": "AUTH",
+          "value_type": "string",
+          "possible_values": [
+            "none",
+            "bearer",
+            "api_key",
+            "basic"
+          ],
+          "default": "none",
+          "required": false,
+          "repeatable": false,
+          "help": "How the API authenticates a request. Every credential becomes a `config_schema` entry marked secret; the value is given as a reference to `clyote create pipeline`"
+        },
+        {
+          "long": "--auth-header",
+          "value_name": "HEADER",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "With `--auth api_key`: the header that carries the key"
+        },
+        {
+          "long": "--auth-param",
+          "value_name": "PARAMETER",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "With `--auth api_key`: the query parameter that carries the key"
+        },
+        {
+          "long": "--documentation",
+          "value_name": "REFERENCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Documentation the manifest is written from, an `https://` URL without user information, query or fragment, or a relative path. It is recorded in the manifest's `description` and never opened or fetched. Repeatable"
+        },
+        {
+          "long": "--out",
+          "short": "-o",
+          "value_name": "OUT",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "aliases": [
+            "--output"
+          ],
+          "help": "Write the manifest YAML to this path instead of stdout"
+        },
+        {
+          "long": "--force",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Replace the file `--out` names when it exists"
+        },
+        {
+          "long": "--report-json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Emit a JSON report to stderr, keeping stdout available for YAML. A refusal is one JSON array of diagnostics, each with `code`, `document`, `path` and `message`"
+        },
+        {
+          "long": "--from-openapi",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "An OpenAPI 3 document: its manifest is derived, offline"
+        },
+        {
+          "long": "--from-registry",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Download the published manifest NAME, or NAME@VERSION, into the bundle"
+        },
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "With --from-registry: the bundle, the directory that holds `manifests/` and `pipelines/`"
+        }
+      ],
+      "conflicts": [
+        [
+          "--from-openapi",
+          "--from-registry"
+        ],
+        [
+          "--from-openapi",
+          "--stream"
+        ],
+        [
+          "--from-openapi",
+          "--url"
+        ],
+        [
+          "--from-registry",
+          "--out"
+        ],
+        [
+          "--from-registry",
+          "--stream"
+        ],
+        [
+          "--from-registry",
+          "--url"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "create",
+        "stage"
+      ],
+      "about": "Add one transform or enrich stage to a pipeline, without reformatting the rest of its file",
       "takes_documents": [
         "pipeline:writes",
         "source_manifest:reads"
@@ -460,16 +456,24 @@
       "effect": "writes_files",
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "The Pipeline file to add the stage to"
+          "help": "The pipeline to add the stage to, by name or file; not needed when there is only one"
         },
         {
-          "long": "--with",
-          "value_name": "WITH",
+          "long": "--kind",
+          "value_name": "KIND",
           "value_type": "string",
           "possible_values": [
             "transform",
@@ -477,15 +481,7 @@
           ],
           "required": true,
           "repeatable": false,
-          "help": "The tool of the stage: `transform` (SQL over the committed view) or `enrich` (model classification)"
-        },
-        {
-          "long": "--transform-stage",
-          "value_name": "ID",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage id. Default `<pipeline id>-transform`"
+          "help": "What the stage does: `transform` (SQL over the committed view) or `enrich` (model classification)"
         },
         {
           "long": "--transform-input",
@@ -510,14 +506,6 @@
           "required": false,
           "repeatable": true,
           "help": "The deduplication key of a table, TABLE=COLUMN[,COLUMN]. Default the stream's primary key"
-        },
-        {
-          "long": "--enrich-stage",
-          "value_name": "ID",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage id. Default `<pipeline id>-enrich`"
         },
         {
           "long": "--enrich-stream",
@@ -573,7 +561,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The Vertex model, PROJECT/LOCATION/NAME"
+          "help": "The model, PROJECT/LOCATION/NAME"
         },
         {
           "long": "--enrich-max-tokens",
@@ -623,231 +611,437 @@
     },
     {
       "path": [
-        "inspect"
+        "list",
+        "pipelines"
       ],
-      "about": "Describe a manifest, pipeline or run record file",
+      "about": "List the pipeline files of the bundle, without contacting anything",
       "takes_documents": [
-        "manifest:reads",
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "list",
+        "manifests"
+      ],
+      "about": "List the manifests this binary ships and the ones under the bundle's manifests folder",
+      "takes_documents": [
+        "source_manifest:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "list",
+        "destinations"
+      ],
+      "about": "List the destinations in the catalog, and whether this build can run each",
+      "takes_documents": [
+        "destination_manifest:reads"
+      ],
+      "effect": "none",
+      "arguments": []
+    },
+    {
+      "path": [
+        "list",
+        "streams"
+      ],
+      "about": "List the streams a pipeline's source offers, with their schemas",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "reaches": [
+        "source"
+      ],
+      "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Pipeline document; it names its source and destination"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false
+        }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "list",
+        "runs"
+      ],
+      "about": "List the newest runs of a pipeline",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Pipeline document whose destination stores the commit pointer"
+        },
+        {
+          "long": "--limit",
+          "value_name": "LIMIT",
+          "value_type": "integer",
+          "default": "10",
+          "required": false,
+          "repeatable": false,
+          "help": "The most runs to list, newest first (1 to 100)"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false
+        }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "list",
+        "repairs"
+      ],
+      "about": "List the open and complete repairs of a pipeline",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Pipeline document; it names its source and destination"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false
+        }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "show",
+        "pipeline"
+      ],
+      "about": "Show what a pipeline selects, its configuration and its checks, with no secret value",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        }
+      ]
+    },
+    {
+      "path": [
+        "show",
+        "manifest"
+      ],
+      "about": "Show one manifest: its streams and every value its config_schema asks for",
+      "takes_documents": [
+        "source_manifest:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "target",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": true,
+          "repeatable": false,
+          "help": "A manifest id `list manifests` shows, or a file"
+        },
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "show",
+        "destination"
+      ],
+      "about": "Show one destination: its write modes, formats and every value its config_schema asks for",
+      "takes_documents": [
+        "destination_manifest:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "target",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": true,
+          "repeatable": false,
+          "help": "A destination id `list destinations` shows, or a file"
+        }
+      ]
+    },
+    {
+      "path": [
+        "show",
+        "state"
+      ],
+      "about": "Show the committed state of a pipeline: cursor, output schema and last committed run",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "The Pipeline document whose destination holds the commit pointer"
+        },
+        {
+          "long": "--redact-cursors",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Leave out the cursor values: show each cursor's kind, mode and partition count only"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false
+        }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "show",
+        "run"
+      ],
+      "about": "Show one run of a pipeline",
+      "takes_documents": [
         "pipeline:reads",
         "run_record:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "destination"
+      ],
       "arguments": [
         {
-          "long": "--file",
-          "value_name": "PATH",
-          "value_type": "path",
+          "positional": "run",
+          "value_name": "RUN",
+          "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "Path to a manifest, pipeline, or run record YAML/JSON file"
+          "help": "The id of the run, or the file of a run record"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "The pipeline of the run, by name or file; not needed when there is only one"
+        },
+        {
+          "long": "--json",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false
         }
       ]
     },
     {
       "path": [
-        "manifest",
-        "create"
+        "detect",
+        "pagination"
       ],
-      "about": "Write a minimal manifest from flags, offline: base URL, streams and authentication",
+      "about": "Find how a stream pages with a few GET requests, and write it to the manifest",
       "takes_documents": [
-        "source_manifest:writes"
+        "source_manifest:reads",
+        "source_manifest:writes",
+        "pipeline:reads"
       ],
       "effect": "none",
       "effect_flags": {
-        "--out": "writes_files"
+        "--output": "writes_files",
+        "--write": "writes_files"
       },
+      "reaches": [
+        "source"
+      ],
       "arguments": [
         {
-          "long": "--id",
-          "value_name": "ID",
-          "value_type": "string",
+          "long": "--pipeline",
+          "value_name": "PIPELINE",
+          "value_type": "path",
           "required": true,
           "repeatable": false,
-          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters"
-        },
-        {
-          "long": "--base-url",
-          "value_name": "BASE_URL",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "The base URL of the API, `https://` only, without user information, query or fragment"
+          "help": "The Pipeline document: the manifest it names, under `manifests/<id>/manifest.yaml` of its bundle, is read and annotated"
         },
         {
           "long": "--stream",
-          "value_name": "NAME=PATH",
-          "value_type": "key_value",
+          "value_name": "STREAM",
+          "value_type": "string",
           "required": true,
-          "repeatable": true,
-          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable; at least one"
+          "repeatable": false,
+          "help": "Target stream to probe and annotate: its name, or `NAMESPACE/NAME` when streams of several namespaces share the name"
         },
         {
-          "long": "--records-path",
-          "value_name": "NAME=FIELD[.FIELD...]",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without it the response is read as the records"
-        },
-        {
-          "long": "--param",
-          "value_name": "KEY=VALUE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A query parameter every stream sends, KEY=VALUE, as written. Repeatable"
-        },
-        {
-          "long": "--header",
-          "value_name": "NAME=VALUE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A header every request sends, NAME=VALUE, as written. Repeatable"
-        },
-        {
-          "long": "--primary-key",
-          "value_name": "NAME=FIELD[,FIELD...]",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key. Repeatable"
-        },
-        {
-          "long": "--auth",
-          "value_name": "AUTH",
-          "value_type": "string",
-          "possible_values": [
-            "none",
-            "bearer",
-            "api_key",
-            "basic"
-          ],
-          "default": "none",
+          "long": "--max-requests",
+          "value_name": "MAX_REQUESTS",
+          "value_type": "integer",
+          "default": "2",
           "required": false,
           "repeatable": false,
-          "help": "How the API authenticates a request. Every credential becomes a `config_schema` entry marked secret; the value is given as a reference to `clyote pipeline create`"
+          "help": "Maximum GET requests allowed (default 2, max 3)"
         },
         {
-          "long": "--auth-header",
-          "value_name": "HEADER",
-          "value_type": "string",
+          "long": "--write",
+          "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "With `--auth api_key`: the header that carries the key"
+          "help": "Update the Pipeline's manifest in place"
         },
         {
-          "long": "--auth-param",
-          "value_name": "PARAMETER",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "With `--auth api_key`: the query parameter that carries the key"
-        },
-        {
-          "long": "--documentation",
-          "value_name": "REFERENCE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Documentation the manifest is written from, an `https://` URL without user information, query or fragment, or a relative path. It is recorded in the manifest's `description` and never opened or fetched. Repeatable"
-        },
-        {
-          "long": "--out",
-          "short": "-o",
-          "value_name": "OUT",
+          "long": "--output",
+          "value_name": "OUTPUT",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "aliases": [
-            "--output"
-          ],
-          "help": "Write the manifest YAML to this path instead of stdout"
-        },
-        {
-          "long": "--force",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Replace the file `--out` names when it exists"
-        },
-        {
-          "long": "--report-json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Emit a JSON report to stderr, keeping stdout available for YAML. A refusal is one JSON array of diagnostics, each with `code`, `document`, `path` and `message`"
+          "help": "Write the updated manifest to this path instead of stdout"
         }
+      ],
+      "conflicts": [
+        [
+          "--output",
+          "--write"
+        ]
       ]
     },
     {
       "path": [
-        "manifest",
-        "import"
+        "infer",
+        "schema"
       ],
-      "about": "Derive a draft Clyote manifest from an OpenAPI 3 document, offline",
-      "takes_documents": [
-        "source_manifest:writes"
-      ],
-      "effect": "none",
-      "effect_flags": {
-        "--out": "writes_files"
-      },
-      "arguments": [
-        {
-          "long": "--from",
-          "value_name": "FROM",
-          "value_type": "string",
-          "possible_values": [
-            "openapi"
-          ],
-          "required": true,
-          "repeatable": false,
-          "help": "Format of the input"
-        },
-        {
-          "positional": "input",
-          "value_name": "INPUT",
-          "value_type": "path",
-          "required": true,
-          "repeatable": false,
-          "help": "Path to the file to convert"
-        },
-        {
-          "long": "--id",
-          "value_name": "ID",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The `id` of the manifest written: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. Defaults to the name of the input file, or to the name of its directory when the file is named `manifest`"
-        },
-        {
-          "long": "--out",
-          "short": "-o",
-          "value_name": "OUT",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "aliases": [
-            "--output"
-          ],
-          "help": "Write the manifest YAML to this path instead of stdout"
-        },
-        {
-          "long": "--report-json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Emit a JSON report to stderr, keeping stdout available for YAML"
-        }
-      ]
-    },
-    {
-      "path": [
-        "manifest",
-        "infer-schema"
-      ],
-      "about": "Infer each stream's JSON Schema from a bounded sample read and write it to the manifest",
+      "about": "Infer each stream's JSON Schema from a bounded sample and write it to the manifest",
       "takes_documents": [
         "source_manifest:reads",
         "source_manifest:writes",
@@ -962,31 +1156,23 @@
     },
     {
       "path": [
-        "manifest",
-        "detect-pagination"
+        "validate"
       ],
-      "about": "Detect a stream's pagination from bounded GET-only probes and write it to the manifest",
+      "about": "Check a pipeline with source and destination, or one file, offline",
       "takes_documents": [
-        "source_manifest:reads",
-        "source_manifest:writes",
-        "pipeline:reads"
+        "pipeline:reads",
+        "serve_project:reads",
+        "manifest:reads"
       ],
       "effect": "none",
-      "effect_flags": {
-        "--output": "writes_files",
-        "--write": "writes_files"
-      },
-      "reaches": [
-        "source"
-      ],
       "arguments": [
         {
-          "positional": "name",
-          "value_name": "MANIFEST",
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`"
+          "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
           "long": "--pipeline",
@@ -994,92 +1180,39 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "A Pipeline that reads the manifest: its values, secrets and network settings are used"
+          "help": "Pipeline document; it names its source and destination"
         },
         {
-          "long": "--dir",
-          "value_name": "DIR",
-          "value_type": "path",
-          "default": ".",
-          "required": false,
-          "repeatable": false,
-          "help": "The bundle: the directory that holds `manifests/` and `pipelines/`"
-        },
-        {
-          "long": "--source-value",
-          "value_name": "NAME=VALUE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A non-secret value of the source, NAME=VALUE. Repeatable"
-        },
-        {
-          "long": "--source-secret",
-          "value_name": "NAME=REFERENCE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A secret of the source, as a reference: NAME=env:VARIABLE. Repeatable"
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Target stream to probe and annotate: its name, or `NAMESPACE/NAME` when streams of several namespaces share the name. Default: every stream"
-        },
-        {
-          "long": "--max-requests",
-          "value_name": "MAX_REQUESTS",
-          "value_type": "integer",
-          "default": "2",
-          "required": false,
-          "repeatable": false,
-          "help": "Maximum GET requests allowed (default 2, max 3)"
-        },
-        {
-          "long": "--write",
+          "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Update the Pipeline's manifest in place"
-        },
-        {
-          "long": "--output",
-          "value_name": "OUTPUT",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Write the updated manifest to this path instead of stdout"
+          "help": "Emit the report/diagnostics as JSON"
         }
       ],
       "conflicts": [
         [
-          "--output",
-          "--write"
-        ],
-        [
           "--pipeline",
-          "--source-secret"
-        ],
-        [
-          "--pipeline",
-          "--source-value"
+          "pipeline_name"
         ]
       ]
     },
     {
       "path": [
-        "discover"
+        "check"
       ],
-      "about": "List the streams a pipeline's source offers, with their schemas",
+      "about": "Reach a pipeline's source and destination, writing nothing",
       "takes_documents": [
-        "pipeline:reads"
+        "pipeline:reads",
+        "destination_manifest:reads"
       ],
       "effect": "none",
+      "effect_flags": {
+        "--record": "writes_files"
+      },
       "reaches": [
-        "source"
+        "source",
+        "destination"
       ],
       "arguments": [
         {
@@ -1103,12 +1236,53 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false
+        },
+        {
+          "long": "--record",
+          "value_name": "RECORD",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Write the requests and answers of this run to a new folder, without a credential in them"
+        },
+        {
+          "long": "--replay",
+          "value_name": "REPLAY",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
+        },
+        {
+          "long": "--timeout-seconds",
+          "value_name": "TIMEOUT_SECONDS",
+          "value_type": "integer",
+          "default": "30",
+          "required": false,
+          "repeatable": false,
+          "help": "Seconds the check of the destination may take"
+        },
+        {
+          "long": "--only",
+          "value_name": "SIDE",
+          "value_type": "string",
+          "possible_values": [
+            "source",
+            "destination"
+          ],
+          "required": false,
+          "repeatable": false,
+          "help": "Check one side only"
         }
       ],
       "conflicts": [
         [
           "--pipeline",
           "pipeline_name"
+        ],
+        [
+          "--record",
+          "--replay"
         ]
       ]
     },
@@ -1116,9 +1290,10 @@
       "path": [
         "sample"
       ],
-      "about": "Check a few pages against the schema, writing nothing",
+      "about": "Read a few pages and check their schema, writing nothing",
       "takes_documents": [
-        "pipeline:reads"
+        "pipeline:reads",
+        "source_manifest:reads"
       ],
       "effect": "none",
       "effect_flags": {
@@ -1182,128 +1357,47 @@
           "required": false,
           "repeatable": false,
           "help": "Print the first N records read. Records can hold personal data"
-        }
-      ],
-      "conflicts": [
-        [
-          "--pipeline",
-          "pipeline_name"
-        ],
-        [
-          "--record",
-          "--replay"
-        ]
-      ]
-    },
-    {
-      "path": [
-        "check"
-      ],
-      "about": "Run the check the manifest declares, writing nothing",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "none",
-      "effect_flags": {
-        "--record": "writes_files"
-      },
-      "reaches": [
-        "source"
-      ],
-      "arguments": [
-        {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
-        },
-        {
-          "long": "--json",
+          "long": "--all",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
-        },
-        {
-          "long": "--record",
-          "value_name": "RECORD",
-          "value_type": "path",
-          "required": false,
           "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them"
-        },
-        {
-          "long": "--replay",
-          "value_name": "REPLAY",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
-        }
-      ],
-      "conflicts": [
-        [
-          "--pipeline",
-          "pipeline_name"
-        ],
-        [
-          "--record",
-          "--replay"
-        ]
-      ]
-    },
-    {
-      "path": [
-        "read"
-      ],
-      "about": "Print the records read and the state reached, writing nothing",
-      "takes_documents": [
-        "pipeline:reads",
-        "source_manifest:reads"
-      ],
-      "effect": "none",
-      "reaches": [
-        "source"
-      ],
-      "arguments": [
-        {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "Read every record of every selected stream and print them with the state reached"
         },
         {
           "long": "--state",
-          "value_name": "STATE",
+          "value_name": "FILE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "State JSON that an earlier `read` of this pipeline printed"
+          "help": "With --all: the state an earlier full read printed, to read on from it"
         }
       ],
       "conflicts": [
         [
+          "--all",
+          "--pages"
+        ],
+        [
+          "--all",
+          "--record"
+        ],
+        [
+          "--all",
+          "--replay"
+        ],
+        [
+          "--all",
+          "--show"
+        ],
+        [
           "--pipeline",
           "pipeline_name"
+        ],
+        [
+          "--record",
+          "--replay"
         ]
       ]
     },
@@ -1394,10 +1488,35 @@
     },
     {
       "path": [
-        "repair",
-        "plan"
+        "serve"
       ],
-      "about": "Resolve a repair's range and arguments and print them, with the command that runs it. Writes nothing",
+      "about": "Run pipelines on their schedule, or when a request asks",
+      "takes_documents": [
+        "pipeline:reads",
+        "serve_project:reads"
+      ],
+      "effect": "writes_destination",
+      "reaches": [
+        "source",
+        "destination"
+      ],
+      "arguments": []
+    },
+    {
+      "path": [
+        "serve",
+        "token-digest"
+      ],
+      "about": "Print the digest form of a serve token read from standard input, for the serve token digest variables",
+      "takes_documents": [],
+      "effect": "none",
+      "arguments": []
+    },
+    {
+      "path": [
+        "status"
+      ],
+      "about": "Show the last run of a pipeline",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1407,117 +1526,119 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "The stream: its name, or `namespace/name`"
-        },
-        {
-          "long": "--from",
-          "value_name": "FROM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "First instant of the range, included [default the stream's start date]"
-        },
-        {
-          "long": "--to",
-          "value_name": "TO",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Instant the range ends before, excluded [default the live cursor]"
-        },
-        {
-          "long": "--dedup",
-          "value_name": "DEDUP",
-          "value_type": "string",
-          "possible_values": [
-            "replace",
-            "skip_existing",
-            "when_changed"
-          ],
-          "required": false,
-          "repeatable": false,
-          "help": "Which rows of a window are written [default `skip_existing` with a primary key, else `replace`; an append_deduped stream takes no value, and its own rule decides]"
-        },
-        {
-          "long": "--step",
-          "value_name": "STEP",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Length of one window, an ISO 8601 duration [default the manifest's step, else `P1D`]"
-        },
-        {
-          "long": "--allow-before-start-date",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Allow a range that starts before the stream's start date"
-        },
-        {
-          "long": "--client-side-range",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "For an API that takes no window start or end: read each partition to the present in one window and keep only the rows of the range. The plan cannot bound that read's requests"
-        },
-        {
-          "long": "--count",
-          "value_name": "COUNT",
-          "value_type": "string",
-          "possible_values": [
-            "metadata",
-            "data",
-            "source"
-          ],
-          "default": "metadata",
-          "required": false,
-          "repeatable": false,
-          "help": "Where the counts per day come from"
-        },
-        {
-          "long": "--low-ratio",
-          "value_name": "LOW_RATIO",
-          "value_type": "number",
-          "default": "0.5",
-          "required": false,
-          "repeatable": false,
-          "help": "A day with rows is `low` under this fraction of the median of the days that have rows"
+          "help": "Pipeline document whose destination stores the commit pointer"
         },
         {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false
-        },
-        {
-          "long": "--memory-limit-bytes",
-          "value_name": "MEMORY_LIMIT_BYTES",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "Estimated heap one run may retain at once, in bytes [default a quarter of the instance memory, 72 to 256 MiB; 256 MiB when no instance limit is known; at most 64 GiB]. It must be at least 8 times the batch and record sizes together (72 MiB with their defaults). It is not process memory: leave room for the allocator, TLS and destination engines. When one process runs several runs at once, this budget is divided among them"
         }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
       "path": [
-        "repair",
-        "run"
+        "export"
       ],
-      "about": "Extract the range of a repair and commit it window by window",
+      "about": "Write committed records to files, or print them",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "none",
+      "effect_flags": {
+        "--out": "writes_files"
+      },
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
+          "long": "--pipeline",
+          "value_name": "PATH",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "The Pipeline document, as `run` takes it"
+        },
+        {
+          "long": "--stream",
+          "value_name": "STREAM",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Limit the export to one committed stream: its name, `namespace/name`, or raw stream key"
+        },
+        {
+          "long": "--out",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "Write each committed part as a plain file, in its own format, under this directory, grouped in one folder per stream. Refuses to overwrite an existing file"
+        },
+        {
+          "long": "--jsonl",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Decode committed records and print them as JSON Lines on standard output"
+        },
+        {
+          "long": "--max-records",
+          "value_name": "N",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Maximum number of JSON Lines records to print with `--jsonl` (default: 100)"
+        }
+      ],
+      "conflicts": [
+        [
+          "--jsonl",
+          "--out"
+        ],
+        [
+          "--max-records",
+          "--out"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "repair"
+      ],
+      "about": "Extract a past period of a stream again",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1528,6 +1649,14 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
@@ -1539,7 +1668,7 @@
           "long": "--stream",
           "value_name": "STREAM",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
           "help": "The stream: its name, or `namespace/name`"
         },
@@ -1547,17 +1676,17 @@
           "long": "--from",
           "value_name": "FROM",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "First instant of the range, included"
+          "help": "First instant of the range, included [with --plan, default the stream's start date]"
         },
         {
           "long": "--to",
           "value_name": "TO",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "Instant the range ends before, excluded"
+          "help": "Instant the range ends before, excluded [with --plan, default the live cursor]"
         },
         {
           "long": "--dedup",
@@ -1576,9 +1705,9 @@
           "long": "--step",
           "value_name": "STEP",
           "value_type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "help": "Length of one window, an ISO 8601 duration; it may change between runs of one repair"
+          "help": "Length of one window, an ISO 8601 duration; it may change between runs of one repair [with --plan, default the manifest's step, else `P1D`]"
         },
         {
           "long": "--allow-before-start-date",
@@ -1604,6 +1733,44 @@
           "help": "Run again, up to this many runs in all (1 to 1000), while each run succeeds and windows remain. Each run has its own deadline and limits"
         },
         {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Resolve the range and every default, print them with the command that runs it, and write nothing"
+        },
+        {
+          "long": "--count",
+          "value_name": "COUNT",
+          "value_type": "string",
+          "possible_values": [
+            "metadata",
+            "data",
+            "source"
+          ],
+          "default": "metadata",
+          "required": false,
+          "repeatable": false,
+          "help": "With --plan: where the counts per day come from"
+        },
+        {
+          "long": "--low-ratio",
+          "value_name": "LOW_RATIO",
+          "value_type": "number",
+          "default": "0.5",
+          "required": false,
+          "repeatable": false,
+          "help": "With --plan: a day with rows is `low` under this fraction of the median of the days that have rows"
+        },
+        {
+          "long": "--abandon",
+          "value_name": "ID",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "End the repair ID instead: its committed windows stay, its range is released"
+        },
+        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -1617,44 +1784,60 @@
           "repeatable": false,
           "help": "Estimated heap one run may retain at once, in bytes [default a quarter of the instance memory, 72 to 256 MiB; 256 MiB when no instance limit is known; at most 64 GiB]. It must be at least 8 times the batch and record sizes together (72 MiB with their defaults). It is not process memory: leave room for the allocator, TLS and destination engines. When one process runs several runs at once, this budget is divided among them"
         }
+      ],
+      "conflicts": [
+        [
+          "--abandon",
+          "--allow-before-start-date"
+        ],
+        [
+          "--abandon",
+          "--client-side-range"
+        ],
+        [
+          "--abandon",
+          "--dedup"
+        ],
+        [
+          "--abandon",
+          "--from"
+        ],
+        [
+          "--abandon",
+          "--max-runs"
+        ],
+        [
+          "--abandon",
+          "--plan"
+        ],
+        [
+          "--abandon",
+          "--step"
+        ],
+        [
+          "--abandon",
+          "--stream"
+        ],
+        [
+          "--abandon",
+          "--to"
+        ],
+        [
+          "--max-runs",
+          "--plan"
+        ],
+        [
+          "--pipeline",
+          "pipeline_name"
+        ]
       ]
     },
     {
       "path": [
-        "repair",
-        "list"
+        "reset",
+        "state"
       ],
-      "about": "List the open and complete repairs of a pipeline",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "none",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        }
-      ]
-    },
-    {
-      "path": [
-        "repair",
-        "abandon"
-      ],
-      "about": "End a repair: its committed windows stay, its range is released",
+      "about": "Clear the state of exactly one stream and release its committed identity",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1664,26 +1847,118 @@
       ],
       "arguments": [
         {
+          "positional": "pipeline_name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Its name or its file; not needed when there is only one pipeline"
+        },
+        {
           "long": "--pipeline",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
+          "help": "The Pipeline document whose destination holds the commit pointer"
         },
         {
-          "positional": "id",
-          "value_name": "ID",
+          "long": "--stream",
+          "value_name": "STREAM",
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The repair's ID, as `repair list` prints it"
+          "help": "The stream to reset: its name, or `namespace/name` for a stream with a namespace"
         },
         {
-          "long": "--json",
+          "long": "--plan",
           "value_type": "boolean",
           "required": false,
-          "repeatable": false
+          "repeatable": false,
+          "help": "Say what would be reset, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Reset without asking. Needed without a terminal"
+        }
+      ],
+      "conflicts": [
+        [
+          "--pipeline",
+          "pipeline_name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ]
+      ]
+    },
+    {
+      "path": [
+        "enrich"
+      ],
+      "about": "Evaluate models, propose labels and release budget",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "spends",
+      "reaches": [
+        "destination",
+        "model"
+      ],
+      "arguments": [
+        {
+          "positional": "args",
+          "value_name": "ARGS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Arguments of `clyote enrich`, as `clyote enrich eval --pipeline FILE` passes `eval --pipeline FILE`"
+        }
+      ],
+      "experimental": true
+    },
+    {
+      "path": [
+        "ops"
+      ],
+      "about": "Clean up, audit and migrate what a destination stores",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "deletes",
+      "reaches": [
+        "destination"
+      ],
+      "arguments": [
+        {
+          "positional": "args",
+          "value_name": "ARGS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "mcp"
+      ],
+      "about": "Serve Clyote to an AI agent over MCP on stdio",
+      "takes_documents": [],
+      "effect": "none",
+      "arguments": [
+        {
+          "positional": "args",
+          "value_name": "ARGS",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
         }
       ]
     },
@@ -1724,416 +1999,6 @@
     },
     {
       "path": [
-        "status"
-      ],
-      "about": "Show one run of a pipeline, or its newest runs",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "none",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document whose destination stores the commit pointer"
-        },
-        {
-          "long": "--run-id",
-          "value_name": "RUN_ID",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The run to inspect, a UUID. Without it, the newest runs of the pipeline are listed"
-        },
-        {
-          "long": "--limit",
-          "value_name": "LIMIT",
-          "value_type": "integer",
-          "default": "10",
-          "required": false,
-          "repeatable": false,
-          "help": "With no --run-id, the most runs to list, newest first (1 to 100)"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        }
-      ],
-      "conflicts": [
-        [
-          "--limit",
-          "--run-id"
-        ],
-        [
-          "--pipeline",
-          "pipeline_name"
-        ]
-      ]
-    },
-    {
-      "path": [
-        "state",
-        "show"
-      ],
-      "about": "Show the committed state of every stream of a pipeline: cursor, output schema, last committed run",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "none",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": true,
-          "repeatable": false,
-          "help": "The Pipeline document whose destination holds the commit pointer"
-        },
-        {
-          "long": "--redact-cursors",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Leave out the cursor values: show each cursor's kind, mode and partition count only"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false
-        }
-      ]
-    },
-    {
-      "path": [
-        "state",
-        "reset"
-      ],
-      "about": "Clear the state of exactly one stream and release its committed identity",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "changes_state",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": true,
-          "repeatable": false,
-          "help": "The Pipeline document whose destination holds the commit pointer"
-        },
-        {
-          "long": "--stream-key",
-          "value_name": "STREAM_KEY",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "The stream to reset: its name, or `namespace/name` for a stream with a namespace"
-        },
-        {
-          "long": "--confirm",
-          "value_name": "CONFIRM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Must exactly match --stream-key to confirm this reset"
-        }
-      ]
-    },
-    {
-      "path": [
-        "iceberg",
-        "maintain"
-      ],
-      "about": "Expire old snapshot references, keeping every ref's snapshot and the newest snapshots",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "deletes",
-      "reaches": [
-        "destination"
-      ],
-      "available": false,
-      "feature": "iceberg",
-      "arguments": [
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
-        },
-        {
-          "long": "--retain-snapshots",
-          "value_name": "RETAIN_SNAPSHOTS",
-          "value_type": "integer",
-          "default": "20",
-          "required": false,
-          "repeatable": false,
-          "help": "Newest snapshots kept, by sequence number. Every ref's snapshot (`main`, other branches, tags) is kept as well. `main` counts among the newest when it is one of them. At least 1",
-          "minimum": 1,
-          "maximum": 4294967295
-        }
-      ]
-    },
-    {
-      "path": [
-        "serve"
-      ],
-      "about": "Run pipelines on their schedule, or when a request asks",
-      "takes_documents": [
-        "pipeline:reads",
-        "serve_project:reads"
-      ],
-      "effect": "writes_destination",
-      "reaches": [
-        "source",
-        "destination"
-      ],
-      "arguments": [
-        {
-          "long": "--serve-project",
-          "value_name": "SERVE_PROJECT",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "A serve project (`kind: serve`) that lists several Pipeline documents to host in this process, each on its own cadence. Its `limits` replace `--max-active-runs`"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
-        },
-        {
-          "long": "--bind",
-          "value_name": "BIND",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Bind address. Defaults to `0.0.0.0` in Cloud Run (`K_SERVICE` set) and `127.0.0.1` locally. Non-loopback addresses require a bearer token via `CLYOTE_SERVE_AUTH_TOKEN` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`, or its digest from `clyote serve token-digest` via `CLYOTE_SERVE_AUTH_TOKEN_SHA256` or `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256`"
-        },
-        {
-          "long": "--port",
-          "value_name": "PORT",
-          "value_type": "integer",
-          "default": "8080",
-          "required": false,
-          "repeatable": false
-        },
-        {
-          "long": "--max-active-runs",
-          "value_name": "MAX_ACTIVE_RUNS",
-          "value_type": "integer",
-          "default": "1",
-          "required": false,
-          "repeatable": false,
-          "help": "Extraction runs this process executes at once; a request beyond it is answered 503",
-          "minimum": 1,
-          "maximum": 4294967295
-        },
-        {
-          "long": "--memory-limit-bytes",
-          "value_name": "MEMORY_LIMIT_BYTES",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "Estimated heap one run may retain at once, in bytes [default a quarter of the instance memory, 72 to 256 MiB; 256 MiB when no instance limit is known; at most 64 GiB]. It must be at least 8 times the batch and record sizes together (72 MiB with their defaults). It is not process memory: leave room for the allocator, TLS and destination engines. When one process runs several runs at once, this budget is divided among them"
-        },
-        {
-          "long": "--webhook-bind",
-          "value_name": "WEBHOOK_BIND",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Address the webhook listener binds, for a pipeline that declares a webhook stream. Defaults to 127.0.0.1. A non-loopback address (`0.0.0.0`, a public interface) exposes the listener to the network and is a deliberate choice; put a reverse proxy that terminates TLS in front of it"
-        },
-        {
-          "long": "--webhook-port",
-          "value_name": "WEBHOOK_PORT",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
-        }
-      ],
-      "conflicts": [
-        [
-          "--pipeline",
-          "--serve-project"
-        ]
-      ]
-    },
-    {
-      "path": [
-        "serve",
-        "token-digest"
-      ],
-      "about": "Print the digest form of a serve token read from standard input, for the serve token digest variables",
-      "takes_documents": [],
-      "effect": "none",
-      "arguments": []
-    },
-    {
-      "path": [
-        "transform"
-      ],
-      "about": "Run SQL over what a pipeline committed",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "writes_destination",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "positional": "args",
-          "value_name": "ARGS",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Arguments of `clyote transform`, as `clyote transform run --pipeline FILE` passes `run --pipeline FILE`"
-        }
-      ]
-    },
-    {
-      "path": [
-        "enrich"
-      ],
-      "about": "Call a model for each committed row",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "spends",
-      "reaches": [
-        "destination",
-        "model"
-      ],
-      "arguments": [
-        {
-          "positional": "args",
-          "value_name": "ARGS",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Arguments of `clyote enrich`, as `clyote enrich plan --pipeline FILE` passes `plan --pipeline FILE`"
-        }
-      ],
-      "experimental": true
-    },
-    {
-      "path": [
-        "ops"
-      ],
-      "about": "Clean up, export, audit and migrate committed data",
-      "takes_documents": [
-        "pipeline:reads"
-      ],
-      "effect": "deletes",
-      "reaches": [
-        "destination"
-      ],
-      "arguments": [
-        {
-          "positional": "args",
-          "value_name": "ARGS",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Arguments of `clyote ops`, as `clyote ops gc --pipeline FILE` passes `gc --pipeline FILE`"
-        }
-      ]
-    },
-    {
-      "path": [
-        "mcp"
-      ],
-      "about": "Serve Clyote to an AI agent over MCP on stdio",
-      "takes_documents": [],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "args",
-          "value_name": "ARGS",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
-        }
-      ]
-    },
-    {
-      "path": [
-        "validate"
-      ],
-      "about": "Check a pipeline with source and destination, or one file, offline",
-      "takes_documents": [
-        "pipeline:reads",
-        "serve_project:reads",
-        "manifest:reads"
-      ],
-      "effect": "none",
-      "arguments": [
-        {
-          "positional": "pipeline_name",
-          "value_name": "PIPELINE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Emit the report/diagnostics as JSON"
-        }
-      ],
-      "conflicts": [
-        [
-          "--pipeline",
-          "pipeline_name"
-        ]
-      ]
-    },
-    {
-      "path": [
         "help"
       ],
       "about": "Print help for a command, or the command tree as JSON",
@@ -2146,7 +2011,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Command path to describe, e.g. `destination check`"
+          "help": "Command path to describe, e.g. `list streams`"
         }
       ]
     }

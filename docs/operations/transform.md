@@ -6,14 +6,14 @@ directory, and writes output tables to GCS or a local directory through the comm
 any Parquet under a storage prefix, written by anything, so `clyote transform` runs alone; or a
 [`view` source](../reference/sources/view.md), the committed view of a Clyote pipeline, with the commit
 guarantees that come with it. The extract-and-load code never runs the SQL: it has no
-dependency on `clyote-transform` or DataFusion, and `clyote run` refuses a Pipeline with a `transform` stage with
+dependency on `clyote transform` or DataFusion, and `clyote run` refuses a Pipeline with a `transform` stage with
 `CLY-TRANSFORM-NOT-IN-CLYOTE` in `validate`, `run` and `serve`, before any request or store access. A serve project
 (`clyote serve --serve-project`) is the one exception: it runs such a pipeline as a `clyote transform run` child, see
 [`clyote transform` in a serve project](#clyote-transform-in-a-serve-project).
 
 The `clyote transform` commands come from the `clyote-transform-cli` package (`cli/transform`). Its commands include `clyote transform run`,
 `clyote transform serve`, `clyote transform validate` and `clyote transform develop`. It depends on the
-[`clyote-transform` library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
+[`clyote transform` library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
 batches out; DataFusion 52.5.0 on Arrow 57), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
 `clyote-view`, `clyote-files`, `clyote-gcs`, `clyote-gcs-client` and `clyote-secret-manager` (GCS and Secret Manager). It never depends on the `clyote` or `clyote-extract` package,
 so it carries no manifest engine; it pulls `clyote-http` only behind the opt-in `events` (Pub/Sub) and
@@ -319,7 +319,7 @@ clyote transform --help                                                         
 Write every option after the word. `clyote --json transform run ...` is refused with exit code `64`: an option before the word is read by
 `clyote`, and `clyote transform` would never see it. See [`clyote transform run`](#clyote-transform-run) and
 [`clyote transform validate`](#clyote-transform-validate). The extract and load code (`clyote-extract`) has no dependency on
-`clyote-transform`, `clyote-transform-cli` or DataFusion; a `clyote` built without the `transform` feature has none of them.
+`clyote transform`, `clyote-transform-cli` or DataFusion; a `clyote` built without the `transform` feature has none of them.
 
 Where `clyote` looks for `clyote transform`, for `clyote transform` and for a serve project, in this order:
 
@@ -584,7 +584,7 @@ a committed one, and within the run the row the SQL gives last (`CLY-TRANSFORM-O
 another type). Changing an output's `order_by` changes its definition, and so its output run keys. The inputs are the streams the stage names in `inputs`, each
 read as a relation named by the stream (or by `as`). The core checks the stage offline, with transform diagnostic codes listed
 in the diagnostic reference. `clyote transform run` runs the SQL through the
-[`clyote-transform` library](../../engine/transform/README.md), which reads no file and opens no connection, and checks every
+[`clyote transform` library](../../engine/transform/README.md), which reads no file and opens no connection, and checks every
 output against the `schema` of its table: names, types and nullability. Outputs may carry the known `_clyote_file_*` reference columns for downstream audio processing and the `_clyote_enrich_*` row columns of an enriched view; other `_clyote_*` output columns remain reserved for the writer.
 Either every output passes or none does, so a failure leaves nothing for a commit.
 
@@ -608,7 +608,7 @@ What `clyote transform run` accepts:
 
 `dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote` and `clyote ops` never list `clyote transform`,
 `clyote-transform-cli` or `datafusion`, default `clyote-transform-cli` and `clyote-runtime --features gcs` never list `clyote-http`, and
-with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote-transform`, `clyote-transform-cli` or `datafusion`).
+with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote transform`, `clyote-transform-cli` or `datafusion`).
 The engine and the stage were run against real GCS with PokeAPI data, and every output was compared with an
 independent oracle. The live proof of 2026-11-18 found zero differences in any output (DataFusion against the Python oracle and against the DuckDB twin). Its full record is in the archived `datafusion-live-proof.md`.
 

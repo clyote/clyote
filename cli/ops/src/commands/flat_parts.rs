@@ -16,7 +16,7 @@ pub(crate) struct FlatPartsArgs {
     /// Also delete published names outside each stream's current list.
     #[arg(long)]
     prune: bool,
-    /// Also compact each closed day of each stream into one Parquet file.
+    /// Also compact each closed day of each stream into one file.
     #[arg(long)]
     compact: bool,
     /// With --compact: days strictly before this one (YYYY-MM-DD) are closed. Default: today, UTC.

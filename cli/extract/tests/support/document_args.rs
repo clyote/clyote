@@ -59,11 +59,11 @@ pub(crate) fn expand(args: &[String]) -> Vec<String> {
 ///
 /// Every command that loads a pipeline takes `--pipeline` alone, so a `--source` on such a
 /// command is always rewritten; `infer schema` and `detect pagination` are two of them, and
-/// annotate the manifest their Pipeline names. `create` takes a source id under `--source` itself
-/// and no settings files, so it is left as written.
+/// annotate the manifest their Pipeline names. `create pipeline` takes a source id under `--source`
+/// itself, and the old `pipeline` and `manifest` names are refused as written: all are left alone.
 pub(crate) fn expand_in(args: &[String], base: &Path) -> Vec<String> {
     let first = args.first().map(String::as_str).unwrap_or("");
-    if first == "create" {
+    if matches!(first, "create" | "pipeline" | "manifest") {
         return args.to_vec();
     }
     let (source, pipeline, destination, mut rest) = split(args);

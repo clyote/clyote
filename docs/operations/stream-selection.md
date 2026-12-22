@@ -7,7 +7,7 @@ you keep next to your source manifest.
 ## See what a source offers
 
 ```sh
-clyote discover --pipeline ./pipeline.yaml
+clyote list streams --pipeline ./pipeline.yaml
 ```
 
 The output lists every stream the manifest declares, including streams a dynamic

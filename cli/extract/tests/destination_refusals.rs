@@ -1,4 +1,4 @@
-//! Operator commands (`status`, `state reset`) and `serve` now consult the
+//! Operator commands (`show run`, `reset state`) and `serve` now consult the
 //! destination contract (`open_control` / `supports_control_store`), so `s3` and `azure_blob`
 //! are accepted instead of refused with `CLY-DESTINATION-OPERATION-UNSUPPORTED`.
 #![cfg(all(feature = "gcs", feature = "s3", feature = "azure"))]
@@ -84,8 +84,8 @@ fn status_accepts_s3_and_azure_blob_and_reaches_the_contract() {
         let project = Project::new(destination_type);
         let pipeline = project.pipeline.to_str().unwrap();
         let output = project.clyote(&[
-            "status",
-            "--run-id",
+            "show",
+            "run",
             "11111111-1111-4111-8111-111111111111",
             "--pipeline",
             pipeline,
@@ -105,14 +105,13 @@ fn state_reset_accepts_s3_and_azure_blob_and_reaches_the_contract() {
         let project = Project::new(destination_type);
         let pipeline = project.pipeline.to_str().unwrap();
         let output = project.clyote(&[
-            "state",
             "reset",
+            "state",
             "--pipeline",
             pipeline,
-            "--stream-key",
+            "--stream",
             "pokemon",
-            "--confirm",
-            "pokemon",
+            "--yes",
         ]);
         let text = combined(&output);
         assert!(
